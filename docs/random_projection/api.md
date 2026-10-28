@@ -7,6 +7,23 @@ estimator contracts.
 
 ## Example
 
+The trait types are dense NuMojo arrays: `Input`, `Target` and `Transformed`
+are `NDArray[dtype]`, so projections compose with `Pipeline`, `FeatureUnion`
+and every NDArray estimator (`tests/random_projection/test_composition.mojo`).
+
+```mojo
+from moxie.random_projection import SparseRandomProjection
+from moxie.linear_model import RidgeClassifier
+from moxie.pipeline import make_pipeline
+
+var pipe = make_pipeline(SparseRandomProjection(n_components=30, random_state=0), RidgeClassifier())
+_ = pipe.fit(X, y)  # X: NDArray[DType.float64] (n, d)
+```
+
+`ProjectionMatrix` remains the family's owned dense/CSR storage. Concrete
+`fit`, `transform`, `fit_transform` and `inverse_transform` overloads accept and
+return it, so CSR input keeps its behavior:
+
 ```mojo
 from moxie.random_projection import GaussianRandomProjection, ProjectionMatrix
 
@@ -83,8 +100,13 @@ var X = ProjectionMatrix[DType.float32](2, 3,
 var projected = model.fit_transform(X)
 ```
 
-Float32 inputs produce Float32 components and outputs. Gaussian output is always
-dense. Sparse projection output is CSR only if **both** its input and components
+Float32 inputs produce Float32 components and outputs. NDArray input accepts any
+valid strides, must be rank-2, nonempty and finite, and always gives a dense
+`NDArray` result in its dtype; inverse transforms of NDArrays return NDArrays.
+`components_` stays a `ProjectionMatrix` (CSR for sparse projections), as
+sklearn keeps sparse components. The NDArray kernel accumulates in the same
+order as the `ProjectionMatrix` kernel, so both paths give identical values.
+Gaussian output is always dense. Sparse projection output is CSR only if **both** its input and components
 are sparse and `dense_output=False`. With `density=1`, components and output are
 dense, as in the reference implementation. Projection multiplication does not
 densify CSR inputs. Inverse transforms always return dense matrices.

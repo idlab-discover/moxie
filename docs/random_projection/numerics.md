@@ -2,7 +2,14 @@
 
 This integration retains `ProjectionMatrix` and the existing projection and
 pseudoinverse helpers as private random-projection implementations. It does not
-introduce a shared sparse backend or an NDArray adapter.
+introduce a shared sparse backend.
+
+The trait path takes NuMojo `NDArray` input. `project_dense` multiplies a strided
+NDArray by the `ProjectionMatrix` components with the same input-dtype
+accumulation order as `project`, finite input and result checks, and one result
+allocation. A shared or NuMojo matmul would need the components densified (losing
+the sparse loop) and would change summation order, so dense NDArray and
+`ProjectionMatrix` results would no longer be identical.
 
 `moxie._dense` accepts NuMojo NDArray storage and supplies finite rank-2
 multiplication, but no CSR operations. `numojo.NDArray.__matmul__` would require

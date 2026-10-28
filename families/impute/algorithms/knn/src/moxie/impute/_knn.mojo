@@ -250,6 +250,36 @@ struct KNNImputer[dtype: DType = DType.float64, M: DenseMetric & Deinitable = Me
         _ = self.fit(X, y)
         return self.transform(X)
 
+    # sklearn validates with FLOAT_DTYPES: integer input becomes Float64 before
+    # masking, so an integer marker compares against its Float64 value.
+    @staticmethod
+    def _promote[int_dtype: DType](X: nm.NDArray[int_dtype]) raises -> nm.NDArray[DType.float64]:
+        comptime assert int_dtype.is_integral(), "KNNImputer promotes only integer input"
+        comptime assert Self.dtype == DType.float64, "integer input promotes to KNNImputer[DType.float64]"
+        # Pinned astype traverses physical storage; materialize views first.
+        if X.is_c_contiguous():
+            return X.astype[DType.float64]()
+        return X.contiguous().astype[DType.float64]()
+
+    def fit[
+        int_dtype: DType,
+        origin: MutOrigin,
+        x_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: nm.NDArray[int_dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self._fit(rebind_var[Self.Input](Self._promote(X)), y)
+        return self
+
+    def transform[int_dtype: DType](self, X: nm.NDArray[int_dtype]) raises -> nm.NDArray[DType.float64]:
+        return rebind_var[nm.NDArray[DType.float64]](self.transform(rebind_var[Self.Input](Self._promote(X))))
+
+    def fit_transform[int_dtype: DType](mut self, X: nm.NDArray[int_dtype], y: Optional[Self.Target] = None) raises -> nm.NDArray[DType.float64]:
+        _ = self.fit(X, y)
+        return self.transform(X)
+
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._layout.state.check_features(self.n_features_in_)
         var names = List[String]()

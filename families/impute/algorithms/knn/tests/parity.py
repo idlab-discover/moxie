@@ -183,6 +183,23 @@ with warnings.catch_warnings():
     lines.extend(['@no_inline',f'def case{cases}() raises:']);array('X',X,'float64')
     lines.append('    var model = KNNImputer[DType.float64, L1](n_neighbors=2, metric="callable", metric_callback=L1())')
     lines.extend(['    model.fit(X)',f'    emit("{name}", model.transform(X), model.get_feature_names_out())']);cases+=1
+    # sklearn validates integer input with FLOAT_DTYPES: Float64 before masking.
+    for transpose, indicator in [(False, False), (True, True)]:
+        X=np.array([[1,2,-1],[3,4,3],[-1,6,5],[8,8,7],[2,-1,4]],dtype='int64')
+        T=np.array([[-1,2,3],[4,-1,-1]],dtype='int64')
+        if transpose: X,T=np.ascontiguousarray(X.T).T,np.ascontiguousarray(T.T).T
+        model=oracle.KNNImputer(missing_values=-1,n_neighbors=2,add_indicator=indicator).fit(X)
+        out=model.transform(T);assert out.dtype==np.float64
+        name=f'c{cases}';expected[name]=(out,list(model.get_feature_names_out()),'float64')
+        lines.extend(['@no_inline',f'def case{cases}() raises:'])
+        for label, values in (('X',X),('T',T)):
+            shape=values.T.shape if transpose else values.shape
+            lines.append(f'    var {label} = nm.zeros[DType.int64](nm.Shape({shape[0]}, {shape[1]}))')
+            for i,value in enumerate((values.T if transpose else values).flat):
+                lines.append(f'    {label}.unsafe_set({i}, Int64({int(value)}))')
+            if transpose: lines.append(f'    {label} = {label}.T()')
+        lines.append(f'    var model = KNNImputer(missing_values=MissingValue[DType.float64](-1), n_neighbors=2, add_indicator={indicator})')
+        lines.extend(['    model.fit(X)',f'    emit("{name}", model.transform(T), model.get_feature_names_out())']);cases+=1
 lines.append('def main() raises:')
 lines.extend(f'    case{i}()' for i in range(cases))
 source=ROOT/'builds/knn/parity.mojo';source.parent.mkdir(exist_ok=True)

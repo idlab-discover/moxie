@@ -20,8 +20,12 @@ example. `pixi run test` runs native contracts and isolated consumer probes;
 
 `KNNImputer[dtype=DType.float64]` accepts nonempty rank-two NuMojo NDArrays of
 its selected dtype, Float32 or Float64, including strided views. Outputs have
-the same dtype and row order. Integer/categorical arrays, cross-dtype calls,
-sparse arrays and Python dataframe integration are not supported by this API.
+the same dtype and row order. `KNNImputer[DType.float64]` also accepts integer
+NDArrays: `fit`, `transform` and `fit_transform` promote them to Float64 before
+masking, as sklearn's `FLOAT_DTYPES` validation does, and return Float64. Use a
+Float64 marker such as `MissingValue[DType.float64](-1)`. Categorical arrays,
+other cross-dtype calls, sparse arrays and Python dataframe integration are not
+supported by this API.
 Infinite input values are rejected. A finite missing marker also rejects NaN
 input values, matching scikit-learn validation.
 

@@ -247,8 +247,11 @@ and SVG sections below for graphical exports.
 ## Inspection and pruning
 
 Learned state includes `tree_`, `n_features_in_`, `n_outputs_`, `max_features_`,
-`classes_`, `n_classes_`, and normalized `feature_importances_`. `tree_` is the
-shared `TreeData` record. Node metadata is in `tree_.nodes`, and values are in
+`classes_`, `n_classes_`, and normalized `feature_importances_`. All four tree
+estimators implement `moxie.base.FeatureImportancesProvider`.
+`get_feature_importances()` raises before fit and returns an independent
+Float64 vector of length `n_features_in_`, regardless of input dtype.
+`tree_` is the shared `TreeData` record. Node metadata is in `tree_.nodes`, and values are in
 the owned Float64 `(node_count,n_outputs,max_n_classes)` array. Use the
 following methods to inspect the metadata as parallel arrays:
 

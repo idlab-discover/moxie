@@ -4,7 +4,7 @@ import numojo as nm
 from std.builtin.sort import sort
 from std.math import isfinite, sqrt, ceil
 from std.utils import Variant
-from moxie.base import BaseEstimator, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator
+from moxie.base import BaseEstimator, FeatureImportancesProvider, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator
 from moxie.tree._dense_api import DenseDecisionTreeClassifierAPI, DenseDecisionTreeRegressorAPI, DenseTreeInspection
 from moxie._labels import StringTarget, LabelIndex, encode_column, type_of_target
 from moxie._categorical import NumericCategories, StringCategories, categorical_column
@@ -204,7 +204,7 @@ def check_sample_weight(sample_weight: Values, n: Int) raises:
     if not any_nonzero:
         raise Error("ValueError: sample weights must contain at least one nonzero number")
 
-struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DType = DType.float64, string_labels: Bool = False, feature_dtype: DType = DType.float32](Copyable, BaseEstimator, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseTreeInspection, DenseDecisionTreeClassifierAPI where classifier, DenseDecisionTreeRegressorAPI where not classifier):
+struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DType = DType.float64, string_labels: Bool = False, feature_dtype: DType = DType.float32](Copyable, BaseEstimator, FeatureImportancesProvider, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseTreeInspection, DenseDecisionTreeClassifierAPI where classifier, DenseDecisionTreeRegressorAPI where not classifier):
     comptime Label = String if Self.string_labels else Scalar[Self.label_dtype]
     comptime ClassLabels = List[String] if Self.string_labels else nm.NDArray[Self.label_dtype]
     comptime WeightMap = Dict[Self.Label, Float64]
@@ -217,6 +217,7 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
     comptime Leaves = Indices
     comptime SampleWeight = Values
     comptime Probabilities = List[Values]
+    comptime FeatureImportances = Values
     var params: Self.Params
     var tree_: TreeData
     var classes_: List[Self.ClassLabels]
@@ -275,6 +276,10 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
     def _ready(self) raises:
         if not self._fitted:
             raise Error("NotFittedError: call fit before prediction or inspection")
+
+    def get_feature_importances(self) raises -> Self.FeatureImportances:
+        self._ready()
+        return self.feature_importances_.copy()
 
     # Mojo 1.0 needs rebind to refine these conditional associated types.
     def _target_rows(self, y: Self.Target) raises -> Int:

@@ -1,7 +1,7 @@
 """Native contracts and sklearn comparison output for Float64 tree features."""
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie.base import clone
+from moxie.base import FeatureImportancesProvider, clone
 from moxie.tree import (
     BaseDecisionTree, DecisionTreeClassifier, DecisionTreeRegressor,
     ExtraTreeClassifier, ExtraTreeRegressor, export_graphviz, export_text,
@@ -9,6 +9,9 @@ from moxie.tree import (
 )
 
 comptime Matrix = nm.NDArray[DType.float64]
+
+def read_importances[E: FeatureImportancesProvider](model: E) raises -> E.FeatureImportances:
+    return model.get_feature_importances()
 
 def run[classifier: Bool, extra: Bool](categorical: Bool, layout: Int) raises:
     var buffer = nm.zeros[DType.float64](nm.Shape(36))
@@ -36,10 +39,14 @@ def run[classifier: Bool, extra: Bool](categorical: Bool, layout: Int) raises:
     )
     with assert_raises():
         _ = model.predict(X)
+    with assert_raises():
+        _ = read_importances(model)
     var prepared = model.prepare_fit(X, y, sample_weight=weights)
     _ = model.fit(X, y, sample_weight=weights)
     var copied = clone(model)
     assert_true(not copied.__sklearn_is_fitted__())
+    with assert_raises():
+        _ = read_importances(copied)
     _ = copied.fit_prepared(prepared)
     assert_equal(copied.tree_.node_count, model.tree_.node_count)
     if categorical:
@@ -63,6 +70,12 @@ def run[classifier: Bool, extra: Bool](categorical: Bool, layout: Int) raises:
     var path = model.cost_complexity_pruning_path(X, y, weights.copy())
     var key = Int(classifier) * 6 + Int(extra) * 3 + layout + 12 * Int(categorical)
     print("FIT", key, model.tree_.node_count, model.score(X, y, weights.copy()))
+    var importances: Matrix = read_importances(model)
+    assert_equal(importances.ndim, 1)
+    assert_equal(importances.shape[0], model.n_features_in_)
+    print("IMPORTANCE", key, importances.item(0), importances.item(1))
+    importances[nm.Item(0)] = -1
+    assert_equal(read_importances(model).item(0), copied.feature_importances_.item(0))
     var direct_training = model.predict(X)
     var prepared_training = copied.predict(X)
     for i in range(8):
@@ -90,10 +103,13 @@ def run[classifier: Bool, extra: Bool](categorical: Bool, layout: Int) raises:
     with assert_raises():
         _ = model.apply(Matrix(nm.Shape(8, 1)))
     assert_equal(model.tree_.node_count, copied.tree_.node_count)
+    assert_equal(read_importances(model).item(0), copied.feature_importances_.item(0))
     # Ordinary refits replace learned state while preserving the specialization.
     _ = model.fit(X, nm.full[DType.float64](nm.Shape(8), 2))
     assert_equal(model.get_n_leaves(), 1)
     assert_equal(model.predict(X).item(0), 2)
+    var refit_importances = read_importances(model)
+    print("REFIT_IMPORTANCE", key, refit_importances.item(0), refit_importances.item(1))
 
 def main() raises:
     comptime assert DecisionTreeClassifier[feature_dtype=DType.float64].Input == Matrix

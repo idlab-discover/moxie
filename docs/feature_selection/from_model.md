@@ -79,6 +79,10 @@ for an estimator exposing both attributes must prefer `coef_` for `"auto"`.
 Custom getter logic belongs in a typed adapter's `importances` method; Python
 attribute paths and dynamic callable objects are not interpreted.
 
+`DecisionTreeClassifierImportance` reads the classifier's fitted Float64 vector
+through `get_feature_importances()` and returns it in the selector's declared
+Float32 or Float64 dtype. The adapter supports single-output classification.
+
 ```mojo
 from moxie.feature_selection import LinearRegressionImportance, SelectFromModel
 from moxie.linear_model import LinearRegression

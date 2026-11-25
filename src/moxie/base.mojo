@@ -40,6 +40,16 @@ trait InputEstimator(BaseEstimator):
     comptime Input: Movable
 
 
+trait FeatureImportancesProvider(BaseEstimator):
+    """Expose an independent copy of the fitted per-feature importances."""
+
+    comptime FeatureImportances: Movable
+
+    def get_feature_importances(self) raises -> Self.FeatureImportances:
+        """Return importances in input feature order, or raise before fit."""
+        ...
+
+
 trait SupervisedEstimator(InputEstimator):
     comptime Target: Movable
 

@@ -32,6 +32,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Regression | `RegressorMixin` | Default score semantics are R2 |
 | Probability | `ProbabilityPredictor`, `LogProbabilityPredictor` | Columns follow `classes_`; rows normalize |
 | Decision values | `DecisionFunction` | Shape/sign follow the individual estimator |
+| Feature importances | `FeatureImportancesProvider` | `get_feature_importances()` returns an owned copy of the fitted importances in input feature order and raises before fit. The estimator declares the result type. |
 | Transformation | `TransformerMixin`, `FitTransformer`, `InverseTransformer` | Independently opt into each capability |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
 | Clustering | `ClusterMixin` | `fit_predict`; unseen-data prediction is separate |

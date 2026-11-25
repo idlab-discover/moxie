@@ -75,7 +75,7 @@ def oracle():
     (OUTPUT / 'oracle.json').write_text(json.dumps(dict(revision=REVISION, infrastructure=sklearn.__version__, cases=cases), indent=2, ensure_ascii=False))
 
 
-def main(start_case=0):
+def main(start_case=0, selector=None):
     import numpy as np
     sys.path.insert(0, str(ROOT / 'tools'))
     import feature_selection_checks as check
@@ -84,8 +84,9 @@ def main(start_case=0):
     cases = json.loads((OUTPUT / 'oracle.json').read_text())['cases']
     if not 0 <= start_case < len(cases):
         raise ValueError('start-case is outside the fixture range')
+    checked = 0
     for number, case in enumerate(cases):
-        if number < start_case:
+        if number < start_case or (selector is not None and case['selector'] != selector):
             continue
         dt, strings, name = case['dtype'], case['strings'], case['selector']
         lines = ['import numojo as nm', 'from moxie._labels import StringTarget',
@@ -139,12 +140,13 @@ def main(start_case=0):
                 expected.append(float(v))
 
         array('x', case['x']); target('y', case['y'])
-        lines += ['    var adapter = A()', '    var cv = SequentialCV(3)', '    var splits = cv.splits(24, adapter.cv_labels(y), adapter.is_classifier())']
-        for fold, (train, test) in enumerate(case['splits']):
-            exact(f'splits[{fold}].train[nm.Item({{i}})]', train)
-            exact(f'splits[{fold}].test[nm.Item({{i}})]', test)
-        lines.append('    var scores = cross_val_score[A](estimator, x, y, adapter, adapter.default_scorer(), splits, None, None)')
-        numbers('scores.unsafe_get({i})', case['scores'])
+        if selector is None:
+            lines += ['    var adapter = A()', '    var cv = SequentialCV(3)', '    var splits = cv.splits(24, adapter.cv_labels(y), adapter.is_classifier())']
+            for fold, (train, test) in enumerate(case['splits']):
+                exact(f'splits[{fold}].train[nm.Item({{i}})]', train)
+                exact(f'splits[{fold}].test[nm.Item({{i}})]', test)
+            lines.append('    var scores = cross_val_score[A](estimator, x, y, adapter, adapter.default_scorer(), splits, None, None)')
+            numbers('scores.unsafe_get({i})', case['scores'])
         args = {'SelectFromModel': '', 'RFE': ', n_features_to_select=FeatureCount(2)', 'RFECV': ', cv=SequentialCV(3)', 'SequentialFeatureSelector': f', cv=SequentialCV(3), n_features_to_select=SequentialCount(2), direction="{"backward" if case["classes"] == 3 else "forward"}"'}[name]
         lines.append(f'    var selector = S(estimator.copy(){args})')
         lines += ['    with assert_raises():', '        _ = selector.transform(x)']
@@ -206,8 +208,11 @@ def main(start_case=0):
         actual = np.array([float(line) for line in result.stdout.splitlines()])
         # Tree arithmetic uses float64, importances retain feature dtype.
         np.testing.assert_allclose(actual, expected, rtol=2e-6 if dt == 'float32' else 1e-12, atol=1e-12)
+        checked += 1
         print(f'PASS classifier selector {number}: {name}, {dt}, {"strings" if strings else "Int64"}, {case["classes"]} classes', flush=True)
-    print(f'PASS {len(cases) - start_case} independent classifier selector fixtures (starting at {start_case})')
+    if checked == 0:
+        raise ValueError('no fixtures matched start-case and selector')
+    print(f'PASS {checked} independent classifier selector fixtures (starting at {start_case})')
 
 
 if __name__ == '__main__':
@@ -215,5 +220,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--oracle', action='store_true')
     parser.add_argument('--start-case', type=int, default=0)
+    parser.add_argument('--selector', choices=['SelectFromModel', 'RFE', 'RFECV', 'SequentialFeatureSelector'],
+                        help='run the chosen selector fixtures without the standalone CV checks')
     args = parser.parse_args()
-    oracle() if args.oracle else main(args.start_case)
+    oracle() if args.oracle else main(args.start_case, args.selector)

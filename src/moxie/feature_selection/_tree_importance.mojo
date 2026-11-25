@@ -95,7 +95,11 @@ struct DecisionTreeClassifierImportance[dt: DType = DType.float64, label_dtype: 
 
     def feature_importances(self) raises -> Self.Input:
         self._single_output()
-        return self.model.feature_importances_.astype[Self.dtype]()
+        var importances = self.model.get_feature_importances()
+        comptime if Self.dtype == DType.float64:
+            return rebind_var[Self.Input](importances^)
+        else:
+            return importances.astype[Self.dtype]()
 
     def uses_l1_threshold(self) -> Bool:
         return False

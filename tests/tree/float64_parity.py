@@ -62,6 +62,8 @@ def main():
         )
         with np.testing.assert_raises(NotFittedError):
             model.predict(X)
+        with np.testing.assert_raises(NotFittedError):
+            _ = model.feature_importances_
         model.fit(X, y, sample_weight=weights)
         query = X.copy()
         query[0, 0] = 1 + 2 * step if categorical else 0.5 + step
@@ -70,6 +72,8 @@ def main():
         compare("FIT", [[model.tree_.node_count, model.score(X, y, sample_weight=weights)]],
                 exact=True)
         compare("PRED", np.column_stack((model.apply(query), model.predict(query))), exact=True)
+        assert model.feature_importances_.dtype == np.float64
+        compare("IMPORTANCE", model.feature_importances_[None, :])
         path = model.cost_complexity_pruning_path(X, y, sample_weight=weights)
         compare("PATH", np.column_stack((path.ccp_alphas, path.impurities)))
         if classifier:
@@ -92,6 +96,7 @@ def main():
         model.fit(X, np.full(8, 2))
         assert model.get_n_leaves() == 1
         np.testing.assert_array_equal(model.predict(X), 2)
+        compare("REFIT_IMPORTANCE", model.feature_importances_[None, :], exact=True)
 
     print(f"PASS Float64 tree features: {comparisons} comparisons across {len(cases)} fits")
 

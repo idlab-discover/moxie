@@ -188,6 +188,9 @@
         "moxie.kernel_approximation": {
           "file": "src/moxie/kernel_approximation.mojo"
         },
+        "moxie.discriminant_analysis_serialization": {
+          "file": "src/moxie/discriminant_analysis_serialization.mojo"
+        },
         "moxie.discriminant_analysis": {
           "file": "src/moxie/discriminant_analysis.mojo"
         },
@@ -434,11 +437,17 @@
         "moxie.feature_selection._sequential_adapter": {
           "file": "src/moxie/feature_selection/_sequential_adapter.mojo"
         },
+        "moxie.feature_selection._ridge_classifier_importance": {
+          "file": "src/moxie/feature_selection/_ridge_classifier_importance.mojo"
+        },
         "moxie.feature_selection._logistic_importance": {
           "file": "src/moxie/feature_selection/_logistic_importance.mojo"
         },
         "moxie.feature_selection._linear_svc_importance": {
           "file": "src/moxie/feature_selection/_linear_svc_importance.mojo"
+        },
+        "moxie.feature_selection._svc_importance": {
+          "file": "src/moxie/feature_selection/_svc_importance.mojo"
         },
         "moxie.feature_selection._tree_importance": {
           "file": "src/moxie/feature_selection/_tree_importance.mojo"
@@ -776,9 +785,12 @@
             "ConfiguredScorer": "moxie.feature_selection._univariate_selection",
             "DecisionTreeClassifierImportance": "moxie.feature_selection._tree_importance",
             "LinearSVCImportance": "moxie.feature_selection._linear_svc_importance",
+            "SVCImportance": "moxie.feature_selection._svc_importance",
+            "RidgeClassifierImportance": "moxie.feature_selection._ridge_classifier_importance",
             "LogisticRegressionImportance": "moxie.feature_selection._logistic_importance",
             "DenseSupervisedCV": "moxie.feature_selection._sequential_adapter",
             "DiscreteFeatures": "moxie.feature_selection._mutual_info",
+            "BayesianRidgeImportance": "moxie.feature_selection._linear_model_importance",
             "ElasticNetImportance": "moxie.feature_selection._linear_model_importance",
             "EstimatorCVScore": "moxie.feature_selection._sequential_adapter",
             "FeatureCount": "moxie.feature_selection._rfe",
@@ -1602,6 +1614,9 @@
         "moxie.model_selection._evaluation": {
           "file": "src/moxie/model_selection/_evaluation.mojo"
         },
+        "moxie.model_selection._classification_threshold": {
+          "file": "src/moxie/model_selection/_classification_threshold.mojo"
+        },
         "moxie.model_selection._api": {
           "file": "src/moxie/model_selection/_api.mojo"
         },
@@ -1636,7 +1651,8 @@
             "Candidate": "moxie.model_selection._candidates",
             "ParameterCandidates": "moxie.model_selection._candidates",
             "ParameterDistribution": "moxie.model_selection._candidates",
-            "FixedThresholdClassifier": "moxie.model_selection._api",
+            "FixedThresholdClassifier": "moxie.model_selection._classification_threshold",
+            "FixedThresholdParams": "moxie.model_selection._classification_threshold",
             "HalvingGridSearchCV": "moxie.model_selection._api",
             "HalvingRandomSearchCV": "moxie.model_selection._api",
             "TunedThresholdClassifierCV": "moxie.model_selection._api",
@@ -2129,6 +2145,7 @@
             "SimpleImputer": "moxie.impute._simple",
             "StringImputationResult": "moxie.impute._string",
             "StringMatrix": "moxie.impute._string",
+            "CategoricalNumericImputer": "moxie.impute._categorical_numeric",
             "CategoricalStringImputer": "moxie.impute._string",
             "StringSimpleImputer": "moxie.impute._string",
             "StringMissingIndicator": "moxie.impute._string",
@@ -2156,6 +2173,9 @@
         },
         "moxie.impute._simple": {
           "file": "algorithms/simple/src/moxie/impute/_simple.mojo"
+        },
+        "moxie.impute._categorical_numeric": {
+          "file": "algorithms/simple/src/moxie/impute/_categorical_numeric.mojo"
         },
         "moxie.impute._string": {
           "file": "algorithms/simple/src/moxie/impute/_string.mojo"

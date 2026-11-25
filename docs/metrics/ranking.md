@@ -7,7 +7,8 @@ The following functions are available from `moxie.metrics`.
 | `roc_curve(y_true, y_score)` | `RocCurve` with `fpr`, `tpr` and descending `thresholds`. The first threshold is positive infinity. `drop_intermediate=True` removes redundant points. |
 | `precision_recall_curve(y_true, y_score)` | `PrecisionRecallCurve` with `precision`, `recall` and ascending `thresholds`. The final precision and recall are 1 and 0, with no corresponding threshold. Set `drop_intermediate=True` to prune redundant points. |
 | `det_curve(y_true, y_score)` | `DetCurve` with `fpr`, `fnr` and ascending `thresholds`. The highest threshold can be positive infinity. Set `drop_intermediate=True` to prune points inside runs of constant true-positive counts. |
-| `roc_auc_score(y_true, y_score)` | Float64 area under the ROC curve. The greater label is positive. Set `max_fpr` in (0, 1] for standardized partial area. |
+| `roc_auc_score(y_true, y_score)` | Float64 area under the ROC curve. For binary targets, the greater label is positive and `max_fpr` in (0, 1] gives standardized partial area. For multiclass targets, specify `multi_class="ovr"` or `"ovo"`. |
+| `roc_auc_score_raw(y_true, y_score)` | Float64 vector with one-vs-rest ROC AUC in probability-column order. This is the typed equivalent of scikit-learn's multiclass `average=None`. |
 | `average_precision_score(y_true, y_score)` | Float64 average precision using recall increments as weights. The default positive label is 1. |
 | `top_k_accuracy_score(y_true, y_score)` | Float64 fraction of samples whose true class is among the `k` highest-scored classes. The default is `k=2`. Set `normalize=False` for the weighted count. |
 | `auc(x, y)` | Float64 trapezoidal area. The x coordinates must be monotonic in either direction and contain at least two points. |
@@ -15,9 +16,8 @@ The following functions are available from `moxie.metrics`.
 The curve functions infer positive label 1 from `{0, 1}` or `{-1, 1}`
 and their nonempty subsets. Pass `pos_label` explicitly for other domains,
 including string domains and one-vs-rest ROC or precision-recall curves from
-multiclass labels. Average precision also accepts `pos_label`. DET requires
-exactly two observed classes. ROC AUC and average precision accept binary
-targets in this API.
+multiclass labels. Average precision accepts binary targets and supports
+`pos_label`. DET requires exactly two observed classes.
 
 Targets use an Int64, Float32 or Float64 NuMojo vector or one-column matrix,
 `List[Int]`, `List[String]`, or a one-column `StringTarget`. Floating
@@ -29,9 +29,11 @@ Warnings for absent classes go to stderr. Undefined ROC axes and ROC AUC
 for a one-class target return NaN. If DET weights yield a zero class total,
 the rate uses IEEE division without a NumPy runtime warning.
 
-All metrics except `auc` accept an optional Float64 sample-weight vector.
-Zero-weight rows do not contribute thresholds or counts. All-zero and nonfinite
-weights raise errors in threshold-based metrics. Tied scores are grouped
+Sample-weighted metrics accept an optional Float64 weight vector.
+Zero-weight rows do not contribute thresholds or counts. Nonfinite weights
+raise errors in threshold-based metrics. For weighted multiclass one-vs-rest
+ROC AUC, total support within `1e-8` of zero returns zero. Threshold
+construction requires at least one nonzero sample weight. Tied scores are grouped
 before calculating rates, and the sort preserves input order within ties.
 Inputs are read through their NuMojo strides.
 
@@ -44,10 +46,24 @@ Top-k emits `UndefinedMetricWarning` on stderr when `k` is at least the number
 of classes. A zero weight total raises an error for normalized scores and is
 accepted for weighted counts. Nonfinite top-k weights follow IEEE arithmetic.
 
-For a `TypedScorer`, forward the scorer's sample-weight metadata.
-For multiclass top-k, pass the estimator's full probability matrix and a
-typed list of its fitted classes. For binary ranking, pass a vector of
-positive-class probabilities or decision values. See the
+Multiclass ROC AUC takes a finite Float32 or Float64 probability matrix
+with at least three columns. Rows must sum to one within the oracle's
+absolute and relative tolerances. Moxie accumulates these sums in Float64.
+The columns follow ascending label order. Supply `labels` in that same order
+when a test fold omits classes. For NDArray targets, `labels` uses the target
+dtype. Both strategies support `average="macro"` (default) and
+`average="weighted"`. One-vs-rest also supports `average="micro"` and
+sample weights. A missing class produces a warning and NaN in one-vs-rest
+per-class and macro results. The weighted average excludes zero-support
+classes. One-vs-one uses observed class pairs and accepts unweighted
+samples. With no observed pairs, macro averaging returns NaN silently and
+weighted averaging raises a zero-division error. Multiclass scores accept the
+full area with `max_fpr=None` or `max_fpr=1.0`.
+
+For multiclass top-k and one-vs-rest ROC AUC in a `TypedScorer`, pass the
+full probability matrix, a typed list of fitted classes and sample-weight
+metadata. For binary ranking, pass a vector of positive-class probabilities
+or decision values. See the
 [weighted GaussianNB composition](../../tests/metrics/ranking_scorer.mojo).
 
 ## Numerical operations
@@ -70,6 +86,16 @@ values and indices. NuMojo axis-wise `argsort` also materializes indices for
 every class. The row scan handles runtime dimensions and tie order directly
 without a per-row sort buffer.
 
+Multiclass ROC AUC reuses the binary threshold and integration path.
+One-vs-rest reuses a single column buffer, one-vs-one gathers two columns
+for one observed pair at a time, and micro averaging pools all score cells
+in row order before sorting. Probability validation checks finiteness and
+sums in one pass through the original strided rows. Numax
+`core.rowwise.sum_axis` requires a row-major MAX tensor and a separate
+output. NuMojo's general axis reduction has the documented shared storage
+exclusions, and `moxie._dense.sum_axis2d` would allocate a row-sum vector and
+round the output to the input dtype.
+
 ## Validation
 
 With the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and live assembly inputs:
@@ -84,8 +110,9 @@ python tests/metrics/ranking_parity.py builds/metrics/ranking builds/metrics/ran
 Run the comparison with the Python environment containing the pinned
 scikit-learn build. The comparison covers thresholds, pruning, ties, signed
 and zero weights, strided scores, string and large Int64 labels, warnings,
-partial AUC, invalid inputs, and weighted cross-validation with a missing
-class in a top-k test fold. Float64 cases use an absolute tolerance of
+partial AUC, invalid inputs, multiclass averaging and label order, and
+weighted cross-validation with a missing class in a top-k and ROC AUC test
+fold. Float64 cases use an absolute tolerance of
 `1e-14` for reduction-order differences. The unweighted Float32
 precision-recall and scalar cases allow `5e-8` on precision, recall and area
 scores for the reference's Float32 divisions.

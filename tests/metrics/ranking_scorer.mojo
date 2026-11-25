@@ -32,15 +32,21 @@ struct RankingScorer[metric: Int](TypedScorer):
         metadata: Self.Metadata,
     ) raises -> Float64:
         var probabilities = estimator.predict_proba(X)
-        comptime if Self.metric == 2:
+        comptime if Self.metric >= 2:
             # Test folds can omit classes. Probability columns still follow
             # the three classes learned by the estimator.
             var labels = List[Int64](capacity=estimator.classes_.shape[0])
             for column in range(estimator.classes_.shape[0]):
                 labels.append(estimator.classes_[Item(column)])
-            return top_k_accuracy_score(
-                y, probabilities, labels=labels^, sample_weight=metadata
-            )
+            comptime if Self.metric == 2:
+                return top_k_accuracy_score(
+                    y, probabilities, labels=labels^, sample_weight=metadata
+                )
+            else:
+                return roc_auc_score(
+                    y, probabilities, labels=labels^, sample_weight=metadata,
+                    multi_class="ovr", average="weighted",
+                )
         else:
             var positive = Dense(Shape(X.shape[0]))
             for row in range(X.shape[0]):
@@ -100,9 +106,9 @@ def main() raises:
             break
         splits.append(split.value().copy())
 
-    var names: List[String] = ["cv_auc", "cv_ap", "cv_top_k"]
-    comptime for index in range(3):
-        ref target = y_multi if index == 2 else y
+    var names: List[String] = ["cv_auc", "cv_ap", "cv_top_k", "cv_ovr_auc"]
+    comptime for index in range(4):
+        ref target = y_multi if index >= 2 else y
         var scores = cross_val_score[Adapter[index]](
             model,
             X,

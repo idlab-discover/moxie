@@ -6,7 +6,7 @@ from std.testing import assert_equal, assert_raises
 from moxie._labels import StringTarget
 from moxie.metrics import DetCurve, PrecisionRecallCurve, RocCurve
 from moxie.metrics import auc, average_precision_score, det_curve, precision_recall_curve
-from moxie.metrics import roc_auc_score, roc_curve, top_k_accuracy_score
+from moxie.metrics import roc_auc_score, roc_auc_score_raw, roc_curve, top_k_accuracy_score
 from numojo import Item, NDArray, NDArrayStrides, Shape
 
 
@@ -153,6 +153,109 @@ def check_new_ranking() raises:
         _ = top_k_accuracy_score(truth, scores, k=1, sample_weight=zeros.view())
 
 
+def check_multiclass_auc() raises:
+    var scores = array[DType.float32](
+        [0.5, 0.25, 0.25, 0.5, 0.25, 0.25, 0.25, 0.5, 0.25,
+         0.125, 0.75, 0.125, 0.25, 0.5, 0.25, 0.125, 0.375, 0.5],
+        Shape(6, 3),
+    )
+    var target = array[DType.int64]([10, 10, 20, 30, 20, 10], Shape(6, 1))
+    var weights = array([1.0, 0, 3, 4, 3, 5], Shape(6))
+    var reversed = scores.view_with_layout(Shape(6, 3), NDArrayStrides(3, -1), 2)
+    print(
+        "multi_auc",
+        roc_auc_score(target, scores, multi_class="ovr"),
+        roc_auc_score(target, scores, multi_class="ovr", average="weighted"),
+        roc_auc_score(target, scores, multi_class="ovr", average="micro"),
+        roc_auc_score(target, scores, multi_class="ovo"),
+        roc_auc_score(target, scores, multi_class="ovo", average="weighted"),
+        roc_auc_score(target, reversed, multi_class="ovo", max_fpr=1.0),
+    )
+    emit("multi_auc_raw", roc_auc_score_raw(target, scores))
+    print(
+        "multi_auc_weighted",
+        roc_auc_score(target, scores, multi_class="ovr", sample_weight=weights.view()),
+        roc_auc_score(
+            target, scores, multi_class="ovr", average="weighted",
+            sample_weight=weights.view(),
+        ),
+        roc_auc_score(
+            target, scores, multi_class="ovr", average="micro",
+            sample_weight=weights.view(),
+        ),
+    )
+    var zeros = array([0.0, 0, 0, 0, 0, 0], Shape(6))
+    print("multi_auc_zero_support", roc_auc_score(
+        target, scores, multi_class="ovr", average="weighted", sample_weight=zeros.view(),
+    ))
+    var strings = StringTarget(["a", "a", "c", "c", "c", "a"], 6, 1)
+    var names: List[String] = ["a", "b", "c"]
+    emit("multi_auc_missing_raw", roc_auc_score_raw(
+        strings, scores, labels=names.copy(), sample_weight=weights.view(),
+    ))
+    print(
+        "multi_auc_missing",
+        roc_auc_score(strings, scores, labels=names.copy(), multi_class="ovr"),
+        roc_auc_score(
+            strings, scores, labels=names.copy(), multi_class="ovr", average="weighted",
+            sample_weight=weights.view(),
+        ),
+        roc_auc_score(strings, scores, labels=names.copy(), multi_class="ovr", average="micro"),
+        roc_auc_score(strings, scores, labels=names.copy(), multi_class="ovo"),
+    )
+    var single: List[String] = ["a", "a", "a", "a", "a", "a"]
+    print("multi_auc_no_pairs", roc_auc_score(
+        single, scores, labels=names.copy(), multi_class="ovo",
+    ))
+    with assert_raises(contains="ZeroDivisionError"):
+        _ = roc_auc_score(
+            single, scores, labels=names.copy(), multi_class="ovo", average="weighted",
+        )
+    var floats = array[DType.float32]([-0.0, 0, 1, 2, 1, 0], Shape(6))
+    var float_order: List[Float32] = [-0.0, 1, 2]
+    emit("multi_auc_zero_labels", roc_auc_score_raw(floats, scores, labels=float_order^))
+    var list_labels: List[Int] = [10, 10, 20, 30, 20, 10]
+    emit("multi_auc_list", roc_auc_score_raw(list_labels, scores))
+
+    with assert_raises(contains="ValueError"):
+        _ = roc_auc_score(target, scores)
+    with assert_raises(contains="ValueError"):
+        _ = roc_auc_score(target, scores, multi_class="ovr", max_fpr=0.5)
+    with assert_raises(contains="ValueError"):
+        _ = roc_auc_score(target, scores, multi_class="ovo", sample_weight=weights.view())
+    with assert_raises(contains="ValueError"):
+        _ = roc_auc_score(target, scores, multi_class="ovo", average="micro")
+    with assert_raises(contains="ValueError"):
+        _ = roc_auc_score(target, scores, multi_class="ovr", average="samples")
+    with assert_raises(contains="ValueError"):
+        _ = roc_auc_score(strings, scores, multi_class="ovr")
+    with assert_raises(contains="ValueError"):
+        var unordered: List[Int64] = [20, 10, 30]
+        _ = roc_auc_score_raw(target, scores, labels=unordered^)
+    with assert_raises(contains="ValueError"):
+        var duplicate: List[Int64] = [10, 20, 20]
+        _ = roc_auc_score_raw(target, scores, labels=duplicate^)
+    with assert_raises(contains="ValueError"):
+        var missing: List[Int64] = [10, 20, 40]
+        _ = roc_auc_score_raw(target, scores, labels=missing^)
+    with assert_raises(contains="ValueError"):
+        _ = roc_auc_score([10, 20, 30], scores, multi_class="ovr")
+    with assert_raises(contains="ValueError"):
+        var invalid = scores.copy()
+        invalid[Item(0, 0)] = 0.75
+        _ = roc_auc_score_raw(target, invalid)
+    with assert_raises(contains="ValueError"):
+        var invalid = scores.copy()
+        invalid[Item(0, 0)] = inf[DType.float32]()
+        _ = roc_auc_score_raw(target, invalid)
+    with assert_raises(contains="ValueError"):
+        _ = roc_auc_score(target, scores, multi_class="ovr", sample_weight=zeros.view())
+    with assert_raises(contains="ValueError"):
+        _ = roc_auc_score_raw(
+            target, scores, sample_weight=zeros.view_with_layout(Shape(5), NDArrayStrides(1), 0),
+        )
+
+
 def main() raises:
     var toy = array([0.1, 0.4, 0.35, 0.8], Shape(4))
     var truth: List[Int] = [0, 0, 1, 1]
@@ -250,3 +353,4 @@ def main() raises:
     with assert_raises(contains="ValueError"):
         _ = roc_auc_score([0, 1, 2, 2], toy)
     check_new_ranking()
+    check_multiclass_auc()

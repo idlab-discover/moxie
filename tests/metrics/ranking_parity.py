@@ -162,6 +162,93 @@ def det_and_top_k_cases():
     return output, [f"{w.category.__name__}: {w.message}" for w in seen]
 
 
+def multiclass_auc_cases():
+    scores = np.array(
+        [[0.5, 0.25, 0.25], [0.5, 0.25, 0.25], [0.25, 0.5, 0.25],
+         [0.125, 0.75, 0.125], [0.25, 0.5, 0.25], [0.125, 0.375, 0.5]],
+        dtype=np.float32,
+    )
+    target = np.array([10, 10, 20, 30, 20, 10], dtype=np.int64)
+    weights = np.array([1.0, 0, 3, 4, 3, 5])
+    strings = ["a", "a", "c", "c", "c", "a"]
+    names = ["a", "b", "c"]
+    zeros = np.zeros(len(target))
+    output = {}
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        output["multi_auc"] = [
+            roc_auc_score(target, scores, multi_class=mode, average=average)
+            for mode, average in (
+                ("ovr", "macro"), ("ovr", "weighted"), ("ovr", "micro"),
+                ("ovo", "macro"), ("ovo", "weighted"),
+            )
+        ] + [roc_auc_score(target, scores[:, ::-1], multi_class="ovo", max_fpr=1)]
+        output["multi_auc_raw"] = roc_auc_score(target, scores, multi_class="ovr", average=None)
+        output["multi_auc_weighted"] = [
+            roc_auc_score(target, scores, multi_class="ovr", average=average, sample_weight=weights)
+            for average in ("macro", "weighted", "micro")
+        ]
+        output["multi_auc_zero_support"] = [
+            roc_auc_score(target, scores, multi_class="ovr", average="weighted", sample_weight=zeros)
+        ]
+        output["multi_auc_missing_raw"] = roc_auc_score(
+            strings, scores, labels=names, multi_class="ovr", average=None, sample_weight=weights
+        )
+        output["multi_auc_missing"] = [
+            roc_auc_score(strings, scores, labels=names, multi_class="ovr"),
+            roc_auc_score(
+                strings, scores, labels=names, multi_class="ovr",
+                average="weighted", sample_weight=weights,
+            ),
+            roc_auc_score(strings, scores, labels=names, multi_class="ovr", average="micro"),
+            roc_auc_score(strings, scores, labels=names, multi_class="ovo"),
+        ]
+        output["multi_auc_zero_labels"] = roc_auc_score(
+            [-0.0, 0.0, 1.0, 2.0, 1.0, 0.0], scores, labels=[-0.0, 1.0, 2.0],
+            multi_class="ovr", average=None,
+        )
+        output["multi_auc_list"] = roc_auc_score(
+            target.tolist(), scores, multi_class="ovr", average=None
+        )
+
+    # The native empty-pair result does not need NumPy's empty reduction warnings.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        output["multi_auc_no_pairs"] = [
+            roc_auc_score(["a"] * len(target), scores, labels=names, multi_class="ovo")
+        ]
+    try:
+        roc_auc_score(["a"] * len(target), scores, labels=names, multi_class="ovo", average="weighted")
+    except ZeroDivisionError:
+        no_pair_errors = 1
+    else:
+        raise AssertionError("Reference accepted weighted AUC with no observed class pairs")
+
+    errors = [
+        lambda: roc_auc_score(target, scores),
+        lambda: roc_auc_score(target, scores, multi_class="ovr", max_fpr=0.5),
+        lambda: roc_auc_score(target, scores, multi_class="ovo", sample_weight=weights),
+        lambda: roc_auc_score(target, scores, multi_class="ovo", average="micro"),
+        lambda: roc_auc_score(target, scores, multi_class="ovr", average="samples"),
+        lambda: roc_auc_score(strings, scores, multi_class="ovr"),
+        lambda: roc_auc_score(target, scores, labels=[20, 10, 30], multi_class="ovr"),
+        lambda: roc_auc_score(target, scores, labels=[10, 20, 20], multi_class="ovr"),
+        lambda: roc_auc_score(target, scores, labels=[10, 20, 40], multi_class="ovr"),
+        lambda: roc_auc_score([10, 20, 30], scores, multi_class="ovr"),
+        lambda: roc_auc_score(target, 2 * scores, multi_class="ovr"),
+        lambda: roc_auc_score(target, np.where(scores == 0.75, np.inf, scores), multi_class="ovr"),
+        lambda: roc_auc_score(target, scores, multi_class="ovr", sample_weight=zeros),
+        lambda: roc_auc_score(target, scores, multi_class="ovr", sample_weight=zeros[:-1]),
+    ]
+    for case in errors:
+        try:
+            case()
+        except ValueError:
+            continue
+        raise AssertionError(f"Reference accepted invalid case on line {case.__code__.co_firstlineno}")
+    return output, [f"{w.category.__name__}: {w.message}" for w in seen], len(errors) + no_pair_errors
+
+
 def reference_errors():
     cases = [
         lambda: auc(TOY, [1, 2, 3]),
@@ -224,6 +311,10 @@ def cv_cases():
                 ("cv_auc", roc_auc_score, y, {}),
                 ("cv_ap", average_precision_score, y, {}),
                 ("cv_top_k", top_k_accuracy_score, y_multi, {"labels": [0, 1, 2]}),
+                (
+                    "cv_ovr_auc", roc_auc_score, y_multi,
+                    {"labels": [0, 1, 2], "multi_class": "ovr", "average": "weighted"},
+                ),
             )
         }
 
@@ -238,18 +329,24 @@ def main():
     extra, extra_warnings = det_and_top_k_cases()
     expected.update(extra)
     expected_warnings.extend(extra_warnings)
+    multiclass, multiclass_warnings, multiclass_errors = multiclass_auc_cases()
+    expected.update(multiclass)
+    expected_warnings.extend(multiclass_warnings)
     actual = native_output(args.ranking, expected_warnings)
     count = sum(map(len, expected.values()))
     for name in ("strided_pr_precision", "strided_pr_recall", "column_scores"):
         # The unweighted sklearn Float32 path divides its counts and integrates AP in Float32.
         np.testing.assert_allclose(actual.pop(name), expected.pop(name), atol=5e-8, rtol=0)
     compare(actual, expected)
-    errors = reference_errors()
-    scores = cv_cases()
-    compare(native_output(args.scorer, []), scores)
+    errors = reference_errors() + multiclass_errors
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        scores = cv_cases()
+    cv_warnings = [f"{w.category.__name__}: {w.message}" for w in seen]
+    compare(native_output(args.scorer, cv_warnings), scores)
     print(
         f"Matched {count} ranking values, {errors} errors, "
-        f"{len(expected_warnings)} warnings, and {sum(map(len, scores.values()))} "
+        f"{len(expected_warnings) + len(cv_warnings)} warnings, and {sum(map(len, scores.values()))} "
         f"weighted CV scores against sklearn {REVISION}"
     )
 

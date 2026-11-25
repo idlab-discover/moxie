@@ -23,12 +23,16 @@ embedding uses the symmetric average and excludes self-loops from graph
 degrees. Fitted diagnostics in `fit_warnings` include asymmetry, disconnected
 graphs, and square inputs interpreted as feature matrices.
 
-Choose `eigen_solver="dense"` to use manifold's deterministic Jacobi
-eigensolver. The sklearn default `None` selects ARPACK and raises in Moxie, as
-do explicit `"arpack"`, `"lobpcg"` and `"amg"`. `eigen_tol=None` represents
-sklearn's `"auto"`. The dense solver validates numeric tolerances and uses its
-own convergence criterion. Nearest-neighbor affinities raise under the
-existing sparse-graph deferral. `n_neighbors` is retained in the constructor.
+The default `eigen_solver=None` and explicit `"arpack"` use manifold's
+full dense Jacobi factorization with scikit-learn's shift-invert eigenpair
+selection. `"dense"` selects eigenpairs in ascending eigenvalue order from
+the ordinary graph Laplacian. Both paths validate `eigen_tol` and use the
+factorization's fixed convergence criterion. `eigen_tol=None` represents
+sklearn's `"auto"`. Explicit `"lobpcg"` and `"amg"` raise. See the
+[manifold solver contract](../../../../manifold/docs/spectral.md)
+for the spectral selection and storage costs. Nearest-neighbor affinities
+raise under the existing sparse-graph deferral. `n_neighbors` is retained
+in the constructor.
 `n_jobs` does not change native scheduling. `verbose=True` prints the selected
 assignment strategy.
 
@@ -38,7 +42,8 @@ Dense feature affinities accept `"rbf"`, `"linear"`, `"poly"`,
 `coef0`, and filter out extra `kernel_params` entries. The shared normalized
 Laplacian accepts signed weights when each vertex has a finite, nonnegative
 degree after symmetrizing and excluding self-loops. A zero degree uses unit
-scale with a zero Laplacian diagonal. Negative degrees raise `ValueError`,
+scale. Its Laplacian diagonal is zero with `"dense"` and one with the default
+or `"arpack"`. Negative degrees raise `ValueError`,
 including those produced by additive chi-squared on distinct valid rows.
 
 For a custom graph, pass `affinity="callable", affinity_function=build_graph`.
@@ -59,12 +64,13 @@ label count from the embedding width. Labels are Int64 in sample order.
 Cluster IDs can be permuted across eigensolvers, and a repeated eigenvalue
 can yield a different basis, particularly at the embedding cutoff.
 Discretization raises a `LinAlgError` if an embedding row is all zero.
-Integer
-seeds are deterministic within the native implementation. The dense
-eigensolver leaves the RNG stream untouched. KMeans and discretization
-consume a fresh stream for integer seeds, the shared native stream for
-`None`, or a borrowed stream via the explicit `fit` overload. Cluster QR uses
-no random draws.
+Integer seeds are deterministic within the native implementation. The
+`"dense"` eigensolver leaves the RNG stream untouched. The default and
+`"arpack"` consume one uniform draw per vertex before label assignment,
+matching the reference's initial-vector draw sequence. KMeans and
+discretization continue from that position. Fit uses a fresh stream for
+integer seeds, the shared native stream for `None`, or a borrowed stream
+via the explicit `fit` overload. Cluster QR itself uses no random draws.
 
 `fit` and `set_params` return a mutable borrow. `set_params` accepts a
 `SpectralClusteringParams` record or keyword updates. `clone` copies only the
@@ -108,3 +114,5 @@ methods, and nondefault `gamma`, `degree` and `coef0`.
 Signed fixtures cover linear and cosine kernels, a precomputed graph with
 zero degree from cancellation, and rejection when normalization would
 take the square root of a negative degree.
+Default and explicit `"arpack"` fits compare directly against the pinned
+iterative ARPACK path for blobs, moons, and signed and asymmetric graphs.

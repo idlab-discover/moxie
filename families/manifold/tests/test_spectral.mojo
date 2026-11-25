@@ -99,9 +99,11 @@ def _invalid_and_unsupported() raises:
     assert_true(not default_model.get_params().eigen_tol)
     with assert_raises(contains="requires sparse graphs"):
         _ = default_model.fit(graph)
-    with assert_raises(contains="selects ARPACK"):
-        _ = spectral_embedding(graph, n_components=2)
-    var excluded: List[String] = ["arpack", "lobpcg", "amg"]
+    _check_close(
+        spectral_embedding(graph, n_components=2, random_state=17),
+        spectral_embedding(graph, n_components=2, eigen_solver="arpack", random_state=89),
+    )
+    var excluded: List[String] = ["lobpcg", "amg"]
     for solver in excluded:
         with assert_raises(contains="NotImplementedError"):
             _ = spectral_embedding(graph, n_components=2, eigen_solver=solver.copy())

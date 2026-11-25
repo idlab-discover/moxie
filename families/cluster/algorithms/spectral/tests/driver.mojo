@@ -55,9 +55,19 @@ def _contracts[dtype: DType]() raises:
     assert_equal(original_defaults.assign_labels, "kmeans")
     assert_false(Bool(original_defaults.eigen_solver))
     assert_false(Bool(original_defaults.eigen_tol))
-    var default_solver = SpectralClustering[dtype](2)
-    with assert_raises():
-        _ = default_solver.fit(x)
+    var default_solver = SpectralClustering[dtype](2, assign_labels="cluster_qr")
+    var stream = RandomState(5)
+    var expected_stream = RandomState(5)
+    _ = default_solver.fit(x, random_state=stream)
+    for _ in range(x.shape[0]):
+        _ = expected_stream.random_sample()
+    assert_equal(stream.next_uint32(), expected_stream.next_uint32())
+    var default_labels = default_solver.labels_.copy()
+    var default_params = default_solver.get_params()
+    default_params.eigen_solver = "arpack"
+    _ = default_solver.set_params(default_params).fit(x)
+    for i in range(x.shape[0]):
+        assert_equal(default_solver.labels_.unsafe_get(i), default_labels.unsafe_get(i))
 
     var ignored_y = zeros[dtype](Shape(1))
     var labels = _fit_labels(model, x, Optional(ignored_y^))

@@ -70,7 +70,7 @@ struct SpectralClusteringParams(Copyable, Movable):
         self.verbose = verbose
         self.affinity_function = affinity_function
 
-    def _validate(self) raises:
+    def _validate(self) raises -> Bool:
         if self.n_clusters < 1 or self.n_components.or_else(1) < 1:
             raise Error("ValueError: n_clusters and n_components must be positive")
         if self.n_init < 1 or self.n_neighbors < 1:
@@ -92,7 +92,7 @@ struct SpectralClusteringParams(Copyable, Movable):
             if self.affinity_function:
                 raise Error("ValueError: affinity_function requires affinity='callable'")
             validate_kernel(self.affinity)
-        _validate_solver(self.eigen_solver, self.eigen_tol, self.random_state)
+        return _validate_solver(self.eigen_solver, self.eigen_tol, self.random_state)
 
 
 struct SpectralClustering[dtype: DType = DType.float64](
@@ -204,20 +204,20 @@ struct SpectralClustering[dtype: DType = DType.float64](
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        self.params._validate()
+        var arpack = self.params._validate()
         with check_random_state(self.params.random_state) as rng:
-            self._fit(X, rng[])
+            self._fit(X, arpack, rng[])
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
         *, mut random_state: RandomState,
     ) raises -> ref[self] Self:
-        self.params._validate()
-        self._fit(X, random_state)
+        var arpack = self.params._validate()
+        self._fit(X, arpack, random_state)
         return self
 
-    def _fit(mut self, X: Self.Input, mut rng: RandomState) raises:
+    def _fit(mut self, X: Self.Input, arpack: Bool, mut rng: RandomState) raises:
         validate_matrix(X)
         if X.shape[0] < 2:
             raise Error("ValueError: SpectralClustering requires at least two samples")
@@ -260,7 +260,8 @@ struct SpectralClustering[dtype: DType = DType.float64](
                 )
 
         var coordinates = _spectral_coordinates(
-            affinity, params.n_components.or_else(params.n_clusters), True, False, warnings,
+            affinity, params.n_components.or_else(params.n_clusters), True, False,
+            arpack, rng, warnings,
         )
         if params.verbose:
             print("Computing label assignment using", params.assign_labels)

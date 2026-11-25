@@ -8,6 +8,7 @@ from moxie._dense import sum_axis2d
 from moxie._feature_metadata import InputFeatureCount
 from moxie._kernel_ridge._kernels import pairwise
 from moxie._multiclass_contracts import PairwiseInput
+from moxie._random import RandomState, check_random_state
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._plumbing import (
     DenseSpectralProblem, DenseSpectralSolver, EmbeddingResult, validate_matrix,
@@ -17,11 +18,28 @@ from moxie.neighbors._distance import at
 from moxie.warnings import FitWarning
 
 
+def _shifted_window(values: NDArray[DType.float64], count: Int) -> Int:
+    """Find the contiguous ascending window closest to the reference shift."""
+    comptime shift: Float64 = -1e-5
+    var right = 0
+    while right < values.size and values.unsafe_get(right) < shift:
+        right += 1
+    var left = right
+    for _ in range(count):
+        if left > 0 and (
+            right == values.size
+            or shift - values.unsafe_get(left - 1) <= values.unsafe_get(right) - shift
+        ):
+            left -= 1
+        else:
+            right += 1
+    return left
+
+
+@fieldwise_init
 struct _JacobiSolver(DenseSpectralSolver):
     comptime dtype = DType.float64
-
-    def __init__(out self):
-        pass
+    var arpack: Bool
 
     def solve(
         self, problem: DenseSpectralProblem[Self.dtype],
@@ -30,16 +48,20 @@ struct _JacobiSolver(DenseSpectralSolver):
         var vectors = factor.eigenvectors()
         var n = problem.operator.shape[0]
         var dimensions = problem.n_components
+        var start = problem.skip
+        if self.arpack and dimensions + problem.skip < n:
+            start += _shifted_window(factor.eigenvalues(), dimensions + problem.skip)
         var coordinates = zeros[Self.dtype](Shape(n, dimensions))
         for row in range(n):
             for col in range(dimensions):
-                coordinates.unsafe_set(row * dimensions + col, at(vectors, row, col + problem.skip))
+                coordinates.unsafe_set(row * dimensions + col, at(vectors, row, start + col))
         return EmbeddingResult(coordinates, n, dimensions)
 
 
 def _validate_solver(
     eigen_solver: Optional[String], eigen_tol: Optional[Float64], random_state: Optional[Int],
-) raises:
+) raises -> Bool:
+    """Validate solver settings and return whether to use ARPACK selection."""
     var tolerance = eigen_tol.or_else(0)
     if not isfinite(tolerance) or tolerance < 0:
         raise Error("ValueError: eigen_tol must be finite and nonnegative")
@@ -47,14 +69,14 @@ def _validate_solver(
     if seed < 0 or seed > 4294967295:
         raise Error("ValueError: random_state must be between 0 and 2**32 - 1")
     if not eigen_solver:
-        raise Error(
-            "NotImplementedError: eigen_solver=None selects ARPACK; use eigen_solver='dense'"
-        )
+        return True
     ref solver = eigen_solver.value()
     if solver == "dense":
-        return
-    if solver == "arpack" or solver == "lobpcg" or solver == "amg":
-        raise Error("NotImplementedError: use eigen_solver='dense' for dense spectral embedding")
+        return False
+    if solver == "arpack":
+        return True
+    if solver == "lobpcg" or solver == "amg":
+        raise Error("NotImplementedError: use eigen_solver='dense' or 'arpack' for dense spectral embedding")
     raise Error("ValueError: eigen_solver must be dense, arpack, lobpcg, amg, or None")
 
 
@@ -81,7 +103,7 @@ def _graph_is_connected(off_diagonal: NDArray[DType.float64]) raises -> Bool:
 
 def _spectral_coordinates[dtype: DType](
     adjacency: NDArray[dtype], requested_components: Int, norm_laplacian: Bool,
-    drop_first: Bool, mut warnings: List[FitWarning],
+    drop_first: Bool, arpack: Bool, mut rng: RandomState, mut warnings: List[FitWarning],
 ) raises -> NDArray[dtype]:
     validate_pairwise(adjacency, symmetric=False)
     var n = adjacency.shape[0]
@@ -89,7 +111,7 @@ def _spectral_coordinates[dtype: DType](
     if requested_components < 1:
         raise Error("ValueError: n_components must be positive")
     var n_components = min(requested_components, n - skip)
-    if n_components == 0:
+    if n_components == 0 and not arpack:
         return zeros[dtype](Shape(n, 0))
 
     var laplacian = zeros[DType.float64](Shape(n, n))
@@ -128,9 +150,12 @@ def _spectral_coordinates[dtype: DType](
             raise Error("ValueError: normalized spectral graph degree must be nonnegative")
         var diagonal = degree
         var scale: Float64 = 1
-        if norm_laplacian and degree > 0:
-            diagonal = 1
-            scale = sqrt(degree)
+        if norm_laplacian:
+            if degree > 0:
+                scale = sqrt(degree)
+            # The reference ARPACK path sets every normalized diagonal to one.
+            if degree > 0 or arpack:
+                diagonal = 1
         laplacian.unsafe_set(row * n + row, diagonal)
         scales.append(scale)
     if norm_laplacian:
@@ -140,8 +165,14 @@ def _spectral_coordinates[dtype: DType](
                 laplacian.unsafe_set(row * n + col, value)
                 laplacian.unsafe_set(col * n + row, value)
 
+    if arpack:
+        # Preserve the stream position for clustering without allocating an unused v0.
+        for _ in range(n):
+            _ = rng.random_sample()
+    if n_components == 0:
+        return zeros[dtype](Shape(n, 0))
     var problem = DenseSpectralProblem(laplacian, n_components, skip)
-    var solved = _JacobiSolver().solve(problem)
+    var solved = _JacobiSolver(arpack).solve(problem)
     var output = zeros[dtype](Shape(n, n_components))
     for col in range(n_components):
         var pivot = SIMD[dtype, 1](0)
@@ -167,10 +198,13 @@ def spectral_embedding[dtype: DType](
     eigen_tol: Optional[Float64] = None, norm_laplacian: Bool = True,
     drop_first: Bool = True,
 ) raises -> NDArray[dtype]:
-    """Return the smallest dense Laplacian eigenvectors in sample-row order."""
-    _validate_solver(eigen_solver, eigen_tol, random_state)
+    """Return the selected dense Laplacian eigenvectors in sample-row order."""
+    var arpack = _validate_solver(eigen_solver, eigen_tol, random_state)
     var warnings = List[FitWarning]()
-    return _spectral_coordinates(adjacency, n_components, norm_laplacian, drop_first, warnings)
+    with check_random_state(random_state if arpack else Optional[Int](0)) as rng:
+        return _spectral_coordinates(
+            adjacency, n_components, norm_laplacian, drop_first, arpack, rng[], warnings,
+        )
 
 
 comptime _AffinityFunction[dtype: DType] = def(
@@ -314,7 +348,7 @@ struct SpectralEmbedding[dtype: DType = DType.float64](
             raise Error("ValueError: affinity='callable' requires affinity_function")
         if not callable_affinity and params.affinity_function:
             raise Error("ValueError: affinity_function requires affinity='callable'")
-        _validate_solver(params.eigen_solver, params.eigen_tol, params.random_state)
+        var arpack = _validate_solver(params.eigen_solver, params.eigen_tol, params.random_state)
         var configured_gamma = params.gamma.or_else(0)
         if not isfinite(configured_gamma) or configured_gamma < 0:
             raise Error("ValueError: gamma must be finite and nonnegative")
@@ -345,9 +379,11 @@ struct SpectralEmbedding[dtype: DType = DType.float64](
         else:
             affinity_matrix = X.contiguous()
         var warnings = List[FitWarning]()
-        var embedding = _spectral_coordinates(
-            affinity_matrix, params.n_components, True, True, warnings,
-        )
+        var embedding: Self.Transformed
+        with check_random_state(params.random_state if arpack else Optional[Int](0)) as rng:
+            embedding = _spectral_coordinates(
+                affinity_matrix, params.n_components, True, True, arpack, rng[], warnings,
+            )
 
         self.embedding_ = embedding^
         self.affinity_matrix_ = affinity_matrix^

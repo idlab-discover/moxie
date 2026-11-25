@@ -689,6 +689,7 @@
             "accuracy_score": "moxie.metrics._classification",
             "auc": "moxie.metrics._ranking",
             "average_precision_score": "moxie.metrics._ranking",
+            "average_precision_score_raw": "moxie.metrics._ranking",
             "balanced_accuracy_score": "moxie.metrics._confusion",
             "classification_report": "moxie.metrics._report",
             "classification_report_dict": "moxie.metrics._report",

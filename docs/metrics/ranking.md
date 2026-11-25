@@ -8,8 +8,9 @@ The following functions are available from `moxie.metrics`.
 | `precision_recall_curve(y_true, y_score)` | `PrecisionRecallCurve` with `precision`, `recall` and ascending `thresholds`. The final precision and recall are 1 and 0, with no corresponding threshold. Set `drop_intermediate=True` to prune redundant points. |
 | `det_curve(y_true, y_score)` | `DetCurve` with `fpr`, `fnr` and ascending `thresholds`. The highest threshold can be positive infinity. Set `drop_intermediate=True` to prune points inside runs of constant true-positive counts. |
 | `roc_auc_score(y_true, y_score)` | Float64 area under the ROC curve. For binary targets, the greater label is positive and `max_fpr` in (0, 1] gives standardized partial area. For multiclass targets, specify `multi_class="ovr"` or `"ovo"`. |
-| `roc_auc_score_raw(y_true, y_score)` | Float64 vector with one-vs-rest ROC AUC in probability-column order. This is the typed equivalent of scikit-learn's multiclass `average=None`. |
-| `average_precision_score(y_true, y_score)` | Float64 average precision using recall increments as weights. The default positive label is 1. |
+| `roc_auc_score_raw(y_true, y_score)` | Float64 vector containing ROC AUC per multilabel column or per multiclass one-vs-rest probability column. This is the typed equivalent of scikit-learn's `average=None`. |
+| `average_precision_score(y_true, y_score)` | Float64 binary or averaged multilabel precision using recall increments as weights. The default positive label is 1. |
+| `average_precision_score_raw(y_true, y_score)` | Float64 vector containing average precision per multilabel score column, corresponding to `average=None`. |
 | `top_k_accuracy_score(y_true, y_score)` | Float64 fraction of samples whose true class is among the `k` highest-scored classes. The default is `k=2`. Set `normalize=False` for the weighted count. |
 | `auc(x, y)` | Float64 trapezoidal area. The x coordinates must be monotonic in either direction and contain at least two points. |
 | `coverage_error(y_true, y_score)` | Mean maximal rank needed to cover all relevant labels in a sample. |
@@ -19,8 +20,8 @@ The following functions are available from `moxie.metrics`.
 The curve functions infer positive label 1 from `{0, 1}` or `{-1, 1}`
 and their nonempty subsets. Pass `pos_label` explicitly for other domains,
 including string domains and one-vs-rest ROC or precision-recall curves from
-multiclass labels. Average precision accepts binary targets and supports
-`pos_label`. DET requires exactly two observed classes.
+multiclass labels. Binary average precision supports `pos_label`. DET requires
+exactly two observed classes.
 
 Targets use an Int64, Float32 or Float64 NuMojo vector or one-column matrix,
 `List[Int]`, `List[String]`, or a one-column `StringTarget`. Floating
@@ -68,6 +69,24 @@ full probability matrix, a typed list of fitted classes and sample-weight
 metadata. For binary ranking, pass a vector of positive-class probabilities
 or decision values. See the
 [weighted GaussianNB composition](../../tests/metrics/ranking_scorer.mojo).
+
+For multilabel ROC AUC and average precision, pass matching rank-two
+indicator and score arrays with at least two columns. Scores can be
+positive-class probabilities or decision values. Set `average="macro"`
+(the default) for an unweighted mean over label columns, `"weighted"`
+for the mean weighted by label support, `"micro"` to pool all label decisions,
+or `"samples"` to compute a score per row and average. Sample weights
+weight that final row average in samples mode. In micro mode each decision
+inherits its row's weight. The native API requires a rank-one Float64 weight
+array, and the raw entry points return per-label values in input column order.
+
+Average precision fixes the multilabel positive indicator at 1. ROC AUC
+supports 0/1 and −1/1 indicators and standardized partial scores via
+`max_fpr` on both scalar and raw entry points. A constant ROC target slice
+produces a warning and NaN. A weighted mean excludes zero-support labels and
+returns zero when total support is within `1e-8` of zero. Samples mode
+excludes zero-weight scores from the final reduction, raises on a zero sum
+of weights and uses IEEE arithmetic for nonfinite averaging weights.
 
 The three sample-wise multilabel metrics take matching rank-two NuMojo
 arrays with one column per label. Targets use Int64, Float32 or Float64
@@ -126,6 +145,15 @@ groups directly, so neither Numax `core.sorting.argsort` nor NuMojo
 zero-one targets are recognized during the score scan. Other target encodings
 use the shared target-kind check.
 
+Multilabel macro, weighted and raw scores reuse a column-sized buffer to
+feed the binary threshold code. Samples mode reuses a row-sized buffer.
+Micro pools cells in row order to preserve tie order. NuMojo `reshape`
+can allocate and excludes the required weight expansion. Numax
+`core.rowwise.sum_axis` requires row-major tensor storage, and
+NuMojo's `mean` does not implement weighted masking of undefined scores.
+The owner-local reduction reads weights and skips zero-weight values before
+multiplying.
+
 ## Validation
 
 With the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and live assembly inputs:
@@ -148,8 +176,9 @@ fold. Float64 cases use an absolute tolerance of
 `1e-14` for reduction-order differences. The unweighted Float32
 precision-recall and scalar cases allow `5e-8` on precision, recall and area
 scores for the reference's Float32 divisions.
-The multilabel comparison uses the same tolerances, restricting `5e-8` to
-label ranking average precision with Float32 scores. It covers maximal
-tied ranks, reversed strides on both axes, alternate indicator values,
-degenerate rows, signed weights, invalid inputs and weighted classifier-chain
-cross-validation.
+The multilabel comparison uses the same tolerances, with `5e-8` for label
+ranking average precision with Float32 scores and average precision computed
+from unweighted Float32 threshold slices. It covers maximal tied ranks,
+reversed strides on both axes, alternate indicator values, degenerate rows
+and columns, signed weights, partial ROC AUC, invalid inputs and weighted
+classifier-chain cross-validation.

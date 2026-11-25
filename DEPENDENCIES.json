@@ -35,6 +35,9 @@
         "moxie.metrics._clustering": {
           "file": "src/moxie/metrics/_clustering.mojo"
         },
+        "moxie.metrics._clustering_information": {
+          "file": "src/moxie/metrics/_clustering_information.mojo"
+        },
         "moxie.metrics._confusion": {
           "file": "src/moxie/metrics/_confusion.mojo"
         },
@@ -699,6 +702,7 @@
             "PrecisionRecallCurve": "moxie.metrics._ranking",
             "RocCurve": "moxie.metrics._ranking",
             "accuracy_score": "moxie.metrics._classification",
+            "adjusted_mutual_info_score": "moxie.metrics._clustering_information",
             "adjusted_rand_score": "moxie.metrics._clustering",
             "auc": "moxie.metrics._ranking",
             "average_precision_score": "moxie.metrics._ranking",
@@ -706,6 +710,7 @@
             "balanced_accuracy_score": "moxie.metrics._confusion",
             "classification_report": "moxie.metrics._report",
             "classification_report_dict": "moxie.metrics._report",
+            "completeness_score": "moxie.metrics._clustering_information",
             "confusion_matrix": "moxie.metrics._confusion",
             "coverage_error": "moxie.metrics._multilabel_ranking",
             "dcg_score": "moxie.metrics._discounted_gain",
@@ -716,6 +721,8 @@
             "fbeta_score": "moxie.metrics._precision_recall",
             "fowlkes_mallows_score": "moxie.metrics._clustering",
             "hamming_loss": "moxie.metrics._classification",
+            "homogeneity_completeness_v_measure": "moxie.metrics._clustering_information",
+            "homogeneity_score": "moxie.metrics._clustering_information",
             "label_ranking_average_precision_score": "moxie.metrics._multilabel_ranking",
             "label_ranking_loss": "moxie.metrics._multilabel_ranking",
             "log_loss": "moxie.metrics._log_loss",
@@ -726,7 +733,9 @@
             "mean_squared_error_raw": "moxie.metrics._regression",
             "median_absolute_error": "moxie.metrics._regression",
             "median_absolute_error_raw": "moxie.metrics._regression",
+            "mutual_info_score": "moxie.metrics._clustering_information",
             "ndcg_score": "moxie.metrics._discounted_gain",
+            "normalized_mutual_info_score": "moxie.metrics._clustering_information",
             "pair_confusion_matrix": "moxie.metrics._clustering",
             "precision_recall_curve": "moxie.metrics._ranking",
             "precision_recall_fscore_support": "moxie.metrics._precision_recall",
@@ -741,14 +750,24 @@
             "root_mean_squared_error": "moxie.metrics._regression",
             "root_mean_squared_error_raw": "moxie.metrics._regression",
             "top_k_accuracy_score": "moxie.metrics._ranking",
+            "v_measure_score": "moxie.metrics._clustering_information",
             "zero_one_loss": "moxie.metrics._classification"
           },
           "moxie.metrics.cluster": {
+            "adjusted_mutual_info_score": "moxie.metrics._clustering_information",
             "adjusted_rand_score": "moxie.metrics._clustering",
+            "completeness_score": "moxie.metrics._clustering_information",
             "contingency_matrix": "moxie.metrics._clustering",
+            "entropy": "moxie.metrics._clustering_information",
+            "expected_mutual_information": "moxie.metrics._clustering_information",
             "fowlkes_mallows_score": "moxie.metrics._clustering",
+            "homogeneity_completeness_v_measure": "moxie.metrics._clustering_information",
+            "homogeneity_score": "moxie.metrics._clustering_information",
+            "mutual_info_score": "moxie.metrics._clustering_information",
+            "normalized_mutual_info_score": "moxie.metrics._clustering_information",
             "pair_confusion_matrix": "moxie.metrics._clustering",
-            "rand_score": "moxie.metrics._clustering"
+            "rand_score": "moxie.metrics._clustering",
+            "v_measure_score": "moxie.metrics._clustering_information"
           },
           "moxie.utils": {
             "FittedState": "moxie.utils.validation",

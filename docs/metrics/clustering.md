@@ -39,6 +39,56 @@ Fowlkes–Mallows returns zero when no pair is joined in both partitions.
 Pair counts and scores track observed joints using memory linear in sample
 count, even when both partitions have a separate group for every sample.
 
+## Information scores
+
+Import `mutual_info_score`, `normalized_mutual_info_score`,
+`adjusted_mutual_info_score`, `homogeneity_score`, `completeness_score`,
+`v_measure_score`, and `homogeneity_completeness_v_measure` from either
+`moxie.metrics` or `moxie.metrics.cluster`. The combined function returns a
+`Tuple[Float64, Float64, Float64]` in that order. The normalized and adjusted
+scores accept `average_method="min"`, `"geometric"`, `"arithmetic"` (default),
+or `"max"`. V-measure accepts a finite nonnegative `beta` and defaults to
+`1.0`. Greater beta puts more weight on completeness. At beta zero, a
+positive homogeneity with zero completeness raises `ZeroDivisionError:`
+as in scikit-learn.
+
+```mojo
+from moxie.metrics import adjusted_mutual_info_score, mutual_info_score
+from moxie.metrics.cluster import contingency_matrix, expected_mutual_information
+
+def main() raises:
+    var truth: List[Int] = [0, 0, 1, 2]
+    var clusters: List[String] = ["red", "red", "blue", "blue"]
+    var counts = contingency_matrix(truth, clusters)
+    print(mutual_info_score(contingency=counts))
+    print(expected_mutual_information(counts, len(truth)))
+    print(adjusted_mutual_info_score(truth, clusters))
+```
+
+The label-based scores accept the same partition types as the pair scores.
+Mutual information and `moxie.metrics.cluster.entropy` return nats. Entropy
+preserves the pinned empty-input value of one and emits no Python deprecation
+warning. For two empty partitions, standalone mutual information raises
+`ValueError:` while the normalized scores and the homogeneity, completeness,
+and V-measure tuple return ones.
+
+With precomputed data, call `mutual_info_score(contingency=counts)` without
+label arguments. The contingency overload and `expected_mutual_information`
+accept nonempty rank-two Int64 arrays, including strided views. They require
+nonnegative counts with an Int64 total. The latter also requires `n_samples`
+to equal the total.
+
+The label path visits only observed joint assignments. Expected mutual
+information groups repeated marginal sizes and sums normalized hypergeometric
+mass ratios starting at the mode. This avoids the reference implementation's
+subtraction of log factorials. For adjusted mutual information, a partition
+of all singleton clusters fixes the overlap with the other partition. If
+the other partition has more than one cluster, `average_method="min"`
+returns one at the resulting zero denominator. Other normalizers return zero
+when they have a positive denominator. This makes the degenerate case
+deterministic where the pinned reference can vary with rounding.
+See [Vinh, Epps and Bailey (2010)](https://jmlr.org/papers/v11/vinh10a.html).
+
 ## Validation
 
 Use the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and a Python environment
@@ -47,8 +97,10 @@ with the pinned scikit-learn build.
 ```bash
 python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
 mojo build -I builds/deps tests/metrics/clustering.mojo -o builds/metrics/clustering
+mojo build -I builds/deps tests/metrics/clustering_information.mojo -o builds/metrics/clustering_information
 mojo build -I builds/deps tests/metrics/scorer.mojo -o builds/metrics/scorer
 python tests/metrics/clustering_parity.py builds/metrics/clustering builds/metrics/scorer
+python tests/metrics/clustering_information_parity.py builds/metrics/clustering_information builds/metrics/scorer
 ```
 
 The comparator verifies the installed oracle source against the pinned
@@ -59,3 +111,11 @@ reordering, split and merged clusters, rectangular outputs, epsilon,
 strides, invalid inputs, and 100,000-sample cases for integer overflow and
 high cluster cardinality. Three GaussianNB cross-validation folds exercise
 adjusted Rand through `model_selection.TypedScorer`. See the [reference source](https://github.com/scikit-learn/scikit-learn/blob/4358542a1bd39af2e7e1cbace8b9fed067473c5b/sklearn/metrics/cluster/_supervised.py).
+
+The information-score comparator uses absolute tolerance `1e-13`, relaxed
+to `5e-12` for the repeated 1,870-sample fixture to account for cancellation
+in the reference's log-factorial calculation. It covers all four
+normalizers, empty and constant partitions, independence, reversed and
+strided inputs, precomputed counts with a zero margin, and 100,000 distinct
+labels. Three GaussianNB cross-validation folds exercise adjusted mutual
+information through `model_selection.TypedScorer`.

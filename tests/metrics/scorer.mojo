@@ -3,6 +3,7 @@ from std.testing import assert_false
 
 from moxie.metrics import (
     accuracy_score,
+    adjusted_mutual_info_score,
     adjusted_rand_score,
     balanced_accuracy_score,
     f1_score,
@@ -30,6 +31,8 @@ struct AgreementScorer(TypedScorer):
         self, estimator: Classifier, X: Dense, y: Labels, metadata: Self.Metadata
     ) raises -> Float64:
         var prediction = estimator.predict(X)
+        if self.metric == "adjusted_mutual_info":
+            return adjusted_mutual_info_score(y, prediction)
         if self.metric == "adjusted_rand":
             return adjusted_rand_score(y, prediction)
         if self.metric == "balanced_accuracy":
@@ -110,3 +113,10 @@ def main() raises:
     )
     assert_false(model.__sklearn_is_fitted__())
     print("cv_ari", ari_scores[Item(0)], ari_scores[Item(1)], ari_scores[Item(2)])
+
+    var ami_scores = cross_val_score[Adapter](
+        model, X, y, Adapter(), AgreementScorer("adjusted_mutual_info"), splits, None, None,
+        error_score=ErrorPolicy(True, 0),
+    )
+    assert_false(model.__sklearn_is_fitted__())
+    print("cv_ami", ami_scores[Item(0)], ami_scores[Item(1)], ami_scores[Item(2)])

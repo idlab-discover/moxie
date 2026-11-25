@@ -9,6 +9,7 @@ import sklearn
 from sklearn import config_context
 from sklearn.metrics import (
     accuracy_score,
+    adjusted_mutual_info_score,
     adjusted_rand_score,
     balanced_accuracy_score,
     classification_report,
@@ -70,6 +71,7 @@ def verify_oracle(*, regression=False, log_loss=False, ranking=False, clustering
         ]
     if clustering:
         paths = [
+            "metrics/cluster/_expected_mutual_info_fast.pyx",
             "metrics/cluster/_supervised.py",
             "utils/_array_api.py",
             "utils/_param_validation.py",
@@ -631,6 +633,7 @@ def main():
         "cv_balanced": cv_scores(balanced_accuracy_score),
         "cv_f1": cv_scores(f1_score),
         "cv_ari": cv_scores(adjusted_rand_score, weighted=False),
+        "cv_ami": cv_scores(adjusted_mutual_info_score, weighted=False),
     }
     compare(native_output(args.scorer), scores)
     if args.classification_report is not None:

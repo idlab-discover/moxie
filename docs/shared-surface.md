@@ -54,9 +54,10 @@ and multilabel targets, multilabel coverage error, label ranking average
 precision, label ranking loss, and discounted and normalized discounted
 cumulative gain. [Dense clustering agreement](metrics/clustering.md) covers
 contingency and pair confusion matrices, Rand and adjusted Rand scores, and
-Fowlkes–Mallows. Remaining work includes information-theoretic and internal
-clustering scores, pairwise kernels and distances, scorer factories, and
-display objects.
+Fowlkes–Mallows, mutual information and its normalized and adjusted variants,
+and homogeneity, completeness, and V-measure. Remaining work includes internal
+clustering scores, pairwise kernels and distances, scorer factories, and display
+objects.
 
 ## `sklearn.datasets`
 

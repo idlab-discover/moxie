@@ -1,0 +1,65 @@
+# Dense binary ranking metrics
+
+The following functions are available from `moxie.metrics`.
+
+| Function | Result and options |
+| --- | --- |
+| `roc_curve(y_true, y_score)` | `RocCurve` with `fpr`, `tpr` and descending `thresholds`. The first threshold is positive infinity. `drop_intermediate=True` removes redundant points. |
+| `precision_recall_curve(y_true, y_score)` | `PrecisionRecallCurve` with `precision`, `recall` and ascending `thresholds`. The final precision and recall are 1 and 0, with no corresponding threshold. Set `drop_intermediate=True` to prune redundant points. |
+| `roc_auc_score(y_true, y_score)` | Float64 area under the ROC curve. The greater label is positive. Set `max_fpr` in (0, 1] for standardized partial area. |
+| `average_precision_score(y_true, y_score)` | Float64 average precision using recall increments as weights. The default positive label is 1. |
+| `auc(x, y)` | Float64 trapezoidal area. The x coordinates must be monotonic in either direction and contain at least two points. |
+
+The two curve functions infer positive label 1 from `{0, 1}` or `{-1, 1}`
+and their nonempty subsets. Pass `pos_label` explicitly for other domains,
+including string domains and one-vs-rest curves from multiclass labels.
+Average precision also accepts `pos_label`. ROC AUC and average precision
+require binary targets in this API.
+
+Targets use an Int64, Float32 or Float64 NuMojo vector or one-column matrix,
+`List[Int]`, `List[String]`, or a one-column `StringTarget`. Floating
+labels must represent integers in the Int64 range. Scores use a finite
+Float32 or Float64 NuMojo vector or one-column matrix. The coordinates for
+`auc` accept those same float dtypes and shapes. Curves return named Float64
+arrays, and arithmetic widens to Float64, including for Float32 inputs.
+Warnings for absent classes go to stderr. Undefined ROC axes and ROC AUC
+for a one-class target return NaN.
+
+All four ranking functions accept an optional Float64 sample-weight vector.
+Zero-weight rows do not contribute thresholds or counts. All-zero and nonfinite
+weights raise errors. Tied scores are grouped before calculating rates; the sort
+preserves input order within ties. Inputs are read through their NuMojo strides.
+
+For a `TypedScorer`, pass a vector of positive-class probabilities or decision
+values and forward the scorer's sample-weight metadata. See the [weighted
+GaussianNB composition](../../tests/metrics/ranking_scorer.mojo).
+
+## Numerical operations
+
+Numax `core.sorting.argsort` uses MAX tensors and returns ascending indices.
+NuMojo `argsort` also returns ascending indices. Reversing ascending indices
+would reverse tied samples and change weighted accumulation order. The Mojo
+standard library sort orders a compact list of score/index pairs by decreasing
+score and increasing index. The owner-local scan groups ties and accumulates
+both weighted counts in one pass. A separate Numax `stats.cumsum` for each
+count would materialize both per-row weight sequences and both prefix arrays.
+The curve construction and trapezoidal integration use Float64 arithmetic.
+
+## Validation
+
+With the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and live assembly inputs:
+
+```bash
+python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
+mojo build -I builds/deps tests/metrics/ranking.mojo -o builds/metrics/ranking
+mojo build -I builds/deps tests/metrics/ranking_scorer.mojo -o builds/metrics/ranking_scorer
+python tests/metrics/ranking_parity.py builds/metrics/ranking builds/metrics/ranking_scorer
+```
+
+Run the comparison with the Python environment containing the pinned
+scikit-learn build. The comparison covers thresholds, pruning, ties, signed
+and zero weights, strided scores, string and large Int64 labels, warnings,
+partial AUC, invalid inputs, and weighted cross-validation. Float64 cases use
+an absolute tolerance of `1e-14` for reduction-order differences. The
+unweighted Float32 precision-recall and scalar cases allow `5e-8` on precision, recall and area scores
+for the reference's Float32 divisions.

@@ -63,13 +63,23 @@ Single-output `moxie.dummy.DummyClassifier` works through the adapter with
 integer-valued native labels and either feature dtype.
 `moxie.neighbors.KNeighborsClassifier` works with dense feature matrices and
 an explicit Int64 array target type. See [KNN composition](family.md#k-nearest-neighbors-components).
-`tests/multiclass/production_parity.py` compares all three wrappers around
-these production components against pinned sklearn. Pass `--group tree`, `--group svc`,
+`moxie.kernel_ridge.KernelRidge` works directly in OvR and OvO with
+Float32 or Float64 features. The wrappers fit exact 0/1 codes in the
+regressor's floating target dtype and read either dtype of its native
+prediction variant. For example, use `OneVsOneClassifier(KernelRidge())`
+with Float64 features, or `OneVsRestClassifier[KernelRidge[DType.float32],
+DType.float32](KernelRidge[DType.float32]())` with Float32 features.
+OutputCode requires a decision or probability method, as in sklearn.
+
+`tests/multiclass/production_parity.py` compares these production
+compositions against pinned sklearn. Pass `--group tree`, `--group svc`,
 `--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
-`--group dummy` or `--group knn` to
+`--group dummy`, `--group knn` or `--group kernel-ridge` to
 check one component after assembly. The SVC group checks RBF margins in all three
 wrappers, OvR with probability enabled, and OvO with a precomputed kernel,
 including the training indices retained for each class pair.
+The KernelRidge group covers linear and precomputed kernels in OvR and OvO,
+including OvO's retained pairwise training indices.
 The QDA group checks the default SVD solver and the eigen solver with fixed
 shrinkage, including the signed decision margins used by OutputCode.
 The GaussianNB group checks the reference's string OvO incremental error, then

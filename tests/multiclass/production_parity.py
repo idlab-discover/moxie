@@ -11,6 +11,7 @@ wraps real Moxie estimators and their sklearn counterparts:
   `QuadraticDiscriminantAnalysis`, and
   `moxie.naive_bayes.GaussianNB` through `BinaryAdapter` for the native List
   targets. GaussianNB also exercises incremental OvR and OvO updates.
+- `moxie.kernel_ridge.KernelRidge` with native floating targets in OvR and OvO.
 - `moxie.dummy.DummyClassifier` with integer-valued native labels through
   `BinaryAdapter`.
 - `moxie.neighbors.KNeighborsClassifier` with Int64 array component targets
@@ -32,6 +33,9 @@ Tolerances:
 - tree probabilities are leaf class frequencies (exact ratios of small
   integers) and must agree within 1e-15; OvO tree decisions combine them with
   votes through one division, allowed 1e-14 relative;
+- KernelRidge responses: 3e-9 relative / 1e-11 absolute for Float64,
+  2e-4 relative / 1e-5 absolute for Float32. Native Cholesky and kernel
+  arithmetic differ in accumulation order from scipy/NumPy.
 - Dummy prior probabilities use the same tolerance for small count ratios.
 - LinearSVC uses the primal solver with tol=1e-9. Allow 1e-7 relative / 1e-8
   absolute for decision values because of reduction order and stopping;
@@ -66,6 +70,7 @@ import sklearn
 from sklearn import discriminant_analysis, naive_bayes
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from sklearn.dummy import DummyClassifier
+from sklearn.kernel_ridge import KernelRidge
 from sklearn.linear_model import RidgeClassifier
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier, _predict_binary
 from sklearn.naive_bayes import GaussianNB
@@ -80,6 +85,8 @@ TOLERANCE = {
     "ridge64": (1e-9, 1e-11),
     "ridge32": (2e-4, 1e-5),
     "tree": (1e-14, 1e-15),
+    "kernel-ridge64": (3e-9, 1e-11),
+    "kernel-ridge32": (2e-4, 1e-5),
     "linear-svc": (1e-7, 1e-8),
     "svc": (3e-5, 3e-6),
     "lda64": (1e-9, 1e-11),
@@ -115,6 +122,11 @@ COMPONENTS = {
                   'BinaryAdapter(QuadraticDiscriminantAnalysis[{dtype}](solver="eigen", shrinkage=0.1))'),
     "gaussian-nb": (GaussianNB,
                     "BinaryAdapter(GaussianNB[IntListDomain, {dtype}]())"),
+    "kernel-ridge": (KernelRidge, "KernelRidge[{dtype}]()"),
+    "kernel-ridge-precomputed": (
+        lambda: KernelRidge(kernel="precomputed"),
+        'KernelRidge[{dtype}](kernel="precomputed")',
+    ),
     "dummy": (DummyClassifier,
               "BinaryAdapter(DummyClassifier[dtype={dtype}]())"),
     "knn": (lambda: KNeighborsClassifier(n_neighbors=3),
@@ -142,6 +154,8 @@ COMPONENT_TYPE = {
     "qda": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
     "qda-eigen": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
     "gaussian-nb": "BinaryAdapter[GaussianNB[IntListDomain, {dtype}]]",
+    "kernel-ridge": "KernelRidge[{dtype}]",
+    "kernel-ridge-precomputed": "KernelRidge[{dtype}]",
     "dummy": "BinaryAdapter[DummyClassifier[dtype={dtype}]]",
     "knn": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
     "knn-distance": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
@@ -150,7 +164,9 @@ COMPONENT_TYPE = {
 }
 SVC_COMPONENTS = ("svc", "svc-probability", "svc-precomputed")
 KNN_PRECOMPUTED = ("knn-precomputed", "knn-precomputed-distance")
-PAIRWISE_COMPONENTS = ("svc-precomputed", *KNN_PRECOMPUTED)
+KERNEL_RIDGE_COMPONENTS = ("kernel-ridge", "kernel-ridge-precomputed")
+OVO_ONLY_COMPONENTS = ("svc-precomputed", *KNN_PRECOMPUTED)
+PAIRWISE_COMPONENTS = (*OVO_ONLY_COMPONENTS, "kernel-ridge-precomputed")
 OUTPUT_CODE_RESPONSE = {
     "tree": ("predict_proba", "response[0][Item(i, 1)]"),
     "tree-depth2": ("predict_proba", "response[0][Item(i, 1)]"),
@@ -172,7 +188,9 @@ def cases(components):
         for component in components:
             if component == "svc-probability" and wrapper != "ovr":
                 continue
-            if component in PAIRWISE_COMPONENTS and wrapper != "ovo":
+            if component in KERNEL_RIDGE_COMPONENTS and wrapper == "oc":
+                continue
+            if component in OVO_ONLY_COMPONENTS and wrapper != "ovo":
                 continue
             for k in (2, 3, 5):
                 for labels in ("int64", "float64", "string", "float32-features"):
@@ -195,7 +213,7 @@ def cases(components):
                         target = (y * 3 - 7).astype(np.float64)
                     else:
                         target = y * 3 - 7
-                    if component == "svc-precomputed":
+                    if component in ("svc-precomputed", "kernel-ridge-precomputed"):
                         X, Xt = X @ X.T, Xt @ X.T
                     if component in KNN_PRECOMPUTED:
                         X, Xt = (
@@ -250,7 +268,9 @@ def reference(c):
         assert not hasattr(model, "predict_proba")
     if c["wrapper"] == "ovr" and hasattr(model, "predict_proba"):
         out["proba"] = model.predict_proba(c["Xt"]).tolist()
-    if c["component"] in PAIRWISE_COMPONENTS:
+    if c["component"] in KERNEL_RIDGE_COMPONENTS and c["wrapper"] == "ovr":
+        out["scores"] = np.array([e.predict(c["Xt"]) for e in model.estimators_]).T.tolist()
+    if c["component"] in PAIRWISE_COMPONENTS and c["wrapper"] == "ovo":
         out["pairwise_indices"] = [indices.tolist() for indices in model.pairwise_indices_]
     if c["wrapper"] == "oc":
         out["code_book"] = model.code_book_.tolist()
@@ -278,6 +298,7 @@ def native_source(all_cases, expected):
 from moxie.multiclass import BinaryAdapter, OneVsOneClassifier, OutputCodeClassifier, StringLabels, StringTarget
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from moxie.dummy import DummyClassifier
+from moxie.kernel_ridge import KernelRidge
 from moxie.linear_model import RidgeClassifier
 from moxie.naive_bayes import GaussianNB, IntListDomain
 from moxie.neighbors import KNeighborsClassifier
@@ -350,6 +371,16 @@ def emit(name: String, y: StringTarget) raises:
             body.append("""    print('"n_pairs":', len(m.pairwise_indices_.value()), ',')""")
             for pair in range(len(ref["pairwise_indices"])):
                 body.append(f"    emit('pairwise_{pair}', m.pairwise_indices_.value()[{pair}])")
+        if c["component"] in KERNEL_RIDGE_COMPONENTS and c["wrapper"] == "ovr":
+            body += [
+                "    var scores = NDArray[DType.float64](Shape(Xt.shape[0], len(m.estimators_)))",
+                "    for k in range(len(m.estimators_)):",
+                "        var response = m.estimators_[k].estimator().predict(Xt)",
+                f"        ref values = response[NDArray[{dtype}]]",
+                "        for i in range(Xt.shape[0]):",
+                "            scores[Item(i, k)] = Float64(values[Item(i)])",
+                "    emit('scores', scores)",
+            ]
         if "code_book" in ref:
             body.append("    emit('code_book', m.code_book_)")
             if c["component"] in OUTPUT_CODE_RESPONSE:
@@ -376,6 +407,8 @@ def emit(name: String, y: StringTarget) raises:
 
 
 def tolerance(c, key):
+    if c["component"] in KERNEL_RIDGE_COMPONENTS:
+        return TOLERANCE["kernel-ridge32" if c["dtype"] == "float32" else "kernel-ridge64"]
     if c["component"] == "linear-svc":
         return TOLERANCE["linear-svc"]
     if c["component"] in SVC_COMPONENTS:
@@ -413,6 +446,7 @@ def main():
         "lda": ("lda",),
         "qda": ("qda", "qda-eigen"),
         "gaussian-nb": ("gaussian-nb",),
+        "kernel-ridge": KERNEL_RIDGE_COMPONENTS,
         "dummy": ("dummy",),
         "knn": ("knn", "knn-distance"),
         "knn-precomputed": KNN_PRECOMPUTED,
@@ -442,6 +476,12 @@ def main():
             assert Path(inspect.getfile(neighbors_classification)).read_bytes() == (
                 REFERENCE / "sklearn/neighbors/_classification.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
+        if group == "kernel-ridge":
+            assert Path(inspect.getfile(KernelRidge)).read_bytes() == (
+                REFERENCE / "sklearn/kernel_ridge.py"
+            ).read_bytes(), "install the pinned local scikit-learn checkout"
+            with np.testing.assert_raises_regex(ValueError, "estimator"):
+                OutputCodeClassifier(KernelRidge()).fit([[0.0], [1.0]], [0, 1])
         batch = cases(components)
         if group == "gaussian-nb":
             assert Path(inspect.getfile(naive_bayes)).read_bytes() == (
@@ -476,7 +516,7 @@ def main():
                 for pair, indices in enumerate(ref["pairwise_indices"])
             )
         for key in ("decision", "proba", "scores"):
-            if key in ref and (key != "scores" or c["component"] in OUTPUT_CODE_RESPONSE):
+            if key in ref and (key != "scores" or c["component"] in (*OUTPUT_CODE_RESPONSE, *KERNEL_RIDGE_COMPONENTS)):
                 a, b = np.asarray(ref[key], float), np.asarray(out.get(key, []), float)
                 rtol, atol = tolerance(c, key)
                 checks[key] = a.shape == b.shape and np.allclose(b, a, rtol=rtol, atol=atol)

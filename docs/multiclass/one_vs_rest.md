@@ -29,12 +29,15 @@ See [examples/multiclass_one_vs_rest.mojo](../../examples/multiclass_one_vs_rest
 | `dtype` | Feature dtype; `E.Input` must be `NDArray[dtype]` |
 | `label` | Class label dtype: `int64`, `float32` or `float64` |
 
-`E.Target` must be `NDArray[DType.int64]`: each component receives one 0/1
-column, exactly as sklearn's `LabelBinarizer` produces. Component decision
+Each classifier receives a rank-one `NDArray[DType.int64]` of 0/1
+codes from one label column. Regressors may additionally declare
+`NDArray[DType.float32]` or `NDArray[DType.float64]` targets. Moxie converts
+the codes exactly to the declared dtype before fitting. Component decision
 values must be `NDArray[float32/float64]` of shape `(n,)` or `(n, 1)`.
 Probabilities may be a dense `(n, 2)` Float32 or Float64 array or a
 `List[NDArray[float64]]` containing one such Float64 matrix.
-Regressor predictions must be `NDArray[float32/float64]`
+Regressor predictions may be a Float32 or Float64 array or a
+`Variant[NDArray[DType.float32], NDArray[DType.float64]]`
 of shape `(n,)` (an `(n, 1)` column is also flattened). Incompatible dtypes
 fail to compile; malformed score shapes raise `ValueError`.
 
@@ -57,8 +60,7 @@ For regressor components, a prediction score comes from `predict(X)`, even
 when the component also provides `decision_function`. For classifier components,
 it comes from `decision_function` when available, otherwise from
 `predict_proba(X)[:, 1]`. The wrapper remains a classifier: its `score` computes
-accuracy, and each component is trained on integer 0/1 targets. A regressor must
-therefore accept `NDArray[int64]` targets. Public `decision_function` and
+accuracy. Public `decision_function` and
 `predict_proba` retain their component-method semantics and compile-time
 availability; neither method is synthesized from regressor predictions.
 

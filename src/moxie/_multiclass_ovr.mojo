@@ -17,6 +17,8 @@ from moxie.base import (
 )
 from moxie._multiclass_binary import (
     BinaryTarget,
+    SupportsBinaryTarget,
+    fit_binary_target,
     binary_confidence,
     predict_binary,
     binary_threshold,
@@ -110,8 +112,9 @@ struct OneVsRestClassifier[
 ):
     """One-vs-the-rest (OvR) multiclass strategy: one binary classifier per class.
 
-    `E` is a binary classifier or regressor taking `NDArray[dtype]` features and `NDArray[int64]`
-    0/1 targets. Prediction uses the component's `decision_function` when `E`
+    `E` takes `NDArray[dtype]` features and 0/1 targets. Classifiers take
+    `NDArray[int64]`; regressors can also take Float32 or Float64 arrays.
+    Prediction uses the component's `decision_function` when a classifier
     provides one, otherwise `predict_proba(X)[:, 1]`; regressors use `predict(X)`
     with a binary threshold of 0.5. `decision_function` and
     `predict_proba` are available exactly when `E` provides them.
@@ -146,8 +149,8 @@ struct OneVsRestClassifier[
         comptime assert Self.E.Input == NDArray[Self.dtype], (
             "OneVsRestClassifier component Input must be NDArray[dtype]"
         )
-        comptime assert Self.E.Target == BinaryTarget, (
-            "OneVsRestClassifier component Target must be NDArray[DType.int64]"
+        comptime assert SupportsBinaryTarget[Self.E], (
+            "component Target must be NDArray[DType.int64] or a Float32/Float64 NDArray for regressors"
         )
         comptime assert conforms_to(Self.E, ClassifierMixin) or conforms_to(Self.E, RegressorMixin), (
             "OneVsRestClassifier requires a classifier or regressor component"
@@ -274,7 +277,7 @@ struct OneVsRestClassifier[
                     if Int(codes[Item(i)]) == positive:
                         binary[Item(i)] = 1
                 var component = clone(template)
-                component.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](binary))
+                fit_binary_target(component, rebind[Self.E.Input](X), binary)
                 return BinaryComponent[Self.E](component^)
 
             components = fit_components[BinaryComponent[Self.E]](fit_column, n_columns, workers)
@@ -407,7 +410,7 @@ struct OneVsRestClassifier[
             if constant:
                 return BinaryComponent[Self.E](constant=first, n_features=n_features)
             var component = clone(template)
-            component.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](binary))
+            fit_binary_target(component, rebind[Self.E.Input](X), binary)
             return BinaryComponent[Self.E](component^)
 
         var components = fit_components[BinaryComponent[Self.E]](fit_column, n_labels, workers)

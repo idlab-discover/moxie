@@ -5,10 +5,36 @@ import numojo as nm
 from moxie._labels import StringTarget
 from max.algorithm import parallelize
 from std.sys import num_logical_cores
-from moxie.base import DecisionFunction, Predictor, ProbabilityPredictor, RegressorMixin
+from std.utils import Variant
+from moxie.base import DecisionFunction, Predictor, ProbabilityPredictor, RegressorMixin, SupervisedEstimator
 
 comptime BinaryTarget = NDArray[DType.int64]
 """Component targets: 0/1 for OvR/OvO, or -1/+1 for margin-based output codes."""
+
+
+comptime FloatingPrediction = Variant[NDArray[DType.float32], NDArray[DType.float64]]
+comptime SupportsBinaryTarget[E: SupervisedEstimator] = E.Target == BinaryTarget or (
+    conforms_to(E, RegressorMixin)
+    and (E.Target == NDArray[DType.float32] or E.Target == NDArray[DType.float64])
+)
+comptime SupportsRegressorPrediction[E: Predictor] = (
+    E.Prediction == NDArray[DType.float32]
+    or E.Prediction == NDArray[DType.float64]
+    or E.Prediction == FloatingPrediction
+)
+
+
+def fit_binary_target[E: SupervisedEstimator](
+    mut estimator: E, X: E.Input, codes: BinaryTarget,
+) raises:
+    """Fit with exact 0/1 codes in the component's native target dtype."""
+    comptime assert SupportsBinaryTarget[E], "unsupported binary component target"
+    comptime if E.Target == BinaryTarget:
+        _ = estimator.fit(X, rebind[E.Target](codes))
+    else:
+        comptime target_dtype = DType.float32 if E.Target == NDArray[DType.float32] else DType.float64
+        var target = codes.astype[target_dtype]()
+        _ = estimator.fit(X, rebind[E.Target](target))
 
 
 def n_workers(n_jobs: Optional[Int], n_tasks: Int) raises -> Int:
@@ -122,8 +148,13 @@ def predict_binary[E: Predictor, rank_one: Bool = False](estimator: E, X: E.Inpu
             return float_vector[DType.float64, rank_one](rebind_var[NDArray[DType.float64]](estimator.predict(X)), n_samples)
         elif E.Prediction == NDArray[DType.float32]:
             return float_vector[DType.float32, rank_one](rebind_var[NDArray[DType.float32]](estimator.predict(X)), n_samples)
+        elif E.Prediction == FloatingPrediction:
+            var prediction = rebind_var[FloatingPrediction](estimator.predict(X))
+            if prediction.isa[NDArray[DType.float32]]():
+                return float_vector[DType.float32, rank_one](prediction[NDArray[DType.float32]], n_samples)
+            return float_vector[DType.float64, rank_one](prediction[NDArray[DType.float64]], n_samples)
         else:
-            comptime assert False, "regressor predictions must be NDArray[float32/float64]"
+            comptime assert False, "regressor predictions must be Float32 or Float64 arrays or their Variant"
     else:
         return binary_confidence(estimator, X, n_samples)
 

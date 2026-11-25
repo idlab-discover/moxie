@@ -16,6 +16,9 @@ REFERENCE = ROOT.parents[2] / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 OUT = ROOT / 'builds/parity'
 LOGISTIC_SEED = 2801
+IRIS_DATA = 'sklearn/datasets/data/iris.csv'
+RELEASE_HIGHLIGHT = 'examples/release_highlights/plot_release_highlights_0_24_0.py'
+RELEASE_HIGHLIGHT_SEED = 42
 LOGISTIC_TOLERANCES = {
     'float64': {'probability': 2e-5, 'decision_or_log_probability': 1e-4},
     'float32': {'probability': 9e-4, 'decision_or_log_probability': 3e-3},
@@ -27,11 +30,16 @@ DIRECT_SVC_SEED = 2803
 DIRECT_SVC_TOLERANCE = 3e-5
 
 
-def reference(name, relative):
+def pinned_source(relative):
     path = REFERENCE / relative
     expected = subprocess.check_output(['git', '-C', str(REFERENCE), 'show', REVISION + ':' + relative])
     if path.read_bytes() != expected:
         raise RuntimeError(f'reference source drift: {relative}')
+    return path
+
+
+def reference(name, relative):
+    path = pinned_source(relative)
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -183,6 +191,37 @@ def logistic_cases(training, logistic):
                 '        _ = model.predict(Q)',
             ]
             yield name, '\n'.join(lines)
+
+
+def release_highlight_case(training, logistic):
+    # Replay the pinned 0.24 self-training example with both estimator defaults.
+    # The gallery source now uses LogisticRegression and masks 30% of Iris.
+    pinned_source(RELEASE_HIGHLIGHT)
+    iris = np.loadtxt(pinned_source(IRIS_DATA), delimiter=',', skiprows=1)
+    X = iris[:, :-1]
+    truth = iris[:, -1].astype(int)
+    targets = truth.copy()
+    targets[np.random.RandomState(RELEASE_HIGHLIGHT_SEED).rand(len(truth)) < .3] = -1
+    model = training.SelfTrainingClassifier(logistic()).fit(X, targets)
+    name = 'release_highlight_iris_logistic'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        '    var base = LogisticRegressionAdapter(LogisticRegression())',
+        '    var model = SelfTrainingClassifier[type_of(base)](base^)',
+        f'    _ = model.fit(X, {ints(targets)})',
+        f'    assert_equal(model.classes_, {ints(model.classes_)})',
+        f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
+        f'    assert_equal(model.n_iter_, {model.n_iter_})',
+        f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
+        f'    assert_equal(model.predict(X), {ints(model.predict(X))})',
+        f'    var expected = {ints(model.transduction_)}',
+        '    for i in range(len(expected)):',
+        '        if expected[i] == -1:',
+        '            assert_true(not model.transduction_[i])',
+        '        else:',
+        '            assert_equal(model.transduction_[i].value(), expected[i])',
+    ]
+    return name, '\n'.join(lines)
 
 
 def svc_reference():
@@ -470,6 +509,7 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
     for name, code in [
         k_best_boundary_case(training, graph),
         *logistic_cases(training, logistic),
+        release_highlight_case(training, logistic),
         *calibrated_svc_cases(training, calibration, svc),
         *direct_svc_cases(training, svc),
     ]:
@@ -494,6 +534,9 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
     manifest['tolerances']['direct_svc'] = DIRECT_SVC_TOLERANCE
     manifest['logistic_seed'] = LOGISTIC_SEED
     manifest['tolerances']['logistic'] = LOGISTIC_TOLERANCES
+    manifest['release_highlight_seed'] = RELEASE_HIGHLIGHT_SEED
+    for path in (IRIS_DATA, RELEASE_HIGHLIGHT):
+        manifest['source_hashes'][path] = hashlib.sha256((REFERENCE / path).read_bytes()).hexdigest()
     (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     if result.returncode:
         print(result.stdout[-3000:],result.stderr[-4000:]);raise RuntimeError('native parity failed; see builds/parity/native.log')

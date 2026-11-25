@@ -126,11 +126,15 @@ by default. Custom regex patterns raise.
 `strip_accents="ascii"` keeps the ASCII characters after Unicode 16.0 NFKD
 decomposition. `strip_accents="unicode"` keeps characters whose canonical
 combining class is zero after decomposition. Both modes run after lowercasing
-and before tokenization. Custom preprocessors and custom analyzers replace
-the built-in preprocessing. For a custom accent function, use a typed
-`preprocessor` and include any lowercasing it needs. The
-`strip_accents_ascii(String)`, `strip_accents_unicode(String)`, and
-`strip_tags(String)` functions are available independently.
+and before tokenization. Both vectorizers also accept
+`strip_accents=my_function`, where `my_function` is a capture-free
+`def(String) raises -> String`. The callback receives the lowercased
+document when `lowercase=True`. Custom preprocessors and custom analyzers
+replace the built-in preprocessing, including accent handling.
+The `strip_accents` field in the parameter record uses `TextAccentHandling`
+and accepts direct assignment of a mode string, typed function or `None`.
+The functions `strip_accents_ascii(String)`, `strip_accents_unicode(String)`,
+and `strip_tags(String)` are available independently.
 
 `min_df` and `max_df` take `Int` document counts or `Float64` document
 proportions. `max_features` enforces the feature limit after document-frequency

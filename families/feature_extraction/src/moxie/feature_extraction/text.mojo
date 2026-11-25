@@ -3,7 +3,8 @@
 """Native text feature extraction and explicit unsupported declarations."""
 from moxie.feature_extraction._api_types import APIValue
 from moxie.feature_extraction._count_vectorizer import (
-    CountVectorizer, CountVectorizerParams, DocumentFrequency, TextAnalysis, TextStopWords, TextVocabulary,
+    CountVectorizer, CountVectorizerParams, DocumentFrequency, TextAccentHandling, TextAnalysis,
+    TextStopWords, TextVocabulary,
 )
 from moxie.feature_extraction._text_analysis import (
     DocumentAnalyzer,

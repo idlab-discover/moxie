@@ -8,10 +8,12 @@ import warnings
 import numpy as np
 
 from count_parity import (
+    ACCENT_CALLBACK,
     FILE_HELPER,
     document_expression,
     file_fixtures,
     literal,
+    prefix_marker,
     reference_documents,
     reference_text,
 )
@@ -104,6 +106,7 @@ def main():
         {"vocabulary": ["tea", "café", "absent"], "smooth_idf": False},
         {"strip_accents": "ascii", "lowercase": False},
         {"strip_accents": "unicode", "analyzer": "char_wb", "ngram_range": (1, 2)},
+        {"strip_accents": prefix_marker, "lowercase": True},
     ])
     cases = [mojo_case(i, reference, train, query, **params) for i, params in enumerate(settings)]
     train_files, query_files = file_fixtures("utf-8")
@@ -118,7 +121,9 @@ def main():
         "from moxie.feature_extraction.text import TfidfTransformer",
         "from moxie.base import clone\nfrom moxie.feature_extraction.text import TfidfVectorizer",
     )
-    source.write_text("\n\n".join([FILE_HELPER, header, *cases, f"def main() raises:\n{calls}\n"]), encoding="utf-8")
+    source.write_text("\n\n".join(
+        [FILE_HELPER, header, ACCENT_CALLBACK, *cases, f"def main() raises:\n{calls}\n"]
+    ), encoding="utf-8")
     subprocess.run(compiler_command([
         "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
         source, "-o", output,

@@ -19,6 +19,10 @@ def uppercase_only(document: String) raises -> String:
     return String("PRE,", document)
 
 
+def reject_document(document: String) raises -> String:
+    raise Error("accent callback rejected document")
+
+
 def test_configuration_and_lifecycle() raises:
     var model = CountVectorizer()
     var train: List[String] = ["New York new", "York City", "new place"]
@@ -132,6 +136,27 @@ def test_accent_preprocessing() raises:
     assert_equal(invalid.build_preprocessor()("É"), "PRE,É")
     with assert_raises(contains="ValueError: strip_accents"):
         _ = invalid.fit(docs)
+
+    params.strip_accents = uppercase_only
+    params.lowercase = True
+    _ = model.set_params(params)
+    assert_equal(model.build_preprocessor()("CAFÉ"), "PRE,café")
+    var callback_clone = clone(model)
+    assert_false(callback_clone.__sklearn_is_fitted__())
+    assert_equal(callback_clone.build_analyzer()("CAFÉ"), ["PRE", "café"])
+    var bypass = CountVectorizer(strip_accents=reject_document, preprocessor=uppercase_only)
+    assert_equal(bypass.build_preprocessor()("CAFÉ"), "PRE,CAFÉ")
+    var callback_analyzer = CountVectorizer(strip_accents=reject_document, analyzer=split_on_comma)
+    assert_equal(callback_analyzer.build_analyzer()("CAFÉ,ßß"), ["CAFÉ", "ßß"])
+
+    params.strip_accents = reject_document
+    _ = model.set_params(params)
+    with assert_raises(contains="accent callback rejected document"):
+        _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["CAFE", "Cafe", "cafe", "ßß"])
+    params.strip_accents = None
+    _ = model.set_params(params)
+    assert_equal(model.build_preprocessor()("CAFÉ"), "café")
 
 
 def test_validation_and_decode() raises:

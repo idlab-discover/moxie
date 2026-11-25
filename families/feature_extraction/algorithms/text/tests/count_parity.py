@@ -44,6 +44,15 @@ def open_documents(inputs: List[Tuple[String, Int]]) raises -> List[FileHandle]:
 """
 
 
+ACCENT_CALLBACK = """def prefix_marker(document: String) raises -> String:
+    return String("MARKER ", document)
+"""
+
+
+def prefix_marker(document):
+    return "MARKER " + document
+
+
 def file_fixtures(encoding):
     BUILD.mkdir(parents=True, exist_ok=True)
     # The UTF-8 document puts a multibyte character across a read boundary.
@@ -92,6 +101,8 @@ def reference_text():
 
 
 def literal(value):
+    if value is prefix_marker:
+        return "prefix_marker"
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, (list, tuple)):
@@ -261,6 +272,10 @@ def main():
                 len(cases), reference, accent_train, accent_query, inspect=accent_query,
                 strip_accents=mode, analyzer=analyzer, ngram_range=(1, 2),
             ))
+    cases.append(mojo_case(
+        len(cases), reference, accent_train, accent_query, inspect=accent_query,
+        strip_accents=prefix_marker, analyzer="char", ngram_range=(1, 2),
+    ))
     for binary in (False, True):
         cases.append(mojo_case(
             len(cases), reference,
@@ -296,7 +311,7 @@ def main():
         f'    print("count differential case {i}")\n    case_{i}()' for i in range(len(cases))
     )
     source.write_text("\n\n".join(
-        [FILE_HELPER, HEADER, *cases, *extra,
+        [FILE_HELPER, HEADER, ACCENT_CALLBACK, *cases, *extra,
          f"def main() raises:\n{calls}\n    unicode_edges()\n    accent_stripping()\n    tags()\n"]
     ), encoding="utf-8")
     subprocess.run(compiler_command([

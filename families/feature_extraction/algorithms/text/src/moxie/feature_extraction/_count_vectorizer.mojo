@@ -25,15 +25,48 @@ comptime TextVocabulary = Variant[NoneType, List[String], Dict[String, Int]]
 comptime TextAnalysis = Variant[String, TextTokenizer]
 
 
-def _accent_function(option: Optional[String]) raises -> Optional[TextPreprocessor]:
-    if not option:
-        return None
-    var mode = option.value()
-    if mode == "ascii":
-        return strip_accents_ascii
-    if mode == "unicode":
-        return strip_accents_unicode
-    raise Error("ValueError: strip_accents must be ascii, unicode or None")
+struct TextAccentHandling(Copyable, Movable):
+    """A built-in accent mode, a text callback, or no accent handling."""
+
+    var _mode: Optional[String]
+    var _callback: Optional[TextPreprocessor]
+
+    @implicit
+    def __init__(out self, mode: Optional[String]):
+        self._mode = mode.copy()
+        self._callback = None
+
+    @implicit
+    def __init__(out self, mode: String):
+        self = Self(Optional(mode))
+
+    @implicit
+    def __init__(out self, mode: StringLiteral):
+        self = Self(String(mode))
+
+    @implicit
+    def __init__(out self, none: NoneType):
+        self = Self(Optional[String]())
+
+    @doc_hidden
+    @implicit
+    def __init__(out self, none: NoneType._mlir_type):
+        self = Self(Optional[String]())
+
+    @implicit
+    def __init__(out self, callback: TextPreprocessor):
+        self._mode = None
+        self._callback = callback
+
+    def _resolve(self) raises -> Optional[TextPreprocessor]:
+        if not self._mode:
+            return self._callback
+        var mode = self._mode.value()
+        if mode == "ascii":
+            return strip_accents_ascii
+        if mode == "unicode":
+            return strip_accents_unicode
+        raise Error("ValueError: strip_accents must be ascii, unicode, a callable or None")
 
 
 struct CountVectorizerParams(Copyable, Movable):
@@ -42,7 +75,7 @@ struct CountVectorizerParams(Copyable, Movable):
     var input: String
     var encoding: String
     var decode_error: String
-    var strip_accents: Optional[String]
+    var strip_accents: TextAccentHandling
     var lowercase: Bool
     var preprocessor: Optional[TextPreprocessor]
     var tokenizer: Optional[TextTokenizer]
@@ -61,7 +94,7 @@ struct CountVectorizerParams(Copyable, Movable):
         input: String = "content",
         encoding: String = "utf-8",
         decode_error: String = "strict",
-        strip_accents: Optional[String] = None,
+        strip_accents: TextAccentHandling = None,
         lowercase: Bool = True,
         preprocessor: Optional[TextPreprocessor] = None,
         tokenizer: Optional[TextTokenizer] = None,
@@ -206,7 +239,7 @@ struct CountVectorizer[
         input: String = "content",
         encoding: String = "utf-8",
         decode_error: String = "strict",
-        strip_accents: Optional[String] = None,
+        strip_accents: TextAccentHandling = None,
         lowercase: Bool = True,
         preprocessor: Optional[TextPreprocessor] = None,
         tokenizer: Optional[TextTokenizer] = None,
@@ -257,7 +290,7 @@ struct CountVectorizer[
         if params.preprocessor:
             return DocumentPreprocessor(params.lowercase, params.preprocessor)
         return DocumentPreprocessor(
-            params.lowercase, None, _accent_function(params.strip_accents)
+            params.lowercase, None, params.strip_accents._resolve()
         )
 
     def build_tokenizer(self) raises -> DocumentTokenizer:
@@ -359,7 +392,7 @@ struct CountVectorizer[
             raise Error("ValueError: max_features must be positive")
         # Fit checks the option even when a callback replaces preprocessing.
         if self._params.preprocessor or self._params.analyzer.isa[TextTokenizer]():
-            _ = _accent_function(self._params.strip_accents)
+            _ = self._params.strip_accents._resolve()
         check_ngram_range(self._params.ngram_range[0], self._params.ngram_range[1])
         var analyzer = self.build_analyzer()
         check_document_input(analyzer.input, Document == FileHandle)

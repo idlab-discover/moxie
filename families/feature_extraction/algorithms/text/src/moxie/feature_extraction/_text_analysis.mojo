@@ -167,8 +167,53 @@ def _lowercase(document: String) raises -> String:
     return String(from_utf8=Span(output))
 
 
+def _skip_word_characters(bytes: Span[UInt8, _], start: Int, count: Int) -> Int:
+    var offset = start
+    for _ in range(count):
+        # The caller located this word by iterating valid UTF-8 code points.
+        var leading_byte = bytes[offset]
+        if leading_byte < 0x80:
+            offset += 1
+        elif leading_byte < 0xE0:
+            offset += 2
+        else:
+            offset += 3 if leading_byte < 0xF0 else 4
+    return offset
+
+
+def _append_word_matches(
+    document: String, start: Int, end: Int, length: Int,
+    min_length: Int, max_length: Int, start_boundary: Bool, end_boundary: Bool,
+    mut tokens: List[String],
+):
+    if length < min_length:
+        return
+    if length <= max_length:
+        tokens.append(String(document[byte=start:end]))
+        return
+    var bytes = document.as_bytes()
+    if end_boundary:
+        if not start_boundary:
+            # The leftmost match ending at the boundary is the longest suffix.
+            var suffix = _skip_word_characters(bytes, start, length - max_length)
+            tokens.append(String(document[byte=suffix:end]))
+        return
+    var offset = start
+    var remaining = length
+    while remaining > max_length:
+        var next_offset = _skip_word_characters(bytes, offset, max_length)
+        tokens.append(String(document[byte=offset:next_offset]))
+        if start_boundary:
+            return
+        offset = next_offset
+        remaining -= max_length
+    if remaining >= min_length:
+        tokens.append(String(document[byte=offset:end]))
+
+
 def _word_tokens(
-    document: String, min_length: Int, max_length: Int, ascii_only: Bool
+    document: String, min_length: Int, max_length: Int, ascii_only: Bool,
+    start_boundary: Bool, end_boundary: Bool,
 ) -> List[String]:
     var tokens = List[String]()
     var start = 0
@@ -181,12 +226,18 @@ def _word_tokens(
                 start = offset
             length += 1
         else:
-            if min_length <= length <= max_length:
-                tokens.append(String(document[byte=start:offset]))
+            if length != 0:
+                _append_word_matches(
+                    document, start, offset, length, min_length, max_length,
+                    start_boundary, end_boundary, tokens,
+                )
             length = 0
         offset += _utf8_width(cp)
-    if min_length <= length <= max_length:
-        tokens.append(String(document[byte=start:offset]))
+    if length != 0:
+        _append_word_matches(
+            document, start, offset, length, min_length, max_length,
+            start_boundary, end_boundary, tokens,
+        )
     return tokens^
 
 
@@ -334,7 +385,7 @@ def _word_pattern_lengths(body: String) raises -> Tuple[Int, Int]:
             if upper < lower:
                 raise Error("ValueError: token_pattern repetition bounds are reversed")
             return (lower, upper)
-    raise Error("NotImplementedError: unsupported whole-word token_pattern")
+    raise Error("NotImplementedError: unsupported word token_pattern")
 
 
 struct DocumentTokenizer(Copyable, Movable):
@@ -342,12 +393,16 @@ struct DocumentTokenizer(Copyable, Movable):
     var _min_length: Int
     var _max_length: Int
     var _ascii_only: Bool
+    var _start_boundary: Bool
+    var _end_boundary: Bool
 
     def __init__(out self, callback: Optional[TextTokenizer]):
         self.callback = callback
         self._min_length = 2
         self._max_length = Int.MAX
         self._ascii_only = False
+        self._start_boundary = True
+        self._end_boundary = True
 
     def __init__(out self, pattern: String) raises:
         self = Self(None)
@@ -356,11 +411,16 @@ struct DocumentTokenizer(Copyable, Movable):
         self._ascii_only = pattern.startswith("(?a)")
         var flag_bytes = 4 if self._ascii_only or pattern.startswith("(?u)") else 0
         var expression = String(pattern[byte=flag_bytes:pattern.byte_length()])
-        if expression.byte_length() < 4 or not (
-            expression.startswith("\\b") and expression.endswith("\\b")
-        ):
-            raise Error("NotImplementedError: token_pattern must match whole words or use a custom tokenizer")
-        var body = String(expression[byte=2:expression.byte_length() - 2])
+        self._start_boundary = expression.startswith("\\b")
+        self._end_boundary = expression.endswith("\\b")
+        var start = 2 if self._start_boundary else 0
+        var end = expression.byte_length() - (2 if self._end_boundary else 0)
+        if end < start:
+            raise Error("NotImplementedError: unsupported word token_pattern")
+        var body = String(expression[byte=start:end])
+        if body.startswith("(") and body.endswith(")"):
+            var captured = String(body[byte=1:body.byte_length() - 1])
+            body = captured^
         var lengths = _word_pattern_lengths(body)
         self._min_length = lengths[0]
         self._max_length = lengths[1]
@@ -368,7 +428,10 @@ struct DocumentTokenizer(Copyable, Movable):
     def __call__(self, document: String) raises -> List[String]:
         if self.callback:
             return self.callback.value()(document)
-        return _word_tokens(document, self._min_length, self._max_length, self._ascii_only)
+        return _word_tokens(
+            document, self._min_length, self._max_length, self._ascii_only,
+            self._start_boundary, self._end_boundary,
+        )
 
 
 @fieldwise_init

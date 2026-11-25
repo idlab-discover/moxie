@@ -162,7 +162,7 @@ def test_accent_preprocessing() raises:
 def test_validation_and_decode() raises:
     var docs: List[String] = ["one two", "one three"]
     var model = CountVectorizer(token_pattern="[a-z]+")
-    with assert_raises(contains="token_pattern must match whole words"):
+    with assert_raises(contains="unsupported word token_pattern"):
         _ = model.fit(docs)
     _ = model.set_params(CountVectorizerParams(min_df=2, max_df=Float64(0.5)))
     with assert_raises(contains="max_df corresponds"):
@@ -210,6 +210,10 @@ def test_whole_word_pattern_snapshots_and_validation() raises:
         _ = CountVectorizer(token_pattern="\\b\\w{0,2}\\b").build_tokenizer()
     with assert_raises(contains="token_pattern must be a string"):
         _ = CountVectorizer(token_pattern=None).build_tokenizer()
+    with assert_raises(contains="unsupported word token_pattern"):
+        _ = CountVectorizer(token_pattern="(\\w)(\\w)").build_tokenizer()
+    with assert_raises(contains="unsupported word token_pattern"):
+        _ = CountVectorizer(token_pattern="\\b").build_tokenizer()
     var custom = CountVectorizer(tokenizer=split_on_comma, token_pattern="[a-z]+")
     assert_equal(custom.build_tokenizer()("x,y"), ["x", "y"])
     var characters = CountVectorizer(analyzer=String("char"), token_pattern="[a-z]+")

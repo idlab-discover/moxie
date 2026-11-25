@@ -149,17 +149,18 @@ receives the decoded document and replaces all other analysis steps.
 callable configuration snapshots. `get_stop_words()` returns a set, empty
 by default.
 
-Both vectorizers accept whole-word `token_pattern` strings such as
-`"\\b\\w+\\b"` for words of any positive length or
-`"(?a)\\b\\w{2,4}\\b"` for ASCII words of two to four characters. Put a
-word boundary (`\\b` in a Mojo string literal) on each side. The body can
-be `\\w`, `\\w+`, `\\w\\w+`, or `\\w` with `{n}`, `{n,}`, or `{n,m}`.
+Both vectorizers accept word `token_pattern` expressions whose body is `\\w`,
+`\\w+`, `\\w\\w+`, or `\\w` with `{n}`, `{n,}`, or `{n,m}`. You can wrap
+the body in one capturing group. A word boundary (`\\b` in a Mojo string
+literal) can appear on either side of the body or group. For example, with
+`"\\b(\\w{2,4})"`, the tokenizer extracts `"abcd"` from `"abcdef"`. A
+trailing boundary alone selects `"cdef"`. With both boundaries an oversized
+word is skipped. With neither boundary, matches are greedy and non-overlapping.
 Repetition bounds are positive decimal integers up to 4,294,967,294.
-Lengths count code points. An oversized word is skipped as a whole.
-Omitting the flag or using `(?u)` uses the Unicode word table. `(?a)`
-uses ASCII alphanumerics and underscore for word characters and boundaries.
-The flag only affects tokenization. Preprocessing still applies Unicode
-lowercasing and any configured accent handling.
+Lengths count code points. Omitting the flag or using `(?u)` uses the Unicode
+word table. `(?a)` uses ASCII alphanumerics and underscore for word characters
+and boundaries. The flag only affects tokenization. Preprocessing still applies
+Unicode lowercasing and any configured accent handling.
 
 Other regex syntax raises when a word tokenizer is built. Use a typed
 tokenizer for other matching rules. A custom tokenizer takes precedence

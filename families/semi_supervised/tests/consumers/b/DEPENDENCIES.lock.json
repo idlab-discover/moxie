@@ -5,6 +5,9 @@
       "assets": {},
       "exports": {
         "packages": {
+          "moxie.compose": {
+            "ColumnTable": "moxie.compose._table"
+          },
           "moxie": {
             "BaseEstimator": "moxie.base",
             "ClassifierMixin": "moxie.base",

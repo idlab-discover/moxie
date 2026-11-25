@@ -49,9 +49,11 @@ scorer structs. Families also retain their private metric helpers and
 `moxie.calibration.calibration_curve` remains in the calibration module.
 
 [Dense log loss](metrics/log_loss.md) and [dense ranking metrics](metrics/ranking.md)
-are also available. Remaining work includes multiclass ROC AUC, multilabel
-ranking, discounted cumulative gain, clustering metrics, pairwise kernels and
-distances, scorer factories, and display objects.
+are also available, including multiclass ROC AUC, multilabel coverage error,
+label ranking average precision, and label ranking loss. Remaining work
+includes multilabel averaging for ROC AUC and average precision, discounted
+cumulative gain, clustering metrics, pairwise kernels and distances, scorer
+factories, and display objects.
 
 ## `sklearn.datasets`
 

@@ -12,6 +12,9 @@ The following functions are available from `moxie.metrics`.
 | `average_precision_score(y_true, y_score)` | Float64 average precision using recall increments as weights. The default positive label is 1. |
 | `top_k_accuracy_score(y_true, y_score)` | Float64 fraction of samples whose true class is among the `k` highest-scored classes. The default is `k=2`. Set `normalize=False` for the weighted count. |
 | `auc(x, y)` | Float64 trapezoidal area. The x coordinates must be monotonic in either direction and contain at least two points. |
+| `coverage_error(y_true, y_score)` | Mean maximal rank needed to cover all relevant labels in a sample. |
+| `label_ranking_average_precision_score(y_true, y_score)` | Mean precision at the maximal tied rank of each relevant label. |
+| `label_ranking_loss(y_true, y_score)` | Mean fraction of relevant–irrelevant label pairs tied or ordered with the irrelevant label first. |
 
 The curve functions infer positive label 1 from `{0, 1}` or `{-1, 1}`
 and their nonempty subsets. Pass `pos_label` explicitly for other domains,
@@ -66,6 +69,25 @@ metadata. For binary ranking, pass a vector of positive-class probabilities
 or decision values. See the
 [weighted GaussianNB composition](../../tests/metrics/ranking_scorer.mojo).
 
+The three sample-wise multilabel metrics take matching rank-two NuMojo
+arrays with one column per label. Targets use Int64, Float32 or Float64
+indicators, including the reference's two-integer-value encoding in which
+nonzero means relevant. Scores use finite Float32 or Float64 values.
+Coverage error and ranking loss require at least two columns. Label ranking
+average precision also accepts a single binary column. Samples with no
+relevant labels contribute zero to coverage. Samples with no relevant or
+no irrelevant labels contribute one to label ranking average precision and
+zero to label ranking loss.
+
+The optional Float64 weights must be rank one with one value per sample.
+Coverage and loss raise an error when weights sum to zero. Label ranking
+average precision uses IEEE division for a zero total. Floating-point
+arithmetic widens to Float64 throughout and follows IEEE propagation without
+NumPy runtime warnings. A `TypedScorer` can use positive-class scores from
+each output, such as `ClassifierChain.predict_proba`, and pass held-out row
+weights as scorer metadata. See the
+[weighted classifier-chain composition](../../tests/metrics/multilabel_ranking.mojo).
+
 ## Numerical operations
 
 Numax `core.sorting.argsort` uses MAX tensors and returns ascending indices.
@@ -96,6 +118,14 @@ output. NuMojo's general axis reduction has the documented shared storage
 exclusions, and `moxie._dense.sum_axis2d` would allocate a row-sum vector and
 round the output to the input dtype.
 
+Multilabel coverage uses two linear scans per row to find the lowest relevant
+score and count labels at or above it. Label ranking average precision and
+loss reuse the Mojo sort with a single row-sized buffer. They consume tied
+groups directly, so neither Numax `core.sorting.argsort` nor NuMojo
+`argsort` needs to materialize an additional index array. Conventional
+zero-one targets are recognized during the score scan. Other target encodings
+use the shared target-kind check.
+
 ## Validation
 
 With the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and live assembly inputs:
@@ -105,6 +135,8 @@ python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES
 mojo build -I builds/deps tests/metrics/ranking.mojo -o builds/metrics/ranking
 mojo build -I builds/deps tests/metrics/ranking_scorer.mojo -o builds/metrics/ranking_scorer
 python tests/metrics/ranking_parity.py builds/metrics/ranking builds/metrics/ranking_scorer
+mojo build -I builds/deps tests/metrics/multilabel_ranking.mojo -o builds/metrics/multilabel_ranking
+python tests/metrics/multilabel_ranking_parity.py builds/metrics/multilabel_ranking
 ```
 
 Run the comparison with the Python environment containing the pinned
@@ -116,3 +148,8 @@ fold. Float64 cases use an absolute tolerance of
 `1e-14` for reduction-order differences. The unweighted Float32
 precision-recall and scalar cases allow `5e-8` on precision, recall and area
 scores for the reference's Float32 divisions.
+The multilabel comparison uses the same tolerances, restricting `5e-8` to
+label ranking average precision with Float32 scores. It covers maximal
+tied ranks, reversed strides on both axes, alternate indicator values,
+degenerate rows, signed weights, invalid inputs and weighted classifier-chain
+cross-validation.

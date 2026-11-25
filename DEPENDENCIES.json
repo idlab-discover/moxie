@@ -362,6 +362,12 @@
         "moxie.gaussian_process._gpr": {
           "file": "src/moxie/gaussian_process/_gpr.mojo"
         },
+        "moxie.gaussian_process.serialization": {
+          "file": "src/moxie/gaussian_process/serialization.mojo"
+        },
+        "moxie.gaussian_process._search": {
+          "file": "src/moxie/gaussian_process/_search.mojo"
+        },
         "moxie.tree._base": {
           "file": "src/moxie/tree/_base.mojo"
         },
@@ -611,6 +617,9 @@
         "moxie.ensemble._hist_gradient_boosting.predictor": {
           "file": "src/moxie/ensemble/_hist_gradient_boosting/predictor.mojo"
         },
+        "moxie.ensemble._hist_gradient_boosting.regressor": {
+          "file": "src/moxie/ensemble/_hist_gradient_boosting/regressor.mojo"
+        },
         "moxie.ensemble._hist_gradient_boosting.splitting": {
           "file": "src/moxie/ensemble/_hist_gradient_boosting/splitting.mojo"
         }
@@ -765,6 +774,7 @@
             "GaussianProcessRegressor": "moxie.gaussian_process._gpr",
             "GenericGaussianProcessRegressor": "moxie.gaussian_process._gpr",
             "GaussianProcessRegressorParams": "moxie.gaussian_process._gpr",
+            "GaussianProcessSearchAdapter": "moxie.gaussian_process._search",
             "LikelihoodResult": "moxie.gaussian_process._gpr",
             "LogMarginalLikelihood": "moxie.gaussian_process._gpr",
             "PredictionResult": "moxie.gaussian_process._plumbing",
@@ -926,7 +936,8 @@
             "GradientBoostingClassifier": "moxie.ensemble._api",
             "GradientBoostingRegressor": "moxie.ensemble._api",
             "HistGradientBoostingClassifier": "moxie.ensemble._api",
-            "HistGradientBoostingRegressor": "moxie.ensemble._api",
+            "HistGradientBoostingRegressor": "moxie.ensemble._hist_gradient_boosting.regressor",
+            "HistGradientBoostingRegressorParams": "moxie.ensemble._hist_gradient_boosting.regressor",
             "IsolationForest": "moxie.ensemble._api",
             "RandomForestClassifier": "moxie.ensemble._forest",
             "RandomForestRegressor": "moxie.ensemble._forest",

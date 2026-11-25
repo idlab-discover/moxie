@@ -16,7 +16,11 @@ REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 OUTPUT = ROOT / 'builds/classifier-selection-parity'
 
 
-def oracle():
+SELECTORS = ['SelectFromModel', 'RFE', 'RFECV', 'SequentialFeatureSelector']
+FIXTURES = [('float32', True, 2), ('float64', True, 3), ('float64', False, 2), ('float32', False, 3)]
+
+
+def oracle(selector_filter=None):
     import numpy as np
     import sklearn
     from sklearn.base import clone
@@ -37,7 +41,7 @@ def oracle():
     model = load('feature_selection', '_from_model').SelectFromModel
     sequential = load('feature_selection', '_sequential').SequentialFeatureSelector
     cases = []
-    for dtype, strings, classes in [('float32', True, 2), ('float64', True, 3), ('float64', False, 2), ('float32', False, 3)]:
+    for fixture, (dtype, strings, classes) in enumerate(FIXTURES):
         rng = np.random.RandomState(714)
         x = rng.normal(size=(24, 4)).astype(dtype)
         groups = np.argsort(np.argsort(2*x[:, 2] - x[:, 0])) * classes // len(x)
@@ -46,16 +50,27 @@ def oracle():
         x2 = x[:, [2, 0, 1]].copy()
         y2 = labels[(groups + 1) % 2]  # refit drops a class for multiclass inputs
         estimator = tree(max_depth=3, min_samples_leaf=2, random_state=42)
-        for name in ['SelectFromModel', 'RFE', 'RFECV', 'SequentialFeatureSelector']:
+        for offset, name in enumerate(SELECTORS):
+            if selector_filter is not None and name != selector_filter:
+                continue
             selector = {'SelectFromModel': lambda: model(estimator),
                         'RFE': lambda: rfe.RFE(estimator, n_features_to_select=2),
                         'RFECV': lambda: rfe.RFECV(estimator, cv=3),
                         'SequentialFeatureSelector': lambda: sequential(estimator, n_features_to_select=2, cv=3, direction='backward' if classes == 3 else 'forward')}[name]()
-            case = dict(dtype=dtype, strings=strings, classes=classes, selector=name, x=x.tolist(), y=y.tolist(), x2=x2.tolist(), y2=y2.tolist(), phases=[])
-            splits = list(StratifiedKFold(3).split(x, y))
-            case['splits'] = [[a.tolist(), b.tolist()] for a, b in splits]
-            case['scores'] = cross_val_score(estimator, x, y, cv=splits).tolist()
-            for X, Y in [(x, y), (x2, y2)]:
+            fit_x, fit_x2 = x, x2
+            if name == 'SelectFromModel':
+                fit_x, fit_x2 = x.copy(), x2.copy()
+                fit_x[0, :] = np.nan
+                fit_x2[-1, :] = np.nan
+            case = dict(number=fixture * len(SELECTORS) + offset, dtype=dtype,
+                        strings=strings, classes=classes, selector=name,
+                        x=fit_x.tolist(), y=y.tolist(), x2=fit_x2.tolist(), y2=y2.tolist(),
+                        phases=[])
+            if selector_filter is None:
+                splits = list(StratifiedKFold(3).split(fit_x, y))
+                case['splits'] = [[a.tolist(), b.tolist()] for a, b in splits]
+                case['scores'] = cross_val_score(estimator, fit_x, y, cv=splits).tolist()
+            for X, Y in [(fit_x, y), (fit_x2, y2)]:
                 selector.fit(X, Y)
                 phase = dict(mask=selector.get_support().tolist())
                 assert not hasattr(clone(selector), 'n_features_in_')
@@ -64,6 +79,10 @@ def oracle():
                     assert not hasattr(selector, 'decision_function')
                 elif name == 'SelectFromModel':
                     phase.update(classes=selector.estimator_.classes_.tolist(), importances=selector.estimator_.feature_importances_.tolist(), threshold=selector.threshold_)
+                    transformed = selector.transform(X)
+                    assert transformed.shape[1] > 0 and np.isnan(transformed).any()
+                    assert transformed.dtype == X.dtype
+                    phase['transformed'] = transformed.tolist()
                     assert not hasattr(selector, 'predict')
                 else:
                     assert not hasattr(selector, 'predict')
@@ -80,13 +99,17 @@ def main(start_case=0, selector=None):
     sys.path.insert(0, str(ROOT / 'tools'))
     import feature_selection_checks as check
     python = os.environ.get('MOXIE_REFERENCE_PYTHON', str(ROOT.parent / 'moxie/builds/tree/oracle-env/bin/python'))
-    subprocess.run([python, str(Path(__file__).resolve()), '--oracle'], check=True)
+    command = [python, str(Path(__file__).resolve()), '--oracle']
+    if selector is not None:
+        command.extend(['--selector', selector])
+    subprocess.run(command, check=True)
     cases = json.loads((OUTPUT / 'oracle.json').read_text())['cases']
-    if not 0 <= start_case < len(cases):
+    if not 0 <= start_case < len(FIXTURES) * len(SELECTORS):
         raise ValueError('start-case is outside the fixture range')
     checked = 0
-    for number, case in enumerate(cases):
-        if number < start_case or (selector is not None and case['selector'] != selector):
+    for case in cases:
+        number = case['number']
+        if number < start_case:
             continue
         dt, strings, name = case['dtype'], case['strings'], case['selector']
         lines = ['import numojo as nm', 'from moxie._labels import StringTarget',
@@ -94,6 +117,7 @@ def main(start_case=0, selector=None):
                  'from moxie.feature_selection import DecisionTreeClassifierImportance, DenseSupervisedCV, SelectFromModel, RFE, RFECV, SequentialFeatureSelector, SequentialCV, SequentialCount, FeatureCount, RFECVResults',
                  'from moxie.base import clone, Predictor, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SupervisedEstimator',
                  'from moxie.model_selection._validation import cross_val_score',
+                 'from std.math import isnan, nan',
                  'from std.testing import assert_equal, assert_true, assert_false, assert_raises',
                  f'comptime E = DecisionTreeClassifierImportance[DType.{dt}, DType.int64, {strings}]',
                  f'comptime A = DenseSupervisedCV[E, DType.{dt}]',
@@ -117,7 +141,8 @@ def main(start_case=0, selector=None):
             lines.append(f'    var {var} = {var}_backing.view_with_layout(nm.Shape({shape}), nm.NDArrayStrides(-{a.shape[1]}, -1), {a.size})')
             for i, row in enumerate(a):
                 for j, value in enumerate(row):
-                    lines.append(f'    {var}[nm.Item({i}, {j})] = {float(value)!r}')
+                    literal = f'nan[DType.{dt}]()' if np.isnan(value) else repr(float(value))
+                    lines.append(f'    {var}[nm.Item({i}, {j})] = {literal}')
 
         def target(var, values):
             if strings:
@@ -175,6 +200,20 @@ def main(start_case=0, selector=None):
                 exact(f'classes{phase_id}[{{i}}]' if strings else f'classes{phase_id}[nm.Item({{i}})]', phase['classes'])
                 numbers(f'importances{phase_id}.unsafe_get({{i}})', phase['importances'])
                 numbers('selector.threshold_()', [phase['threshold']])
+                transformed = f'transformed{phase_id}'
+                selected = np.asarray(phase['transformed'])
+                lines += [
+                    f'    var {transformed}: E.Input = selector.transform({x})',
+                    f'    assert_equal({transformed}.ndim, 2)',
+                    f'    assert_equal({transformed}.shape[0], {selected.shape[0]})',
+                    f'    assert_equal({transformed}.shape[1], {selected.shape[1]})',
+                ]
+                for (i, j), value in np.ndenumerate(selected):
+                    element = f'{transformed}[nm.Item({i}, {j})]'
+                    if np.isnan(value):
+                        lines.append(f'    assert_true(isnan({element}))')
+                    else:
+                        lines.append(f'    assert_equal({element}, Scalar[E.dtype]({float(value)!r}))')
             if name == 'RFECV':
                 lines.append(f'    var results{phase_id} = selector.cv_results_()')
                 check_start = len(lines)
@@ -220,7 +259,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--oracle', action='store_true')
     parser.add_argument('--start-case', type=int, default=0)
-    parser.add_argument('--selector', choices=['SelectFromModel', 'RFE', 'RFECV', 'SequentialFeatureSelector'],
+    parser.add_argument('--selector', choices=SELECTORS,
                         help='run the chosen selector fixtures without the standalone CV checks')
     args = parser.parse_args()
-    oracle() if args.oracle else main(args.start_case, args.selector)
+    oracle(args.selector) if args.oracle else main(args.start_case, args.selector)

@@ -103,3 +103,7 @@ struct DecisionTreeClassifierImportance[dt: DType = DType.float64, label_dtype: 
 
     def uses_l1_threshold(self) -> Bool:
         return False
+
+    def allows_nan(self) -> Bool:
+        """Dense decision-tree classifiers support missing feature values."""
+        return True

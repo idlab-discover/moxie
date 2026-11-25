@@ -1,4 +1,4 @@
-"""Compare generic feature-importance selection on dense trees and forests."""
+"""Compare feature-importance selection on dense trees and forests."""
 from collections import defaultdict
 import subprocess
 
@@ -19,7 +19,7 @@ def check_near_ties(cases):
     y = X[:, 0].astype(np.float64) + (1 + 2**-27) * X[:, 1].astype(np.float64)
     regressors = (DecisionTreeRegressor, ExtraTreeRegressor, RandomForestRegressor, ExtraTreesRegressor)
     checks = 0
-    for key, kind in enumerate(regressors, 16):
+    for key, kind in enumerate((*regressors, *regressors[2:]), 16):
         params = {"n_estimators": 5, "bootstrap": False} if key >= 18 else {}
         threshold = SelectFromModel(kind(random_state=0, max_features=2, **params), threshold=0.5).fit(X, y)
         scores = threshold.estimator_.feature_importances_
@@ -32,8 +32,18 @@ def check_near_ties(cases):
             "TOP_DATA": top.transform(X),
         }
         for tag, values in expected.items():
-            np.testing.assert_array_equal(cases[key][tag], values, err_msg=f"{kind.__name__} near-tie {tag}")
+            np.testing.assert_array_equal(cases[key][tag], values, err_msg=f"case {key} {kind.__name__} near-tie {tag}")
             checks += np.size(values)
+
+    cutoff = 0.66666667
+    classifier = SelectFromModel(
+        DecisionTreeClassifier(random_state=0, max_features=2), threshold=cutoff,
+    ).fit(X, [0, 0, 0, 1])
+    strongest = classifier.estimator_.feature_importances_.max()
+    assert strongest < cutoff < float(np.float32(strongest))
+    np.testing.assert_array_equal(cases[22]["THRESHOLD_MASK"], classifier.get_support()[None, :])
+    np.testing.assert_array_equal(cases[22]["SHAPE"], [classifier.transform(X).shape])
+    checks += 4
     return checks
 
 
@@ -46,7 +56,7 @@ def main():
     for line in output.splitlines():
         tag, key, *values = line.split()
         cases[int(key)][tag].append([float(value) for value in values])
-    assert set(cases) == set(range(8)) | {9, 10, 12, 14, 16, 17, 18, 19}
+    assert set(cases) == set(range(8)) | {9, 10, 12, 14} | set(range(16, 23))
 
     kinds = (DecisionTreeRegressor, ExtraTreeRegressor, DecisionTreeClassifier, ExtraTreeClassifier)
     forests = (RandomForestRegressor, ExtraTreesRegressor, RandomForestClassifier, ExtraTreesClassifier)

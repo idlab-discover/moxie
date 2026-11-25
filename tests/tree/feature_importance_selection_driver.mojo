@@ -3,8 +3,11 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie.base import FeatureImportancesProvider, SupervisedEstimator, clone
 from moxie.ensemble._forest import Forest
-from moxie.feature_selection import DenseFeatureImportance, MaxFeatures, ModelThreshold, SelectFromModel
-from moxie.tree import BaseDecisionTree
+from moxie.feature_selection import (
+    DecisionTreeClassifierImportance, DenseFeatureImportance, ForestImportance,
+    MaxFeatures, ModelThreshold, SelectFromModel, SelectionEstimator,
+)
+from moxie.tree import BaseDecisionTree, DecisionTreeClassifier
 
 
 def run[
@@ -95,24 +98,19 @@ def run_forest[classifier: Bool, extra: Bool, dt: DType]() raises:
     run[dt, key](model^, shallow)
 
 
-def run_near_tie[
-    Model: FeatureImportancesProvider & SupervisedEstimator & Copyable & Deinitable, //,
-    key: Int,
-](var model: Model) raises where conforms_to(Model.Target, Copyable & Deinitable):
-    comptime Adapter = DenseFeatureImportance[Model, DType.float32]
+def run_near_tie[Adapter: SelectionEstimator, //, key: Int](var adapter: Adapter) raises:
     var X = nm.zeros[DType.float32](nm.Shape(4, 2))
     var y = nm.zeros[DType.float64](nm.Shape(4))
     for row in range(4):
         X[nm.Item(row, 0)] = Float32(row // 2)
         X[nm.Item(row, 1)] = Float32(row % 2)
         y[nm.Item(row)] = Float64(row // 2) + (1 + Float64(1) / 134217728) * Float64(row % 2)
-    ref target = rebind[Model.Target](y)
-    var selector = SelectFromModel(Adapter(model^), threshold=ModelThreshold(Float64(0.5)))
-    _ = selector.fit(X, target.copy())
+    var selector = SelectFromModel(adapter^, threshold=ModelThreshold(Float64(0.5)))
+    _ = selector.fit(rebind[SelectFromModel[Adapter].Input](X), rebind[Adapter.Target](y).copy())
     var fitted = selector.estimator_()
     var rounded = fitted.feature_importances()
-    assert_equal(rounded.item(0), Float32(0.5))
-    assert_equal(rounded.item(1), Float32(0.5))
+    assert_equal(Float64(rounded.item(0)), 0.5)
+    assert_equal(Float64(rounded.item(1)), 0.5)
     var threshold_mask = selector.get_support()[List[Bool]].copy()
     print("THRESHOLD_MASK", key, Int(threshold_mask[0]), Int(threshold_mask[1]))
 
@@ -121,9 +119,31 @@ def run_near_tie[
     )
     var top_mask = prefit.get_support()[List[Bool]].copy()
     print("TOP_MASK", key, Int(top_mask[0]), Int(top_mask[1]))
-    var selected: nm.NDArray[DType.float32] = prefit.transform(X)
+    var selected = prefit.transform(rebind[SelectFromModel[Adapter].Input](X))
     for row in range(selected.shape[0]):
         print("TOP_DATA", key, selected.item(row, 0))
+
+
+def run_classifier_threshold() raises:
+    var X = nm.zeros[DType.float32](nm.Shape(4, 2))
+    var y = nm.zeros[DType.int64](nm.Shape(4))
+    for row in range(4):
+        X[nm.Item(row, 0)] = Float32(row // 2)
+        X[nm.Item(row, 1)] = Float32(row % 2)
+    y[nm.Item(3)] = 1
+    var adapter = DecisionTreeClassifierImportance[DType.float32](
+        DecisionTreeClassifier[DType.int64](random_state=0, max_features=2),
+    )
+    # The true largest importance is 2/3, just below this threshold.
+    var selector = SelectFromModel(
+        adapter^, threshold=ModelThreshold(Float64(0.66666667)),
+        importance_getter="feature_importances_",
+    )
+    _ = selector.fit(X, y^)
+    var support = selector.get_support()[List[Bool]].copy()
+    var selected = selector.transform(X)
+    print("THRESHOLD_MASK", 22, Int(support[0]), Int(support[1]))
+    print("SHAPE", 22, selected.shape[0], selected.shape[1])
 
 
 def main() raises:
@@ -139,7 +159,20 @@ def main() raises:
     run_forest[False, True, DType.float32]()
     run_forest[True, False, DType.float32]()
     run_forest[True, True, DType.float32]()
-    run_near_tie[16](BaseDecisionTree[False, False](max_features=2, random_state=0))
-    run_near_tie[17](BaseDecisionTree[False, True](max_features=2, random_state=0))
-    run_near_tie[18](Forest[False, False](n_estimators=5, bootstrap=False, max_features=2, random_state=0))
-    run_near_tie[19](Forest[False, True](n_estimators=5, bootstrap=False, max_features=2, random_state=0))
+    comptime Tree = BaseDecisionTree[False, False]
+    comptime ExtraTree = BaseDecisionTree[False, True]
+    comptime RandomForest = Forest[False, False]
+    comptime ExtraTrees = Forest[False, True]
+    run_near_tie[16](DenseFeatureImportance[Tree, DType.float32](
+        Tree(max_features=2, random_state=0),
+    ))
+    run_near_tie[17](DenseFeatureImportance[ExtraTree, DType.float32](
+        ExtraTree(max_features=2, random_state=0),
+    ))
+    var forest = RandomForest(n_estimators=5, bootstrap=False, max_features=2, random_state=0)
+    var extra_forest = ExtraTrees(n_estimators=5, bootstrap=False, max_features=2, random_state=0)
+    run_near_tie[18](DenseFeatureImportance[RandomForest, DType.float32](forest.copy()))
+    run_near_tie[19](DenseFeatureImportance[ExtraTrees, DType.float32](extra_forest.copy()))
+    run_near_tie[20](ForestImportance[False, False](forest^))
+    run_near_tie[21](ForestImportance[False, True](extra_forest^))
+    run_classifier_threshold()

@@ -117,9 +117,10 @@ RandomForest and ExtraTrees classifiers and regressors also support
 for a default RandomForest classifier. Use `ForestImportance` when a selector
 also needs prediction, scoring or class labels.
 
-`DecisionTreeClassifierImportance` reads the classifier's fitted Float64 vector
-through `get_feature_importances()` and returns it in the selector's declared
-Float32 or Float64 dtype. The adapter supports single-output classification.
+`DecisionTreeClassifierImportance` supports single-output classification.
+Its `feature_importances()` returns the selector's declared dtype.
+`selection_importances()` returns the owned Float64 vector used by
+`SelectFromModel` for thresholds and top-k ranking.
 With this adapter, fit accepts dense NaN features and transform preserves NaNs
 in the selected columns, in input feature order.
 
@@ -156,10 +157,11 @@ keep its typed labels and probability column order. The adapter uses the
 forest's feature dtype, which is Float32 for the public classifiers and
 ExtraTreesRegressor, and Float32 or Float64 for RandomForestRegressor. Optional
 weights use the selector's feature dtype and are widened to Float64 for the
-forest. The selector reads owned importances in that same feature dtype through
-`"auto"` or `"feature_importances_"`. The underlying Float64 importances remain
-available via `.model.feature_importances_`. The adapter preserves fitted state
-when copied for `prefit=True` and starts unfitted when cloned.
+forest. The adapter's `feature_importances()` returns the feature dtype.
+`SelectFromModel` reads the owned Float64 vector through
+`selection_importances()` with `"auto"` or `"feature_importances_"`.
+The adapter preserves fitted state when copied for `prefit=True` and starts
+unfitted when cloned.
 
 The focused forest parity driver checks selection, predictions, class order,
 weighted fitting, and three-fold RFECV with the source-built oracle. From the

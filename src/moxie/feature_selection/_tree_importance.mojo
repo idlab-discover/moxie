@@ -8,6 +8,7 @@ from ._model_importance import SelectionClassLabels
 
 struct DecisionTreeClassifierImportance[dt: DType = DType.float64, label_dtype: DType = DType.int64, string_labels: Bool = False](SelectionClassLabels, ClassifierMixin, LogProbabilityPredictor, WeightedSupervisedEstimator):
     comptime dtype = Self.dt
+    comptime selection_importance_dtype = DType.float64
     comptime Model = DecisionTreeClassifier[Self.label_dtype, Self.string_labels]
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.Model.Target
@@ -93,9 +94,14 @@ struct DecisionTreeClassifierImportance[dt: DType = DType.float64, label_dtype: 
         self._single_output()
         return self.model.n_features_in_
 
-    def feature_importances(self) raises -> Self.Input:
+    def selection_importances(self, getter: String = "auto") raises -> nm.NDArray[DType.float64]:
+        if getter != "auto" and getter != "feature_importances_":
+            raise Error("ValueError: unsupported importance_getter; use a typed estimator adapter")
         self._single_output()
-        var importances = self.model.get_feature_importances()
+        return self.model.get_feature_importances()
+
+    def feature_importances(self) raises -> Self.Input:
+        var importances = self.selection_importances()
         comptime if Self.dtype == DType.float64:
             return rebind_var[Self.Input](importances^)
         else:

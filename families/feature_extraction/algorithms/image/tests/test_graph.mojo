@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_raises
 from numojo import zeros, Shape
-from moxie.feature_extraction.image import grid_to_graph, img_to_graph
+from moxie.feature_extraction import grid_to_graph, img_to_graph
 
 def main() raises:
     var grid = grid_to_graph(2, 3, return_as="dense")

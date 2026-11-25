@@ -131,7 +131,8 @@ fitted default Naive Bayes specializations, Float32 `GaussianNB` with its
 default integer label domain, `LinearDiscriminantAnalysis[]`,
 `QuadraticDiscriminantAnalysis[]` and `LogisticRegression[]`. The same overload
 works for other classifiers implementing `NumericClassifierClasses`, including
-a fitted pipeline whose final step implements that trait.
+a fitted pipeline whose final step implements that trait. Integer-label LDA
+and QDA expose it with either Float32 or Float64 features.
 
 ```mojo
 var calibrated = CalibratedClassifierCV(adapt_classifier(frozen.copy()))
@@ -303,9 +304,13 @@ calibrator's base estimator. Each schema accepts fitted and unfitted models.
 | `adapt_classifier(GaussianNB(...))` | `CalibratedGaussianNBClassifierCVSchema` |
 | `adapt_classifier(FrozenEstimator(GaussianNB(...)))` | `CalibratedFrozenGaussianNBClassifierCVSchema` |
 | `adapt_classifier(MultinomialNB(...))` | `CalibratedMultinomialNBClassifierCVSchema` |
+| `adapt_classifier(FrozenEstimator(MultinomialNB(...)))` | `CalibratedFrozenMultinomialNBClassifierCVSchema` |
 | `adapt_classifier(ComplementNB(...))` | `CalibratedComplementNBClassifierCVSchema` |
+| `adapt_classifier(FrozenEstimator(ComplementNB(...)))` | `CalibratedFrozenComplementNBClassifierCVSchema` |
 | `adapt_classifier(BernoulliNB(...))` | `CalibratedBernoulliNBClassifierCVSchema` |
+| `adapt_classifier(FrozenEstimator(BernoulliNB(...)))` | `CalibratedFrozenBernoulliNBClassifierCVSchema` |
 | `adapt_classifier(CategoricalNB(...))` | `CalibratedCategoricalNBClassifierCVSchema` |
+| `adapt_classifier(FrozenEstimator(CategoricalNB(...)))` | `CalibratedFrozenCategoricalNBClassifierCVSchema` |
 | `adapt_classifier(LinearDiscriminantAnalysis(...))` | `CalibratedLDAClassifierCVSchema` |
 | `adapt_classifier(QuadraticDiscriminantAnalysis(...))` | `CalibratedQDAClassifierCVSchema` |
 | `adapt_classifier(FrozenEstimator(LinearDiscriminantAnalysis(...)))` | `CalibratedFrozenLDAClassifierCVSchema` |
@@ -333,7 +338,7 @@ representation in the file. The LDA and QDA schemas require
 `covariance_estimator=None`. For CategoricalNB, use `min_categories` for a
 scalar minimum and `min_categories_values=List[Int]([4, 3, 5])` for
 scikit-learn's per-feature minimum. Both settings are preserved in the
-archive. The frozen GaussianNB, LDA and QDA schemas preserve the current base
+archive. The frozen Naive Bayes, LDA and QDA schemas preserve the current base
 snapshot and each fitted calibrator's snapshot, including when the base was
 replaced after calibration. On load the snapshots are independent. Clone still
 retains the restored frozen base and discards the calibration state.
@@ -364,9 +369,10 @@ probabilities. SVC, GaussianNB, MultinomialNB, ComplementNB, BernoulliNB,
 CategoricalNB, LDA and QDA cases exercise native round trips for all three
 calibration methods in ensemble and pooled modes. The weighted ComplementNB
 cases use `norm=True`.
-Frozen GaussianNB, LDA and QDA round trips cover all three methods, automatic
-pooled calibration and explicit ensembles with sample weights. The weighted
-BernoulliNB cases use a nondefault binarization threshold.
+Frozen Naive Bayes, LDA and QDA round trips cover binary and multiclass
+classification, all three methods, automatic pooled calibration and explicit
+ensembles with sample weights. The weighted BernoulliNB cases use a nondefault
+binarization threshold.
 The weighted CategoricalNB cases use per-feature category minima and query
 categories reserved by those minima that were absent during training.
 Restored probabilities match the original Mojo outputs exactly. Against
@@ -386,9 +392,10 @@ its Float32 path can produce different calibrated probabilities. The frozen
 Float32 cases use Float32 training, calibration, and query data in the reference
 and widen the responses before applying the reference calibrator.
 They cover weighted binary and multiclass calibration over GaussianNB
-probabilities and StandardScaler–LDA decision scores, with exact class and
-prediction checks and the family probability tolerance above. The native public
-test also checks column-major features and negative-stride features and scores.
+probabilities and decision scores from StandardScaler pipelines ending in
+LDA or QDA. Class order and predictions compare exactly, and probabilities use
+the family tolerance above. The native public test also checks column-major
+features and negative-stride features and scores.
 Additional checks compare Float32 and string-label curves and native display
 statistics, labels and metadata with the reference. SVG structure and native
 ownership/overlay behavior have separate contract tests.

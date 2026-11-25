@@ -32,7 +32,9 @@ struct RankingScorer[metric: Int](TypedScorer):
         metadata: Self.Metadata,
     ) raises -> Float64:
         var probabilities = estimator.predict_proba(X)
-        comptime if Self.metric >= 2:
+        comptime if Self.metric == 4:
+            return average_precision_score(y, probabilities, sample_weight=metadata)
+        elif Self.metric >= 2:
             # Test folds can omit classes. Probability columns still follow
             # the three classes learned by the estimator.
             var labels = List[Int64](capacity=estimator.classes_.shape[0])
@@ -87,14 +89,17 @@ def main() raises:
     var features: List[Float64] = [0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5]
     var labels = [0, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1]
     var multiclass = [1, 0, 1, 0, 0, 2, 1, 2, 2, 0, 2, 1]
+    var complete_multiclass = [1, 0, 2, 0, 0, 2, 1, 2, 2, 0, 2, 1]
     var X = Dense(Shape(len(labels), 1))
     var y = Labels(Shape(len(labels)))
     var y_multi = Labels(Shape(len(labels)))
+    var y_complete = Labels(Shape(len(labels)))
     var weights = Dense(Shape(len(labels)))
     for i in range(len(labels)):
         X[Item(i, 0)] = features[i]
         y[Item(i)] = Int64(labels[i])
         y_multi[Item(i)] = Int64(multiclass[i])
+        y_complete[Item(i)] = Int64(complete_multiclass[i])
         weights[Item(i)] = Float64(i + 1)
 
     var model = Classifier()
@@ -106,9 +111,14 @@ def main() raises:
             break
         splits.append(split.value().copy())
 
-    var names: List[String] = ["cv_auc", "cv_ap", "cv_top_k", "cv_ovr_auc"]
-    comptime for index in range(4):
-        ref target = y_multi if index >= 2 else y
+    var names: List[String] = ["cv_auc", "cv_ap", "cv_top_k", "cv_ovr_auc", "cv_multiclass_ap"]
+    var targets = List[Labels]()
+    targets.append(y^)
+    targets.append(y_multi^)
+    targets.append(y_complete^)
+    var target_indices: List[Int] = [0, 0, 1, 1, 2]
+    comptime for index in range(5):
+        ref target = targets[target_indices[index]]
         var scores = cross_val_score[Adapter[index]](
             model,
             X,

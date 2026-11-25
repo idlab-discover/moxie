@@ -9,8 +9,8 @@ The following functions are available from `moxie.metrics`.
 | `det_curve(y_true, y_score)` | `DetCurve` with `fpr`, `fnr` and ascending `thresholds`. The highest threshold can be positive infinity. Set `drop_intermediate=True` to prune points inside runs of constant true-positive counts. |
 | `roc_auc_score(y_true, y_score)` | Float64 area under the ROC curve. For binary targets, the greater label is positive and `max_fpr` in (0, 1] gives standardized partial area. For multiclass targets, specify `multi_class="ovr"` or `"ovo"`. |
 | `roc_auc_score_raw(y_true, y_score)` | Float64 vector containing ROC AUC per multilabel column or per multiclass one-vs-rest probability column. This is the typed equivalent of scikit-learn's `average=None`. |
-| `average_precision_score(y_true, y_score)` | Float64 binary or averaged multilabel precision using recall increments as weights. The default positive label is 1. |
-| `average_precision_score_raw(y_true, y_score)` | Float64 vector containing average precision per multilabel score column, corresponding to `average=None`. |
+| `average_precision_score(y_true, y_score)` | Float64 binary, multiclass or multilabel precision using recall increments as weights. The default positive label is 1. |
+| `average_precision_score_raw(y_true, y_score)` | Float64 vector containing average precision per multiclass or multilabel score column, corresponding to `average=None`. |
 | `top_k_accuracy_score(y_true, y_score)` | Float64 fraction of samples whose true class is among the `k` highest-scored classes. The default is `k=2`. Set `normalize=False` for the weighted count. |
 | `auc(x, y)` | Float64 trapezoidal area. The x coordinates must be monotonic in either direction and contain at least two points. |
 | `coverage_error(y_true, y_score)` | Mean maximal rank needed to cover all relevant labels in a sample. |
@@ -71,6 +71,20 @@ full probability matrix, a typed list of fitted classes and sample-weight
 metadata. For binary ranking, pass a vector of positive-class probabilities
 or decision values. See the
 [weighted GaussianNB composition](../../tests/metrics/ranking_scorer.mojo).
+
+Multiclass average precision takes finite Float32 or Float64 scores with
+one column per observed class, ordered by ascending label. Scores may be
+probabilities or decision values. It supports macro, weighted, micro and
+samples averaging. Each row contains one positive decision. Use
+`average_precision_score_raw` for a Float64 vector in score-column order.
+For multiclass targets, omit `pos_label`. Numeric targets also accept
+an explicit positive indicator of 1 in the target dtype, such as
+`pos_label=Int64(1)`.
+Pass the full probability matrix and held-out Float64 weights in a
+`TypedScorer`. Each evaluation fold must contain the fitted classes, since
+the reference determines score columns from the observed labels. With no
+positive samples after zero-weight rows are removed, a class contributes
+zero and emits a warning. The support-weighted mean skips that class.
 
 For multilabel ROC AUC and average precision, pass matching rank-two
 indicator and score arrays with at least two columns. Scores can be
@@ -158,6 +172,12 @@ output. NuMojo's general axis reduction has the documented shared storage
 exclusions, and `moxie._dense.sum_axis2d` would allocate a row-sum vector and
 round the output to the input dtype.
 
+Multiclass average precision uses the same binary threshold scan with
+class codes. Macro, weighted and raw scores construct one column of
+indicators at a time, and samples averaging constructs one row at a time.
+This avoids the dense one-hot target allocated by the reference. Micro
+averaging pools all decisions in input row order to preserve tie order.
+
 Multilabel coverage uses two linear scans per row to find the lowest relevant
 score and count labels at or above it. Label ranking average precision and
 loss reuse the Mojo sort with a single row-sized buffer. They consume tied
@@ -220,3 +240,10 @@ Float64 discounting and reduction-order differences. It covers ties across
 the cutoff, a perfect ranking, zero relevance, fractional relevance,
 signed weights, reversed strides, and invalid inputs. The classifier-chain
 comparison includes weighted NDCG at cutoff 2.
+
+The ranking comparison checks multiclass average precision for all four
+averages, sorted numeric and string label order, zero-weight class support,
+ties in non-probability scores, and a reversed row stride. Unweighted
+Float32 threshold slices and mixed-average fixtures allow an absolute
+tolerance of `5e-8` for the reference's Float32 arithmetic. The
+weighted GaussianNB scorer is checked on all three folds at `1e-14`.

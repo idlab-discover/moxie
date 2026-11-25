@@ -292,11 +292,65 @@ def reference_errors():
     raise AssertionError("Reference accepted zero total weight for normalized top-k accuracy")
 
 
+def multiclass_ap_cases():
+    backing = np.array([
+        [2, 2, -3, 99], [1, 1, 0, 99], [-5, 3, 3, 99],
+        [2, -4, 3, 99], [5, 4, 3, 99],
+    ], dtype=np.float32)
+    scores = backing[::-1, :3]
+    truth = np.array([4, -3, 4, 8, -3], dtype=np.int64)
+    strings = ["oak", "elm", "oak", "pine", "elm"]
+    weights = [1.0, 0.5, 4, 3, 0]
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        output = {
+            "multiclass_ap_averages": [
+                average_precision_score(labels, scores, average=average, sample_weight=weights)
+                for labels, average in (
+                    (truth[:, None], "macro"), (truth.tolist(), "weighted"),
+                    (strings, "micro"), (strings, "samples"),
+                )
+            ],
+            "multiclass_ap_raw": average_precision_score(truth[:, None], scores, average=None),
+            "multiclass_ap_list_raw": average_precision_score(truth.tolist(), scores, average=None),
+            "multiclass_ap_strings_raw": average_precision_score(strings, scores, average=None),
+            "multiclass_ap_weighted_raw": average_precision_score(
+                strings, scores, average=None, sample_weight=weights,
+            ),
+            "multiclass_ap_zero_support": [average_precision_score(
+                truth, scores, average="weighted", sample_weight=[1.0, 1, 1, 0, 1],
+            )],
+        }
+    cases = [
+        (ValueError, lambda: average_precision_score(truth, scores, pos_label=4)),
+        (ValueError, lambda: average_precision_score(strings, scores, pos_label="elm")),
+        (ValueError, lambda: average_precision_score([4, -3, 4, 4, -3], scores)),
+        (ValueError, lambda: average_precision_score(truth, backing, average=None)),
+        (ValueError, lambda: average_precision_score([4, -3, 8], scores, average=None)),
+        (ValueError, lambda: average_precision_score(truth, scores, average="binary")),
+        (ValueError, lambda: average_precision_score(truth, scores, sample_weight=[1.0])),
+        (ValueError, lambda: average_precision_score(
+            [0, 1, 2], [[1.0, 0, 0], [0, np.nan, 0], [0, 0, 1]], average=None,
+        )),
+        (ZeroDivisionError, lambda: average_precision_score(
+            truth, scores, average="samples", sample_weight=[1.0, -1, 0, 0, 0],
+        )),
+    ]
+    for error, case in cases:
+        try:
+            case()
+        except error:
+            continue
+        raise AssertionError(f"Reference accepted invalid case on line {case.__code__.co_firstlineno}")
+    return output, [f"{w.category.__name__}: {w.message}" for w in seen], len(cases)
+
+
 def cv_cases():
     X = np.array([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5])[:, None]
     y = np.array([0, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1])
     weights = np.arange(1, len(y) + 1, dtype=float)
     y_multi = np.array([1, 0, 1, 0, 0, 2, 1, 2, 2, 0, 2, 1])
+    y_complete = np.array([1, 0, 2, 0, 0, 2, 1, 2, 2, 0, 2, 1])
     with config_context(enable_metadata_routing=True):
         return {
             name: cross_val_score(
@@ -310,6 +364,7 @@ def cv_cases():
             for name, metric, target, kwargs in (
                 ("cv_auc", roc_auc_score, y, {}),
                 ("cv_ap", average_precision_score, y, {}),
+                ("cv_multiclass_ap", average_precision_score, y_complete, {"average": "macro"}),
                 ("cv_top_k", top_k_accuracy_score, y_multi, {"labels": [0, 1, 2]}),
                 (
                     "cv_ovr_auc", roc_auc_score, y_multi,
@@ -332,13 +387,20 @@ def main():
     multiclass, multiclass_warnings, multiclass_errors = multiclass_auc_cases()
     expected.update(multiclass)
     expected_warnings.extend(multiclass_warnings)
+    multiclass_ap, ap_warnings, ap_errors = multiclass_ap_cases()
+    expected.update(multiclass_ap)
+    expected_warnings.extend(ap_warnings)
     actual = native_output(args.ranking, expected_warnings)
     count = sum(map(len, expected.values()))
-    for name in ("strided_pr_precision", "strided_pr_recall", "column_scores"):
+    for name in (
+        "strided_pr_precision", "strided_pr_recall", "column_scores",
+        "multiclass_ap_averages", "multiclass_ap_raw", "multiclass_ap_list_raw",
+        "multiclass_ap_strings_raw",
+    ):
         # The unweighted sklearn Float32 path divides its counts and integrates AP in Float32.
         np.testing.assert_allclose(actual.pop(name), expected.pop(name), atol=5e-8, rtol=0)
     compare(actual, expected)
-    errors = reference_errors() + multiclass_errors
+    errors = reference_errors() + multiclass_errors + ap_errors
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
         scores = cv_cases()

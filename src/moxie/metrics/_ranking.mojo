@@ -384,14 +384,14 @@ def _canonical_score_labels[dtype: DType](
     return canonical^
 
 
-def _multiclass_codes[Label: _Label, dtype: DType](
+def _multiclass_codes[probabilities: Bool, Label: _Label, dtype: DType](
     y_true: List[Label], y_score: NDArray[dtype], labels: Optional[List[Label]],
 ) raises -> List[Int]:
     comptime assert dtype == DType.float32 or dtype == DType.float64, (
         "ranking scores require Float32 or Float64"
     )
     if y_score.ndim != 2 or y_score.shape[1] < 3:
-        raise Error("ValueError: multiclass ROC AUC requires at least three score columns")
+        raise Error("ValueError: multiclass ranking requires at least three score columns")
     _check_rows(len(y_true), y_score.shape[0])
     var classes = _sorted_classes(y_true, labels)
     if len(classes) != y_score.shape[1]:
@@ -411,9 +411,11 @@ def _multiclass_codes[Label: _Label, dtype: DType](
             var score = Float64(y_score[Item(row, column)])
             if not isfinite(score):
                 raise Error("ValueError: y_score must be finite")
-            total += score
-        if not isfinite(total) or abs(total - 1) > 1e-8 + 1e-5 * abs(total):
-            raise Error("ValueError: multiclass scores must sum to one per row")
+            comptime if probabilities:
+                total += score
+        comptime if probabilities:
+            if not isfinite(total) or abs(total - 1) > 1e-8 + 1e-5 * abs(total):
+                raise Error("ValueError: multiclass scores must sum to one per row")
     return codes^
 
 
@@ -595,34 +597,47 @@ def _multilabel_average[roc: Bool, target_dtype: DType, score_dtype: DType](
     return total / total_weight
 
 
-def _ovr_auc_scores[dtype: DType](
+def _ovr_scores[roc: Bool, dtype: DType](
     codes: List[Int], y_score: NDArray[dtype], sample_weight: _Weights,
+    *, by_sample: Bool = False,
 ) raises -> _Vector:
     var rows = len(codes)
-    _check_ranking_weights(sample_weight, rows)
+    _check_ranking_weights(sample_weight, rows, finite=not by_sample)
     var columns = y_score.shape[1]
-    var result = _Vector(Shape(columns))
-    var scores = _Vector(Shape(rows))
-    var truth = List[Int](length=rows, fill=0)
-    for column in range(columns):
+    var slices = rows if by_sample else columns
+    var width = columns if by_sample else rows
+    var result = _Vector(Shape(slices))
+    var scores = _Vector(Shape(width))
+    var truth = List[Int](length=width, fill=0)
+    var unweighted: _Weights = None
+    ref ranking_weights = unweighted if by_sample else sample_weight
+    for i in range(slices):
         var positives = 0
-        for row in range(rows):
-            truth[row] = Int(codes[row] == column)
-            scores[Item(row)] = Float64(y_score[Item(row, column)])
-            positives += truth[row]
-        if positives == 0 or positives == rows:
-            result[Item(column)] = _undefined_roc_auc()
+        for j in range(width):
+            var row = i if by_sample else j
+            var column = j if by_sample else i
+            truth[j] = Int(codes[row] == column)
+            scores[Item(j)] = Float64(y_score[Item(row, column)])
+            comptime if roc:
+                positives += truth[j]
+        comptime if roc:
+            if positives == 0 or positives == rows:
+                result[Item(i)] = _undefined_roc_auc()
+            else:
+                result[Item(i)] = _binary_roc_auc(truth, scores, sample_weight, None)
         else:
-            result[Item(column)] = _binary_roc_auc(truth, scores, sample_weight, None)
+            result[Item(i)] = _multilabel_binary[False](
+                truth, scores, ranking_weights, 1,
+            )
     return result^
 
 
-def _micro_ovr_auc[dtype: DType](
+def _micro_ovr_score[roc: Bool, dtype: DType](
     codes: List[Int], y_score: NDArray[dtype], sample_weight: _Weights,
 ) raises -> Float64:
     var columns = y_score.shape[1]
     if len(codes) > Int.MAX // 8 // columns:
-        raise Error("ValueError: flattened ROC AUC scores exceed addressable size")
+        raise Error("ValueError: flattened multiclass scores exceed addressable size")
     var cells = len(codes) * columns
     var scores = _Vector(Shape(cells))
     var truth = List[Int](capacity=cells)
@@ -638,7 +653,10 @@ def _micro_ovr_auc[dtype: DType](
         for column in range(columns):
             truth.append(Int(codes[row] == column))
             scores[Item(row * columns + column)] = Float64(y_score[Item(row, column)])
-    return _binary_roc_auc(truth, scores, weights, None)
+    comptime if roc:
+        return _binary_roc_auc(truth, scores, weights, None)
+    else:
+        return _multilabel_binary[False](truth, scores, weights, 1)
 
 
 def _ovo_auc[dtype: DType](
@@ -699,36 +717,55 @@ def _roc_auc_score[Label: _Label, dtype: DType](
     if average == "samples" or (average == "micro" and multi_class == "ovo"):
         raise Error("ValueError: invalid average for multiclass ROC AUC")
 
-    var codes = _multiclass_codes(y_true, y_score, labels)
+    var codes = _multiclass_codes[True](y_true, y_score, labels)
     if multi_class == "ovo":
         if sample_weight:
             raise Error("ValueError: sample_weight is unsupported for one-vs-one ROC AUC")
         return _ovo_auc(codes, y_score, average == "weighted")
 
+    return _ovr_average[True](codes, y_score, sample_weight, average)
+
+
+def _ovr_average[roc: Bool, dtype: DType](
+    codes: List[Int], y_score: NDArray[dtype], sample_weight: _Weights,
+    average: String,
+) raises -> Float64:
     if average == "micro":
         _check_ranking_weights(sample_weight, len(codes))
-        return _micro_ovr_auc(codes, y_score, sample_weight)
-    var columns = y_score.shape[1]
-    var support = List[Float64](length=columns, fill=0)
-    var total_support: Float64 = 0
+        return _micro_ovr_score[roc](codes, y_score, sample_weight)
+
+    var by_sample = average == "samples"
+    var size = len(codes) if by_sample else y_score.shape[1]
+    var support = List[Float64]()
+    var total_weight = Float64(size)
     if average == "weighted":
         _check_ranking_weights(sample_weight, len(codes))
+        support = List[Float64](length=size, fill=0)
         for row in range(len(codes)):
             var weight = sample_weight.value()[Item(row)] if sample_weight else Float64(1)
             support[codes[row]] += weight
+        total_weight = 0
         for weight in support:
-            total_support += weight
-        if abs(total_support) <= 1e-8:
+            total_weight += weight
+        if abs(total_weight) <= 1e-8:
             return 0
 
-    var scores = _ovr_auc_scores(codes, y_score, sample_weight)
+    var scores = _ovr_scores[roc](codes, y_score, sample_weight, by_sample=by_sample)
     var total: Float64 = 0
-    for column in range(columns):
-        if average == "macro":
-            total += scores[Item(column)]
-        elif support[column] != 0:
-            total += support[column] * scores[Item(column)]
-    return total / (Float64(columns) if average == "macro" else total_support)
+    if by_sample and sample_weight:
+        total_weight = 0
+    for i in range(size):
+        var weight: Float64 = 1
+        if by_sample and sample_weight:
+            weight = sample_weight.value()[Item(i)]
+            total_weight += weight
+        elif support:
+            weight = support[i]
+        if weight != 0:
+            total += weight * scores[Item(i)]
+    if total_weight == 0:
+        raise Error("ZeroDivisionError: sample weights sum to zero")
+    return total / total_weight
 
 
 def _int_default[Label: _Label](value: Int) -> Optional[Label]:
@@ -1075,13 +1112,18 @@ def average_precision_score[target_dtype: DType, score_dtype: DType](
     sample_weight: _Weights = None,
     average: String = "macro",
 ) raises -> Float64:
-    """Integrate precision over increases in recall for binary or multilabel targets."""
+    """Integrate precision over increases in recall for binary, multiclass or multilabel targets."""
     _check_ranking_average(average)
     if _is_indicator_matrix(y_true):
         if pos_label.or_else(1) != 1:
             raise Error("ValueError: multilabel average precision requires pos_label=1")
         return _multilabel_average[False](y_true, y_score, sample_weight, 1, average)
     var labels = _numeric_labels(y_true)
+    if y_score.ndim == 2 and y_score.shape[1] > 1:
+        if pos_label.or_else(1) != 1:
+            raise Error("ValueError: multiclass average precision requires pos_label=1")
+        var codes = _multiclass_codes[False](labels, y_score, None)
+        return _ovr_average[False](codes, y_score, sample_weight, average)
     var one = Optional[Scalar[target_dtype]](1)
     var positive = pos_label.copy() if pos_label else one^
     return _average_precision_score(labels, y_score, positive, sample_weight)
@@ -1095,8 +1137,18 @@ def average_precision_score[Label: _Label, score_dtype: DType](
     sample_weight: _Weights = None,
     average: String = "macro",
 ) raises -> Float64:
-    """Integrate precision over increases in recall for binary targets."""
+    """Integrate precision over increases in recall for binary or multiclass targets."""
     _check_ranking_average(average)
+    comptime assert Label == Int or Label == String, "List targets require Int or String labels"
+    if y_score.ndim == 2 and y_score.shape[1] > 1:
+        comptime if Label == String:
+            if pos_label:
+                raise Error("ValueError: omit pos_label for multiclass string targets")
+        else:
+            if pos_label and rebind[Int](pos_label.value()) != 1:
+                raise Error("ValueError: multiclass average precision requires pos_label=1")
+        var codes = _multiclass_codes[False](y_true, y_score, None)
+        return _ovr_average[False](codes, y_score, sample_weight, average)
     var positive = pos_label.copy() if pos_label else _int_default[Label](1)
     return _average_precision_score(y_true, y_score, positive, sample_weight)
 
@@ -1109,7 +1161,7 @@ def average_precision_score[score_dtype: DType](
     sample_weight: _Weights = None,
     average: String = "macro",
 ) raises -> Float64:
-    """Integrate precision over increases in recall for binary targets."""
+    """Integrate precision over increases in recall for binary or multiclass targets."""
     if y_true.columns() != 1:
         raise Error("ValueError: string targets must have one label per sample")
     return average_precision_score(
@@ -1122,9 +1174,32 @@ def average_precision_score_raw[target_dtype: DType, score_dtype: DType](
     y_true: NDArray[target_dtype], y_score: NDArray[score_dtype], *,
     sample_weight: _Weights = None,
 ) raises -> _Vector:
-    """Compute average precision per multilabel score column."""
-    _check_multilabel_scores(y_true, y_score, sample_weight)
-    return _multilabel_axis_scores[False](y_true, y_score, sample_weight, 1)
+    """Compute average precision per multilabel or multiclass score column."""
+    if _is_indicator_matrix(y_true):
+        _check_multilabel_scores(y_true, y_score, sample_weight)
+        return _multilabel_axis_scores[False](y_true, y_score, sample_weight, 1)
+    var codes = _multiclass_codes[False](_numeric_labels(y_true), y_score, None)
+    return _ovr_scores[False](codes, y_score, sample_weight)
+
+
+def average_precision_score_raw[Label: _Label, score_dtype: DType](
+    y_true: List[Label], y_score: NDArray[score_dtype], *,
+    sample_weight: _Weights = None,
+) raises -> _Vector:
+    """Compute average precision per class in sorted class order."""
+    comptime assert Label == Int or Label == String, "List targets require Int or String labels"
+    var codes = _multiclass_codes[False](y_true, y_score, None)
+    return _ovr_scores[False](codes, y_score, sample_weight)
+
+
+def average_precision_score_raw[score_dtype: DType](
+    y_true: StringTarget, y_score: NDArray[score_dtype], *,
+    sample_weight: _Weights = None,
+) raises -> _Vector:
+    """Compute average precision per class in sorted class order."""
+    if y_true.columns() != 1:
+        raise Error("ValueError: string targets must have one label per sample")
+    return average_precision_score_raw(y_true.values(), y_score, sample_weight=sample_weight)
 
 
 def roc_auc_score[target_dtype: DType, score_dtype: DType](
@@ -1196,10 +1271,10 @@ def roc_auc_score_raw[target_dtype: DType, score_dtype: DType](
         return _multilabel_axis_scores[True](y_true, y_score, sample_weight, limit)
     if limit != 1:
         raise Error("ValueError: partial ROC AUC is unavailable for multiclass targets")
-    var codes = _multiclass_codes(
+    var codes = _multiclass_codes[True](
         _numeric_labels(y_true), y_score, _canonical_score_labels(labels),
     )
-    return _ovr_auc_scores(codes, y_score, sample_weight)
+    return _ovr_scores[True](codes, y_score, sample_weight)
 
 
 def roc_auc_score_raw[Label: _Label, score_dtype: DType](
@@ -1208,8 +1283,8 @@ def roc_auc_score_raw[Label: _Label, score_dtype: DType](
 ) raises -> _Vector:
     """Compute one-vs-rest ROC AUC per class in score-column order."""
     comptime assert Label == Int or Label == String, "List targets require Int or String labels"
-    var codes = _multiclass_codes(y_true, y_score, labels)
-    return _ovr_auc_scores(codes, y_score, sample_weight)
+    var codes = _multiclass_codes[True](y_true, y_score, labels)
+    return _ovr_scores[True](codes, y_score, sample_weight)
 
 
 def roc_auc_score_raw[score_dtype: DType](

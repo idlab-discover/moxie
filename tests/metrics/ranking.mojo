@@ -5,7 +5,8 @@ from std.testing import assert_equal, assert_raises
 
 from moxie._labels import StringTarget
 from moxie.metrics import DetCurve, PrecisionRecallCurve, RocCurve
-from moxie.metrics import auc, average_precision_score, det_curve, precision_recall_curve
+from moxie.metrics import auc, average_precision_score, average_precision_score_raw
+from moxie.metrics import det_curve, precision_recall_curve
 from moxie.metrics import roc_auc_score, roc_auc_score_raw, roc_curve, top_k_accuracy_score
 from numojo import Item, NDArray, NDArrayStrides, Shape
 
@@ -256,6 +257,61 @@ def check_multiclass_auc() raises:
         )
 
 
+def check_multiclass_ap() raises:
+    var backing = array[DType.float32](
+        [2, 2, -3, 99, 1, 1, 0, 99, -5, 3, 3, 99, 2, -4, 3, 99, 5, 4, 3, 99],
+        Shape(5, 4),
+    )
+    var scores = backing.view_with_layout(Shape(5, 3), NDArrayStrides(-4, 1), 16)
+    var labels: List[Int] = [4, -3, 4, 8, -3]
+    var truth = array[DType.int64]([4, -3, 4, 8, -3], Shape(5, 1))
+    var strings: List[String] = ["oak", "elm", "oak", "pine", "elm"]
+    var string_target = StringTarget(strings.copy(), 5, 1)
+    var weights = array([1.0, 0.5, 4, 3, 0], Shape(5))
+    print(
+        "multiclass_ap_averages",
+        average_precision_score(truth, scores, pos_label=Int64(1), sample_weight=weights.view()),
+        average_precision_score(labels, scores, average="weighted", sample_weight=weights.view()),
+        average_precision_score(string_target, scores, average="micro", sample_weight=weights.view()),
+        average_precision_score(strings, scores, average="samples", sample_weight=weights.view()),
+    )
+    emit("multiclass_ap_raw", average_precision_score_raw(truth, scores))
+    emit("multiclass_ap_list_raw", average_precision_score_raw(labels, scores))
+    emit("multiclass_ap_strings_raw", average_precision_score_raw(string_target, scores))
+    emit(
+        "multiclass_ap_weighted_raw",
+        average_precision_score_raw(strings, scores, sample_weight=weights.view()),
+    )
+    var zero_support = array([1.0, 1, 1, 0, 1], Shape(5))
+    print("multiclass_ap_zero_support", average_precision_score(
+        truth, scores, average="weighted", sample_weight=zero_support.view(),
+    ))
+
+    with assert_raises(contains="ValueError"):
+        _ = average_precision_score(labels, scores, pos_label=4)
+    with assert_raises(contains="ValueError"):
+        _ = average_precision_score(strings, scores, pos_label="elm")
+    with assert_raises(contains="ValueError"):
+        _ = average_precision_score([4, -3, 4, 4, -3], scores)
+    with assert_raises(contains="ValueError"):
+        _ = average_precision_score_raw(labels, backing)
+    with assert_raises(contains="ValueError"):
+        _ = average_precision_score_raw([4, -3, 8], scores)
+    with assert_raises(contains="ValueError"):
+        _ = average_precision_score(labels, scores, average="binary")
+    with assert_raises(contains="ValueError"):
+        _ = average_precision_score(labels, scores, sample_weight=array([1.0], Shape(1)))
+    with assert_raises(contains="ValueError"):
+        _ = average_precision_score_raw([0, 1, 2], array(
+            [1.0, 0, 0, 0, nan[DType.float64](), 0, 0, 0, 1], Shape(3, 3),
+        ))
+    with assert_raises(contains="ZeroDivisionError"):
+        _ = average_precision_score(
+            truth, scores, average="samples",
+            sample_weight=array([1.0, -1, 0, 0, 0], Shape(5)),
+        )
+
+
 def main() raises:
     var toy = array([0.1, 0.4, 0.35, 0.8], Shape(4))
     var truth: List[Int] = [0, 0, 1, 1]
@@ -354,3 +410,4 @@ def main() raises:
         _ = roc_auc_score([0, 1, 2, 2], toy)
     check_new_ranking()
     check_multiclass_auc()
+    check_multiclass_ap()

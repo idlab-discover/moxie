@@ -64,6 +64,7 @@ def verify_oracle(*, regression=False, log_loss=False, ranking=False):
             "metrics/_ranking.py",
             "metrics/_base.py",
             "metrics/_scorer.py",
+            "preprocessing/_label.py",
         ]
     for path in paths:
         committed = subprocess.check_output(

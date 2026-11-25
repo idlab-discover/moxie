@@ -129,6 +129,15 @@ def main():
         len(cases), reference, [BOM_UTF8 + b"Tea tea", b"Coffee tea"],
         [BOM_UTF8 + b"Coffee", BOM_UTF8], encoding="utf-8-sig", analyzer="char",
     ))
+    train_files, query_files = file_fixtures("utf-16-be", [
+        (" " * 32767 + "😀 Tea tea").encode("utf-16-be"),
+        "Coffee café".encode("utf-16-be"),
+        "😀 café".encode("utf-16-be"),
+    ])
+    cases.append(mojo_case(
+        len(cases), reference, train_files, query_files,
+        input="file", encoding="utf-16-be", analyzer="char_wb", dtype=np.float32,
+    ))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"
     output = BUILD / "tfidf_vectorizer_parity"

@@ -114,11 +114,17 @@ can advance the position. Use filename mode to open one document at a time.
 The typed composition input remains `List[String]` for content or paths.
 
 Encoded content and file modes support UTF-8 (`"utf-8"` or `"utf8"`),
-UTF-8 with a signature (`"utf-8-sig"`), ASCII (`"ascii"` or `"us-ascii"`),
-and Latin-1 (`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`).
+UTF-8 with a signature (`"utf-8-sig"`), UTF-16 (`"utf-16"` or `"utf16"`),
+explicit little-endian UTF-16 (`"utf-16-le"` or `"utf-16le"`),
+explicit big-endian UTF-16 (`"utf-16-be"` or `"utf-16be"`),
+ASCII (`"ascii"` or `"us-ascii"`), and Latin-1
+(`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`).
 These names are case-insensitive and accept underscores in place of hyphens.
-UTF-8-SIG strips one leading byte-order mark per document. The error modes
-are `"strict"`, `"ignore"` and `"replace"`. Every byte is valid in Latin-1.
+UTF-8-SIG strips one leading byte-order mark per document. UTF-16 uses and
+strips one leading byte-order mark if present, and uses native byte order
+otherwise. The explicit-endian UTF-16 codecs decode a leading mark as text.
+The error modes are `"strict"`, `"ignore"` and `"replace"`. Every byte is valid
+in Latin-1.
 Use `decode(Span(bytes))` to decode a single byte sequence. String content
 is already decoded and passes through unchanged.
 

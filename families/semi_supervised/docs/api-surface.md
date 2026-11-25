@@ -138,25 +138,20 @@ Labels must be in the closed interval `[-(2^53 - 1), 2^53 - 1]` because
 calibration represents labels as Float64. As with other integer adapters,
 `-1` in a self-training target list means unlabeled.
 
-When wrapping SVC in calibration, supply the fitted-class reader:
+Use calibration's built-in SVC adapter to read the fitted class order. The
+default SVC uses Float64 class labels internally. The self-training adapter
+converts the integral class labels back to `List[Int]`.
 
 ```mojo
-from numojo import NDArray, Shape
-from moxie.calibration import CalibratedClassifierCV, ClassifierCalibrationAdapter
+from moxie.calibration import CalibratedClassifierCV, adapt_classifier
 from moxie.semi_supervised import CalibratedClassifierAdapter, SelfTrainingClassifier
 from moxie.svm import SVC
 
-def svc_classes(model: SVC[Int]) raises -> NDArray[DType.float64]:
-    var classes = NDArray[DType.float64](Shape(len(model.classes_)))
-    for i in range(len(model.classes_)):
-        classes.unsafe_set(i, Float64(model.classes_[i]))
-    return classes^
-
 # In a raising function with Float64 X and List[Int] labels:
-var svc = SVC[Int](gamma=0.5, random_state=42)
-var calibrated = CalibratedClassifierCV(ClassifierCalibrationAdapter(svc^, svc_classes, "SVC"))
+var svc = SVC(gamma=0.5, random_state=42)
+var calibrated = CalibratedClassifierCV(adapt_classifier(svc^))
 var adapter = CalibratedClassifierAdapter(calibrated^)
-var model = SelfTrainingClassifier[type_of(adapter)](adapter^)
+var model = SelfTrainingClassifier(adapter^)
 _ = model.fit(X, labels)
 ```
 

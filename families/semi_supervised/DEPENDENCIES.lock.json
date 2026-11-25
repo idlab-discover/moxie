@@ -38,6 +38,7 @@
         "src/moxie/_calibration_algorithms.mojo": null,
         "src/moxie/_calibration_curve.mojo": null,
         "src/moxie/_calibration_estimator.mojo": null,
+        "src/moxie/_classifier_targets.mojo": null,
         "src/moxie/frozen/_base.mojo": null,
         "src/moxie/_calibration_cv.mojo": null,
         "src/moxie/_calibration_display.mojo": null,
@@ -72,6 +73,9 @@
         },
         "moxie._calibration_estimator": {
           "file": "src/moxie/_calibration_estimator.mojo"
+        },
+        "moxie._classifier_targets": {
+          "file": "src/moxie/_classifier_targets.mojo"
         },
         "moxie.frozen._base": {
           "file": "src/moxie/frozen/_base.mojo"

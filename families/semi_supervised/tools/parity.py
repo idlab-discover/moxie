@@ -258,8 +258,8 @@ def calibrated_svc_cases(training, calibration, svc):
         name = f'calibrated_svc_{n_classes}'
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('Q', query)
         lines += [
-            '    var svc = SVC[Int](gamma=.5, random_state=42, tol=1e-7)',
-            '    var calibrated = CalibratedClassifierCV(ClassifierCalibrationAdapter(svc^, svc_classes, "SVC"), cv=5)',
+            '    var svc = SVC(gamma=.5, random_state=42, tol=1e-7)',
+            '    var calibrated = CalibratedClassifierCV(adapt_classifier(svc^), cv=5)',
             '    var base = CalibratedClassifierAdapter(calibrated^)',
             '    var model = SelfTrainingClassifier[type_of(base)](base.copy(), threshold=.60)',
             '    with assert_raises():',
@@ -383,19 +383,13 @@ def main():
 from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
 from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter
-from moxie.calibration import CalibratedClassifierCV, ClassifierCalibrationAdapter
+from moxie.calibration import CalibratedClassifierCV, adapt_classifier
 from moxie.svm import SVC
 from moxie.linear_model import LogisticRegression
 from moxie.semi_supervised._contracts import DenseAffinity, ZeroMassPolicy
 from moxie.semi_supervised._probability import RowNormalizer
 from moxie._nb_gaussian import GaussianNB
 from moxie._naive_bayes_dense import IntListDomain
-
-def svc_classes(model: SVC[Int]) raises -> NDArray[DType.float64]:
-    var classes = NDArray[DType.float64](Shape(len(model.classes_)))
-    for i in range(len(model.classes_)):
-        classes.unsafe_set(i, Float64(model.classes_[i]))
-    return classes^
 
 @no_inline
 def check_matrix(actual: NDArray[DType.float64], expected: List[Float64], rows: Int, columns: Int, tolerance: Float64) raises:

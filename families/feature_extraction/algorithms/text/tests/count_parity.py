@@ -1,5 +1,6 @@
 """Compare native count vectorization to the pinned sklearn text.py bodies."""
 
+from contextlib import ExitStack
 import json
 import re
 import subprocess
@@ -30,6 +31,50 @@ def check_bytes(name: String, actual: String, expected: String) raises:
         if actual_bytes[i] != expected_bytes[i]:
             raise Error(String(name, " differs from sklearn at byte ", i))
 """
+
+FILE_HELPER = """from std.io import FileHandle
+
+def open_documents(inputs: List[Tuple[String, Int]]) raises -> List[FileHandle]:
+    var documents = List[FileHandle](capacity=len(inputs))
+    for entry in inputs:
+        var file = open(entry[0], "r")
+        _ = file.read_bytes(entry[1])
+        documents.append(file^)
+    return documents^
+"""
+
+
+def file_fixtures(encoding):
+    BUILD.mkdir(parents=True, exist_ok=True)
+    # The UTF-8 document puts a multibyte character across a read boundary.
+    data = (
+        [b" " * 65535 + b"\xc3\xa9clair tea \xe2\x82", b"Tea coffee", b"coffee caf\xc3\xa9"]
+        if encoding == "utf-8"
+        else [b"Coffee \xffTea", b"Tea coffee", b"\xffcaf\xe9 coffee"]
+    )
+    prefix = b"skipped term\n"
+    documents = []
+    for index, doc in enumerate(data):
+        path = BUILD / f"open-doc-{encoding}-{index}.txt"
+        path.write_bytes(prefix + doc)
+        documents.append((str(path), len(prefix)))
+    return documents[:2], documents[2:]
+
+
+def reference_documents(stack, documents, file_input):
+    if not file_input:
+        return documents
+    files = []
+    for path, offset in documents:
+        file = stack.enter_context(open(path, "rb"))
+        file.seek(offset)
+        files.append(file)
+    return files
+
+
+def document_expression(documents, file_input):
+    value = literal(documents)
+    return f"open_documents({value})" if file_input else value
 
 
 def reference_text():
@@ -64,11 +109,12 @@ def matrix(value):
 
 
 def mojo_case(index, reference, train, query, inspect=None, **options):
-    with warnings.catch_warnings():
+    file_input = options.get("input") == "file"
+    with warnings.catch_warnings(), ExitStack() as stack:
         warnings.simplefilter("ignore", UserWarning)
         model = reference(**options)
-        X = model.fit_transform(train).toarray()
-        Y = model.transform(query).toarray()
+        X = model.fit_transform(reference_documents(stack, train, file_input)).toarray()
+        Y = model.transform(reference_documents(stack, query, file_input)).toarray()
     dtype = f"DType.{X.dtype}"
     args = []
     declarations = []
@@ -88,16 +134,18 @@ def mojo_case(index, reference, train, query, inspect=None, **options):
             if name in ("min_df", "max_df") and isinstance(value, float):
                 code = f"Float64({code})"
             args.append(f"{name}={code}")
+    document_type = "FileHandle" if file_input else "String"
     forms = [
         "@no_inline",
         f"def case_{index}() raises:",
         *declarations,
         f"    var model = CountVectorizer[{dtype}]({', '.join(args)})",
-        f"    var docs: List[String] = {literal(train)}",
-        f"    var query: List[String] = {literal(query)}",
+        f"    var docs: List[{document_type}] = {document_expression(train, file_input)}",
+        f"    var query: List[{document_type}] = {document_expression(query, file_input)}",
         "    var X = model.fit_transform(docs)",
         f"    check[{dtype}](X, {matrix(X)})",
         f"    check[{dtype}](model.transform(query), {matrix(Y)})",
+        *([f"    docs = {document_expression(train, file_input)}"] if file_input else []),
         f"    check[{dtype}](model.transform(docs), {matrix(X)})",
         f"    assert_equal(model.get_feature_names_out(), {literal(model.get_feature_names_out().tolist())})",
         f"    assert_equal(model.fixed_vocabulary_(), {model.fixed_vocabulary_})",
@@ -105,7 +153,24 @@ def mojo_case(index, reference, train, query, inspect=None, **options):
     ]
     for row, expected in enumerate(model.inverse_transform(X)):
         forms.append(f"    assert_equal(inverse[{row}], {literal(expected.tolist())})")
-    if inspect is not None:
+    if file_input:
+        with ExitStack() as stack:
+            [file] = reference_documents(stack, query[:1], file_input)
+            decoded = model.decode(file)
+            assert file.read() == b"" and not file.closed
+            file.seek(query[0][1])
+            terms = model.build_analyzer()(file)
+        forms.extend([
+            f"    docs = {document_expression(train, file_input)}",
+            "    _ = model.fit(docs)",
+            f"    assert_equal(model.get_feature_names_out(), {literal(model.get_feature_names_out().tolist())})",
+            f"    var files = {document_expression(query[:1], file_input)}",
+            f"    assert_equal(model.decode(files[0]), {literal(decoded)})",
+            "    assert_equal(len(files[0].read_bytes(1)), 0)",
+            f"    files = {document_expression(query[:1], file_input)}",
+            f"    assert_equal(model.build_analyzer()(files[0]), {literal(terms)})",
+        ])
+    elif inspect is not None:
         for doc in inspect:
             forms.append(
                 f"    assert_equal(model.build_analyzer()({literal(doc)}), "
@@ -211,6 +276,11 @@ def main():
             paths = [str(fixture)]
             cases.append(mojo_case(len(cases), reference, paths, paths, inspect=paths,
                                    input="filename", encoding=encoding, decode_error=errors))
+    for encoding, errors, fixed in (("utf-8", "replace", False), ("ascii", "ignore", True)):
+        train_files, query_files = file_fixtures(encoding)
+        options = {"vocabulary": ["tea", "coffee", "absent"]} if fixed else {}
+        cases.append(mojo_case(len(cases), reference, train_files, query_files,
+                               input="file", encoding=encoding, decode_error=errors, **options))
     tags = ["a<a>é</a>ß", "<> <<x> <a", "<a\nλ>text", "α>", "<\nab> b <x<<>"]
     extra = [
         unicode_case(reference),
@@ -226,7 +296,7 @@ def main():
         f'    print("count differential case {i}")\n    case_{i}()' for i in range(len(cases))
     )
     source.write_text("\n\n".join(
-        [HEADER, *cases, *extra,
+        [FILE_HELPER, HEADER, *cases, *extra,
          f"def main() raises:\n{calls}\n    unicode_edges()\n    accent_stripping()\n    tags()\n"]
     ), encoding="utf-8")
     subprocess.run(compiler_command([

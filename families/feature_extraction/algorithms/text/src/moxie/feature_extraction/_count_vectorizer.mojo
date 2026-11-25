@@ -4,6 +4,7 @@
 
 from std.builtin.sort import sort
 from std.collections import Set
+from std.io import FileHandle
 from std.math import isfinite
 from std.utils import Variant
 
@@ -12,7 +13,8 @@ from moxie._feature_metadata import FeatureNamesOut
 from moxie.feature_extraction._base import FeatureExtractor
 from moxie.feature_extraction._text_analysis import (
     DEFAULT_TOKEN_PATTERN, DocumentAnalyzer, DocumentPreprocessor, DocumentTokenizer,
-    TextPreprocessor, TextTokenizer, decode_bytes, decode_document, stop_word_set,
+    TextPreprocessor, TextTokenizer, check_document_input, decode_bytes,
+    decode_document, stop_word_set,
     strip_accents_ascii, strip_accents_unicode,
 )
 from moxie.feature_extraction._text_contracts import check_ngram_range
@@ -247,6 +249,9 @@ struct CountVectorizer[
     def decode(self, doc: Span[UInt8, _]) raises -> String:
         return decode_bytes(doc, self._params.encoding, self._params.decode_error)
 
+    def decode(self, doc: FileHandle) raises -> String:
+        return decode_document(doc, self._params.input, self._params.encoding, self._params.decode_error)
+
     def build_preprocessor(self) raises -> DocumentPreprocessor:
         ref params = self._params
         if params.preprocessor:
@@ -270,8 +275,8 @@ struct CountVectorizer[
 
     def build_analyzer(self) raises -> DocumentAnalyzer:
         ref p = self._params
-        if p.input != "content" and p.input != "filename":
-            raise Error("NotImplementedError: CountVectorizer input must be content or filename")
+        if p.input != "content" and p.input != "filename" and p.input != "file":
+            raise Error("ValueError: input must be content, filename or file")
         if p.analyzer.isa[TextTokenizer]():
             return DocumentAnalyzer(
                 p.input, p.encoding, p.decode_error, String(), p.analyzer[TextTokenizer],
@@ -338,8 +343,12 @@ struct CountVectorizer[
         sort(Span(names))
         return _make_vocabulary(names, False)
 
-    def _learn[return_counts: Bool](
-        mut self, raw_documents: Self.Input,
+    def _learn[
+        Document: Movable, //,
+        return_counts: Bool,
+        analyze: def(DocumentAnalyzer, Document) thin raises -> List[String],
+    ](
+        mut self, raw_documents: Span[Document, _],
     ) raises -> Optional[Self.Transformed]:
         var errors = self._params.decode_error
         if errors != "strict" and errors != "ignore" and errors != "replace":
@@ -353,14 +362,15 @@ struct CountVectorizer[
             _ = _accent_function(self._params.strip_accents)
         check_ngram_range(self._params.ngram_range[0], self._params.ngram_range[1])
         var analyzer = self.build_analyzer()
+        check_document_input(analyzer.input, Document == FileHandle)
         if not self._params.vocabulary.isa[NoneType]():
             var fixed = _fixed_vocabulary(self._params.vocabulary)
             var fixed_counts: Optional[Self.Transformed] = None
             comptime if return_counts:
-                fixed_counts = self._transform(raw_documents, analyzer, fixed)
+                fixed_counts = self._transform[analyze](raw_documents, analyzer, fixed)
             else:
-                for doc in raw_documents:
-                    _ = analyzer(doc)
+                for row in range(len(raw_documents)):
+                    _ = analyze(analyzer, raw_documents[row])
             self._vocabulary = fixed^
             return fixed_counts^
 
@@ -368,8 +378,9 @@ struct CountVectorizer[
         var frequencies = List[Int]()
         var totals = List[Int]()
         var rows = List[Dict[Int, Int]](capacity=len(raw_documents) if return_counts else 0)
-        for doc in raw_documents:
-            var counts = _row_counts(analyzer(doc), self._params.binary, columns)
+        for row in range(len(raw_documents)):
+            var terms = analyze(analyzer, raw_documents[row])
+            var counts = _row_counts(terms, self._params.binary, columns)
             while len(frequencies) < len(columns):
                 frequencies.append(0)
                 totals.append(0)
@@ -398,23 +409,47 @@ struct CountVectorizer[
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        _ = self._learn[False](X)
+        _ = self._learn[False, DocumentAnalyzer._analyze_string](Span(X))
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Span[FileHandle, _], y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self._learn[False, DocumentAnalyzer._analyze_file](X)
         return self
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
-        var result = self._learn[True](X)
+        return self._fit_transform[DocumentAnalyzer._analyze_string](Span(X))
+
+    def fit_transform(
+        mut self, X: Span[FileHandle, _], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        return self._fit_transform[DocumentAnalyzer._analyze_file](X)
+
+    def _fit_transform[
+        Document: Movable, //,
+        analyze: def(DocumentAnalyzer, Document) thin raises -> List[String],
+    ](
+        mut self, X: Span[Document, _],
+    ) raises -> Self.Transformed:
+        var result = self._learn[True, analyze](X)
         return result.take()
 
-    def _transform(
-        self, documents: Self.Input, analyzer: DocumentAnalyzer, vocabulary: _Vocabulary
+    def _transform[
+        Document: Movable, //,
+        analyze: def(DocumentAnalyzer, Document) thin raises -> List[String],
+    ](
+        self, documents: Span[Document, _],
+        analyzer: DocumentAnalyzer, vocabulary: _Vocabulary,
     ) raises -> Self.Transformed:
+        check_document_input(analyzer.input, Document == FileHandle)
         var matrix = zeros[Self.dtype](Shape(len(documents), len(vocabulary.names)))
         for row in range(len(documents)):
             var offset = row * len(vocabulary.names)
             var counts = Dict[Int, Int]()
-            for term in analyzer(documents[row]):
+            for term in analyze(analyzer, documents[row]):
                 var column = vocabulary.columns.get(term, -1)
                 if column >= 0:
                     counts[column] = 1 if self._params.binary else counts.get(column, 0) + 1
@@ -423,10 +458,21 @@ struct CountVectorizer[
         return matrix^
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
+        return self._transform_documents[DocumentAnalyzer._analyze_string](Span(X))
+
+    def transform(self, X: Span[FileHandle, _]) raises -> Self.Transformed:
+        return self._transform_documents[DocumentAnalyzer._analyze_file](X)
+
+    def _transform_documents[
+        Document: Movable, //,
+        analyze: def(DocumentAnalyzer, Document) thin raises -> List[String],
+    ](
+        self, X: Span[Document, _],
+    ) raises -> Self.Transformed:
         if self._vocabulary:
-            return self._transform(X, self.build_analyzer(), self._vocabulary.value())
+            return self._transform[analyze](X, self.build_analyzer(), self._vocabulary.value())
         var vocabulary = self._configured_vocabulary()
-        return self._transform(X, self.build_analyzer(), vocabulary)
+        return self._transform[analyze](X, self.build_analyzer(), vocabulary)
 
     def inverse_transform(self, X: Self.Transformed) raises -> List[List[String]]:
         if self._vocabulary:

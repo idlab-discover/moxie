@@ -95,10 +95,19 @@ target is ignored. Its type `Y` defaults to the matching TF-IDF output array
 type and can be set to the target type required by a typed pipeline.
 
 With `input="content"` strings are documents. With `input="filename"` they
-are paths read by Mojo. Use `decode(Span(bytes))` to decode byte sequences
-before passing them as content. UTF-8, `utf8` and ASCII byte decoding support
-`decode_error="strict"`, `"ignore"` or `"replace"`. Open file objects and other
-codecs are outside the current API.
+are paths read by Mojo. With `input="file"`, pass a `Span[FileHandle, _]` to
+the concrete vectorizer's `fit`, `fit_transform` or `transform`. A
+`List[FileHandle]` converts to a span implicitly. Import `FileHandle` from
+`std.io`.
+Both `decode(file)` and `build_analyzer()(file)` also accept a single handle.
+Each call reads from the current position to EOF. The caller owns the handles
+and can reposition or replace them for another pass. A failed read or decode
+can advance the position. Use filename mode to open one document at a time.
+The typed composition input remains `List[String]` for content or paths.
+
+File modes decode bytes using UTF-8 (`"utf-8"` or `"utf8"`) or ASCII,
+with `decode_error="strict"`, `"ignore"` or `"replace"`. Use
+`decode(Span(bytes))` to decode byte sequences before passing them as content.
 
 The default word analyzer uses Unicode 16.0.0 alphanumeric characters and
 underscore with at least two code points per token. Lowercasing follows the

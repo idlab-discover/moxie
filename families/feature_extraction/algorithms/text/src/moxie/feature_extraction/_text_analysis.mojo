@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 from std.collections import Set
+from std.io import FileHandle
 
 from moxie.feature_extraction._stop_words import ENGLISH_STOP_WORDS
 from moxie.feature_extraction._unicode_data import (
@@ -318,7 +319,18 @@ struct DocumentAnalyzer(Copyable, Movable):
     var ngram_range: Tuple[Int, Int]
 
     def __call__(self, document: String) raises -> List[String]:
-        var decoded = decode_document(document, self.input, self.encoding, self.decode_error)
+        return self._analyze_string(document)
+
+    def __call__(self, document: FileHandle) raises -> List[String]:
+        return self._analyze_file(document)
+
+    def _analyze_string(self, document: String) raises -> List[String]:
+        return self._analyze(decode_document(document, self.input, self.encoding, self.decode_error))
+
+    def _analyze_file(self, document: FileHandle) raises -> List[String]:
+        return self._analyze(decode_document(document, self.input, self.encoding, self.decode_error))
+
+    def _analyze(self, decoded: String) raises -> List[String]:
         if self.callback:
             return self.callback.value()(decoded)
         var text = self.preprocessor(decoded)
@@ -401,14 +413,31 @@ def decode_document(document: String, mode: String, encoding: String, errors: St
         return document
     if mode == "filename":
         with open(document, "r") as file:
-            var contents = List[UInt8]()
-            while True:
-                var chunk = file.read_bytes(65536)
-                if len(chunk) == 0:
-                    break
-                contents.extend(Span(chunk))
-            return decode_bytes(Span(contents), encoding, errors)
-    raise Error("NotImplementedError: CountVectorizer input must be content or filename")
+            return _read_document(file, encoding, errors)
+    check_document_input(mode, False)
+    raise Error("ValueError: input must be content, filename or file")
+
+
+def decode_document(document: FileHandle, mode: String, encoding: String, errors: String) raises -> String:
+    check_document_input(mode, True)
+    return _read_document(document, encoding, errors)
+
+
+def check_document_input(mode: String, file_input: Bool) raises:
+    if file_input and mode != "file":
+        raise Error('ValueError: open FileHandle documents require input="file"')
+    if mode == "file" and not file_input:
+        raise Error('ValueError: input="file" requires open FileHandle documents')
+
+
+def _read_document(file: FileHandle, encoding: String, errors: String) raises -> String:
+    var contents = List[UInt8]()
+    while True:
+        var chunk = file.read_bytes(65536)
+        if len(chunk) == 0:
+            break
+        contents.extend(Span(chunk))
+    return decode_bytes(Span(contents), encoding, errors)
 
 
 def stop_word_set(option: Optional[String], custom: List[String]) raises -> Set[String]:

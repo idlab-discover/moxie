@@ -1,3 +1,4 @@
+from std.io import FileHandle
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from numojo import NDArray, NDArrayStrides, Shape, zeros
@@ -48,7 +49,7 @@ def test_configuration_and_lifecycle() raises:
     var empty: List[String] = []
     with assert_raises(contains="empty vocabulary"):
         _ = model.fit(empty)
-    assert_equal(model.transform(empty).shape, Shape(0, 2))
+    assert_equal(model.transform([]).shape, Shape(0, 2))
     assert_equal(model.get_feature_names_out(), ["new york", "york new"])
 
 
@@ -166,6 +167,35 @@ def test_lexical_ties() raises:
     assert_equal(model.get_feature_names_out(), ["u0", "u1", "u2"])
 
 
+def test_open_file_lifecycle() raises:
+    var path = "builds/count-file-contract.txt"
+    var prefix = "Café\n"
+    with open(path, "w") as output:
+        output.write(String(prefix, "Tea tea"))
+
+    var files = List[FileHandle]()
+    files.append(open(path, "r"))
+    var model = CountVectorizer(input="file", encoding="ascii")
+    var strings: List[String] = ["tea"]
+    with assert_raises(contains="requires open FileHandle"):
+        _ = model.fit(strings)
+    with assert_raises(contains="require input"):
+        _ = CountVectorizer().build_analyzer()(files[0])
+    assert_equal(files[0].read_bytes(1)[0], UInt8(67))
+
+    _ = files[0].seek(prefix.byte_length())
+    var counts = model.fit(files).transform(files)
+    assert_equal(counts.unsafe_get(0), 0)
+    _ = files[0].seek(prefix.byte_length())
+    assert_equal(model.transform(files).unsafe_get(0), 2)
+
+    _ = files[0].seek(0)
+    with assert_raises(contains="UnicodeDecodeError"):
+        _ = model.fit_transform(files)
+    assert_equal(len(files[0].read_bytes(1)), 0)
+    assert_equal(model.get_feature_names_out(), ["tea"])
+
+
 def test_count_tfidf_pipeline() raises:
     var pipeline = TransformerPipeline(CountVectorizer(), TfidfTransformer[DType.int64](norm=None))
     var docs: List[String] = ["tea coffee", "coffee coffee"]
@@ -184,5 +214,6 @@ def main() raises:
     test_accent_preprocessing()
     test_validation_and_decode()
     test_lexical_ties()
+    test_open_file_lifecycle()
     test_count_tfidf_pipeline()
     print("PASS: CountVectorizer contracts, native callbacks, byte decoding and Pipeline composition")

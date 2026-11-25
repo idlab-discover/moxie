@@ -1,12 +1,20 @@
 """Compare dense TF-IDF vectorization to the pinned sklearn text.py bodies."""
 
+from contextlib import ExitStack
 from itertools import product
 import subprocess
 import warnings
 
 import numpy as np
 
-from count_parity import literal, reference_text
+from count_parity import (
+    FILE_HELPER,
+    document_expression,
+    file_fixtures,
+    literal,
+    reference_documents,
+    reference_text,
+)
 from parity import (
     BUILD,
     MOJO,
@@ -20,13 +28,15 @@ from parity import (
 
 
 def mojo_case(index, reference, train, query, **options):
-    with warnings.catch_warnings():
+    file_input = options.get("input") == "file"
+    with warnings.catch_warnings(), ExitStack() as stack:
         warnings.simplefilter("ignore", RuntimeWarning)  # Unseen fixed terms without smoothing.
         warnings.simplefilter("ignore", UserWarning)  # Integer count dtype in sklearn.
         fitted = reference(**options)
-        X = fitted.fit_transform(train)
-        Y = fitted.transform(query)
-        fit_only = reference(**options).fit(train)
+        X = fitted.fit_transform(reference_documents(stack, train, file_input))
+        Y = fitted.transform(reference_documents(stack, query, file_input))
+        fit_only = reference(**options).fit(reference_documents(stack, train, file_input))
+        fit_only_query = fit_only.transform(reference_documents(stack, query, file_input))
     count_dtype = np.dtype(options.get("dtype", np.float64)).name
     result_dtype = X.dtype.name
     params = []
@@ -41,12 +51,13 @@ def mojo_case(index, reference, train, query, **options):
         if name in ("min_df", "max_df") and isinstance(value, float):
             argument = f"Float64({argument})"
         params.append(f"{name}={argument}")
+    document_type = "FileHandle" if file_input else "String"
     lines = [
         "@no_inline",
         f"def case_{index}() raises:",
         f"    var model = TfidfVectorizer[DType.{count_dtype}]({', '.join(params)})",
-        f"    var train: List[String] = {literal(train)}",
-        f"    var query: List[String] = {literal(query)}",
+        f"    var train: List[{document_type}] = {document_expression(train, file_input)}",
+        f"    var query: List[{document_type}] = {document_expression(query, file_input)}",
         f"    var X: NDArray[DType.{result_dtype}] = model.fit_transform(train)",
         f"    compare(X, {mojo_values(X.toarray())})",
         f"    compare(model.transform(query), {mojo_values(Y.toarray())})",
@@ -60,8 +71,12 @@ def mojo_case(index, reference, train, query, **options):
         lines.append(f"    compare(model.idf_(), {mojo_values(fitted.idf_)})")
     lines.extend([
         "    var cloned = clone(model)",
+        *([
+            f"    train = {document_expression(train, file_input)}",
+            f"    query = {document_expression(query, file_input)}",
+        ] if file_input else []),
         "    _ = cloned.fit(train)",
-        f"    compare(cloned.transform(query), {mojo_values(fit_only.transform(query).toarray())})",
+        f"    compare(cloned.transform(query), {mojo_values(fit_only_query.toarray())})",
     ])
     return "\n".join(lines)
 
@@ -91,6 +106,11 @@ def main():
         {"strip_accents": "unicode", "analyzer": "char_wb", "ngram_range": (1, 2)},
     ])
     cases = [mojo_case(i, reference, train, query, **params) for i, params in enumerate(settings)]
+    train_files, query_files = file_fixtures("utf-8")
+    cases.append(mojo_case(
+        len(cases), reference, train_files, query_files,
+        input="file", decode_error="replace", dtype=np.float32,
+    ))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"
     output = BUILD / "tfidf_vectorizer_parity"
@@ -98,7 +118,7 @@ def main():
         "from moxie.feature_extraction.text import TfidfTransformer",
         "from moxie.base import clone\nfrom moxie.feature_extraction.text import TfidfVectorizer",
     )
-    source.write_text("\n\n".join([header, *cases, f"def main() raises:\n{calls}\n"]), encoding="utf-8")
+    source.write_text("\n\n".join([FILE_HELPER, header, *cases, f"def main() raises:\n{calls}\n"]), encoding="utf-8")
     subprocess.run(compiler_command([
         "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
         source, "-o", output,

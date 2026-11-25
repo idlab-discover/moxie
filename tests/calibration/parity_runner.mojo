@@ -25,6 +25,7 @@ from moxie.calibration_serialization import (
     CalibratedCategoricalNBClassifierCVSchema,
     CalibratedClassifierCVSchema,
     CalibratedComplementNBClassifierCVSchema,
+    CalibratedFrozenGaussianNBClassifierCVSchema,
     CalibratedGaussianNBClassifierCVSchema,
     CalibratedLDAClassifierCVSchema,
     CalibratedMultinomialNBClassifierCVSchema,
@@ -34,6 +35,8 @@ from moxie.calibration_serialization import (
 from moxie.serialization import ModelSchema, dumps, loads
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
 from moxie.linear_model import LogisticRegression
 from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB
 from moxie.svm import LinearSVC, SVC
@@ -132,8 +135,11 @@ def compare_serialized[
     fields: List[StringSpan[origin]],
     context: String,
 ) raises where Schema.Model == CalibratedClassifierCV[E]:
+    var ensemble: Variant[Bool, String] = "auto"
+    if String(fields[7]) != "auto":
+        ensemble = fields[7] == "true"
     var model = CalibratedClassifierCV(
-        estimator^, cv=3, method=String(fields[6]), ensemble=fields[7] == "true",
+        estimator^, cv=3, method=String(fields[6]), ensemble=ensemble^,
     )
     _ = model.fit(x, y, w)
     var archive = Schema.encode(rebind[Schema.Model](model))
@@ -142,6 +148,9 @@ def compare_serialized[
     )
     compare_estimator_result(restored, q, expected, fields, context)
     compare(restored.predict_proba(q), model.predict_proba(q), 0, context)
+    var expected_folds = 3 if fields[7] == "true" else 1
+    if len(restored.calibrated_classifiers_) != expected_folds:
+        raise Error(context + ": incorrect number of restored classifiers")
 
 
 def compare_float32[E: CalibrationEstimator, origin: ImmOrigin](
@@ -422,6 +431,13 @@ def main() raises:
                 labels.append(Int(train_y.item(i)))
             if kind == "production_frozen_gaussian":
                 var estimator = GaussianNB()
+                _ = estimator.fit(train_x, labels)
+                compare_serialized[CalibratedFrozenGaussianNBClassifierCVSchema](
+                    adapt_classifier(FrozenEstimator(estimator^)),
+                    x, y, w, q, expected, fields, context,
+                )
+            elif kind == "production_frozen_pipeline":
+                var estimator = make_pipeline(StandardScaler(), LinearDiscriminantAnalysis())
                 _ = estimator.fit(train_x, labels)
                 compare_production(
                     adapt_classifier(FrozenEstimator(estimator^)),

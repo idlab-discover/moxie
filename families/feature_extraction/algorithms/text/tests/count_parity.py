@@ -86,6 +86,12 @@ def document_expression(documents, file_input):
     return f"open_documents({value})" if file_input else value
 
 
+def document_type(documents, file_input):
+    if file_input:
+        return "FileHandle"
+    return "List[UInt8]" if isinstance(documents[0], bytes) else "String"
+
+
 def reference_text():
     path = "sklearn/feature_extraction/text.py"
     git = ["git", "-C", str(REFERENCE)]
@@ -105,6 +111,8 @@ def literal(value):
         return "prefix_marker"
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, bytes):
+        return literal(list(value))
     if isinstance(value, (list, tuple)):
         bracket = ("[", "]") if isinstance(value, list) else ("(", ")")
         return bracket[0] + ", ".join(map(literal, value)) + bracket[1]
@@ -145,14 +153,14 @@ def mojo_case(index, reference, train, query, inspect=None, **options):
             if name in ("min_df", "max_df") and isinstance(value, float):
                 code = f"Float64({code})"
             args.append(f"{name}={code}")
-    document_type = "FileHandle" if file_input else "String"
+    element = document_type(train, file_input)
     forms = [
         "@no_inline",
         f"def case_{index}() raises:",
         *declarations,
         f"    var model = CountVectorizer[{dtype}]({', '.join(args)})",
-        f"    var docs: List[{document_type}] = {document_expression(train, file_input)}",
-        f"    var query: List[{document_type}] = {document_expression(query, file_input)}",
+        f"    var docs: List[{element}] = {document_expression(train, file_input)}",
+        f"    var query: List[{element}] = {document_expression(query, file_input)}",
         "    var X = model.fit_transform(docs)",
         f"    check[{dtype}](X, {matrix(X)})",
         f"    check[{dtype}](model.transform(query), {matrix(Y)})",
@@ -181,6 +189,17 @@ def mojo_case(index, reference, train, query, inspect=None, **options):
             f"    files = {document_expression(query[:1], file_input)}",
             f"    assert_equal(model.build_analyzer()(files[0]), {literal(terms)})",
         ])
+    elif element == "List[UInt8]":
+        forms.extend([
+            "    _ = model.fit(docs)",
+            f"    check[{dtype}](model.transform(query), {matrix(Y)})",
+        ])
+        for row, doc in enumerate(query):
+            forms.extend([
+                f"    assert_equal(model.decode(Span(query[{row}])), {literal(model.decode(doc))})",
+                f"    assert_equal(model.build_analyzer()(query[{row}]), "
+                f"{literal(model.build_analyzer()(doc))})",
+            ])
     elif inspect is not None:
         for doc in inspect:
             forms.append(
@@ -296,6 +315,16 @@ def main():
         options = {"vocabulary": ["tea", "coffee", "absent"]} if fixed else {}
         cases.append(mojo_case(len(cases), reference, train_files, query_files,
                                input="file", encoding=encoding, decode_error=errors, **options))
+    cases.extend([
+        mojo_case(len(cases), reference, [b"CAF\xc3\x89 tea", b"", b"coffee TEA"],
+                  [b"caf\xc3\xa9", b"TEA"], strip_accents=prefix_marker),
+        mojo_case(len(cases) + 1, reference, [b"caf\xc3\xa9", b"tea\xe2\x82"],
+                  [b"\xffcaf\xc3\xa9", b""], decode_error="replace",
+                  analyzer="char", ngram_range=(1, 2)),
+        mojo_case(len(cases) + 2, reference, [b"Coff\xffee", b"tea"],
+                  [b"\xffCoffee tea"], encoding="ascii", decode_error="ignore",
+                  vocabulary=["coffee", "tea", "absent"]),
+    ])
     tags = ["a<a>é</a>ß", "<> <<x> <a", "<a\nλ>text", "α>", "<\nab> b <x<<>"]
     extra = [
         unicode_case(reference),

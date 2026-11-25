@@ -94,8 +94,16 @@ defaults to Int64. Float32 and Float64 are also available. The optional fit
 target is ignored. Its type `Y` defaults to the matching TF-IDF output array
 type and can be set to the target type required by a typed pipeline.
 
-With `input="content"` strings are documents. With `input="filename"` they
-are paths read by Mojo. With `input="file"`, pass a `Span[FileHandle, _]` to
+With `input="content"` strings are documents. Both vectorizers also accept
+encoded content in `fit`, `fit_transform` and `transform`. Pass a
+`List[List[UInt8]]`, which converts implicitly to `Span[List[UInt8], _]`.
+Each inner list is one document. The vectorizer borrows the bytes and decodes
+each document before preprocessing or invoking a custom analyzer.
+`build_analyzer()` also accepts a single `Span[UInt8, _]`.
+Use separate typed batches for strings and encoded content.
+
+With `input="filename"` strings are paths read by Mojo.
+With `input="file"`, pass a `Span[FileHandle, _]` to
 the concrete vectorizer's `fit`, `fit_transform` or `transform`. A
 `List[FileHandle]` converts to a span implicitly. Import `FileHandle` from
 `std.io`.
@@ -105,7 +113,7 @@ and can reposition or replace them for another pass. A failed read or decode
 can advance the position. Use filename mode to open one document at a time.
 The typed composition input remains `List[String]` for content or paths.
 
-File modes decode bytes using UTF-8 (`"utf-8"` or `"utf8"`) or ASCII,
+Encoded content and file modes decode bytes using UTF-8 (`"utf-8"` or `"utf8"`) or ASCII,
 with `decode_error="strict"`, `"ignore"` or `"replace"`. Use
 `decode(Span(bytes))` to decode byte sequences before passing them as content.
 

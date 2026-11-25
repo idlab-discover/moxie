@@ -324,6 +324,13 @@ struct DocumentAnalyzer(Copyable, Movable):
     def __call__(self, document: FileHandle) raises -> List[String]:
         return self._analyze_file(document)
 
+    def __call__(self, document: Span[UInt8, _]) raises -> List[String]:
+        check_document_input(self.input, False, byte_input=True)
+        return self._analyze(decode_bytes(document, self.encoding, self.decode_error))
+
+    def _analyze_bytes(self, document: List[UInt8]) raises -> List[String]:
+        return self(Span(document))
+
     def _analyze_string(self, document: String) raises -> List[String]:
         return self._analyze(decode_document(document, self.input, self.encoding, self.decode_error))
 
@@ -423,7 +430,9 @@ def decode_document(document: FileHandle, mode: String, encoding: String, errors
     return _read_document(document, encoding, errors)
 
 
-def check_document_input(mode: String, file_input: Bool) raises:
+def check_document_input(mode: String, file_input: Bool, *, byte_input: Bool = False) raises:
+    if byte_input and mode != "content":
+        raise Error('ValueError: byte documents require input="content"')
     if file_input and mode != "file":
         raise Error('ValueError: open FileHandle documents require input="file"')
     if mode == "file" and not file_input:

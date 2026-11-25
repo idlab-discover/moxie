@@ -200,6 +200,12 @@ struct TfidfVectorizer[
         _ = self._fit[False, DocumentAnalyzer._analyze_file](X)
         return self
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Span[List[UInt8], _], y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self._fit[False, DocumentAnalyzer._analyze_bytes](X)
+        return self
+
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
@@ -212,11 +218,21 @@ struct TfidfVectorizer[
         var result = self._fit[True, DocumentAnalyzer._analyze_file](X)
         return result.take()
 
+    def fit_transform(
+        mut self, X: Span[List[UInt8], _], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        var result = self._fit[True, DocumentAnalyzer._analyze_bytes](X)
+        return result.take()
+
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._check_fitted()
         return self._weighting.transform(self._counter.transform(X))
 
     def transform(self, X: Span[FileHandle, _]) raises -> Self.Transformed:
+        self._check_fitted()
+        return self._weighting.transform(self._counter.transform(X))
+
+    def transform(self, X: Span[List[UInt8], _]) raises -> Self.Transformed:
         self._check_fitted()
         return self._weighting.transform(self._counter.transform(X))
 

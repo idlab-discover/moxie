@@ -183,6 +183,26 @@ def test_validation_and_decode() raises:
     assert_equal(strip_tags("<a>é</a> <> <界"), " é  <> <界")
 
 
+def test_byte_documents() raises:
+    var docs: List[List[UInt8]] = [[84, 101, 97], [99, 97, 102, 195, 169]]
+    var invalid: List[List[UInt8]] = [[99, 111, 102, 102, 101, 101], [0xFF]]
+    var model = CountVectorizer()
+    assert_equal(model.fit(docs).transform(docs).shape, Shape(2, 2))
+    assert_equal(model.get_feature_names_out(), ["café", "tea"])
+    with assert_raises(contains="UnicodeDecodeError"):
+        _ = model.fit_transform(invalid)
+    assert_equal(model.get_feature_names_out(), ["café", "tea"])
+    assert_equal(model.transform(docs).unsafe_get(2), 1)
+    assert_equal(docs[0][0], UInt8(84))
+
+    var empty: List[List[UInt8]] = []
+    var filenames = CountVectorizer(input="filename")
+    with assert_raises(contains="byte documents require"):
+        _ = filenames.fit(empty)
+    with assert_raises(contains="byte documents require"):
+        _ = filenames.build_analyzer()(Span(docs[0]))
+
+
 def test_lexical_ties() raises:
     var model = CountVectorizer(max_features=3)
     var docs: List[String] = [
@@ -238,6 +258,7 @@ def main() raises:
     test_typed_analysis_hooks()
     test_accent_preprocessing()
     test_validation_and_decode()
+    test_byte_documents()
     test_lexical_ties()
     test_open_file_lifecycle()
     test_count_tfidf_pipeline()

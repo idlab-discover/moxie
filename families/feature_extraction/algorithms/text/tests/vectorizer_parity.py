@@ -11,6 +11,7 @@ from count_parity import (
     ACCENT_CALLBACK,
     FILE_HELPER,
     document_expression,
+    document_type,
     file_fixtures,
     literal,
     prefix_marker,
@@ -53,13 +54,13 @@ def mojo_case(index, reference, train, query, **options):
         if name in ("min_df", "max_df") and isinstance(value, float):
             argument = f"Float64({argument})"
         params.append(f"{name}={argument}")
-    document_type = "FileHandle" if file_input else "String"
+    element = document_type(train, file_input)
     lines = [
         "@no_inline",
         f"def case_{index}() raises:",
         f"    var model = TfidfVectorizer[DType.{count_dtype}]({', '.join(params)})",
-        f"    var train: List[{document_type}] = {document_expression(train, file_input)}",
-        f"    var query: List[{document_type}] = {document_expression(query, file_input)}",
+        f"    var train: List[{element}] = {document_expression(train, file_input)}",
+        f"    var query: List[{element}] = {document_expression(query, file_input)}",
         f"    var X: NDArray[DType.{result_dtype}] = model.fit_transform(train)",
         f"    compare(X, {mojo_values(X.toarray())})",
         f"    compare(model.transform(query), {mojo_values(Y.toarray())})",
@@ -113,6 +114,11 @@ def main():
     cases.append(mojo_case(
         len(cases), reference, train_files, query_files,
         input="file", decode_error="replace", dtype=np.float32,
+    ))
+    cases.append(mojo_case(
+        len(cases), reference, [b"CAF\xc3\x89 tea tea", b"coffee \xe2\x82", b""],
+        [b"caf\xc3\xa9 \xffcoffee", b""],
+        decode_error="replace", strip_accents="unicode", dtype=np.float32,
     ))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"

@@ -395,7 +395,9 @@ struct CountVectorizer[
             _ = self._params.strip_accents._resolve()
         check_ngram_range(self._params.ngram_range[0], self._params.ngram_range[1])
         var analyzer = self.build_analyzer()
-        check_document_input(analyzer.input, Document == FileHandle)
+        check_document_input(
+            analyzer.input, Document == FileHandle, byte_input=Document == List[UInt8],
+        )
         if not self._params.vocabulary.isa[NoneType]():
             var fixed = _fixed_vocabulary(self._params.vocabulary)
             var fixed_counts: Optional[Self.Transformed] = None
@@ -451,6 +453,12 @@ struct CountVectorizer[
         _ = self._learn[False, DocumentAnalyzer._analyze_file](X)
         return self
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Span[List[UInt8], _], y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self._learn[False, DocumentAnalyzer._analyze_bytes](X)
+        return self
+
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
@@ -460,6 +468,11 @@ struct CountVectorizer[
         mut self, X: Span[FileHandle, _], y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
         return self._fit_transform[DocumentAnalyzer._analyze_file](X)
+
+    def fit_transform(
+        mut self, X: Span[List[UInt8], _], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        return self._fit_transform[DocumentAnalyzer._analyze_bytes](X)
 
     def _fit_transform[
         Document: Movable, //,
@@ -477,7 +490,9 @@ struct CountVectorizer[
         self, documents: Span[Document, _],
         analyzer: DocumentAnalyzer, vocabulary: _Vocabulary,
     ) raises -> Self.Transformed:
-        check_document_input(analyzer.input, Document == FileHandle)
+        check_document_input(
+            analyzer.input, Document == FileHandle, byte_input=Document == List[UInt8],
+        )
         var matrix = zeros[Self.dtype](Shape(len(documents), len(vocabulary.names)))
         for row in range(len(documents)):
             var offset = row * len(vocabulary.names)
@@ -495,6 +510,9 @@ struct CountVectorizer[
 
     def transform(self, X: Span[FileHandle, _]) raises -> Self.Transformed:
         return self._transform_documents[DocumentAnalyzer._analyze_file](X)
+
+    def transform(self, X: Span[List[UInt8], _]) raises -> Self.Transformed:
+        return self._transform_documents[DocumentAnalyzer._analyze_bytes](X)
 
     def _transform_documents[
         Document: Movable, //,

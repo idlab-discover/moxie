@@ -371,11 +371,11 @@ def main():
                     add(f'production_frozen_{name}', X[45:], y[45:], w[45:], q,
                         frozen.predict_proba(q), method, 'auto', frozen.predict(q),
                         frozen.classes_, X[:45], y[:45])
-                    if name == 'gaussian':
+                    if name in ('gaussian', 'lda', 'qda'):
                         frozen_ensemble = ref.CalibratedClassifierCV(
                             FrozenEstimator(prefit), method=method, cv=3, ensemble=True,
                         ).fit(X[45:], y[45:], sample_weight=w[45:])
-                        add('production_frozen_gaussian', X[45:], y[45:], w[45:], q,
+                        add(f'production_frozen_{name}', X[45:], y[45:], w[45:], q,
                             frozen_ensemble.predict_proba(q), method, True,
                             frozen_ensemble.predict(q), frozen_ensemble.classes_,
                             X[:45], y[:45])
@@ -388,13 +388,14 @@ def main():
             'sigmoid', 'auto', model.predict(q), model.classes_, X[:45], y[:45])
         for method in ('sigmoid', 'isotonic', 'temperature'):
             y = codes if method == 'temperature' else 5 * codes - 7
-            prefit = make_pipeline(StandardScaler(), lda()).fit(X[:45], y[:45])
-            model = ref.CalibratedClassifierCV(
-                ref.FrozenEstimator(prefit), method=method, cv=3,
-            ).fit(X[45:], y[45:], sample_weight=w[45:])
-            add('production_frozen_pipeline', X[45:], y[45:], w[45:], q,
-                model.predict_proba(q), method, 'auto', model.predict(q),
-                model.classes_, X[:45], y[:45])
+            for name, classifier in (('pipeline', lda()), ('qda_pipeline', qda())):
+                prefit = make_pipeline(StandardScaler(), classifier).fit(X[:45], y[:45])
+                model = ref.CalibratedClassifierCV(
+                    ref.FrozenEstimator(prefit), method=method, cv=3,
+                ).fit(X[45:], y[45:], sample_weight=w[45:])
+                add(f'production_frozen_{name}', X[45:], y[45:], w[45:], q,
+                    model.predict_proba(q), method, 'auto', model.predict(q),
+                    model.classes_, X[:45], y[:45])
         for method in ('sigmoid', 'isotonic', 'temperature'):
             y = codes if method == 'temperature' else 5 * codes - 7
             for ensemble in ('auto', False, True):
@@ -413,11 +414,12 @@ def main():
             y = codes if method == 'temperature' else 5 * codes - 7
             for name, estimator in (
                 ('pipeline32', make_pipeline(StandardScaler(), lda())),
+                ('qda_pipeline32', make_pipeline(StandardScaler(), qda())),
                 ('gaussian32', gaussian()),
             ):
                 prefit = estimator.fit(X32[:45], y[:45])
                 # Match the native adapter's Float64 calibration boundary.
-                response_name = 'decision_function' if name == 'pipeline32' else 'predict_proba'
+                response_name = 'predict_proba' if name == 'gaussian32' else 'decision_function'
                 setattr(prefit, response_name, widen_response(getattr(prefit, response_name)))
                 model = ref.CalibratedClassifierCV(
                     FrozenEstimator(prefit), method=method, cv=3,

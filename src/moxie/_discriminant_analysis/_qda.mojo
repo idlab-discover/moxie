@@ -130,6 +130,7 @@ struct QuadraticDiscriminantAnalysis[
     DiscriminantClassifier,
     InputFeatureCount,
     FitScoreMetadataRequestProvider,
+    Copyable,
     NumericClassifierClasses where L == Int,
 ):
     """Quadratic Discriminant Analysis (sklearn.discriminant_analysis.QuadraticDiscriminantAnalysis).

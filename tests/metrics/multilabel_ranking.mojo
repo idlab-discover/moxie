@@ -4,7 +4,7 @@ from std.math import inf, nan
 from std.testing import assert_false, assert_true
 
 from moxie.metrics import (
-    average_precision_score, average_precision_score_raw, coverage_error,
+    average_precision_score, average_precision_score_raw, coverage_error, ndcg_score,
     label_ranking_average_precision_score, label_ranking_loss, roc_auc_score,
     roc_auc_score_raw,
 )
@@ -33,8 +33,10 @@ def _metric[metric: Int, target_dtype: DType, score_dtype: DType](
         return label_ranking_loss(y, scores, sample_weight=weights)
     elif metric == 3:
         return average_precision_score(y, scores, sample_weight=weights, average="micro")
-    else:
+    elif metric == 4:
         return roc_auc_score(y, scores, sample_weight=weights, average="weighted")
+    else:
+        return ndcg_score(y, scores, k=2, sample_weight=weights)
 
 
 def _print_metrics[target_dtype: DType, score_dtype: DType](
@@ -90,7 +92,7 @@ def _cross_validation() raises:
             break
         splits.append(split.value().copy())
 
-    comptime for metric in range(5):
+    comptime for metric in range(6):
         comptime Scorer = RankingScorer[metric]
         comptime Adapter = DenseSupervisedAdapter[Classifier, Labels, S=Scorer]
         var scores = cross_val_score[Adapter](

@@ -16,6 +16,8 @@ The following functions are available from `moxie.metrics`.
 | `coverage_error(y_true, y_score)` | Mean maximal rank needed to cover all relevant labels in a sample. |
 | `label_ranking_average_precision_score(y_true, y_score)` | Mean precision at the maximal tied rank of each relevant label. |
 | `label_ranking_loss(y_true, y_score)` | Mean fraction of relevant–irrelevant label pairs tied or ordered with the irrelevant label first. |
+| `dcg_score(y_true, y_score)` | Mean logarithmically discounted relevance at the ranks induced by the scores. The default logarithm base is 2. |
+| `ndcg_score(y_true, y_score)` | Mean DCG normalized per row by the ideal DCG at the same cutoff. An all-zero relevance row contributes zero. |
 
 The curve functions infer positive label 1 from `{0, 1}` or `{-1, 1}`
 and their nonempty subsets. Pass `pos_label` explicitly for other domains,
@@ -107,6 +109,25 @@ each output, such as `ClassifierChain.predict_proba`, and pass held-out row
 weights as scorer metadata. See the
 [weighted classifier-chain composition](../../tests/metrics/multilabel_ranking.mojo).
 
+DCG and NDCG accept matching rank-two NuMojo arrays with at least two
+columns. Rows are queries and columns are documents. Relevance may be
+Int64, Float32, or Float64. Predicted scores are Float32 or Float64.
+Relevance and scores must be finite. DCG accepts signed relevance.
+NDCG requires nonnegative relevance. Both return Float64, accept a
+rank-one Float64 sample-weight vector, and raise `ZeroDivisionError` for
+a zero weight total. Nonfinite weights follow IEEE arithmetic. Arithmetic
+does not emit NumPy runtime warnings.
+
+Set `k` to a positive integer to score only the top ranks, or leave it
+unset to use every column. The default tie handling averages relevance
+over the entire tied group, including documents beyond the cutoff.
+Set `ignore_ties=True` when scores are unique within each row. If a tie
+does occur with this flag, the native sort favors later columns
+deterministically. The reference's fast path uses NumPy's unstable
+sort, whose tie order can vary. DCG accepts a finite positive
+`log_base` as in the reference, including 1 for a zero discount.
+The classifier-chain composition above also demonstrates weighted NDCG.
+
 ## Numerical operations
 
 Numax `core.sorting.argsort` uses MAX tensors and returns ascending indices.
@@ -154,6 +175,15 @@ NuMojo's `mean` does not implement weighted masking of undefined scores.
 The owner-local reduction reads weights and skips zero-weight values before
 multiplying.
 
+Discounted gain reuses the standard-library sort and a row-sized
+score/index buffer. The default path consumes each tie group in
+ascending input-column order and fuses the gain and discount reductions.
+The ideal NDCG pass sorts relevance using the same buffer. NuMojo
+`argsort(a, axis)` materializes array-sized indices, and Numax
+`core.sorting.argsort` takes a MAX tensor. The row buffer works with
+strided inputs and avoids a matrix-sized indexed gather. Rank discounts
+use Numax `core.libm.log` in Float64 once per metric call.
+
 ## Validation
 
 With the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and live assembly inputs:
@@ -165,6 +195,8 @@ mojo build -I builds/deps tests/metrics/ranking_scorer.mojo -o builds/metrics/ra
 python tests/metrics/ranking_parity.py builds/metrics/ranking builds/metrics/ranking_scorer
 mojo build -I builds/deps tests/metrics/multilabel_ranking.mojo -o builds/metrics/multilabel_ranking
 python tests/metrics/multilabel_ranking_parity.py builds/metrics/multilabel_ranking
+mojo build -I builds/deps tests/metrics/discounted_gain.mojo -o builds/metrics/discounted_gain
+python tests/metrics/discounted_gain_parity.py builds/metrics/discounted_gain
 ```
 
 Run the comparison with the Python environment containing the pinned
@@ -182,3 +214,9 @@ from unweighted Float32 threshold slices. It covers maximal tied ranks,
 reversed strides on both axes, alternate indicator values, degenerate rows
 and columns, signed weights, partial ROC AUC, invalid inputs and weighted
 classifier-chain cross-validation.
+
+The discounted gain comparison uses an absolute tolerance of `1e-14` for
+Float64 discounting and reduction-order differences. It covers ties across
+the cutoff, a perfect ranking, zero relevance, fractional relevance,
+signed weights, reversed strides, and invalid inputs. The classifier-chain
+comparison includes weighted NDCG at cutoff 2.

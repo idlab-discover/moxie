@@ -50,10 +50,10 @@ scorer structs. Families also retain their private metric helpers and
 
 [Dense log loss](metrics/log_loss.md) and [dense ranking metrics](metrics/ranking.md)
 are also available, including multiclass ROC AUC, multilabel coverage error,
-label ranking average precision, and label ranking loss. Remaining work
-includes multilabel averaging for ROC AUC and average precision, discounted
-cumulative gain, clustering metrics, pairwise kernels and distances, scorer
-factories, and display objects.
+label ranking average precision, label ranking loss, multilabel ROC AUC
+and average precision, and discounted and normalized discounted cumulative
+gain. Remaining work includes multiclass average precision, clustering
+metrics, pairwise kernels and distances, scorer factories, and display objects.
 
 ## `sklearn.datasets`
 

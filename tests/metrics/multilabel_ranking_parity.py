@@ -14,6 +14,7 @@ from sklearn.metrics import (
     label_ranking_average_precision_score,
     label_ranking_loss,
     make_scorer,
+    ndcg_score,
     roc_auc_score,
 )
 from sklearn.model_selection import KFold, cross_val_score
@@ -174,6 +175,7 @@ def cv_cases():
         metrics = [(metric, {}) for metric in METRICS] + [
             (average_precision_score, {"average": "micro"}),
             (roc_auc_score, {"average": "weighted"}),
+            (ndcg_score, {"k": 2}),
         ]
         for i, (metric, kwargs) in enumerate(metrics):
             scorer = make_scorer(metric, response_method="predict_proba", **kwargs)

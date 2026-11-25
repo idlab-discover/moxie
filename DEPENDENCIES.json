@@ -35,6 +35,9 @@
         "moxie.metrics._confusion": {
           "file": "src/moxie/metrics/_confusion.mojo"
         },
+        "moxie.metrics._discounted_gain": {
+          "file": "src/moxie/metrics/_discounted_gain.mojo"
+        },
         "moxie.metrics._log_loss": {
           "file": "src/moxie/metrics/_log_loss.mojo"
         },
@@ -695,6 +698,7 @@
             "classification_report_dict": "moxie.metrics._report",
             "confusion_matrix": "moxie.metrics._confusion",
             "coverage_error": "moxie.metrics._multilabel_ranking",
+            "dcg_score": "moxie.metrics._discounted_gain",
             "det_curve": "moxie.metrics._ranking",
             "explained_variance_score": "moxie.metrics._regression",
             "explained_variance_score_raw": "moxie.metrics._regression",
@@ -711,6 +715,7 @@
             "mean_squared_error_raw": "moxie.metrics._regression",
             "median_absolute_error": "moxie.metrics._regression",
             "median_absolute_error_raw": "moxie.metrics._regression",
+            "ndcg_score": "moxie.metrics._discounted_gain",
             "precision_recall_curve": "moxie.metrics._ranking",
             "precision_recall_fscore_support": "moxie.metrics._precision_recall",
             "precision_score": "moxie.metrics._precision_recall",

@@ -21,8 +21,8 @@ Dense `Birch` provides CF-tree fitting, streaming updates, prediction, and
 subcluster-distance transforms; see its [API](../algorithms/birch/docs/api.md).
 Dense [HDBSCAN](../algorithms/hdbscan/docs/api.md) supports feature and precomputed
 inputs, nonfinite row labels, weighted centers and DBSCAN* cuts.
-Dense [spectral clustering](../algorithms/spectral/docs/api.md) supports RBF
-and precomputed affinities and all three assignment strategies.
+Dense [spectral clustering](../algorithms/spectral/docs/api.md) supports
+named kernels, callable affinities and precomputed graphs and all three assignment strategies.
 `SpectralBiclustering` and `SpectralCoclustering` remain outside the public
 exports. The centroid engine is in `shared/centroid_engine`.
 All child exports and their owners are listed in [plumbing.md](plumbing.md).

@@ -45,6 +45,8 @@ def oracle():
     kmeans = pinned("sklearn/cluster/_kmeans.py", "sklearn.cluster._pinned_kmeans", hashes)
     cluster._spectral_embedding = embedding._spectral_embedding
     cluster.k_means = kmeans.k_means
+    pairwise = pinned("sklearn/metrics/pairwise.py", "sklearn.metrics._pinned_pairwise", hashes)
+    cluster.pairwise_kernels = pairwise.pairwise_kernels
     return cluster, hashes
 
 
@@ -61,11 +63,11 @@ def dense_lapack(adjacency, *, n_components, drop_first, **_):
 
 def native(x, *, affinity="precomputed", assign_labels="kmeans", n_clusters=2,
            n_components=None, random_state=0, gamma=1, n_init=10, layout="dense",
-           operation="estimator", eigen_solver="dense"):
+           operation="estimator", eigen_solver="dense", degree=3, coef0=1):
     args = [
         DRIVER, x.dtype.itemsize * 8, *x.shape, affinity, assign_labels, n_clusters,
         "-" if n_components is None else n_components, random_state, gamma, n_init,
-        layout, operation, "-" if eigen_solver is None else eigen_solver, *x.ravel(),
+        layout, operation, "-" if eigen_solver is None else eigen_solver, degree, coef0, *x.ravel(),
     ]
     return subprocess.run(list(map(str, args)), capture_output=True, text=True)
 
@@ -78,10 +80,20 @@ def assert_partition(actual, expected):
     np.testing.assert_array_equal(actual_pairs, expected_pairs)
 
 
+def scaled_affinity(a, b, *, scale):
+    return np.exp(-scale * np.abs(a - b).sum())
+
+
 def compare(case, x, oracle, *, layout="dense", compare_function=False, **params):
-    reference = oracle.SpectralClustering(eigen_solver="lobpcg", **params)
+    reference_params = {**params, "kernel_params": {"scale": params["gamma"]}}
+    if params["affinity"] == "callable":
+        reference_params["affinity"] = scaled_affinity
+    reference = oracle.SpectralClustering(eigen_solver="lobpcg", **reference_params)
     # Iterative LOBPCG consumes the RNG stream before assignment on larger graphs.
-    embedding = dense_lapack if case == "moons" else oracle._spectral_embedding
+    embedding = (
+        dense_lapack if case in {"moons", "named-and-callable-kernels"}
+        else oracle._spectral_embedding
+    )
     with patch.object(oracle, "_spectral_embedding", embedding), warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
         expected = reference.fit_predict(x)
@@ -154,6 +166,34 @@ def cases():
     ]
 
 
+def compare_kernels(reference):
+    rng = np.random.RandomState(32)
+    features = np.concatenate([
+        rng.uniform(0.05, 0.12, (6, 3)) + center
+        for center in ([1, 0, 0], [0, 1, 0], [0, 0, 1])
+    ])
+    # Include shared zero entries to exercise the 0/0 chi2 term.
+    features[:, 2] = np.where(features[:, 2] < 1, 0, features[:, 2])
+    records = []
+    for dtype, affinity, assignment, layout in itertools.product(
+        (np.float32, np.float64),
+        ("linear", "poly", "polynomial", "sigmoid", "cosine", "laplacian", "chi2", "callable"),
+        ASSIGNMENTS, ("dense", "strided"),
+    ):
+        records.append(compare(
+            "named-and-callable-kernels", features.astype(dtype), reference,
+            affinity=affinity, n_clusters=3, gamma=0.7, degree=2.0, coef0=0.2,
+            assign_labels=assignment, random_state=29, n_init=10, layout=layout,
+        ))
+    # Identical nonnegative rows yield valid zero additive chi2 graph weights.
+    for dtype in (np.float32, np.float64):
+        records.append(compare(
+            "zero-additive-chi2", np.ones((4, 2), dtype=dtype), reference,
+            affinity="additive_chi2", n_clusters=1, gamma=1, random_state=0,
+        ))
+    return records
+
+
 def rejections(reference):
     x = np.eye(3)
     for values, options in [
@@ -204,7 +244,11 @@ def rejections(reference):
             except np.linalg.LinAlgError:
                 continue
         raise AssertionError(f"reference unexpectedly discretized an all-zero embedding row ({dtype})")
-    return 20
+    signed = native(np.array([[1.0], [-1.0]]), affinity="linear")
+    assert signed.returncode and "nonnegative" in signed.stdout + signed.stderr, signed
+    invalid_chi2 = native(np.array([[1.0], [-1.0]]), affinity="chi2")
+    assert invalid_chi2.returncode and "chi-squared" in invalid_chi2.stdout + invalid_chi2.stderr
+    return 22
 
 
 def main():
@@ -222,12 +266,13 @@ def main():
                 n_init=1 if seed == 0 else 10, layout=layout, compare_function=compare_function,
             ))
             functions += compare_function
+    records.extend(compare_kernels(reference))
     rejected = rejections(reference)
     (FAMILY / "builds/spectral-parity.json").write_text(json.dumps({
         "revision": REVISION, "sources": hashes, "numpy": np.__version__,
         "scipy": scipy.__version__, "sklearn_support": sklearn.__version__,
         "estimator_cases": records, "function_cases": functions, "rejections": rejected,
-        "embedding_oracle": "Pinned sklearn dense LAPACK path, independent SciPy LAPACK on moons",
+        "embedding_oracle": "Pinned sklearn dense LAPACK path, independent SciPy LAPACK on moons and kernel fixtures",
         "threads": 1, "flags": ["-O3", "--fp-mode=contract=off"],
     }, indent=2) + "\n")
     print(f"PASS: {len(records)} estimator fits, {functions} function comparisons and {rejected} rejections")

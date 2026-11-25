@@ -25,8 +25,8 @@ available through `moxie.cluster`. See the [API guide](algorithms/agglomerative/
 and [example](examples/agglomerative.mojo).
 Dense [Birch](algorithms/birch/docs/api.md) builds and incrementally updates a CF tree,
 with optional Ward clustering of its subcenters; see [the example](examples/birch.mojo).
-Dense [spectral clustering](algorithms/spectral/docs/api.md) supports RBF
-and precomputed affinities with k-means, discretization and cluster QR.
+Dense [spectral clustering](algorithms/spectral/docs/api.md) supports
+named kernels, callable affinities and precomputed graphs with k-means, discretization and cluster QR.
 
 ```sh
 # From the Moxie repository root:

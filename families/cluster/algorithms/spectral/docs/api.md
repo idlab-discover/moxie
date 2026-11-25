@@ -28,11 +28,26 @@ eigensolver. The sklearn default `None` selects ARPACK and raises in Moxie, as
 do explicit `"arpack"`, `"lobpcg"` and `"amg"`. `eigen_tol=None` represents
 sklearn's `"auto"`. The dense solver validates numeric tolerances and uses its
 own convergence criterion. Nearest-neighbor affinities raise under the
-existing sparse-graph deferral. This implementation accepts `"rbf"` and
-`"precomputed"`. Neither uses `degree`, `coef0`, `kernel_params` or
-`n_neighbors`, which are kept in the constructor and parameter record.
+existing sparse-graph deferral. `n_neighbors` is retained in the constructor.
 `n_jobs` does not change native scheduling. `verbose=True` prints the selected
 assignment strategy.
+
+Dense feature affinities accept `"rbf"`, `"linear"`, `"poly"`,
+`"polynomial"`, `"laplacian"`, `"sigmoid"`, `"cosine"`, `"chi2"` and
+`"additive_chi2"`. They use the relevant subset of `gamma`, `degree` and
+`coef0`, and filter out extra `kernel_params` entries. The shared normalized
+Laplacian requires nonnegative graph weights. Negative weights raise, including
+those produced by additive chi-squared on distinct valid rows.
+
+For a custom graph, pass `affinity="callable", affinity_function=build_graph`.
+The native function signature is
+`def(NDArray[DType.float64], Optional[KernelParameters]) thin raises -> NDArray[DType.float64]`.
+It receives the full promoted feature matrix once per fit in row order,
+together with `kernel_params`. Its result must be a finite, nonnegative
+square matrix with one row and column per input sample. The estimator takes a
+contiguous snapshot, and handles asymmetric values the same way as a
+precomputed graph. To clear the callback when switching to a named kernel,
+set `affinity_function=None` in the parameter record.
 
 The embedding retains the first mode and applies sklearn's eigenvector sign
 rule. `n_components=None` selects `n_clusters`. The dense solver returns up to
@@ -58,7 +73,7 @@ replaces the previous learned state. A failed fit preserves it.
 pairwise-input capability for precomputed affinities. Dense arrays carry no
 column names, and metadata routing is outside the native contract.
 
-The implementation reuses the kernel-ridge RBF kernel and the manifold
+The implementation reuses kernel ridge’s dense `pairwise` operation and the manifold
 Laplacian and eigensolver. Cluster QR uses mojo-linalg's column-pivoted
 `qr` and `svd`. Discretization uses the same `svd` and NuMojo rank-two
 matrix products. The row maximum scan avoids materializing absolute scores
@@ -82,5 +97,9 @@ cluster membership exactly to account for arbitrary label IDs. The regular
 fixtures use sklearn's dense LAPACK fallback. Noisy moons uses an independent
 SciPy dense factorization with sklearn's affinity and assignment code so the
 two RNG streams start assignment at the same point. Precomputed
-affinities compare exactly. RBF affinities use relative tolerance `2e-13` and
-absolute tolerance `2e-15` for the different Float64 norm/dot reduction order.
+affinities compare exactly. Named and callable kernel affinities use relative
+tolerance `2e-13` and absolute tolerance `2e-15` for differences in Float64
+norm/dot reduction and transcendental evaluation. The named and callable
+kernel fixtures use the same independent dense factorization as noisy moons.
+They exercise both input dtypes, negative-stride views, all three assignment
+methods, and nondefault `gamma`, `degree` and `coef0`.

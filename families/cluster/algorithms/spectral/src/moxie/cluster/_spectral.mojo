@@ -7,7 +7,7 @@ from std.math import isfinite
 from numojo import NDArray, Shape, empty
 from moxie._feature_metadata import InputFeatureCount
 from moxie._kernel_ridge._api import KernelParameters
-from moxie._kernel_ridge._kernels import pairwise
+from moxie._kernel_ridge._kernels import pairwise, validate_kernel
 from moxie._kernel_ridge._validation import dense_cast
 from moxie._multiclass_contracts import PairwiseInput
 from moxie._random import RandomState, check_random_state
@@ -19,7 +19,11 @@ from moxie.manifold._spectral_embedding import _spectral_coordinates, _validate_
 from moxie.warnings import FitWarning
 
 
-@fieldwise_init
+comptime _AffinityFunction = def(
+    NDArray[DType.float64], Optional[KernelParameters],
+) thin raises -> NDArray[DType.float64]
+
+
 struct SpectralClusteringParams(Copyable, Movable):
     """Constructor configuration for dense spectral clustering."""
 
@@ -38,6 +42,33 @@ struct SpectralClusteringParams(Copyable, Movable):
     var kernel_params: Optional[KernelParameters]
     var n_jobs: Optional[Int]
     var verbose: Bool
+    var affinity_function: Optional[_AffinityFunction]
+
+    def __init__(
+        out self, n_clusters: Int, var eigen_solver: Optional[String],
+        n_components: Optional[Int], random_state: Optional[Int], n_init: Int,
+        gamma: Float64, var affinity: String, n_neighbors: Int,
+        eigen_tol: Optional[Float64], var assign_labels: String, degree: Float64,
+        coef0: Float64, var kernel_params: Optional[KernelParameters],
+        n_jobs: Optional[Int], verbose: Bool,
+        affinity_function: Optional[_AffinityFunction] = None,
+    ):
+        self.n_clusters = n_clusters
+        self.eigen_solver = eigen_solver^
+        self.n_components = n_components
+        self.random_state = random_state
+        self.n_init = n_init
+        self.gamma = gamma
+        self.affinity = affinity^
+        self.n_neighbors = n_neighbors
+        self.eigen_tol = eigen_tol
+        self.assign_labels = assign_labels^
+        self.degree = degree
+        self.coef0 = coef0
+        self.kernel_params = kernel_params^
+        self.n_jobs = n_jobs
+        self.verbose = verbose
+        self.affinity_function = affinity_function
 
     def _validate(self) raises:
         if self.n_clusters < 1 or self.n_components.or_else(1) < 1:
@@ -54,10 +85,13 @@ struct SpectralClusteringParams(Copyable, Movable):
             raise Error(
                 "NotImplementedError: spectral nearest-neighbor affinity requires sparse graphs"
             )
-        if self.affinity != "rbf" and self.affinity != "precomputed":
-            raise Error(
-                "ValueError: dense spectral clustering supports rbf and precomputed affinity"
-            )
+        if self.affinity == "callable":
+            if not self.affinity_function:
+                raise Error("ValueError: affinity='callable' requires affinity_function")
+        else:
+            if self.affinity_function:
+                raise Error("ValueError: affinity_function requires affinity='callable'")
+            validate_kernel(self.affinity)
         _validate_solver(self.eigen_solver, self.eigen_tol, self.random_state)
 
 
@@ -85,12 +119,13 @@ struct SpectralClustering[dtype: DType = DType.float64](
         assign_labels: String = "kmeans", degree: Float64 = 3, coef0: Float64 = 1,
         kernel_params: Optional[KernelParameters] = None,
         n_jobs: Optional[Int] = None, verbose: Bool = False,
+        affinity_function: Optional[_AffinityFunction] = None,
     ) raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
         self.params = Self.Params(
             n_clusters, eigen_solver.copy(), n_components, random_state, n_init,
             gamma, affinity.copy(), n_neighbors, eigen_tol, assign_labels.copy(),
-            degree, coef0, kernel_params.copy(), n_jobs, verbose,
+            degree, coef0, kernel_params.copy(), n_jobs, verbose, affinity_function,
         )
         self.labels_ = empty[DType.int64](Shape(0))
         self.affinity_matrix_ = None
@@ -118,6 +153,7 @@ struct SpectralClustering[dtype: DType = DType.float64](
         coef0: Optional[Float64] = None,
         kernel_params: Optional[Optional[KernelParameters]] = None,
         n_jobs: Optional[Optional[Int]] = None, verbose: Optional[Bool] = None,
+        affinity_function: Optional[_AffinityFunction] = None,
     ) raises -> ref[self] Self:
         self.params.n_clusters = n_clusters.or_else(self.params.n_clusters)
         self.params.n_init = n_init.or_else(self.params.n_init)
@@ -142,6 +178,8 @@ struct SpectralClustering[dtype: DType = DType.float64](
             self.params.kernel_params = kernel_params.value().copy()
         if n_jobs:
             self.params.n_jobs = n_jobs.value()
+        if affinity_function:
+            self.params.affinity_function = affinity_function
         return self
 
     def __sklearn_clone__(self) raises -> Self:
@@ -195,15 +233,31 @@ struct SpectralClustering[dtype: DType = DType.float64](
         else:
             input = dense_cast[target=DType.float64](X)
         var affinity: NDArray[DType.float64]
-        if params.affinity == "rbf":
+        if params.affinity == "precomputed":
+            affinity = input^
+        else:
             if X.shape[0] == X.shape[1]:
                 warnings.append(FitWarning(
                     "UserWarning",
                     "The spectral clustering API has changed. ``fit``now constructs an affinity matrix from data. To use a custom affinity matrix, set ``affinity=precomputed``.",
                 ))
-            affinity = pairwise(input, input, "rbf", params.gamma, same_data=True)
-        else:
-            affinity = input^
+            if params.affinity_function:
+                var callback = params.affinity_function.value()
+                var graph = callback(input, params.kernel_params)
+                if (
+                    graph.ndim != 2
+                    or graph.shape[0] != X.shape[0]
+                    or graph.shape[1] != X.shape[0]
+                ):
+                    raise Error(
+                        "ValueError: affinity_function must return a square matrix with one row per sample"
+                    )
+                affinity = graph.contiguous()
+            else:
+                affinity = pairwise(
+                    input, input, params.affinity, params.gamma,
+                    degree=params.degree, coef0=params.coef0, same_data=True,
+                )
 
         var coordinates = _spectral_coordinates(
             affinity, params.n_components.or_else(params.n_clusters), True, False, warnings,

@@ -120,14 +120,18 @@ explicit big-endian UTF-16 (`"utf-16-be"` or `"utf-16be"`),
 UTF-32 (`"utf-32"` or `"utf32"`),
 explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
 explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
-ASCII (`"ascii"` or `"us-ascii"`), and Latin-1
-(`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`).
+ASCII (`"ascii"` or `"us-ascii"`), Latin-1
+(`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`), and
+Windows-1252 (`"cp1252"`, `"windows-1252"` or `"1252"`).
 These names are case-insensitive and accept underscores in place of hyphens.
 UTF-8-SIG strips one leading byte-order mark per document. UTF-16 and UTF-32
 use and strip one leading byte-order mark if present. They use native byte
 order otherwise. With an explicit byte order, a leading U+FEFF is kept as text.
 The error modes are `"strict"`, `"ignore"` and `"replace"`. Every byte is valid
-in Latin-1.
+in Latin-1. Windows-1252 follows the Microsoft mapping, version 2.01.
+For each undefined byte (0x81, 0x8D, 0x8F, 0x90 or 0x9D), `"strict"` raises
+at its byte offset, `"ignore"` skips it, and `"replace"` emits U+FFFD.
+[Microsoft Windows-1252 mapping](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/CP1252.TXT)
 Use `decode(Span(bytes))` to decode a single byte sequence. String content
 is already decoded and passes through unchanged.
 
@@ -196,8 +200,9 @@ python families/feature_extraction/algorithms/text/tests/count_parity.py
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
 bodies and compares dense counts, feature names, analyzer output and inverse
 transforms exactly. It checks both accent helpers across all Unicode scalar
-values and mixed combining sequences. It also checks all 256 Latin-1 byte
-values. The family contract test `tests/test_count_vectorizer.mojo` checks
+values and mixed combining sequences. It also checks all 256 Latin-1 and
+Windows-1252 byte values, including all three error modes for Windows-1252.
+The family contract test `tests/test_count_vectorizer.mojo` checks
 refits, typed callbacks, invalid parameters, byte decoding, a strided inverse
 transform and native TF-IDF composition.
 

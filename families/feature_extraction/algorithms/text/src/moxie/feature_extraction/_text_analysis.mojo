@@ -402,6 +402,8 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         for byte in bytes:
             _append_codepoint(output, Int(byte))
         return String(from_utf8=Span(output))
+    if codec == "cp1252" or codec == "windows-1252" or codec == "1252":
+        return _decode_cp1252(bytes, encoding, errors)
     if codec == "utf-8-sig":
         if len(bytes) >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
             return _decode_utf8(bytes[3:], encoding, errors, ascii_only=False)
@@ -422,9 +424,32 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
     if not ascii_only and codec != "utf-8" and codec != "utf8":
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
-            " UTF-16, UTF-32, ASCII and Latin-1"
+            " UTF-16, UTF-32, ASCII, Latin-1 and Windows-1252"
         )
     return _decode_utf8(bytes, encoding, errors, ascii_only)
+
+
+def _decode_cp1252(bytes: Span[UInt8, _], encoding: String, errors: String) raises -> String:
+    # Microsoft CP1252 mapping v2.01. Zero marks an undefined entry in 0x80–0x9F.
+    var extensions: Array[UInt16, 32] = [
+        0x20AC, 0x0000, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
+        0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x0000, 0x017D, 0x0000,
+        0x0000, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+        0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x0000, 0x017E, 0x0178,
+    ]
+    var output = List[UInt8](capacity=len(bytes))
+    for offset in range(len(bytes)):
+        var codepoint = Int(bytes[offset])
+        if 0x80 <= codepoint < 0xA0:
+            codepoint = Int(extensions[codepoint - 0x80])
+            if codepoint == 0:
+                if errors == "strict":
+                    raise Error(String("UnicodeDecodeError: invalid ", encoding, " at byte ", offset))
+                if errors == "ignore":
+                    continue
+                codepoint = 0xFFFD
+        _append_codepoint(output, codepoint)
+    return String(from_utf8=Span(output))
 
 
 def _decode_utf8(

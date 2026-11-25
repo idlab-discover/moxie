@@ -148,6 +148,17 @@ def main():
         input="file", encoding="utf-32", decode_error="replace",
         analyzer="char_wb", dtype=np.float32,
     ))
+    cp1252_docs = [b"CAF\xc9 \x8cuf \x80", b"Caf\xe9 co\x81coa", b"\x9cuf cocoa \x97"]
+    cases.append(mojo_case(
+        len(cases), reference, cp1252_docs[:2], cp1252_docs[2:],
+        encoding="cp1252", decode_error="ignore",
+    ))
+    train_files, query_files = file_fixtures("windows-1252", cp1252_docs)
+    cases.append(mojo_case(
+        len(cases), reference, train_files, query_files,
+        input="file", encoding="windows-1252", decode_error="replace",
+        analyzer="char_wb", dtype=np.float32,
+    ))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"
     output = BUILD / "tfidf_vectorizer_parity"

@@ -337,6 +337,33 @@ def wide_decoding() raises:"""]
     return "\n".join(forms), comparisons
 
 
+def cp1252_decode_cases(reference):
+    forms = ["def cp1252_decoding() raises:"]
+    all_bytes = bytes(range(256))
+    invalid = b"\x81\x8d\x8f\x90\x9d"
+    defined = all_bytes.translate(None, invalid)
+    for encoding in ("cp1252", "WINDOWS_1252", "1252"):
+        for errors in ("strict", "ignore", "replace"):
+            decoder = reference(encoding=encoding, decode_error=errors)
+            data = defined if errors == "strict" else all_bytes
+            expected = decoder.decode(data).encode()
+            forms.append(
+                f'    check_decoding("{encoding}", "{errors}", '
+                f'{literal(data)}, {literal(expected)})'
+            )
+        for byte in invalid:
+            data = b"\xe9" + bytes([byte]) + b"A"
+            try:
+                reference(encoding=encoding).decode(data)
+            except UnicodeDecodeError as error:
+                forms.append(
+                    f'    check_decoding_error("{encoding}", {literal(data)}, {error.start})'
+                )
+            else:
+                raise AssertionError(f"{encoding} accepted undefined byte 0x{byte:02x}")
+    return "\n".join(forms), len(forms) - 1
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -383,6 +410,7 @@ def main():
     for encoding, data in [("utf-8", b"Coffee Caf\xc3\xa9\xe2\x82 tea"),
                            ("ascii", b"Coffee \xff Tea"),
                            ("latin-1", b"Coffee Caf\xe9 tea"),
+                           ("windows-1252", b"Coffee Caf\xe9 \x8cuf \x80 \x81 tea"),
                            ("utf-8-sig", BOM_UTF8 + b"Coffee Caf\xc3\xa9\xe2\x82 tea"),
                            ("utf-16", BOM_UTF16_BE + "Coffee Café 😀 tea".encode("utf-16-be") + b"\x00"),
                            ("utf-32", BOM_UTF32_BE + "Coffee Café 😀 tea".encode("utf-32-be") + b"\x00")]:
@@ -426,12 +454,14 @@ def main():
         encoding="utf-32", analyzer="char", ngram_range=(1, 2),
     ))
     wide_cases, comparisons = wide_decode_cases(reference)
+    cp1252_cases, cp1252_comparisons = cp1252_decode_cases(reference)
     tags = ["a<a>é</a>ß", "<> <<x> <a", "<a\nλ>text", "α>", "<\nab> b <x<<>"]
     extra = [
         unicode_case(reference),
         accent_case(definitions),
         latin1_byte_range(reference),
         wide_cases,
+        cp1252_cases,
         "def tags() raises:\n" + "\n".join(
             f"    assert_equal(strip_tags({literal(s)}), {literal(definitions['strip_tags'](s))})"
             for s in tags
@@ -445,7 +475,7 @@ def main():
     source.write_text("\n\n".join(
         [FILE_HELPER, HEADER, ACCENT_CALLBACK, *cases, *extra,
          f"def main() raises:\n{calls}\n    unicode_edges()\n    accent_stripping()\n"
-         "    latin1_bytes()\n    wide_decoding()\n    tags()\n"]
+         "    latin1_bytes()\n    wide_decoding()\n    cp1252_decoding()\n    tags()\n"]
     ), encoding="utf-8")
     subprocess.run(compiler_command([
         "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
@@ -457,7 +487,8 @@ def main():
         print(result.stderr, end="")
         result.check_returncode()
     print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Latin-1 byte sweep, "
-          f"{comparisons[16]} UTF-16 and {comparisons[32]} UTF-32 decode comparisons, Unicode/tag fixtures "
+          f"{comparisons[16]} UTF-16, {comparisons[32]} UTF-32 and "
+          f"{cp1252_comparisons} Windows-1252 decode comparisons, Unicode/tag fixtures "
           f"and both accent helpers over all Unicode scalar values against sklearn {REVISION}")
 
 

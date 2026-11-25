@@ -1,7 +1,7 @@
 """Compare native count vectorization to the pinned sklearn text.py bodies."""
 
 from contextlib import ExitStack
-from codecs import BOM_UTF8, BOM_UTF16_BE, BOM_UTF16_LE
+from codecs import BOM_UTF8, BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF32_BE, BOM_UTF32_LE
 import json
 import re
 import subprocess
@@ -276,46 +276,65 @@ def latin1_byte_range(reference):
     ])
 
 
-def utf16_decode_cases(reference):
+def wide_decode_cases(reference):
     forms = ["""@no_inline
-def check_utf16(encoding: String, errors: String, data: List[UInt8], expected: List[UInt8]) raises:
+def check_decoding(encoding: String, errors: String, data: List[UInt8], expected: List[UInt8]) raises:
     var actual = CountVectorizer(encoding=encoding, decode_error=errors).decode(Span(data))
     check_bytes(String(encoding, " ", errors), actual, String(from_utf8=Span(expected)))
 
 @no_inline
-def check_utf16_error(encoding: String, data: List[UInt8], offset: Int) raises:
-    with assert_raises(contains=String("at byte ", offset)):
+def check_decoding_error(encoding: String, data: List[UInt8], offset: Int) raises:
+    with assert_raises(contains=String("UnicodeDecodeError: invalid ", encoding, " at byte ", offset)):
         _ = CountVectorizer(encoding=encoding).decode(Span(data))
 
-def utf16_decoding() raises:"""]
-    for suffix, endian, bom in (("le", "little", BOM_UTF16_LE), ("be", "big", BOM_UTF16_BE)):
-        for units, tail in (
+def wide_decoding() raises:"""]
+    fixtures = {
+        2: (
             ([], b""), ([], b"\xff"),
             ([0x0041, 0x0000, 0xFEFF, 0xFFFE, 0xD800, 0xDC00, 0xDBFF, 0xDFFF], b""),
             ([0x0041, 0xDC00, 0x0042], b""), ([0xD800, 0x0042], b""),
             ([0xD800, 0xD83D, 0xDE00], b""), ([0xD800], b""), ([0xD800], b"\xff"),
             ([0xDC00], b"\xff"),
-        ):
-            payload = b"".join(unit.to_bytes(2, endian) for unit in units) + tail
-            encodings = [(f"UTF_16_{suffix.upper()}", payload), ("utf-16", bom + payload),
-                         (f"utf-16{suffix}", bom + payload)]
+        ),
+        4: (
+            ([], b""), ([], b"\xff"), ([], b"\x00\x00"), ([], b"\x00\x00\xfe"),
+            ([0, 0xD7FF, 0xE000, 0xFEFF, 0xFFFE, 0xFFFF, 0x10000, 0x10FFFF], b""),
+            ([0xFEFF, 0xFEFF, 0x0041], b""),
+            ([0x0041, 0xD800, 0xDFFF, 0x0042], b""),
+            ([0x110000, 0xFFFFFFFF, 0x0041], b"\xff"),
+            ([0x0041], b"\x00\x00"),
+            ([0x1F600, 0x0041], b"\x01\xf6\x00"),
+        ),
+    }
+    comparisons = {}
+    for width, suffix, endian, bom in (
+        (2, "le", "little", BOM_UTF16_LE), (2, "be", "big", BOM_UTF16_BE),
+        (4, "le", "little", BOM_UTF32_LE), (4, "be", "big", BOM_UTF32_BE),
+    ):
+        bits = 8 * width
+        comparisons.setdefault(bits, 0)
+        for units, tail in fixtures[width]:
+            payload = b"".join(unit.to_bytes(width, endian) for unit in units) + tail
+            encodings = [(f"UTF_{bits}_{suffix.upper()}", payload), (f"utf-{bits}", bom + payload),
+                         (f"utf-{bits}{suffix}", bom + payload)]
             if endian == sys.byteorder:
-                encodings.append(("utf16", payload))
+                encodings.append((f"utf{bits}", payload))
             for encoding, data in encodings:
                 for errors in ("strict", "ignore", "replace"):
+                    comparisons[bits] += 1
                     try:
                         expected = reference(encoding=encoding, decode_error=errors).decode(data)
                     except UnicodeDecodeError as error:
                         forms.append(
-                            f'    check_utf16_error("{encoding}", {literal(data)}, {error.start})'
+                            f'    check_decoding_error("{encoding}", {literal(data)}, {error.start})'
                         )
                     else:
                         # Mojo source literals cannot represent all these code points directly.
                         forms.append(
-                            f'    check_utf16("{encoding}", "{errors}", '
+                            f'    check_decoding("{encoding}", "{errors}", '
                             f'{literal(data)}, {literal(expected.encode())})'
                         )
-    return "\n".join(forms)
+    return "\n".join(forms), comparisons
 
 
 def main():
@@ -365,7 +384,8 @@ def main():
                            ("ascii", b"Coffee \xff Tea"),
                            ("latin-1", b"Coffee Caf\xe9 tea"),
                            ("utf-8-sig", BOM_UTF8 + b"Coffee Caf\xc3\xa9\xe2\x82 tea"),
-                           ("utf-16", BOM_UTF16_BE + "Coffee Café 😀 tea".encode("utf-16-be") + b"\x00")]:
+                           ("utf-16", BOM_UTF16_BE + "Coffee Café 😀 tea".encode("utf-16-be") + b"\x00"),
+                           ("utf-32", BOM_UTF32_BE + "Coffee Café 😀 tea".encode("utf-32-be") + b"\x00")]:
         fixture = BUILD / f"count-{encoding}.txt"
         fixture.write_bytes(data)
         for errors in ("ignore", "replace"):
@@ -399,12 +419,19 @@ def main():
         ["café 茶".encode("utf-16"), BOM_UTF16_LE],
         encoding="utf-16", analyzer="char", ngram_range=(1, 2),
     ))
+    cases.append(mojo_case(
+        len(cases), reference,
+        [BOM_UTF32_LE + "Café 😀茶".encode("utf-32-le"), BOM_UTF32_BE + "Tea 茶".encode("utf-32-be")],
+        [BOM_UTF32_BE + "café 茶".encode("utf-32-be"), BOM_UTF32_LE],
+        encoding="utf-32", analyzer="char", ngram_range=(1, 2),
+    ))
+    wide_cases, comparisons = wide_decode_cases(reference)
     tags = ["a<a>é</a>ß", "<> <<x> <a", "<a\nλ>text", "α>", "<\nab> b <x<<>"]
     extra = [
         unicode_case(reference),
         accent_case(definitions),
         latin1_byte_range(reference),
-        utf16_decode_cases(reference),
+        wide_cases,
         "def tags() raises:\n" + "\n".join(
             f"    assert_equal(strip_tags({literal(s)}), {literal(definitions['strip_tags'](s))})"
             for s in tags
@@ -418,7 +445,7 @@ def main():
     source.write_text("\n\n".join(
         [FILE_HELPER, HEADER, ACCENT_CALLBACK, *cases, *extra,
          f"def main() raises:\n{calls}\n    unicode_edges()\n    accent_stripping()\n"
-         "    latin1_bytes()\n    utf16_decoding()\n    tags()\n"]
+         "    latin1_bytes()\n    wide_decoding()\n    tags()\n"]
     ), encoding="utf-8")
     subprocess.run(compiler_command([
         "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
@@ -429,7 +456,8 @@ def main():
         print(result.stdout, end="")
         print(result.stderr, end="")
         result.check_returncode()
-    print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Latin-1 byte sweep, UTF-16 decoding, Unicode/tag fixtures "
+    print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Latin-1 byte sweep, "
+          f"{comparisons[16]} UTF-16 and {comparisons[32]} UTF-32 decode comparisons, Unicode/tag fixtures "
           f"and both accent helpers over all Unicode scalar values against sklearn {REVISION}")
 
 

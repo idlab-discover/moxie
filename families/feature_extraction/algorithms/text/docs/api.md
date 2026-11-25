@@ -117,12 +117,15 @@ Encoded content and file modes support UTF-8 (`"utf-8"` or `"utf8"`),
 UTF-8 with a signature (`"utf-8-sig"`), UTF-16 (`"utf-16"` or `"utf16"`),
 explicit little-endian UTF-16 (`"utf-16-le"` or `"utf-16le"`),
 explicit big-endian UTF-16 (`"utf-16-be"` or `"utf-16be"`),
+UTF-32 (`"utf-32"` or `"utf32"`),
+explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
+explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
 ASCII (`"ascii"` or `"us-ascii"`), and Latin-1
 (`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`).
 These names are case-insensitive and accept underscores in place of hyphens.
-UTF-8-SIG strips one leading byte-order mark per document. UTF-16 uses and
-strips one leading byte-order mark if present, and uses native byte order
-otherwise. The explicit-endian UTF-16 codecs decode a leading mark as text.
+UTF-8-SIG strips one leading byte-order mark per document. UTF-16 and UTF-32
+use and strip one leading byte-order mark if present. They use native byte
+order otherwise. With an explicit byte order, a leading U+FEFF is kept as text.
 The error modes are `"strict"`, `"ignore"` and `"replace"`. Every byte is valid
 in Latin-1.
 Use `decode(Span(bytes))` to decode a single byte sequence. String content

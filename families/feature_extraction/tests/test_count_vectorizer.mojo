@@ -217,7 +217,7 @@ def test_utf8_signature() raises:
     assert_equal(CountVectorizer().decode(Span(bytes)), signed_text)
     assert_equal(model.decode(Span(bytes)), "Tea")
     with assert_raises(contains="text decoding supports"):
-        _ = CountVectorizer(encoding="utf-32").decode(Span(bytes))
+        _ = CountVectorizer(encoding="utf-7").decode(Span(bytes))
 
 
 def test_lexical_ties() raises:

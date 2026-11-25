@@ -407,20 +407,23 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
             return _decode_utf8(bytes[3:], encoding, errors, ascii_only=False)
         return _decode_utf8(bytes, encoding, errors, ascii_only=False)
     if codec == "utf-16" or codec == "utf16":
-        if len(bytes) >= 2:
-            var marker = _utf16_unit(bytes, 0, little_endian=False)
-            if marker == 0xFEFF or marker == 0xFFFE:
-                return _decode_utf16(bytes, encoding, errors, marker == 0xFFFE, start=2)
-        var native_one = UInt16(1)
-        var little_endian = Pointer(to=native_one).unsafe_bitcast[UInt8]()[] == 1
-        return _decode_utf16(bytes, encoding, errors, little_endian)
+        return _decode_wide[2](bytes, encoding, errors)
     if codec == "utf-16-le" or codec == "utf-16le":
-        return _decode_utf16(bytes, encoding, errors, little_endian=True)
+        return _decode_wide[2](bytes, encoding, errors, little_endian=True)
     if codec == "utf-16-be" or codec == "utf-16be":
-        return _decode_utf16(bytes, encoding, errors, little_endian=False)
+        return _decode_wide[2](bytes, encoding, errors, little_endian=False)
+    if codec == "utf-32" or codec == "utf32":
+        return _decode_wide[4](bytes, encoding, errors)
+    if codec == "utf-32-le" or codec == "utf-32le":
+        return _decode_wide[4](bytes, encoding, errors, little_endian=True)
+    if codec == "utf-32-be" or codec == "utf-32be":
+        return _decode_wide[4](bytes, encoding, errors, little_endian=False)
     var ascii_only = codec == "ascii" or codec == "us-ascii"
     if not ascii_only and codec != "utf-8" and codec != "utf8":
-        raise Error("NotImplementedError: text decoding supports UTF-8, UTF-8-SIG, UTF-16, ASCII and Latin-1")
+        raise Error(
+            "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
+            " UTF-16, UTF-32, ASCII and Latin-1"
+        )
     return _decode_utf8(bytes, encoding, errors, ascii_only)
 
 
@@ -446,12 +449,14 @@ def _decode_utf8(
     return String(from_utf8=Span(output))
 
 
-def _utf16_unit(bytes: Span[UInt8, _], offset: Int, little_endian: Bool) -> Int:
-    var first = Int(bytes[offset])
-    var second = Int(bytes[offset + 1])
-    if little_endian:
-        return first | (second << 8)
-    return (first << 8) | second
+def _wide_unit[width: Int](
+    bytes: Span[UInt8, _], offset: Int, little_endian: Bool
+) -> UInt32:
+    var unit = UInt32(0)
+    comptime for i in range(width):
+        var index = width - 1 - i if little_endian else i
+        unit = (unit << 8) | UInt32(bytes[offset + index])
+    return unit
 
 
 def _utf16_scalar(
@@ -461,27 +466,61 @@ def _utf16_scalar(
     var remaining = len(bytes) - offset
     if remaining < 2:
         return (remaining, -1)
-    var first = _utf16_unit(bytes, offset, little_endian)
+    var first = Int(_wide_unit[2](bytes, offset, little_endian))
     if first < 0xD800 or first >= 0xE000:
         return (2, first)
     if first >= 0xDC00:
         return (2, -1)
     if remaining < 4:
         return (remaining, -1)
-    var second = _utf16_unit(bytes, offset + 2, little_endian)
+    var second = Int(_wide_unit[2](bytes, offset + 2, little_endian))
     if second < 0xDC00 or second >= 0xE000:
         return (2, -1)
     return (4, 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00))
 
 
-def _decode_utf16(
-    bytes: Span[UInt8, _], encoding: String, errors: String,
-    little_endian: Bool, *, start: Int = 0,
+def _utf32_scalar(
+    bytes: Span[UInt8, _], offset: Int, little_endian: Bool
+) -> Tuple[Int, Int]:
+    var remaining = len(bytes) - offset
+    if remaining < 4:
+        return (remaining, -1)
+    var unit = _wide_unit[4](bytes, offset, little_endian)
+    if unit > 0x10FFFF or (unit >= 0xD800 and unit <= 0xDFFF):
+        return (4, -1)
+    return (4, Int(unit))
+
+
+def _decode_wide[unit_width: Int](
+    bytes: Span[UInt8, _],
+    encoding: String,
+    errors: String,
+    *,
+    little_endian: Optional[Bool] = None,
 ) raises -> String:
+    comptime assert unit_width == 2 or unit_width == 4
+    comptime little_endian_bom = UInt32(0xFFFE if unit_width == 2 else 0xFFFE0000)
+    var offset = 0
+    var read_little_endian: Bool
+    if little_endian:
+        read_little_endian = little_endian.value()
+    else:
+        var native_one = UInt16(1)
+        read_little_endian = Pointer(to=native_one).unsafe_bitcast[UInt8]()[] == 1
+        if len(bytes) >= unit_width:
+            var marker = _wide_unit[unit_width](bytes, 0, little_endian=False)
+            if marker == 0xFEFF or marker == little_endian_bom:
+                read_little_endian = marker == little_endian_bom
+                offset = unit_width
+
     var output = List[UInt8]()
-    var offset = start
     while offset < len(bytes):
-        var width, scalar = _utf16_scalar(bytes, offset, little_endian)
+        var width: Int
+        var scalar: Int
+        comptime if unit_width == 2:
+            width, scalar = _utf16_scalar(bytes, offset, read_little_endian)
+        else:
+            width, scalar = _utf32_scalar(bytes, offset, read_little_endian)
         if scalar >= 0:
             _append_codepoint(output, scalar)
         elif errors == "strict":

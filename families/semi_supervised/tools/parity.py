@@ -197,6 +197,59 @@ def bernoulli_self_training_case(training, nb):
     return name, '\n'.join(lines)
 
 
+def string_classifier_adapter_case(training, lda):
+    name = 'classifier_adapter_string_lda'
+    X = np.array([[0.], [.2], [2.], [2.2], [.1], [2.1], [1.1]])
+    y = np.array(['z', 'z', '-1', '-1', -1, -1, -1], dtype=object)
+    truth = ['z', 'z', '-1', '-1', 'z', '-1', '-1']
+    model = training.SelfTrainingClassifier(lda(), threshold=.9).fit(X, y)
+    assert model.labeled_iter_.tolist() == [0, 0, 0, 0, 1, 1, -1]
+
+    def strings(values):
+        return 'List[String]([' + ', '.join(json.dumps(v) for v in values) + '])'
+
+    def tagged(values):
+        return '[' + ', '.join(
+            'None' if value == -1 else f'String({json.dumps(value)})'
+            for value in values
+        ) + ']'
+
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        '    comptime Estimator = LinearDiscriminantAnalysis[DType.float64, String]',
+        '    def read_classes(estimator: Estimator) -> List[String]:',
+        '        return estimator.classes_.copy()',
+        '    var base = ClassifierAdapter(Estimator(), read_classes)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = base.classes()',
+        '    var model = SelfTrainingClassifier(base^, threshold=.9)',
+        f'    var y: List[Optional[String]] = {tagged(y)}',
+        '    _ = model.fit(X, y)',
+        '    assert_true(not model.estimator.value().estimator.__sklearn_is_fitted__())',
+        f'    assert_equal(model.classes_, {strings(model.classes_)})',
+        f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
+        f'    assert_equal(model.n_iter_, {model.n_iter_})',
+        f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
+        f'    assert_equal(model.predict(X), {strings(model.predict(X))})',
+        f'    assert_equal(model.score(X, {strings(truth)}), {literal(model.score(X, truth))})',
+    ]
+    for i, label in enumerate(model.transduction_):
+        if label == -1:
+            lines.append(f'    assert_true(not model.transduction_[{i}])')
+        else:
+            lines.append(f'    assert_equal(model.transduction_[{i}].value(), {json.dumps(label)})')
+    lines += check_array('model.predict_proba(X)', model.predict_proba(X),
+                         LDA_PROBABILITY_TOLERANCE)
+    lines += [
+        '    var cloned = model.__sklearn_clone__()',
+        '    assert_true(not cloned.__sklearn_is_fitted__())',
+        '    _ = cloned.fit(X, y)',
+        '    assert_equal(cloned.classes_, model.classes_)',
+        '    assert_equal(cloned.predict(X), model.predict(X))',
+    ]
+    return name, '\n'.join(lines)
+
+
 def k_best_boundary_case(training, graph):
     # One row ranks above the cutoff, four identical rows straddle it, and
     # one row ranks below it. Labeled rows are interleaved with candidates.
@@ -504,7 +557,7 @@ def main():
     source = ['''from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
-from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter, NumericClassifierAdapter
+from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter, ClassifierAdapter, NumericClassifierAdapter
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.calibration import CalibratedClassifierCV, adapt_classifier
 from moxie.svm import SVC
@@ -652,6 +705,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             training, lda(), 'NumericClassifierAdapter(LinearDiscriminantAnalysis())',
             'numeric_adapter_iris_lda', LDA_PROBABILITY_TOLERANCE,
         ),
+        string_classifier_adapter_case(training, lda),
         *calibrated_svc_cases(training, calibration, svc),
         *direct_svc_cases(training, svc),
     ]:

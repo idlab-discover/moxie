@@ -1,4 +1,4 @@
-"""Adapt native classifiers with ordered integer classes for self-training."""
+"""Adapt native classifiers with ordered classes for self-training."""
 
 from numojo import Item, NDArray, Shape
 from moxie.base import (
@@ -35,21 +35,24 @@ def _label_list(values: NDArray[DType.int64]) raises -> List[Int]:
 comptime _ClassReader[E: ClassifierMixin] = def(E) thin raises -> E.Target
 
 
-struct NumericClassifierAdapter[
+struct ClassifierAdapter[
     E: ClassifierMixin & ProbabilityPredictor & Copyable & Deinitable,
+    L: Copyable & Equatable & Deinitable = (
+        String if E.Target == List[String] else Int
+    ),
 ](
     PredictingEstimatorAdapter,
     ScoringEstimatorAdapter,
     LogProbabilityEstimatorAdapter where conforms_to(E, LogProbabilityPredictor),
     DecisionEstimatorAdapter where conforms_to(E, DecisionFunction),
 ):
-    """Use signed integer labels and dense Float32/Float64 probabilities."""
+    """Use native class labels and dense Float32/Float64 probabilities."""
 
     comptime dtype = (
         DType.float32 if Self.E.Input == NDArray[DType.float32] else DType.float64
     )
     comptime Input = NDArray[Self.dtype]
-    comptime Label = Int
+    comptime Label = Self.L
     comptime _Weight = (
         List[Float64] if Self.E.SampleWeight == List[Float64] else Self.Input
     )
@@ -69,8 +72,9 @@ struct NumericClassifierAdapter[
             Self.E.Input == Self.Input
         ), "expected Float32 or Float64 dense features"
         comptime assert (
-            Self.E.Target == List[Int] or Self.E.Target == NDArray[DType.int64]
-        ), "expected List[Int] or NDArray[DType.int64] targets"
+            Self.E.Target == List[Self.Label]
+            or (Self.Label == Int and Self.E.Target == NDArray[DType.int64])
+        ), "expected a list of labels or an Int64 array with Int labels"
         comptime assert (
             Self.E.SampleWeight == Self._Weight
         ), "expected dense sample weights or List[Float64]"
@@ -86,30 +90,31 @@ struct NumericClassifierAdapter[
     def clone_unfitted(self) raises -> Self:
         return Self(self.estimator.__sklearn_clone__(), self._read_classes)
 
-    def fit(mut self, X: Self.Input, y: List[Int]) raises:
+    def fit(mut self, X: Self.Input, y: List[Self.Label]) raises:
         ref features = rebind[Self.E.Input](X)
-        comptime if Self.E.Target == List[Int]:
+        comptime if Self.E.Target == List[Self.Label]:
             _ = self.estimator.fit(features, rebind[Self.E.Target](y))
         else:
-            _ = self.estimator.fit(features, rebind[Self.E.Target](_label_array(y)))
+            var target = _label_array(rebind[List[Int]](y))
+            _ = self.estimator.fit(features, rebind[Self.E.Target](target))
 
     @staticmethod
-    def _labels[T: Movable](var values: T) raises -> List[Int]:
+    def _labels[T: Movable](var values: T) raises -> List[Self.Label]:
         comptime assert (
-            T == List[Int] or T == NDArray[DType.int64]
-        ), "expected List[Int] or NDArray[DType.int64] labels"
-        comptime if T == List[Int]:
-            return rebind_var[List[Int]](values^)
+            T == List[Self.Label] or (Self.Label == Int and T == NDArray[DType.int64])
+        ), "expected a list of labels or an Int64 array with Int labels"
+        comptime if T == List[Self.Label]:
+            return rebind_var[List[Self.Label]](values^)
         else:
             var labels = rebind_var[NDArray[DType.int64]](values^)
-            return _label_list(labels)
+            return rebind_var[List[Self.Label]](_label_list(labels))
 
-    def classes(self) raises -> List[Int]:
+    def classes(self) raises -> List[Self.Label]:
         if not self.estimator.__sklearn_is_fitted__():
             raise Error("NotFittedError: fit the base classifier first")
         return Self._labels(self._read_classes(self.estimator))
 
-    def predict(self, X: Self.Input) raises -> List[Int]:
+    def predict(self, X: Self.Input) raises -> List[Self.Label]:
         return Self._labels(self.estimator.predict(rebind[Self.E.Input](X)))
 
     @staticmethod
@@ -141,14 +146,18 @@ struct NumericClassifierAdapter[
     ) raises -> NDArray[DType.float64] where conforms_to(Self.E, DecisionFunction):
         return Self._response(self.estimator.decision_function(rebind[Self.E.Input](X)))
 
-    def score(self, X: Self.Input, y: List[Int]) raises -> Float64:
+    def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64:
         ref features = rebind[Self.E.Input](X)
         # The locked compiler needs an empty Optional with a known destructor.
         var no_weights = Optional[Self._Weight]()
         ref weights = rebind[Optional[Self.E.SampleWeight]](no_weights)
-        comptime if Self.E.Target == List[Int]:
+        comptime if Self.E.Target == List[Self.Label]:
             return self.estimator.score(features, rebind[Self.E.Target](y), weights)
         else:
-            return self.estimator.score(
-                features, rebind[Self.E.Target](_label_array(y)), weights
-            )
+            var target = _label_array(rebind[List[Int]](y))
+            return self.estimator.score(features, rebind[Self.E.Target](target), weights)
+
+
+comptime NumericClassifierAdapter[
+    E: ClassifierMixin & ProbabilityPredictor & Copyable & Deinitable,
+] = ClassifierAdapter[E, Int]

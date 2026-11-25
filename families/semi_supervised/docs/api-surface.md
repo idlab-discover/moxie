@@ -223,30 +223,31 @@ and `GridSearchCV`. Search takes a typed parameter callback that can update
 `threshold` through `set_params`. The [Iris notebook](../../../notebooks/semi_supervised/plot_semi_supervised_versus_svm_iris.ipynb)
 checks Pipeline, explicit KFold scores and threshold search against sklearn.
 
-Use `NumericClassifierAdapter` for a native classifier that implements
+Use `ClassifierAdapter` for a native classifier that implements
 `NumericClassifierClasses` and `ProbabilityPredictor`, such as logistic regression
 or linear discriminant analysis:
 
 ```mojo
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
-from moxie.semi_supervised import NumericClassifierAdapter, SelfTrainingClassifier
+from moxie.semi_supervised import ClassifierAdapter, SelfTrainingClassifier
 
-var base = NumericClassifierAdapter(LinearDiscriminantAnalysis())
+var base = ClassifierAdapter(LinearDiscriminantAnalysis())
 var model = SelfTrainingClassifier[type_of(base)](base^)
 _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
-The classifier accepts dense Float32 or Float64 features and integer targets
-stored as `List[Int]` or a rank-one `NDArray[DType.int64]`. Pass the matching
+The adapter accepts dense Float32 or Float64 features and list targets, or
+rank-one `NDArray[DType.int64]` targets for integer labels. Pass the matching
 feature dtype as the second `SelfTrainingClassifier` type parameter for
 Float32. The adapter uses `get_classes()` to preserve probability-column
-order. It returns integer predictions as `List[Int]` and widens Float32
+order. It returns predictions as a list of labels and widens Float32
 probabilities to Float64, materializing strided views before conversion. Score
 delegates to the classifier without sample weights. Log probabilities and
 decision values are available when the classifier implements the corresponding
 trait with dense Float32 or Float64 outputs.
 The adapter can pass an empty optional weight in the feature array type or
 `List[Float64]`, depending on the base classifier's score signature.
+`NumericClassifierAdapter` selects the integer-label specialization.
 
 For a classifier that implements `ClassifierMixin` and `ProbabilityPredictor`
 and exposes its classes directly, pass a non-capturing class reader. The reader
@@ -264,6 +265,26 @@ def read_classes(model: BernoulliNB[]) -> List[Int]:
 var base = NumericClassifierAdapter(BernoulliNB(), read_classes)
 var model = SelfTrainingClassifier[type_of(base)](base^)
 _ = model.fit(X, List[Int]([3, 7, -1, -1]))
+```
+
+The adapter infers `String` from a `List[String]` target. Use
+`List[Optional[String]]` to fit the self-training wrapper. `None` denotes an
+unlabeled row, so the string `"-1"` can be used as a class label.
+
+```mojo
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.semi_supervised import ClassifierAdapter, SelfTrainingClassifier
+
+comptime Estimator = LinearDiscriminantAnalysis[DType.float64, String]
+
+def read_classes(estimator: Estimator) -> List[String]:
+    return estimator.classes_.copy()
+
+# In a raising function with five Float64 feature rows:
+var base = ClassifierAdapter(Estimator(), read_classes)
+var model = SelfTrainingClassifier(base^)
+var y: List[Optional[String]] = [String("z"), String("z"), String("-1"), String("-1"), None]
+_ = model.fit(X, y)
 ```
 
 `GaussianNBAdapter`, `GraphClassifierAdapter`, `LogisticRegressionAdapter`,
@@ -300,10 +321,11 @@ values with Float64 features. The corresponding Float32 bounds are 9e-4 and
 account for optimizer and rounding differences between native L-BFGS and the
 pinned sklearn reference.
 
-The Iris composition using the numeric adapter with linear discriminant analysis
-matches pinned scikit-learn's class order, predictions, self-training iterations,
-pseudo-labels, and score exactly. Float64 probabilities agree to 1e-10 absolute,
-allowing for differences between native and LAPACK factorizations.
+The linear discriminant analysis compositions use integer labels on Iris and
+string labels on a binary fixture. Both match pinned scikit-learn's class order,
+predictions, self-training iterations, pseudo-labels, and score. Float64
+probabilities agree to 1e-10 absolute, allowing for differences between native
+and LAPACK factorizations.
 
 The BernoulliNB composition checks Float64 probabilities and log probabilities
 within 2e-9 absolute to allow for differences in log normalization and

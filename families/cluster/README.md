@@ -86,6 +86,9 @@ clustering on 125 points from each dataset.
 The [toy image segmentation notebook](../../notebooks/feature_extraction/plot_segmentation_toy.ipynb)
 builds masked image affinities with native `img_to_graph` and compares the
 two- and four-circle spectral partitions with pinned scikit-learn.
+The [coin segmentation notebook](../../notebooks/cluster/plot_coin_segmentation.ipynb)
+compares KMeans, discretization and pivoted QR on a downsampled photograph
+using the native dense pixel graph and spectral solver.
 Cluster transformers
 (`KMeans`, `MiniBatchKMeans`, `Birch`, `FeatureAgglomeration`) work as
 intermediate `moxie.pipeline` steps and inside `make_union`.

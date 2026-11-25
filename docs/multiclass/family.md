@@ -75,6 +75,29 @@ Use `adapter.estimator` to inspect the underlying model, and use the adapter's
 typed `get_params` and `set_params` to configure it. A fitted copy owns its
 state independently, while `clone` returns an unfitted adapter.
 
+## Discrete Naive Bayes components
+
+```mojo
+from moxie.multiclass import OneVsRestClassifier
+from moxie.naive_bayes import MultinomialNB, NumericDomain
+
+var model = OneVsRestClassifier(MultinomialNB[NumericDomain[DType.int64]]())
+_ = model.fit(X, y)
+```
+
+`MultinomialNB`, `ComplementNB`, `BernoulliNB` and `CategoricalNB` use
+the same direct composition with `NumericDomain[DType.int64]` for the inner
+target. For Float32 features, supply `DType.float32` as the component's second
+type parameter and as the wrapper's feature dtype. The outer target can
+still use numeric or string labels. OvR, OvO and OutputCode train on 0/1
+codes and use Float64 positive-class probabilities. OvR and OvO also expose
+`partial_fit`. For incremental OvO with strings, Moxie constructs numeric
+codes inside each pair. See [OvO string labels](one_vs_one.md#string-labels).
+
+For `CategoricalNB`, set scalar or per-feature minimum category counts if a
+category can be absent from a class pair's training rows. Each component
+must support the category range used at inference.
+
 ## Logistic regression components
 
 ```mojo

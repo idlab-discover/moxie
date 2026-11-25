@@ -13,6 +13,8 @@ wraps real Moxie estimators and their sklearn counterparts:
   `QuadraticDiscriminantAnalysis`, and
   `moxie.naive_bayes.GaussianNB` through `BinaryAdapter` for the native List
   targets. GaussianNB also exercises incremental OvR and OvO updates.
+- Dense MultinomialNB, ComplementNB, BernoulliNB and CategoricalNB with
+  their native Int64 array target domain, including incremental OvR and OvO.
 - `moxie.kernel_ridge.KernelRidge` with native floating targets in OvR and OvO.
 - `moxie.dummy.DummyClassifier` with integer-valued native labels through
   `BinaryAdapter`.
@@ -58,6 +60,9 @@ Tolerances:
   and 1e-5 relative / 5e-6 absolute for Float32 responses because the
   native estimator stores its running moments and computes likelihoods in
   Float32, while sklearn retains Float64 learned means and variances.
+- Discrete Naive Bayes uses Float64 statistics and probabilities with either
+  feature dtype. Allow 1e-12 relative and absolute for reduction and
+  normalization differences, as in the Naive Bayes family checks.
 - Uniform KNN votes use the tree probability tolerance. Distance weighting
   allows 1e-6 relative / 1e-7 absolute for Float32, where Moxie retains
   distances in the feature dtype before computing Float64 weights. Float64
@@ -104,11 +109,28 @@ TOLERANCE = {
     "lda32": (1e-5, 5e-6),
     "gaussian-nb64": (1e-9, 1e-11),
     "gaussian-nb32": (1e-5, 5e-6),
+    "discrete-nb": (1e-12, 1e-12),
     "knn-distance64": (1e-12, 1e-14),
     "knn-distance32": (1e-6, 1e-7),
 }
 
+DISCRETE_NB = {
+    "multinomial-nb": naive_bayes.MultinomialNB,
+    "complement-nb": naive_bayes.ComplementNB,
+    "bernoulli-nb": naive_bayes.BernoulliNB,
+    "categorical-nb": naive_bayes.CategoricalNB,
+}
+DISCRETE_NB_TYPE = {
+    name: model.__name__ + "[NumericDomain[DType.int64], {dtype}]"
+    for name, model in DISCRETE_NB.items()
+}
+
 COMPONENTS = {
+    **{name: (model, DISCRETE_NB_TYPE[name] + "()") for name, model in DISCRETE_NB.items()},
+    # Each OvO pair sees only part of the training data. Give every component
+    # the full category range so it can also score rows from the other classes.
+    "categorical-nb": (lambda: naive_bayes.CategoricalNB(min_categories=5),
+                       DISCRETE_NB_TYPE["categorical-nb"] + "(min_categories=5)"),
     "ridge": (lambda: RidgeClassifier(),
               "RidgeClassifier[{dtype}]()"),
     "ridge-noint": (lambda: RidgeClassifier(alpha=0.1, fit_intercept=False),
@@ -156,6 +178,7 @@ COMPONENTS = {
     ),
 }
 COMPONENT_TYPE = {
+    **DISCRETE_NB_TYPE,
     "ridge": "RidgeClassifier[{dtype}]", "ridge-noint": "RidgeClassifier[{dtype}]",
     "logistic": "LogisticRegression[{dtype}]",
     "tree": "DecisionTreeClassifier[DType.int64]",
@@ -182,6 +205,7 @@ KERNEL_RIDGE_COMPONENTS = ("kernel-ridge", "kernel-ridge-precomputed")
 OVO_ONLY_COMPONENTS = ("svc-precomputed", *KNN_PRECOMPUTED)
 PAIRWISE_COMPONENTS = (*OVO_ONLY_COMPONENTS, "kernel-ridge-precomputed")
 OUTPUT_CODE_RESPONSE = {
+    **{name: ("predict_proba", "response[Item(i, 1)]") for name in DISCRETE_NB},
     "logistic": ("decision_function", "Float64(response[Item(i)])"),
     "tree": ("predict_proba", "response[0][Item(i, 1)]"),
     "tree-depth2": ("predict_proba", "response[0][Item(i, 1)]"),
@@ -220,6 +244,11 @@ def cases(components):
                     X = rng.normal(size=(n, 4)) + y[:, None] * np.array([0.8, -0.5, 0.3, 0.0])
                     Xt = rng.normal(size=(15, 4)) + rng.integers(0, k, 15)[:, None] * 0.6
                     dtype = "float32" if labels == "float32-features" or component.startswith("tree") else "float64"
+                    if component in ("multinomial-nb", "complement-nb"):
+                        X, Xt = np.abs(X), np.abs(Xt)
+                    elif component == "categorical-nb":
+                        X = np.clip(np.floor(X + 2), 0, 4)
+                        Xt = np.clip(np.floor(Xt + 2), 0, 4)
                     if labels == "float32-features":
                         X, Xt = X.astype(np.float32), Xt.astype(np.float32)
                     if labels == "string":
@@ -256,10 +285,15 @@ def reference(c):
     if c.get("incremental"):
         mid = len(target) // 2
         if c["wrapper"] == "ovo" and c["labels"] == "string":
-            # Pinned sklearn uses zeros_like(y) for OvO batch codes, producing
-            # string codes that GaussianNB rejects against numeric classes.
-            with np.testing.assert_raises_regex(ValueError, "initial classes"):
+            # Pinned sklearn uses zeros_like(y) for OvO batch codes. GaussianNB
+            # rejects the resulting strings. Discrete NB treats them as
+            # unknown labels and counts every sample in class 0.
+            if c["component"] == "gaussian-nb":
+                with np.testing.assert_raises_regex(ValueError, "initial classes"):
+                    model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target))
+            else:
                 model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target))
+                assert all(e.class_count_[1] == 0 for e in model.estimators_)
             decoded_classes, target = np.unique(target, return_inverse=True)
             model = OneVsOneClassifier(base)
         model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target))
@@ -315,7 +349,7 @@ from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDis
 from moxie.dummy import DummyClassifier
 from moxie.kernel_ridge import KernelRidge
 from moxie.linear_model import LogisticRegression, RidgeClassifier
-from moxie.naive_bayes import GaussianNB, IntListDomain
+from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, IntListDomain, MultinomialNB, NumericDomain
 from moxie.neighbors import KNeighborsClassifier
 from moxie.svm import LinearSVC, SVC
 from moxie.tree import DecisionTreeClassifier
@@ -435,6 +469,8 @@ def tolerance(c, key):
         return TOLERANCE["lda32" if c["dtype"] == "float32" else "lda64"]
     if c["component"] == "gaussian-nb":
         return TOLERANCE["gaussian-nb32" if c["dtype"] == "float32" else "gaussian-nb64"]
+    if c["component"] in DISCRETE_NB:
+        return TOLERANCE["discrete-nb"]
     if c["component"] in ("dummy", "knn", "knn-precomputed"):
         return TOLERANCE["tree"]
     if c["component"] in ("knn-distance", "knn-precomputed-distance"):
@@ -465,6 +501,7 @@ def main():
         "lda": ("lda",),
         "qda": ("qda", "qda-eigen"),
         "gaussian-nb": ("gaussian-nb",),
+        **{name: (name,) for name in DISCRETE_NB},
         "kernel-ridge": KERNEL_RIDGE_COMPONENTS,
         "dummy": ("dummy",),
         "knn": ("knn", "knn-distance"),
@@ -506,7 +543,7 @@ def main():
             with np.testing.assert_raises_regex(ValueError, "estimator"):
                 OutputCodeClassifier(KernelRidge()).fit([[0.0], [1.0]], [0, 1])
         batch = cases(components)
-        if group == "gaussian-nb":
+        if group == "gaussian-nb" or group in DISCRETE_NB:
             assert Path(inspect.getfile(naive_bayes)).read_bytes() == (
                 REFERENCE / "sklearn/naive_bayes.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"

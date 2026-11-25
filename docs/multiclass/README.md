@@ -61,6 +61,8 @@ converts its binary labels between `NDArray` and numeric `List` values.
 default `Int` labels and Float32 or Float64 features.
 `moxie.naive_bayes.GaussianNB` works through the adapter in both feature dtypes,
 including incremental OvR and OvO with the default List labels.
+`MultinomialNB`, `ComplementNB`, `BernoulliNB` and `CategoricalNB` work directly
+with a [native Int64 array target domain](family.md#discrete-naive-bayes-components).
 Single-output `moxie.dummy.DummyClassifier` works through the adapter with
 integer-valued native labels and either feature dtype.
 `moxie.neighbors.KNeighborsClassifier` works with dense feature matrices and
@@ -76,6 +78,7 @@ OutputCode requires a decision or probability method, as in sklearn.
 `tests/multiclass/production_parity.py` compares these production
 compositions against pinned sklearn. Pass `--group logistic`, `--group tree`,
 `--group svc`, `--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
+`--group multinomial-nb`, `--group complement-nb`, `--group bernoulli-nb`, `--group categorical-nb`,
 `--group dummy`, `--group knn` or `--group kernel-ridge` to
 check one component after assembly. The SVC group checks RBF margins in all three
 wrappers, OvR with probability enabled, and OvO with a precomputed kernel,

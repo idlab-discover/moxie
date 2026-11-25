@@ -295,5 +295,7 @@ The component target ABI remains `NDArray[int64]` during string `partial_fit`.
 Pinned sklearn's OvO helper uses `zeros_like(y)`, giving components empty-string
 / `"1"` targets when `y` is a string array, while still declaring integer binary
 classes. Moxie passes integer 0/1 consistently. The string incremental oracle
-normalizes those reference component targets explicitly; it tests the wrapper's
-class mapping and updates, not identical component input dtypes.
+uses sorted integer labels for the sklearn comparison and restores the string
+classes for predictions. The oracle also checks the unencoded sklearn path.
+GaussianNB raises on the string codes. Discrete Naive Bayes counts all such
+training rows in the negative class.

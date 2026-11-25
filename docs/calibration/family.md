@@ -126,19 +126,29 @@ a Float64 vector. `estimator()` borrows the fitted classifier for inspection.
 Copies share a read-only snapshot, and fitting replaces the snapshot on
 success. For classifiers without fitted copying, such as QDA, updating adapter
 parameters creates an unfitted snapshot. Ordinary clones are unfitted.
-For all five fitted default Naive Bayes specializations,
-`LinearDiscriminantAnalysis[]`, `QuadraticDiscriminantAnalysis[]` and
-`LogisticRegression[]`, pass the `FrozenEstimator` handle directly to
-`adapt_classifier`.
+Pass a `FrozenEstimator` handle directly to `adapt_classifier` for all five
+fitted default Naive Bayes specializations, `LinearDiscriminantAnalysis[]`,
+`QuadraticDiscriminantAnalysis[]` and `LogisticRegression[]`. The same overload
+works for other classifiers implementing `NumericClassifierClasses`, including
+a fitted pipeline whose final step implements that trait.
 
 ```mojo
 var calibrated = CalibratedClassifierCV(adapt_classifier(frozen.copy()))
 _ = calibrated.fit(X_calibration, y_calibration)
 ```
 
-The calibration targets use a Float64 array. Copying the frozen handle shares
-the fitted estimator. Cloning the adapter preserves that handle, fitting keeps
-the base estimator frozen, and `ensemble="auto"` fits one pooled calibrator.
+The generic overload uses Float64 NDArray features and the classifier's
+Float64 decision scores or probabilities, preferring decision scores when
+both traits are available. It reads class labels in the order returned by
+`get_classes()`. Class storage can be a supported numeric list or a
+one-dimensional Int64, Float32 or Float64 NDArray. Labels must be integral
+and have magnitude at most `2**53 - 1`. The calibration targets still use a
+Float64 array. A classifier without the class metadata trait can supply a
+reader to `ClassifierCalibrationAdapter`.
+
+Copying the frozen handle shares the fitted estimator. Cloning the adapter
+preserves that handle. Fitting keeps the base estimator frozen, and
+`ensemble="auto"` fits one pooled calibrator.
 Explicit sample weights affect only the calibration fit for a frozen model.
 
 `CalibrationEstimator` extends the shared configuration/clone contract. It
@@ -289,6 +299,7 @@ calibrator's base estimator. Each schema accepts fitted and unfitted models.
 | `adapt_classifier(MultinomialNB(...))` | `CalibratedMultinomialNBClassifierCVSchema` |
 | `adapt_classifier(ComplementNB(...))` | `CalibratedComplementNBClassifierCVSchema` |
 | `adapt_classifier(BernoulliNB(...))` | `CalibratedBernoulliNBClassifierCVSchema` |
+| `adapt_classifier(CategoricalNB(...))` | `CalibratedCategoricalNBClassifierCVSchema` |
 | `adapt_classifier(LinearDiscriminantAnalysis(...))` | `CalibratedLDAClassifierCVSchema` |
 | `adapt_classifier(QuadraticDiscriminantAnalysis(...))` | `CalibratedQDAClassifierCVSchema` |
 
@@ -311,8 +322,11 @@ fitted state without refitting. Parameters changed after fit apply to the next
 fit. Each schema requires the matching built-in adapter with its default
 feature dtype and label type because custom class readers have no
 representation in the file. The LDA and QDA schemas require
-`covariance_estimator=None`. See [native model files](../serialization.md) for
-format and load limits.
+`covariance_estimator=None`. For CategoricalNB, use `min_categories` for a
+scalar minimum and `min_categories_values=List[Int]([4, 3, 5])` for
+scikit-learn's per-feature minimum. Both settings are preserved in the
+archive. See [native model files](../serialization.md) for format and load
+limits.
 
 ## Limits and validation
 
@@ -334,10 +348,13 @@ materialized splits, missing classes, default minority-class splits, and
 explicit KFold and seeded shuffled KFold and StratifiedKFold. Production
 classifier cases load GaussianNB, LDA, QDA and LogisticRegression from the
 same revision and check binary and multiclass class order, predictions and
-probabilities. SVC, GaussianNB, MultinomialNB, ComplementNB, BernoulliNB, LDA
-and QDA cases exercise native round trips for all three calibration methods in
-ensemble and pooled modes. The weighted ComplementNB cases use `norm=True`.
+probabilities. SVC, GaussianNB, MultinomialNB, ComplementNB, BernoulliNB,
+CategoricalNB, LDA and QDA cases exercise native round trips for all three
+calibration methods in ensemble and pooled modes. The weighted ComplementNB
+cases use `norm=True`.
 The weighted BernoulliNB cases use a nondefault binarization threshold.
+The weighted CategoricalNB cases use per-feature category minima and query
+categories reserved by those minima that were absent during training.
 Restored probabilities match the original Mojo outputs exactly. Against
 scikit-learn, the allowed difference is `5e-6 * (1 + abs(expected))` for solver
 rounding. Default LinearSVC cases cover all three calibrators, weighted and

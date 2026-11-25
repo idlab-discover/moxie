@@ -75,9 +75,10 @@ The [public API scaffold](docs/api-surface.md) adds scikit-learn declarations wi
 binary splits, both leaf-selection strategies, and tree-based prediction.
 
 Side-by-side notebooks in `notebooks/cluster/` replay the official
-`plot_kmeans_digits`, `plot_dbscan`, `plot_mean_shift`, `plot_optics` and
-`plot_agglomerative_dendrogram` examples against scikit-learn; rerun them with
-`pixi run -e notebooks notebooks notebooks/cluster`. Cluster transformers
+`plot_kmeans_digits`, `plot_dbscan`, `plot_hdbscan`, `plot_mean_shift`,
+`plot_optics` and `plot_agglomerative_dendrogram` examples against scikit-learn.
+Run a single example with `pixi run -e notebooks notebooks notebooks/cluster/plot_hdbscan.ipynb`.
+Cluster transformers
 (`KMeans`, `MiniBatchKMeans`, `Birch`, `FeatureAgglomeration`) work as
 intermediate `moxie.pipeline` steps and inside `make_union`. A clusterer cannot
 be the final step of a Moxie `Pipeline`, which requires a supervised predictor.

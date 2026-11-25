@@ -4,6 +4,7 @@
 import numojo as nm
 from std.builtin.sort import sort
 from std.math import abs, isfinite, isnan, max, min
+from moxie._linalg import covariance_inverse
 from moxie.cluster._agglomerative import _root
 from moxie.cluster._centroid_selection import count_order
 from moxie.cluster._contracts import MergeTree, validate_matrix
@@ -188,6 +189,27 @@ def brute_feature_distance(
     return metric.distance(X, i, X, j)
 
 
+def _tree_feature_hierarchy(
+    X: nm.NDArray[DType.float64],
+    min_samples: Int,
+    alpha: Float64,
+    metric: Metric[DType.float64],
+    backend: String,
+    leaf_size: Int,
+) raises -> MergeTree:
+    metric.validate_features(X.shape[1])
+    metric.validate_cross_query()
+    # Only the Prim scan scales pair distances by alpha.
+    var core = _tree_core_distances(X, min_samples, metric, backend, leaf_size)
+    def scaled_pair(i: Int, j: Int) raises {imm X, imm metric, imm alpha} -> Float64:
+        var value = metric.distance(X, i, X, j) / alpha
+        if not isfinite(value) or value < 0:
+            raise Error("ValueError: HDBSCAN tree metric produced a nonfinite or negative distance")
+        return value
+
+    return _single_linkage(_prim_edges[True](core, scaled_pair))
+
+
 def _feature_hierarchy(
     X: nm.NDArray[DType.float64],
     min_samples: Int,
@@ -196,7 +218,6 @@ def _feature_hierarchy(
     algorithm: String,
     leaf_size: Int,
 ) raises -> MergeTree:
-    metric.validate_features(X.shape[1])
     if metric.name == "precomputed":
         raise Error("ValueError: feature linkage requires a feature metric")
 
@@ -212,6 +233,9 @@ def _feature_hierarchy(
         raise Error("ValueError: invalid HDBSCAN algorithm")
 
     if backend == "brute":
+        if metric.name == "mahalanobis" and metric.V:
+            raise Error("ValueError: brute Mahalanobis accepts VI, not covariance V")
+        metric.validate_features(X.shape[1])
         var prepared = metric.self_query_metric(X)
         def brute_distance(i: Int, j: Int) raises {imm X, imm prepared, imm alpha} -> Float64:
             var value = brute_feature_distance(X, prepared, i, j)
@@ -222,17 +246,13 @@ def _feature_hierarchy(
         var core = _core_distances(X.shape[0], min_samples, brute_distance)
         return _single_linkage(_prim_edges[False](core, brute_distance))
 
-    # Tree queries find core distances in the original metric. Only the pair
-    # distance is scaled by alpha during the Prim scan.
-    metric.validate_cross_query()
-    var core = _tree_core_distances(X, min_samples, metric, backend, leaf_size)
-    def scaled_pair(i: Int, j: Int) raises {imm X, imm metric, imm alpha} -> Float64:
-        var value = metric.distance(X, i, X, j) / alpha
-        if not isfinite(value) or value < 0:
-            raise Error("ValueError: HDBSCAN tree metric produced a nonfinite or negative distance")
-        return value
-
-    return _single_linkage(_prim_edges[True](core, scaled_pair))
+    if backend == "ball_tree" and metric.name == "mahalanobis" and not metric.VI and metric.V:
+        # Share one precision matrix between tree queries and the Prim scan.
+        var prepared = Metric[DType.float64](
+            "mahalanobis", VI=covariance_inverse(metric.V.value())
+        )
+        return _tree_feature_hierarchy(X, min_samples, alpha, prepared, backend, leaf_size)
+    return _tree_feature_hierarchy(X, min_samples, alpha, metric, backend, leaf_size)
 
 
 def dense_feature_hierarchy[dtype: DType](

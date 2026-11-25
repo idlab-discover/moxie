@@ -95,10 +95,15 @@ def _run[dtype: DType]() raises:
     var warn = args[17] == "warn"
     var copy_value = args[17] == "true"
     var n_jobs = Int(args[18])
-    var weighted = args[19] == "weighted"
+    var parameter = args[19]
+    var count = Int(args[20])
+    var parameter_values = nm.empty[DType.float64](nm.Shape(count))
+    for i in range(count):
+        parameter_values.unsafe_set(i, Float64(args[21 + i]))
+    var input_offset = 21 + count
     var input = nm.empty[dtype](nm.Shape(rows, columns))
     for i in range(rows * columns):
-        input.unsafe_set(i, Float64(args[20 + i]).cast[dtype]())
+        input.unsafe_set(i, Float64(args[input_offset + i]).cast[dtype]())
 
     var features = input.view()
     if layout == "strided":
@@ -114,23 +119,19 @@ def _run[dtype: DType]() raises:
         features = input.reshape(nm.Shape(rows * columns))
 
     var metric_params = Optional[Metric[DType.float64]]()
-    if metric == "minkowski":
+    if metric == "minkowski" or metric == "p":
         var weights = Optional[nm.NDArray[DType.float64]]()
-        if weighted:
-            var values = nm.empty[DType.float64](nm.Shape(columns))
-            for i in range(columns):
-                values.unsafe_set(i, Float64(i + 1))
-            weights = values^
-        metric_params = Metric[DType.float64](metric, p=power, w=weights^)
-    elif metric == "seuclidean":
+        if parameter == "w":
+            weights = parameter_values.copy()
+        metric_params = Metric[DType.float64]("minkowski", p=power, w=weights^)
+    elif parameter == "V":
+        if metric == "mahalanobis":
+            parameter_values = parameter_values.reshape(nm.Shape(columns, columns))
+        metric_params = Metric[DType.float64](metric, V=parameter_values.copy())
+    elif parameter == "VI":
         metric_params = Metric[DType.float64](
-            metric, V=nm.full[DType.float64](nm.Shape(columns), 2)
+            metric, VI=parameter_values.reshape(nm.Shape(columns, columns))
         )
-    elif metric == "mahalanobis":
-        var precision = nm.zeros[DType.float64](nm.Shape(columns, columns))
-        for i in range(columns):
-            precision[nm.Item(i, i)] = Float64(i + 1)
-        metric_params = Metric[DType.float64](metric, VI=precision^)
     var model = HDBSCAN[dtype](
         min_size, None if samples == -1 else Optional[Int](samples), epsilon,
         None if max_size == -1 else Optional[Int](max_size), metric, metric_params,
@@ -156,7 +157,7 @@ def _run[dtype: DType]() raises:
     print("warnings")
     for warning in model.fit_warnings:
         print(warning.category)
-    var arg = 20 + rows * columns
+    var arg = input_offset + rows * columns
     while arg + 1 < len(args):
         var cut = Float64(args[arg])
         var min_count = Int(args[arg + 1])

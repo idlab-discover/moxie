@@ -147,6 +147,8 @@ def _weighted_centers[dtype: DType](
                 var index = cluster * d + j
                 centers.unsafe_set(index, centers.unsafe_get(index) / total)
         if medoids:
+            if metric.name == "mahalanobis" and metric.V:
+                raise Error("ValueError: Mahalanobis medoids accept VI, not covariance V")
             var data = _row_subset(X, rows)
             var prepared = metric.self_query_metric(data)
             var best = Float64("inf")

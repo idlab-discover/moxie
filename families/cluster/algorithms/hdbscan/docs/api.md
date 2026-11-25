@@ -50,6 +50,12 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `metric_params` holds a Float64 neighbors `Metric` with a name matching
   the declared metric after canonicalization. The typed Minkowski metric
   supplies a default power of 2.
+- For Mahalanobis, `auto` and `ball_tree` accept a symmetric positive-definite
+  covariance matrix `V`. The tree and Prim scan reuse its precision matrix
+  from the shared covariance solver. Brute linkage and medoid calculation
+  infer precision when no matrix is supplied and accept explicit `VI`. The
+  reference's SciPy pairwise path rejects a covariance argument, and Moxie
+  reports that restriction as a `ValueError`.
 - `copy` accepts a boolean or the pinned default `"warn"`. The native input
   is borrowed for all values, including `copy=False` on precomputed input.
   The configuration record calls this field `copy_input` to keep its Mojo
@@ -81,3 +87,8 @@ allow 2e-12 relative error for reduction order and decimal output. Centroids
 allow 2e-15 absolute error near zero. Cosine probabilities allow 1e-10 relative
 error because cosine distance subtracts the similarity from one. See
 [tree extraction](tree.md) for the oracle's NumPy compatibility adjustments.
+
+The [HDBSCAN notebook](../../../../../notebooks/cluster/plot_hdbscan.ipynb)
+replays the two upstream blob datasets, including rescaling, minimum cluster
+size and sample-count sweeps, and three DBSCAN* cuts. Run it with
+`pixi run -e notebooks notebooks notebooks/cluster/plot_hdbscan.ipynb`.

@@ -38,6 +38,10 @@ def native(X, layout, options, cuts=()):
         value = options.get(name, default)
         return -1 if value is None else value
 
+    params = options.get("metric_params", {})
+    [(parameter, values)] = [
+        (name, np.ravel(params[name])) for name in ("w", "V", "VI") if name in params
+    ] or [("-", ())]
     args = [
         DRIVER, X.dtype.itemsize * 8, *X.shape,
         get("metric", "euclidean"), get("algorithm", "auto"),
@@ -45,9 +49,9 @@ def native(X, layout, options, cuts=()):
         get("min_cluster_size", 5), get("min_samples", -1), get("alpha", 1),
         get("cluster_selection_epsilon", 0), get("max_cluster_size", -1),
         int(get("allow_single_cluster", False)), get("leaf_size", 40),
-        options.get("metric_params", {}).get("p", 2), layout,
+        params.get("p", 2), layout,
         str(get("copy", "warn")).lower(), get("n_jobs", 1),
-        "weighted" if "w" in options.get("metric_params", {}) else "unweighted",
+        parameter, len(values), *values,
         *X.ravel(), *(v for pair in cuts for v in pair),
     ]
     return subprocess.run(list(map(str, args)), capture_output=True, text=True)
@@ -163,6 +167,36 @@ def main():
         ("no_clusters", np.zeros((7, 2)), {"store_centers": "both"}),
     ])
 
+    precision = np.array([[2., .25, 0.], [.25, 3., -.5], [0., -.5, 1.]])
+    covariance = np.array([[2., .4, 0.], [.4, 3., -.5], [0., -.5, 1.]])
+    for (metric, params), backend in itertools.product(
+        (("mahalanobis", {"VI": precision}), ("seuclidean", {"V": [1., 6., 2.]})),
+        ("auto", "brute", "ball_tree"),
+    ):
+        cases.append((metric, groups, {
+            "metric": metric, "metric_params": params, "algorithm": backend,
+            "store_centers": "both", "alpha": 1.25,
+        }))
+    for backend in ("auto", "ball_tree"):
+        cases.append(("mahalanobis_covariance", groups, {
+            "metric": "mahalanobis", "metric_params": {"V": covariance},
+            "algorithm": backend, "store_centers": "centroid", "alpha": 1.25,
+        }))
+    for metric in ("seuclidean", "mahalanobis"):
+        cases.append((f"inferred_{metric}", groups, {
+            "metric": metric, "algorithm": "brute", "store_centers": "both",
+        }))
+    cases.extend([
+        ("minkowski_alias", groups, {"metric": "p", "metric_params": {"p": 3.}}),
+        ("minkowski_quasimetric", groups, {
+            "metric": "minkowski", "metric_params": {"p": .5}, "algorithm": "brute",
+        }),
+        ("minkowski_weighted_infinity", groups, {
+            "metric": "minkowski", "metric_params": {"p": np.inf, "w": [0., 1., 3.]},
+            "algorithm": "brute",
+        }),
+    ])
+
     checked = []
     for (name, data, options), dtype, layout in itertools.product(cases, float32_and_float64, layouts):
         try:
@@ -192,6 +226,10 @@ def main():
             "metric": "minkowski", "metric_params": {"p": 3., "w": [1., 2., 3.]},
         }, "KDTree"),
         (x, "contiguous", {"metric": "cosine", "algorithm": "kd_tree"}, "KDTree"),
+        (x, "contiguous", {
+            "metric": "minkowski", "metric_params": {"p": 3., "w": [1., 2.]},
+            "algorithm": "brute",
+        }, "weights must match features"),
         (x, "contiguous", {"metric": "precomputed"}, "square"),
         (np.eye(5), "contiguous", {"metric": "precomputed", "algorithm": "ball_tree"}, "auto or brute"),
         (np.eye(5), "contiguous", {"metric": "precomputed", "store_centers": "both"}, "precomputed"),
@@ -212,10 +250,28 @@ def main():
                 raise AssertionError(("reference accepted", options, data.shape))
         result = native(arr, layout, options)
         assert result.returncode and error in result.stderr + result.stdout, (options, result)
-    # Convert the diagonal precision array to a JSON-native representation.
+    metric_errors = (
+        ({"metric": "mahalanobis", "algorithm": "ball_tree"},
+         ValueError, "'VI' parameter is required"),
+        ({"metric": "seuclidean"}, TypeError, "'V' parameter is required"),
+        ({"metric": "mahalanobis", "metric_params": {"V": covariance}, "algorithm": "brute"},
+         TypeError, "brute Mahalanobis accepts VI"),
+        ({"metric": "mahalanobis", "metric_params": {"V": covariance}, "store_centers": "medoid"},
+         TypeError, "Mahalanobis medoids accept VI"),
+    )
+    for (options, reference_error, message), dtype in itertools.product(
+        metric_errors, float32_and_float64
+    ):
+        arr = groups.astype(dtype)
+        with np.testing.assert_raises(reference_error):
+            oracle(**options, copy=True).fit(arr)
+        result = native(arr, "contiguous", {**options, "copy": True})
+        assert result.returncode and message in result.stderr + result.stdout, result
+
     report = {
         "reference": REVISION, "source_hashes": hashes, "cases": checked,
-        "cuts_per_case": len(cuts), "rejections": len(rejected) * len(float32_and_float64),
+        "cuts_per_case": len(cuts),
+        "rejections": (len(rejected) + len(metric_errors)) * len(float32_and_float64),
     }
     (BUILD / "hdbscan-estimator-parity.json").write_text(json.dumps(report, indent=2, default=np.ndarray.tolist) + "\n")
     print(

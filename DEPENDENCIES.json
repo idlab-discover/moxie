@@ -32,6 +32,9 @@
         "moxie.metrics._classification": {
           "file": "src/moxie/metrics/_classification.mojo"
         },
+        "moxie.metrics._clustering": {
+          "file": "src/moxie/metrics/_clustering.mojo"
+        },
         "moxie.metrics._confusion": {
           "file": "src/moxie/metrics/_confusion.mojo"
         },
@@ -696,6 +699,7 @@
             "PrecisionRecallCurve": "moxie.metrics._ranking",
             "RocCurve": "moxie.metrics._ranking",
             "accuracy_score": "moxie.metrics._classification",
+            "adjusted_rand_score": "moxie.metrics._clustering",
             "auc": "moxie.metrics._ranking",
             "average_precision_score": "moxie.metrics._ranking",
             "average_precision_score_raw": "moxie.metrics._ranking",
@@ -710,6 +714,7 @@
             "explained_variance_score_raw": "moxie.metrics._regression",
             "f1_score": "moxie.metrics._precision_recall",
             "fbeta_score": "moxie.metrics._precision_recall",
+            "fowlkes_mallows_score": "moxie.metrics._clustering",
             "hamming_loss": "moxie.metrics._classification",
             "label_ranking_average_precision_score": "moxie.metrics._multilabel_ranking",
             "label_ranking_loss": "moxie.metrics._multilabel_ranking",
@@ -722,11 +727,13 @@
             "median_absolute_error": "moxie.metrics._regression",
             "median_absolute_error_raw": "moxie.metrics._regression",
             "ndcg_score": "moxie.metrics._discounted_gain",
+            "pair_confusion_matrix": "moxie.metrics._clustering",
             "precision_recall_curve": "moxie.metrics._ranking",
             "precision_recall_fscore_support": "moxie.metrics._precision_recall",
             "precision_score": "moxie.metrics._precision_recall",
             "r2_score": "moxie.metrics._regression",
             "r2_score_raw": "moxie.metrics._regression",
+            "rand_score": "moxie.metrics._clustering",
             "recall_score": "moxie.metrics._precision_recall",
             "roc_auc_score": "moxie.metrics._ranking",
             "roc_auc_score_raw": "moxie.metrics._ranking",
@@ -735,6 +742,13 @@
             "root_mean_squared_error_raw": "moxie.metrics._regression",
             "top_k_accuracy_score": "moxie.metrics._ranking",
             "zero_one_loss": "moxie.metrics._classification"
+          },
+          "moxie.metrics.cluster": {
+            "adjusted_rand_score": "moxie.metrics._clustering",
+            "contingency_matrix": "moxie.metrics._clustering",
+            "fowlkes_mallows_score": "moxie.metrics._clustering",
+            "pair_confusion_matrix": "moxie.metrics._clustering",
+            "rand_score": "moxie.metrics._clustering"
           },
           "moxie.utils": {
             "FittedState": "moxie.utils.validation",

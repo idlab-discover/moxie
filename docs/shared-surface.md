@@ -52,8 +52,11 @@ scorer structs. Families also retain their private metric helpers and
 are also available, including ROC AUC and average precision for multiclass
 and multilabel targets, multilabel coverage error, label ranking average
 precision, label ranking loss, and discounted and normalized discounted
-cumulative gain. Remaining work includes clustering metrics, pairwise kernels
-and distances, scorer factories, and display objects.
+cumulative gain. [Dense clustering agreement](metrics/clustering.md) covers
+contingency and pair confusion matrices, Rand and adjusted Rand scores, and
+Fowlkes–Mallows. Remaining work includes information-theoretic and internal
+clustering scores, pairwise kernels and distances, scorer factories, and
+display objects.
 
 ## `sklearn.datasets`
 

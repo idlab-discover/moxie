@@ -9,6 +9,7 @@ import sklearn
 from sklearn import config_context
 from sklearn.metrics import (
     accuracy_score,
+    adjusted_rand_score,
     balanced_accuracy_score,
     classification_report,
     confusion_matrix,
@@ -28,11 +29,12 @@ ROOT = Path(__file__).resolve().parents[2]
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
-def verify_oracle(*, regression=False, log_loss=False, ranking=False):
+def verify_oracle(*, regression=False, log_loss=False, ranking=False, clustering=False):
     checkout = ROOT.parent / "scikit-learn"
     installed = Path(sklearn.__file__).resolve().parent
     paths = [
         "metrics/_classification.py",
+        "metrics/cluster/_supervised.py",
         "utils/_array_api.py",
         "utils/extmath.py",
         "utils/multiclass.py",
@@ -65,6 +67,14 @@ def verify_oracle(*, regression=False, log_loss=False, ranking=False):
             "metrics/_base.py",
             "metrics/_scorer.py",
             "preprocessing/_label.py",
+        ]
+    if clustering:
+        paths = [
+            "metrics/cluster/_supervised.py",
+            "utils/_array_api.py",
+            "utils/_param_validation.py",
+            "utils/multiclass.py",
+            "utils/validation.py",
         ]
     for path in paths:
         committed = subprocess.check_output(
@@ -232,9 +242,13 @@ def check_confusion_reference_errors():
     return len(cases) + 1
 
 
-def cv_scores(metric):
+def cv_scores(metric, *, weighted=True):
     X = np.array([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5])[:, None]
     y = np.array([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1])
+    if not weighted:
+        return cross_val_score(
+            GaussianNB(), X, y, cv=KFold(3), scoring=make_scorer(metric), error_score="raise",
+        )
     with config_context(enable_metadata_routing=True):
         estimator = GaussianNB().set_fit_request(sample_weight=False)
         scorer = make_scorer(metric).set_score_request(sample_weight=True)
@@ -616,6 +630,7 @@ def main():
         "cv": cv_scores(accuracy_score),
         "cv_balanced": cv_scores(balanced_accuracy_score),
         "cv_f1": cv_scores(f1_score),
+        "cv_ari": cv_scores(adjusted_rand_score, weighted=False),
     }
     compare(native_output(args.scorer), scores)
     if args.classification_report is not None:

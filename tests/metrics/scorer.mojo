@@ -1,7 +1,12 @@
 """Use the public metrics through model_selection's cross-validation scorer seam."""
 from std.testing import assert_false
 
-from moxie.metrics import accuracy_score, balanced_accuracy_score, f1_score
+from moxie.metrics import (
+    accuracy_score,
+    adjusted_rand_score,
+    balanced_accuracy_score,
+    f1_score,
+)
 from moxie.model_selection import CVAdapter, ErrorPolicy, IndexArray, IndexSplit
 from moxie.model_selection import KFold, TypedScorer, cross_val_score, select_rows
 from moxie.naive_bayes import GaussianNB, NumericDomain
@@ -25,6 +30,8 @@ struct AgreementScorer(TypedScorer):
         self, estimator: Classifier, X: Dense, y: Labels, metadata: Self.Metadata
     ) raises -> Float64:
         var prediction = estimator.predict(X)
+        if self.metric == "adjusted_rand":
+            return adjusted_rand_score(y, prediction)
         if self.metric == "balanced_accuracy":
             return balanced_accuracy_score(y, prediction, sample_weight=metadata)
         if self.metric == "f1":
@@ -96,3 +103,10 @@ def main() raises:
     )
     assert_false(model.__sklearn_is_fitted__())
     print("cv_f1", f1_scores[Item(0)], f1_scores[Item(1)], f1_scores[Item(2)])
+
+    var ari_scores = cross_val_score[Adapter](
+        model, X, y, Adapter(), AgreementScorer("adjusted_rand"), splits, None, None,
+        error_score=ErrorPolicy(True, 0),
+    )
+    assert_false(model.__sklearn_is_fitted__())
+    print("cv_ari", ari_scores[Item(0)], ari_scores[Item(1)], ari_scores[Item(2)])

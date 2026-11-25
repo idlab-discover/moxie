@@ -80,6 +80,32 @@ for an estimator exposing both attributes must prefer `coef_` for `"auto"`.
 Custom getter logic belongs in a typed adapter's `importances` method; Python
 attribute paths and dynamic callable objects are not interpreted.
 
+`DenseFeatureImportance[Estimator, dtype](model)` adapts supervised dense
+estimators implementing [`FeatureImportancesProvider`](../interfaces.md#shared-contract).
+All four dense trees work with this adapter, with their native target types and
+either supported feature dtype.
+
+```mojo
+from moxie.feature_selection import DenseFeatureImportance, SelectFromModel
+from moxie.tree import ExtraTreeRegressor
+
+comptime Tree = ExtraTreeRegressor[DType.float64]
+var selector = SelectFromModel(
+    DenseFeatureImportance[Tree, DType.float64, allow_nan=True](Tree(random_state=0)),
+)
+```
+
+Use the model's feature dtype for `dtype`. The adapter reads an owned rank-one
+importance vector through `"auto"` or `"feature_importances_"`. Float64
+importances are converted to the selector's dtype for selection, so the
+threshold and near-ties may round in Float32. The fitted model retains its native
+importances and is available through `selector.estimator_().model`.
+Optional weights use the selector's dtype and are forwarded to models with
+a matching or Float64 weighted-fit overload. Set the `allow_nan=True` type
+parameter for a model configuration that supports missing inputs. The flag
+controls selector transformation and the model still validates fitting inputs.
+A fitted copy supports `prefit=True`.
+
 `DecisionTreeClassifierImportance` reads the classifier's fitted Float64 vector
 through `get_feature_importances()` and returns it in the selector's declared
 Float32 or Float64 dtype. The adapter supports single-output classification.

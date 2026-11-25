@@ -155,6 +155,7 @@
             "DecisionTreeClassifierImportance": "moxie.feature_selection._tree_importance",
             "LinearSVCImportance": "moxie.feature_selection._linear_svc_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",
+            "DenseFeatureImportance": "moxie.feature_selection._model_importance",
             "DenseSupervisedCV": "moxie.feature_selection._sequential_adapter",
             "DiscreteFeatures": "moxie.feature_selection._mutual_info",
             "BayesianRidgeImportance": "moxie.feature_selection._linear_model_importance",

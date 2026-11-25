@@ -2,7 +2,9 @@
 """Typed model access and shared feature-importance aggregation."""
 import numojo as nm
 from std.math import isfinite, isnan, inf, floor, sqrt
-from moxie.base import BaseEstimator
+from moxie.base import (
+    BaseEstimator, FeatureImportancesProvider, SupervisedEstimator, WeightedSupervisedEstimator,
+)
 from moxie._dense import sum_axis2d
 from ._contracts import ImportanceProvider
 
@@ -21,6 +23,100 @@ trait SelectionEstimator(BaseEstimator, ImportanceProvider, Copyable, Deinitable
         if getter != "auto" and getter != "feature_importances_":
             raise Error("ValueError: unsupported importance_getter; use a typed estimator adapter")
         return self.feature_importances()
+
+
+struct DenseFeatureImportance[
+    E: FeatureImportancesProvider & SupervisedEstimator & Copyable & Deinitable,
+    dt: DType,
+    allow_nan: Bool = False,
+](SelectionEstimator) where conforms_to(E.Target, Copyable & Deinitable):
+    """Adapt a supervised dense estimator with a fitted importance vector."""
+
+    comptime dtype = Self.dt
+    comptime Input = nm.NDArray[Self.dtype]
+    comptime Target: Copyable & Deinitable = Self.E.Target
+    comptime Params = Self.E.Params
+    comptime _Float64Vector = nm.NDArray[DType.float64]
+    comptime _importance_dtype = Self.dtype if Self.E.FeatureImportances == Self.Input else DType.float64
+
+    var model: Self.E
+
+    def __init__(out self, var model: Self.E):
+        comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
+        comptime assert Self.E.Input == Self.Input, "selector and model input dtypes must match"
+        comptime assert Self.E.FeatureImportances == Self.Input or Self.E.FeatureImportances == Self._Float64Vector, (
+            "expected dense importances of the input dtype or Float64"
+        )
+        self.model = model^
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self.model.get_params(deep)
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        _ = self.model.set_params(params)
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(self.model.__sklearn_clone__())
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return self.model.__sklearn_is_fitted__()
+
+    def fit_selection(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        sample_weight: Optional[Self.Input],
+    ) raises:
+        if not y:
+            raise Error("ValueError: supervised feature importance requires y")
+        ref target = y.value()
+        ref features = rebind[Self.E.Input](X)
+        if sample_weight:
+            ref weights = sample_weight.value()
+            comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
+                comptime if Self.E.SampleWeight == Self.Input:
+                    _ = self.model.fit(
+                        features, target, sample_weight=rebind[Self.E.SampleWeight](weights),
+                    )
+                    return
+                elif Self.E.SampleWeight == Self._Float64Vector:
+                    var wide = Self._cast[DType.float64](weights)
+                    _ = self.model.fit(
+                        features, target, sample_weight=rebind[Self.E.SampleWeight](wide),
+                    )
+                    return
+            raise Error("ValueError: model does not support dense selector sample weights")
+        _ = self.model.fit(features, target)
+
+    @staticmethod
+    def _cast[source: DType, //, target: DType](values: nm.NDArray[source]) raises -> nm.NDArray[target]:
+        if values.is_c_contiguous():
+            return values.astype[target]()
+        return values.contiguous().astype[target]()
+
+    def _importances(self) raises -> nm.NDArray[Self._importance_dtype]:
+        var values = self.model.get_feature_importances()
+        var vector = rebind_var[nm.NDArray[Self._importance_dtype]](values^)
+        if vector.ndim != 1:
+            raise Error("ValueError: expected a rank-one feature importance vector")
+        return vector^
+
+    def feature_importances(self) raises -> Self.Input:
+        var values = self._importances()
+        comptime if Self._importance_dtype == Self.dtype:
+            return rebind_var[Self.Input](values^)
+        else:
+            return Self._cast[Self.dtype](values)
+
+    def n_features(self) raises -> Int:
+        return self._importances().shape[0]
+
+    def uses_l1_threshold(self) -> Bool:
+        return False
+
+    def allows_nan(self) -> Bool:
+        return Self.allow_nan
 
 
 trait IncrementalSelectionEstimator(SelectionEstimator):

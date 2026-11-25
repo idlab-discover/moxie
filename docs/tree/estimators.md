@@ -53,6 +53,26 @@ folds, and uses its own best refitted tree for prediction. A constant
 output-code column uses its code bit directly. See
 [the multiclass search test](../../tests/tree/test_multiclass_search.mojo).
 
+Use [`DenseFeatureImportance`](../feature_selection/from_model.md#typed-extensions)
+to fit any dense tree through `SelectFromModel` or to select columns from an
+already fitted tree. Supply the tree's feature dtype and use `allow_nan=True`
+to preserve missing values in selected columns.
+
+To run the focused selector comparison after assembling `builds/deps`, put
+the locked Mojo toolchain on `PATH` and run:
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/tree \
+  tests/tree/feature_importance_selection_driver.mojo \
+  -o builds/tree/feature_importance_selection_driver
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 builds/tree/oracle-env/bin/python \
+  tests/tree/feature_importance_selection_parity.py
+```
+
+The comparison uses the pinned sklearn oracle for both input dtypes. Masks,
+shapes and transformed data (including NaNs) are exact. The threshold
+tolerance allows for casting importances and taking their mean in Float32.
+
 Other numeric dtypes, mixed/object/null labels and Python string dtype widths are
 not supported. Numeric labels must be finite integral values. Labels are sorted
 using Moxie's shared label encoder; strings compare lexicographically without

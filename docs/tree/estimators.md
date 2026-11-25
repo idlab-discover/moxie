@@ -46,6 +46,10 @@ adapter that updates `TreeParams.max_depth`. The fitted search can follow
 for the search itself to use it with `cross_val_score`. When the inner search
 uses its default CV, it derives its stratified folds from each outer training
 subset. See [the composition test](../../tests/tree/test_composition.mojo).
+Use an Int64-label tree and leave refitting enabled to pass the search directly
+to `OneVsRestClassifier` or `OneVsOneClassifier`. Each binary component clones
+the search, derives its own stratified folds, and uses its own best refitted
+tree for prediction. See [the multiclass search test](../../tests/tree/test_multiclass_search.mojo).
 
 Other numeric dtypes, mixed/object/null labels and Python string dtype widths are
 not supported. Numeric labels must be finite integral values. Labels are sorted

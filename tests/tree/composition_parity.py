@@ -12,15 +12,7 @@ from sklearn.tree import DecisionTreeClassifier
 from parity import ROOT, check_reference
 
 
-def main():
-    check_reference()
-    output = subprocess.check_output([ROOT / "builds/tree/test_composition"], text=True)
-    result = defaultdict(list)
-    for line in output.splitlines():
-        tag, *values = line.split()
-        if tag == "nested" or tag.startswith("search_pipeline_"):
-            result[tag].append([float(value) for value in values])
-
+def dataset():
     # Match the Float32 fixture before widening it for the Float64 pipeline.
     row = np.arange(60)
     label = row % 3
@@ -30,6 +22,19 @@ def main():
         (100 + (row * 3) % 7 * 10).astype(np.float32),
     )).astype(np.float64)
     y = ((label + (row % 11 == 0)) % 3) * 2 - 1
+    return X, y
+
+
+def main():
+    check_reference()
+    output = subprocess.check_output([ROOT / "builds/tree/test_composition"], text=True)
+    result = defaultdict(list)
+    for line in output.splitlines():
+        tag, *values = line.split()
+        if tag == "nested" or tag.startswith("search_pipeline_"):
+            result[tag].append([float(value) for value in values])
+
+    X, y = dataset()
     search = GridSearchCV(DecisionTreeClassifier(random_state=0), {"max_depth": [1, 2, 4]})
     nested = cross_validate(search, X, y, cv=StratifiedKFold(3), return_estimator=True)
     expected_folds = [

@@ -85,8 +85,14 @@ replays the six upstream HDBSCAN cases and compares dense RBF spectral
 clustering on 125 points from each dataset.
 Cluster transformers
 (`KMeans`, `MiniBatchKMeans`, `Birch`, `FeatureAgglomeration`) work as
-intermediate `moxie.pipeline` steps and inside `make_union`. A clusterer cannot
-be the final step of a Moxie `Pipeline`, which requires a supervised predictor.
+intermediate `moxie.pipeline` steps and inside `make_union`.
+`make_pipeline(StandardScaler(), KMeans(...))` and
+`make_pipeline(StandardScaler(), DBSCAN(...))` use the
+[unsupervised pipeline](../../docs/pipeline/sequential.md#unsupervised-final-estimators).
+Use `pipe.estimator.labels_` to read the fitted final step's training labels.
+`pipe.score(X)` returns negative inertia for a KMeans final step.
+The digits and DBSCAN notebooks validate these compositions, including clone
+and refit with updated parameters.
 
 See [rollup validation](ROLLUP_VALIDATION.json) for the commands, outcomes and
 standalone-checkout independence check.

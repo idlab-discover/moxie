@@ -127,7 +127,16 @@ with one name per fitted center, in the same order as `transform` columns.
 Names are `kmeans0`, `kmeans1`, and so on. Optional input
 names must have `n_features_in_` entries; their values do not change the output
 names. Dense arrays do not record `feature_names_in_`.
+KMeans implements the shared `FeatureNamesOut` trait, so
+`make_pipeline(StandardScaler(), KMeans(...)).get_feature_names_out()`
+returns the fitted KMeans names.
 
 The method rejects unfitted estimators and clones. Parameter changes alone keep
 the names of the current fitted centers; a successful refit replaces them.
 The native list replaces sklearn's NumPy object array.
+
+## Pipeline scoring
+
+A pipeline with KMeans as its final step forwards unweighted `score(X)`
+through `UnsupervisedScorer`. For weighted scoring, use the fitted KMeans step
+on scaled input and pass `sample_weight` to its `score` overload.

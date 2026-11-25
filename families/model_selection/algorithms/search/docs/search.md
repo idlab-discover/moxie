@@ -76,12 +76,32 @@ Fit and score metadata are separate optional rank-one weight arrays. Weighted
 fit requires `WeightedSupervisedEstimator`. The configured scorer receives
 score weights.
 
-Omitting `cv` generates five unshuffled folds from the current fit data.
+Omitting `cv` generates unshuffled folds from the current fit data.
+The dense adapter defaults to five folds. Set `n_splits=` on the adapter to
+choose another count while generating fresh folds on each fit.
 Classifiers use stratification for binary and multiclass targets. An estimator
 wrapper that exposes a classifier's score without implementing `ClassifierMixin`
 can choose the classifier policy with `classifier=True`, as in the
 [StandardScaler/PCA/SVC fixture](../../../../../tests/pipeline/test_nested_pca.mojo).
 Use a custom adapter for pairwise kernel slicing or other metadata layouts.
+
+For a Float32 or Float64 estimator implementing `UnsupervisedScorer`, use
+`DenseUnsupervisedSearchAdapter[Estimator, dtype]`. Pass a typed function
+that applies a candidate's parameter dictionary and rejects unknown keys.
+For example, with a Float64 grid of `ShrunkCovariance` shrinkage values:
+
+```mojo
+comptime Adapter = DenseUnsupervisedSearchAdapter[ShrunkCovariance[]]
+var search = GridSearchCV[Adapter](ShrunkCovariance(), grid, Adapter(apply_shrinkage))
+_ = search.fit(X, None)
+```
+
+The adapter uses ordinary sample rows, omits the estimator's target and calls
+its `score(X)`. Like `cross_val_score(estimator, X)`, it defaults to five
+unshuffled folds. Set `n_splits=` on the adapter or pass explicit `cv=` splits
+to the search constructor. The same adapter works with `RandomizedSearchCV`.
+See the [covariance notebook](../../../../../notebooks/covariance/plot_covariance_estimation.ipynb)
+for the complete grid and parameter applier.
 
 ## Adapter and configuration contracts
 
@@ -97,8 +117,9 @@ search import is required by the validation engine. Its contracts are:
   than retaining fitted state or caller aliases.
 - `default_scorer()`, supplying the wrapped estimator's default score when
   `scoring=None`. A provided scorer can use any supported estimator capability.
-- `default_cv(X, y)`, supplying five unshuffled folds for `cv=None`: stratified
-  for binary/multiclass classification, ordinary KFold otherwise.
+- `default_cv(X, y)`, supplying unshuffled folds for `cv=None`: stratified
+  for binary/multiclass classification, ordinary KFold otherwise. The dense
+  adapter defaults to five.
 
 Search adapters and their scorers are copyable. Inputs, targets, metadata and
 estimator parameter records must be deinitializable. The wrapped estimator needs
@@ -110,7 +131,7 @@ sample-aligned weights and preserves unsliced options. Pairwise inputs require
 a pairwise-aware adapter. These responsibilities are not inferred dynamically.
 
 `cv` accepts an optional materialized `List[IndexSplit]`. Supply explicit folds
-for a different fold count, grouped, temporal or custom CV. Constructors and
+for grouped, temporal or custom CV. Constructors and
 parameter records own their indices; mutating the original arrays cannot change
 search folds. Fold order and duplicate/overlapping custom test indices are
 preserved. Fold means are unweighted even when fold sizes differ.

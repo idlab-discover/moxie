@@ -3,7 +3,15 @@
 """Self-training over a native probabilistic estimator adapter."""
 from std.math import isfinite
 from numojo import NDArray, Shape, zeros
-from moxie.base import BaseEstimator
+from moxie.base import (
+    ClassifierMixin,
+    DecisionFunction,
+    LogProbabilityPredictor,
+    Predictor,
+    ProbabilityPredictor,
+    SupervisedEstimator,
+    SupervisedScorer,
+)
 from ._label_propagation import GraphClassifier
 from ._affinity import RBFAffinity
 from ._contracts import ProbabilisticEstimatorAdapter, ScoringEstimatorAdapter, ClassEncoding, integer_targets, validate_features, validate_probability_shape
@@ -63,10 +71,25 @@ struct SelfTrainingParams[E: ProbabilisticEstimatorAdapter & Deinitable](Copyabl
     var max_iter: Optional[Int]
     var verbose: Bool
 
-struct SelfTrainingClassifier[E: ProbabilisticEstimatorAdapter & Deinitable = MissingEstimator, dtype: DType = DType.float64](BaseEstimator, Copyable, Movable):
+struct SelfTrainingClassifier[
+    E: ProbabilisticEstimatorAdapter & Deinitable = MissingEstimator,
+    dtype: DType = DType.float64,
+](
+    Copyable, Movable, SupervisedEstimator,
+    Predictor where conforms_to(E, PredictingEstimatorAdapter),
+    SupervisedScorer where conforms_to(E, ScoringEstimatorAdapter),
+    ClassifierMixin where conforms_to(E, PredictingEstimatorAdapter & ScoringEstimatorAdapter),
+    ProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter),
+    LogProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter & LogProbabilityEstimatorAdapter),
+    DecisionFunction where conforms_to(E, DecisionEstimatorAdapter),
+):
     comptime Input = NDArray[Self.dtype]
     comptime Label = Self.E.Label
+    comptime Target = List[Int] if Self.Label == Int else List[Optional[Self.Label]]
+    comptime Prediction = List[Self.Label]
     comptime Probabilities = NDArray[DType.float64]
+    comptime Decision = NDArray[DType.float64]
+    comptime SampleWeight = NDArray[Self.dtype]
     comptime Params = SelfTrainingParams[Self.E]
     var estimator: Optional[Self.E]
     var threshold: Float64
@@ -157,11 +180,22 @@ struct SelfTrainingClassifier[E: ProbabilisticEstimatorAdapter & Deinitable = Mi
         var encoding = ClassEncoding(self.classes_)
         _ = encoding.encode(self.transduction_)
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: List[Int]) raises -> ref[self] Self where Self.Label == Int:
-        self.fit(X, rebind[List[Optional[Self.Label]]](integer_targets(y)))
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        comptime if Self.Label == Int:
+            self._fit(X, rebind[List[Optional[Self.Label]]](integer_targets(rebind[List[Int]](y))))
+        else:
+            self._fit(X, rebind[List[Optional[Self.Label]]](y))
         return self
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: List[Optional[Self.Label]]) raises -> ref[self] Self:
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: List[Optional[Self.Label]],
+    ) raises -> ref[self] Self where Self.Label == Int:
+        self._fit(X, y)
+        return self
+
+    def _fit(mut self, X: Self.Input, y: List[Optional[Self.Label]]) raises:
         self._fitted = False
         validate_features(X, len(y))
         if not self.estimator:
@@ -244,7 +278,6 @@ struct SelfTrainingClassifier[E: ProbabilisticEstimatorAdapter & Deinitable = Mi
             self.termination_condition_ = "all_labeled"
         self._fit_labeled(X)
         self._fitted = True
-        return self
 
     def _check(self, X: Self.Input) raises:
         if not self._fitted:
@@ -263,9 +296,28 @@ struct SelfTrainingClassifier[E: ProbabilisticEstimatorAdapter & Deinitable = Mi
         self._check(X)
         return self.estimator_.value().predict(rebind[Self.E.Input](X))
 
-    def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
+    def _score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
         self._check(X)
         return self.estimator_.value().score(rebind[Self.E.Input](X), y)
+
+    def score(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
+        self._check(X)
+        if sample_weight:
+            raise Error("ValueError: self-training score does not route sample_weight")
+        comptime if Self.Label == Int:
+            return self.estimator_.value().score(rebind[Self.E.Input](X), rebind[List[Self.Label]](y))
+        else:
+            var labels = List[Self.Label](capacity=len(y))
+            for label in rebind[List[Optional[Self.Label]]](y):
+                if not label:
+                    raise Error("ValueError: self-training score requires a label for every row")
+                labels.append(label.value().copy())
+            return self.estimator_.value().score(rebind[Self.E.Input](X), labels)
+
+    def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64 where Self.Label != Int and conforms_to(Self.E, ScoringEstimatorAdapter):
+        return self._score(X, y)
 
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, LogProbabilityEstimatorAdapter):
         self._check(X)

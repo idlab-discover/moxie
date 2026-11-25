@@ -190,9 +190,30 @@ Graph estimators conform to `SemiSupervisedClassifier`. They can end a
 `moxie.pipeline` pipeline (for example `make_pipeline(StandardScaler(),
 LabelSpreading())`), be cloned with `moxie.base.clone`, and be evaluated by
 `moxie.model_selection.cross_val_score` through a typed `CVAdapter` and scorer.
-`SelfTrainingClassifier` conforms only to `BaseEstimator`, because `predict` and
-`score` exist only for adapters that provide them. It therefore cannot be a
-pipeline step or a generic `SupervisedEstimator`. The shipped adapters are
+`SelfTrainingClassifier` conforms to `SupervisedEstimator`. An adapter that
+provides prediction lets it end a pipeline, for example
+`make_pipeline(StandardScaler(), SelfTrainingClassifier(GaussianNBAdapter(GaussianNB())))`.
+The shared prediction, scoring, probability, log-probability and decision
+traits follow the adapter's capabilities. The shared probability traits also
+require prediction. Direct `predict_proba` remains available with a
+probability-only adapter.
+
+The composition target type is `List[Int]` for integer labels, with `-1` for
+unlabeled rows, and `List[Optional[Label]]` for other label types, with `None`
+for unlabeled rows. Direct integer fitting also accepts tagged targets. For
+tagged scoring targets, provide a label for every row. Direct scoring also
+accepts ordinary lists of true labels. Self-training delegates unweighted
+scoring to its adapter. Supplying sample weights raises because score metadata
+routing is unavailable.
+
+An integer-target model with a scoring adapter, or a pipeline ending in one,
+can use model selection's `DenseSupervisedAdapter` with `List[Int]` targets
+and the matching feature dtype. Use the same adapter for `cross_val_score`
+and `GridSearchCV`. Search takes a typed parameter callback that can update
+`threshold` through `set_params`. The [Iris notebook](../../../notebooks/semi_supervised/plot_semi_supervised_versus_svm_iris.ipynb)
+checks Pipeline, explicit KFold scores and threshold search against sklearn.
+
+The shipped adapters are
 `GaussianNBAdapter`, `GraphClassifierAdapter`, `LogisticRegressionAdapter`,
 `CalibratedClassifierAdapter`, and `SVCAdapter`. Other classifiers can implement
 the `ProbabilisticEstimatorAdapter` contract.

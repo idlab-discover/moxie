@@ -1,6 +1,10 @@
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from numojo import zeros, Shape, NDArray, NDArrayStrides
+from moxie.base import (
+    ClassifierMixin, DecisionFunction, LogProbabilityPredictor, Predictor,
+    ProbabilityPredictor, SupervisedEstimator, SupervisedScorer,
+)
 from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter
 from moxie.semi_supervised import SVCAdapter
 from moxie.svm import SVC
@@ -73,12 +77,21 @@ def direct_svc_contract() raises:
 
     var base = SVCAdapter(SVC[String](probability=True, random_state=42))
     var model = SelfTrainingClassifier[type_of(base)](base^, threshold=0.0)
+    comptime assert conforms_to(type_of(model), ClassifierMixin & LogProbabilityPredictor & DecisionFunction)
     var labels: List[Optional[String]] = [
         String("z"), String("z"), None, String("-1"), String("-1"), None,
     ]
     _ = model.fit(X, labels)
     assert_equal(model.classes_, List[String](["-1", "z"]))
     assert_equal(model.predict(X), List[String](["z", "z", "z", "-1", "-1", "-1"]))
+    var truth = model.predict(X)
+    var tagged_truth = List[Optional[String]]()
+    for label in truth:
+        tagged_truth.append(label)
+    assert_equal(model.score(X, truth), 1.0)
+    assert_equal(model.score(X, tagged_truth), 1.0)
+    with assert_raises(contains="requires a label for every row"):
+        _ = model.score(X, labels)
     assert_equal(model.labeled_iter_, List[Int]([0, 0, 1, 0, 0, 1]))
 
     var disabled = SVCAdapter(SVC[String](probability=False))
@@ -125,6 +138,9 @@ def main() raises:
     assert_equal(string_model.predict(X), List[String](["z", "a", "a", "z"]))
     var base = GraphClassifierAdapter(LabelPropagation(gamma=2))
     var model = SelfTrainingClassifier[type_of(base)](base.copy(), threshold=0.5)
+    comptime assert conforms_to(type_of(model), ClassifierMixin & ProbabilityPredictor)
+    comptime assert not conforms_to(type_of(model), LogProbabilityPredictor)
+    comptime assert not conforms_to(type_of(model), DecisionFunction)
     with assert_raises():
         _ = model.predict_proba(X)
     model.fit(X, List[Int]([0, 1, -1, -1]))
@@ -133,6 +149,8 @@ def main() raises:
     assert_equal(model.labeled_iter_, List[Int]([0, 0, 1, 1]))
     assert_equal(model.predict(X), List[Int]([0, 1, 1, 0]))
     assert_equal(model.score(X, [0, 1, 1, 0]), 1.0)
+    with assert_raises(contains="does not route sample_weight"):
+        _ = model.score(X, [0, 1, 1, 0], zeros[DType.float64](Shape(4)))
     assert_false(base.estimator.__sklearn_is_fitted__())
     var cloned = model.__sklearn_clone__()
     assert_false(cloned.__sklearn_is_fitted__())
@@ -163,6 +181,9 @@ def main() raises:
     assert_equal(tied.labeled_iter_, List[Int]([0, 0, 1, -1]))
     assert_equal(tied.transduction_[2].value(), 0)
     var missing = SelfTrainingClassifier()
+    comptime assert conforms_to(type_of(missing), SupervisedEstimator)
+    comptime assert not conforms_to(type_of(missing), Predictor)
+    comptime assert not conforms_to(type_of(missing), SupervisedScorer)
     with assert_raises():
         missing.fit(X, List[Int]([0, 1, -1, -1]))
     var weights = List[Float64]([1.0, 2.0, 3.0, 4.0])

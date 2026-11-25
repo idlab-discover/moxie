@@ -221,6 +221,19 @@ branch chains dense OneHotEncoder with SelectPercentile using a chi-squared
 scorer. Pass a Float64 target array to the table preprocessor and use the
 original Int64 labels when fitting the downstream LogisticRegression.
 
+The notebook runs with seeded data by default. To compare on the gallery's
+OpenML Titanic version 1 rows, run only this notebook:
+
+```bash
+MOXIE_TITANIC_OPENML=1 pixi run -e notebooks notebooks notebooks/compose/plot_column_transformer_mixed_types.ipynb
+```
+
+The OpenML download is cached under `builds/titanic-reference`. The comparison
+uses the gallery's 80/20 split with seed 0 and its named route's feature groups.
+It casts passenger class to a string category so dtype selectors pick the same
+columns as the named route. Missing embarkation values stay missing through
+the notebook's exchange with Mojo.
+
 ## Predictive pipelines on mixed tables
 
 Use `as_table_transformer()` when a generic pipeline needs
@@ -252,3 +265,24 @@ checks reordered inference, unseen categories, predictions, R², cloning,
 parameter updates and refitting against pinned scikit-learn. Encoded columns,
 feature names and output spans match exactly. Native schema validation uses
 Mojo errors with descriptive ValueError messages.
+
+Use the same mixed-table pipeline in cross-validation and grid search by
+passing the table's row operations to the model-selection adapter.
+
+```mojo
+from moxie.model_selection import DenseSupervisedAdapter, GridSearchCV, cross_val_score
+
+comptime Adapter = DenseSupervisedAdapter[type_of(pipe)]
+comptime Table = ColumnTable[]
+var adapter = Adapter(
+    apply_params, input_rows=Adapter.InputRows(Table.rows, Table.take_rows),
+)
+var scores = cross_val_score[Adapter](pipe, table, y, adapter)
+var search = GridSearchCV[Adapter](pipe, grid, adapter)
+_ = search.fit(table, y)
+```
+
+The typed `apply_params` callback maps the grid keys to the pipeline's
+parameter record. Each fold fits its own imputer, scaler, encoder and
+predictor. The [mixed Ridge search regression](../../tests/compose/pipeline/mixed_ridge_search.mojo)
+shows how to tune `ridge__alpha` and predict with the refitted pipeline.

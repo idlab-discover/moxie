@@ -37,6 +37,14 @@ feature dtype. Array targets support rank one or two with Float32, Float64
 or Int64 elements. List targets support String, Int, Int64, Float32 or Float64.
 Each fold preserves target layout and dtype.
 
+For a mixed `ColumnTable`, pass
+`input_rows=Adapter.InputRows(Table.rows, Table.take_rows)`, where `Table`
+is the concrete table type and `Adapter` is the specialized
+`DenseSupervisedAdapter`. The callbacks borrow the input, report its sample
+count, and return an owned selection in index order. The adapter uses the
+estimator's input type for default scoring and applies the same target and
+weight selection as for an NDArray.
+
 Use the same adapter for out-of-fold predictions when the estimator returns
 one of those array or list types. The result keeps the estimator's prediction
 type, dtype and output shape. The optional `fit_metadata=` passes a weight
@@ -176,6 +184,20 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps \
   -o builds/dense_adapter
 python families/model_selection/algorithms/search/tests/dense_adapter_parity.py \
   builds/dense_adapter
+```
+
+The Iris SVC parity check compares candidate order, per-fold scores, ranks,
+refit output and nested cross-validation against the pinned gallery scenario.
+The outer CV takes materialized folds. Each inner search builds fresh shuffled
+folds from its own training subset through the adapter's `default_cv`.
+Run the SVC check by itself with the root-assembled sources.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps \
+  families/model_selection/algorithms/search/tests/svc/iris_search.mojo \
+  -o builds/iris_search
+python families/model_selection/algorithms/search/tests/search_parity.py \
+  --svc-only builds/iris_search
 ```
 
 ## Results and refitting

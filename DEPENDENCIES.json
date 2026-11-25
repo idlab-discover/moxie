@@ -464,6 +464,9 @@
         "moxie.feature_selection._svc_importance": {
           "file": "src/moxie/feature_selection/_svc_importance.mojo"
         },
+        "moxie.feature_selection._forest_importance": {
+          "file": "src/moxie/feature_selection/_forest_importance.mojo"
+        },
         "moxie.feature_selection._tree_importance": {
           "file": "src/moxie/feature_selection/_tree_importance.mojo"
         },
@@ -601,6 +604,12 @@
         },
         "moxie.ensemble._hist_gradient_boosting.binning": {
           "file": "src/moxie/ensemble/_hist_gradient_boosting/binning.mojo"
+        },
+        "moxie.ensemble._hist_gradient_boosting.classifier": {
+          "file": "src/moxie/ensemble/_hist_gradient_boosting/classifier.mojo"
+        },
+        "moxie.ensemble._hist_gradient_boosting.common": {
+          "file": "src/moxie/ensemble/_hist_gradient_boosting/common.mojo"
         },
         "moxie.ensemble._hist_gradient_boosting.feature_sampling": {
           "file": "src/moxie/ensemble/_hist_gradient_boosting/feature_sampling.mojo"
@@ -806,6 +815,7 @@
           "moxie.feature_selection": {
             "BuiltinScorer": "moxie.feature_selection._univariate_selection",
             "ConfiguredScorer": "moxie.feature_selection._univariate_selection",
+            "ForestImportance": "moxie.feature_selection._forest_importance",
             "DecisionTreeClassifierImportance": "moxie.feature_selection._tree_importance",
             "LinearSVCImportance": "moxie.feature_selection._linear_svc_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",
@@ -935,7 +945,8 @@
             "ExtraTreesRegressor": "moxie.ensemble._forest",
             "GradientBoostingClassifier": "moxie.ensemble._api",
             "GradientBoostingRegressor": "moxie.ensemble._api",
-            "HistGradientBoostingClassifier": "moxie.ensemble._api",
+            "HistGradientBoostingClassifier": "moxie.ensemble._hist_gradient_boosting.classifier",
+            "HistGradientBoostingClassifierParams": "moxie.ensemble._hist_gradient_boosting.classifier",
             "HistGradientBoostingRegressor": "moxie.ensemble._hist_gradient_boosting.regressor",
             "HistGradientBoostingRegressorParams": "moxie.ensemble._hist_gradient_boosting.regressor",
             "IsolationForest": "moxie.ensemble._api",
@@ -1766,6 +1777,7 @@
             "RandomizedSearchCV": "moxie.model_selection._search",
             "SearchAdapter": "moxie.model_selection._search",
             "DenseSupervisedAdapter": "moxie.model_selection._search",
+            "DenseUnsupervisedSearchAdapter": "moxie.model_selection._search",
             "SearchScorer": "moxie.model_selection._search",
             "SearchRefitPolicy": "moxie.model_selection._search",
             "SearchRefit": "moxie.model_selection._search",
@@ -1796,6 +1808,7 @@
           "moxie.model_selection": {
             "cross_validate": "moxie.model_selection._validation",
             "cross_val_score": "moxie.model_selection._validation",
+            "DenseUnsupervisedAdapter": "moxie.model_selection._validation",
             "cross_val_predict": "moxie.model_selection._validation",
             "CVAdapter": "moxie.model_selection._validation",
             "DefaultCVAdapter": "moxie.model_selection._validation",

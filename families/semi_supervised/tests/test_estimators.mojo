@@ -1,12 +1,14 @@
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from numojo import zeros, Shape, NDArray, NDArrayStrides
+from numojo import Item, zeros, Shape, NDArray, NDArrayStrides
 from moxie.base import (
     ClassifierMixin, DecisionFunction, LogProbabilityPredictor, Predictor,
     ProbabilityPredictor, SupervisedEstimator, SupervisedScorer,
 )
 from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter
-from moxie.semi_supervised import SVCAdapter
+from moxie.semi_supervised import NumericClassifierAdapter, SVCAdapter
+from moxie.linear_model import LogisticRegression
+from moxie.semi_supervised._numeric_adapter import _label_list
 from moxie.svm import SVC
 from moxie.semi_supervised._label_propagation import GraphClassifier
 from moxie.semi_supervised._affinity import RBFAffinity
@@ -110,7 +112,28 @@ def direct_svc_contract() raises:
         _ = precomputed.fit(zeros[DType.float64](Shape(6, 6)), labels)
 
 
+def strided_classifier_responses() raises:
+    var labels = zeros[DType.int64](Shape(4))
+    labels.unsafe_set(3, 9007199254740993)
+    labels.unsafe_set(1, -7)
+    var label_view = labels.view_with_layout(Shape(2), NDArrayStrides(-2), 3)
+    assert_equal(_label_list(label_view), List[Int]([9007199254740993, -7]))
+
+    var buffer = zeros[DType.float32](Shape(2, 4))
+    buffer.unsafe_set(1, 0.25)
+    buffer.unsafe_set(3, 0.75)
+    buffer.unsafe_set(5, 0.875)
+    buffer.unsafe_set(7, 0.125)
+    var view = buffer.view_with_layout(Shape(2, 2), NDArrayStrides(4, 2), 1)
+    var response = NumericClassifierAdapter[LogisticRegression[DType.float32]]._response(view^)
+    assert_equal(response[Item(0, 0)], 0.25)
+    assert_equal(response[Item(0, 1)], 0.75)
+    assert_equal(response[Item(1, 0)], 0.875)
+    assert_equal(response[Item(1, 1)], 0.125)
+
+
 def main() raises:
+    strided_classifier_responses()
     direct_svc_contract()
     graph[DType.float64, False]()
     graph[DType.float64, True]()

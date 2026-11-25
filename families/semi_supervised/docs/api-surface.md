@@ -211,10 +211,34 @@ and `GridSearchCV`. Search takes a typed parameter callback that can update
 `threshold` through `set_params`. The [Iris notebook](../../../notebooks/semi_supervised/plot_semi_supervised_versus_svm_iris.ipynb)
 checks Pipeline, explicit KFold scores and threshold search against sklearn.
 
-The shipped adapters are
+Use `NumericClassifierAdapter` for a native classifier that implements
+`NumericClassifierClasses` and `ProbabilityPredictor`, such as logistic regression
+or linear discriminant analysis:
+
+```mojo
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.semi_supervised import NumericClassifierAdapter, SelfTrainingClassifier
+
+var base = NumericClassifierAdapter(LinearDiscriminantAnalysis())
+var model = SelfTrainingClassifier[type_of(base)](base^)
+_ = model.fit(X, List[Int]([3, 7, -1, -1]))
+```
+
+The classifier accepts dense Float32 or Float64 features and integer targets
+stored as `List[Int]` or a rank-one `NDArray[DType.int64]`. Its scoring method
+uses the feature dtype for its optional sample-weight array. Pass the matching
+feature dtype as the second `SelfTrainingClassifier` type parameter for
+Float32. The adapter uses `get_classes()` to preserve probability-column
+order. It returns integer predictions as `List[Int]` and widens Float32
+probabilities to Float64, materializing strided views before conversion. Score
+delegates to the classifier. Log probabilities and decision values are
+available when the classifier implements the corresponding trait with dense
+Float32 or Float64 outputs.
+
 `GaussianNBAdapter`, `GraphClassifierAdapter`, `LogisticRegressionAdapter`,
-`CalibratedClassifierAdapter`, and `SVCAdapter`. Other classifiers can implement
-the `ProbabilisticEstimatorAdapter` contract.
+`CalibratedClassifierAdapter`, and `SVCAdapter` support their respective
+classifier types. Other classifiers can implement the
+`ProbabilisticEstimatorAdapter` contract.
 
 ## Exclusions
 
@@ -244,6 +268,11 @@ values with Float64 features. The corresponding Float32 bounds are 9e-4 and
 3e-3, as in the logistic regression owner's Float32 oracle. These bounds
 account for optimizer and rounding differences between native L-BFGS and the
 pinned sklearn reference.
+
+The Iris composition using the numeric adapter with linear discriminant analysis
+matches pinned scikit-learn's class order, predictions, self-training iterations,
+pseudo-labels, and score exactly. Float64 probabilities agree to 1e-10 absolute,
+allowing for differences between native and LAPACK factorizations.
 
 The calibrated SVC composition checks probabilities to an absolute tolerance
 of 3e-5 for the binary and multiclass Float64 fixtures, allowing for

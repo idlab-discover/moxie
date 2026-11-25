@@ -19,6 +19,7 @@ LOGISTIC_SEED = 2801
 IRIS_DATA = 'sklearn/datasets/data/iris.csv'
 RELEASE_HIGHLIGHT = 'examples/release_highlights/plot_release_highlights_0_24_0.py'
 RELEASE_HIGHLIGHT_SEED = 42
+LDA_PROBABILITY_TOLERANCE = 1e-10
 LOGISTIC_TOLERANCES = {
     'float64': {'probability': 2e-5, 'decision_or_log_probability': 1e-4},
     'float32': {'probability': 9e-4, 'decision_or_log_probability': 3e-3},
@@ -142,7 +143,7 @@ def logistic_cases(training, logistic):
             name = f'logistic_{dtype}_{n_classes}'
             lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype) + array('Q', query, dtype)
             lines += [
-                f'    var base = LogisticRegressionAdapter(LogisticRegression[DType.{dtype}](C=1.7, tol=1e-9, max_iter=500))',
+                f'    var base = NumericClassifierAdapter(LogisticRegression[DType.{dtype}](C=1.7, tol=1e-9, max_iter=500))',
                 f'    var model = SelfTrainingClassifier[type_of(base), DType.{dtype}](base.copy(), threshold=.8)',
                 '    with assert_raises():',
                 '        _ = base.classes()',
@@ -193,20 +194,16 @@ def logistic_cases(training, logistic):
             yield name, '\n'.join(lines)
 
 
-def release_highlight_case(training, logistic):
-    # Replay the pinned 0.24 self-training example with both estimator defaults.
-    # The gallery source now uses LogisticRegression and masks 30% of Iris.
-    pinned_source(RELEASE_HIGHLIGHT)
+def iris_self_training_case(training, estimator, adapter, name, probability_tolerance=None):
     iris = np.loadtxt(pinned_source(IRIS_DATA), delimiter=',', skiprows=1)
     X = iris[:, :-1]
     truth = iris[:, -1].astype(int)
     targets = truth.copy()
     targets[np.random.RandomState(RELEASE_HIGHLIGHT_SEED).rand(len(truth)) < .3] = -1
-    model = training.SelfTrainingClassifier(logistic()).fit(X, targets)
-    name = 'release_highlight_iris_logistic'
+    model = training.SelfTrainingClassifier(estimator).fit(X, targets)
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
     lines += [
-        '    var base = LogisticRegressionAdapter(LogisticRegression())',
+        f'    var base = {adapter}',
         '    var model = SelfTrainingClassifier[type_of(base)](base^)',
         f'    _ = model.fit(X, {ints(targets)})',
         f'    assert_equal(model.classes_, {ints(model.classes_)})',
@@ -221,6 +218,9 @@ def release_highlight_case(training, logistic):
         '        else:',
         '            assert_equal(model.transduction_[i].value(), expected[i])',
     ]
+    if probability_tolerance is not None:
+        lines += check_array('model.predict_proba(X)', model.predict_proba(X), probability_tolerance)
+        lines += [f'    assert_equal(model.score(X, {ints(truth)}), {literal(model.score(X, truth))})']
     return name, '\n'.join(lines)
 
 
@@ -378,11 +378,16 @@ def main():
     logistic = logistic_oracle['oracle']()
     calibration = reference('reference_calibration', 'sklearn/calibration.py')
     svc, svc_hashes = svc_reference()
+    lda_oracle = runpy.run_path(str(ROOT.parents[1] / 'tests/discriminant_analysis/oracle.py'))['load']()
+    lda = lda_oracle['da'].LinearDiscriminantAnalysis
+    # The pinned 0.24 release highlight uses default LogisticRegression on Iris.
+    pinned_source(RELEASE_HIGHLIGHT)
     rng = np.random.RandomState(731)
     source = ['''from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
-from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter
+from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter, NumericClassifierAdapter
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.calibration import CalibratedClassifierCV, adapt_classifier
 from moxie.svm import SVC
 from moxie.linear_model import LogisticRegression
@@ -503,7 +508,14 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
     for name, code in [
         k_best_boundary_case(training, graph),
         *logistic_cases(training, logistic),
-        release_highlight_case(training, logistic),
+        iris_self_training_case(
+            training, logistic(), 'LogisticRegressionAdapter(LogisticRegression())',
+            'release_highlight_iris_logistic',
+        ),
+        iris_self_training_case(
+            training, lda(), 'NumericClassifierAdapter(LinearDiscriminantAnalysis())',
+            'numeric_adapter_iris_lda', LDA_PROBABILITY_TOLERANCE,
+        ),
         *calibrated_svc_cases(training, calibration, svc),
         *direct_svc_cases(training, svc),
     ]:
@@ -522,6 +534,8 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
     manifest['source_hashes'][calibration_path] = hashlib.sha256(
         (REFERENCE / calibration_path).read_bytes()).hexdigest()
     manifest['source_hashes'].update(svc_hashes)
+    manifest['source_hashes'].update(lda_oracle['hashes'])
+    manifest['tolerances']['numeric_adapter_lda_probability'] = LDA_PROBABILITY_TOLERANCE
     manifest['calibrated_svc_seed'] = CALIBRATED_SVC_SEED
     manifest['tolerances']['calibrated_svc'] = CALIBRATED_SVC_TOLERANCE
     manifest['direct_svc_seed'] = DIRECT_SVC_SEED

@@ -2,8 +2,8 @@
 
 The family owns `moxie.semi_supervised._contracts`, `_affinity`, `_probability`,
 `_label_propagation`, `_self_training`, `_gaussian_adapter`,
-`_logistic_adapter`, `_calibrated_adapter`, and `_svc_adapter`. Both graph
-estimators consume the same affinity and normalization engines. The foundation
+`_logistic_adapter`, `_numeric_adapter`, `_calibrated_adapter`, and `_svc_adapter`.
+Both graph estimators consume the same affinity and normalization engines. The foundation
 capability traits remain unchanged. [Family development](development.md) defines
 the repository ownership boundary; [the API guide](api-surface.md) describes the
 concrete estimator interfaces.
@@ -73,6 +73,13 @@ and serves as another real classifier composition target.
 and its existing optimizer dependency. It converts owned target and prediction
 vectors at the adapter boundary and copies fitted class labels in their original
 order. The adapter delegates fit, prediction and scoring to the classifier.
+
+`NumericClassifierAdapter` reads class order through Moxie's shared
+`NumericClassifierClasses` trait. It borrows `List[Int]` targets directly
+and creates a dense Int64 vector for classifiers that use array targets.
+The adapter uses NuMojo coordinate indexing for strided labels. For a
+strided Float32 response, it calls `contiguous()` before `astype()` because
+the dtype cast reads consecutive elements.
 
 `CalibratedClassifierAdapter` uses the calibration owner's classifier and
 validates integer label range before converting targets to Float64. It

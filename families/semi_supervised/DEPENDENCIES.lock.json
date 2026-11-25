@@ -53,6 +53,9 @@
         "moxie.base": {
           "file": "src/moxie/base.mojo"
         },
+        "moxie.metadata_routing": {
+          "file": "src/moxie/metadata_routing.mojo"
+        },
         "moxie.warnings": {
           "file": "src/moxie/warnings.mojo"
         },
@@ -342,11 +345,17 @@
         "moxie.semi_supervised._logistic_adapter": {
           "file": "src/moxie/semi_supervised/_logistic_adapter.mojo"
         },
+        "moxie.semi_supervised._numeric_adapter": {
+          "file": "src/moxie/semi_supervised/_numeric_adapter.mojo"
+        },
         "moxie.semi_supervised._probability": {
           "file": "src/moxie/semi_supervised/_probability.mojo"
         },
         "moxie.semi_supervised._self_training": {
           "file": "src/moxie/semi_supervised/_self_training.mojo"
+        },
+        "moxie.semi_supervised._svc_adapter": {
+          "file": "src/moxie/semi_supervised/_svc_adapter.mojo"
         }
       },
       "assets": {
@@ -364,7 +373,9 @@
             "GraphClassifierAdapter": "moxie.semi_supervised._self_training",
             "GaussianNBAdapter": "moxie.semi_supervised._gaussian_adapter",
             "LogisticRegressionAdapter": "moxie.semi_supervised._logistic_adapter",
-            "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter"
+            "NumericClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
+            "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter",
+            "SVCAdapter": "moxie.semi_supervised._svc_adapter"
           }
         }
       }
@@ -684,6 +695,9 @@
         },
         "moxie.linear_model._logistic_solver": {
           "file": "src/moxie/linear_model/_logistic_solver.mojo"
+        },
+        "moxie.linear_model._cd_fast": {
+          "file": "src/moxie/linear_model/_cd_fast.mojo"
         },
         "moxie.linear_model._logistic": {
           "file": "src/moxie/linear_model/_logistic.mojo"

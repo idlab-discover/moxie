@@ -77,6 +77,23 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps tests/tree/structure_driver
 builds/tree/oracle-env/bin/python tests/tree/parity.py --structure-only
 ```
 
+To run the 208 dense estimator fixtures, the structure checks, and the monotonic
+NaN fixtures in one run, build these drivers with the locked Mojo toolchain:
+
+```sh
+for name in estimator_parity_driver structure_driver monotonic_missing_driver; do
+    mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/tree "tests/tree/$name.mojo" -o "builds/tree/$name"
+done
+builds/tree/oracle-env/bin/python tests/tree/parity.py --estimator-only
+```
+
+This command validates tree structure, predictions, leaf indices, importances,
+scores, and pruning paths using the same fixtures as the default run.
+The 208 fixtures make 20,699 estimator comparisons. The command writes its
+report under `docs/private/tree/dense-trees/estimator-only`.
+The default invocation of `parity.py` also checks Treelite checkpoint bytes
+and finite-row predictions through the Balsa-backed `parity_driver`.
+
 The baseline full-suite run passed the native contracts, example, negative
 capability checks, and two isolated consumers. The source-built estimator oracle
 passed **21,115 estimator/export comparisons across 208 fitted cases**, including positive, zero,

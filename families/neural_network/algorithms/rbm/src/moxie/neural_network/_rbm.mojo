@@ -1,7 +1,8 @@
 """Dense Bernoulli RBM kernels. Adapted from sklearn _rbm.py (BSD-3-Clause)."""
 from std.sys import llvm_intrinsic
+from numax.core.libm import exp
 from numojo import NDArray, Shape, zeros
-from std.math import exp, log1p, abs, isfinite
+from std.math import abs, isfinite
 from std.memory import bitcast
 from std.time import perf_counter_ns
 from moxie.neural_network._base import RBMTransformer
@@ -307,6 +308,25 @@ struct BernoulliRBM[dtype: DType = DType.float64](RBMTransformer, RBMSampling, F
         self.n_iter = params.n_iter
         self.verbose = params.verbose
         self.random_state = params.random_state.copy()
+        return self
+
+    def set_params[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        n_components: Optional[Int] = None,
+        learning_rate: Optional[Float64] = None,
+        batch_size: Optional[Int] = None,
+        n_iter: Optional[Int] = None,
+        verbose: Optional[Int] = None,
+        random_state: Optional[Optional[Int]] = None,
+    ) -> ref[self] Self:
+        """Update the supplied constructor settings and return this estimator."""
+        self.n_components = n_components.or_else(self.n_components)
+        self.learning_rate = learning_rate.or_else(self.learning_rate)
+        self.batch_size = batch_size.or_else(self.batch_size)
+        self.n_iter = n_iter.or_else(self.n_iter)
+        self.verbose = verbose.or_else(self.verbose)
+        self.random_state = random_state.or_else(self.random_state)
         return self
 
     def __sklearn_clone__(self) raises -> Self:

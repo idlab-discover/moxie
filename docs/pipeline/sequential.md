@@ -62,8 +62,19 @@ known name with the wrong type raises a TypeError-style error. Both accessors
 borrow the stored child immutably, before or after fitting. The public child
 fields support mutation. `FrozenEstimator` follows the same
 [access contract](../frozen/api.md#access-to-pipeline-steps).
+
+`pipe.named_steps()` returns a read-only view of the immediate steps. Use
+`view.keys()` for an owned list of names in step order, `name in view` for
+membership, and `view.get[StepType](name)` to borrow a child. The explicit
+type replaces Python's heterogeneous Bunch values and attribute lookup.
+The pipeline must outlive the view. The view reads the current names and child
+state on each call, so it observes renaming and refitting of the source. As
+with sklearn, if direct field edits introduce a duplicate name, lookup returns
+the last matching step. Frozen pipelines expose the same view.
+
 The [step parity check](../../tests/pipeline/steps_parity.py) compares
-lengths, step selection, slices and fitted outputs with pinned scikit-learn.
+name order, step selection, lengths, slices and fitted outputs with pinned
+scikit-learn.
 
 Use `pipe.slice[stop=-1]()` for the prefix, `pipe.slice[-1]()` for the final
 step, and `pipe.slice[]()` for both. Bounds are compile-time, half-open and
@@ -178,6 +189,21 @@ estimator receives weights. The child owns score semantics, including accuracy
 or R², validation, and configuration-dependent errors. Pipeline conforms to
 `ClassifierMixin` when its final estimator does, including through nesting.
 This lets classifier adapters consume the entire pipeline.
+
+For a final scorer that implements `FitScoreMetadataRequestProvider` and has
+a copyable weight type, use the explicit routing overload:
+
+```mojo
+_ = pipe.estimator.set_score_request(sample_weight=String("validation_weight"))
+var score = pipe.score(X_test, y_test, metadata={"validation_weight": weights.copy()})
+```
+
+The dictionary uses the final scorer's weight type. An empty dictionary uses
+ordinary unweighted scoring. The pipeline validates supplied keys before
+transforming `X`. The standard key raises `UnsetMetadataPassedError` for an
+unset request. Declined, unknown, or extra keys raise `TypeError`. The explicit
+dictionary carries only supplied keys, so an alias works without an implicit
+`sample_weight=None` argument. Routing covers the final supervised scorer.
 
 Unsupported final estimators fail at compile time; ordinary fit/predict remains
 available. The foundation scoring trait includes optional weights, so a native
@@ -497,12 +523,14 @@ from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 This implementation exposes fit, final-step weighted fit, conditional fit_predict,
 predict, conditional transforms and score, per-sample scores, decision and probability methods,
 ordered numeric classes, feature names, input feature counts, configuration,
-typed step access, read-only slicing, length, cloning and the two factories. The following sklearn Pipeline
+typed step access, a typed `named_steps()` view, read-only slicing, length,
+cloning and the two factories. The following sklearn Pipeline
 API is **deferred** (absent from the typed API, so use fails at compile time):
 
-- `passthrough`/`None` steps and a heterogeneous `named_steps` mapping;
+- `passthrough`/`None` steps;
 - constructor options `memory`, `verbose` and `transform_input`;
-- arbitrary fit parameter routing, metadata routing, callbacks,
+- arbitrary fit parameter routing, metadata routing outside final supervised
+  scoring, callbacks,
   `set_output` and `feature_names_in_`.
 
 [Dense FeatureUnion](feature-union.md) is implemented and can be a Pipeline

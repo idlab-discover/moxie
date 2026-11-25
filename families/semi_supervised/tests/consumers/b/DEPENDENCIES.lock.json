@@ -773,6 +773,9 @@
         },
         "moxie._linear_linalg.indefinite": {
           "file": "src/mojo_linalg/indefinite.mojo"
+        },
+        "moxie._linear_linalg.symmetric": {
+          "file": "src/mojo_linalg/symmetric.mojo"
         }
       },
       "assets": {},
@@ -781,7 +784,8 @@
         "packages": {
           "moxie._linear_linalg": {
             "IndefiniteFactor": "moxie._linear_linalg.indefinite",
-            "symmetric_indefinite": "moxie._linear_linalg.indefinite"
+            "symmetric_indefinite": "moxie._linear_linalg.indefinite",
+            "symmetric_pinv": "moxie._linear_linalg.symmetric"
           }
         }
       },

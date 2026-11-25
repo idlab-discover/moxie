@@ -12,6 +12,7 @@ from moxie.base import (
     SupervisedEstimator,
     SupervisedScorer,
 )
+from moxie.warnings import FitWarning
 from ._label_propagation import GraphClassifier
 from ._affinity import RBFAffinity
 from ._contracts import ProbabilisticEstimatorAdapter, ScoringEstimatorAdapter, ClassEncoding, integer_targets, validate_features, validate_probability_shape
@@ -104,6 +105,7 @@ struct SelfTrainingClassifier[
     var n_iter_: Int
     var n_features_in_: Int
     var termination_condition_: String
+    var fit_warnings: List[FitWarning]
     var _fitted: Bool
 
     def __init__(out self, var estimator: Optional[Self.E] = None, threshold: Float64 = 0.75, criterion: String = "threshold", k_best: Int = 10, max_iter: Optional[Int] = Optional(10), verbose: Bool = False):
@@ -121,6 +123,7 @@ struct SelfTrainingClassifier[
         self.n_iter_ = 0
         self.n_features_in_ = 0
         self.termination_condition_ = ""
+        self.fit_warnings = []
         self._fitted = False
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -223,10 +226,14 @@ struct SelfTrainingClassifier[
                 remaining += 1
         if remaining == len(y):
             raise Error("ValueError: at least one labeled sample is required")
+        var fit_warnings = List[FitWarning]()
         if remaining == 0:
-            print("UserWarning: y contains no unlabeled samples")
+            fit_warnings.append(FitWarning("UserWarning", "y contains no unlabeled samples"))
         if self.criterion == "k_best" and self.k_best > remaining:
-            print("UserWarning: k_best is larger than the number of unlabeled samples")
+            fit_warnings.append(FitWarning(
+                "UserWarning",
+                "k_best is larger than the amount of unlabeled samples. All unlabeled samples will be labeled in the first iteration",
+            ))
         while remaining > 0 and (not self.max_iter or self.n_iter_ < self.max_iter.value()):
             self.n_iter_ += 1
             self._fit_labeled(X)
@@ -277,6 +284,7 @@ struct SelfTrainingClassifier[
         if remaining == 0:
             self.termination_condition_ = "all_labeled"
         self._fit_labeled(X)
+        self.fit_warnings = fit_warnings^
         self._fitted = True
 
     def _check(self, X: Self.Input) raises:

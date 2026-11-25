@@ -79,6 +79,34 @@ def ints(values):
     return 'List[Int]([' + ', '.join(str(int(v)) for v in values) + '])'
 
 
+def check_fit_warnings(expected):
+    lines = [f'    assert_equal(len(model.fit_warnings), {len(expected)})']
+    for i, warning in enumerate(expected):
+        lines.extend([
+            f'    assert_equal(model.fit_warnings[{i}].category, {json.dumps(warning.category.__name__)})',
+            f'    assert_equal(model.fit_warnings[{i}].message, {json.dumps(str(warning.message))})',
+        ])
+    return lines
+
+
+def fully_labeled_warning_case(training, graph):
+    X = np.array([[0.], [1.], [.9], [.1]])
+    y = [0, 1, 1, 0]
+    base = graph.LabelPropagation(gamma=2.)
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter('always')
+        training.SelfTrainingClassifier(base, criterion='k_best', k_best=3).fit(X, y)
+
+    name = 'fully_labeled_k_best_warnings'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        '    var base = GraphClassifierAdapter(LabelPropagation(gamma=2.0))',
+        '    var model = SelfTrainingClassifier[type_of(base)](base^, criterion="k_best", k_best=3)',
+        f'    _ = model.fit(X, {ints(y)})',
+    ]
+    return name, '\n'.join(lines + check_fit_warnings(recorded))
+
+
 def k_best_boundary_case(training, graph):
     # One row ranks above the cutoff, four identical rows straddle it, and
     # one row ranks below it. Labeled rows are interleaved with candidates.
@@ -443,11 +471,14 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
             for fixture, (X, y) in enumerate(fixtures):
                 for gamma, limit, tol in [(0., 30, 1e-3), (0.7, 1000, 1e-8), (20., 1, 0.)]:
                     X = X.astype(dtype)
-                    estimator = getattr(graph, name)(gamma=gamma, max_iter=limit, tol=tol).fit(X, y)
+                    with warnings.catch_warnings(record=True) as recorded:
+                        warnings.simplefilter('always')
+                        estimator = getattr(graph, name)(gamma=gamma, max_iter=limit, tol=tol).fit(X, y)
                     Q = (X[:min(3, len(X))] + .07).astype(dtype)
                     identifier = f'case_{len(cases)}'
                     lines = [f'@no_inline\ndef {identifier}() raises:'] + array('X', X, dtype) + array('Q', Q, dtype)
                     lines += [f'    var model = {name}[DType.{dtype}](gamma={gamma}, max_iter={limit}, tol={tol})', f'    model.fit(X, {ints(y)})', f'    assert_equal(model.classes_, {ints(estimator.classes_)})', f'    assert_equal(model.n_iter_, {estimator.n_iter_})']
+                    lines += check_fit_warnings(recorded)
                     tolerance = '3e-5' if dtype == 'float32' else '2e-9'
                     lines += check_array('model.label_distributions_', estimator.label_distributions_, tolerance)
                     lines += check_labels('model.transduction_', estimator.transduction_, estimator.label_distributions_, estimator.classes_, '3e-7' if dtype == 'float32' else '1e-14')
@@ -492,11 +523,14 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
         y = np.array([0]*4+[-1]*8+[1]*4+[-1]*8)
         for criterion, threshold, k_best, limit in [('threshold', .75, 10, 10), ('threshold', .99999, 10, 10), ('threshold', .75, 10, 0), ('threshold', .75, 10, 1), ('k_best', .75, 3, None), ('k_best', .75, 100, 2)]:
             smoothing = 0.05 if dtype == 'float32' and criterion == 'k_best' else 1e-9
-            estimator = training.SelfTrainingClassifier(nb.GaussianNB(var_smoothing=smoothing), criterion=criterion, threshold=threshold, k_best=k_best, max_iter=limit).fit(X, y)
+            with warnings.catch_warnings(record=True) as recorded:
+                warnings.simplefilter('always')
+                estimator = training.SelfTrainingClassifier(nb.GaussianNB(var_smoothing=smoothing), criterion=criterion, threshold=threshold, k_best=k_best, max_iter=limit).fit(X, y)
             identifier = f'case_{len(cases)}'
             lines = [f'@no_inline\ndef {identifier}() raises:'] + array('X', X, dtype)
             native_limit = 'None' if limit is None else str(limit)
             lines += [f'    var base = GaussianNBAdapter[DType.{dtype}](GaussianNB[IntListDomain, DType.{dtype}](var_smoothing={smoothing}))', f'    var model = SelfTrainingClassifier[type_of(base), DType.{dtype}](base.copy(), criterion="{criterion}", threshold={threshold}, k_best={k_best}, max_iter={native_limit})', f'    model.fit(X, {ints(y)})', f'    assert_equal(model.n_iter_, {estimator.n_iter_})', f'    assert_equal(model.termination_condition_, "{estimator.termination_condition_}")', f'    assert_equal(model.labeled_iter_, {ints(estimator.labeled_iter_)})', f'    assert_equal(model.classes_, {ints(estimator.classes_)})']
+            lines += check_fit_warnings(recorded)
             for i,label in enumerate(estimator.transduction_):
                 lines.append(f'    assert_equal(model.transduction_[{i}].value(), {label})' if label != -1 else f'    assert_true(not model.transduction_[{i}])')
             lines += ['    var probabilities = model.predict_proba(X)'] + check_array('probabilities', estimator.predict_proba(X), '5e-5' if dtype == 'float32' else '2e-9')
@@ -506,6 +540,7 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
             lines.append(f'    assert_equal(model.score(X, {ints(truth)}), {literal(estimator.score(X, truth))})')
             source.append('\n'.join(lines));cases.append(identifier)
     for name, code in [
+        fully_labeled_warning_case(training, graph),
         k_best_boundary_case(training, graph),
         *logistic_cases(training, logistic),
         iris_self_training_case(

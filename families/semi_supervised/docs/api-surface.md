@@ -47,10 +47,10 @@ including when the input is strided.
 Weighted `score` requires one finite weight per sample and a nonzero total
 weight. Negative weights are accepted, matching sklearn's accuracy calculation.
 
-`converged_` additionally records whether the convergence test succeeded.
-Reaching the iteration limit prints a `ConvergenceWarning` diagnostic to stdout;
-there is no Python warnings registry. Learned fields have empty initial values;
-inference checks fitted state before using them. A failed fit invalidates inference.
+`converged_` records whether the convergence test succeeded. Reaching the
+iteration limit records a `ConvergenceWarning` in `fit_warnings`. Learned
+fields have empty initial values. Inference checks fitted state before using
+them. A failed fit invalidates inference.
 
 For string labels, select the label type explicitly:
 
@@ -99,6 +99,14 @@ for integer labels; `None` denotes samples still unlabeled. `labeled_iter_`,
 `n_iter_`, `termination_condition_`, and `n_features_in_` follow sklearn semantics.
 Termination strings are `no_change`, `max_iter`, and `all_labeled`, with the
 reference's precedence when conditions coincide.
+
+Self-training records a `UserWarning` when every sample already has a label or
+when `criterion="k_best"` and `k_best` exceeds the unlabeled sample count.
+Read the `category` and `message` fields of each `FitWarning` in the estimator's
+`fit_warnings` list. The list records the latest successful fit in occurrence
+order. Failed fits preserve that record, fitted copies own their lists, and
+unfitted clones start empty. An adapted estimator's own diagnostics remain
+on that estimator. `verbose=True` still prints self-training progress.
 
 Adapters implement `ProbabilisticEstimatorAdapter` from `_contracts`.
 `PredictingEstimatorAdapter`, `LogProbabilityEstimatorAdapter`, and

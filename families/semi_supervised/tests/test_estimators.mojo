@@ -132,7 +132,48 @@ def strided_classifier_responses() raises:
     assert_equal(response[Item(1, 1)], 0.125)
 
 
+def fit_warning_lifecycle() raises:
+    var X = zeros[DType.float64](Shape(4, 1))
+    X.unsafe_set(1, 1)
+    var partial_labels: List[Int] = [0, 1, -1, -1]
+    var full_labels: List[Int] = [0, 1, 0, 0]
+    var graph = LabelSpreading(max_iter=1)
+    assert_equal(len(graph.fit_warnings), 0)
+    _ = graph.fit(X, partial_labels)
+    assert_equal(len(graph.fit_warnings), 1)
+    assert_false(graph.converged_)
+    assert_equal(len(graph.__sklearn_clone__().fit_warnings), 0)
+    var graph_copy = graph.copy()
+    graph_copy.fit_warnings[0].message = "changed"
+    with assert_raises():
+        _ = graph.fit(X, List[Int]([0]))
+    assert_equal(graph.fit_warnings[0].message, "max_iter=1 was reached without convergence.")
+    _ = graph.set_params(max_iter=100).fit(X, partial_labels)
+    assert_true(graph.converged_)
+    assert_equal(len(graph.fit_warnings), 0)
+
+    var base = GraphClassifierAdapter[True](LabelSpreading(max_iter=1))
+    var model = SelfTrainingClassifier(base^, criterion="k_best")
+    assert_equal(len(model.fit_warnings), 0)
+    _ = model.fit(X, full_labels)
+    assert_equal(len(model.fit_warnings), 2)
+    assert_equal(model.fit_warnings[0].message, "y contains no unlabeled samples")
+    assert_equal(len(model.estimator_.value().estimator.fit_warnings), 1)
+    assert_equal(len(model.__sklearn_clone__().fit_warnings), 0)
+    var model_copy = model.copy()
+    model_copy.fit_warnings[0].message = "changed"
+    X.unsafe_set(0, Float64("nan"))
+    with assert_raises():
+        _ = model.fit(X, partial_labels)
+    assert_equal(len(model.fit_warnings), 2)
+    assert_equal(model.fit_warnings[0].message, "y contains no unlabeled samples")
+    X.unsafe_set(0, 0)
+    _ = model.set_params(k_best=2).fit(X, partial_labels)
+    assert_equal(len(model.fit_warnings), 0)
+
+
 def main() raises:
+    fit_warning_lifecycle()
     strided_classifier_responses()
     direct_svc_contract()
     graph[DType.float64, False]()

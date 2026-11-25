@@ -2610,6 +2610,31 @@
       }
     },
     {
+      "id": "spectral",
+      "path": "families/cluster/algorithms/spectral",
+      "modules": {
+        "moxie.cluster._spectral": {
+          "file": "src/moxie/cluster/_spectral.mojo"
+        },
+        "moxie.cluster._spectral_labels": {
+          "file": "src/moxie/cluster/_spectral_labels.mojo"
+        }
+      },
+      "assets": {
+        "licenses/spectral-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.cluster": {
+            "SpectralClustering": "moxie.cluster._spectral",
+            "SpectralClusteringParams": "moxie.cluster._spectral",
+            "spectral_clustering": "moxie.cluster._spectral"
+          }
+        }
+      }
+    },
+    {
       "assets": {},
       "exports": {
         "schema": 1,

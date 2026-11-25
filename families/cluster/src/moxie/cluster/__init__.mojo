@@ -12,9 +12,7 @@ from ._affinity_propagation import AffinityPropagation, affinity_propagation
 # Deferred public scikit-learn API declarations.
 from ._api import (
     SpectralBiclustering,
-    SpectralClustering,
     SpectralCoclustering,
-    spectral_clustering,
 )
 
 from ._kmeans import KMeans, k_means, kmeans_plusplus
@@ -31,3 +29,5 @@ from ._optics import OPTICS, compute_optics_graph, cluster_optics_dbscan, cluste
 from ._agglomerative import AgglomerativeClustering, FeatureAgglomeration, linkage_tree, ward_tree
 
 from ._birch import Birch
+
+from ._spectral import SpectralClustering, SpectralClusteringParams, spectral_clustering

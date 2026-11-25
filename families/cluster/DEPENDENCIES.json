@@ -18,7 +18,8 @@
           "moxie.utils": {
             "FittedState": "moxie.utils.validation",
             "check_is_fitted": "moxie.utils.validation"
-          }
+          },
+          "moxie._kernel_ridge": {}
         },
         "schema": 1
       },
@@ -32,6 +33,27 @@
         },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
+        },
+        "moxie._feature_metadata": {
+          "file": "src/moxie/_feature_metadata.mojo"
+        },
+        "moxie._multiclass_contracts": {
+          "file": "src/moxie/_multiclass_contracts.mojo"
+        },
+        "moxie._kernel_ridge._api": {
+          "file": "src/moxie/_kernel_ridge/_api.mojo"
+        },
+        "moxie._kernel_ridge._kernels": {
+          "file": "src/moxie/_kernel_ridge/_kernels.mojo"
+        },
+        "moxie._kernel_ridge._validation": {
+          "file": "src/moxie/_kernel_ridge/_validation.mojo"
+        },
+        "moxie._kernel_ridge._promotion": {
+          "file": "src/moxie/_kernel_ridge/_promotion.mojo"
+        },
+        "moxie._kernel_ridge._solve": {
+          "file": "src/moxie/_kernel_ridge/_solve.mojo"
         }
       },
       "path": "../.."
@@ -515,6 +537,57 @@
         "packages": {
           "moxie.cluster": {
             "Birch": "moxie.cluster._birch"
+          }
+        }
+      }
+    },
+    {
+      "id": "manifold",
+      "path": "../manifold",
+      "modules": {
+        "moxie.manifold._base": {
+          "file": "src/moxie/manifold/_base.mojo"
+        },
+        "moxie.manifold._plumbing": {
+          "file": "src/moxie/manifold/_plumbing.mojo"
+        },
+        "moxie.manifold._spectral_embedding": {
+          "file": "src/moxie/manifold/_spectral_embedding.mojo"
+        }
+      },
+      "assets": {
+        "licenses/manifold-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.manifold": {
+            "spectral_embedding": "moxie.manifold._spectral_embedding"
+          }
+        }
+      }
+    },
+    {
+      "id": "spectral",
+      "path": "algorithms/spectral",
+      "modules": {
+        "moxie.cluster._spectral": {
+          "file": "src/moxie/cluster/_spectral.mojo"
+        },
+        "moxie.cluster._spectral_labels": {
+          "file": "src/moxie/cluster/_spectral_labels.mojo"
+        }
+      },
+      "assets": {
+        "licenses/spectral-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.cluster": {
+            "SpectralClustering": "moxie.cluster._spectral",
+            "SpectralClusteringParams": "moxie.cluster._spectral",
+            "spectral_clustering": "moxie.cluster._spectral"
           }
         }
       }

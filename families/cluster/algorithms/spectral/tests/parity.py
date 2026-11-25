@@ -1,0 +1,237 @@
+"""Compare dense native label assignment and learned affinity with pinned sklearn."""
+
+from contextlib import redirect_stdout
+import hashlib
+import importlib.util
+from io import StringIO
+import itertools
+import json
+from pathlib import Path
+import subprocess
+import warnings
+from unittest.mock import patch
+
+import numpy as np
+import scipy
+import sklearn
+from scipy.linalg import eigh
+from scipy.sparse.csgraph import laplacian
+from sklearn.datasets import make_moons
+
+FAMILY = Path(__file__).resolve().parents[3]
+SOURCE = FAMILY.parents[2] / "scikit-learn"
+REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
+DRIVER = FAMILY / "builds/spectral_driver"
+ASSIGNMENTS = ("kmeans", "discretize", "cluster_qr")
+
+
+def pinned(relative, name, hashes):
+    path = SOURCE / relative
+    source = subprocess.check_output(["git", "-C", SOURCE, "show", f"{REVISION}:{relative}"])
+    assert path.read_bytes() == source, f"{relative} differs from {REVISION}"
+    hashes[relative] = hashlib.sha256(source).hexdigest()
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def oracle():
+    hashes = {}
+    cluster = pinned("sklearn/cluster/_spectral.py", "sklearn.cluster._pinned_spectral", hashes)
+    embedding = pinned(
+        "sklearn/manifold/_spectral_embedding.py", "sklearn.manifold._pinned_spectral", hashes,
+    )
+    kmeans = pinned("sklearn/cluster/_kmeans.py", "sklearn.cluster._pinned_kmeans", hashes)
+    cluster._spectral_embedding = embedding._spectral_embedding
+    cluster.k_means = kmeans.k_means
+    return cluster, hashes
+
+
+def dense_lapack(adjacency, *, n_components, drop_first, **_):
+    """Reference the deterministic eigensolver with an independent dense factorization."""
+    operator, scales = laplacian(adjacency, normed=True, return_diag=True)
+    _, vectors = eigh(operator)
+    start = int(drop_first)
+    coordinates = vectors[:, start:start + n_components] / scales[:, None]
+    pivots = np.argmax(abs(coordinates), axis=0)
+    signs = np.sign(coordinates[pivots, np.arange(coordinates.shape[1])])
+    return coordinates * signs
+
+
+def native(x, *, affinity="precomputed", assign_labels="kmeans", n_clusters=2,
+           n_components=None, random_state=0, gamma=1, n_init=10, layout="dense",
+           operation="estimator", eigen_solver="dense"):
+    args = [
+        DRIVER, x.dtype.itemsize * 8, *x.shape, affinity, assign_labels, n_clusters,
+        "-" if n_components is None else n_components, random_state, gamma, n_init,
+        layout, operation, "-" if eigen_solver is None else eigen_solver, *x.ravel(),
+    ]
+    return subprocess.run(list(map(str, args)), capture_output=True, text=True)
+
+
+def assert_partition(actual, expected):
+    assert actual.shape == expected.shape
+    assert int(actual.min()) >= 0
+    actual_pairs = actual[:, None] == actual
+    expected_pairs = expected[:, None] == expected
+    np.testing.assert_array_equal(actual_pairs, expected_pairs)
+
+
+def compare(case, x, oracle, *, layout="dense", compare_function=False, **params):
+    reference = oracle.SpectralClustering(eigen_solver="lobpcg", **params)
+    # Iterative LOBPCG consumes the RNG stream before assignment on larger graphs.
+    embedding = dense_lapack if case == "moons" else oracle._spectral_embedding
+    with patch.object(oracle, "_spectral_embedding", embedding), warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        expected = reference.fit_predict(x)
+    result = native(x, layout=layout, **params)
+    assert result.returncode == 0 and not result.stderr, result
+    lines = iter(result.stdout.splitlines())
+    n_features, n_warnings = map(int, next(lines).split())
+    assert n_features == reference.n_features_in_
+    assert [(next(lines), next(lines)) for _ in range(n_warnings)] == [
+        (warning.category.__name__, str(warning.message)) for warning in seen
+    ], case
+    rows, cols, dtype = next(lines).split()
+    shape = int(rows), int(cols)
+    assert shape == reference.affinity_matrix_.shape
+    assert dtype == "float64" and reference.affinity_matrix_.dtype == np.float64
+    matrix = np.array([next(lines) for _ in range(shape[0] * shape[1])], dtype=float).reshape(shape)
+    if params["affinity"] == "precomputed":
+        np.testing.assert_array_equal(matrix, reference.affinity_matrix_)
+    else:
+        np.testing.assert_allclose(matrix, reference.affinity_matrix_, rtol=2e-13, atol=2e-15)
+    labels = np.array(list(lines), dtype=np.int64)
+    try:
+        assert_partition(labels, expected)
+    except AssertionError as error:
+        raise AssertionError(f"{case}/{x.dtype}/{params}: {labels=} {expected=}") from error
+
+    if compare_function:
+        kwargs = {name: value for name, value in params.items() if name not in ("affinity", "gamma")}
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            expected_function = oracle.spectral_clustering(x, eigen_solver="lobpcg", **kwargs)
+        fn = native(x, layout=layout, operation="function", **kwargs)
+        assert fn.returncode == 0 and not fn.stderr, fn
+        fn_labels = np.fromstring(fn.stdout, sep=" ", dtype=np.int64)
+        np.testing.assert_array_equal(fn_labels, labels)
+        assert_partition(fn_labels, expected_function)
+    return case, str(x.dtype), layout, params
+
+
+def cases():
+    rng = np.random.RandomState(17)
+    blobs = np.concatenate([
+        rng.normal(center, 0.10, (8, 2)) for center in ([0, 0], [0, 4], [4, 4])
+    ])
+    moons, _ = make_moons(n_samples=30, noise=0.035, random_state=23)
+    block = np.repeat([0, 1], [3, 4])
+    toy = np.where(block[:, None] == block, 1.0, 0.0)
+    toy[3, :3] = toy[:3, 3] = 0.2
+    asymmetric = toy.copy()
+    asymmetric[3, 1] += 0.07
+    disconnected = np.kron(np.eye(2), np.ones((4, 4)))
+    # Force sklearn's warning about square feature arrays.
+    square_features = np.array([[0, 0, 0], [0.2, 0.2, 0], [3, 2, 1]])
+    return [
+        ("blobs", blobs, "rbf", 3, None, 0.5),
+        ("moons", moons, "rbf", 2, None, 12),
+        ("square-features", square_features, "rbf", 2, None, 0.5),
+        ("toy-graph", toy, "precomputed", 2, None, 1),
+        ("asymmetric-graph", asymmetric, "precomputed", 2, None, 1),
+        ("disconnected-graph", disconnected, "precomputed", 2, None, 1),
+        ("extra-mode", np.array([
+            [1.0, 0.9, 0.1, 0.1, 0.08, 0.1],
+            [0.9, 1.0, 0.2, 0.1, 0.10, 0.1],
+            [0.1, 0.2, 1.0, 0.8, 0.10, 0.1],
+            [0.1, 0.1, 0.8, 1.0, 0.10, 0.05],
+            [0.08, 0.1, 0.1, 0.1, 1.0, 0.95],
+            [0.1, 0.1, 0.1, 0.05, 0.95, 1.0],
+        ]), "precomputed", 2, 3, 1),
+        ("constant-rbf", square_features, "rbf", 1, 1, 0),
+    ]
+
+
+def rejections(reference):
+    x = np.eye(3)
+    for values, options in [
+        (x, {"n_clusters": 0}),
+        (x, {"n_components": 0}),
+        (x, {"n_init": 0}),
+        (x, {"gamma": -1}),
+        (x, {"random_state": -1}),
+        (x, {"assign_labels": "invalid"}),
+        (x[:, :2], {}),
+        (x[:1, :1], {}),
+        (np.empty((0, 0)), {}),
+        (np.where(x == 0, np.nan, x), {}),
+        (np.where(x == 0, np.inf, x), {}),
+        (x, {"n_clusters": 4}),
+    ]:
+        options = {"affinity": "precomputed", "n_clusters": 2, **options}
+        result = native(values, **options)
+        assert result.returncode and "ValueError:" in result.stdout + result.stderr, (values, options, result)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            try:
+                reference.SpectralClustering(eigen_solver="lobpcg", **options).fit(values)
+            except ValueError:
+                continue
+        raise AssertionError(f"reference accepted invalid config {options}")
+    for options in [
+        {"eigen_solver": None},
+        {"eigen_solver": "arpack"},
+        {"eigen_solver": "lobpcg"},
+        {"eigen_solver": "amg"},
+        {"affinity": "nearest_neighbors"},
+        {"affinity": "precomputed_nearest_neighbors"},
+    ]:
+        result = native(x, **options)
+        assert result.returncode and "NotImplementedError:" in result.stdout + result.stderr, result
+    # A zero embedding row cannot be projected onto the unit sphere.
+    for dtype in (np.float32, np.float64):
+        isolated = np.array([[1, 1, 0], [1, 1, 0], [0, 0, 1]], dtype=dtype)
+        options = {"affinity": "precomputed", "n_clusters": 1, "assign_labels": "discretize",
+                   "random_state": 0}
+        result = native(isolated, **options)
+        assert result.returncode and "LinAlgError:" in result.stdout + result.stderr, result
+        with warnings.catch_warnings(), redirect_stdout(StringIO()):
+            warnings.simplefilter("ignore")
+            try:
+                reference.SpectralClustering(eigen_solver="lobpcg", **options).fit(isolated)
+            except np.linalg.LinAlgError:
+                continue
+        raise AssertionError(f"reference unexpectedly discretized an all-zero embedding row ({dtype})")
+    return 20
+
+
+def main():
+    reference, hashes = oracle()
+    records = []
+    functions = 0
+    for case, raw, affinity, clusters, components, gamma in cases():
+        for dtype, assignment, seed, layout in itertools.product(
+            (np.float32, np.float64), ASSIGNMENTS, (0, 29), ("dense", "strided"),
+        ):
+            compare_function = affinity == "precomputed"
+            records.append(compare(
+                case, raw.astype(dtype), reference, affinity=affinity, n_clusters=clusters,
+                n_components=components, gamma=gamma, assign_labels=assignment, random_state=seed,
+                n_init=1 if seed == 0 else 10, layout=layout, compare_function=compare_function,
+            ))
+            functions += compare_function
+    rejected = rejections(reference)
+    (FAMILY / "builds/spectral-parity.json").write_text(json.dumps({
+        "revision": REVISION, "sources": hashes, "numpy": np.__version__,
+        "scipy": scipy.__version__, "sklearn_support": sklearn.__version__,
+        "estimator_cases": records, "function_cases": functions, "rejections": rejected,
+        "embedding_oracle": "Pinned sklearn dense LAPACK path, independent SciPy LAPACK on moons",
+        "threads": 1, "flags": ["-O3", "--fp-mode=contract=off"],
+    }, indent=2) + "\n")
+    print(f"PASS: {len(records)} estimator fits, {functions} function comparisons and {rejected} rejections")
+
+
+if __name__ == "__main__":
+    main()

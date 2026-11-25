@@ -1,0 +1,250 @@
+# Adapted from scikit-learn; authors: scikit-learn developers.
+# SPDX-License-Identifier: BSD-3-Clause
+"""Dense spectral clustering over manifold's normalized Laplacian embedding."""
+
+from std.math import isfinite
+
+from numojo import NDArray, Shape, empty
+from moxie._feature_metadata import InputFeatureCount
+from moxie._kernel_ridge._api import KernelParameters
+from moxie._kernel_ridge._kernels import pairwise
+from moxie._kernel_ridge._validation import dense_cast
+from moxie._multiclass_contracts import PairwiseInput
+from moxie._random import RandomState, check_random_state
+from moxie.cluster._base import Clusterer
+from moxie.cluster._kmeans import k_means
+from moxie.cluster._spectral_labels import cluster_qr, discretize
+from moxie.manifold._plumbing import validate_matrix
+from moxie.manifold._spectral_embedding import _spectral_coordinates, _validate_solver
+from moxie.warnings import FitWarning
+
+
+@fieldwise_init
+struct SpectralClusteringParams(Copyable, Movable):
+    """Constructor configuration for dense spectral clustering."""
+
+    var n_clusters: Int
+    var eigen_solver: Optional[String]
+    var n_components: Optional[Int]
+    var random_state: Optional[Int]
+    var n_init: Int
+    var gamma: Float64
+    var affinity: String
+    var n_neighbors: Int
+    var eigen_tol: Optional[Float64]
+    var assign_labels: String
+    var degree: Float64
+    var coef0: Float64
+    var kernel_params: Optional[KernelParameters]
+    var n_jobs: Optional[Int]
+    var verbose: Bool
+
+    def _validate(self) raises:
+        if self.n_clusters < 1 or self.n_components.or_else(1) < 1:
+            raise Error("ValueError: n_clusters and n_components must be positive")
+        if self.n_init < 1 or self.n_neighbors < 1:
+            raise Error("ValueError: n_init and n_neighbors must be positive")
+        if not isfinite(self.gamma) or self.gamma < 0:
+            raise Error("ValueError: gamma must be finite and nonnegative")
+        if not isfinite(self.degree) or self.degree < 0 or not isfinite(self.coef0):
+            raise Error("ValueError: degree must be finite and nonnegative and coef0 finite")
+        if self.assign_labels not in [String("kmeans"), "discretize", "cluster_qr"]:
+            raise Error("ValueError: assign_labels must be kmeans, discretize, or cluster_qr")
+        if self.affinity in [String("nearest_neighbors"), "precomputed_nearest_neighbors"]:
+            raise Error(
+                "NotImplementedError: spectral nearest-neighbor affinity requires sparse graphs"
+            )
+        if self.affinity != "rbf" and self.affinity != "precomputed":
+            raise Error(
+                "ValueError: dense spectral clustering supports rbf and precomputed affinity"
+            )
+        _validate_solver(self.eigen_solver, self.eigen_tol, self.random_state)
+
+
+struct SpectralClustering[dtype: DType = DType.float64](
+    Clusterer, InputFeatureCount, PairwiseInput, Copyable, Movable,
+):
+    """Cluster dense features or a precomputed affinity graph."""
+
+    comptime Input = NDArray[Self.dtype]
+    comptime Target = Self.Input
+    comptime Labels = NDArray[DType.int64]
+    comptime Params = SpectralClusteringParams
+
+    var params: Self.Params
+    var labels_: Self.Labels
+    var affinity_matrix_: Optional[NDArray[DType.float64]]
+    var n_features_in_: Int
+    var fit_warnings: List[FitWarning]
+
+    def __init__(
+        out self, n_clusters: Int = 8, *, eigen_solver: Optional[String] = None,
+        n_components: Optional[Int] = None, random_state: Optional[Int] = None,
+        n_init: Int = 10, gamma: Float64 = 1, affinity: String = "rbf",
+        n_neighbors: Int = 10, eigen_tol: Optional[Float64] = None,
+        assign_labels: String = "kmeans", degree: Float64 = 3, coef0: Float64 = 1,
+        kernel_params: Optional[KernelParameters] = None,
+        n_jobs: Optional[Int] = None, verbose: Bool = False,
+    ) raises:
+        comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
+        self.params = Self.Params(
+            n_clusters, eigen_solver.copy(), n_components, random_state, n_init,
+            gamma, affinity.copy(), n_neighbors, eigen_tol, assign_labels.copy(),
+            degree, coef0, kernel_params.copy(), n_jobs, verbose,
+        )
+        self.labels_ = empty[DType.int64](Shape(0))
+        self.affinity_matrix_ = None
+        self.n_features_in_ = 0
+        self.fit_warnings = List[FitWarning]()
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self.params.copy()
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        self.params = params.copy()
+        return self
+
+    def set_params[origin: MutOrigin](
+        ref[origin] self, *, n_clusters: Optional[Int] = None,
+        eigen_solver: Optional[Optional[String]] = None,
+        n_components: Optional[Optional[Int]] = None,
+        random_state: Optional[Optional[Int]] = None,
+        n_init: Optional[Int] = None, gamma: Optional[Float64] = None,
+        affinity: Optional[String] = None, n_neighbors: Optional[Int] = None,
+        eigen_tol: Optional[Optional[Float64]] = None,
+        assign_labels: Optional[String] = None, degree: Optional[Float64] = None,
+        coef0: Optional[Float64] = None,
+        kernel_params: Optional[Optional[KernelParameters]] = None,
+        n_jobs: Optional[Optional[Int]] = None, verbose: Optional[Bool] = None,
+    ) raises -> ref[self] Self:
+        self.params.n_clusters = n_clusters.or_else(self.params.n_clusters)
+        self.params.n_init = n_init.or_else(self.params.n_init)
+        self.params.gamma = gamma.or_else(self.params.gamma)
+        self.params.n_neighbors = n_neighbors.or_else(self.params.n_neighbors)
+        self.params.degree = degree.or_else(self.params.degree)
+        self.params.coef0 = coef0.or_else(self.params.coef0)
+        self.params.verbose = verbose.or_else(self.params.verbose)
+        if eigen_solver:
+            self.params.eigen_solver = eigen_solver.value().copy()
+        if n_components:
+            self.params.n_components = n_components.value()
+        if random_state:
+            self.params.random_state = random_state.value()
+        if affinity:
+            self.params.affinity = affinity.value().copy()
+        if eigen_tol:
+            self.params.eigen_tol = eigen_tol.value()
+        if assign_labels:
+            self.params.assign_labels = assign_labels.value().copy()
+        if kernel_params:
+            self.params.kernel_params = kernel_params.value().copy()
+        if n_jobs:
+            self.params.n_jobs = n_jobs.value()
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        var result = Self()
+        result.params = self.params.copy()
+        return result^
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return Bool(self.affinity_matrix_)
+
+    def get_n_features_in(self) raises -> Int:
+        if not self.__sklearn_is_fitted__():
+            raise Error("AttributeError: SpectralClustering has no n_features_in_ before fit")
+        return self.n_features_in_
+
+    def pairwise_input(self) -> Bool:
+        return (
+            self.params.affinity == "precomputed"
+            or self.params.affinity == "precomputed_nearest_neighbors"
+        )
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self.params._validate()
+        with check_random_state(self.params.random_state) as rng:
+            self._fit(X, rng[])
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+        *, mut random_state: RandomState,
+    ) raises -> ref[self] Self:
+        self.params._validate()
+        self._fit(X, random_state)
+        return self
+
+    def _fit(mut self, X: Self.Input, mut rng: RandomState) raises:
+        validate_matrix(X)
+        if X.shape[0] < 2:
+            raise Error("ValueError: SpectralClustering requires at least two samples")
+
+        ref params = self.params
+        if params.assign_labels == "kmeans" and params.n_clusters > X.shape[0]:
+            raise Error("ValueError: n_clusters exceeds the number of samples")
+        var warnings = List[FitWarning]()
+        var input: NDArray[DType.float64]
+        comptime if Self.dtype == DType.float64:
+            var contiguous = X.contiguous()
+            input = rebind_var[NDArray[DType.float64]](contiguous^)
+        else:
+            input = dense_cast[target=DType.float64](X)
+        var affinity: NDArray[DType.float64]
+        if params.affinity == "rbf":
+            if X.shape[0] == X.shape[1]:
+                warnings.append(FitWarning(
+                    "UserWarning",
+                    "The spectral clustering API has changed. ``fit``now constructs an affinity matrix from data. To use a custom affinity matrix, set ``affinity=precomputed``.",
+                ))
+            affinity = pairwise(input, input, "rbf", params.gamma, same_data=True)
+        else:
+            affinity = input^
+
+        var coordinates = _spectral_coordinates(
+            affinity, params.n_components.or_else(params.n_clusters), True, False, warnings,
+        )
+        if params.verbose:
+            print("Computing label assignment using", params.assign_labels)
+        var labels: Self.Labels
+        if params.assign_labels == "cluster_qr":
+            labels = cluster_qr(coordinates)
+        elif params.assign_labels == "discretize":
+            labels = discretize(coordinates^, rng)
+        else:
+            var result = k_means(
+                coordinates, params.n_clusters, n_init=params.n_init,
+                random_state=rng, verbose=Int(params.verbose),
+            )
+            labels = result.labels.copy()
+
+        self.labels_ = labels^
+        self.affinity_matrix_ = affinity^
+        self.n_features_in_ = X.shape[1]
+        self.fit_warnings = warnings^
+
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.Labels:
+        _ = self.fit(X, y)
+        return self.labels_.copy()
+
+
+def spectral_clustering[dtype: DType](
+    affinity: NDArray[dtype], *, n_clusters: Int = 8,
+    n_components: Optional[Int] = None, eigen_solver: Optional[String] = None,
+    random_state: Optional[Int] = None, n_init: Int = 10,
+    eigen_tol: Optional[Float64] = None, assign_labels: String = "kmeans",
+    verbose: Bool = False,
+) raises -> NDArray[DType.int64]:
+    """Cluster a precomputed affinity graph and return labels in sample order."""
+    var model = SpectralClustering[dtype](
+        n_clusters, n_components=n_components, eigen_solver=eigen_solver,
+        random_state=random_state, n_init=n_init, eigen_tol=eigen_tol,
+        assign_labels=assign_labels, verbose=verbose, affinity="precomputed",
+    )
+    return model.fit_predict(affinity)

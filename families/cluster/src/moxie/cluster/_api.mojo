@@ -75,72 +75,6 @@ struct SpectralBiclustering(Movable):
         "Scikit-learn signature: fit(self, X, y=None)."
         raise Error("NotImplementedError: SpectralBiclustering.fit is an API scaffold")
 
-struct SpectralClustering(Movable):
-
-    "API scaffold for sklearn.cluster._spectral.SpectralClustering. Operations are deferred."
-
-    var n_clusters: APIValue
-
-    var eigen_solver: APIValue
-
-    var n_components: APIValue
-
-    var random_state: APIValue
-
-    var n_init: APIValue
-
-    var gamma: APIValue
-
-    var affinity: APIValue
-
-    var n_neighbors: APIValue
-
-    var eigen_tol: APIValue
-
-    var assign_labels: APIValue
-
-    var degree: APIValue
-
-    var coef0: APIValue
-
-    var kernel_params: APIValue
-
-    var n_jobs: APIValue
-
-    var verbose: APIValue
-
-    var affinity_matrix_: APIValue
-
-    var labels_: APIValue
-
-    var n_features_in_: APIValue
-
-    var feature_names_in_: APIValue
-
-    def get_metadata_routing(mut self) raises -> APIValue:
-        "Scikit-learn signature: get_metadata_routing(self)."
-        raise Error("NotImplementedError: SpectralClustering.get_metadata_routing is an API scaffold")
-
-    def get_params(mut self, deep: Some[Movable] = True) raises -> APIValue:
-        "Scikit-learn signature: get_params(self, deep=True)."
-        raise Error("NotImplementedError: SpectralClustering.get_params is an API scaffold")
-
-    def set_params(mut self, params: Some[Movable] = None) raises:
-        "Scikit-learn signature: set_params(self, **params)."
-        raise Error("NotImplementedError: SpectralClustering.set_params is an API scaffold")
-
-    def fit_predict(mut self, X: Some[Movable], y: Some[Movable] = None) raises -> APIValue:
-        "Scikit-learn signature: fit_predict(self, X, y=None)."
-        raise Error("NotImplementedError: SpectralClustering.fit_predict is an API scaffold")
-
-    def __init__(out self, n_clusters: Some[Movable] = 8, *, eigen_solver: Some[Movable] = None, n_components: Some[Movable] = None, random_state: Some[Movable] = None, n_init: Some[Movable] = 10, gamma: Some[Movable] = 1.0, affinity: Some[Movable] = "rbf", n_neighbors: Some[Movable] = 10, eigen_tol: Some[Movable] = "auto", assign_labels: Some[Movable] = "kmeans", degree: Some[Movable] = 3, coef0: Some[Movable] = 1, kernel_params: Some[Movable] = None, n_jobs: Some[Movable] = None, verbose: Some[Movable] = False) raises:
-        "Scikit-learn signature: __init__(self, n_clusters=8, *, eigen_solver=None, n_components=None, random_state=None, n_init=10, gamma=1.0, affinity='rbf', n_neighbors=10, eigen_tol='auto', assign_labels='kmeans', degree=3, coef0=1, kernel_params=None, n_jobs=None, verbose=False)."
-        raise Error("NotImplementedError: SpectralClustering.__init__ is an API scaffold")
-
-    def fit(mut self, X: Some[Movable], y: Some[Movable] = None) raises:
-        "Scikit-learn signature: fit(self, X, y=None)."
-        raise Error("NotImplementedError: SpectralClustering.fit is an API scaffold")
-
 struct SpectralCoclustering(Movable):
 
     "API scaffold for sklearn.cluster._bicluster.SpectralCoclustering. Operations are deferred."
@@ -204,8 +138,3 @@ struct SpectralCoclustering(Movable):
     def fit(mut self, X: Some[Movable], y: Some[Movable] = None) raises:
         "Scikit-learn signature: fit(self, X, y=None)."
         raise Error("NotImplementedError: SpectralCoclustering.fit is an API scaffold")
-
-def spectral_clustering(affinity: Some[Movable], *, n_clusters: Some[Movable] = 8, n_components: Some[Movable] = None, eigen_solver: Some[Movable] = None, random_state: Some[Movable] = None, n_init: Some[Movable] = 10, eigen_tol: Some[Movable] = "auto", assign_labels: Some[Movable] = "kmeans", verbose: Some[Movable] = False) raises -> APIValue:
-    "Scikit-learn signature: spectral_clustering(affinity, *, n_clusters=8, n_components=None, eigen_solver=None, random_state=None, n_init=10, eigen_tol='auto', assign_labels='kmeans', verbose=False)."
-    raise Error("NotImplementedError: spectral_clustering is an API scaffold")
-

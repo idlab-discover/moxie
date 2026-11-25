@@ -112,7 +112,7 @@ Paths identify internal projects; scope.md distinguishes implemented and deferre
 | algorithms/hdbscan | HDBSCAN, dense hierarchy and flat cluster extraction | cluster.agglomerative, cluster.centroid_engine, neighbors.nearest |
 | algorithms/mean_shift | MeanShift, mean_shift, estimate_bandwidth, get_bin_seeds | neighbors.nearest |
 | algorithms/birch | Birch | cluster.agglomerative |
-| algorithms/spectral | SpectralClustering, spectral_clustering | manifold.spectral, cluster.kmeans |
+| algorithms/spectral | SpectralClustering, spectral_clustering | manifold spectral embedding, cluster.kmeans, kernel-ridge kernels, mojo-linalg |
 
 KMeans and MiniBatchKMeans share sklearn's `_kmeans` source boundary. Native
 contributions must have distinct implementation modules (e.g. `_kmeans` and

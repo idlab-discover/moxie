@@ -5,7 +5,8 @@ Owned by `moxie/families/cluster`. The standalone checkout is retired.
 Pure Mojo clustering library derived from moxie `scaffold-v1.1` (`4843da32ff0f`).
 The family build exports dense `AffinityPropagation`, `affinity_propagation`,
 `KMeans`, `k_means`, `kmeans_plusplus`, `MiniBatchKMeans`, `BisectingKMeans`, `DBSCAN`, `dbscan`, `HDBSCAN`, `MeanShift`, `mean_shift`, `estimate_bandwidth`, `get_bin_seeds`, `OPTICS`, `compute_optics_graph`, `cluster_optics_dbscan`, `cluster_optics_xi`, `AgglomerativeClustering`,
-`FeatureAgglomeration`, `linkage_tree`, `ward_tree`, and `Birch` from `moxie.cluster`.
+`FeatureAgglomeration`, `linkage_tree`, `ward_tree`, `Birch`, `SpectralClustering`,
+and `spectral_clustering` from `moxie.cluster`.
 See the [KMeans API](algorithms/kmeans/docs/api.md) for weighted initialization,
 Lloyd/Elkan fitting, native interfaces and numerical limits. Private centroid
 kernels live in `shared/centroid_engine`. The [MiniBatchKMeans API](algorithms/minibatch/docs/api.md)
@@ -24,7 +25,8 @@ available through `moxie.cluster`. See the [API guide](algorithms/agglomerative/
 and [example](examples/agglomerative.mojo).
 Dense [Birch](algorithms/birch/docs/api.md) builds and incrementally updates a CF tree,
 with optional Ward clustering of its subcenters; see [the example](examples/birch.mojo).
-Other public algorithms remain deferred.
+Dense [spectral clustering](algorithms/spectral/docs/api.md) supports RBF
+and precomputed affinities with k-means, discretization and cluster QR.
 
 ```sh
 # From the Moxie repository root:
@@ -36,7 +38,7 @@ pixi run python families/cluster/tools/check.py start
 
 `start` clusters a six-point dataset with AffinityPropagation. Family conformance probes live only
 in tests and deliberately raise for algorithm operations. `test` also runs the
-AffinityPropagation, KMeans, MiniBatchKMeans, BisectingKMeans, DBSCAN, HDBSCAN, MeanShift, OPTICS, Birch, and agglomerative contracts across two isolated consumers.
+AffinityPropagation, KMeans, MiniBatchKMeans, BisectingKMeans, DBSCAN, HDBSCAN, MeanShift, OPTICS, Birch, spectral, and agglomerative contracts across two isolated consumers.
 `parity` compares the family-built executable with the local scikit-learn reference.
 
 ```mojo

@@ -2,12 +2,14 @@
 """Dense kernel estimators using the family LIBSVM engine."""
 import numojo as nm
 from std.math import log
+from moxie.base import FitPredictor
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._libsvm import LibSVM
-from moxie.svm._classification import Gamma, Probability, class_scores, support_counts, linear_coefficients, public_support, checked_int32
+from moxie.svm._classification import Gamma, Probability, class_scores, support_counts, linear_coefficients, public_support, checked_int32, _KernelFitDiagnostics
 from moxie.svm._linear import ClassWeight, _labels, _codes, _weights, _class_weights
 from moxie.svm._base import ProbabilisticSVC, SupportVectorRegressor, OneClassSupportVector
 from moxie._random import RandomState, entropy_state
+from moxie.warnings import FitWarning
 
 @fieldwise_init
 struct OneClassSVMParams(Copyable, Movable):
@@ -23,12 +25,13 @@ struct OneClassSVMParams(Copyable, Movable):
     var max_iter: Int
 
 
-struct OneClassSVM(OneClassSupportVector):
+struct OneClassSVM(OneClassSupportVector, FitPredictor):
     comptime Params = OneClassSVMParams
     comptime Input = Dense
     comptime SampleWeight = Dense
     comptime Target = Dense
     comptime Prediction = Indices
+    comptime Labels = Self.Prediction
     comptime Decision = Dense
     comptime Probabilities = Dense
     comptime SampleScores = Dense
@@ -50,6 +53,8 @@ struct OneClassSVM(OneClassSupportVector):
     var n_features_in_: Int
     var n_iter_: Int
     var fit_status_: Int
+    var fit_warnings: List[FitWarning]
+    var _fit_diagnostics: Optional[_KernelFitDiagnostics]
     var shape_fit_: nm.Shape
     var _gamma: Float64
     var _kernel: KernelSpec
@@ -77,6 +82,8 @@ struct OneClassSVM(OneClassSupportVector):
         self.n_features_in_ = 0
         self.n_iter_ = 0
         self.fit_status_ = 0
+        self.fit_warnings = []
+        self._fit_diagnostics = None
         self.shape_fit_ = nm.Shape(0, 0)
         self._gamma = 0
         self._kernel = KernelSpec("rbf", 0.0, 3, 0.0)
@@ -167,8 +174,9 @@ struct OneClassSVM(OneClassSupportVector):
         self._kernel = spec^
         self._model = model^
         self._snapshot = snapshot^
-        if self.fit_status_ != 0:
-            print("ConvergenceWarning: LIBSVM reached max_iter")
+        var diagnostics = _KernelFitDiagnostics(self.max_iter, False)
+        self.fit_warnings = diagnostics.warnings(self.fit_status_)
+        self._fit_diagnostics = diagnostics^
         if self.verbose:
             print("[LibSVM] support vectors:", self.support_.shape[0])
         return self
@@ -204,7 +212,20 @@ struct OneClassSVM(OneClassSupportVector):
     def score_samples(self, X: Dense) raises -> Dense:
         return self.decision_function(X) + self.offset_.unsafe_get(0)
 
-    def fit_predict(mut self, X: Dense, y: Optional[Dense] = None, sample_weight: Optional[Dense] = None) raises -> Indices:
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.Labels:
+        return self.fit_predict(X, y, None)
+
+    def fit_predict(
+        mut self, X: Self.Input, *, sample_weight: Optional[Self.SampleWeight],
+    ) raises -> Self.Labels:
+        return self.fit_predict(X, None, sample_weight)
+
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        sample_weight: Optional[Self.SampleWeight],
+    ) raises -> Self.Labels:
         _ = self.fit(X, y, sample_weight)
         return self.predict(X)
 

@@ -5,7 +5,8 @@ wraps real Moxie estimators and their sklearn counterparts:
 
 - `moxie.linear_model.RidgeClassifier` (decision_function component),
 - `moxie.linear_model.LogisticRegression` (direct Int64 target, decision
-  and probability component),
+  and probability component, including repeated OutputCode fits with a
+  caller-owned random stream),
 - `moxie.tree.DecisionTreeClassifier` with native Float32 features, Int64
   component targets and one Float64 probability matrix per output, and
 - `moxie.svm.SVC` and `moxie.svm.LinearSVC`,
@@ -279,8 +280,14 @@ def reference(c):
     elif c["wrapper"] == "ovo":
         model = OneVsOneClassifier(base)
     else:
-        model = OutputCodeClassifier(base, code_size=c["code_size"], random_state=c["seed"])
+        random_state = np.random.RandomState(c["seed"]) if c.get("borrow_stream") else c["seed"]
+        model = OutputCodeClassifier(base, code_size=c["code_size"], random_state=random_state)
     target = c["y"]
+    first_book = None
+    if c.get("borrow_stream"):
+        random_state.uniform()
+        model.fit(c["X"], target)
+        first_book = model.code_book_.tolist()
     decoded_classes = None
     if c.get("incremental"):
         mid = len(target) // 2
@@ -324,6 +331,9 @@ def reference(c):
     if c["wrapper"] == "oc":
         out["code_book"] = model.code_book_.tolist()
         out["scores"] = np.array([_predict_binary(e, c["Xt"]) for e in model.estimators_]).T.tolist()
+    if first_book is not None:
+        out["first_book"] = first_book
+        out["next_uniform"] = random_state.uniform()
     return out
 
 
@@ -345,6 +355,7 @@ def native_source(all_cases, expected):
     header = driver([]).split("def main() raises:")[0]
     header += '''
 from moxie.multiclass import BinaryAdapter, OneVsOneClassifier, OutputCodeClassifier, StringLabels, StringTarget
+from moxie._random import RandomState
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from moxie.dummy import DummyClassifier
 from moxie.kernel_ridge import KernelRidge
@@ -388,7 +399,17 @@ def emit(name: String, y: StringTarget) raises:
             f"    var y = {target_source(c['y'], label)}",
             f"    var m = {cls}[{params}]({component}{extra})",
         ]
-        if c.get("incremental"):
+        if c.get("borrow_stream"):
+            body += [
+                f"    var stream = RandomState({c['seed']})",
+                "    _ = stream.uniform()",
+                "    _ = m.fit(X, y, random_state=stream)",
+                f"    print('{{\"case\": {i},')",
+                "    emit('first_book', m.code_book_)",
+                "    _ = m.fit(X, y, random_state=stream)",
+                "    print('\"next_uniform\":', stream.uniform(), ',')",
+            ]
+        elif c.get("incremental"):
             mid = len(c["y"]) // 2
             known = "StringTarget" if label is None else f"NDArray[{label}]"
             first = matrix(c["X"][:mid])
@@ -400,8 +421,9 @@ def emit(name: String, y: StringTarget) raises:
             ]
         else:
             body.append("    _ = m.fit(X, y)")
+        if not c.get("borrow_stream"):
+            body.append(f"    print('{{\"case\": {i},')")
         body += [
-            f"    print('{{\"case\": {i},')",
             "    emit('classes', m.classes_)",
             "    print('\"n_estimators\":', len(m.estimators_), ',')",
             "    emit('predict', m.predict(Xt))",
@@ -495,6 +517,7 @@ def main():
     groups = {
         "ridge-tree": ("ridge", "ridge-noint", "tree", "tree-depth2"),
         "logistic": ("logistic",),
+        "output-code-stream": ("logistic",),
         "tree": ("tree", "tree-depth2"),
         "linear-svc": ("linear-svc",),
         "svc": SVC_COMPONENTS,
@@ -520,9 +543,13 @@ def main():
             assert Path(inspect.getfile(tree_classes)).read_bytes() == (
                 REFERENCE / "sklearn/tree/_classes.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group == "logistic":
+        if group in ("logistic", "output-code-stream"):
             assert Path(inspect.getfile(LogisticRegression)).read_bytes() == (
                 REFERENCE / "sklearn/linear_model/_logistic.py"
+            ).read_bytes(), "install the pinned local scikit-learn checkout"
+        if group == "output-code-stream":
+            assert Path(inspect.getfile(OutputCodeClassifier)).read_bytes() == (
+                REFERENCE / "sklearn/multiclass.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
         if group in ("linear-svc", "svc"):
             assert Path(inspect.getfile(svm_classes)).read_bytes() == (
@@ -543,6 +570,11 @@ def main():
             with np.testing.assert_raises_regex(ValueError, "estimator"):
                 OutputCodeClassifier(KernelRidge()).fit([[0.0], [1.0]], [0, 1])
         batch = cases(components)
+        if group == "output-code-stream":
+            batch = [
+                dict(c, name=c["name"] + "-borrowed-stream", borrow_stream=True)
+                for c in batch if c["wrapper"] == "oc"
+            ]
         if group == "gaussian-nb" or group in DISCRETE_NB:
             assert Path(inspect.getfile(naive_bayes)).read_bytes() == (
                 REFERENCE / "sklearn/naive_bayes.py"
@@ -570,6 +602,9 @@ def main():
                 tied_rows.append((c["name"], rows))
         if "code_book" in ref:
             checks["code_book"] = np.array_equal(ref["code_book"], out["code_book"])
+        if "first_book" in ref:
+            checks["first_book"] = np.array_equal(ref["first_book"], out["first_book"])
+            checks["next_uniform"] = ref["next_uniform"] == out["next_uniform"]
         if "pairwise_indices" in ref:
             checks["pairwise_indices"] = out["n_pairs"] == len(ref["pairwise_indices"]) and all(
                 indices == out[f"pairwise_{pair}"]

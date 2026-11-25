@@ -105,5 +105,7 @@ Its parameter applier maps the integer `max_depth` candidates to the typed
 tree parameter record. The notebook compares all 15 outer fold scores for
 each tuned strategy against scikit-learn.
 
-Sparse inputs, metadata routing, mutable Python RNG objects, bindings and
-serialization remain outside the supported scope.
+OutputCode accepts a caller-owned native random stream through a
+[fit overload](output_code.md#configuration-and-learned-state).
+Sparse inputs, metadata routing, bindings and serialization remain outside the
+supported scope.

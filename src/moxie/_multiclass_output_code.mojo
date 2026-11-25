@@ -5,7 +5,7 @@ import numojo as nm
 from moxie._multiclass_labels import MulticlassLabels, NumericLabels
 from std.math import isfinite, inf
 from moxie.base import ClassifierMixin, DecisionFunction, Predictor, ProbabilityPredictor, RegressorMixin, SupervisedEstimator, clone
-from moxie._random import check_random_state
+from moxie._random import RandomState, check_random_state
 from moxie._multiclass_binary import BinaryTarget, predict_binary, fit_components, n_workers
 from moxie._multiclass_contracts import MulticlassClassifier
 from moxie._multiclass_ovr import BinaryComponent
@@ -37,7 +37,8 @@ struct OutputCodeClassifier[
 
     Components receive -1/+1 targets when they expose DecisionFunction, else
     0/1 targets. `random_state` accepts an integer seed or None (the shared
-    Moxie default stream). See docs/output_code.md for supported inputs.
+    Moxie default stream). Pass a mutable RandomState to fit to borrow a
+    caller-owned stream for that call.
     """
     comptime Params = OutputCodeParams[Self.E.Params]
     comptime Input = NDArray[Self.dtype]
@@ -115,9 +116,33 @@ struct OutputCodeClassifier[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         """Replace learned state only after every code column fits successfully."""
+        self._fit(X, y)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, mut random_state: RandomState,
+    ) raises -> ref[self] Self:
+        """Advance a caller-owned stream while generating this fit's codebook."""
+        self._fit(X, y, stream=Optional(Pointer(to=random_state)))
+        return self
+
+    @staticmethod
+    def _fill_book(mut rng: RandomState, mut book: NDArray[DType.float64]) raises:
+        var negative: Float64 = 0.0
+        comptime if conforms_to(Self.E, DecisionFunction):
+            negative = -1.0
+        for c in range(book.shape[0]):
+            for k in range(book.shape[1]):
+                book[Item(c, k)] = 1.0 if rng.uniform() > 0.5 else negative
+
+    def _fit[rng_origin: MutOrigin = MutUntrackedOrigin](
+        mut self, X: Self.Input, y: Self.Target,
+        *, stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
+    ) raises:
         if not isfinite(self.code_size) or self.code_size <= 0:
             raise Error("ValueError: code_size must be finite and strictly positive")
-        if self.random_state and not (0 <= self.random_state.value() <= 4294967295):
+        if not stream and self.random_state and not (0 <= self.random_state.value() <= 4294967295):
             raise Error("ValueError: random_state must be between 0 and 2**32 - 1")
         var target = self._flat_target(y)
         if Self.kind.size(target) == 0:
@@ -131,16 +156,12 @@ struct OutputCodeClassifier[
         if n_columns == 0:
             raise Error("ValueError: code_size must produce at least one estimator")
         var book = nm.zeros[DType.float64](Shape(n_classes, n_columns))
-        # Release the global RNG lease before fitting: components may use it too.
-        with check_random_state(self.random_state) as rng:
-            for c in range(n_classes):
-                for k in range(n_columns):
-                    var value: Float64 = 0.0
-                    comptime if conforms_to(Self.E, DecisionFunction):
-                        value = -1.0
-                    if rng[].uniform() > 0.5:
-                        value = 1.0
-                    book[Item(c, k)] = value
+        if stream:
+            Self._fill_book(stream.value()[], book)
+        else:
+            # Release the global RNG lease before fitting: components may use it too.
+            with check_random_state(self.random_state) as rng:
+                Self._fill_book(rng[], book)
         var workers = n_workers(self.n_jobs, n_columns)
         if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
             raise Error("ValueError: X must be a nonempty two-dimensional array")
@@ -173,7 +194,6 @@ struct OutputCodeClassifier[
         self.estimators_ = components^
         self.n_features_in_ = n_features
         self._encoding = rebind_var[Self.Domain](encoding^)
-        return self
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         """Euclidean nearest codeword, with the first class winning exact ties."""

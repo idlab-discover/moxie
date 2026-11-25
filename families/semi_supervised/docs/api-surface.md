@@ -233,15 +233,34 @@ _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
 The classifier accepts dense Float32 or Float64 features and integer targets
-stored as `List[Int]` or a rank-one `NDArray[DType.int64]`. Its scoring method
-uses the feature dtype for its optional sample-weight array. Pass the matching
+stored as `List[Int]` or a rank-one `NDArray[DType.int64]`. Pass the matching
 feature dtype as the second `SelfTrainingClassifier` type parameter for
 Float32. The adapter uses `get_classes()` to preserve probability-column
 order. It returns integer predictions as `List[Int]` and widens Float32
 probabilities to Float64, materializing strided views before conversion. Score
-delegates to the classifier. Log probabilities and decision values are
-available when the classifier implements the corresponding trait with dense
-Float32 or Float64 outputs.
+delegates to the classifier without sample weights. Log probabilities and
+decision values are available when the classifier implements the corresponding
+trait with dense Float32 or Float64 outputs.
+The adapter can pass an empty optional weight in the feature array type or
+`List[Float64]`, depending on the base classifier's score signature.
+
+For a classifier that implements `ClassifierMixin` and `ProbabilityPredictor`
+and exposes its classes directly, pass a non-capturing class reader. The reader
+returns an owned value in the classifier's target representation and preserves
+the fitted probability column order. Self-training retains the reader when it
+clones the base.
+
+```mojo
+from moxie.naive_bayes import BernoulliNB
+from moxie.semi_supervised import NumericClassifierAdapter, SelfTrainingClassifier
+
+def read_classes(model: BernoulliNB[]) -> List[Int]:
+    return model.classes_.copy()
+
+var base = NumericClassifierAdapter(BernoulliNB(), read_classes)
+var model = SelfTrainingClassifier[type_of(base)](base^)
+_ = model.fit(X, List[Int]([3, 7, -1, -1]))
+```
 
 `GaussianNBAdapter`, `GraphClassifierAdapter`, `LogisticRegressionAdapter`,
 `CalibratedClassifierAdapter`, and `SVCAdapter` support their respective
@@ -281,6 +300,11 @@ The Iris composition using the numeric adapter with linear discriminant analysis
 matches pinned scikit-learn's class order, predictions, self-training iterations,
 pseudo-labels, and score exactly. Float64 probabilities agree to 1e-10 absolute,
 allowing for differences between native and LAPACK factorizations.
+
+The BernoulliNB composition checks Float64 probabilities and log probabilities
+within 2e-9 absolute to allow for differences in log normalization and
+reduction order. Learned labels, iterations, predictions, and score match
+the pinned oracle on the fixture.
 
 The calibrated SVC composition checks probabilities to an absolute tolerance
 of 3e-5 for the binary and multiclass Float64 fixtures, allowing for

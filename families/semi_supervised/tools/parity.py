@@ -29,6 +29,7 @@ CALIBRATED_SVC_SEED = 2802
 CALIBRATED_SVC_TOLERANCE = 3e-5
 DIRECT_SVC_SEED = 2803
 DIRECT_SVC_TOLERANCE = 3e-5
+BERNOULLI_PROBABILITY_TOLERANCE = 2e-9
 
 
 def pinned_source(relative):
@@ -105,6 +106,58 @@ def fully_labeled_warning_case(training, graph):
         f'    _ = model.fit(X, {ints(y)})',
     ]
     return name, '\n'.join(lines + check_fit_warnings(recorded))
+
+
+def bernoulli_self_training_case(training, nb):
+    name = 'numeric_adapter_bernoulli_class_reader'
+    X = np.array([
+        [0., 0., 1.], [1., 1., 0.], [0., 0., 1.], [1., 1., 0.],
+        [0., 0., 1.], [1., 1., 0.], [0., 1., 0.], [1., 0., 1.],
+    ])
+    y = [7, -4, 7, -4, -1, -1, -1, -1]
+    truth = [7, -4, 7, -4, 7, -4, -4, 7]
+    model = training.SelfTrainingClassifier(nb.BernoulliNB(alpha=.75), threshold=.85)
+    model.fit(X, y)
+    assert model.labeled_iter_.tolist() == [0, 0, 0, 0, 1, 1, -1, -1]
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        '    def read_classes(model: BernoulliNB[]) -> List[Int]:',
+        '        return model.classes_.copy()',
+        '    var base = NumericClassifierAdapter(BernoulliNB(alpha=.75), read_classes)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = base.classes()',
+        '    var model = SelfTrainingClassifier[type_of(base)](base^, threshold=.85)',
+        f'    _ = model.fit(X, {ints(y)})',
+        '    assert_true(not model.estimator.value().estimator.__sklearn_is_fitted__())',
+        f'    assert_equal(model.classes_, {ints(model.classes_)})',
+        f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
+        f'    assert_equal(model.n_iter_, {model.n_iter_})',
+        f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
+        f'    assert_equal(model.predict(X), {ints(model.predict(X))})',
+        f'    assert_equal(model.score(X, {ints(truth)}), {literal(model.score(X, truth))})',
+    ]
+    for i, label in enumerate(model.transduction_):
+        if label == -1:
+            lines.append(f'    assert_true(not model.transduction_[{i}])')
+        else:
+            lines.append(f'    assert_equal(model.transduction_[{i}].value(), {label})')
+    lines += check_array('model.predict_proba(X)', model.predict_proba(X),
+                         BERNOULLI_PROBABILITY_TOLERANCE)
+    lines += check_array('model.predict_log_proba(X)', model.predict_log_proba(X),
+                         BERNOULLI_PROBABILITY_TOLERANCE)
+    refit_y = [14 if label == 7 else label for label in y]
+    model.fit(X, refit_y)
+    lines += [
+        '    var cloned = model.__sklearn_clone__()',
+        '    assert_true(not cloned.__sklearn_is_fitted__())',
+        f'    _ = cloned.fit(X, {ints(refit_y)})',
+        f'    _ = model.fit(X, {ints(refit_y)})',
+        f'    assert_equal(model.classes_, {ints(model.classes_)})',
+        '    assert_equal(cloned.classes_, model.classes_)',
+        f'    assert_equal(cloned.predict(X), {ints(model.predict(X))})',
+        '    assert_equal(model.predict(X), cloned.predict(X))',
+    ]
+    return name, '\n'.join(lines)
 
 
 def k_best_boundary_case(training, graph):
@@ -422,6 +475,7 @@ from moxie.linear_model import LogisticRegression
 from moxie.semi_supervised._contracts import DenseAffinity, ZeroMassPolicy
 from moxie.semi_supervised._probability import RowNormalizer
 from moxie._nb_gaussian import GaussianNB
+from moxie.naive_bayes import BernoulliNB
 from moxie._naive_bayes_dense import IntListDomain
 
 @no_inline
@@ -541,6 +595,7 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
             source.append('\n'.join(lines));cases.append(identifier)
     for name, code in [
         fully_labeled_warning_case(training, graph),
+        bernoulli_self_training_case(training, nb),
         k_best_boundary_case(training, graph),
         *logistic_cases(training, logistic),
         iris_self_training_case(
@@ -571,6 +626,7 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
     manifest['source_hashes'].update(svc_hashes)
     manifest['source_hashes'].update(lda_oracle['hashes'])
     manifest['tolerances']['numeric_adapter_lda_probability'] = LDA_PROBABILITY_TOLERANCE
+    manifest['tolerances']['numeric_adapter_bernoulli_probability'] = BERNOULLI_PROBABILITY_TOLERANCE
     manifest['calibrated_svc_seed'] = CALIBRATED_SVC_SEED
     manifest['tolerances']['calibrated_svc'] = CALIBRATED_SVC_TOLERANCE
     manifest['direct_svc_seed'] = DIRECT_SVC_SEED

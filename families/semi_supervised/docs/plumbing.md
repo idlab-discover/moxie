@@ -75,7 +75,11 @@ vectors at the adapter boundary and copies fitted class labels in their original
 order. The adapter delegates fit, prediction and scoring to the classifier.
 
 `NumericClassifierAdapter` reads class order through Moxie's shared
-`NumericClassifierClasses` trait. It borrows `List[Int]` targets directly
+`NumericClassifierClasses` trait or a typed function supplied by the caller.
+The function reads the fitted estimator and returns its owned classes in
+target storage and probability-column order. It must be a non-capturing
+function so clones can retain the reader with the estimator configuration.
+The adapter borrows `List[Int]` targets directly
 and creates a dense Int64 vector for classifiers that use array targets.
 The adapter uses NuMojo coordinate indexing for strided labels. For a
 strided Float32 response, it calls `contiguous()` before `astype()` because

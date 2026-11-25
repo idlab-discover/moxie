@@ -1,7 +1,8 @@
-"""Adapt classifiers that expose ordered integer classes through moxie.base."""
+"""Adapt native classifiers with ordered integer classes for self-training."""
 
 from numojo import Item, NDArray, Shape
 from moxie.base import (
+    ClassifierMixin,
     DecisionFunction,
     LogProbabilityPredictor,
     NumericClassifierClasses,
@@ -31,8 +32,11 @@ def _label_list(values: NDArray[DType.int64]) raises -> List[Int]:
     return labels^
 
 
+comptime _ClassReader[E: ClassifierMixin] = def(E) thin raises -> E.Target
+
+
 struct NumericClassifierAdapter[
-    E: NumericClassifierClasses & ProbabilityPredictor & Copyable & Deinitable,
+    E: ClassifierMixin & ProbabilityPredictor & Copyable & Deinitable,
 ](
     PredictingEstimatorAdapter,
     ScoringEstimatorAdapter,
@@ -46,20 +50,41 @@ struct NumericClassifierAdapter[
     )
     comptime Input = NDArray[Self.dtype]
     comptime Label = Int
+    comptime _Weight = (
+        List[Float64] if Self.E.SampleWeight == List[Float64] else Self.Input
+    )
 
     var estimator: Self.E
+    var _read_classes: _ClassReader[Self.E]
 
-    def __init__(out self, var estimator: Self.E):
+    def __init__(
+        out self, var estimator: Self.E
+    ) where conforms_to(Self.E, NumericClassifierClasses):
+        self = Self(estimator^, Self._ordered_classes)
+
+    def __init__(
+        out self, var estimator: Self.E, read_classes: _ClassReader[Self.E]
+    ):
         comptime assert (
             Self.E.Input == Self.Input
         ), "expected Float32 or Float64 dense features"
         comptime assert (
             Self.E.Target == List[Int] or Self.E.Target == NDArray[DType.int64]
         ), "expected List[Int] or NDArray[DType.int64] targets"
+        comptime assert (
+            Self.E.SampleWeight == Self._Weight
+        ), "expected dense sample weights or List[Float64]"
         self.estimator = estimator^
+        self._read_classes = read_classes
+
+    @staticmethod
+    def _ordered_classes(
+        model: Self.E
+    ) raises -> Self.E.Target where conforms_to(Self.E, NumericClassifierClasses):
+        return model.get_classes()
 
     def clone_unfitted(self) raises -> Self:
-        return Self(self.estimator.__sklearn_clone__())
+        return Self(self.estimator.__sklearn_clone__(), self._read_classes)
 
     def fit(mut self, X: Self.Input, y: List[Int]) raises:
         ref features = rebind[Self.E.Input](X)
@@ -80,7 +105,9 @@ struct NumericClassifierAdapter[
             return _label_list(labels)
 
     def classes(self) raises -> List[Int]:
-        return Self._labels(self.estimator.get_classes())
+        if not self.estimator.__sklearn_is_fitted__():
+            raise Error("NotFittedError: fit the base classifier first")
+        return Self._labels(self._read_classes(self.estimator))
 
     def predict(self, X: Self.Input) raises -> List[Int]:
         return Self._labels(self.estimator.predict(rebind[Self.E.Input](X)))
@@ -115,13 +142,13 @@ struct NumericClassifierAdapter[
         return Self._response(self.estimator.decision_function(rebind[Self.E.Input](X)))
 
     def score(self, X: Self.Input, y: List[Int]) raises -> Float64:
-        comptime assert Self.E.SampleWeight == Self.Input, "expected dense sample weights"
-        var weights = Optional[Self.Input]()
-        ref sample_weight = rebind[Optional[Self.E.SampleWeight]](weights)
         ref features = rebind[Self.E.Input](X)
+        # The locked compiler needs an empty Optional with a known destructor.
+        var no_weights = Optional[Self._Weight]()
+        ref weights = rebind[Optional[Self.E.SampleWeight]](no_weights)
         comptime if Self.E.Target == List[Int]:
-            return self.estimator.score(features, rebind[Self.E.Target](y), sample_weight)
+            return self.estimator.score(features, rebind[Self.E.Target](y), weights)
         else:
             return self.estimator.score(
-                features, rebind[Self.E.Target](_label_array(y)), sample_weight
+                features, rebind[Self.E.Target](_label_array(y)), weights
             )

@@ -380,6 +380,14 @@ def main():
     ]
     cases = [mojo_case(i, reference, train, query, inspect=query, **options)
              for i, options in enumerate(settings)]
+    word_train = ["a ab abc abcd abcde", "a日 Aélan Ⅳ ½ __ a_b", "ÉTÉ e\u0301té 𐐀𐐁 x_y"]
+    word_query = ["abcde abcd abc ab a", "_ a_b éè é²", "😊abc😊 xyz", ""]
+    for pattern in (r"\b\w\b", r"\b\w+\b", r"(?u)\b\w{003}\b", r"\b\w{3,}\b",
+                    r"(?u)\b\w{2,4}\b", r"(?a)\b\w{1,3}\b", r"(?a)\b\w\w+\b"):
+        cases.append(mojo_case(
+            len(cases), reference, word_train, word_query, inspect=word_train + word_query,
+            token_pattern=pattern, stop_words=["abc"], ngram_range=(1, 2),
+        ))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

@@ -294,10 +294,12 @@ struct CountVectorizer[
         )
 
     def build_tokenizer(self) raises -> DocumentTokenizer:
-        if not self._params.tokenizer:
-            if not self._params.token_pattern or self._params.token_pattern.value() != DEFAULT_TOKEN_PATTERN:
-                raise Error("NotImplementedError: CountVectorizer requires the default pattern or a custom tokenizer")
-        return DocumentTokenizer(self._params.tokenizer)
+        ref params = self._params
+        if params.tokenizer:
+            return DocumentTokenizer(params.tokenizer)
+        if params.token_pattern:
+            return DocumentTokenizer(params.token_pattern.value())
+        raise Error("ValueError: token_pattern must be a string when tokenizer is None")
 
     def get_stop_words(self) raises -> Set[String]:
         if self._params.stop_words.isa[String]():

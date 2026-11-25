@@ -109,6 +109,8 @@ def main():
         {"strip_accents": "ascii", "lowercase": False},
         {"strip_accents": "unicode", "analyzer": "char_wb", "ngram_range": (1, 2)},
         {"strip_accents": prefix_marker, "lowercase": True},
+        {"token_pattern": r"(?u)\b\w{2,3}\b", "stop_words": "english", "ngram_range": (1, 2)},
+        {"token_pattern": r"(?a)\b\w{2,4}\b", "dtype": np.float32},
     ])
     cases = [mojo_case(i, reference, train, query, **params) for i, params in enumerate(settings)]
     train_files, query_files = file_fixtures("utf-8")

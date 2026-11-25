@@ -147,7 +147,23 @@ are declared `raises` and have no captured state. Preprocessors return
 receives the decoded document and replaces all other analysis steps.
 `build_preprocessor()`, `build_tokenizer()` and `build_analyzer()` return
 callable configuration snapshots. `get_stop_words()` returns a set, empty
-by default. Custom regex patterns raise.
+by default.
+
+Both vectorizers accept whole-word `token_pattern` strings such as
+`"\\b\\w+\\b"` for words of any positive length or
+`"(?a)\\b\\w{2,4}\\b"` for ASCII words of two to four characters. Put a
+word boundary (`\\b` in a Mojo string literal) on each side. The body can
+be `\\w`, `\\w+`, `\\w\\w+`, or `\\w` with `{n}`, `{n,}`, or `{n,m}`.
+Repetition bounds are positive decimal integers up to 4,294,967,294.
+Lengths count code points. An oversized word is skipped as a whole.
+Omitting the flag or using `(?u)` uses the Unicode word table. `(?a)`
+uses ASCII alphanumerics and underscore for word characters and boundaries.
+The flag only affects tokenization. Preprocessing still applies Unicode
+lowercasing and any configured accent handling.
+
+Other regex syntax raises when a word tokenizer is built. Use a typed
+tokenizer for other matching rules. A custom tokenizer takes precedence
+over `token_pattern`. Character analyzers and custom analyzers bypass both.
 
 `strip_accents="ascii"` keeps the ASCII characters after Unicode 16.0 NFKD
 decomposition. `strip_accents="unicode"` keeps characters whose canonical
@@ -199,7 +215,8 @@ python families/feature_extraction/algorithms/text/tests/count_parity.py
 
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
 bodies and compares dense counts, feature names, analyzer output and inverse
-transforms exactly. It checks both accent helpers across all Unicode scalar
+transforms exactly, including Unicode and ASCII whole-word patterns with
+stop words and n-grams. It checks both accent helpers across all Unicode scalar
 values and mixed combining sequences. It also checks all 256 Latin-1 and
 Windows-1252 byte values, including all three error modes for Windows-1252.
 The family contract test `tests/test_count_vectorizer.mojo` checks

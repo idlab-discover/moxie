@@ -167,23 +167,25 @@ def _lowercase(document: String) raises -> String:
     return String(from_utf8=Span(output))
 
 
-def _word_tokens(document: String) -> List[String]:
+def _word_tokens(
+    document: String, min_length: Int, max_length: Int, ascii_only: Bool
+) -> List[String]:
     var tokens = List[String]()
     var start = 0
     var offset = 0
     var length = 0
     for scalar in document.codepoints():
         var cp = Int(scalar)
-        if _is_word(cp):
+        if (not ascii_only or cp < 128) and _is_word(cp):
             if length == 0:
                 start = offset
             length += 1
         else:
-            if length >= 2:
+            if min_length <= length <= max_length:
                 tokens.append(String(document[byte=start:offset]))
             length = 0
         offset += _utf8_width(cp)
-    if length >= 2:
+    if min_length <= length <= max_length:
         tokens.append(String(document[byte=start:offset]))
     return tokens^
 
@@ -296,14 +298,77 @@ struct DocumentPreprocessor(Copyable, Movable):
         return document^
 
 
-@fieldwise_init
+def _positive_repetition(digits: Span[UInt8, _]) raises -> Int:
+    # CPython reserves 2**32 - 1 for an unbounded repetition.
+    comptime max_repeat = 4294967294
+    var count = 0
+    for byte in digits:
+        var digit = Int(byte) - 48
+        if not 0 <= digit <= 9:
+            raise Error("ValueError: token_pattern repetition must use decimal digits")
+        if count > (max_repeat - digit) // 10:
+            raise Error("ValueError: token_pattern repetition is too large")
+        count = 10 * count + digit
+    if count == 0:
+        raise Error("ValueError: token_pattern repetition must be positive")
+    return count
+
+
+def _word_pattern_lengths(body: String) raises -> Tuple[Int, Int]:
+    if body == "\\w":
+        return (1, 1)
+    if body == "\\w+":
+        return (1, Int.MAX)
+    if body == "\\w\\w+":
+        return (2, Int.MAX)
+    if body.startswith("\\w{") and body.endswith("}"):
+        var repetition = String(body[byte=3:body.byte_length() - 1])
+        var bounds = repetition.split(",")
+        if 1 <= len(bounds) <= 2:
+            var lower = _positive_repetition(bounds[0].as_bytes())
+            if len(bounds) == 1:
+                return (lower, lower)
+            if bounds[1].byte_length() == 0:
+                return (lower, Int.MAX)
+            var upper = _positive_repetition(bounds[1].as_bytes())
+            if upper < lower:
+                raise Error("ValueError: token_pattern repetition bounds are reversed")
+            return (lower, upper)
+    raise Error("NotImplementedError: unsupported whole-word token_pattern")
+
+
 struct DocumentTokenizer(Copyable, Movable):
     var callback: Optional[TextTokenizer]
+    var _min_length: Int
+    var _max_length: Int
+    var _ascii_only: Bool
+
+    def __init__(out self, callback: Optional[TextTokenizer]):
+        self.callback = callback
+        self._min_length = 2
+        self._max_length = Int.MAX
+        self._ascii_only = False
+
+    def __init__(out self, pattern: String) raises:
+        self = Self(None)
+        if pattern == DEFAULT_TOKEN_PATTERN:
+            return
+        self._ascii_only = pattern.startswith("(?a)")
+        var flag_bytes = 4 if self._ascii_only or pattern.startswith("(?u)") else 0
+        var expression = String(pattern[byte=flag_bytes:pattern.byte_length()])
+        if expression.byte_length() < 4 or not (
+            expression.startswith("\\b") and expression.endswith("\\b")
+        ):
+            raise Error("NotImplementedError: token_pattern must match whole words or use a custom tokenizer")
+        var body = String(expression[byte=2:expression.byte_length() - 2])
+        var lengths = _word_pattern_lengths(body)
+        self._min_length = lengths[0]
+        self._max_length = lengths[1]
 
     def __call__(self, document: String) raises -> List[String]:
         if self.callback:
             return self.callback.value()(document)
-        return _word_tokens(document)
+        return _word_tokens(document, self._min_length, self._max_length, self._ascii_only)
 
 
 @fieldwise_init

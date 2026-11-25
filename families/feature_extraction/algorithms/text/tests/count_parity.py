@@ -1,6 +1,7 @@
 """Compare native count vectorization to the pinned sklearn text.py bodies."""
 
 from contextlib import ExitStack
+from codecs import BOM_UTF8
 import json
 import re
 import subprocess
@@ -259,6 +260,20 @@ def accent_case(definitions):
     return "\n".join(forms)
 
 
+def latin1_byte_range(reference):
+    data = bytes(range(256))
+    decoded = reference(encoding="latin-1").decode(data)
+    expected = BUILD / "latin1-byte-range.txt"
+    expected.write_bytes(decoded.encode())
+    return "\n".join([
+        "def latin1_bytes() raises:",
+        f"    var data: List[UInt8] = {literal(data)}",
+        f'    var expected = open({literal(str(expected))}, "r").read()',
+        '    var actual = CountVectorizer(encoding="ISO_8859_1").decode(Span(data))',
+        '    check_bytes("Latin-1 byte range", actual, expected)',
+    ])
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -303,7 +318,9 @@ def main():
         ))
     BUILD.mkdir(parents=True, exist_ok=True)
     for encoding, data in [("utf-8", b"Coffee Caf\xc3\xa9\xe2\x82 tea"),
-                           ("ascii", b"Coffee \xff Tea")]:
+                           ("ascii", b"Coffee \xff Tea"),
+                           ("latin-1", b"Coffee Caf\xe9 tea"),
+                           ("utf-8-sig", BOM_UTF8 + b"Coffee Caf\xc3\xa9\xe2\x82 tea")]:
         fixture = BUILD / f"count-{encoding}.txt"
         fixture.write_bytes(data)
         for errors in ("ignore", "replace"):
@@ -324,11 +341,18 @@ def main():
         mojo_case(len(cases) + 2, reference, [b"Coff\xffee", b"tea"],
                   [b"\xffCoffee tea"], encoding="ascii", decode_error="ignore",
                   vocabulary=["coffee", "tea", "absent"]),
+        mojo_case(len(cases) + 3, reference, [b"CAF\xc9 tea", b"", b"coffee tea"],
+                  [b"caf\xe9", b"TH\xc9"], encoding="Latin1", strip_accents=prefix_marker),
+        mojo_case(len(cases) + 4, reference,
+                  [BOM_UTF8 + b"tea", BOM_UTF8 * 2 + b"tea", b"coffee" + BOM_UTF8],
+                  [BOM_UTF8, b"\xef\xbb", BOM_UTF8 + b"\xfftea"],
+                  encoding="UTF_8_SIG", decode_error="replace", analyzer="char"),
     ])
     tags = ["a<a>é</a>ß", "<> <<x> <a", "<a\nλ>text", "α>", "<\nab> b <x<<>"]
     extra = [
         unicode_case(reference),
         accent_case(definitions),
+        latin1_byte_range(reference),
         "def tags() raises:\n" + "\n".join(
             f"    assert_equal(strip_tags({literal(s)}), {literal(definitions['strip_tags'](s))})"
             for s in tags
@@ -341,7 +365,8 @@ def main():
     )
     source.write_text("\n\n".join(
         [FILE_HELPER, HEADER, ACCENT_CALLBACK, *cases, *extra,
-         f"def main() raises:\n{calls}\n    unicode_edges()\n    accent_stripping()\n    tags()\n"]
+         f"def main() raises:\n{calls}\n    unicode_edges()\n    accent_stripping()\n"
+         "    latin1_bytes()\n    tags()\n"]
     ), encoding="utf-8")
     subprocess.run(compiler_command([
         "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
@@ -352,7 +377,7 @@ def main():
         print(result.stdout, end="")
         print(result.stderr, end="")
         result.check_returncode()
-    print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Unicode/tag fixtures "
+    print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Latin-1 byte sweep, Unicode/tag fixtures "
           f"and both accent helpers over all Unicode scalar values against sklearn {REVISION}")
 
 

@@ -1,6 +1,7 @@
 """Compare dense TF-IDF vectorization to the pinned sklearn text.py bodies."""
 
 from contextlib import ExitStack
+from codecs import BOM_UTF8
 from itertools import product
 import subprocess
 import warnings
@@ -119,6 +120,14 @@ def main():
         len(cases), reference, [b"CAF\xc3\x89 tea tea", b"coffee \xe2\x82", b""],
         [b"caf\xc3\xa9 \xffcoffee", b""],
         decode_error="replace", strip_accents="unicode", dtype=np.float32,
+    ))
+    train_files, query_files = file_fixtures("iso8859-1")
+    cases.append(mojo_case(
+        len(cases), reference, train_files, query_files, input="file", encoding="iso8859-1",
+    ))
+    cases.append(mojo_case(
+        len(cases), reference, [BOM_UTF8 + b"Tea tea", b"Coffee tea"],
+        [BOM_UTF8 + b"Coffee", BOM_UTF8], encoding="utf-8-sig", analyzer="char",
     ))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"

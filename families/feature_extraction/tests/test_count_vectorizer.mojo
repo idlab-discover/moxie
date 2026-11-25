@@ -203,6 +203,23 @@ def test_byte_documents() raises:
         _ = filenames.build_analyzer()(Span(docs[0]))
 
 
+def test_utf8_signature() raises:
+    var model = CountVectorizer(encoding="utf-8-sig")
+    var invalid: List[UInt8] = [0xEF, 0xBB, 0xBF, 0xFF]
+    with assert_raises(contains="at byte 0"):
+        _ = model.decode(Span(invalid))
+    var incomplete: List[UInt8] = [0xEF, 0xBB]
+    with assert_raises(contains="at byte 0"):
+        _ = model.decode(Span(incomplete))
+    var bytes: List[UInt8] = [0xEF, 0xBB, 0xBF, 84, 101, 97]
+    var signed_text = String(from_utf8=Span(bytes))
+    assert_equal(model.decode(signed_text), signed_text)
+    assert_equal(CountVectorizer().decode(Span(bytes)), signed_text)
+    assert_equal(model.decode(Span(bytes)), "Tea")
+    with assert_raises(contains="text decoding supports"):
+        _ = CountVectorizer(encoding="utf-16").decode(Span(bytes))
+
+
 def test_lexical_ties() raises:
     var model = CountVectorizer(max_features=3)
     var docs: List[String] = [
@@ -259,6 +276,7 @@ def main() raises:
     test_accent_preprocessing()
     test_validation_and_decode()
     test_byte_documents()
+    test_utf8_signature()
     test_lexical_ties()
     test_open_file_lifecycle()
     test_count_tfidf_pipeline()

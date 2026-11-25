@@ -113,9 +113,14 @@ and can reposition or replace them for another pass. A failed read or decode
 can advance the position. Use filename mode to open one document at a time.
 The typed composition input remains `List[String]` for content or paths.
 
-Encoded content and file modes decode bytes using UTF-8 (`"utf-8"` or `"utf8"`) or ASCII,
-with `decode_error="strict"`, `"ignore"` or `"replace"`. Use
-`decode(Span(bytes))` to decode byte sequences before passing them as content.
+Encoded content and file modes support UTF-8 (`"utf-8"` or `"utf8"`),
+UTF-8 with a signature (`"utf-8-sig"`), ASCII (`"ascii"` or `"us-ascii"`),
+and Latin-1 (`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`).
+These names are case-insensitive and accept underscores in place of hyphens.
+UTF-8-SIG strips one leading byte-order mark per document. The error modes
+are `"strict"`, `"ignore"` and `"replace"`. Every byte is valid in Latin-1.
+Use `decode(Span(bytes))` to decode a single byte sequence. String content
+is already decoded and passes through unchanged.
 
 The default word analyzer uses Unicode 16.0.0 alphanumeric characters and
 underscore with at least two code points per token. Lowercasing follows the
@@ -181,11 +186,11 @@ python families/feature_extraction/algorithms/text/tests/count_parity.py
 
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
 bodies and compares dense counts, feature names, analyzer output and inverse
-transforms exactly. It also checks both accent helpers across all Unicode
-scalar values and mixed combining sequences. The family contract test
-`tests/test_count_vectorizer.mojo` checks refits, typed callbacks, invalid
-parameters, byte decoding, a strided inverse transform and native TF-IDF
-composition.
+transforms exactly. It checks both accent helpers across all Unicode scalar
+values and mixed combining sequences. It also checks all 256 Latin-1 byte
+values. The family contract test `tests/test_count_vectorizer.mojo` checks
+refits, typed callbacks, invalid parameters, byte decoding, a strided inverse
+transform and native TF-IDF composition.
 
 The generated Unicode tables can be rebuilt with the locked Python from
 `algorithms/text/tools/generate_unicode.py`. They derive from [Unicode

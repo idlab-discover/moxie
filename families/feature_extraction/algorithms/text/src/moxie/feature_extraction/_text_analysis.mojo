@@ -391,11 +391,30 @@ def _utf8_prefix(bytes: Span[UInt8, _], offset: Int, ascii_only: Bool) -> Tuple[
 
 
 def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises -> String:
-    var ascii_only = encoding == "ascii"
-    if not ascii_only and encoding != "utf-8" and encoding != "utf8":
-        raise Error("NotImplementedError: CountVectorizer supports UTF-8 and ASCII byte decoding")
     if errors != "strict" and errors != "ignore" and errors != "replace":
         raise Error("ValueError: decode_error must be strict, ignore or replace")
+    if encoding == "utf-8":
+        return _decode_utf8(bytes, encoding, errors, ascii_only=False)
+
+    var codec = encoding.lower().replace("_", "-")
+    if codec == "latin-1" or codec == "latin1" or codec == "iso-8859-1" or codec == "iso8859-1":
+        var output = List[UInt8](capacity=len(bytes))
+        for byte in bytes:
+            _append_codepoint(output, Int(byte))
+        return String(from_utf8=Span(output))
+    if codec == "utf-8-sig":
+        if len(bytes) >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
+            return _decode_utf8(bytes[3:], encoding, errors, ascii_only=False)
+        return _decode_utf8(bytes, encoding, errors, ascii_only=False)
+    var ascii_only = codec == "ascii" or codec == "us-ascii"
+    if not ascii_only and codec != "utf-8" and codec != "utf8":
+        raise Error("NotImplementedError: text decoding supports UTF-8, UTF-8-SIG, ASCII and Latin-1")
+    return _decode_utf8(bytes, encoding, errors, ascii_only)
+
+
+def _decode_utf8(
+    bytes: Span[UInt8, _], encoding: String, errors: String, ascii_only: Bool
+) raises -> String:
     var output = List[UInt8]()
     var offset = 0
     var start = 0

@@ -6,7 +6,7 @@ coverage, not complete sklearn parity.
 
 Supported modes:
 
-- Numeric dense Float32 features, Float64 regression targets/weights; string or
+- Numeric dense Float32/Float64 features, Float64 regression targets/weights; string or
   Int64/Float32/Float64 classification labels with preserved identity and dtype;
   single and multiple outputs, strided features and numeric targets.
 - Gini, entropy/log-loss, squared error, deprecated friedman_mse alias, absolute error, and Poisson.
@@ -92,6 +92,17 @@ best-first construction. The oracle checks exact structure and leaf IDs and
 uses a 2e-12 Float64 tolerance for impurities, values and probabilities.
 Run `tests/tree/parity.py --monotonic-missing-only` with the source-built oracle
 Python after building `tests/tree/monotonic_missing_driver.mojo`.
+
+The Float64 feature oracle passes **912 comparisons across 24 fits** for all
+four estimators on row-major, column-major and negatively strided layouts.
+It checks numerical narrowing at a split, overflow rejection, and categorical
+values that collide on conversion to Float32. Run the focused comparison with
+the assembled dependencies and pinned oracle.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/tree tests/tree/float64_driver.mojo -o builds/tree/float64_driver
+builds/tree/oracle-env/bin/python tests/tree/float64_parity.py
+```
 
 Dense numeric categorical validation adds **50,608 comparisons across 160 fits**
 against the same source-built reference. It covers best/random search, binary and

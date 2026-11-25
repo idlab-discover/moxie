@@ -137,6 +137,20 @@ def main() raises:
     var manual_proba = manual.predict_proba(Xs)
     assert_equal(pipe_proba[0].item(5, 1), manual_proba[0].item(5, 1))
 
+    # The default Float64 scaler composes with an explicitly typed tree.
+    var X64 = X.astype[DType.float64]()
+    var pipe64 = make_pipeline(
+        StandardScaler(),
+        DecisionTreeClassifier[label_dtype=DType.int64, feature_dtype=DType.float64](random_state=0),
+    )
+    _ = pipe64.fit(X64, y)
+    var scaler64 = StandardScaler()
+    var Xs64 = scaler64.fit(X64).transform(X64).astype[DType.float32]()
+    var manual64 = Tree(random_state=0)
+    _ = manual64.fit(Xs64, y)
+    assert_same(pipe64.predict(X64), manual64.predict(Xs64))
+    assert_equal(pipe64.score(X64, y), manual64.score(Xs64, y))
+
     # cross_val_score clones the tree per stratified fold; scores equal manual fits.
     var splits = stratified(y)
     var template = Tree(max_depth=2, random_state=0)

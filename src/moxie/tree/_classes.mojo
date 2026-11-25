@@ -53,6 +53,22 @@ struct TreeParams[label_dtype: DType = DType.float64, string_labels: Bool = Fals
     var monotonic_cst: Optional[List[Int]]
     var categorical_features: CategoricalFeatures
 
+def _float32_features[dtype: DType](X: nm.NDArray[dtype], *, writable: Bool) raises -> Features:
+    comptime if dtype == DType.float32:
+        ref features = rebind[Features](X)
+        return features.copy() if writable else features.view_with_layout(features.shape, features.strides, features.offset)
+    else:
+        if X.is_c_contiguous() or X.is_f_contiguous():
+            return X.astype[DType.float32]()
+        # NuMojo astype reads adjacent storage, so convert arbitrary strides directly.
+        var result = Features(X.shape)
+        for i in range(X.shape[0]):
+            for j in range(X.shape[1]):
+                var value = X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))
+                result.unsafe_set(i * X.shape[1] + j, value.cast[DType.float32]())
+        return result^
+
+
 struct TreeInputEncoder(Copyable, Movable):
     """Fitted feature validation and categorical encoding.
 
@@ -63,6 +79,7 @@ struct TreeInputEncoder(Copyable, Movable):
     var feature_names: Optional[List[String]]
     var is_categorical: Optional[List[Bool]]
     var numeric_domains: List[NumericCategories[DType.float32]]
+    var _numeric_domains64: Optional[List[NumericCategories[DType.float64]]]
     var string_domains: List[Optional[StringCategories]]
 
     def __init__(out self):
@@ -70,6 +87,7 @@ struct TreeInputEncoder(Copyable, Movable):
         self.feature_names = None
         self.is_categorical = None
         self.numeric_domains = List[NumericCategories[DType.float32]]()
+        self._numeric_domains64 = None
         self.string_domains = List[Optional[StringCategories]]()
 
     def check_feature_names(self, names: Optional[List[String]]) raises:
@@ -82,11 +100,32 @@ struct TreeInputEncoder(Copyable, Movable):
 
     def check_encoded(self, X: Features) raises:
         """Shape-only check for already encoded input, like sklearn check_input=False."""
+        self._check_shape(X)
+
+    def _check_shape[dtype: DType](self, X: nm.NDArray[dtype]) raises:
         if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] != self.n_features:
             raise Error("ValueError: prediction requires nonempty X with fitted feature count")
 
-    def encode(self, X: Features) raises -> Features:
+    def _category_name(self, feature: Int, code: Int) raises -> String:
+        if self._numeric_domains64:
+            return String(self._numeric_domains64.value()[feature].get(code))
+        return String(self.numeric_domains[feature].get(code))
+
+    def _category_code(self, feature: Int, value: Float64) raises -> Int:
+        if value != value:
+            return -1
+        if not isfinite(value):
+            raise Error("ValueError: infinite features")
+        if self._numeric_domains64:
+            return self._numeric_domains64.value()[feature].find(value)
+        var narrowed = Float32(value)
+        if Float64(narrowed) != value:
+            return -1
+        return self.numeric_domains[feature].find(narrowed)
+
+    def encode[dtype: DType](self, X: nm.NDArray[dtype]) raises -> Features:
         """Validate X and map categorical columns to fitted codes (unknown -> NaN)."""
+        comptime assert dtype in (DType.float32, DType.float64), "tree features require Float32 or Float64"
         for domain in self.string_domains:
             if domain:
                 raise Error("ValueError: model fitted with string columns requires TreeTable input")
@@ -112,22 +151,20 @@ struct TreeInputEncoder(Copyable, Movable):
                     matrix.unsafe_set(i * X.shape[1] + j, column.unsafe_get(i * Int(column.strides[0])))
         return self._encode_numeric(matrix)
 
-    def _encode_numeric(self, X: Features) raises -> Features:
-        self.check_encoded(X)
+    def _encode_numeric[dtype: DType](self, X: nm.NDArray[dtype]) raises -> Features:
+        self._check_shape(X)
+        var encoded = _float32_features(X, writable=Bool(self.is_categorical))
         for i in range(X.shape[0]):
             for j in range(X.shape[1]):
-                var x = X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))
-                if x == x and not isfinite(x):
-                    raise Error("ValueError: infinite features")
-        if not self.is_categorical:
-            return X.view_with_layout(X.shape, X.strides, X.offset)
-        var encoded = X.copy()
-        for j in range(X.shape[1]):
-            if self.is_categorical.value()[j]:
-                for i in range(X.shape[0]):
-                    var x = X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))
-                    var code = self.numeric_domains[j].find(x) if x == x else -1
-                    encoded.unsafe_set(i * Int(encoded.strides[0]) + j * Int(encoded.strides[1]), Float32(code) if code >= 0 else Float32(Float64("nan")))
+                var offset = i * Int(encoded.strides[0]) + j * Int(encoded.strides[1])
+                if self.is_categorical and self.is_categorical.value()[j]:
+                    var x = Float64(X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1])))
+                    var code = self._category_code(j, x)
+                    encoded.unsafe_set(offset, Float32(code) if code >= 0 else Float32(Float64("nan")))
+                else:
+                    var x = encoded.unsafe_get(offset)
+                    if x == x and not isfinite(x):
+                        raise Error("ValueError: infinite features")
         return encoded^
 
 @fieldwise_init
@@ -135,7 +172,7 @@ struct PreparedTreeInput[label_dtype: DType = DType.float64, string_labels: Bool
     """Validated, encoded training input from which several trees can be built.
 
     Created by `BaseDecisionTree.prepare_fit`; consumed read-only by `fit_prepared`.
-    X is the encoded feature matrix (a shared view of numeric caller input), y holds
+    X is the encoded Float32 matrix (a shared view for numerical Float32 input), y holds
     Float64 targets or class codes, sample_weight the validated caller weights and
     class_weight the expanded per-sample class factors (ones without class_weight).
     """
@@ -167,14 +204,14 @@ def check_sample_weight(sample_weight: Values, n: Int) raises:
     if not any_nonzero:
         raise Error("ValueError: sample weights must contain at least one nonzero number")
 
-struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DType = DType.float64, string_labels: Bool = False](BaseEstimator, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseTreeInspection, DenseDecisionTreeClassifierAPI where classifier, DenseDecisionTreeRegressorAPI where not classifier):
+struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DType = DType.float64, string_labels: Bool = False, feature_dtype: DType = DType.float32](BaseEstimator, InputEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseTreeInspection, DenseDecisionTreeClassifierAPI where classifier, DenseDecisionTreeRegressorAPI where not classifier):
     comptime Label = String if Self.string_labels else Scalar[Self.label_dtype]
     comptime ClassLabels = List[String] if Self.string_labels else nm.NDArray[Self.label_dtype]
     comptime WeightMap = Dict[Self.Label, Float64]
     comptime Weights = TypedClassWeight[Self.Label]
     comptime Params = TreeParams[Self.label_dtype, Self.string_labels]
     comptime Prepared = PreparedTreeInput[Self.label_dtype, Self.string_labels]
-    comptime Input = Features
+    comptime Input = nm.NDArray[Self.feature_dtype]
     comptime Target = StringTarget if Self.string_labels else nm.NDArray[Self.label_dtype]
     comptime Prediction = Self.Target
     comptime Leaves = Indices
@@ -200,6 +237,7 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
         max_leaf_nodes: Optional[Int] = None, min_impurity_decrease: Float64 = 0,
         class_weight: Self.Weights = NoneType(), ccp_alpha: Float64 = 0,
         monotonic_cst: Optional[List[Int]] = None, categorical_features: CategoricalFeatures = NoneType()) raises:
+        comptime assert Self.feature_dtype in (DType.float32, DType.float64), "tree features require Float32 or Float64"
         comptime assert Self.classifier or (Self.label_dtype == DType.float64 and not Self.string_labels), "regression targets use Float64"
         comptime assert Self.string_labels or Self.label_dtype in (DType.int64, DType.float32, DType.float64), "labels require Int64, Float32, Float64 or strings"
         var selected = criterion
@@ -463,28 +501,28 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
             tree = prune(tree, self.params.ccp_alpha)
         return tree^
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Features, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         return self.fit(X, y, Optional[Values]())
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, sample_weight_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Features, ref[y_origin] y: Self.Target, *, ref[sample_weight_origin] sample_weight: Values) raises -> ref[self] Self:
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, sample_weight_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, *, ref[sample_weight_origin] sample_weight: Values) raises -> ref[self] Self:
         return self.fit(X, y, Optional[Values](sample_weight.view_with_layout(sample_weight.shape, sample_weight.strides, sample_weight.offset)))
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Features, ref[y_origin] y: Self.Target, sample_weight: Optional[Values]) raises -> ref[self] Self:
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, sample_weight: Optional[Values]) raises -> ref[self] Self:
         var rng = entropy_state()
         if self.params.random_state:
             rng = RandomState(self.params.random_state.value())
         return self.fit_with_random_state(X, y, rng, sample_weight)
 
-    def fit_with_random_state[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Features, ref[y_origin] y: Self.Target, mut rng: RandomState, sample_weight: Optional[Values] = None) raises -> ref[self] Self:
+    def fit_with_random_state[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, mut rng: RandomState, sample_weight: Optional[Values] = None) raises -> ref[self] Self:
         var prepared = self._prepare_dense(X, y, sample_weight)
         self._build_prepared(prepared, rng, None)
         return self
 
-    def prepare_fit(self, X: Features, y: Self.Target, sample_weight: Optional[Values] = None) raises -> Self.Prepared:
+    def prepare_fit(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Values] = None) raises -> Self.Prepared:
         """Validate and encode training input once for several `fit_prepared` builds."""
         return self._prepare_dense(X, y, sample_weight)
 
-    def prepare_fit(self, X: Features, y: Self.Target, *, sample_weight: Values) raises -> Self.Prepared:
+    def prepare_fit(self, X: Self.Input, y: Self.Target, *, sample_weight: Values) raises -> Self.Prepared:
         return self._prepare_dense(X, y, Optional[Values](sample_weight.view_with_layout(sample_weight.shape, sample_weight.strides, sample_weight.offset)))
 
     def fit_prepared[origin: MutOrigin, prepared_origin: ImmOrigin](ref[origin] self, ref[prepared_origin] prepared: Self.Prepared, sample_weight: Optional[Values] = None) raises -> ref[self] Self:
@@ -511,7 +549,7 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
         self._build_prepared(prepared, rng, Optional[Values](sample_weight.view_with_layout(sample_weight.shape, sample_weight.strides, sample_weight.offset)))
         return self
 
-    def _prepare_dense(self, X: Features, y: Self.Target, sample_weight: Optional[Values], names: Optional[List[String]] = None, dtypes: Optional[List[Bool]] = None) raises -> Self.Prepared:
+    def _prepare_dense[dtype: DType](self, X: nm.NDArray[dtype], y: Self.Target, sample_weight: Optional[Values], names: Optional[List[String]] = None, dtypes: Optional[List[Bool]] = None) raises -> Self.Prepared:
         if X.ndim != 2 or X.shape[0] <= 0 or X.shape[1] <= 0:
             raise Error("ValueError: X must be a nonempty matrix")
         var n = X.shape[0]
@@ -557,9 +595,13 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
                 if sign < -1 or sign > 1:
                     raise Error("ValueError: monotonic signs must be -1, 0 or 1")
                 signs.unsafe_set(j, Int8(-sign if Self.classifier else sign))
+        var encoded = _float32_features(X, writable=has_categorical)
         for i in range(n):
             for j in range(p):
                 var x = X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))
+                comptime if dtype == DType.float64:
+                    if not categorical[j]:
+                        x = encoded.unsafe_get(i * Int(encoded.strides[0]) + j * Int(encoded.strides[1])).cast[dtype]()
                 if x != x:
                     missing.unsafe_set(j, 1)
                 elif not isfinite(x):
@@ -628,11 +670,10 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
         if has_categorical and self.params.splitter == "best":
             if outputs != 1 or (Self.classifier and nc[0] > 2):
                 raise Error("ValueError: best categorical splits require single-output regression or binary classification")
-        var encoded = X.copy() if has_categorical else X.view_with_layout(X.shape, X.strides, X.offset)
-        var domains = List[NumericCategories[DType.float32]]()
+        var domains = List[NumericCategories[dtype]]()
         var counts = nm.full[DType.int64](nm.Shape(p), -1)
         for j in range(p):
-            var column = nm.zeros[DType.float32](nm.Shape(n if categorical[j] else 0))
+            var column = nm.zeros[dtype](nm.Shape(n if categorical[j] else 0))
             if categorical[j]:
                 if signs.unsafe_get(j) != 0:
                     raise Error("ValueError: categorical features cannot have monotonic constraints")
@@ -654,7 +695,12 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
         encoder.n_features = p
         encoder.feature_names = names.copy()
         encoder.is_categorical = Optional[List[Bool]](categorical^) if has_categorical else None
-        encoder.numeric_domains = domains^
+        comptime if dtype == DType.float32:
+            ref fitted_domains = rebind[List[NumericCategories[dtype]]](encoder.numeric_domains)
+            fitted_domains = domains^
+        else:
+            ref fitted_domains = rebind[Optional[List[NumericCategories[dtype]]]](encoder._numeric_domains64)
+            fitted_domains = domains^
         return Self.Prepared(encoded^, target^, weights^, expanded_weights^, missing^, counts^, signs^,
             rebind[List[Self.Prepared.ClassLabels]](classes).copy(), nc^, encoder^, self._preparation_key())
 
@@ -758,7 +804,7 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
         self._ready()
         return self._encoder.encode(X)
 
-    def _encode_X(self, X: Features) raises -> Features:
+    def _encode_X(self, X: Self.Input) raises -> Features:
         self._ready()
         return self._encoder.encode(X)
 
@@ -783,17 +829,17 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
         self._ready()
         self._encoder.check_encoded(X)
         return self._predict_proba(X)
-    def apply(self, X: Features, check_input: Bool = True) raises -> Indices:
+    def apply(self, X: Self.Input, check_input: Bool = True) raises -> Indices:
         var encoded = self._encode_X(X)
         return Tree().apply(self.tree_, encoded)
 
-    def predict(self, X: Features) raises -> Self.Prediction:
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
         return self._predict(self._encode_X(X))
 
-    def predict_proba(self, X: Features) raises -> List[Values] where Self.classifier:
+    def predict_proba(self, X: Self.Input) raises -> List[Values] where Self.classifier:
         return self._predict_proba(self._encode_X(X))
 
-    def predict_log_proba(self, X: Features) raises -> List[Values] where Self.classifier:
+    def predict_log_proba(self, X: Self.Input) raises -> List[Values] where Self.classifier:
         return self._predict_log_proba(self.predict_proba(X))
 
     def get_depth(self) raises -> Int:
@@ -802,13 +848,13 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
     def get_n_leaves(self) raises -> Int:
         self._ready()
         return self.tree_.n_leaves()
-    def cost_complexity_pruning_path(self, X: Features, y: Self.Target, sample_weight: Optional[Values] = None) raises -> PruningPath:
+    def cost_complexity_pruning_path(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Values] = None) raises -> PruningPath:
         var estimator = self.__sklearn_clone__()
         estimator.params.ccp_alpha = 0
         _ = estimator.fit(X, y, sample_weight)
         return cost_complexity_pruning_path(estimator.tree_)
 
-    def score(self, X: Features, y: Self.Target, sample_weight: Optional[Values] = None) raises -> Float64:
+    def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Values] = None) raises -> Float64:
         return self._score(self.predict(X), y, sample_weight)
 
     def apply(self, X: TreeTable, check_input: Bool = True) raises -> Indices:
@@ -944,5 +990,5 @@ struct BaseDecisionTree[classifier: Bool, extra: Bool = False, label_dtype: DTyp
             return result / Float64(self.n_outputs_)
 
 
-comptime DecisionTreeClassifier[label_dtype: DType = DType.float64, string_labels: Bool = False] = BaseDecisionTree[True, False, label_dtype, string_labels]
-comptime DecisionTreeRegressor = BaseDecisionTree[False]
+comptime DecisionTreeClassifier[label_dtype: DType = DType.float64, string_labels: Bool = False, feature_dtype: DType = DType.float32] = BaseDecisionTree[True, False, label_dtype, string_labels, feature_dtype]
+comptime DecisionTreeRegressor[feature_dtype: DType = DType.float32] = BaseDecisionTree[False, feature_dtype=feature_dtype]

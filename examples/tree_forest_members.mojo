@@ -19,7 +19,7 @@ def main() raises:
     var template = DecisionTreeRegressor(max_features=FeatureCount(Float64(1)))
     var prepared = template.prepare_fit(X, y)  # validation and encoding happen once
     var draws = RandomState(0)
-    var members = List[DecisionTreeRegressor]()
+    var members = List[DecisionTreeRegressor[]]()
     for _ in range(3):
         var counts = nm.zeros[DType.float64](nm.Shape(n))  # one bootstrap sample
         for _ in range(n):

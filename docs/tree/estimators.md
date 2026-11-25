@@ -8,9 +8,12 @@ for classification and `1.0` for regression. These are static specializations of
 
 ## Inputs and results
 
-The native boundary accepts NuMojo Float32 feature matrices and Float64 sample
-weights. Features may have strides and offsets, including negative strides.
-Regressors accept Float64 targets. Classifiers preserve their declared target
+The four estimators accept NuMojo feature matrices with their compile-time
+`feature_dtype` (Float32 by default, or Float64). Numerical Float64 features
+convert to Float32 before split search and traversal, like sklearn. NaNs are
+retained and a value that becomes infinite is rejected. Features may have
+strides and offsets, including negative strides. Sample weights and regression
+targets use Float64. Classifiers preserve their declared target
 type in predictions and `classes_`:
 
 - `DecisionTreeClassifier()` / `ExtraTreeClassifier()`: Float64 (compatible default).
@@ -20,11 +23,22 @@ type in predictions and `classes_`:
 - `DecisionTreeClassifier[string_labels=True]()` (also ExtraTreeClassifier):
   `moxie._labels.StringTarget` targets/predictions and string lists in `classes_`.
 
-These compile-time options are a Mojo adaptation, not sklearn constructor
-parameters; one estimator specialization has one target type across refits.
-For type annotations or `conforms_to`, spell the default classifier type as
-`DecisionTreeClassifier[]` / `ExtraTreeClassifier[]`; ordinary constructor
-calls remain unchanged.
+The feature and label types are compile-time parameters. A specialization
+uses the same types for each fit. For type annotations or `conforms_to`, add
+`[]` to any default tree type, for example `DecisionTreeRegressor[]`.
+A Float64 specialization can follow the default scaler.
+
+```mojo
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from moxie.tree import DecisionTreeClassifier
+
+var pipeline = make_pipeline(
+    StandardScaler(),
+    DecisionTreeClassifier[feature_dtype=DType.float64](),
+)
+```
+
 Other numeric dtypes, mixed/object/null labels and Python string dtype widths are
 not supported. Numeric labels must be finite integral values. Labels are sorted
 using Moxie's shared label encoder; strings compare lexicographically without
@@ -119,9 +133,10 @@ optional metadata lists. Without a mask, shared string categorical columns are
 categorical by dtype and Float32 columns are numerical. An explicit dtype mask
 can also mark numeric columns as categorical. The mask describes input dtypes;
 selection is still controlled by `categorical_features`, whose default is None.
-String columns must be selected to fit. Numeric feature identities still use
-Float32; convert only when that preserves the identities you need. This native
-table is a Mojo adaptation of dataframe metadata, not a pandas binding.
+String columns must be selected to fit. Numeric columns in a `TreeTable` use
+Float32. A Float64 matrix preserves the full precision of categorical
+identities through lookup, then represents category codes in Float32. This
+native table is a Mojo adaptation of dataframe metadata.
 
 ```mojo
 from moxie._labels import StringTarget
@@ -270,7 +285,8 @@ var prediction = tree.predict_encoded(encoded)
 averages three bootstrapped members this way.
 
 - `prepare_fit(X, y, sample_weight=None)` accepts a matrix or `TreeTable` and
-  returns `PreparedTreeInput`: encoded `X` (a shared view of numeric input),
+  returns `PreparedTreeInput`: encoded Float32 `X` (a shared view for
+  numerical Float32 matrix input and an owned conversion for Float64 input),
   Float64 targets or class codes, validated caller weights, expanded class-weight
   factors, the missing-value mask, category counts, monotonic signs, `classes`
   and the fitted `TreeInputEncoder`. Preparation never mutates caller data.

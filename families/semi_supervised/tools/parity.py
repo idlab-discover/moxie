@@ -127,7 +127,8 @@ def callable_graph_self_training_cases(training, graph):
             lines += [
                 f'    var graph = {estimator}[DType.{dtype}, CallableRBF[DType.{dtype}]]("callable", affinity=CallableRBF[DType.{dtype}](6.0))',
                 '    var base = GraphClassifierAdapter(graph^)',
-                f'    var model = SelfTrainingClassifier[type_of(base), DType.{dtype}](base^, threshold=.8)',
+                '    var model = SelfTrainingClassifier(base^, threshold=.8)',
+                f'    comptime assert type_of(model) == SelfTrainingClassifier[type_of(base), DType.{dtype}]',
                 '    var cloned = model.__sklearn_clone__()',
                 '    assert_true(not cloned.__sklearn_is_fitted__())',
                 f'    _ = cloned.fit(X, {ints(y)})',
@@ -315,7 +316,7 @@ def logistic_cases(training, logistic):
             lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype) + array('Q', query, dtype)
             lines += [
                 f'    var base = NumericClassifierAdapter(LogisticRegression[DType.{dtype}](C=1.7, tol=1e-9, max_iter=500))',
-                f'    var model = SelfTrainingClassifier[type_of(base), DType.{dtype}](base.copy(), threshold=.8)',
+                '    var model = SelfTrainingClassifier[type_of(base)](base.copy(), threshold=.8)',
                 '    with assert_raises():',
                 '        _ = base.classes()',
                 '    with assert_raises():',
@@ -493,7 +494,7 @@ def direct_svc_cases(training, svc):
             lines += [
                 '    var svc = SVC[Int](gamma=.5, probability=True, random_state=42, tol=1e-8)',
                 f'    var base = SVCAdapter[Int, DType.{dtype}](svc^)',
-                f'    var model = SelfTrainingClassifier[type_of(base), DType.{dtype}](base.copy())',
+                '    var model = SelfTrainingClassifier(base.copy())',
                 '    with assert_raises():',
                 '        _ = base.classes()',
                 '    with assert_raises():',

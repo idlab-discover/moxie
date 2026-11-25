@@ -51,10 +51,10 @@ struct ClassifierAdapter[
     comptime dtype = (
         DType.float32 if Self.E.Input == NDArray[DType.float32] else DType.float64
     )
-    comptime Input = NDArray[Self.dtype]
+    comptime Input = Self.E.Input
     comptime Label = Self.L
     comptime _Weight = (
-        List[Float64] if Self.E.SampleWeight == List[Float64] else Self.Input
+        List[Float64] if Self.E.SampleWeight == List[Float64] else NDArray[Self.dtype]
     )
 
     var estimator: Self.E
@@ -69,7 +69,7 @@ struct ClassifierAdapter[
         out self, var estimator: Self.E, read_classes: _ClassReader[Self.E]
     ):
         comptime assert (
-            Self.E.Input == Self.Input
+            Self.Input == NDArray[DType.float32] or Self.Input == NDArray[DType.float64]
         ), "expected Float32 or Float64 dense features"
         comptime assert (
             Self.E.Target == List[Self.Label]
@@ -91,12 +91,11 @@ struct ClassifierAdapter[
         return Self(self.estimator.__sklearn_clone__(), self._read_classes)
 
     def fit(mut self, X: Self.Input, y: List[Self.Label]) raises:
-        ref features = rebind[Self.E.Input](X)
         comptime if Self.E.Target == List[Self.Label]:
-            _ = self.estimator.fit(features, rebind[Self.E.Target](y))
+            _ = self.estimator.fit(X, rebind[Self.E.Target](y))
         else:
             var target = _label_array(rebind[List[Int]](y))
-            _ = self.estimator.fit(features, rebind[Self.E.Target](target))
+            _ = self.estimator.fit(X, rebind[Self.E.Target](target))
 
     @staticmethod
     def _labels[T: Movable](var values: T) raises -> List[Self.Label]:
@@ -115,7 +114,7 @@ struct ClassifierAdapter[
         return Self._labels(self._read_classes(self.estimator))
 
     def predict(self, X: Self.Input) raises -> List[Self.Label]:
-        return Self._labels(self.estimator.predict(rebind[Self.E.Input](X)))
+        return Self._labels(self.estimator.predict(X))
 
     @staticmethod
     def _response[T: Movable](var values: T) raises -> NDArray[DType.float64]:
@@ -134,28 +133,27 @@ struct ClassifierAdapter[
             return response.astype[DType.float64]()
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
-        return Self._response(self.estimator.predict_proba(rebind[Self.E.Input](X)))
+        return Self._response(self.estimator.predict_proba(X))
 
     def predict_log_proba(
         self, X: Self.Input
     ) raises -> NDArray[DType.float64] where conforms_to(Self.E, LogProbabilityPredictor):
-        return Self._response(self.estimator.predict_log_proba(rebind[Self.E.Input](X)))
+        return Self._response(self.estimator.predict_log_proba(X))
 
     def decision_function(
         self, X: Self.Input
     ) raises -> NDArray[DType.float64] where conforms_to(Self.E, DecisionFunction):
-        return Self._response(self.estimator.decision_function(rebind[Self.E.Input](X)))
+        return Self._response(self.estimator.decision_function(X))
 
     def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64:
-        ref features = rebind[Self.E.Input](X)
         # The locked compiler needs an empty Optional with a known destructor.
         var no_weights = Optional[Self._Weight]()
         ref weights = rebind[Optional[Self.E.SampleWeight]](no_weights)
         comptime if Self.E.Target == List[Self.Label]:
-            return self.estimator.score(features, rebind[Self.E.Target](y), weights)
+            return self.estimator.score(X, rebind[Self.E.Target](y), weights)
         else:
             var target = _label_array(rebind[List[Int]](y))
-            return self.estimator.score(features, rebind[Self.E.Target](target), weights)
+            return self.estimator.score(X, rebind[Self.E.Target](target), weights)
 
 
 comptime NumericClassifierAdapter[

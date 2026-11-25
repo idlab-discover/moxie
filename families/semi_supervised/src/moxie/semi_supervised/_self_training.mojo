@@ -79,7 +79,9 @@ struct SelfTrainingParams[E: ProbabilisticEstimatorAdapter & Deinitable](Copyabl
 
 struct SelfTrainingClassifier[
     E: ProbabilisticEstimatorAdapter & Deinitable = MissingEstimator,
-    dtype: DType = DType.float64,
+    dtype: DType = (
+        DType.float32 if E.Input == NDArray[DType.float32] else DType.float64
+    ),
 ](
     Copyable, Movable, SupervisedEstimator,
     Predictor where conforms_to(E, PredictingEstimatorAdapter),
@@ -89,13 +91,14 @@ struct SelfTrainingClassifier[
     LogProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter & LogProbabilityEstimatorAdapter),
     DecisionFunction where conforms_to(E, DecisionEstimatorAdapter),
 ):
-    comptime Input = NDArray[Self.dtype]
+    comptime Input = Self.E.Input
+    comptime _DenseInput = NDArray[Self.dtype]
     comptime Label = Self.E.Label
     comptime Target = List[Int] if Self.Label == Int else List[Optional[Self.Label]]
     comptime Prediction = List[Self.Label]
     comptime Probabilities = NDArray[DType.float64]
     comptime Decision = NDArray[DType.float64]
-    comptime SampleWeight = NDArray[Self.dtype]
+    comptime SampleWeight = Self.Input
     comptime Params = SelfTrainingParams[Self.E]
     var estimator: Optional[Self.E]
     var threshold: Float64
@@ -114,7 +117,7 @@ struct SelfTrainingClassifier[
     var _fitted: Bool
 
     def __init__(out self, var estimator: Optional[Self.E] = None, threshold: Float64 = 0.75, criterion: String = "threshold", k_best: Int = 10, max_iter: Optional[Int] = Optional(10), verbose: Bool = False):
-        comptime assert Self.E.Input == Self.Input, "adapter input must match the selected dense dtype"
+        comptime assert Self.Input == Self._DenseInput, "adapter input must match the selected dense dtype"
         self.estimator = estimator^
         self.threshold = threshold
         self.criterion = criterion
@@ -168,11 +171,12 @@ struct SelfTrainingClassifier[
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
 
-    def _rows(self, X: Self.Input, indices: List[Int]) raises -> Self.Input:
-        var result = zeros[Self.dtype](Shape(len(indices), X.shape[1]))
+    def _rows(self, X: Self.Input, indices: List[Int]) raises -> Self._DenseInput:
+        ref features = rebind[Self._DenseInput](X)
+        var result = zeros[Self.dtype](Shape(len(indices), features.shape[1]))
         for i in range(len(indices)):
-            for j in range(X.shape[1]):
-                result.unsafe_set(i * X.shape[1] + j, X.unsafe_get(indices[i] * Int(X.strides[0]) + j * Int(X.strides[1])))
+            for j in range(features.shape[1]):
+                result.unsafe_set(i * features.shape[1] + j, features.unsafe_get(indices[i] * Int(features.strides[0]) + j * Int(features.strides[1])))
         return result^
 
     def _fit_labeled(mut self, X: Self.Input) raises:
@@ -183,7 +187,7 @@ struct SelfTrainingClassifier[
                 indices.append(i)
                 labels.append(self.transduction_[i].value().copy())
         var selected = self._rows(X, indices)
-        self.estimator_.value().fit(rebind[Self.E.Input](selected), labels)
+        self.estimator_.value().fit(rebind[Self.Input](selected), labels)
         self.classes_ = self.estimator_.value().classes()
         var encoding = ClassEncoding(self.classes_)
         _ = encoding.encode(self.transduction_)
@@ -205,7 +209,8 @@ struct SelfTrainingClassifier[
 
     def _fit(mut self, X: Self.Input, y: List[Optional[Self.Label]]) raises:
         self._fitted = False
-        validate_features(X, len(y))
+        ref features = rebind[Self._DenseInput](X)
+        validate_features(features, len(y))
         if not self.estimator:
             raise Error("ValueError: an explicit probabilistic estimator is required")
         if not isfinite(self.threshold) or self.threshold < 0 or self.threshold >= 1 or self.k_best < 1:
@@ -218,7 +223,7 @@ struct SelfTrainingClassifier[
         self.transduction_ = y.copy()
         self.labeled_iter_ = List[Int]()
         self.n_iter_ = 0
-        self.n_features_in_ = X.shape[1]
+        self.n_features_in_ = features.shape[1]
         self.termination_condition_ = ""
         var remaining = 0
         for label in y:
@@ -247,7 +252,9 @@ struct SelfTrainingClassifier[
                 if not self.transduction_[i]:
                     indices.append(i)
             var query = self._rows(X, indices)
-            var probabilities = self.estimator_.value().predict_proba(rebind[Self.E.Input](query))
+            var probabilities = self.estimator_.value().predict_proba(
+                rebind[Self.Input](query)
+            )
             validate_probability_shape(probabilities, remaining, len(self.classes_))
             var confidence = List[Float64]()
             var predicted = List[Int]()
@@ -295,23 +302,24 @@ struct SelfTrainingClassifier[
     def _check(self, X: Self.Input) raises:
         if not self._fitted:
             raise Error("NotFittedError: fit SelfTrainingClassifier first")
-        validate_features(X, X.shape[0] if X.ndim == 2 else 0)
-        if X.shape[1] != self.n_features_in_:
+        ref features = rebind[Self._DenseInput](X)
+        validate_features(features, features.shape[0] if features.ndim == 2 else 0)
+        if features.shape[1] != self.n_features_in_:
             raise Error("ValueError: feature count differs from fit")
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         self._check(X)
-        var probabilities = self.estimator_.value().predict_proba(rebind[Self.E.Input](X))
-        validate_probability_shape(probabilities, X.shape[0], len(self.classes_))
+        var probabilities = self.estimator_.value().predict_proba(X)
+        validate_probability_shape(probabilities, rebind[Self._DenseInput](X).shape[0], len(self.classes_))
         return probabilities^
 
     def predict(self, X: Self.Input) raises -> List[Self.Label] where conforms_to(Self.E, PredictingEstimatorAdapter):
         self._check(X)
-        return self.estimator_.value().predict(rebind[Self.E.Input](X))
+        return self.estimator_.value().predict(X)
 
     def _score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
         self._check(X)
-        return self.estimator_.value().score(rebind[Self.E.Input](X), y)
+        return self.estimator_.value().score(X, y)
 
     def score(
         self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
@@ -320,22 +328,22 @@ struct SelfTrainingClassifier[
         if sample_weight:
             raise Error("ValueError: self-training score does not route sample_weight")
         comptime if Self.Label == Int:
-            return self.estimator_.value().score(rebind[Self.E.Input](X), rebind[List[Self.Label]](y))
+            return self.estimator_.value().score(X, rebind[List[Self.Label]](y))
         else:
             var labels = List[Self.Label](capacity=len(y))
             for label in rebind[List[Optional[Self.Label]]](y):
                 if not label:
                     raise Error("ValueError: self-training score requires a label for every row")
                 labels.append(label.value().copy())
-            return self.estimator_.value().score(rebind[Self.E.Input](X), labels)
+            return self.estimator_.value().score(X, labels)
 
     def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64 where Self.Label != Int and conforms_to(Self.E, ScoringEstimatorAdapter):
         return self._score(X, y)
 
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, LogProbabilityEstimatorAdapter):
         self._check(X)
-        return self.estimator_.value().predict_log_proba(rebind[Self.E.Input](X))
+        return self.estimator_.value().predict_log_proba(X)
 
     def decision_function(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, DecisionEstimatorAdapter):
         self._check(X)
-        return self.estimator_.value().decision_function(rebind[Self.E.Input](X))
+        return self.estimator_.value().decision_function(X)

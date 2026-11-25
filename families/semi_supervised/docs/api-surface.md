@@ -77,12 +77,14 @@ from moxie._nb_gaussian import GaussianNB
 from moxie.semi_supervised import SelfTrainingClassifier, GaussianNBAdapter
 
 var base = GaussianNBAdapter(GaussianNB())
-var model = SelfTrainingClassifier[type_of(base)](base.copy(), threshold=0.75)
+var model = SelfTrainingClassifier(base^, threshold=0.75)
 model.fit(X, labels)
 var probabilities = model.predict_proba(X)
 ```
 
-Pass an explicit estimator adapter. The missing-estimator default raises at fit.
+Pass an explicit estimator adapter. The wrapper infers Float32 or Float64
+features from the adapter's input type. You can also specify the matching
+dtype as the second type parameter. The missing-estimator default raises at fit.
 Defaults are `threshold=0.75`, `criterion="threshold"`, `k_best=10`,
 `max_iter=10`, and `verbose=False`. `max_iter=None` continues until all samples
 are labeled or an iteration adds none. Zero iterations still fit the estimator
@@ -139,8 +141,7 @@ prediction, probabilities, log probabilities, decision values, and scoring
 delegate to logistic regression. Probabilities and decision values use the
 self-training Float64 output contract, with the binary decision vector and
 multiclass decision matrix following the underlying classifier. For Float32
-features, construct `LogisticRegression[DType.float32]()` and specify
-`DType.float32` as the second type parameter of `SelfTrainingClassifier`.
+features, wrap `LogisticRegression[DType.float32]()`.
 
 `CalibratedClassifierAdapter` accepts a native
 `CalibratedClassifierCV` whose base implements `CalibrationEstimator`. It
@@ -183,8 +184,7 @@ values, and scoring to SVC. It returns classes in SVC's probability-column
 order and keeps labels in their native type. Integer targets accept the `-1`
 sentinel. String labels use `SVC[String]` and `List[Optional[String]]`, with
 `None` for unlabeled rows. For Float32 features, use
-`SVCAdapter[Int, DType.float32]` and the matching second type parameter on
-`SelfTrainingClassifier`. Native SVC widens those features to Float64.
+`SVCAdapter[Int, DType.float32]`. Native SVC widens those features to Float64.
 Use a built-in feature kernel. Precomputed Gram matrices require slicing
 both axes during pseudo-labeling, and callable kernels require the separate
 SVC provider API. SVC requires `probability=True` when self-training runs
@@ -237,14 +237,13 @@ _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
 The adapter accepts dense Float32 or Float64 features and list targets, or
-rank-one `NDArray[DType.int64]` targets for integer labels. Pass the matching
-feature dtype as the second `SelfTrainingClassifier` type parameter for
-Float32. The adapter uses `get_classes()` to preserve probability-column
-order. It returns predictions as a list of labels and widens Float32
-probabilities to Float64, materializing strided views before conversion. Score
-delegates to the classifier without sample weights. Log probabilities and
-decision values are available when the classifier implements the corresponding
-trait with dense Float32 or Float64 outputs.
+rank-one `NDArray[DType.int64]` targets for integer labels. The adapter uses
+`get_classes()` to preserve probability-column order. It returns predictions
+as a list of labels and widens Float32 probabilities to Float64, materializing
+strided views before conversion. Score delegates to the classifier without
+sample weights. Log probabilities and decision values are available when the
+classifier implements the corresponding trait with dense Float32 or Float64
+outputs.
 The adapter can pass an empty optional weight in the feature array type or
 `List[Float64]`, depending on the base classifier's score signature.
 `NumericClassifierAdapter` selects the integer-label specialization.

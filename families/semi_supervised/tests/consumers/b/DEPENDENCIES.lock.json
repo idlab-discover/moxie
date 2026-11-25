@@ -30,6 +30,7 @@
         "docs/interfaces.md": null,
         "src/moxie/__init__.mojo": null,
         "src/moxie/base.mojo": null,
+        "src/moxie/_feature_metadata.mojo": null,
         "src/moxie/warnings.mojo": null,
         "src/moxie/utils/__init__.mojo": null,
         "src/moxie/utils/validation.mojo": null,
@@ -45,6 +46,9 @@
       },
       "id": "moxie",
       "modules": {
+        "moxie._feature_metadata": {
+          "file": "src/moxie/_feature_metadata.mojo"
+        },
         "moxie.base": {
           "file": "src/moxie/base.mojo"
         },

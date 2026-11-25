@@ -19,7 +19,9 @@ Float64 promotion. Dense `AgglomerativeClustering`, `FeatureAgglomeration`, `lin
 `ward_tree` are integrated; see the [API](../algorithms/agglomerative/docs/api.md).
 Dense `Birch` provides CF-tree fitting, streaming updates, prediction, and
 subcluster-distance transforms; see its [API](../algorithms/birch/docs/api.md).
-Other public estimators remain deferred: `HDBSCAN`, `SpectralClustering`,
+Dense [HDBSCAN](../algorithms/hdbscan/docs/api.md) supports feature and precomputed
+inputs, nonfinite row labels, weighted centers and DBSCAN* cuts.
+Other public estimators remain deferred: `SpectralClustering`,
 `spectral_clustering`, `SpectralBiclustering` and `SpectralCoclustering` are not
 exported. The centroid engine is in `shared/centroid_engine`.
 All child exports and their owners are listed in [plumbing.md](plumbing.md).
@@ -32,8 +34,7 @@ by `session-plan/SPARSITY-SCOPE.md`. Source: sklearn cluster `_kmeans.py`,
 clustering user guide at the pinned reference revision. Dependencies impose the
 same sparse exclusion; no local substitute or automatic densification is allowed.
 Dense algorithms beyond affinity propagation, KMeans, MiniBatchKMeans, BisectingKMeans,
-DBSCAN, MeanShift, OPTICS, Birch, and agglomerative clustering remain future scope. DBSCAN consumes live neighbor radius indices. HDBSCAN nonfinite-row labels remain supported
-by the contracts. Sparse absence does not defer dense SVD/eigen requirements.
+DBSCAN, HDBSCAN, MeanShift, OPTICS, Birch, and agglomerative clustering remain future scope. DBSCAN consumes live neighbor radius indices. Sparse absence does not defer dense SVD/eigen requirements.
 
 AffinityPropagation supports its default Euclidean mode. An integer seed is
 self-contained; `random_state=None` requires an explicit mutable application RNG.
@@ -48,10 +49,10 @@ Validation commands: `PIXI_CACHE_DIR=$PWD/.pixi/pixi-cache pixi run build` and
 assembled package and two isolated consumers. Test covers Float32/Float64,
 rank/feature/empty errors, label noise policies, malformed trees/graphs,
 copy isolation, shared views, shared RNG, existing lifecycle/capability tests,
-negative import of unimplemented HDBSCAN, absence of DBSCAN.predict and OPTICS.predict, and
+negative import of unimplemented SpectralClustering, absence of DBSCAN.predict and OPTICS.predict, and
 missing-source/ownership/export conflicts. Native checks use exact equality on small representable values.
 `pixi run parity` builds the family package and compares AffinityPropagation,
-KMeans, MiniBatchKMeans, BisectingKMeans, DBSCAN, MeanShift, OPTICS, and agglomerative clustering against the local scikit-learn source in both dtypes, recording
+KMeans, MiniBatchKMeans, BisectingKMeans, DBSCAN, HDBSCAN, MeanShift, OPTICS, and agglomerative clustering against the local scikit-learn source in both dtypes, recording
 results in `builds/parity.json`, `builds/kmeans-parity.json`,
 `builds/minibatch-parity.json`, `builds/bisecting-parity.json`, `builds/dbscan-parity.json`, `builds/mean_shift-parity.json`, `builds/optics-parity.json`, and `builds/agglomerative-parity.json`. DBSCAN compares original sklearn fit/expansion with
 independent SciPy radius membership; it does not claim full query-engine parity

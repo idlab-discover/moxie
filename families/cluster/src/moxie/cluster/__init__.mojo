@@ -11,7 +11,6 @@ from ._affinity_propagation import AffinityPropagation, affinity_propagation
 
 # Deferred public scikit-learn API declarations.
 from ._api import (
-    HDBSCAN,
     SpectralBiclustering,
     SpectralClustering,
     SpectralCoclustering,
@@ -23,6 +22,7 @@ from ._mini_batch_kmeans import MiniBatchKMeans
 from ._bisect_k_means import BisectingKMeans
 
 from ._dbscan import DBSCAN, dbscan
+from ._hdbscan import HDBSCAN
 
 from ._mean_shift import MeanShift, mean_shift, estimate_bandwidth, get_bin_seeds
 

@@ -3,6 +3,7 @@
 
 import numojo as nm
 from std.math import isfinite, isnan, max, min
+from moxie.cluster._agglomerative import _root
 from moxie.cluster._contracts import Labels, MergeTree
 
 
@@ -296,3 +297,46 @@ def tree_to_labels(
     return _label_points(
         condensed, clusters, allow_single_cluster, cluster_selection_epsilon
     )
+
+
+def _union_at_cut(mut parents: List[Int], mut ranks: List[Int], left: Int, right: Int):
+    var a = _root(parents, left)
+    var b = _root(parents, right)
+    if ranks[a] < ranks[b]:
+        parents[a] = b
+    else:
+        parents[b] = a
+        if ranks[a] == ranks[b]:
+            ranks[a] += 1
+
+
+def labels_at_cut(tree: MergeTree, cut: Float64, min_cluster_size: Int) raises -> Labels:
+    """Cut fitted linkage using the reference's strict cutoff and root-ID order."""
+    var n = tree.n_leaves
+    var node_count = 2 * n - 1
+    ref heights = tree.distances.value()
+    var parents = List[Int](capacity=node_count)
+    var ranks = List[Int](length=node_count, fill=0)
+    for i in range(node_count):
+        parents.append(i)
+    for row in range(n - 1):
+        if heights.item(row) < cut:
+            _union_at_cut(parents, ranks, Int(tree.children.item(row, 0)), n + row)
+            _union_at_cut(parents, ranks, Int(tree.children.item(row, 1)), n + row)
+
+    var sizes = List[Int](length=node_count, fill=0)
+    var labels = nm.empty[DType.int64](nm.Shape(n))
+    for i in range(n):
+        var root = _root(parents, i)
+        sizes[root] += 1
+        labels.unsafe_set(i, Int64(root))
+
+    var next_label = 0
+    var root_labels = List[Int](length=node_count, fill=-1)
+    for root in range(node_count):
+        if sizes[root] > 0 and sizes[root] >= min_cluster_size:
+            root_labels[root] = next_label
+            next_label += 1
+    for i in range(n):
+        labels.unsafe_set(i, Int64(root_labels[Int(labels.unsafe_get(i))]))
+    return labels^

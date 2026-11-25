@@ -24,7 +24,7 @@ the family source imports and the live build manifests route both names to
 have been removed. See the [native API](../algorithms/affinity/docs/api.md).
 
 Other algorithm names remain source declarations and are excluded from the
-assembled runtime exports: `HDBSCAN`, `SpectralClustering`, `spectral_clustering`,
+assembled runtime exports: `SpectralClustering`, `spectral_clustering`,
 `SpectralBiclustering`, and `SpectralCoclustering` are deferred. The normal family build compiles the declaration
 modules as well as the implemented runtime. `pixi run test` includes the existing
 affinity/KMeans contracts and two isolated consumers that exchange fitted estimators;
@@ -41,6 +41,9 @@ declaration is removed. See the [MiniBatchKMeans API](../algorithms/minibatch/do
 `BisectingKMeans` routes to `moxie.cluster._bisect_k_means` in source exports
 and assembled manifests. Its deferred declaration is removed. See the
 [dense native API](../algorithms/bisecting/docs/api.md).
+
+`HDBSCAN` routes to `moxie.cluster._hdbscan`. See the
+[dense native API](../algorithms/hdbscan/docs/api.md) for fit and cut behavior.
 
 `DBSCAN` and `dbscan` route to `moxie.cluster._dbscan`; their deferred declarations
 are removed. See the [dense native API](../algorithms/dbscan/docs/api.md).

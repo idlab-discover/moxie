@@ -63,7 +63,7 @@ def check_integration():
             assert (ROOT/'builds/deps'/destination).read_bytes() == (owner/source).read_bytes()
         exports.update(project['exports']['packages'].get('moxie.cluster', {}))
     assert exports == json.loads((ROOT/'EXPORTS.json').read_text())['packages']['moxie.cluster']
-    for name in ('HDBSCAN', 'SpectralClustering', 'SpectralBiclustering', 'SpectralCoclustering'):
+    for name in ('SpectralClustering', 'SpectralBiclustering', 'SpectralCoclustering'):
         assert name not in exports
     print('PASS: core cluster owners, source bytes, licenses and supported exports', flush=True)
 
@@ -93,6 +93,8 @@ def build(c=ROOT):
         compile_one(c,ROOT/'algorithms/optics/tests/driver.mojo','optics_driver')
         compile_one(c,ROOT/'algorithms/dbscan/tests/test_dbscan.mojo','test_dbscan')
         compile_one(c,ROOT/'algorithms/dbscan/tests/driver.mojo','dbscan_driver')
+        for kind in ('estimator', 'feature', 'hierarchy', 'tree'):
+            compile_one(c, ROOT/f'algorithms/hdbscan/tests/{kind}_driver.mojo', f'hdbscan_{kind}_driver')
         compile_one(c,MINIBATCH/'tests/test_minibatch.mojo','test_minibatch')
         compile_one(c,MINIBATCH/'tests/driver.mojo','minibatch_driver')
         compile_one(c,KMEANS/'tests/driver.mojo','kmeans_driver')
@@ -115,6 +117,7 @@ def test(c=ROOT):
     run(ROOT/'builds/test_agglomerative')
     run(ROOT/'builds/test_optics')
     run(ROOT/'builds/test_dbscan')
+    run(ROOT/'builds/hdbscan_estimator_driver', 'contracts')
     run(ROOT/'builds/test_mean_shift')
     for child in CONSUMERS:
         test(child)
@@ -122,7 +125,7 @@ def test(c=ROOT):
         for module,owner in [('moxie._dense','numerics'),('moxie._random','random'),('moxie.cluster._contracts','cluster'),('moxie.cluster._affinity_propagation','affinity'),('moxie.cluster._centroid_engine','centroid_engine'),('moxie.cluster._kmeans','kmeans'),('moxie.cluster._mini_batch_kmeans','minibatch'),('moxie.cluster._birch','birch'),('moxie.cluster._bisect_k_means','bisecting'),('moxie.cluster._agglomerative','agglomerative'),('moxie.cluster._optics','optics'),('moxie.cluster._dbscan','dbscan'),('moxie.cluster._mean_shift','mean_shift'),('moxie.neighbors._unsupervised','neighbors.nearest')]:
             assert report['modules'][module]==[owner]
         assert 'moxie.consumer_a' in report['modules'] and 'moxie.consumer_b' in report['modules']
-    for source,expected in [('missing_predict.mojo',"required function 'predict' is not implemented"),('missing_algorithm.mojo','HDBSCAN'),('dbscan_predict.mojo',"'DBSCAN' value has no attribute 'predict'"),('agglomerative_predict.mojo',"'AgglomerativeClustering' value has no attribute 'predict'"),('feature_fit_predict.mojo',"'FeatureAgglomeration' value has no attribute 'fit_predict'"),('optics_predict.mojo',"'OPTICS' value has no attribute 'predict'")]:
+    for source,expected in [('missing_predict.mojo',"required function 'predict' is not implemented"),('missing_algorithm.mojo','SpectralClustering'),('dbscan_predict.mojo',"'DBSCAN' value has no attribute 'predict'"),('agglomerative_predict.mojo',"'AgglomerativeClustering' value has no attribute 'predict'"),('feature_fit_predict.mojo',"'FeatureAgglomeration' value has no attribute 'fit_predict'"),('optics_predict.mojo',"'OPTICS' value has no attribute 'predict'")]:
         proc=run('mojo','build','-I',ROOT/'builds/deps',ROOT/'tests/compile_fail'/source,'-o',ROOT/'builds/invalid',capture=True,check=False)
         assert proc.returncode and expected in proc.stderr,proc.stderr
     c=CONSUMERS[0]
@@ -168,5 +171,7 @@ if __name__=='__main__':
         run(sys.executable,ROOT/'algorithms/agglomerative/tests/parity.py')
         run(sys.executable,ROOT/'algorithms/optics/tests/parity.py')
         run(sys.executable,ROOT/'algorithms/dbscan/tests/parity.py')
+        for kind in ('estimator', 'feature', 'hierarchy', 'tree'):
+            run(sys.executable, ROOT/f'algorithms/hdbscan/tests/{kind}_parity.py')
         run(sys.executable,ROOT/'algorithms/mean_shift/tests/parity.py')
     elif action!='build': raise ValueError(action)

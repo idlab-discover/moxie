@@ -32,8 +32,7 @@ algorithm="auto", leaf_size=40)` takes the neighbors family's typed
 `Metric[DType.float64]` and a finite Float32 or Float64 NuMojo feature matrix.
 The kernel borrows contiguous Float64 data, and packs Float32 or strided
 data into a contiguous Float64 buffer. It returns an owned `MergeTree`.
-NaN and infinite feature rows raise at this kernel boundary. The estimator
-will handle filtering and remapping before and after this call.
+NaN and infinite feature rows raise at this kernel boundary. The [estimator](api.md) handles filtering and remapping around this call.
 
 - `brute` computes pairwise distances on demand. Both the core distances and
   pair distances use the same alpha scaling, and the diagonal contributes

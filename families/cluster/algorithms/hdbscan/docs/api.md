@@ -1,0 +1,83 @@
+# Dense HDBSCAN
+
+Import `HDBSCAN` from `moxie.cluster`. It accepts two-dimensional Float64
+(default) or Float32 (`HDBSCAN[DType.float32]`) NuMojo arrays, including
+strided views. The default constructor uses `min_cluster_size=5`,
+`min_samples=None` (use `min_cluster_size`), `metric="euclidean"`,
+`algorithm="auto"` and `cluster_selection_method="eom"`. The estimator
+supports dense feature and precomputed input, `alpha`, selection epsilon,
+EOM maximum cluster size, leaf selection and single-cluster mode. See
+[linkage](linkage.md) for distance and backend behavior.
+
+```mojo
+from moxie.cluster import HDBSCAN
+
+# With X a rank-2 Float64 NDArray:
+var model = HDBSCAN(min_cluster_size=5, store_centers="both", copy=True)
+var labels = model.fit_predict(X)
+var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
+```
+
+- `fit(X, y=None)` returns a borrow of the fitted estimator. `fit_predict`
+  returns independent labels. Both ignore the optional target. Clone copies
+  configuration into an unfitted estimator. A successful refit replaces the
+  hierarchy, learned arrays and warning records. A failed fit preserves them.
+- `labels_` uses the clustering family's Int64 storage. The pinned reference
+  uses platform integers for finite input and Int32 after nonfinite remapping.
+  `probabilities_` stores Float64 strengths. Noise is −1 with strength 0.
+  Positive or negative infinity alone yields −2 with strength 0. NaN and rows
+  containing both signs of infinity yield −3 with NaN strength. The native
+  scan classifies elements directly, so finite elements whose sum overflows
+  stay eligible for clustering.
+- `n_features_in_` records the original column count. `centroids_` and
+  `medoids_` are optional Float64 arrays of shape
+  `(n_clusters, n_features)`. Centroids average rows weighted by membership,
+  and medoids minimize membership-weighted distance to the cluster. Medoid
+  search evaluates distances one row at a time, retaining no pairwise matrix.
+  It reuses the neighbors metric and brute Bray–Curtis distance. Numax dense
+  row sums would require a pairwise distance matrix or additional row buffers.
+  Centers require feature input. The pinned reference indexes a filtered array
+  with a raw-row mask when a center is requested after excluding feature rows.
+  Where that reference raises `IndexError`, the native estimator raises a
+  descriptive Mojo error with the same prefix.
+- `dbscan_clustering` requires a fitted model and takes a strict cut
+  (`merge_distance < cut_distance`). It labels components by ascending
+  union-find root ID and preserves −2 and −3 labels. The default minimum size
+  is 5. Its Int64 result is independent of `labels_`.
+- `get_params` returns `HDBSCANParams`. Supply that record or use named
+  updates to `set_params`. To clear a nullable value, supply the inner
+  empty optional, for example `set_params(min_samples=Optional[Int]())`.
+  `metric_params` holds a Float64 neighbors `Metric` with a name matching
+  the declared metric after canonicalization. The typed Minkowski metric
+  supplies a default power of 2.
+- `copy` accepts a boolean or the pinned default `"warn"`. The native input
+  is borrowed for all values, including `copy=False` on precomputed input.
+  The configuration record calls this field `copy_input` to keep its Mojo
+  `copy()` method available. The named mutation accepts a typed
+  `HDBSCANCopy` from `moxie.cluster._hdbscan`. Default-copy and disconnected
+  minimum spanning tree warnings are available in `fit_warnings`.
+- `n_jobs` is retained as configuration. The current linkage and center
+  kernels run serially. The estimator raises on zero for feature input.
+  This native API uses the shared dense metrics and Mojo estimator traits.
+  Python dictionaries, arbitrary Python callables, automatic feature name
+  extraction and metadata routing are outside the native interface.
+
+## Focused validation
+
+With the locked Mojo 1.0.0 and MAX 26.5.0 environment active, run from the
+repository root:
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -B -c 'import sys; sys.path.insert(0, "families/cluster/tools"); import check; check.assemble(check.ROOT, check.ROOT / "DEPENDENCIES.json"); check.check_integration(); check.compile_one(check.ROOT, check.ROOT / "algorithms/hdbscan/tests/estimator_driver.mojo", "hdbscan_estimator_driver")'
+families/cluster/builds/hdbscan_estimator_driver contracts
+python -B families/cluster/algorithms/hdbscan/tests/estimator_parity.py
+```
+
+The differential test runs the pinned sklearn HDBSCAN class and Cython
+linkage and tree sources. It checks exact labels, cut labels, medoid rows,
+warning categories and result shapes. Center and probability comparisons
+allow 2e-12 relative error for reduction order and decimal output. Centroids
+allow 2e-15 absolute error near zero. Cosine probabilities allow 1e-10 relative
+error because cosine distance subtracts the similarity from one. See
+[tree extraction](tree.md) for the oracle's NumPy compatibility adjustments.

@@ -27,6 +27,9 @@
         "moxie.base": {
           "file": "src/moxie/base.mojo"
         },
+        "moxie.warnings": {
+          "file": "src/moxie/warnings.mojo"
+        },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
         }
@@ -478,6 +481,32 @@
             "compute_optics_graph": "moxie.cluster._optics",
             "cluster_optics_dbscan": "moxie.cluster._optics",
             "cluster_optics_xi": "moxie.cluster._optics"
+          }
+        }
+      }
+    },
+    {
+      "id": "hdbscan",
+      "path": "../../../algorithms/hdbscan",
+      "modules": {
+        "moxie.cluster._hdbscan": {
+          "file": "src/moxie/cluster/_hdbscan.mojo"
+        },
+        "moxie.cluster._hdbscan_linkage": {
+          "file": "src/moxie/cluster/_hdbscan_linkage.mojo"
+        },
+        "moxie.cluster._hdbscan_tree": {
+          "file": "src/moxie/cluster/_hdbscan_tree.mojo"
+        }
+      },
+      "assets": {
+        "licenses/hdbscan-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.cluster": {
+            "HDBSCAN": "moxie.cluster._hdbscan"
           }
         }
       }

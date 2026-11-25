@@ -27,6 +27,9 @@
         "moxie.base": {
           "file": "src/moxie/base.mojo"
         },
+        "moxie.warnings": {
+          "file": "src/moxie/warnings.mojo"
+        },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
         }
@@ -450,6 +453,9 @@
       "id": "hdbscan",
       "path": "algorithms/hdbscan",
       "modules": {
+        "moxie.cluster._hdbscan": {
+          "file": "src/moxie/cluster/_hdbscan.mojo"
+        },
         "moxie.cluster._hdbscan_linkage": {
           "file": "src/moxie/cluster/_hdbscan_linkage.mojo"
         },
@@ -462,7 +468,11 @@
       },
       "exports": {
         "schema": 1,
-        "packages": {}
+        "packages": {
+          "moxie.cluster": {
+            "HDBSCAN": "moxie.cluster._hdbscan"
+          }
+        }
       }
     },
     {

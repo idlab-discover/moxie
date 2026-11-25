@@ -4,7 +4,7 @@ Owned by `moxie/families/cluster`. The standalone checkout is retired.
 
 Pure Mojo clustering library derived from moxie `scaffold-v1.1` (`4843da32ff0f`).
 The family build exports dense `AffinityPropagation`, `affinity_propagation`,
-`KMeans`, `k_means`, `kmeans_plusplus`, `MiniBatchKMeans`, `BisectingKMeans`, `DBSCAN`, `dbscan`, `MeanShift`, `mean_shift`, `estimate_bandwidth`, `get_bin_seeds`, `OPTICS`, `compute_optics_graph`, `cluster_optics_dbscan`, `cluster_optics_xi`, `AgglomerativeClustering`,
+`KMeans`, `k_means`, `kmeans_plusplus`, `MiniBatchKMeans`, `BisectingKMeans`, `DBSCAN`, `dbscan`, `HDBSCAN`, `MeanShift`, `mean_shift`, `estimate_bandwidth`, `get_bin_seeds`, `OPTICS`, `compute_optics_graph`, `cluster_optics_dbscan`, `cluster_optics_xi`, `AgglomerativeClustering`,
 `FeatureAgglomeration`, `linkage_tree`, `ward_tree`, and `Birch` from `moxie.cluster`.
 See the [KMeans API](algorithms/kmeans/docs/api.md) for weighted initialization,
 Lloyd/Elkan fitting, native interfaces and numerical limits. Private centroid
@@ -13,6 +13,8 @@ documents weighted batch fitting and incremental `partial_fit`;
 [examples/minibatch.mojo](examples/minibatch.mojo) shows streaming usage.
 Dense [DBSCAN](algorithms/dbscan/docs/api.md) supports signed sample weights,
 radius-query backends and precomputed distances; see [the example](examples/dbscan.mojo).
+Dense [HDBSCAN](algorithms/hdbscan/docs/api.md) supports feature and precomputed
+inputs, membership strengths, weighted centers and DBSCAN* cuts.
 Dense [MeanShift](algorithms/mean_shift/docs/api.md) provides bandwidth estimation,
 bin seeds, iterative shifting, center merging and prediction; see [the example](examples/mean_shift.mojo).
 Dense [OPTICS](algorithms/optics/docs/api.md) provides reachability ordering, Xi hierarchy
@@ -34,7 +36,7 @@ pixi run python families/cluster/tools/check.py start
 
 `start` clusters a six-point dataset with AffinityPropagation. Family conformance probes live only
 in tests and deliberately raise for algorithm operations. `test` also runs the
-AffinityPropagation, KMeans, MiniBatchKMeans, BisectingKMeans, DBSCAN, MeanShift, OPTICS, Birch, and agglomerative contracts across two isolated consumers.
+AffinityPropagation, KMeans, MiniBatchKMeans, BisectingKMeans, DBSCAN, HDBSCAN, MeanShift, OPTICS, Birch, and agglomerative contracts across two isolated consumers.
 `parity` compares the family-built executable with the local scikit-learn reference.
 
 ```mojo

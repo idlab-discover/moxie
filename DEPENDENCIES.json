@@ -2543,6 +2543,9 @@
       "id": "hdbscan",
       "path": "families/cluster/algorithms/hdbscan",
       "modules": {
+        "moxie.cluster._hdbscan": {
+          "file": "src/moxie/cluster/_hdbscan.mojo"
+        },
         "moxie.cluster._hdbscan_linkage": {
           "file": "src/moxie/cluster/_hdbscan_linkage.mojo"
         },
@@ -2555,7 +2558,11 @@
       },
       "exports": {
         "schema": 1,
-        "packages": {}
+        "packages": {
+          "moxie.cluster": {
+            "HDBSCAN": "moxie.cluster._hdbscan"
+          }
+        }
       }
     },
     {

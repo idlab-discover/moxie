@@ -178,6 +178,16 @@ def _brute_braycurtis(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Fl
     return numerator / denominator
 
 
+def brute_feature_distance(
+    X: nm.NDArray[DType.float64], metric: Metric[DType.float64], i: Int, j: Int
+) raises -> Float64:
+    if i == j:
+        return 0
+    if metric.name == "braycurtis":
+        return _brute_braycurtis(X, i, j)
+    return metric.distance(X, i, X, j)
+
+
 def _feature_hierarchy(
     X: nm.NDArray[DType.float64],
     min_samples: Int,
@@ -204,13 +214,7 @@ def _feature_hierarchy(
     if backend == "brute":
         var prepared = metric.self_query_metric(X)
         def brute_distance(i: Int, j: Int) raises {imm X, imm prepared, imm alpha} -> Float64:
-            if i == j:
-                return 0
-            var value = (
-                _brute_braycurtis(X, i, j)
-                if prepared.name == "braycurtis"
-                else prepared.distance(X, i, X, j)
-            )
+            var value = brute_feature_distance(X, prepared, i, j)
             if isnan(value) or value < 0:
                 raise Error("ValueError: HDBSCAN metric produced an undefined or negative distance")
             return value / alpha

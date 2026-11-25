@@ -109,7 +109,7 @@ Paths identify internal projects; scope.md distinguishes implemented and deferre
 | algorithms/agglomerative | AgglomerativeClustering, FeatureAgglomeration, linkage_tree, ward_tree | neighbors.nearest |
 | algorithms/dbscan | DBSCAN, dbscan | neighbors.nearest |
 | algorithms/optics | OPTICS, compute_optics_graph, cluster_optics_dbscan, cluster_optics_xi | neighbors.nearest |
-| algorithms/hdbscan | Dense feature and precomputed hierarchy and flat cluster extraction | cluster.agglomerative, cluster.centroid_engine, neighbors.nearest |
+| algorithms/hdbscan | HDBSCAN, dense hierarchy and flat cluster extraction | cluster.agglomerative, cluster.centroid_engine, neighbors.nearest |
 | algorithms/mean_shift | MeanShift, mean_shift, estimate_bandwidth, get_bin_seeds | neighbors.nearest |
 | algorithms/birch | Birch | cluster.agglomerative |
 | algorithms/spectral | SpectralClustering, spectral_clustering | manifold.spectral, cluster.kmeans |

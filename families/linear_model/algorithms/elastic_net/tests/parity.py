@@ -87,20 +87,71 @@ path_cases += [
     if case['mode'] in ('one-iteration', 'positive', 'explicit')
 ]
 
+# Exercise computed and supplied Gram fits, including both outcomes when
+# centering invalidates the caller's matrix and the weighted gallery workflow.
+gram_cases = []
+for c in cases:
+    if c['mode'] not in ('weighted', 'positive', 'no-intercept', 'warm', 'one-iteration', 'zero-target'):
+        continue
+    gram_cases.append(dict(c, id='computed-gram-' + c['id'], precompute=True))
+    if c['name'] == 'constant' or c['mode'] not in ('no-intercept', 'weighted', 'warm', 'one-iteration'):
+        continue
+    X = c['X']
+    sw = c['sw']
+    weights = np.ones(X.shape[0], dtype=X.dtype) if sw is None else sw * (len(sw) / sw.sum())
+    if c['mode'] in ('weighted', 'warm', 'one-iteration'):
+        # Use symmetric pairs to keep the weighted mean inside sklearn's
+        # absolute 1e-8 check, even with its Float32 reduction order.
+        X = np.stack([X, -X], axis=1).reshape(-1, X.shape[1])
+        y = np.repeat(c['y'], 2, axis=0)
+        y[1::2] = -y[1::2]
+        weights = np.repeat(weights, 2)
+        sw = np.repeat(sw, 2) if sw is not None else None
+    else:
+        y = c['y']
+    scaled = X * np.sqrt(weights)[:, None]
+    gram_cases.append(dict(c, id='supplied-gram-' + c['id'], X=X, y=y, sw=sw, gram=scaled.T @ scaled))
+    if c['mode'] == 'warm' and 'seed' not in c and c['name'] in ('tall', 'wide'):
+        X = c['X'] + 2
+        gram_cases.append(dict(c, id='replaced-gram-' + c['id'], X=X, gram=X.T @ X))
+cases += gram_cases
+
+# Replay varied paths with both Gram sources. Supply cross products in
+# explicit-Gram cases with a generated alpha grid.
+gram_path_cases = []
+for case in path_cases:
+    gram_path_cases.append(dict(case, id='computed-gram-' + case['id'], precompute=True))
+    X = case['X']
+    gram_path_cases.append(dict(
+        case, id='supplied-gram-' + case['id'], gram=X.T @ X,
+        Xy=X.T @ case['y'] if case['alphas'] is None else None,
+    ))
+    if case['mode'] == 'default':
+        gram_path_cases.append(dict(case, id='auto-' + case['id'], precompute='auto'))
+path_cases += gram_path_cases
+
 folder = ROOT / 'builds/parity'
 folder.mkdir(parents=True, exist_ok=True)
 lines=[]
 for c in cases:
     params={k: (int(c[k]) if isinstance(c[k], bool) else c[k]) for k in ('alpha','ratio','intercept','positive','warm','max_iter','tol')}
     if 'seed' in c: params['seed'] = c['seed']
-    arrays={k:c[k] for k in ('X','y','Z')}
+    if c.get('precompute'): params['precompute'] = 1
+    arrays={k:c[k] for k in ('X','y','Z','gram') if k in c}
     if c['sw'] is not None: arrays['sw']=c['sw']
     lines.append(io.case_line(c['id'],c['bits'],params,arrays))
 for case in path_cases:
     params = {k: case[k] for k in ('ratio', 'count', 'eps', 'max_iter')}
     params.update(path=1, positive=int(case['positive']))
     if 'seed' in case: params['seed'] = case['seed']
-    arrays = {k: case[k] for k in ('X', 'y', 'alphas', 'initial') if case[k] is not None}
+    if case.get('precompute') == 'auto':
+        params['auto'] = 1
+    elif case.get('precompute'):
+        params['precompute'] = 1
+    arrays = {
+        k: case[k] for k in ('X', 'y', 'alphas', 'initial', 'gram', 'Xy')
+        if case.get(k) is not None
+    }
     lines.append(io.case_line(case['id'], case['bits'], params, arrays))
 fixtures=folder/'fixtures.txt'; fixtures.write_text('\n'.join(lines)+'\n')
 output=subprocess.run([str(ROOT/'builds/parity_driver'),str(fixtures)],env=environment(ROOT),text=True,capture_output=True,check=True).stdout
@@ -113,6 +164,7 @@ for c in cases:
     got=results[c['id']]
     assert 'error' not in got,(c['id'],got)
     kwargs=dict(alpha=c['alpha'],fit_intercept=c['intercept'],positive=c['positive'],warm_start=c['warm'],max_iter=c['max_iter'],tol=c['tol'])
+    kwargs['precompute'] = c.get('gram', c.get('precompute', False))
     if 'seed' in c: kwargs.update(selection='random', random_state=c['seed'])
     if c['ratio'] == 1:
         model = reference.Lasso()
@@ -145,7 +197,8 @@ for case in path_cases:
     got = results[ident]
     assert 'error' not in got, (ident, got)
     kwargs = dict(
-        eps=case['eps'], precompute=False, positive=case['positive'],
+        eps=case['eps'], precompute=case.get('gram', case.get('precompute', False)),
+        Xy=case.get('Xy'), positive=case['positive'],
         max_iter=case['max_iter'], return_n_iter=True,
         alphas=case['count'] if case['alphas'] is None else case['alphas'],
     )
@@ -183,6 +236,6 @@ for case in path_cases:
 (folder/'path-report.json').write_text(
     json.dumps(dict(revision=io.REVISION, sources=hashes, results=path_report), indent=2) + '\n'
 )
-print(f'Dense ElasticNet/Lasso path parity passed: {len(path_cases)} cases')
+print(f'Dense ElasticNet/Lasso path parity passed: {len(path_cases)} cases ({len(gram_path_cases)} Gram or auto)')
 (folder/'report.json').write_text(json.dumps(dict(revision=io.REVISION,sources=hashes,cases=len(cases),results=report),indent=2)+'\n')
-print(f'Dense ElasticNet/Lasso parity passed: {len(cases)} cases; pinned sklearn Python and Cython {io.REVISION[:10]}')
+print(f'Dense ElasticNet/Lasso parity passed: {len(cases)} cases ({len(gram_cases)} Gram); pinned sklearn Python and Cython {io.REVISION[:10]}')

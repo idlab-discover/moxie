@@ -30,6 +30,7 @@
         "docs/interfaces.md": null,
         "src/moxie/__init__.mojo": null,
         "src/moxie/base.mojo": null,
+        "src/moxie/warnings.mojo": null,
         "src/moxie/utils/__init__.mojo": null,
         "src/moxie/utils/validation.mojo": null,
         "src/moxie/isotonic.mojo": null,
@@ -49,6 +50,9 @@
         },
         "moxie._multiclass_contracts": {
           "file": "src/moxie/_multiclass_contracts.mojo"
+        },
+        "moxie.warnings": {
+          "file": "src/moxie/warnings.mojo"
         },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"

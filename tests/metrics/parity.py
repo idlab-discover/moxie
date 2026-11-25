@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
-def verify_oracle(*, regression=False):
+def verify_oracle(*, regression=False, log_loss=False):
     checkout = ROOT.parent / "scikit-learn"
     installed = Path(sklearn.__file__).resolve().parent
     paths = [
@@ -52,6 +52,12 @@ def verify_oracle(*, regression=False):
             "dummy.py",
             "model_selection/_split.py",
             "model_selection/_validation.py",
+        ]
+    if log_loss:
+        paths += [
+            "metrics/_scorer.py",
+            "preprocessing/_label.py",
+            "externals/array_api_extra/_agnostic/_elementwise.py",
         ]
     for path in paths:
         committed = subprocess.check_output(
@@ -565,7 +571,22 @@ def main():
     parser.add_argument("classification_report", type=Path, nargs="?")
     parser.add_argument("--regression", type=Path)
     parser.add_argument("--regression-scorer", type=Path)
+    parser.add_argument("--log-loss", type=Path)
+    parser.add_argument("--log-loss-scorer", type=Path)
     args = parser.parse_args()
+    if args.log_loss is not None or args.log_loss_scorer is not None:
+        if args.log_loss is None or args.log_loss_scorer is None:
+            parser.error("--log-loss and --log-loss-scorer must be used together")
+        if any((
+            args.classification, args.scorer, args.precision_recall,
+            args.classification_report, args.regression, args.regression_scorer,
+        )):
+            parser.error("select only the log loss binaries for a scoped comparison")
+        from log_loss_parity import check_log_loss
+
+        verify_oracle(log_loss=True)
+        check_log_loss(args.log_loss, args.log_loss_scorer, native_output, REVISION)
+        return
     if args.regression is not None or args.regression_scorer is not None:
         if args.regression is None or args.regression_scorer is None:
             parser.error("--regression and --regression-scorer must be used together")

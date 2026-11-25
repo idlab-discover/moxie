@@ -35,6 +35,9 @@
         "moxie.metrics._confusion": {
           "file": "src/moxie/metrics/_confusion.mojo"
         },
+        "moxie.metrics._log_loss": {
+          "file": "src/moxie/metrics/_log_loss.mojo"
+        },
         "moxie.metrics._precision_recall": {
           "file": "src/moxie/metrics/_precision_recall.mojo"
         },
@@ -675,6 +678,7 @@
             "f1_score": "moxie.metrics._precision_recall",
             "fbeta_score": "moxie.metrics._precision_recall",
             "hamming_loss": "moxie.metrics._classification",
+            "log_loss": "moxie.metrics._log_loss",
             "max_error": "moxie.metrics._regression",
             "mean_absolute_error": "moxie.metrics._regression",
             "mean_absolute_error_raw": "moxie.metrics._regression",

@@ -49,7 +49,9 @@ probabilities, decision values, incremental updates and fluent calls.
 
 Production components: `moxie.linear_model.RidgeClassifier` satisfies the
 binary component contract directly (decision values; Float32 or Float64
-features). `moxie.tree.DecisionTreeClassifier` works directly with Float32
+features). `moxie.linear_model.LogisticRegression` works directly in all
+three wrappers. See [logistic regression components](family.md#logistic-regression-components).
+`moxie.tree.DecisionTreeClassifier` works directly with Float32
 features and an Int64 component target. See [tree composition](family.md#decision-tree-components).
 `moxie.svm.SVC` and `moxie.svm.LinearSVC` work through
 [`BinaryAdapter`](family.md#binary-adapter-for-numeric-list-labels), which
@@ -72,8 +74,8 @@ DType.float32](KernelRidge[DType.float32]())` with Float32 features.
 OutputCode requires a decision or probability method, as in sklearn.
 
 `tests/multiclass/production_parity.py` compares these production
-compositions against pinned sklearn. Pass `--group tree`, `--group svc`,
-`--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
+compositions against pinned sklearn. Pass `--group logistic`, `--group tree`,
+`--group svc`, `--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
 `--group dummy`, `--group knn` or `--group kernel-ridge` to
 check one component after assembly. The SVC group checks RBF margins in all three
 wrappers, OvR with probability enabled, and OvO with a precomputed kernel,

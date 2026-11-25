@@ -75,6 +75,26 @@ Use `adapter.estimator` to inspect the underlying model, and use the adapter's
 typed `get_params` and `set_params` to configure it. A fitted copy owns its
 state independently, while `clone` returns an unfitted adapter.
 
+## Logistic regression components
+
+```mojo
+from moxie.linear_model import LogisticRegression
+from moxie.multiclass import OneVsRestClassifier
+
+var model = OneVsRestClassifier(LogisticRegression())
+_ = model.fit(X, y)
+```
+
+Keep the component's default Int64 label dtype for the binary targets.
+The wrapper handles the outer label domain, including strings. OvR and OvO
+train on 0/1 codes, and OutputCode trains on -1/+1 codes and decodes the signed
+margins. OvR also exposes probabilities. For Float32 features, select
+`LogisticRegression[DType.float32]` and pass `DType.float32` as the wrapper's
+feature dtype. The `logistic` production parity group covers all three
+wrappers with the L-BFGS solver. For the default Float64 OvR constructor
+and a comparison with a single multinomial model, see the
+[multinomial comparison notebook](../../notebooks/linear_model/plot_logistic_multinomial.ipynb).
+
 ## Decision tree components
 
 ```mojo

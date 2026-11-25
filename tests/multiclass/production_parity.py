@@ -4,6 +4,8 @@ The other runners use paired test doubles to isolate wrapper logic. This one
 wraps real Moxie estimators and their sklearn counterparts:
 
 - `moxie.linear_model.RidgeClassifier` (decision_function component),
+- `moxie.linear_model.LogisticRegression` (direct Int64 target, decision
+  and probability component),
 - `moxie.tree.DecisionTreeClassifier` with native Float32 features, Int64
   component targets and one Float64 probability matrix per output, and
 - `moxie.svm.SVC` and `moxie.svm.LinearSVC`,
@@ -30,6 +32,11 @@ Tolerances:
   (`scipy.linalg.solve`); the solves differ by reduction order only;
 - Float32 Ridge decisions: 2e-4 relative / 1e-5 absolute, float32 epsilon
   (1.2e-7) amplified by the conditioning of the centered normal equations;
+- LogisticRegression uses L-BFGS with tol=1e-10 and the linear-model
+  parity bounds. Absolute tolerances for margins and probabilities are
+  5e-6 and 2e-6 in Float64, and 3e-3 and 9e-4 in Float32. The native
+  solver evaluates the objective in Float64, while the pinned Float32
+  objective rounds intermediate values.
 - tree probabilities are leaf class frequencies (exact ratios of small
   integers) and must agree within 1e-15; OvO tree decisions combine them with
   votes through one division, allowed 1e-14 relative;
@@ -71,7 +78,7 @@ from sklearn import discriminant_analysis, naive_bayes
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from sklearn.dummy import DummyClassifier
 from sklearn.kernel_ridge import KernelRidge
-from sklearn.linear_model import RidgeClassifier
+from sklearn.linear_model import LogisticRegression, RidgeClassifier
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier, _predict_binary
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, _classification as neighbors_classification
@@ -84,6 +91,10 @@ from ovr_parity import OUT, REFERENCE, REVISION, ROOT, driver, lit, matrix, pars
 TOLERANCE = {
     "ridge64": (1e-9, 1e-11),
     "ridge32": (2e-4, 1e-5),
+    "logistic64": (0, 5e-6),
+    "logistic64-proba": (0, 2e-6),
+    "logistic32": (0, 3e-3),
+    "logistic32-proba": (0, 9e-4),
     "tree": (1e-14, 1e-15),
     "kernel-ridge64": (3e-9, 1e-11),
     "kernel-ridge32": (2e-4, 1e-5),
@@ -102,6 +113,8 @@ COMPONENTS = {
               "RidgeClassifier[{dtype}]()"),
     "ridge-noint": (lambda: RidgeClassifier(alpha=0.1, fit_intercept=False),
                     "RidgeClassifier[{dtype}](0.1, fit_intercept=False)"),
+    "logistic": (lambda: LogisticRegression(tol=1e-10, max_iter=500),
+                 "LogisticRegression[{dtype}](tol=1e-10, max_iter=500)"),
     "tree": (lambda: DecisionTreeClassifier(random_state=0),
              "DecisionTreeClassifier[DType.int64](random_state=0)"),
     "tree-depth2": (lambda: DecisionTreeClassifier(max_depth=2, random_state=0),
@@ -144,6 +157,7 @@ COMPONENTS = {
 }
 COMPONENT_TYPE = {
     "ridge": "RidgeClassifier[{dtype}]", "ridge-noint": "RidgeClassifier[{dtype}]",
+    "logistic": "LogisticRegression[{dtype}]",
     "tree": "DecisionTreeClassifier[DType.int64]",
     "tree-depth2": "DecisionTreeClassifier[DType.int64]",
     "linear-svc": "BinaryAdapter[LinearSVC[]]",
@@ -168,6 +182,7 @@ KERNEL_RIDGE_COMPONENTS = ("kernel-ridge", "kernel-ridge-precomputed")
 OVO_ONLY_COMPONENTS = ("svc-precomputed", *KNN_PRECOMPUTED)
 PAIRWISE_COMPONENTS = (*OVO_ONLY_COMPONENTS, "kernel-ridge-precomputed")
 OUTPUT_CODE_RESPONSE = {
+    "logistic": ("decision_function", "Float64(response[Item(i)])"),
     "tree": ("predict_proba", "response[0][Item(i, 1)]"),
     "tree-depth2": ("predict_proba", "response[0][Item(i, 1)]"),
     "gaussian-nb": ("predict_proba", "response[Item(i, 1)]"),
@@ -299,7 +314,7 @@ from moxie.multiclass import BinaryAdapter, OneVsOneClassifier, OutputCodeClassi
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from moxie.dummy import DummyClassifier
 from moxie.kernel_ridge import KernelRidge
-from moxie.linear_model import RidgeClassifier
+from moxie.linear_model import LogisticRegression, RidgeClassifier
 from moxie.naive_bayes import GaussianNB, IntListDomain
 from moxie.neighbors import KNeighborsClassifier
 from moxie.svm import LinearSVC, SVC
@@ -407,6 +422,9 @@ def emit(name: String, y: StringTarget) raises:
 
 
 def tolerance(c, key):
+    if c["component"] == "logistic":
+        dtype = "logistic32" if c["dtype"] == "float32" else "logistic64"
+        return TOLERANCE[f"{dtype}-proba" if key == "proba" else dtype]
     if c["component"] in KERNEL_RIDGE_COMPONENTS:
         return TOLERANCE["kernel-ridge32" if c["dtype"] == "float32" else "kernel-ridge64"]
     if c["component"] == "linear-svc":
@@ -440,6 +458,7 @@ def run_native(group, all_cases, expected):
 def main():
     groups = {
         "ridge-tree": ("ridge", "ridge-noint", "tree", "tree-depth2"),
+        "logistic": ("logistic",),
         "tree": ("tree", "tree-depth2"),
         "linear-svc": ("linear-svc",),
         "svc": SVC_COMPONENTS,
@@ -463,6 +482,10 @@ def main():
         if group in ("ridge-tree", "tree"):
             assert Path(inspect.getfile(tree_classes)).read_bytes() == (
                 REFERENCE / "sklearn/tree/_classes.py"
+            ).read_bytes(), "install the pinned local scikit-learn checkout"
+        if group == "logistic":
+            assert Path(inspect.getfile(LogisticRegression)).read_bytes() == (
+                REFERENCE / "sklearn/linear_model/_logistic.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
         if group in ("linear-svc", "svc"):
             assert Path(inspect.getfile(svm_classes)).read_bytes() == (

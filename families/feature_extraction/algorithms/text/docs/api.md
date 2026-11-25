@@ -150,13 +150,17 @@ callable configuration snapshots. `get_stop_words()` returns a set, empty
 by default.
 
 Both vectorizers accept word `token_pattern` expressions whose body is `\\w`,
-`\\w+`, `\\w\\w+`, or `\\w` with `{n}`, `{n,}`, or `{n,m}`. You can wrap
-the body in one capturing group. A word boundary (`\\b` in a Mojo string
-literal) can appear on either side of the body or group. For example, with
+`\\w+`, `\\w?`, `\\w*`, `\\w\\w+`, or `\\w` with `{n}`, `{n,}`,
+`{n,m}`, `{,m}`, or `{,}`. You can wrap the body in one capturing group.
+A word boundary (`\\b` in a Mojo string literal) can appear on either side
+of the body or group. For example, with
 `"\\b(\\w{2,4})"`, the tokenizer extracts `"abcd"` from `"abcdef"`. A
 trailing boundary alone selects `"cdef"`. With both boundaries an oversized
-word is skipped. With neither boundary, matches are greedy and non-overlapping.
-Repetition bounds are positive decimal integers up to 4,294,967,294.
+word is skipped when the minimum is positive. With neither boundary, matches
+are greedy and non-overlapping. With a zero minimum, empty matches become
+empty-string tokens, including after a nonempty match when the boundaries
+permit it. For example, `"\\w*"` produces `["abc", ""]` on `"abc"`.
+Repetition bounds are nonnegative decimal integers up to 4,294,967,294.
 Lengths count code points. Omitting the flag or using `(?u)` uses the Unicode
 word table. `(?a)` uses ASCII alphanumerics and underscore for word characters
 and boundaries. The flag only affects tokenization. Preprocessing still applies
@@ -216,9 +220,9 @@ python families/feature_extraction/algorithms/text/tests/count_parity.py
 
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
 bodies and compares dense counts, feature names, analyzer output and inverse
-transforms exactly, including Unicode and ASCII whole-word patterns with
-stop words and n-grams. It checks both accent helpers across all Unicode scalar
-values and mixed combining sequences. It also checks all 256 Latin-1 and
+transforms exactly, including Unicode and ASCII word patterns with zero-length
+matches, stop words and n-grams. It checks both accent helpers across all
+Unicode scalar values and mixed combining sequences. It also checks all 256 Latin-1 and
 Windows-1252 byte values, including all three error modes for Windows-1252.
 The family contract test `tests/test_count_vectorizer.mojo` checks
 refits, typed callbacks, invalid parameters, byte decoding, a strided inverse

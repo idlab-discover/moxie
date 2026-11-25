@@ -114,6 +114,8 @@ def main():
         {"token_pattern": r"\b(\w{2,3})", "ngram_range": (1, 2)},
         {"token_pattern": r"(?u)(\w{2,3})\b", "dtype": np.float32},
         {"token_pattern": r"(?a)\w{2,3}", "sublinear_tf": True},
+        {"token_pattern": r"(?u)\b(\w{0,2})\b", "dtype": np.float32},
+        {"token_pattern": r"(?a)\w*", "ngram_range": (1, 2), "sublinear_tf": True},
     ])
     cases = [mojo_case(i, reference, train, query, **params) for i, params in enumerate(settings)]
     train_files, query_files = file_fixtures("utf-8")

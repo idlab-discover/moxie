@@ -181,7 +181,7 @@ def _skip_word_characters(bytes: Span[UInt8, _], start: Int, count: Int) -> Int:
     return offset
 
 
-def _append_word_matches(
+def _append_nonempty_word_matches(
     document: String, start: Int, end: Int, length: Int,
     min_length: Int, max_length: Int, start_boundary: Bool, end_boundary: Bool,
     mut tokens: List[String],
@@ -211,6 +211,28 @@ def _append_word_matches(
         tokens.append(String(document[byte=offset:end]))
 
 
+def _append_word_matches(
+    document: String, start: Int, end: Int, length: Int,
+    min_length: Int, max_length: Int, start_boundary: Bool, end_boundary: Bool,
+    mut tokens: List[String],
+):
+    if max_length == 0:
+        # The trailing position is handled below, so only count earlier ones.
+        var empty_count = 1 if start_boundary or end_boundary else length
+        for _ in range(empty_count):
+            tokens.append(String())
+    else:
+        if min_length == 0 and end_boundary and length > max_length:
+            # A positive match cannot reach the far boundary from start.
+            tokens.append(String())
+        _append_nonempty_word_matches(
+            document, start, end, length, max(1, min_length), max_length,
+            start_boundary, end_boundary, tokens,
+        )
+    if min_length == 0:
+        tokens.append(String())
+
+
 def _word_tokens(
     document: String, min_length: Int, max_length: Int, ascii_only: Bool,
     start_boundary: Bool, end_boundary: Bool,
@@ -231,6 +253,8 @@ def _word_tokens(
                     document, start, offset, length, min_length, max_length,
                     start_boundary, end_boundary, tokens,
                 )
+            elif min_length == 0 and not (start_boundary or end_boundary):
+                tokens.append(String())
             length = 0
         offset += _utf8_width(cp)
     if length != 0:
@@ -238,6 +262,8 @@ def _word_tokens(
             document, start, offset, length, min_length, max_length,
             start_boundary, end_boundary, tokens,
         )
+    elif min_length == 0 and not (start_boundary or end_boundary):
+        tokens.append(String())
     return tokens^
 
 
@@ -349,7 +375,7 @@ struct DocumentPreprocessor(Copyable, Movable):
         return document^
 
 
-def _positive_repetition(digits: Span[UInt8, _]) raises -> Int:
+def _repetition_bound(digits: Span[UInt8, _]) raises -> Int:
     # CPython reserves 2**32 - 1 for an unbounded repetition.
     comptime max_repeat = 4294967294
     var count = 0
@@ -360,8 +386,6 @@ def _positive_repetition(digits: Span[UInt8, _]) raises -> Int:
         if count > (max_repeat - digit) // 10:
             raise Error("ValueError: token_pattern repetition is too large")
         count = 10 * count + digit
-    if count == 0:
-        raise Error("ValueError: token_pattern repetition must be positive")
     return count
 
 
@@ -370,18 +394,24 @@ def _word_pattern_lengths(body: String) raises -> Tuple[Int, Int]:
         return (1, 1)
     if body == "\\w+":
         return (1, Int.MAX)
+    if body == "\\w?":
+        return (0, 1)
+    if body == "\\w*":
+        return (0, Int.MAX)
     if body == "\\w\\w+":
         return (2, Int.MAX)
     if body.startswith("\\w{") and body.endswith("}"):
         var repetition = String(body[byte=3:body.byte_length() - 1])
         var bounds = repetition.split(",")
-        if 1 <= len(bounds) <= 2:
-            var lower = _positive_repetition(bounds[0].as_bytes())
-            if len(bounds) == 1:
+        if len(bounds) == 1:
+            if bounds[0].byte_length() != 0:
+                var lower = _repetition_bound(bounds[0].as_bytes())
                 return (lower, lower)
+        elif len(bounds) == 2:
+            var lower = _repetition_bound(bounds[0].as_bytes())
             if bounds[1].byte_length() == 0:
                 return (lower, Int.MAX)
-            var upper = _positive_repetition(bounds[1].as_bytes())
+            var upper = _repetition_bound(bounds[1].as_bytes())
             if upper < lower:
                 raise Error("ValueError: token_pattern repetition bounds are reversed")
             return (lower, upper)

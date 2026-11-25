@@ -206,8 +206,10 @@ def test_whole_word_pattern_snapshots_and_validation() raises:
     assert_equal(model.get_feature_names_out(), ["a", "x"])
     with assert_raises(contains="repetition is too large"):
         _ = CountVectorizer(token_pattern="\\b\\w{4294967295,}\\b").build_tokenizer()
-    with assert_raises(contains="repetition must be positive"):
-        _ = CountVectorizer(token_pattern="\\b\\w{0,2}\\b").build_tokenizer()
+    var optional = CountVectorizer(token_pattern="\\b\\w{0,2}\\b").build_tokenizer()
+    assert_equal(optional(" a öbc !"), ["a", "", "", ""])
+    with assert_raises(contains="unsupported word token_pattern"):
+        _ = CountVectorizer(token_pattern="\\w{}").build_tokenizer()
     with assert_raises(contains="token_pattern must be a string"):
         _ = CountVectorizer(token_pattern=None).build_tokenizer()
     with assert_raises(contains="unsupported word token_pattern"):

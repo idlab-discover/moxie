@@ -399,6 +399,15 @@ def main():
             len(cases), reference, split_train, split_query, inspect=split_train + split_query,
             token_pattern=pattern, stop_words=["abcd"], ngram_range=(1, 2),
         ))
+    optional_docs = ["", "😊", "é", " a äbc 日_ !!", "é𐐀日 é𐐀日", "abÉ ! x"]
+    for repetition in ("?", "*", "{0}", "{0,}", "{0,2}", "{,2}", "{,}"):
+        for leading, trailing in (("", ""), (r"\b", ""), ("", r"\b"), (r"\b", r"\b")):
+            flag = "(?a)" if repetition == "{,2}" else "(?u)"
+            cases.append(mojo_case(
+                len(cases), reference, optional_docs, optional_docs, inspect=optional_docs,
+                token_pattern=rf"{flag}{leading}(\w{repetition}){trailing}",
+                ngram_range=(1, 2),
+            ))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

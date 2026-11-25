@@ -140,3 +140,39 @@ The native list replaces sklearn's NumPy object array.
 A pipeline with KMeans as its final step forwards unweighted `score(X)`
 through `UnsupervisedScorer`. For weighted scoring, use the fitted KMeans step
 on scaled input and pass `sample_weight` to its `score` overload.
+
+## Grid search and cross-validation
+
+`cross_val_score(KMeans(3, n_init=1, random_state=0), X)` evaluates negative
+inertia on five unshuffled held-out folds. Pass `cv=3` for three folds or
+supply a list of explicit splits.
+
+For grid search, use `DenseUnsupervisedSearchAdapter[KMeans[], V=Int]` with a
+parameter applier that calls `set_params(n_clusters=...)` and rejects unknown
+keys. Pass a `Dict[String, List[Int]]` to `GridSearchCV` and call
+`search.fit(X, None)`. For Float32 inputs, specify both the KMeans type and
+the adapter's feature dtype. `cv_results_().scores.test_scores` has shape
+`(candidates, folds, metrics)`, with one metric for default scoring.
+`best_params_()` returns the winning integer-valued dictionary, and
+`search.predict(X)` uses the full-data refit. The search's score is available
+as `search.score(X, None, metadata=None)`.
+
+The [focused driver](../tests/search_driver.mojo) checks both dtypes against
+the pinned scikit-learn build. From the repository root, with the locked
+toolchain on `PATH` and the compiled pinned scikit-learn package on
+`PYTHONPATH`, run:
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -B shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
+mkdir -p builds/kmeans-search
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+  families/cluster/algorithms/kmeans/tests/search_driver.mojo -o builds/kmeans-search/driver
+PYTHONPATH="$PWD:${PYTHONPATH:-}" python -B \
+  families/cluster/algorithms/kmeans/tests/search_parity.py builds/kmeans-search/driver
+```
+
+Candidate order, ranks, best parameters and refit labels compare exactly on the
+test fixture. For fold scores, summary statistics and refit inertia, Float32
+uses `rtol=2e-6, atol=2e-7` and Float64 uses `rtol=atol=1e-12` to allow for
+rounding and reduction order.

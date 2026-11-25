@@ -12,6 +12,7 @@ from moxie.base import (
 from moxie._pipeline import validate_names
 from moxie._pipeline_contracts import PipelineEstimator, PredictivePipeline, SliceablePipeline, TransformingPipeline
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
+from moxie.metadata_routing import FitScoreMetadataRequestProvider
 from moxie.utils.validation import check_is_fitted
 
 
@@ -59,15 +60,6 @@ def _fit_transform[P: TransformerMixin, T: Copyable & Deinitable](
 
 def _validate_pipeline_names(first: String, last: String) raises:
     validate_names([first, last], ["steps", "memory", "verbose", "transform_input"])
-
-
-def _named_step_index(name: StringSpan, first: String, last: String) raises -> Int:
-    # If public field edits introduce duplicate names, sklearn selects the last.
-    if name == last:
-        return 1
-    if name == first:
-        return 0
-    raise Error(t"KeyError: no pipeline step named '{name}'")
 
 
 def _pipeline_feature_names[P: TransformerMixin, E: BaseEstimator](
@@ -133,8 +125,8 @@ struct Pipeline[
     var transformer: Self.P
     var estimator: Self.E
 
-    def _step_index(self, name: StringSpan) raises -> Int:
-        return _named_step_index(name, self.transformer_name, self.estimator_name)
+    def _step_name(self, index: Int) -> String:
+        return self.transformer_name if index == 0 else self.estimator_name
 
     # Each stored step lives for the supplied immutable borrow of the pipeline.
     def _prefix_step[origin: ImmOrigin](
@@ -318,6 +310,23 @@ struct Pipeline[
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
+    def score(
+        self, X: Self.Input, y: Self.Target,
+        *, metadata: Dict[String, Self.SampleWeight],
+    ) raises -> Float64 where conforms_to(Self.E, SupervisedScorer & FitScoreMetadataRequestProvider) and conforms_to(
+        Self.SampleWeight, Copyable & Deinitable
+    ):
+        """Route weights requested by the final estimator before transforming X."""
+        if len(metadata) == 0:
+            return self.score(X, y)
+        check_is_fitted(self)
+        if len(metadata) == 1:
+            var requests = self.estimator.get_metadata_routing()
+            var weights = requests.score.route(metadata)
+            if weights:
+                return self.score(X, y, sample_weight=weights^)
+        raise Error("TypeError: Pipeline.score got unexpected metadata keys")
+
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
@@ -418,8 +427,8 @@ struct TransformerPipeline[
     var transformer: Self.P
     var estimator: Self.E
 
-    def _step_index(self, name: StringSpan) raises -> Int:
-        return _named_step_index(name, self.transformer_name, self.estimator_name)
+    def _step_name(self, index: Int) -> String:
+        return self.transformer_name if index == 0 else self.estimator_name
 
     # Each stored step lives for the supplied immutable borrow of the pipeline.
     def _prefix_step[origin: ImmOrigin](

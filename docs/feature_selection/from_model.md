@@ -79,6 +79,9 @@ Other getter strings fail clearly. An adapter
 for an estimator exposing both attributes must prefer `coef_` for `"auto"`.
 Custom getter logic belongs in a typed adapter's `importances` method; Python
 attribute paths and dynamic callable objects are not interpreted.
+An adapter with importances in a different dtype from its inputs can declare
+`selection_importance_dtype` and override `selection_importances(getter)` for
+`SelectFromModel`.
 
 `DenseFeatureImportance[Estimator, dtype](model)` adapts supervised dense
 estimators implementing [`FeatureImportancesProvider`](../interfaces.md#shared-contract).
@@ -96,10 +99,12 @@ var selector = SelectFromModel(
 ```
 
 Use the model's feature dtype for `dtype`. The adapter reads an owned rank-one
-importance vector through `"auto"` or `"feature_importances_"`. Float64
-importances are converted to the selector's dtype for selection, so the
-threshold and near-ties may round in Float32. The fitted model retains its native
-importances and is available through `selector.estimator_().model`.
+importance vector through `"auto"` or `"feature_importances_"`.
+`SelectFromModel` computes thresholds and ranks features in the model's
+importance dtype, including Float64 importances for Float32 input. Transformed
+features keep the input dtype. The adapter's `feature_importances()` accessor
+returns the input dtype and `selection_importances()` returns the native
+importance dtype. The fitted model is available through `selector.estimator_().model`.
 Optional weights use the selector's dtype and are forwarded to models with
 a matching or Float64 weighted-fit overload. Set the `allow_nan=True` type
 parameter for a model configuration that supports missing inputs. The flag
@@ -264,3 +269,6 @@ they do not certify degenerate bases or extreme conditioning.
 dense Float32/Float64 features and native string/Int64 targets. See
 [classifier selection](classifier-selection.md) for the supported single-output
 contract, dependency provenance and parity checks.
+
+The [focused tree and forest selector comparison](../tree/estimators.md) checks
+generic-adapter masks and transformed values against pinned scikit-learn.

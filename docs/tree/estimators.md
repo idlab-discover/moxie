@@ -70,8 +70,11 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 builds/tree/oracle-env/bin/python \
 ```
 
 The comparison uses the pinned sklearn oracle for both input dtypes. Masks,
-shapes and transformed data (including NaNs) are exact. The threshold
-tolerance allows for casting importances and taking their mean in Float32.
+shapes and transformed data (including NaNs) are exact. A relative and
+absolute tolerance of 2e-12 accommodates Float64 arithmetic in importances and
+the mean threshold. Four additional Float32-input regression cases exercise
+thresholding and top-k ranking when two distinct importances round to the same
+Float32 value.
 
 Other numeric dtypes, mixed/object/null labels and Python string dtype widths are
 not supported. Numeric labels must be finite integral values. Labels are sorted

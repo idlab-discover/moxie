@@ -3,7 +3,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
 from moxie.base import FeatureImportancesProvider, SupervisedEstimator, clone
 from moxie.ensemble._forest import Forest
-from moxie.feature_selection import DenseFeatureImportance, MaxFeatures, SelectFromModel
+from moxie.feature_selection import DenseFeatureImportance, MaxFeatures, ModelThreshold, SelectFromModel
 from moxie.tree import BaseDecisionTree
 
 
@@ -95,6 +95,37 @@ def run_forest[classifier: Bool, extra: Bool, dt: DType]() raises:
     run[dt, key](model^, shallow)
 
 
+def run_near_tie[
+    Model: FeatureImportancesProvider & SupervisedEstimator & Copyable & Deinitable, //,
+    key: Int,
+](var model: Model) raises where conforms_to(Model.Target, Copyable & Deinitable):
+    comptime Adapter = DenseFeatureImportance[Model, DType.float32]
+    var X = nm.zeros[DType.float32](nm.Shape(4, 2))
+    var y = nm.zeros[DType.float64](nm.Shape(4))
+    for row in range(4):
+        X[nm.Item(row, 0)] = Float32(row // 2)
+        X[nm.Item(row, 1)] = Float32(row % 2)
+        y[nm.Item(row)] = Float64(row // 2) + (1 + Float64(1) / 134217728) * Float64(row % 2)
+    ref target = rebind[Model.Target](y)
+    var selector = SelectFromModel(Adapter(model^), threshold=ModelThreshold(Float64(0.5)))
+    _ = selector.fit(X, target.copy())
+    var fitted = selector.estimator_()
+    var rounded = fitted.feature_importances()
+    assert_equal(rounded.item(0), Float32(0.5))
+    assert_equal(rounded.item(1), Float32(0.5))
+    var threshold_mask = selector.get_support()[List[Bool]].copy()
+    print("THRESHOLD_MASK", key, Int(threshold_mask[0]), Int(threshold_mask[1]))
+
+    var prefit = SelectFromModel(
+        fitted^, prefit=True, threshold=ModelThreshold(Float64("-inf")), max_features=MaxFeatures(1),
+    )
+    var top_mask = prefit.get_support()[List[Bool]].copy()
+    print("TOP_MASK", key, Int(top_mask[0]), Int(top_mask[1]))
+    var selected: nm.NDArray[DType.float32] = prefit.transform(X)
+    for row in range(selected.shape[0]):
+        print("TOP_DATA", key, selected.item(row, 0))
+
+
 def main() raises:
     run_tree[False, False, DType.float32]()
     run_tree[False, True, DType.float32]()
@@ -108,3 +139,7 @@ def main() raises:
     run_forest[False, True, DType.float32]()
     run_forest[True, False, DType.float32]()
     run_forest[True, True, DType.float32]()
+    run_near_tie[16](BaseDecisionTree[False, False](max_features=2, random_state=0))
+    run_near_tie[17](BaseDecisionTree[False, True](max_features=2, random_state=0))
+    run_near_tie[18](Forest[False, False](n_estimators=5, bootstrap=False, max_features=2, random_state=0))
+    run_near_tie[19](Forest[False, True](n_estimators=5, bootstrap=False, max_features=2, random_state=0))

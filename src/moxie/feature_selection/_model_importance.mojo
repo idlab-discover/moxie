@@ -11,6 +11,7 @@ from ._contracts import ImportanceProvider
 trait SelectionEstimator(BaseEstimator, ImportanceProvider, Copyable, Deinitable):
     """A real estimator adapter; numerical fitting belongs to the wrapped model."""
     comptime Target: Copyable & Deinitable
+    comptime selection_importance_dtype: DType = Self.dtype
     def fit_selection(mut self, X: nm.NDArray[Self.dtype], y: Optional[Self.Target], sample_weight: Optional[nm.NDArray[Self.dtype]]) raises:
         ...
     def n_features(self) raises -> Int:
@@ -23,6 +24,13 @@ trait SelectionEstimator(BaseEstimator, ImportanceProvider, Copyable, Deinitable
         if getter != "auto" and getter != "feature_importances_":
             raise Error("ValueError: unsupported importance_getter; use a typed estimator adapter")
         return self.feature_importances()
+
+    def selection_importances(self, getter: String) raises -> nm.NDArray[Self.selection_importance_dtype]:
+        """Return the raw importances for SelectFromModel in their selection dtype."""
+        comptime assert Self.selection_importance_dtype == Self.dtype, (
+            "override selection_importances when selection and input dtypes differ"
+        )
+        return rebind_var[nm.NDArray[Self.selection_importance_dtype]](self.importances(getter))
 
 
 struct DenseFeatureImportance[
@@ -37,7 +45,7 @@ struct DenseFeatureImportance[
     comptime Target: Copyable & Deinitable = Self.E.Target
     comptime Params = Self.E.Params
     comptime _Float64Vector = nm.NDArray[DType.float64]
-    comptime _importance_dtype = Self.dtype if Self.E.FeatureImportances == Self.Input else DType.float64
+    comptime selection_importance_dtype = Self.dtype if Self.E.FeatureImportances == Self.Input else DType.float64
 
     var model: Self.E
 
@@ -95,22 +103,24 @@ struct DenseFeatureImportance[
             return values.astype[target]()
         return values.contiguous().astype[target]()
 
-    def _importances(self) raises -> nm.NDArray[Self._importance_dtype]:
+    def selection_importances(self, getter: String = "auto") raises -> nm.NDArray[Self.selection_importance_dtype]:
+        if getter != "auto" and getter != "feature_importances_":
+            raise Error("ValueError: unsupported importance_getter; use a typed estimator adapter")
         var values = self.model.get_feature_importances()
-        var vector = rebind_var[nm.NDArray[Self._importance_dtype]](values^)
+        var vector = rebind_var[nm.NDArray[Self.selection_importance_dtype]](values^)
         if vector.ndim != 1:
             raise Error("ValueError: expected a rank-one feature importance vector")
         return vector^
 
     def feature_importances(self) raises -> Self.Input:
-        var values = self._importances()
-        comptime if Self._importance_dtype == Self.dtype:
+        var values = self.selection_importances()
+        comptime if Self.selection_importance_dtype == Self.dtype:
             return rebind_var[Self.Input](values^)
         else:
             return Self._cast[Self.dtype](values)
 
     def n_features(self) raises -> Int:
-        return self._importances().shape[0]
+        return self.selection_importances().shape[0]
 
     def uses_l1_threshold(self) -> Bool:
         return False

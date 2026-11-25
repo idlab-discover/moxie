@@ -14,6 +14,29 @@ from sklearn.tree import (
 from parity import ROOT, check_reference
 
 
+def check_near_ties(cases):
+    X = np.array([[0, 0], [0, 1], [1, 0], [1, 1]], dtype=np.float32)
+    y = X[:, 0].astype(np.float64) + (1 + 2**-27) * X[:, 1].astype(np.float64)
+    regressors = (DecisionTreeRegressor, ExtraTreeRegressor, RandomForestRegressor, ExtraTreesRegressor)
+    checks = 0
+    for key, kind in enumerate(regressors, 16):
+        params = {"n_estimators": 5, "bootstrap": False} if key >= 18 else {}
+        threshold = SelectFromModel(kind(random_state=0, max_features=2, **params), threshold=0.5).fit(X, y)
+        scores = threshold.estimator_.feature_importances_
+        assert scores[0] < 0.5 < scores[1]
+        np.testing.assert_array_equal(scores.astype(np.float32), [0.5, 0.5])
+        top = SelectFromModel(threshold.estimator_, prefit=True, threshold=-np.inf, max_features=1)
+        expected = {
+            "THRESHOLD_MASK": threshold.get_support()[None, :],
+            "TOP_MASK": top.get_support()[None, :],
+            "TOP_DATA": top.transform(X),
+        }
+        for tag, values in expected.items():
+            np.testing.assert_array_equal(cases[key][tag], values, err_msg=f"{kind.__name__} near-tie {tag}")
+            checks += np.size(values)
+    return checks
+
+
 def main():
     check_reference()
     output = subprocess.check_output(
@@ -23,13 +46,16 @@ def main():
     for line in output.splitlines():
         tag, key, *values = line.split()
         cases[int(key)][tag].append([float(value) for value in values])
-    assert set(cases) == set(range(8)) | {9, 10, 12, 14}
+    assert set(cases) == set(range(8)) | {9, 10, 12, 14, 16, 17, 18, 19}
 
     kinds = (DecisionTreeRegressor, ExtraTreeRegressor, DecisionTreeClassifier, ExtraTreeClassifier)
     forests = (RandomForestRegressor, ExtraTreesRegressor, RandomForestClassifier, ExtraTreesClassifier)
     rows = np.arange(8)
-    exact = numeric = 0
+    exact = check_near_ties(cases)
+    numeric = 0
     for key, case in sorted(cases.items()):
+        if key >= 16:
+            continue
         dtype = np.float64 if key % 2 else np.float32
         X = np.zeros((8, 4), dtype=dtype)[::-1, :3]
         X[:, 0] = rows // 4
@@ -58,9 +84,8 @@ def main():
             exact += np.size(values)
         np.testing.assert_allclose(case["IMPORTANCE"], [selector.estimator_.feature_importances_],
                                    atol=2e-12, rtol=2e-12, err_msg=f"case {key} importances")
-        tol = 2e-7 if dtype == np.float32 else 2e-12
         np.testing.assert_allclose(case["THRESHOLD"], [[selector.threshold_]],
-                                   atol=tol, rtol=tol, err_msg=f"case {key} threshold")
+                                   atol=2e-12, rtol=2e-12, err_msg=f"case {key} threshold")
         model.set_params(max_depth=1)
         selector.fit(X, y)
         np.testing.assert_allclose(case["REFIT"], [selector.estimator_.feature_importances_],

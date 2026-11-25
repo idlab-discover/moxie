@@ -1,12 +1,12 @@
-"""Dense binary ranking curves, scores and input validation."""
+"""Dense ranking curves, scores and input validation."""
 
 from std.math import inf, nan
 from std.testing import assert_equal, assert_raises
 
 from moxie._labels import StringTarget
-from moxie.metrics import PrecisionRecallCurve, RocCurve
-from moxie.metrics import auc, average_precision_score, precision_recall_curve
-from moxie.metrics import roc_auc_score, roc_curve
+from moxie.metrics import DetCurve, PrecisionRecallCurve, RocCurve
+from moxie.metrics import auc, average_precision_score, det_curve, precision_recall_curve
+from moxie.metrics import roc_auc_score, roc_curve, top_k_accuracy_score
 from numojo import Item, NDArray, NDArrayStrides, Shape
 
 
@@ -37,6 +37,120 @@ def emit_pr(name: String, curve: PrecisionRecallCurve) raises:
     emit(name + "_precision", curve.precision)
     emit(name + "_recall", curve.recall)
     emit(name + "_thresholds", curve.thresholds)
+
+
+def emit_det(name: String, curve: DetCurve) raises:
+    emit(name + "_fpr", curve.fpr)
+    emit(name + "_fnr", curve.fnr)
+    emit(name + "_thresholds", curve.thresholds)
+
+
+def check_new_ranking() raises:
+    var truth: List[Int] = [0, 0, 1, 1]
+    var scores = array([0.1, 0.4, 0.35, 0.8], Shape(4))
+    var constant = array[DType.float32]([0.25, 0.25, 0.25, 0.25], Shape(4))
+    var perfect = array([0.0, 0.0, 1.0, 1.0], Shape(4))
+    var weighted = array([1.5, 0.5, 1, 2, 1, 2, 0], Shape(7))
+    var ties = array([0.8, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2], Shape(7, 1))
+    var binary = array[DType.float32]([1, 0, -0.0, 0, 0, 1, 1], Shape(7))
+    var strings: List[String] = ["no", "no", "yes", "yes"]
+    var string_target = StringTarget(strings.copy(), 4, 1)
+    emit_det("toy_det", det_curve(truth, scores))
+    emit_det("constant_det", det_curve(truth, constant))
+    emit_det("perfect_det", det_curve(truth, perfect))
+    emit_det("strings_det", det_curve(string_target, scores, pos_label="no"))
+    emit_det("weighted_det", det_curve(binary, ties, sample_weight=weighted.view()))
+    emit_det("pruned_det", det_curve(
+        binary, ties, sample_weight=weighted.view(), drop_intermediate=True,
+    ))
+    emit_det("signed_det", det_curve(
+        truth, scores, sample_weight=array([2.0, 2.0, -1.0, 2.0], Shape(4)),
+    ))
+    emit_det("empty_det", det_curve(
+        truth, scores, sample_weight=array([-1.0, -1.0, -1.0, -1.0], Shape(4)),
+    ))
+    emit_det("zero_class_det", det_curve(
+        truth, scores, sample_weight=array([1.0, 1.0, 0.0, 0.0], Shape(4)),
+    ))
+
+    var boundaries = array[DType.float32]([0.5, 0.6, 0.5, 1.0], Shape(4, 1))
+    var decisions = array([0.0, -0.6, 0.0, 1.0], Shape(4))
+    print(
+        "top_binary", top_k_accuracy_score(truth, boundaries, k=1),
+        top_k_accuracy_score(truth, decisions, k=1),
+    )
+    print("top_binary_all", top_k_accuracy_score(truth, boundaries))
+    var binary_order: List[Int] = [0, 1]
+    print("top_known_binary", top_k_accuracy_score(
+        [0, 0, 0, 0], boundaries, k=1, labels=binary_order^,
+    ))
+    var missing_weight = array([1.0, nan[DType.float64](), 1.0, 1.0], Shape(4))
+    print(
+        "top_nan_weight",
+        top_k_accuracy_score(truth, boundaries, k=1, sample_weight=missing_weight.view()),
+        top_k_accuracy_score(
+            truth, boundaries, k=1, normalize=False, sample_weight=missing_weight.view()
+        ),
+    )
+
+    var matrix = array[DType.float32](
+        [0.4, 0.4, 0.4, 0.3, 0.4, 0.3, 0.1, 0.4, 0.4, 0.7, 0.2, 0.1],
+        Shape(4, 3),
+    )
+    var reversed = matrix.view_with_layout(Shape(4, 3), NDArrayStrides(3, -1), 2)
+    var multi = array[DType.int64]([0, 1, 2, 2], Shape(4, 1))
+    var weights = array([1.0, 2.0, 3.0, 4.0], Shape(4))
+    var zeros = array([0.0, 0, 0, 0], Shape(4))
+    print(
+        "top_multi", top_k_accuracy_score(multi, matrix, k=1),
+        top_k_accuracy_score(multi, matrix),
+        top_k_accuracy_score(multi, reversed, sample_weight=weights.view()),
+        top_k_accuracy_score(multi, matrix, normalize=False, sample_weight=weights.view()),
+        top_k_accuracy_score(multi, matrix, normalize=False, sample_weight=zeros.view()),
+    )
+    print("top_multi_all", top_k_accuracy_score(multi, matrix, k=4))
+    var string_order: List[String] = ["maybe", "no", "yes"]
+    print("top_missing_string", top_k_accuracy_score(
+        string_target, reversed, labels=string_order^,
+        sample_weight=weights.view(),
+    ))
+    var floats = array[DType.float32]([-0.0, 1.0, 1.0, 0.0], Shape(4))
+    var float_order: List[Float32] = [-0.0, 1.0, 2.0]
+    print("top_signed_zero_labels", top_k_accuracy_score(floats, matrix, labels=float_order^))
+
+    with assert_raises(contains="ValueError"):
+        _ = det_curve([0, 0, 0, 0], scores)
+    with assert_raises(contains="ValueError"):
+        _ = det_curve([0, 1, 2, 2], scores, pos_label=2)
+    with assert_raises(contains="ValueError"):
+        _ = det_curve(strings, scores)
+    with assert_raises(contains="ValueError"):
+        _ = det_curve(truth, scores, sample_weight=zeros.view())
+    with assert_raises(contains="ValueError"):
+        _ = top_k_accuracy_score(truth, scores, k=0)
+    with assert_raises(contains="ValueError"):
+        _ = top_k_accuracy_score([0, 0, 0, 0], scores, k=1)
+    with assert_raises(contains="ValueError"):
+        _ = top_k_accuracy_score(truth, matrix)
+    with assert_raises(contains="ValueError"):
+        var unordered: List[Int64] = [0, 2, 1]
+        _ = top_k_accuracy_score(multi, matrix, labels=unordered^)
+    with assert_raises(contains="ValueError"):
+        var duplicate: List[Int64] = [0, 0, 2]
+        _ = top_k_accuracy_score(multi, matrix, labels=duplicate^)
+    with assert_raises(contains="ValueError"):
+        var incomplete: List[Int64] = [0, 1, 3]
+        _ = top_k_accuracy_score(multi, matrix, labels=incomplete^)
+    with assert_raises(contains="ValueError"):
+        _ = top_k_accuracy_score([0, 1], scores, k=1)
+    with assert_raises(contains="ValueError"):
+        _ = top_k_accuracy_score(truth, scores, sample_weight=ties.view())
+    with assert_raises(contains="ValueError"):
+        var invalid = matrix.copy()
+        invalid[Item(3, 0)] = nan[DType.float32]()
+        _ = top_k_accuracy_score(multi, invalid)
+    with assert_raises(contains="ZeroDivisionError"):
+        _ = top_k_accuracy_score(truth, scores, k=1, sample_weight=zeros.view())
 
 
 def main() raises:
@@ -135,3 +249,4 @@ def main() raises:
         _ = roc_auc_score(truth, toy, max_fpr=0.0)
     with assert_raises(contains="ValueError"):
         _ = roc_auc_score([0, 1, 2, 2], toy)
+    check_new_ranking()

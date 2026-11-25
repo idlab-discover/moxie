@@ -48,10 +48,10 @@ Estimator `score` methods provide accuracy for `ClassifierMixin`, R² for
 scorer structs. Families also retain their private metric helpers and
 `moxie.calibration.calibration_curve` remains in the calibration module.
 
-[Dense log loss](metrics/log_loss.md) and [binary ranking metrics](metrics/ranking.md)
-are also available. Remaining work includes multiclass and multilabel ranking,
-DET and top-k accuracy, discounted cumulative gain, clustering metrics, pairwise
-kernels and distances, scorer factories, and display objects.
+[Dense log loss](metrics/log_loss.md) and [dense ranking metrics](metrics/ranking.md)
+are also available. Remaining work includes multiclass ROC AUC, multilabel
+ranking, discounted cumulative gain, clustering metrics, pairwise kernels and
+distances, scorer factories, and display objects.
 
 ## `sklearn.datasets`
 

@@ -1,8 +1,8 @@
 # Ranking semantics from scikit-learn. BSD-3-Clause, see LICENSES/scikit-learn.txt.
-"""Threshold curves and scalar scores for dense binary rankings."""
+"""Threshold curves and scalar scores for dense rankings."""
 
 from std.builtin.sort import sort
-from std.math import inf, isfinite, isnan, nan
+from std.math import inf, isfinite, isnan, max, min, nan
 from std.sys import stderr
 
 from moxie._labels import StringTarget
@@ -28,6 +28,15 @@ struct PrecisionRecallCurve(Movable):
 
     var precision: _Vector
     var recall: _Vector
+    var thresholds: _Vector
+
+
+@fieldwise_init
+struct DetCurve(Movable):
+    """False positive rates, false negative rates and ascending thresholds."""
+
+    var fpr: _Vector
+    var fnr: _Vector
     var thresholds: _Vector
 
 
@@ -117,9 +126,11 @@ def _rank_samples[score_dtype: DType](
 
 def _thresholds[Label: _Label](
     ranked: List[_RankedSample], y_true: List[Label], pos_label: Optional[Label],
-    weights: _Weights,
+    weights: _Weights, *, include_origin: Bool = False,
 ) raises -> List[_Threshold]:
     var thresholds = List[_Threshold]()
+    if include_origin:
+        thresholds.append(_Threshold(inf[DType.float64](), 0, 0))
     var positives: Float64 = 0
     var negatives: Float64 = 0
     for i in range(len(ranked)):
@@ -338,6 +349,239 @@ def _int_default[Label: _Label](value: Int) -> Optional[Label]:
     comptime if Label == Int:
         return Optional(rebind[Label](value).copy())
     return None
+
+
+def _det_endpoint[first: Bool](
+    points: List[_Threshold], selected: List[Int], target: Float64
+) -> Int:
+    var low = 0
+    var high = len(selected)
+    while low < high:
+        var mid = low + (high - low) // 2
+        ref point = points[selected[mid]]
+        var before = point.negatives <= target if first else point.positives < target
+        if before:
+            low = mid + 1
+        else:
+            high = mid
+    comptime if first:
+        return low - 1
+    else:
+        return low
+
+
+def _det_curve[Label: _Label, score_dtype: DType](
+    y_true: List[Label], y_score: NDArray[score_dtype],
+    pos_label: Optional[Label], zero: Optional[Label], one: Optional[Label],
+    minus_one: Optional[Label], weights: _Weights, drop_intermediate: Bool,
+) raises -> DetCurve:
+    var ranked = _rank_samples(len(y_true), y_score, weights)
+    if len(_binary_classes(y_true)) != 2:
+        raise Error("ValueError: DET curves require two classes in y_true")
+    var positive = _curve_positive(y_true, pos_label, zero, one, minus_one)
+    var points = _thresholds(ranked, y_true, positive, weights, include_origin=True)
+    var last = len(points) - 1
+    var selected = List[Int](capacity=len(points))
+    for i in range(len(points)):
+        if drop_intermediate and i > 0 and i < last:
+            var previous_delta = points[i].positives - points[i - 1].positives
+            var next_delta = points[i + 1].positives - points[i].positives
+            if previous_delta == 0 and next_delta == 0:
+                continue
+        selected.append(i)
+
+    ref total = points[last]
+    var first = _det_endpoint[True](points, selected, 0)
+    # A signed weight can make the counts nonmonotonic. Preserve the
+    # reference's binary-search endpoint selection and inclusive slice.
+    if first < 0:
+        first = 0
+    var stop = min(
+        _det_endpoint[False](points, selected, total.positives) + 1, len(selected)
+    )
+    var length = max(stop - first, 0)
+    var fpr = _Vector(Shape(length))
+    var fnr = _Vector(Shape(length))
+    var thresholds = _Vector(Shape(length))
+    for i in range(length):
+        ref point = points[selected[stop - 1 - i]]
+        fpr[Item(i)] = point.negatives / total.negatives
+        fnr[Item(i)] = (total.positives - point.positives) / total.positives
+        thresholds[Item(i)] = point.score
+    return DetCurve(fpr^, fnr^, thresholds^)
+
+
+def det_curve[target_dtype: DType, score_dtype: DType](
+    y_true: NDArray[target_dtype], y_score: NDArray[score_dtype], *,
+    pos_label: Optional[Scalar[target_dtype]] = None,
+    sample_weight: _Weights = None,
+    drop_intermediate: Bool = False,
+) raises -> DetCurve:
+    """Compute false positive and false negative rates at ascending thresholds."""
+    return _det_curve(
+        _numeric_labels(y_true), y_score, pos_label, Optional[Scalar[target_dtype]](0),
+        Optional[Scalar[target_dtype]](1), Optional[Scalar[target_dtype]](-1),
+        sample_weight, drop_intermediate,
+    )
+
+
+def det_curve[Label: _Label, score_dtype: DType](
+    y_true: List[Label], y_score: NDArray[score_dtype], *,
+    pos_label: Optional[Label] = None, sample_weight: _Weights = None,
+    drop_intermediate: Bool = False,
+) raises -> DetCurve:
+    """Compute false positive and false negative rates at ascending thresholds."""
+    return _det_curve(
+        y_true, y_score, pos_label, _int_default[Label](0), _int_default[Label](1),
+        _int_default[Label](-1), sample_weight, drop_intermediate,
+    )
+
+
+def det_curve[score_dtype: DType](
+    y_true: StringTarget, y_score: NDArray[score_dtype], *,
+    pos_label: Optional[String] = None, sample_weight: _Weights = None,
+    drop_intermediate: Bool = False,
+) raises -> DetCurve:
+    """Compute false positive and false negative rates at ascending thresholds."""
+    if y_true.columns() != 1:
+        raise Error("ValueError: string targets must have one label per sample")
+    return det_curve(
+        y_true.values(), y_score, pos_label=pos_label, sample_weight=sample_weight,
+        drop_intermediate=drop_intermediate,
+    )
+
+
+def _top_k_accuracy_score[Label: _Label, score_dtype: DType](
+    y_true: List[Label], y_score: NDArray[score_dtype], labels: Optional[List[Label]],
+    k: Int, normalize: Bool, sample_weight: _Weights,
+) raises -> Float64:
+    comptime assert score_dtype == DType.float32 or score_dtype == DType.float64, (
+        "ranking scores require Float32 or Float64"
+    )
+    if k < 1:
+        raise Error("ValueError: k must be positive")
+    if y_score.ndim != 1 and y_score.ndim != 2:
+        raise Error("ValueError: expected a score vector or matrix")
+    var rows = len(y_true)
+    _check_rows(rows, y_score.shape[0])
+
+    var index = Dict[Label, Int]()
+    var classes = List[Label]()
+    if labels:
+        classes = labels.value().copy()
+        for i in range(1, len(classes)):
+            if not classes[i - 1] < classes[i]:
+                raise Error("ValueError: labels must be unique and sorted")
+    else:
+        for label in y_true:
+            if index.get(label, -1) == -1:
+                index[label.copy()] = 0
+                classes.append(label.copy())
+        sort(Span(classes))
+    for i in range(len(classes)):
+        index[classes[i].copy()] = i
+
+    var binary = len(classes) <= 2
+    if binary:
+        _ = _vector_rows(y_score)
+        if len(classes) != 2:
+            raise Error("ValueError: binary scores require two classes. Supply labels if needed")
+    elif y_score.ndim != 2 or y_score.shape[1] != len(classes):
+        raise Error("ValueError: y_score must have one column per class")
+
+    if sample_weight:
+        ref weights = sample_weight.value()
+        if weights.ndim != 1 or weights.shape[0] != rows:
+            raise Error("ValueError: sample_weight must have one value per sample")
+
+    var boundary: Float64 = 0.5
+    if binary:
+        for row in range(rows):
+            var score = _vector_value(y_score, row)
+            if not isfinite(score):
+                raise Error("ValueError: y_score must be finite")
+            if score < 0 or score > 1:
+                boundary = 0
+
+    var hits: Float64 = 0
+    var total: Float64 = 0
+    for row in range(rows):
+        var actual = index.get(y_true[row], -1)
+        if actual < 0:
+            raise Error("ValueError: y_true contains labels absent from labels")
+        var weight = sample_weight.value()[Item(row)] if sample_weight else Float64(1)
+        var hit: Bool
+        if binary:
+            hit = k >= 2 or Int(_vector_value(y_score, row) > boundary) == actual
+        else:
+            var true_score = y_score[Item(row, actual)]
+            var ahead = 0
+            # A class is in the top k precisely when fewer than k classes
+            # outrank it. Equal scores favor the greater class index.
+            for column in range(len(classes)):
+                var score = y_score[Item(row, column)]
+                if not isfinite(score):
+                    raise Error("ValueError: y_score must be finite")
+                ahead += Int(
+                    score > true_score or (score == true_score and column > actual)
+                )
+            hit = ahead < k
+        hits += Float64(hit) * weight
+        total += weight
+
+    if k >= len(classes):
+        print(
+            "UndefinedMetricWarning: 'k' (", k,
+            ") greater than or equal to 'n_classes' (", len(classes),
+            ") will result in a perfect score and is therefore meaningless.",
+            sep="", file=stderr,
+        )
+    if not normalize:
+        return hits
+    if total == 0:
+        raise Error("ZeroDivisionError: sample weights sum to zero")
+    return hits / total
+
+
+def top_k_accuracy_score[target_dtype: DType, score_dtype: DType](
+    y_true: NDArray[target_dtype], y_score: NDArray[score_dtype], *,
+    k: Int = 2, normalize: Bool = True, sample_weight: _Weights = None,
+    labels: Optional[List[Scalar[target_dtype]]] = None,
+) raises -> Float64:
+    """Score the weighted fraction or count of labels in the top k classes."""
+    var order = Optional[List[Scalar[target_dtype]]]()
+    if labels:
+        var canonical = List[Scalar[target_dtype]](capacity=len(labels.value()))
+        for value in labels.value():
+            canonical.append(0 if value == 0 else value)
+        order = canonical^
+    return _top_k_accuracy_score(
+        _numeric_labels(y_true), y_score, order, k, normalize, sample_weight,
+    )
+
+
+def top_k_accuracy_score[Label: _Label, score_dtype: DType](
+    y_true: List[Label], y_score: NDArray[score_dtype], *,
+    k: Int = 2, normalize: Bool = True, sample_weight: _Weights = None,
+    labels: Optional[List[Label]] = None,
+) raises -> Float64:
+    """Score the weighted fraction or count of labels in the top k classes."""
+    comptime assert Label == Int or Label == String, "List targets require Int or String labels"
+    return _top_k_accuracy_score(y_true, y_score, labels, k, normalize, sample_weight)
+
+
+def top_k_accuracy_score[score_dtype: DType](
+    y_true: StringTarget, y_score: NDArray[score_dtype], *,
+    k: Int = 2, normalize: Bool = True, sample_weight: _Weights = None,
+    labels: Optional[List[String]] = None,
+) raises -> Float64:
+    """Score the weighted fraction or count of labels in the top k classes."""
+    if y_true.columns() != 1:
+        raise Error("ValueError: string targets must have one label per sample")
+    return top_k_accuracy_score(
+        y_true.values(), y_score, k=k, normalize=normalize, sample_weight=sample_weight,
+        labels=labels,
+    )
 
 
 def roc_curve[target_dtype: DType, score_dtype: DType](

@@ -1,4 +1,4 @@
-"""Compare dense binary ranking with the pinned scikit-learn oracle."""
+"""Compare dense ranking with the pinned scikit-learn oracle."""
 
 import argparse
 from pathlib import Path
@@ -9,10 +9,12 @@ from sklearn import config_context
 from sklearn.metrics import (
     auc,
     average_precision_score,
+    det_curve,
     make_scorer,
     precision_recall_curve,
     roc_auc_score,
     roc_curve,
+    top_k_accuracy_score,
 )
 from sklearn.model_selection import KFold, cross_val_score
 from sklearn.naive_bayes import GaussianNB
@@ -24,6 +26,11 @@ TOY = np.array([0.1, 0.4, 0.35, 0.8])
 TRUTH = [0, 0, 1, 1]
 STRINGS = ["no", "no", "yes", "yes"]
 CONSTANT = np.full(4, 0.3)
+MATRIX = np.array(
+    [[0.4, 0.4, 0.4], [0.3, 0.4, 0.3], [0.1, 0.4, 0.4], [0.7, 0.2, 0.1]],
+    dtype=np.float32,
+)
+MULTI = np.array([[0], [1], [2], [2]], dtype=np.int64)
 
 
 def curve_cases():
@@ -93,6 +100,68 @@ def curve_cases():
     return output, [f"{w.category.__name__}: {w.message}" for w in seen]
 
 
+def det_and_top_k_cases():
+    output = {}
+
+    def det(name, *args, **kwargs):
+        for part, values in zip(("fpr", "fnr", "thresholds"), det_curve(*args, **kwargs)):
+            output[f"{name}_{part}"] = values
+
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        det("toy_det", TRUTH, TOY)
+        det("constant_det", TRUTH, np.full(4, 0.25, dtype=np.float32))
+        det("perfect_det", TRUTH, np.asarray(TRUTH, dtype=float))
+        det("strings_det", STRINGS, TOY, pos_label="no")
+        ties = np.array([0.8, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2])[:, None]
+        binary = np.array([1, 0, -0.0, 0, 0, 1, 1], dtype=np.float32)
+        weights = [1.5, 0.5, 1, 2, 1, 2, 0]
+        det("weighted_det", binary, ties, sample_weight=weights)
+        det("pruned_det", binary, ties, sample_weight=weights, drop_intermediate=True)
+        det("signed_det", TRUTH, TOY, sample_weight=[2, 2, -1, 2])
+        det("empty_det", TRUTH, TOY, sample_weight=[-1] * 4)
+        # The native API produces the same IEEE result without NumPy's
+        # floating-point warning machinery.
+        with warnings.catch_warnings(record=True) as divide:
+            det("zero_class_det", TRUTH, TOY, sample_weight=[1, 1, 0, 0])
+        assert [w.category for w in divide] == [RuntimeWarning]
+
+        boundaries = np.array([0.5, 0.6, 0.5, 1.0], dtype=np.float32)[:, None]
+        decisions = [0.0, -0.6, 0.0, 1.0]
+        output["top_binary"] = [
+            top_k_accuracy_score(TRUTH, boundaries, k=1),
+            top_k_accuracy_score(TRUTH, decisions, k=1),
+        ]
+        output["top_binary_all"] = [top_k_accuracy_score(TRUTH, boundaries)]
+        output["top_known_binary"] = [
+            top_k_accuracy_score([0] * 4, boundaries, k=1, labels=[0, 1])
+        ]
+        output["top_nan_weight"] = [
+            top_k_accuracy_score(
+                TRUTH, boundaries, k=1, normalize=normalize, sample_weight=[1, np.nan, 1, 1]
+            )
+            for normalize in (True, False)
+        ]
+        weights = [1, 2, 3, 4]
+        output["top_multi"] = [
+            top_k_accuracy_score(MULTI, MATRIX, k=1),
+            top_k_accuracy_score(MULTI, MATRIX),
+            top_k_accuracy_score(MULTI, MATRIX[:, ::-1], sample_weight=weights),
+            top_k_accuracy_score(MULTI, MATRIX, normalize=False, sample_weight=weights),
+            top_k_accuracy_score(MULTI, MATRIX, normalize=False, sample_weight=np.zeros(4)),
+        ]
+        output["top_multi_all"] = [top_k_accuracy_score(MULTI, MATRIX, k=4)]
+        output["top_missing_string"] = [
+            top_k_accuracy_score(
+                STRINGS, MATRIX[:, ::-1], labels=["maybe", "no", "yes"], sample_weight=weights
+            )
+        ]
+        output["top_signed_zero_labels"] = [
+            top_k_accuracy_score([-0.0, 1.0, 1.0, 0.0], MATRIX, labels=[-0.0, 1.0, 2.0])
+        ]
+    return output, [f"{w.category.__name__}: {w.message}" for w in seen]
+
+
 def reference_errors():
     cases = [
         lambda: auc(TOY, [1, 2, 3]),
@@ -109,6 +178,19 @@ def reference_errors():
         lambda: average_precision_score([0, 1.2, 0, 1], TOY),
         lambda: roc_auc_score(TRUTH, TOY, max_fpr=0),
         lambda: roc_auc_score([0, 1, 2, 2], TOY),
+        lambda: det_curve([0] * 4, TOY),
+        lambda: det_curve([0, 1, 2, 2], TOY, pos_label=2),
+        lambda: det_curve(STRINGS, TOY),
+        lambda: det_curve(TRUTH, TOY, sample_weight=np.zeros(4)),
+        lambda: top_k_accuracy_score(TRUTH, TOY, k=0),
+        lambda: top_k_accuracy_score([0] * 4, TOY, k=1),
+        lambda: top_k_accuracy_score(TRUTH, MATRIX),
+        lambda: top_k_accuracy_score(MULTI, MATRIX, labels=[0, 2, 1]),
+        lambda: top_k_accuracy_score(MULTI, MATRIX, labels=[0, 0, 2]),
+        lambda: top_k_accuracy_score(MULTI, MATRIX, labels=[0, 1, 3]),
+        lambda: top_k_accuracy_score([0, 1], TOY, k=1),
+        lambda: top_k_accuracy_score(TRUTH, TOY, sample_weight=np.ones(7)),
+        lambda: top_k_accuracy_score(MULTI, np.where(MATRIX == 0.7, np.nan, MATRIX)),
     ]
     for case in cases:
         try:
@@ -116,23 +198,33 @@ def reference_errors():
         except ValueError:
             continue
         raise AssertionError(f"Reference accepted invalid case on line {case.__code__.co_firstlineno}")
-    return len(cases)
+    try:
+        top_k_accuracy_score(TRUTH, TOY, k=1, sample_weight=np.zeros(4))
+    except ZeroDivisionError:
+        return len(cases) + 1
+    raise AssertionError("Reference accepted zero total weight for normalized top-k accuracy")
 
 
 def cv_cases():
     X = np.array([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5])[:, None]
     y = np.array([0, 1, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1])
     weights = np.arange(1, len(y) + 1, dtype=float)
+    y_multi = np.array([1, 0, 1, 0, 0, 2, 1, 2, 2, 0, 2, 1])
     with config_context(enable_metadata_routing=True):
         return {
             name: cross_val_score(
-                GaussianNB().set_fit_request(sample_weight=False), X, y, cv=KFold(3), error_score="raise",
-                scoring=make_scorer(metric, response_method="predict_proba").set_score_request(
-                    sample_weight=True
-                ),
+                GaussianNB().set_fit_request(sample_weight=False), X, target,
+                cv=KFold(3), error_score="raise",
+                scoring=make_scorer(
+                    metric, response_method="predict_proba", **kwargs
+                ).set_score_request(sample_weight=True),
                 params={"sample_weight": weights},
             )
-            for name, metric in (("cv_auc", roc_auc_score), ("cv_ap", average_precision_score))
+            for name, metric, target, kwargs in (
+                ("cv_auc", roc_auc_score, y, {}),
+                ("cv_ap", average_precision_score, y, {}),
+                ("cv_top_k", top_k_accuracy_score, y_multi, {"labels": [0, 1, 2]}),
+            )
         }
 
 
@@ -143,6 +235,9 @@ def main():
     args = parser.parse_args()
     verify_oracle(ranking=True)
     expected, expected_warnings = curve_cases()
+    extra, extra_warnings = det_and_top_k_cases()
+    expected.update(extra)
+    expected_warnings.extend(extra_warnings)
     actual = native_output(args.ranking, expected_warnings)
     count = sum(map(len, expected.values()))
     for name in ("strided_pr_precision", "strided_pr_recall", "column_scores"):

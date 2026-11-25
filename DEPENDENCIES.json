@@ -671,6 +671,7 @@
             "ClassificationReport": "moxie.metrics._report",
             "ClassificationReportRow": "moxie.metrics._report",
             "ClassificationScores": "moxie.metrics._precision_recall",
+            "DetCurve": "moxie.metrics._ranking",
             "PrecisionRecallCurve": "moxie.metrics._ranking",
             "RocCurve": "moxie.metrics._ranking",
             "accuracy_score": "moxie.metrics._classification",
@@ -680,6 +681,7 @@
             "classification_report": "moxie.metrics._report",
             "classification_report_dict": "moxie.metrics._report",
             "confusion_matrix": "moxie.metrics._confusion",
+            "det_curve": "moxie.metrics._ranking",
             "explained_variance_score": "moxie.metrics._regression",
             "explained_variance_score_raw": "moxie.metrics._regression",
             "f1_score": "moxie.metrics._precision_recall",
@@ -703,6 +705,7 @@
             "roc_curve": "moxie.metrics._ranking",
             "root_mean_squared_error": "moxie.metrics._regression",
             "root_mean_squared_error_raw": "moxie.metrics._regression",
+            "top_k_accuracy_score": "moxie.metrics._ranking",
             "zero_one_loss": "moxie.metrics._classification"
           },
           "moxie.utils": {

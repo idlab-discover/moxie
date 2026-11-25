@@ -117,7 +117,11 @@ prediction rule with probability argmax. Probability rows and columns are checke
 training probabilities must be finite and in `[0,1]` and are never renormalized.
 
 `GaussianNBAdapter[dtype]` selects the feature and GaussianNB state dtype. It
-supports prediction, probabilities, log probabilities, and scoring. `GraphClassifierAdapter` is another concrete native adapter.
+supports prediction, probabilities, log probabilities, and scoring.
+`GraphClassifierAdapter(graph)` accepts a `LabelPropagation` or
+`LabelSpreading` instance, including one configured with a typed
+`DenseAffinity` provider. The adapter infers the provider type from the graph
+and retains its configuration when self-training clones the base.
 
 ```mojo
 from moxie.linear_model import LogisticRegression

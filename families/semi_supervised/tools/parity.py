@@ -108,6 +108,43 @@ def fully_labeled_warning_case(training, graph):
     return name, '\n'.join(lines + check_fit_warnings(recorded))
 
 
+def callable_graph_self_training_cases(training, graph):
+    y = [7, 7, -1, -1, -1, -1, 3, 3]
+    truth = [7, 7, 7, 7, 3, 3, 3, 3]
+
+    def affinity(train, query):
+        return np.exp(-6.0 * (train - query.T) ** 2)
+
+    for dtype, tolerance in (('float64', 2e-9), ('float32', 3e-5)):
+        X = np.array([[0.], [.03], [.08], [.34], [.67], [.93], [1.], [1.08]], dtype=dtype)
+        Q = np.array([[.07], [.45], [.81]], dtype=dtype)
+        for estimator in ('LabelPropagation', 'LabelSpreading'):
+            base = getattr(graph, estimator)(kernel=affinity)
+            model = training.SelfTrainingClassifier(base, threshold=.8).fit(X, y)
+            assert np.any(model.labeled_iter_ > 0)
+            name = f'callable_self_training_{estimator}_{dtype}'
+            lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype) + array('Q', Q, dtype)
+            lines += [
+                f'    var graph = {estimator}[DType.{dtype}, CallableRBF[DType.{dtype}]]("callable", affinity=CallableRBF[DType.{dtype}](6.0))',
+                '    var base = GraphClassifierAdapter(graph^)',
+                f'    var model = SelfTrainingClassifier[type_of(base), DType.{dtype}](base^, threshold=.8)',
+                '    var cloned = model.__sklearn_clone__()',
+                '    assert_true(not cloned.__sklearn_is_fitted__())',
+                f'    _ = cloned.fit(X, {ints(y)})',
+                f'    assert_equal(cloned.classes_, {ints(model.classes_)})',
+                f'    assert_equal(cloned.labeled_iter_, {ints(model.labeled_iter_)})',
+                f'    assert_equal(cloned.n_iter_, {model.n_iter_})',
+                f'    assert_equal(cloned.termination_condition_, "{model.termination_condition_}")',
+                f'    assert_equal(cloned.predict(Q), {ints(model.predict(Q))})',
+                f'    assert_equal(cloned.score(X, {ints(truth)}), {literal(model.score(X, truth))})',
+                f'    var expected = {ints(model.transduction_)}',
+                '    for i in range(len(expected)):',
+                '        assert_equal(cloned.transduction_[i].or_else(-1), expected[i])',
+            ]
+            lines += check_array('cloned.predict_proba(Q)', model.predict_proba(Q), tolerance)
+            yield name, '\n'.join(lines)
+
+
 def bernoulli_self_training_case(training, nb):
     name = 'numeric_adapter_bernoulli_class_reader'
     X = np.array([
@@ -473,6 +510,7 @@ from moxie.calibration import CalibratedClassifierCV, adapt_classifier
 from moxie.svm import SVC
 from moxie.linear_model import LogisticRegression
 from moxie.semi_supervised._contracts import DenseAffinity, ZeroMassPolicy
+from moxie.semi_supervised._affinity import RBFAffinity
 from moxie.semi_supervised._probability import RowNormalizer
 from moxie._nb_gaussian import GaussianNB
 from moxie.naive_bayes import BernoulliNB
@@ -508,6 +546,13 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
     var matrix: NDArray[DType.float64]
     def affinity(self, train: Self.Input, query: Self.Input) raises -> NDArray[DType.float64]:
         return self.matrix.copy()
+
+@fieldwise_init
+struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
+    comptime Input = NDArray[Self.dtype]
+    var gamma: Float64
+    def affinity(self, train: Self.Input, query: Self.Input) raises -> NDArray[DType.float64]:
+        return RBFAffinity[Self.dtype](self.gamma).affinity(train, query)
 ''']
     cases = []
     fixtures = [
@@ -595,6 +640,7 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
             source.append('\n'.join(lines));cases.append(identifier)
     for name, code in [
         fully_labeled_warning_case(training, graph),
+        *callable_graph_self_training_cases(training, graph),
         bernoulli_self_training_case(training, nb),
         k_best_boundary_case(training, graph),
         *logistic_cases(training, logistic),

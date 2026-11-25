@@ -15,7 +15,7 @@ from moxie.base import (
 from moxie.warnings import FitWarning
 from ._label_propagation import GraphClassifier
 from ._affinity import RBFAffinity
-from ._contracts import ProbabilisticEstimatorAdapter, ScoringEstimatorAdapter, ClassEncoding, integer_targets, validate_features, validate_probability_shape
+from ._contracts import DenseAffinity, ProbabilisticEstimatorAdapter, ScoringEstimatorAdapter, ClassEncoding, integer_targets, validate_features, validate_probability_shape
 
 trait PredictingEstimatorAdapter(ProbabilisticEstimatorAdapter):
     def predict(self, X: Self.Input) raises -> List[Self.Label]:
@@ -29,11 +29,16 @@ trait DecisionEstimatorAdapter(ProbabilisticEstimatorAdapter):
     def decision_function(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
 
-struct GraphClassifierAdapter[spreading: Bool = False, dtype: DType = DType.float64, L: Copyable & Comparable & Deinitable = Int](ScoringEstimatorAdapter, PredictingEstimatorAdapter):
+struct GraphClassifierAdapter[
+    spreading: Bool = False,
+    dtype: DType = DType.float64,
+    L: Copyable & Comparable & Deinitable = Int,
+    K: DenseAffinity & Copyable & Deinitable = RBFAffinity[dtype],
+](ScoringEstimatorAdapter, PredictingEstimatorAdapter):
     """Use a graph classifier as the supervised estimator in self-training."""
     comptime Input = NDArray[Self.dtype]
     comptime Label = Self.L
-    comptime Estimator = GraphClassifier[Self.spreading, Self.dtype, RBFAffinity[Self.dtype], Self.L]
+    comptime Estimator = GraphClassifier[Self.spreading, Self.dtype, Self.K, Self.L]
     var estimator: Self.Estimator
     def __init__(out self, var estimator: Self.Estimator):
         self.estimator = estimator^

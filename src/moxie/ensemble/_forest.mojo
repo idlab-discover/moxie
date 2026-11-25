@@ -2,7 +2,7 @@
 """Dense public forests over the shared forest engine."""
 import numojo as nm
 from moxie.tree._criterion import log
-from moxie.base import BaseEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, LogProbabilityPredictor
+from moxie.base import BaseEstimator, FeatureImportancesProvider, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, LogProbabilityPredictor
 from moxie._random import check_random_state
 from moxie._labels import StringTarget
 from moxie.tree._classes import BaseDecisionTree, SampleCount, FeatureCount, ClassWeight, ClassWeightMap, TypedClassWeight
@@ -64,7 +64,7 @@ struct Forest[
     classifier: Bool, extra: Bool = False, multi_output: Bool = False,
     label_dtype: DType = DType.float64, string_labels: Bool = False,
     feature_dtype: DType = DType.float32,
-](Copyable, BaseEstimator, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseForestInspection, ProbabilisticEnsemble where classifier, LogProbabilityPredictor where classifier, EnsembleRegressor where not classifier, Sized):
+](Copyable, BaseEstimator, FeatureImportancesProvider, Predictor, SupervisedEstimator, SupervisedScorer, WeightedSupervisedEstimator, DenseForestInspection, ProbabilisticEnsemble where classifier, LogProbabilityPredictor where classifier, EnsembleRegressor where not classifier, Sized):
     """Float32 or Float64 features; Float64 regression targets or typed class labels.
 
     multi_output selects classifier result types. Classifier labels are Float64
@@ -81,6 +81,7 @@ struct Forest[
     comptime Prediction = Self.Labels.Prediction
     comptime Leaves = Indices
     comptime SampleWeight = Values
+    comptime FeatureImportances = Values
     comptime Tree = BaseDecisionTree[Self.classifier, Self.extra]
     comptime Classes = List[Self.ClassLabels] if Self.multi_output else Self.ClassLabels
     comptime ClassCounts = List[Int] if Self.multi_output else Int
@@ -286,6 +287,10 @@ struct Forest[
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._engine.is_fitted()
+
+    def get_feature_importances(self) raises -> Self.FeatureImportances:
+        self._engine._ready()
+        return self.feature_importances_.copy()
 
     def __len__(self) -> Int:
         return len(self._engine)

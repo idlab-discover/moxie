@@ -80,7 +80,10 @@ and starts unfitted. `model.copy()` also preserves the fitted members and
 learned state in an independent snapshot.
 
 Learned attributes include `n_features_in_`, `n_outputs_`,
-`feature_importances_`, and OOB results. `estimators_()` and `estimator_()` return
+`feature_importances_`, and OOB results. All four forests implement
+`FeatureImportancesProvider`. Call `get_feature_importances()` for an owned
+Float64 vector in input feature order. It raises before fit.
+`estimators_()` and `estimator_()` return
 borrows of the fitted members and member template. `estimators_samples_()`
 regenerates sampled row indices. These methods replace Python attributes or
 properties where returning a mutable borrow or computing an array is explicit.

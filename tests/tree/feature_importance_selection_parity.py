@@ -1,8 +1,11 @@
-"""Compare generic feature-importance selection on dense trees with sklearn."""
+"""Compare generic feature-importance selection on dense trees and forests."""
 from collections import defaultdict
 import subprocess
 
 import numpy as np
+from sklearn.ensemble import (
+    ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor,
+)
 from sklearn.feature_selection import SelectFromModel
 from sklearn.tree import (
     DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor,
@@ -20,9 +23,10 @@ def main():
     for line in output.splitlines():
         tag, key, *values = line.split()
         cases[int(key)][tag].append([float(value) for value in values])
-    assert set(cases) == set(range(8))
+    assert set(cases) == set(range(8)) | {9, 10, 12, 14}
 
     kinds = (DecisionTreeRegressor, ExtraTreeRegressor, DecisionTreeClassifier, ExtraTreeClassifier)
+    forests = (RandomForestRegressor, ExtraTreesRegressor, RandomForestClassifier, ExtraTreesClassifier)
     rows = np.arange(8)
     exact = numeric = 0
     for key, case in sorted(cases.items()):
@@ -33,7 +37,12 @@ def main():
         y = (2 * (rows // 4) + rows % 4 // 2).astype(np.float64)
         weights = np.zeros(16, dtype=dtype)[1::2]
         weights[:] = rows % 3 + 1
-        model = kinds[key // 2](random_state=0, max_features=3, max_depth=3)
+        if key < 8:
+            model = kinds[key // 2](random_state=0, max_features=3, max_depth=3)
+        else:
+            model = forests[(key - 8) // 2](
+                n_estimators=5, bootstrap=False, random_state=0, max_features=3, max_depth=3,
+            )
         selector = SelectFromModel(model, max_features=2).fit(X, y, sample_weight=weights)
         prefit = SelectFromModel(selector.estimator_, max_features=2, prefit=True)
         selected = selector.transform(X)
@@ -57,7 +66,7 @@ def main():
         np.testing.assert_allclose(case["REFIT"], [selector.estimator_.feature_importances_],
                                    atol=2e-12, rtol=2e-12, err_msg=f"case {key} refit")
         numeric += 7
-    print(f"PASS dense tree importance selection: {exact} exact, {numeric} numeric comparisons")
+    print(f"PASS dense tree and forest importance selection: {exact} exact, {numeric} numeric comparisons")
 
 
 if __name__ == "__main__":

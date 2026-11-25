@@ -106,6 +106,12 @@ parameter for a model configuration that supports missing inputs. The flag
 controls selector transformation and the model still validates fitting inputs.
 A fitted copy supports `prefit=True`.
 
+RandomForest and ExtraTrees classifiers and regressors also support
+`DenseFeatureImportance` with `SelectFromModel`. For example, pass
+`DenseFeatureImportance[RandomForestClassifier, DType.float32, allow_nan=True](model)`
+for a default RandomForest classifier. Use `ForestImportance` when a selector
+also needs prediction, scoring or class labels.
+
 `DecisionTreeClassifierImportance` reads the classifier's fitted Float64 vector
 through `get_feature_importances()` and returns it in the selector's declared
 Float32 or Float64 dtype. The adapter supports single-output classification.

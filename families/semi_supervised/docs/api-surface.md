@@ -86,9 +86,12 @@ Pass an explicit estimator adapter. The missing-estimator default raises at fit.
 Defaults are `threshold=0.75`, `criterion="threshold"`, `k_best=10`,
 `max_iter=10`, and `verbose=False`. `max_iter=None` continues until all samples
 are labeled or an iteration adds none. Zero iterations still fit the estimator
-on the labeled rows. Threshold selection is strictly greater than the threshold. Equal-confidence
-k-best candidates are selected in input order. NumPy's unstable partition may
-choose different members when a tie crosses the selection boundary.
+on the labeled rows. Threshold selection is strictly greater than the threshold.
+When equal-confidence candidates straddle the k-best cutoff, Moxie selects the
+earliest rows in the original input. This makes tie selection deterministic for
+a fixed row order. Scikit-learn uses NumPy's unstable partition, which can
+select different rows at the cutoff. Different selections can change
+`labeled_iter_` and affect later fits and pseudo-labels.
 
 `estimator_` is an optional, separately cloned adapter. `classes_` preserves its
 probability-column order. `transduction_` is `List[Optional[Label]]`, including
@@ -236,7 +239,9 @@ exactly away from probability ties. Near-tie label checks permit a maximizer
 within 1e-14 for Float64 or 3e-7 for Float32. For example, a sklearn distribution
 of `[0.5, 0.5000000000000001]` can be exactly tied in native arithmetic. Native
 argmax chooses the first class on an exact tie. Iteration counts are checked
-exactly on the oracle fixtures.
+exactly on the oracle fixtures. The k-best boundary fixture checks the shared
+selection count and confidence cutoff against scikit-learn and asserts native
+row membership and pseudo-labels using input order for the tied candidates.
 
 The binary and multiclass logistic regression compositions use absolute
 tolerances of 2e-5 for probabilities and 1e-4 for log probabilities and decision

@@ -70,6 +70,53 @@ def ints(values):
     return 'List[Int]([' + ', '.join(str(int(v)) for v in values) + '])'
 
 
+def k_best_boundary_case(training, graph):
+    # One row ranks above the cutoff, four identical rows straddle it, and
+    # one row ranks below it. Labeled rows are interleaved with candidates.
+    X = np.array([[.25], [0.], [.25], [.25], [1.], [.25], [0.], [.5]])
+    y = np.array([-1, 0, -1, -1, 1, -1, -1, -1])
+    base = graph.LabelPropagation(gamma=2.)
+    labeled = y != -1
+    candidates = np.flatnonzero(~labeled)
+    probabilities = base.fit(X[labeled], y[labeled]).predict_proba(X[candidates])
+    confidence = probabilities.max(axis=1)
+    assert confidence[4] > confidence[0] == confidence[1] == confidence[2] == confidence[3] > confidence[5]
+
+    k_best = 3
+    oracle = training.SelfTrainingClassifier(
+        base, criterion='k_best', k_best=k_best, max_iter=1
+    ).fit(X, y)
+    selected = set(np.flatnonzero(oracle.labeled_iter_ == 1))
+    assert len(selected) == k_best and 6 in selected and 7 not in selected
+
+    # The oracle fixes the confidence boundary and count. Native selection
+    # additionally promises the first original row among equal confidences.
+    native_selected = np.argsort(-confidence, kind='stable')[:k_best]
+    expected_iterations = np.where(labeled, 0, -1)
+    expected_iterations[candidates[native_selected]] = 1
+    expected_labels = y.copy()
+    expected_labels[candidates[native_selected]] = base.classes_[
+        probabilities[native_selected].argmax(axis=1)
+    ]
+    name = 'k_best_boundary_input_order'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        '    var base = GraphClassifierAdapter(LabelPropagation(gamma=2.0))',
+        f'    var model = SelfTrainingClassifier[type_of(base)](base^, criterion="k_best", k_best={k_best}, max_iter=1)',
+        f'    _ = model.fit(X, {ints(y)})',
+        f'    assert_equal(model.n_iter_, {oracle.n_iter_})',
+        f'    assert_equal(model.termination_condition_, "{oracle.termination_condition_}")',
+        f'    assert_equal(model.classes_, {ints(oracle.classes_)})',
+        f'    assert_equal(model.labeled_iter_, {ints(expected_iterations)})',
+    ]
+    for i, label in enumerate(expected_labels):
+        if label == -1:
+            lines.append(f'    assert_true(not model.transduction_[{i}])')
+        else:
+            lines.append(f'    assert_equal(model.transduction_[{i}].value(), {label})')
+    return name, '\n'.join(lines)
+
+
 def logistic_cases(training, logistic):
     rng = np.random.default_rng(LOGISTIC_SEED)
     for dtype, tolerances in LOGISTIC_TOLERANCES.items():
@@ -296,7 +343,7 @@ def main():
     source = ['''from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
-from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter
+from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter
 from moxie.calibration import CalibratedClassifierCV, ClassifierCalibrationAdapter
 from moxie.svm import SVC
 from moxie.linear_model import LogisticRegression
@@ -421,6 +468,7 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
             lines.append(f'    assert_equal(model.score(X, {ints(truth)}), {literal(estimator.score(X, truth))})')
             source.append('\n'.join(lines));cases.append(identifier)
     for name, code in [
+        k_best_boundary_case(training, graph),
         *logistic_cases(training, logistic),
         *calibrated_svc_cases(training, calibration, svc),
         *direct_svc_cases(training, svc),

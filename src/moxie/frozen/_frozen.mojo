@@ -15,6 +15,9 @@ from moxie.base import (
     ProbabilityPredictor,
     LogProbabilityPredictor,
     DecisionFunction,
+    EstimatorTags,
+    EstimatorTagsProvider,
+    get_tags,
     SampleScorer,
     DensityMixin,
     OutlierMixin,
@@ -52,6 +55,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     Copyable,
     DecisionFunction where conforms_to(E, DecisionFunction),
     DensityMixin where conforms_to(E, DensityMixin),
+    EstimatorTagsProvider where conforms_to(E, EstimatorTagsProvider),
     FeatureNamesOut where conforms_to(E, FeatureNamesOut),
     FrozenEstimatorAPI,
     _FrozenIdentity,
@@ -136,43 +140,15 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     ) -> ref[origin] Self.Prefix where conforms_to(Self.E, PipelineSteps):
         return Pointer(to=self._estimator[]._prefix_step()).unsafe_origin_cast[origin]()[]
 
-    def step[origin: ImmOrigin, //, index: Int](
-        ref[origin] self,
-    ) -> ref[origin] Self.Prefix where conforms_to(Self.E, PipelineSteps) and (index == 0 or index == -2):
-        return self._prefix_step()
-
     def _final_step[origin: ImmOrigin](
         ref[origin] self,
     ) -> ref[origin] Self.Final where conforms_to(Self.E, PipelineSteps):
         return Pointer(to=self._estimator[]._final_step()).unsafe_origin_cast[origin]()[]
 
-    def step[origin: ImmOrigin, //, index: Int](
-        ref[origin] self,
-    ) -> ref[origin] Self.Final where conforms_to(Self.E, PipelineSteps) and (index == 1 or index == -1):
-        return self._final_step()
-
     def _step_index(self, name: StringSpan) raises -> Int where conforms_to(
         Self.E, PipelineSteps
     ):
         return self._estimator[]._step_index(name)
-
-    def named_step[origin: ImmOrigin, //, Step: BaseEstimator](
-        ref[origin] self,
-        name: StringSpan,
-    ) raises -> ref[origin] Step where conforms_to(Self.E, PipelineSteps):
-        """Borrow the step with the given name and concrete type."""
-        var index = self._step_index(name)
-        comptime if type_of(self._prefix_step()) == Step:
-            if index == 0:
-                return rebind[Pointer[Step, origin=origin]](
-                    Pointer(to=self._prefix_step())
-                )[]
-        comptime if type_of(self._final_step()) == Step:
-            if index == 1:
-                return rebind[Pointer[Step, origin=origin]](
-                    Pointer(to=self._final_step())
-                )[]
-        raise Error(t"TypeError: pipeline step '{name}' has a different type")
 
     def named_transformers_[T: TransformerMixin & Copyable & Deinitable](
         self, name: String,
@@ -224,6 +200,14 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._estimator[].__sklearn_is_fitted__()
+
+    def __sklearn_tags__(self) -> EstimatorTags where conforms_to(
+        Self.E, EstimatorTagsProvider
+    ):
+        """Preserve the child's tags and opt the wrapper out of estimator checks."""
+        var tags = get_tags(self._estimator[])
+        tags._skip_test = True
+        return tags
 
     def get_classes(self) raises -> Self.Target where conforms_to(
         Self.E, NumericClassifierClasses

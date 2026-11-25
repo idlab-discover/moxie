@@ -48,7 +48,7 @@ Names are unique within each container. Names, child instances, and typed child
 parameters are available as `transformer_name`, `estimator_name`, `transformer`,
 and `estimator`. Assigning a same-type child replaces that instance, preserving
 its state; changing a static type requires constructing a new pipeline. When
-the pipeline is wrapped in `FrozenEstimator`, [positional step access](../frozen/api.md#positional-access-to-pipeline-steps)
+the pipeline is wrapped in `FrozenEstimator`, [positional and named step access](../frozen/api.md#access-to-pipeline-steps)
 borrows these same children immutably.
 
 `PipelineParams` holds both names and both child parameter records. `deep` is
@@ -65,6 +65,9 @@ fitted query delegates to its final estimator. A failed prefix refit can therefo
 leave that query true while prediction fails in the prefix, as in the reference.
 Clone delegates to each child hook, including any documented frozen-estimator
 exception. The pipeline does not cache a separate fitted flag.
+When both steps implement `Copyable`, `pipe.copy()` copies both child
+instances with their fitted state. Pipelines with a move-only step still support
+configuration cloning through the child's clone hook.
 
 ## Feature names
 
@@ -316,10 +319,10 @@ checks training and held-out projections in both dense floating-point dtypes.
 `TransformerPipeline(first, last)` is a concrete implementation of the
 `TransformingPipeline` capability. `make_pipeline(first, last)` selects
 it for two transformers with optional-target `fit`. The pipeline is copyable
-when both children are copyable. Their target types must match exactly,
-as must the first output and last input. The pipeline forwards the optional
-target to both children and prefers each child's `fit_transform` where a
-transformed result is needed.
+when both children are copyable. The first output and last input must match.
+The optional target follows the final step's type. A prefix with a different
+target type receives `None`. The pipeline prefers each child's `fit_transform`
+where a transformed result is needed.
 
 ```mojo
 from moxie.impute import SimpleImputer
@@ -348,9 +351,10 @@ scikit-learn implementation.
 
 `UnsupervisedPipeline(prefix, final)` and `make_pipeline(prefix, final)` compose
 an optional-target transformer with an `UnsupervisedEstimator`. The prefix
-output and final input must have the same type. Both steps share the final
-estimator's optional target type. `UnsupervisedPipeline` and
-`TransformerPipeline` are two names for the same typed engine.
+output and final input must have the same type. The prefix receives the final
+estimator's optional target when the types agree and `None` otherwise.
+`UnsupervisedPipeline` and `TransformerPipeline` are two names for the same
+typed engine.
 
 ```mojo
 from moxie.cluster import DBSCAN
@@ -368,14 +372,58 @@ var log_likelihood = density.score(X_query)
 ```
 
 Training prefers the prefix's `fit_transform` and otherwise calls its
-`fit` and `transform`. `fit_predict` delegates through `ClusterMixin` and
+`fit` and `transform`. `fit_predict` delegates through `FitPredictor` and
 returns the final estimator's labels directly. Prediction on unseen rows
-requires `Predictor`, independently of `ClusterMixin`. The pipeline forwards
+requires `Predictor`, independently of `FitPredictor`. The pipeline forwards
 transformation, per-sample scoring, and decision values when the final
-estimator declares those capabilities. `score` follows `DensityMixin` and
+estimator declares those capabilities. `score` follows `UnsupervisedScorer` and
 uses the final estimator's aggregation. A concrete final-step method beyond
 these traits is accessible on `pipe.estimator`, with input already transformed
 by the caller. Configuration-dependent methods retain final-step validation.
+
+### Outlier training labels
+
+```mojo
+from moxie.neighbors import LocalOutlierFactor
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+var outliers = make_pipeline(StandardScaler(), LocalOutlierFactor(n_neighbors=2))
+var labels = outliers.fit_predict(X)
+```
+
+LocalOutlierFactor uses its training-neighbor scores and returns a rank-one
+array of `+1` and `-1` in its configured Float32 or Float64 dtype. With
+`novelty=True`, the typed method raises an AttributeError-style error when
+the final step runs. This occurs after fitting the prefix. Python checks
+availability before fitting either step. OneClassSVM also implements
+`FitPredictor` and returns rank-one Int64 labels. Pipeline uses the
+`fit_predict(X, y=None)` trait signature. The concrete OneClassSVM method
+also accepts sample weights and provides overloads for Float32 input and
+custom kernel providers.
+
+The [outlier parity check](../../tests/pipeline/outlier_parity.py) compares
+training labels, LOF refits, and nested OneClassSVM query predictions against
+the pinned reference. Labels compare exactly. LOF training scores allow
+absolute tolerances of `2e-6` for Float32 and `1e-12` for Float64 to account
+for rounding in scaling and nearest-neighbor distances.
+
+With the locked Mojo toolchain active, run the focused check from the root:
+
+```sh
+python shared/assembly/tools/assemble_family.py --consumer "$PWD" \
+  --lock "$PWD/DEPENDENCIES.json" --output "$PWD/builds/deps"
+mkdir -p builds/tests/pipeline
+mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/pipeline \
+  -I tests/compose/support tests/pipeline/test_pipeline_outliers.mojo \
+  -o builds/tests/pipeline/test_pipeline_outliers
+python tests/pipeline/outlier_parity.py
+```
+
+Use Python with scikit-learn built from the revision recorded in
+[interfaces](../interfaces.md).
+
+### Clustering and density validation
 
 The [parity check](../../tests/pipeline/unsupervised_parity.py) compares Float32
 DBSCAN labels, Float64 nested KMeans labels and distances, KDE log densities
@@ -388,7 +436,7 @@ from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 
 ## Current boundary
 
-This implementation exposes fit, final-step weighted fit, clusterer fit_predict,
+This implementation exposes fit, final-step weighted fit, conditional fit_predict,
 predict, conditional transforms and score, per-sample scores, decision and probability methods,
 ordered numeric classes, feature names, input feature counts, configuration,
 cloning and the two factories. The following sklearn Pipeline

@@ -123,6 +123,11 @@ Its `feature_importances()` returns the selector's declared dtype.
 `SelectFromModel` for thresholds and top-k ranking.
 With this adapter, fit accepts dense NaN features and transform preserves NaNs
 in the selected columns, in input feature order.
+For a Float64 tree, use
+`DecisionTreeClassifierImportance[model_feature_dtype=DType.float64](model)`.
+This passes Float64 features to the tree so it can encode categories before
+narrowing numerical features. Existing adapters around Float32 trees convert
+Float64 input before fitting or prediction.
 
 ```mojo
 from moxie.feature_selection import LinearRegressionImportance, SelectFromModel

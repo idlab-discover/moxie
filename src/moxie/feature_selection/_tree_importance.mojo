@@ -6,10 +6,15 @@ from moxie._labels import StringTarget
 from ._model_importance import SelectionClassLabels
 
 
-struct DecisionTreeClassifierImportance[dt: DType = DType.float64, label_dtype: DType = DType.int64, string_labels: Bool = False](SelectionClassLabels, ClassifierMixin, LogProbabilityPredictor, WeightedSupervisedEstimator):
+struct DecisionTreeClassifierImportance[
+    dt: DType = DType.float64,
+    label_dtype: DType = DType.int64,
+    string_labels: Bool = False,
+    model_feature_dtype: DType = DType.float32,
+](SelectionClassLabels, ClassifierMixin, LogProbabilityPredictor, WeightedSupervisedEstimator):
     comptime dtype = Self.dt
     comptime selection_importance_dtype = DType.float64
-    comptime Model = DecisionTreeClassifier[Self.label_dtype, Self.string_labels]
+    comptime Model = DecisionTreeClassifier[Self.label_dtype, Self.string_labels, Self.model_feature_dtype]
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.Model.Target
     comptime Prediction = Self.Target
@@ -21,6 +26,9 @@ struct DecisionTreeClassifierImportance[dt: DType = DType.float64, label_dtype: 
 
     def __init__(out self, var model: Self.Model):
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
+        comptime assert Self.model_feature_dtype == Self.dtype or Self.model_feature_dtype == DType.float32, (
+            "use the selector feature dtype or the default Float32 tree"
+        )
         self.model = model^
 
     def __init__(out self, *, copy: Self):
@@ -45,6 +53,14 @@ struct DecisionTreeClassifierImportance[dt: DType = DType.float64, label_dtype: 
         if self.model.n_outputs_ != 1:
             raise Error("ValueError: selection adapter requires a single-output classifier")
 
+    @staticmethod
+    def _features(X: Self.Input) raises -> Self.Model.Input:
+        comptime if Self.dtype == Self.model_feature_dtype:
+            ref features = rebind[Self.Model.Input](X)
+            return features.view_with_layout(features.shape, features.strides, features.offset)
+        else:
+            return rebind_var[Self.Model.Input](X.contiguous().astype[DType.float32]())
+
     def fit_selection(mut self, X: Self.Input, y: Optional[Self.Target], sample_weight: Optional[Self.Input]) raises:
         if not y:
             raise Error("ValueError: DecisionTreeClassifier requires y")
@@ -57,7 +73,7 @@ struct DecisionTreeClassifierImportance[dt: DType = DType.float64, label_dtype: 
         var weights: Optional[nm.NDArray[DType.float64]] = None
         if sample_weight:
             weights = sample_weight.value().contiguous().astype[DType.float64]()
-        _ = self.model.fit(X.contiguous().astype[DType.float32](), y.value(), weights)
+        _ = self.model.fit(Self._features(X), y.value(), weights)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         self.fit_selection(X, y.copy(), None)
@@ -69,22 +85,22 @@ struct DecisionTreeClassifierImportance[dt: DType = DType.float64, label_dtype: 
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         self._single_output()
-        return self.model.predict(X.contiguous().astype[DType.float32]())
+        return self.model.predict(Self._features(X))
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         self._single_output()
-        return self.model.predict_proba(X.contiguous().astype[DType.float32]())[0].copy()
+        return self.model.predict_proba(Self._features(X))[0].copy()
 
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities:
         self._single_output()
-        return self.model.predict_log_proba(X.contiguous().astype[DType.float32]())[0].copy()
+        return self.model.predict_log_proba(Self._features(X))[0].copy()
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         self._single_output()
         var weights: Optional[nm.NDArray[DType.float64]] = None
         if sample_weight:
             weights = sample_weight.value().contiguous().astype[DType.float64]()
-        return self.model.score(X.contiguous().astype[DType.float32](), y, weights)
+        return self.model.score(Self._features(X), y, weights)
 
     def classes_(self) raises -> Self.Classes:
         self._single_output()

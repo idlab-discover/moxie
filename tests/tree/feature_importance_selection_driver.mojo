@@ -146,6 +146,49 @@ def run_classifier_threshold() raises:
     print("SHAPE", 22, selected.shape[0], selected.shape[1])
 
 
+def run_float64_categories() raises:
+    comptime Key = 23
+    comptime Matrix = nm.NDArray[DType.float64]
+    comptime Tree = DecisionTreeClassifier[DType.int64, feature_dtype=DType.float64]
+    comptime Adapter = DecisionTreeClassifierImportance[model_feature_dtype=DType.float64]
+    var backing = Matrix(nm.Shape(16))
+    var X = backing.view_with_layout(nm.Shape(4, 2), nm.NDArrayStrides(-4, 2), 12)
+    var y = nm.zeros[DType.int64](nm.Shape(4))
+    var weights = Matrix(nm.Shape(4))
+    var step = Float64(1) / 1073741824
+    for row in range(4):
+        X[nm.Item(row, 0)] = 1 + Float64(row % 2) * step
+        X[nm.Item(row, 1)] = 0
+        y[nm.Item(row)] = Int64(7 + row % 2)
+        weights[nm.Item(row)] = Float64(row + 1)
+    var categorical: List[Int] = [0]
+    var adapter = Adapter(Tree(random_state=0, categorical_features=categorical^))
+    var selector = SelectFromModel(adapter^, threshold=ModelThreshold(Float64(0.5)))
+    _ = selector.fit(X, y.copy(), sample_weight=weights)
+    var mask = selector.get_support()[List[Bool]].copy()
+    print("MASK", Key, Int(mask[0]), Int(mask[1]))
+    var selected: Matrix = selector.transform(X)
+    print("SHAPE", Key, selected.shape[0], selected.shape[1])
+    for row in range(4):
+        assert_equal(selected.item(row, 0), X.item(row, 0))
+
+    var fitted = selector.estimator_()
+    assert_equal(fitted.model.tree_.n_categories[0], 2)
+    var unfitted = clone(fitted)
+    assert_true(not unfitted.__sklearn_is_fitted__())
+    print("SCORE", Key, fitted.score(X, y, weights.copy()))
+    var query = X.contiguous()
+    query[nm.Item(2, 0)] = 1 + 2 * step
+    query[nm.Item(3, 0)] = Float64("nan")
+    var predicted = fitted.predict(query)
+    var probabilities = fitted.predict_proba(query)
+    var log_probabilities = fitted.predict_log_proba(query)
+    for row in range(4):
+        print("PREDICT", Key, selected.item(row, 0), predicted.item(row))
+        print("PROBA", Key, probabilities.item(row, 0), probabilities.item(row, 1))
+        print("LOG_PROBA", Key, log_probabilities.item(row, 0), log_probabilities.item(row, 1))
+
+
 def main() raises:
     run_tree[False, False, DType.float32]()
     run_tree[False, True, DType.float32]()
@@ -176,3 +219,4 @@ def main() raises:
     run_near_tie[20](ForestImportance[False, False](forest^))
     run_near_tie[21](ForestImportance[False, True](extra_forest^))
     run_classifier_threshold()
+    run_float64_categories()

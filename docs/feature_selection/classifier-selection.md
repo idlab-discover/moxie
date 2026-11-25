@@ -207,7 +207,10 @@ var classes = selector.classes_()
 ```
 
 The adapter parameters are feature dtype (Float64 by default), label dtype
-(Int64 by default), and `string_labels` (False by default). With strings enabled,
+(Int64 by default), `string_labels` (False by default), and
+`model_feature_dtype` (Float32 by default). Use
+`model_feature_dtype=DType.float64` with a Float64 adapter and a Float64 tree
+to preserve categorical precision through fit and prediction. With strings enabled,
 targets and predictions are `StringTarget` and classes are `List[String]`.
 Otherwise numeric labels and class arrays preserve their Int64/Float32/Float64
 dtype. Targets must have rank one; multioutput and indicator targets are

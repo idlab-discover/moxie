@@ -47,6 +47,34 @@ def check_near_ties(cases):
     return checks
 
 
+def check_float64_categories(case):
+    X = np.zeros((4, 4))[::-1, ::2]
+    X[:, 0] = 1 + (np.arange(4) % 2) * 2.0**-30
+    assert np.unique(X[:, 0].astype(np.float32)).size == 1
+    y = np.array([7, 8, 7, 8], dtype=np.int64)
+    weights = np.arange(1, 5, dtype=np.float64)
+    selector = SelectFromModel(
+        DecisionTreeClassifier(random_state=0, categorical_features=[0]), threshold=0.5,
+    ).fit(X, y, sample_weight=weights)
+    fitted = selector.estimator_
+    selected = selector.transform(X)
+    query = X.copy()
+    query[2, 0] = 1 + 2.0**-29
+    query[3, 0] = np.nan
+    with np.errstate(divide="ignore"):
+        expected = {
+            "MASK": [selector.get_support()],
+            "SHAPE": [selected.shape],
+            "SCORE": [[fitted.score(X, y, sample_weight=weights)]],
+            "PREDICT": np.column_stack((selected[:, 0], fitted.predict(query))),
+            "PROBA": fitted.predict_proba(query),
+            "LOG_PROBA": fitted.predict_log_proba(query),
+        }
+    for tag, values in expected.items():
+        np.testing.assert_array_equal(case[tag], values, err_msg=f"Float64 categories {tag}")
+    return sum(np.size(values) for values in expected.values())
+
+
 def main():
     check_reference()
     output = subprocess.check_output(
@@ -56,12 +84,12 @@ def main():
     for line in output.splitlines():
         tag, key, *values = line.split()
         cases[int(key)][tag].append([float(value) for value in values])
-    assert set(cases) == set(range(8)) | {9, 10, 12, 14} | set(range(16, 23))
+    assert set(cases) == set(range(8)) | {9, 10, 12, 14} | set(range(16, 24))
 
     kinds = (DecisionTreeRegressor, ExtraTreeRegressor, DecisionTreeClassifier, ExtraTreeClassifier)
     forests = (RandomForestRegressor, ExtraTreesRegressor, RandomForestClassifier, ExtraTreesClassifier)
     rows = np.arange(8)
-    exact = check_near_ties(cases)
+    exact = check_near_ties(cases) + check_float64_categories(cases[23])
     numeric = 0
     for key, case in sorted(cases.items()):
         if key >= 16:

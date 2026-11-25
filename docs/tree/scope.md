@@ -77,9 +77,9 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps tests/tree/structure_driver
 builds/tree/oracle-env/bin/python tests/tree/parity.py --structure-only
 ```
 
-Current results: the root build, native contracts, example, negative capability
-checks, and two isolated consumers pass. The full source-built estimator oracle
-passes **21,115 estimator/export comparisons across 208 fitted cases**, including positive, zero,
+The baseline full-suite run passed the native contracts, example, negative
+capability checks, and two isolated consumers. The source-built estimator oracle
+passed **21,115 estimator/export comparisons across 208 fitted cases**, including positive, zero,
 and signed weights. Storage parity passes. Absolute-error parity passes **7,091
 comparisons across 68 fits** for both regressors, including signed weights,
 multiple outputs, monotonic constraints, best-first construction and pruning.
@@ -102,6 +102,17 @@ the assembled dependencies and pinned oracle.
 ```sh
 mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/tree tests/tree/float64_driver.mojo -o builds/tree/float64_driver
 builds/tree/oracle-env/bin/python tests/tree/float64_parity.py
+```
+
+Tree search composition compares the selected depths and outer scores of three
+stratified folds exactly with sklearn. It also compares predictions,
+probabilities, and accuracy for a Float64 scaler followed by the refitting
+search. Run the focused checks with the same dependencies and oracle:
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/tree tests/tree/test_composition.mojo -o builds/tree/test_composition
+builds/tree/test_composition
+builds/tree/oracle-env/bin/python tests/tree/composition_parity.py
 ```
 
 Dense numeric categorical validation adds **50,608 comparisons across 160 fits**

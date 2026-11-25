@@ -39,6 +39,14 @@ var pipeline = make_pipeline(
 )
 ```
 
+The same specialization works as the estimator in `GridSearchCV` with a
+`DenseSupervisedAdapter`. For a depth grid, pass a parameter callback to the
+adapter that updates `TreeParams.max_depth`. The fitted search can follow
+`StandardScaler()` as a pipeline step. Pass a second `DenseSupervisedAdapter`
+for the search itself to use it with `cross_val_score`. When the inner search
+uses its default CV, it derives its stratified folds from each outer training
+subset. See [the composition test](../../tests/tree/test_composition.mojo).
+
 Other numeric dtypes, mixed/object/null labels and Python string dtype widths are
 not supported. Numeric labels must be finite integral values. Labels are sorted
 using Moxie's shared label encoder; strings compare lexicographically without

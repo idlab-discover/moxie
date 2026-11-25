@@ -3,23 +3,25 @@
 Each composed result is checked against the same steps fitted by hand, so the
 composition adds no behavior of its own (sklearn's Pipeline/CV/search contract).
 """
-import numojo as nm
 from numojo import NDArray, Shape, Item
-from std.testing import assert_equal, assert_true
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
 from moxie.tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier
 from moxie.preprocessing import StandardScaler
 from moxie.pipeline import make_pipeline
 from moxie.model_selection import (
-    GridSearchCV, IndexArray, IndexSplit, SearchAdapter, SearchScorer, StratifiedKFold,
-    cross_val_score,
+    DenseSupervisedAdapter, GridSearchCV, IndexArray, IndexSplit, SearchAdapter, SearchScorer,
+    StratifiedKFold, cross_val_score, select_rows,
 )
-from moxie.model_selection._validation import CVAdapter
-from moxie.model_selection._split import _rows
 
 comptime Dense = NDArray[DType.float32]
 comptime Labels = NDArray[DType.int64]
 comptime Tree = DecisionTreeClassifier[DType.int64]
+comptime Dense64 = NDArray[DType.float64]
+comptime Tree64 = DecisionTreeClassifier[label_dtype=DType.int64, feature_dtype=DType.float64]
+comptime TreeAdapter = DenseSupervisedAdapter[Tree64, Labels, V=Int]
+comptime TreeSearch = GridSearchCV[TreeAdapter]
+comptime OuterAdapter = DenseSupervisedAdapter[TreeSearch, Labels]
 
 
 def dataset() raises -> Tuple[Dense, Labels]:
@@ -82,10 +84,10 @@ struct DepthSearch(SearchAdapter):
         return y.size
 
     def input_rows(self, X: Dense, rows: IndexArray, train: IndexArray) raises -> Dense:
-        return _rows(X, rows)
+        return select_rows(X, rows)
 
     def target_rows(self, y: Labels, rows: IndexArray) raises -> Labels:
-        return _rows(y, rows)
+        return select_rows(y, rows)
 
     def metadata_rows(self, metadata: NoneType, rows: IndexArray) raises -> NoneType:
         return None
@@ -106,6 +108,55 @@ struct DepthSearch(SearchAdapter):
 
     def default_cv(self, X: Dense, y: Labels) raises -> List[IndexSplit]:
         return stratified(y)
+
+
+def apply_depth(mut estimator: Tree64, params: Dict[String, Int]) raises:
+    var config = estimator.get_params()
+    for key in params.keys():
+        if key != "max_depth":
+            raise Error("ValueError: Invalid parameter " + key)
+        config.max_depth = params[key]
+    _ = estimator.set_params(config)
+
+
+def check_nested_search(X: Dense64, y: Labels) raises:
+    var grid = Dict[String, List[Int]]()
+    grid["max_depth"] = [1, 2, 4]
+    var search = TreeSearch(Tree64(random_state=0), grid, TreeAdapter(apply_depth))
+    with assert_raises(contains="NotFittedError"):
+        _ = search.predict(X)
+
+    var outer = stratified(y)
+    var scores = cross_val_score[OuterAdapter](search, X, y, OuterAdapter(), cv=stratified(y))
+    assert_equal(scores.size, len(outer))
+    assert_false(search.__sklearn_is_fitted__())
+    for fold in range(len(outer)):
+        ref split = outer[fold]
+        var fitted = clone(search)
+        var X_test = select_rows(X, split.test)
+        var y_test = select_rows(y, split.test)
+        _ = fitted.fit(select_rows(X, split.train), select_rows(y, split.train))
+        assert_equal(fitted.n_splits_(), 5)
+        assert_equal(scores.item(fold), fitted.score(X_test, y_test))
+        print("nested", fold, fitted.best_params_()["max_depth"], scores.item(fold))
+
+    var pipeline = make_pipeline(StandardScaler(), clone(search))
+    var predicted = pipeline.fit(X, y).predict(X)
+    assert_false(clone(pipeline).__sklearn_is_fitted__())
+    var scaler = StandardScaler()
+    var scaled = scaler.fit(X).transform(X)
+    var manual = clone(search)
+    assert_same(predicted, manual.fit(scaled, y).predict(scaled))
+    for row in range(predicted.size):
+        print("search_pipeline_prediction", predicted.item(row))
+    var probabilities = pipeline.predict_proba(X)
+    assert_equal(len(probabilities), 1)
+    assert_equal(probabilities[0].shape[0], y.size)
+    assert_equal(probabilities[0].shape[1], 3)
+    for row in range(y.size):
+        print("search_pipeline_probability", probabilities[0].item(row, 0),
+              probabilities[0].item(row, 1), probabilities[0].item(row, 2))
+    print("search_pipeline_score", pipeline.score(X, y))
 
 
 def main() raises:
@@ -158,15 +209,15 @@ def main() raises:
     assert_equal(scores.size, 3)
     for k in range(3):
         var fold = clone(template)
-        _ = fold.fit(_rows(X, splits[k].train), _rows(y, splits[k].train))
-        assert_equal(scores.item(k), fold.score(_rows(X, splits[k].test), _rows(y, splits[k].test)))
+        _ = fold.fit(select_rows(X, splits[k].train), select_rows(y, splits[k].train))
+        assert_equal(scores.item(k), fold.score(select_rows(X, splits[k].test), select_rows(y, splits[k].test)))
 
     # GridSearchCV over max_depth refits the best configuration on all rows.
     var depths: List[Int] = [1, 2, 4]
     var grid = Dict[String, List[Int]]()
     grid["max_depth"] = depths.copy()
     var search = GridSearchCV[DepthSearch](Tree(random_state=0), grid, DepthSearch(), cv=stratified(y))
-    search.fit(X, y, None, None)
+    _ = search.fit(X, y, None, None)
     var means = search.cv_results_().mean_test_score.copy()
     var best = 0
     for i in range(3):
@@ -180,4 +231,9 @@ def main() raises:
     var refit = Tree(max_depth=depths[best], random_state=0)
     _ = refit.fit(X, y)
     assert_same(search.best_estimator_().predict(X), refit.predict(X))
+    # Perturb every eleventh label so the best depth can vary across folds.
+    var search_labels = y.copy()
+    for row in range(0, y.size, 11):
+        search_labels[Item(row)] = Int64(((row % 3 + 1) % 3) * 2 - 1)
+    check_nested_search(X64, search_labels)
     print("PASS: tree clone, Pipeline, cross_val_score and GridSearchCV composition")

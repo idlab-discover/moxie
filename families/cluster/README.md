@@ -83,6 +83,9 @@ Run a single example with `pixi run -e notebooks notebooks notebooks/cluster/plo
 The [cluster comparison notebook](../../notebooks/cluster/plot_cluster_comparison.ipynb)
 replays the six upstream HDBSCAN cases and compares dense RBF spectral
 clustering on 125 points from each dataset.
+The [toy image segmentation notebook](../../notebooks/feature_extraction/plot_segmentation_toy.ipynb)
+builds masked image affinities with native `img_to_graph` and compares the
+two- and four-circle spectral partitions with pinned scikit-learn.
 Cluster transformers
 (`KMeans`, `MiniBatchKMeans`, `Birch`, `FeatureAgglomeration`) work as
 intermediate `moxie.pipeline` steps and inside `make_union`.

@@ -144,6 +144,12 @@ def cases():
     toy[3, :3] = toy[:3, 3] = 0.2
     asymmetric = toy.copy()
     asymmetric[3, 1] += 0.07
+    signed = np.array([
+        [-4, 1, -1, 0],
+        [1, -1, 0, 2],
+        [-1, 0, -3, 3],
+        [0, 2, 3, -2],
+    ])
     disconnected = np.kron(np.eye(2), np.ones((4, 4)))
     # Force sklearn's warning about square feature arrays.
     square_features = np.array([[0, 0, 0], [0.2, 0.2, 0], [3, 2, 1]])
@@ -153,6 +159,7 @@ def cases():
         ("square-features", square_features, "rbf", 2, None, 0.5),
         ("toy-graph", toy, "precomputed", 2, None, 1),
         ("asymmetric-graph", asymmetric, "precomputed", 2, None, 1),
+        ("signed-zero-degree-graph", signed, "precomputed", 2, None, 1),
         ("disconnected-graph", disconnected, "precomputed", 2, None, 1),
         ("extra-mode", np.array([
             [1.0, 0.9, 0.1, 0.1, 0.08, 0.1],
@@ -191,6 +198,15 @@ def compare_kernels(reference):
             "zero-additive-chi2", np.ones((4, 2), dtype=dtype), reference,
             affinity="additive_chi2", n_clusters=1, gamma=1, random_state=0,
         ))
+    signed_features = np.array([[1, 1], [1, -2], [1, 1.2], [1, -0.2], [1, 0.3], [1, -0.4]])
+    for dtype, affinity, assignment in itertools.product(
+        (np.float32, np.float64), ("linear", "cosine"), ASSIGNMENTS,
+    ):
+        records.append(compare(
+            "signed-feature-kernels", signed_features.astype(dtype), reference,
+            affinity=affinity, n_clusters=2, gamma=1, random_state=29,
+            assign_labels=assignment, layout="strided",
+        ))
     return records
 
 
@@ -209,12 +225,13 @@ def rejections(reference):
         (np.where(x == 0, np.nan, x), {}),
         (np.where(x == 0, np.inf, x), {}),
         (x, {"n_clusters": 4}),
+        (np.array([[1.0], [-1.0]]), {"affinity": "linear"}),
     ]:
         options = {"affinity": "precomputed", "n_clusters": 2, **options}
         result = native(values, **options)
         assert result.returncode and "ValueError:" in result.stdout + result.stderr, (values, options, result)
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
+            warnings.simplefilter("ignore")
             try:
                 reference.SpectralClustering(eigen_solver="lobpcg", **options).fit(values)
             except ValueError:
@@ -244,8 +261,6 @@ def rejections(reference):
             except np.linalg.LinAlgError:
                 continue
         raise AssertionError(f"reference unexpectedly discretized an all-zero embedding row ({dtype})")
-    signed = native(np.array([[1.0], [-1.0]]), affinity="linear")
-    assert signed.returncode and "nonnegative" in signed.stdout + signed.stderr, signed
     invalid_chi2 = native(np.array([[1.0], [-1.0]]), affinity="chi2")
     assert invalid_chi2.returncode and "chi-squared" in invalid_chi2.stdout + invalid_chi2.stderr
     return 22

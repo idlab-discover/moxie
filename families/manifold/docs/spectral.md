@@ -14,22 +14,23 @@ Both entry points accept rank-two NuMojo Float64 and Float32 arrays, including
 strided views, and return owned coordinates in the input dtype and sample order.
 Use `SpectralEmbedding[DType.float32]` for Float32 input. `affinity="rbf"`
 builds the kernel with `gamma` defaulting to the reciprocal feature count.
-`affinity="precomputed"` and the standalone function accept square, finite,
-nonnegative affinity weights. The diagonal is excluded from graph degrees.
+`affinity="precomputed"` and the standalone function accept square matrices
+with finite, signed affinity weights. The diagonal is excluded from graph degrees.
 The Laplacian uses the symmetric average of both input triangles. The estimator
 preserves the original values in its owned `affinity_matrix_` snapshot and
 records warnings in `fit_warnings` for material asymmetry and disconnected
 graphs in that order. The standalone function returns an array and has no
 warning record. Disconnected components and repeated eigenvalues can produce
 different valid orthonormal bases across solvers. The normalized dense
-Laplacian gives isolated vertices diagonal zero and degree scale one, matching
-the reference's dense LAPACK branch.
+Laplacian requires finite, nonnegative degrees after symmetrizing. At zero
+degree it uses diagonal zero and scale one, including when signed edges
+cancel. The unnormalized Laplacian also accepts finite negative degrees.
 
 For a custom graph, pass `affinity="callable", affinity_function=build_graph`.
 The native callback has type `def(NDArray[dtype]) thin raises -> NDArray[dtype]`.
 It is a function without captures and receives the borrowed feature array once
 per fit with its original strides.
-It returns a finite, nonnegative square matrix in the feature dtype, with one
+It returns a finite square matrix in the feature dtype, with one
 row and column per training sample in input order. The estimator snapshots that
 matrix and applies the same Laplacian and warning rules as for precomputed
 affinity. A callback error or invalid graph leaves the previous fit intact.
@@ -41,7 +42,8 @@ entry points require positive `n_components`. The dense solver returns up to
 the number of available modes, including all eigenpairs with `drop_first=False`.
 The standalone function returns zero columns when it drops a singleton's only
 mode. In normalized mode the embedding divides each
-eigenvector by the square root of each vertex's degree, then applies sklearn's
+eigenvector by the degree scale, which is the square root of the degree for
+positive degrees. It then applies sklearn's
 sign convention using the first largest-magnitude coordinate of each column.
 
 Choose `eigen_solver="dense"`. The sklearn solver default `None` selects
@@ -88,7 +90,8 @@ Float64 and `3e-5` for Float32, whose reference builds the Laplacian and solves
 at input precision. Affinity comparisons are stricter at `2e-13` and `3e-7`
 respectively. Both normalized and unnormalized paths, the first-mode switch,
 isolates, all eigenpairs, RBF, precomputed and asymmetric callable affinities,
-and digits RBF are covered.
+and digits RBF are covered. Signed cases include asymmetric weights,
+zero-degree cancellation and negative degrees in unnormalized mode.
 
 ```sh
 python -u families/manifold/tools/check.py spectral

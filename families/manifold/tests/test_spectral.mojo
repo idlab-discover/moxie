@@ -126,8 +126,8 @@ def _invalid_and_unsupported() raises:
     var invalid_shape = zeros[DType.float64](Shape(4, 3))
     with assert_raises(contains="square"):
         _ = spectral_embedding(invalid_shape, n_components=2, eigen_solver="dense")
-    graph.unsafe_set(1, -1)
-    with assert_raises(contains="nonnegative"):
+    graph.unsafe_set(1, -3)
+    with assert_raises(contains="normalized spectral graph degree"):
         _ = spectral_embedding(graph, n_components=2, eigen_solver="dense")
     graph.unsafe_set(1, Float64("nan"))
     with assert_raises(contains="finite"):
@@ -165,7 +165,8 @@ def _callable_affinity[dtype: DType]() raises:
 
     graph.unsafe_set(0, -1)
     assert_equal(Float64(model.affinity_matrix_.value().unsafe_get(15)), 11.0)
-    with assert_raises(contains="nonnegative"):
+    graph.unsafe_set(1, -5)
+    with assert_raises(contains="normalized spectral graph degree"):
         _ = model.fit(reversed)
     with assert_raises(contains="finite"):
         graph.unsafe_set(0, SIMD[dtype, 1](Float64("nan")))

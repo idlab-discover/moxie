@@ -17,7 +17,7 @@ The estimator and function accept Float64 and Float32 NuMojo matrices,
 including strided arrays. Use `SpectralClustering[DType.float32]` for Float32
 input. Affinity and embedding arithmetic run in Float64, matching sklearn's
 input promotion. `affinity="rbf"` uses `gamma=1` by default. Precomputed input
-must be square with finite nonnegative weights. The estimator stores an
+must be square with finite weights. The estimator stores an
 independent Float64 `affinity_matrix_` snapshot of the original matrix. The
 embedding uses the symmetric average and excludes self-loops from graph
 degrees. Fitted diagnostics in `fit_warnings` include asymmetry, disconnected
@@ -36,17 +36,19 @@ Dense feature affinities accept `"rbf"`, `"linear"`, `"poly"`,
 `"polynomial"`, `"laplacian"`, `"sigmoid"`, `"cosine"`, `"chi2"` and
 `"additive_chi2"`. They use the relevant subset of `gamma`, `degree` and
 `coef0`, and filter out extra `kernel_params` entries. The shared normalized
-Laplacian requires nonnegative graph weights. Negative weights raise, including
-those produced by additive chi-squared on distinct valid rows.
+Laplacian accepts signed weights when each vertex has a finite, nonnegative
+degree after symmetrizing and excluding self-loops. A zero degree uses unit
+scale with a zero Laplacian diagonal. Negative degrees raise `ValueError`,
+including those produced by additive chi-squared on distinct valid rows.
 
 For a custom graph, pass `affinity="callable", affinity_function=build_graph`.
 The native function signature is
 `def(NDArray[DType.float64], Optional[KernelParameters]) thin raises -> NDArray[DType.float64]`.
 It receives the full promoted feature matrix once per fit in row order,
-together with `kernel_params`. Its result must be a finite, nonnegative
-square matrix with one row and column per input sample. The estimator takes a
-contiguous snapshot, and handles asymmetric values the same way as a
-precomputed graph. To clear the callback when switching to a named kernel,
+together with `kernel_params`. Its result must be a finite square matrix with
+one row and column per input sample. The estimator takes a contiguous snapshot
+and applies the same symmetry and degree rules as for a precomputed graph.
+To clear the callback when switching to a named kernel,
 set `affinity_function=None` in the parameter record.
 
 The embedding retains the first mode and applies sklearn's eigenvector sign
@@ -103,3 +105,6 @@ norm/dot reduction and transcendental evaluation. The named and callable
 kernel fixtures use the same independent dense factorization as noisy moons.
 They exercise both input dtypes, negative-stride views, all three assignment
 methods, and nondefault `gamma`, `degree` and `coef0`.
+Signed fixtures cover linear and cosine kernels, a precomputed graph with
+zero degree from cancellation, and rejection when normalization would
+take the square root of a negative degree.

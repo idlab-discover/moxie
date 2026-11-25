@@ -151,6 +151,17 @@ def main():
     disconnected[5:11, 5:11] = affinity[5:11, 5:11]
     asymmetric = affinity.copy()
     asymmetric[2, 5] = 0.7
+    signed = np.array([
+        [-4, 1, -1, 0],
+        [1, -1, 0, 2],
+        [-1, 0, -3, 3],
+        [0, 2, 3, -2],
+    ], dtype=np.float64)
+    signed_negative_degree = signed.copy()
+    signed_negative_degree[0, 2] = signed_negative_degree[2, 0] = -2
+    signed_asymmetric = signed.copy()
+    signed_asymmetric[1, 0] = 2.5
+    signed_asymmetric[3, 1] = -1
     x = rng.normal(size=(13, 4))
     digits = load_digits().data[::47][:28] / 16
     for dtype in (np.float32, np.float64):
@@ -177,7 +188,14 @@ def main():
                        affinity="rbf", gamma=0.0, n_components=len(x) - 1, degenerate=True)
         estimator_case(reference, x.astype(dtype), f"{name} asymmetric callable affinity",
                        affinity="callable")
-    print("PASS: 28 dense spectral comparisons against pinned sklearn")
+        function_case(reference, signed.astype(dtype), f"{name} signed zero-degree vertex",
+                      drop_first=False)
+        function_case(reference, signed_negative_degree.astype(dtype),
+                      f"{name} signed negative degree without normalization",
+                      normed=False, drop_first=False)
+        estimator_case(reference, signed_asymmetric.astype(dtype), f"{name} signed asymmetric precomputed",
+                       affinity="precomputed")
+    print("PASS: 34 dense spectral comparisons against pinned sklearn")
 
 
 if __name__ == "__main__":

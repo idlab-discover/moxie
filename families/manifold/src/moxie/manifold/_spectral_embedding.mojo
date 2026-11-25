@@ -83,7 +83,7 @@ def _spectral_coordinates[dtype: DType](
     adjacency: NDArray[dtype], requested_components: Int, norm_laplacian: Bool,
     drop_first: Bool, mut warnings: List[FitWarning],
 ) raises -> NDArray[dtype]:
-    validate_pairwise(adjacency, nonnegative=True, symmetric=False)
+    validate_pairwise(adjacency, symmetric=False)
     var n = adjacency.shape[0]
     var skip = Int(drop_first)
     if requested_components < 1:
@@ -99,10 +99,12 @@ def _spectral_coordinates[dtype: DType](
             var a = at(adjacency, row, col)
             var b = at(adjacency, col, row)
             var difference = abs(a - b)
-            if difference > 1e-10 + 1e-5 * min(a, b):
+            if difference > 1e-10 + 1e-5 * min(abs(a), abs(b)):
                 needs_warning = True
-            # Use the lower weight plus half the gap to avoid overflow.
+            # Same-sign weights have a finite gap. Opposite signs have a finite sum.
             var weight = min(a, b) + 0.5 * difference
+            if (a < 0) != (b < 0):
+                weight = 0.5 * (a + b)
             laplacian.unsafe_set(row * n + col, -weight)
             laplacian.unsafe_set(col * n + row, -weight)
     if needs_warning:
@@ -122,6 +124,8 @@ def _spectral_coordinates[dtype: DType](
         var degree = -negative_degrees.unsafe_get(row)
         if not isfinite(degree):
             raise Error("ValueError: spectral graph degree must be finite")
+        if norm_laplacian and degree < 0:
+            raise Error("ValueError: normalized spectral graph degree must be nonnegative")
         var diagonal = degree
         var scale: Float64 = 1
         if norm_laplacian and degree > 0:

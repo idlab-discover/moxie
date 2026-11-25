@@ -80,6 +80,9 @@ Side-by-side notebooks in `notebooks/cluster/` replay the official
 `plot_kmeans_digits`, `plot_dbscan`, `plot_hdbscan`, `plot_mean_shift`,
 `plot_optics` and `plot_agglomerative_dendrogram` examples against scikit-learn.
 Run a single example with `pixi run -e notebooks notebooks notebooks/cluster/plot_hdbscan.ipynb`.
+The [cluster comparison notebook](../../notebooks/cluster/plot_cluster_comparison.ipynb)
+replays the six upstream HDBSCAN cases and compares dense RBF spectral
+clustering on 125 points from each dataset.
 Cluster transformers
 (`KMeans`, `MiniBatchKMeans`, `Birch`, `FeatureAgglomeration`) work as
 intermediate `moxie.pipeline` steps and inside `make_union`. A clusterer cannot

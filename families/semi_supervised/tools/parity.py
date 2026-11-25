@@ -1,5 +1,6 @@
 """Compare native estimators with exact local sklearn algorithm sources."""
 from pathlib import Path
+import argparse
 import hashlib
 import importlib.util
 import json
@@ -244,9 +245,14 @@ def string_classifier_adapter_case(training, lda):
     lines += [
         '    var cloned = model.__sklearn_clone__()',
         '    assert_true(not cloned.__sklearn_is_fitted__())',
-        '    _ = cloned.fit(X, y)',
+        '    var table = ColumnTable(X, ["distance"])',
+        '    _ = cloned.fit(table, y)',
+        '    assert_equal(cloned.feature_names_in_.value(), List[String](["distance"]))',
         '    assert_equal(cloned.classes_, model.classes_)',
-        '    assert_equal(cloned.predict(X), model.predict(X))',
+        '    assert_equal(cloned.predict(table), model.predict(X))',
+        f'    var truth: List[Optional[String]] = {tagged(truth)}',
+        f'    assert_equal(cloned.score(table, truth), {literal(model.score(X, truth))})',
+        f'    assert_equal(cloned.score(table, {strings(truth)}), {literal(model.score(X, truth))})',
     ]
     return name, '\n'.join(lines)
 
@@ -364,6 +370,87 @@ def logistic_cases(training, logistic):
                 '        _ = model.predict(Q)',
             ]
             yield name, '\n'.join(lines)
+
+
+def named_input_cases(training, logistic, pandas):
+    names = ['length', 'width']
+    y = [7, 7, 3, 3, -1, -1]
+    truth = [7, 7, 3, 3, 7, 3]
+    for dtype, tolerances in LOGISTIC_TOLERANCES.items():
+        X = np.array([[-3, 0], [-2, 1], [3, 0], [2, -1], [-2, .5], [2, -.5]], dtype=dtype)
+        table = pandas.DataFrame(X, columns=names)
+        oracle = training.SelfTrainingClassifier(logistic(tol=1e-9), threshold=.75)
+        oracle.fit(table, y)
+        assert oracle.feature_names_in_.tolist() == names
+        assert not hasattr(oracle.estimator_, 'feature_names_in_')
+        for invalid in (table[names[::-1]], table.rename(columns={'width': 'depth'})):
+            for method in ('predict', 'predict_proba', 'predict_log_proba', 'decision_function', 'score'):
+                args = (invalid, truth) if method == 'score' else (invalid,)
+                try:
+                    getattr(oracle, method)(*args)
+                except ValueError as error:
+                    assert 'feature names' in str(error)
+                else:
+                    raise AssertionError(f'Sklearn {method} accepted invalid feature names')
+
+        name = f'named_self_training_{dtype}'
+        lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
+        lines += [
+            '    var names = List[String](["length", "width"])',
+            '    var table = ColumnTable(X, names)',
+            f'    var base = NumericClassifierAdapter(LogisticRegression[DType.{dtype}](tol=1e-9))',
+            '    var model = SelfTrainingClassifier(base^)',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = model.predict(table)',
+            f'    _ = model.fit(table, {ints(y)})',
+            '    assert_equal(model.feature_names_in_.value(), names)',
+            f'    assert_equal(model.n_features_in_, {oracle.n_features_in_})',
+            f'    assert_equal(model.classes_, {ints(oracle.classes_)})',
+            f'    assert_equal(model.labeled_iter_, {ints(oracle.labeled_iter_)})',
+            f'    assert_equal(model.n_iter_, {oracle.n_iter_})',
+            f'    assert_equal(model.termination_condition_, "{oracle.termination_condition_}")',
+            f'    var transduction = {ints(oracle.transduction_)}',
+            '    for i in range(len(transduction)):',
+            '        assert_equal(model.transduction_[i].value(), transduction[i])',
+            f'    assert_equal(model.predict(table), {ints(oracle.predict(table))})',
+            f'    assert_equal(model.score(table, {ints(truth)}), {literal(oracle.score(table, truth))})',
+        ]
+        lines += check_array('model.predict_proba(table)', oracle.predict_proba(table),
+                             tolerances['probability'])
+        lines += check_array('model.predict_log_proba(table)', oracle.predict_log_proba(table),
+                             tolerances['decision_or_log_probability'])
+        lines += check_array('model.decision_function(table).reshape(Shape(6, 1))',
+                             oracle.decision_function(table).reshape(6, 1),
+                             tolerances['decision_or_log_probability'])
+        lines += [
+            '    var reordered = ColumnTable(X, ["width", "length"])',
+            '    var renamed = ColumnTable(X, ["length", "depth"])',
+            '    var tagged: List[Optional[Int]] = [7, 7, 3, 3, None, None]',
+            '    var cloned = model.__sklearn_clone__()',
+            '    assert_true(not cloned.feature_names_in_)',
+            '    assert_equal(model.predict(X), model.predict(table))',
+            f'    for invalid in List[ColumnTable[DType.{dtype}]]([reordered^, renamed.copy()]):',
+        ]
+        for method in ('predict', 'predict_proba', 'predict_log_proba', 'decision_function', 'score'):
+            args = f'invalid, {ints(truth)}' if method == 'score' else 'invalid'
+            lines += ['        with assert_raises(contains="feature names"):',
+                      f'            _ = model.{method}({args})']
+        lines += [
+            '    var mixed = table.copy()',
+            '    mixed.add_strings("text", ["a", "a", "b", "b", "a", "b"])',
+            '    with assert_raises(contains="mixed ColumnTable"):',
+            '        _ = model.fit(mixed, tagged)',
+            '    assert_equal(model.feature_names_in_.value(), names)',
+            '    assert_equal(model.predict(table), model.predict(X))',
+            '    _ = model.fit(renamed, tagged)',
+            '    assert_equal(model.feature_names_in_.value(), List[String](["length", "depth"]))',
+            f'    _ = model.fit(X, {ints(y)})',
+            '    assert_true(not model.feature_names_in_)',
+            '    assert_equal(model.predict(table), model.predict(X))',
+        ]
+        oracle.fit(X, y)
+        assert not hasattr(oracle, 'feature_names_in_')
+        yield name, '\n'.join(lines)
 
 
 def iris_self_training_case(training, estimator, adapter, name, probability_tolerance=None):
@@ -538,7 +625,7 @@ def direct_svc_cases(training, svc):
             yield name, '\n'.join(lines)
 
 
-def main():
+def main(named_inputs=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
     graph = reference('reference_graph', 'sklearn/semi_supervised/_label_propagation.py')
@@ -560,6 +647,7 @@ from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
 from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter, ClassifierAdapter, NumericClassifierAdapter
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.compose import ColumnTable
 from moxie.calibration import CalibratedClassifierCV, adapt_classifier
 from moxie.svm import SVC
 from moxie.linear_model import LogisticRegression
@@ -712,6 +800,13 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     ]:
         source.append(code)
         cases.append(name)
+    if named_inputs:
+        import pandas
+        validation_path = 'sklearn/utils/validation.py'
+        training.validate_data = reference('reference_validation', validation_path).validate_data
+        for name, code in named_input_cases(training, logistic, pandas):
+            source.append(code)
+            cases.append(name)
     source.append('def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases))
     path = OUT/'oracle_cases.mojo';path.write_text('\n\n'.join(source)+'\n')
     assemble(ROOT)
@@ -735,6 +830,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     manifest['logistic_seed'] = LOGISTIC_SEED
     manifest['tolerances']['logistic'] = LOGISTIC_TOLERANCES
     manifest['release_highlight_seed'] = RELEASE_HIGHLIGHT_SEED
+    if named_inputs:
+        manifest['pandas'] = pandas.__version__
+        manifest['source_hashes'][validation_path] = hashlib.sha256(
+            pinned_source(validation_path).read_bytes()).hexdigest()
     for path in (IRIS_DATA, RELEASE_HIGHLIGHT):
         manifest['source_hashes'][path] = hashlib.sha256((REFERENCE / path).read_bytes()).hexdigest()
     (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
@@ -743,10 +842,14 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     print(f'PASS {len(cases)} sklearn oracle cases; evidence in builds/parity')
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--named-inputs', action='store_true',
+                        help='also compare named self-training inputs using pandas')
+    args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
         try:
-            main()
+            main(named_inputs=args.named_inputs)
         except subprocess.CalledProcessError as error:
             (OUT / "compiler.log").write_text((error.stdout or "") + (error.stderr or ""))
             print((error.stderr or "")[:5000])

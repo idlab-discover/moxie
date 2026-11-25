@@ -85,6 +85,17 @@ var probabilities = model.predict_proba(X)
 Pass an explicit estimator adapter. The wrapper infers Float32 or Float64
 features from the adapter's input type. You can also specify the matching
 dtype as the second type parameter. The missing-estimator default raises at fit.
+
+Use `ColumnTable(X, names)` from `moxie.compose` to fit or query with named
+features. Supply a single Float32 or Float64 numeric block matching the adapter
+dtype. The wrapper owns the fit-time column names in
+`feature_names_in_: Optional[List[String]]` and checks name and order on
+named queries. Array refits clear the names, and configuration clones start
+with `None`. Mixing named and positional calls is allowed without emitting
+scikit-learn's feature-name warning. The wrapper passes positional arrays to
+the base estimator during pseudo-labeling, final fit, and inference.
+The shared composition traits continue to use the positional array input.
+
 Defaults are `threshold=0.75`, `criterion="threshold"`, `k_best=10`,
 `max_iter=10`, and `verbose=False`. `max_iter=None` continues until all samples
 are labeled or an iteration adds none. Zero iterations still fit the estimator
@@ -293,13 +304,17 @@ classifier types. Other classifiers can implement the
 
 ## Exclusions
 
-Sparse data, KNN graphs, Python callbacks, metadata routing, feature names,
+Sparse data, KNN graphs, Python callbacks, metadata routing, graph feature names,
 Python reflection, serialization, and Python exception classes are not supported.
 Errors use descriptive Mojo `Error` messages. There are no fallback distributions
 for disconnected samples: fitting preserves zero rows, while prediction divides
 by zero with IEEE NaN results, following the reference.
 
 ## Numerical agreement
+
+Run `python families/semi_supervised/tools/parity.py --named-inputs` from the
+Moxie root environment to include the pandas-backed named self-training fixtures
+for both feature dtypes.
 
 Oracle checks use absolute tolerances of 2e-9 for Float64 graph/GaussianNB
 probabilities, 3e-5 for Float32 graphs, and 5e-5 for Float32 GaussianNB. Float32

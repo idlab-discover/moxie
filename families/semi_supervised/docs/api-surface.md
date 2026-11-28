@@ -41,16 +41,28 @@ Updates use typed parameter records or named keyword arguments. `fit` and
 `set_params` return a mutable borrow of the estimator for fluent chaining,
 following the current Moxie contract. Clone contains configuration
 only. Learned attributes are `X_`, `classes_`, `label_distributions_`,
-`transduction_`, `n_features_in_`, and `n_iter_`. `X_` is an independent copy,
-including when the input is strided.
+`transduction_`, `n_features_in_`, `feature_names_in_`, and `n_iter_`. `X_` is
+an independent copy, including when the input is strided.
+
+Pass `ColumnTable(X, names)` from `moxie.compose` to `fit`, `predict`,
+`predict_proba`, or `score` with named features. The table dtype must match the
+graph estimator dtype. Added Float32, Float64, Int64, and Bool columns are
+materialized in schema order and cast to the table dtype. Text and categorical
+columns require preprocessing. `feature_names_in_` is an owned
+`Optional[List[String]]`. Named queries must match the fitted names in order.
+A successful positional refit clears the names, and configuration clones start
+with `None`. Switching between named and positional calls is allowed without
+emitting scikit-learn's feature-name warning. The shared composition traits
+use positional arrays.
 
 Weighted `score` requires one finite weight per sample and a nonzero total
 weight. Negative weights are accepted, matching sklearn's accuracy calculation.
 
-`converged_` additionally records whether the convergence test succeeded.
-Reaching the iteration limit prints a `ConvergenceWarning` diagnostic to stdout;
-there is no Python warnings registry. Learned fields have empty initial values;
-inference checks fitted state before using them. A failed fit invalidates inference.
+`converged_` records whether the convergence test succeeded. Reaching the
+iteration limit records a `ConvergenceWarning` in `fit_warnings`. Learned
+fields have empty initial values. Inference checks fitted state before using
+them. A failure during graph fitting invalidates inference. If table conversion
+fails before fitting begins, the previous fitted state stays usable.
 
 For string labels, select the label type explicitly:
 
@@ -77,18 +89,29 @@ from moxie._nb_gaussian import GaussianNB
 from moxie.semi_supervised import SelfTrainingClassifier, GaussianNBAdapter
 
 var base = GaussianNBAdapter(GaussianNB())
-var model = SelfTrainingClassifier[type_of(base)](base.copy(), threshold=0.75)
+var model = SelfTrainingClassifier(base^, threshold=0.75)
 model.fit(X, labels)
 var probabilities = model.predict_proba(X)
 ```
 
-Pass an explicit estimator adapter. The missing-estimator default raises at fit.
+Pass an explicit estimator adapter. The wrapper infers Float32 or Float64
+features from the adapter's input type. You can also specify the matching
+dtype as the second type parameter. The missing-estimator default raises at fit.
+
+Named inputs follow the graph estimators' `ColumnTable` and feature-name
+rules. The table dtype must match the adapter input. The wrapper passes
+positional arrays to the base estimator during pseudo-labeling, final fit,
+and inference.
+
 Defaults are `threshold=0.75`, `criterion="threshold"`, `k_best=10`,
 `max_iter=10`, and `verbose=False`. `max_iter=None` continues until all samples
 are labeled or an iteration adds none. Zero iterations still fit the estimator
-on the labeled rows. Threshold selection is strictly greater than the threshold. Equal-confidence
-k-best candidates are selected in input order. NumPy's unstable partition may
-choose different members when a tie crosses the selection boundary.
+on the labeled rows. Threshold selection is strictly greater than the threshold.
+When equal-confidence candidates straddle the k-best cutoff, Moxie selects the
+earliest rows in the original input. This makes tie selection deterministic for
+a fixed row order. Scikit-learn uses NumPy's unstable partition, which can
+select different rows at the cutoff. Different selections can change
+`labeled_iter_` and affect later fits and pseudo-labels.
 
 `estimator_` is an optional, separately cloned adapter. `classes_` preserves its
 probability-column order. `transduction_` is `List[Optional[Label]]`, including
@@ -96,6 +119,14 @@ for integer labels; `None` denotes samples still unlabeled. `labeled_iter_`,
 `n_iter_`, `termination_condition_`, and `n_features_in_` follow sklearn semantics.
 Termination strings are `no_change`, `max_iter`, and `all_labeled`, with the
 reference's precedence when conditions coincide.
+
+Self-training records a `UserWarning` when every sample already has a label or
+when `criterion="k_best"` and `k_best` exceeds the unlabeled sample count.
+Read the `category` and `message` fields of each `FitWarning` in the estimator's
+`fit_warnings` list. The list records the latest successful fit in occurrence
+order. Failed fits preserve that record, fitted copies own their lists, and
+unfitted clones start empty. An adapted estimator's own diagnostics remain
+on that estimator. `verbose=True` still prints self-training progress.
 
 Adapters implement `ProbabilisticEstimatorAdapter` from `_contracts`.
 `PredictingEstimatorAdapter`, `LogProbabilityEstimatorAdapter`, and
@@ -106,7 +137,11 @@ prediction rule with probability argmax. Probability rows and columns are checke
 training probabilities must be finite and in `[0,1]` and are never renormalized.
 
 `GaussianNBAdapter[dtype]` selects the feature and GaussianNB state dtype. It
-supports prediction, probabilities, log probabilities, and scoring. `GraphClassifierAdapter` is another concrete native adapter.
+supports prediction, probabilities, log probabilities, and scoring.
+`GraphClassifierAdapter(graph)` accepts a `LabelPropagation` or
+`LabelSpreading` instance, including one configured with a typed
+`DenseAffinity` provider. The adapter infers the provider type from the graph
+and retains its configuration when self-training clones the base.
 
 ```mojo
 from moxie.linear_model import LogisticRegression
@@ -124,8 +159,7 @@ prediction, probabilities, log probabilities, decision values, and scoring
 delegate to logistic regression. Probabilities and decision values use the
 self-training Float64 output contract, with the binary decision vector and
 multiclass decision matrix following the underlying classifier. For Float32
-features, construct `LogisticRegression[DType.float32]()` and specify
-`DType.float32` as the second type parameter of `SelfTrainingClassifier`.
+features, wrap `LogisticRegression[DType.float32]()`.
 
 `CalibratedClassifierAdapter` accepts a native
 `CalibratedClassifierCV` whose base implements `CalibrationEstimator`. It
@@ -135,27 +169,44 @@ Labels must be in the closed interval `[-(2^53 - 1), 2^53 - 1]` because
 calibration represents labels as Float64. As with other integer adapters,
 `-1` in a self-training target list means unlabeled.
 
-SVC uses calibration's explicit fitted-class reader:
+Use calibration's built-in SVC adapter to read the fitted class order. The
+default SVC uses Float64 class labels internally. The self-training adapter
+converts the integral class labels back to `List[Int]`.
 
 ```mojo
-from numojo import NDArray, Shape
-from moxie.calibration import CalibratedClassifierCV, ClassifierCalibrationAdapter
+from moxie.calibration import CalibratedClassifierCV, adapt_classifier
 from moxie.semi_supervised import CalibratedClassifierAdapter, SelfTrainingClassifier
 from moxie.svm import SVC
 
-def svc_classes(model: SVC[Int]) raises -> NDArray[DType.float64]:
-    var classes = NDArray[DType.float64](Shape(len(model.classes_)))
-    for i in range(len(model.classes_)):
-        classes.unsafe_set(i, Float64(model.classes_[i]))
-    return classes^
-
 # In a raising function with Float64 X and List[Int] labels:
-var svc = SVC[Int](gamma=0.5, random_state=42)
-var calibrated = CalibratedClassifierCV(ClassifierCalibrationAdapter(svc^, svc_classes, "SVC"))
+var svc = SVC(gamma=0.5, random_state=42)
+var calibrated = CalibratedClassifierCV(adapt_classifier(svc^))
 var adapter = CalibratedClassifierAdapter(calibrated^)
-var model = SelfTrainingClassifier[type_of(adapter)](adapter^)
+var model = SelfTrainingClassifier(adapter^)
 _ = model.fit(X, labels)
 ```
+
+To use SVC's built-in probabilities, wrap a native SVC directly:
+
+```mojo
+from moxie.semi_supervised import SVCAdapter, SelfTrainingClassifier
+from moxie.svm import SVC
+
+var base = SVCAdapter(SVC[Int](probability=True, random_state=42))
+var model = SelfTrainingClassifier[type_of(base)](base^)
+_ = model.fit(X, labels)
+```
+
+`SVCAdapter` delegates prediction, probability, log probability, decision
+values, and scoring to SVC. It returns classes in SVC's probability-column
+order and keeps labels in their native type. Integer targets accept the `-1`
+sentinel. String labels use `SVC[String]` and `List[Optional[String]]`, with
+`None` for unlabeled rows. For Float32 features, use
+`SVCAdapter[Int, DType.float32]`. Native SVC widens those features to Float64.
+Use a built-in feature kernel. Precomputed Gram matrices require slicing
+both axes during pseudo-labeling, and callable kernels require the separate
+SVC provider API. SVC requires `probability=True` when self-training runs
+a pseudo-labeling iteration or when a caller requests probabilities.
 
 `get_params` recursively clones estimator configuration into a typed record;
 modify that record and pass it to `set_params`. Dynamic `estimator__parameter`
@@ -167,22 +218,110 @@ Graph estimators conform to `SemiSupervisedClassifier`. They can end a
 `moxie.pipeline` pipeline (for example `make_pipeline(StandardScaler(),
 LabelSpreading())`), be cloned with `moxie.base.clone`, and be evaluated by
 `moxie.model_selection.cross_val_score` through a typed `CVAdapter` and scorer.
-`SelfTrainingClassifier` conforms only to `BaseEstimator`, because `predict` and
-`score` exist only for adapters that provide them. It therefore cannot be a
-pipeline step or a generic `SupervisedEstimator`. The shipped adapters are
+`SelfTrainingClassifier` conforms to `SupervisedEstimator`. An adapter that
+provides prediction lets it end a pipeline, for example
+`make_pipeline(StandardScaler(), SelfTrainingClassifier(GaussianNBAdapter(GaussianNB())))`.
+The shared prediction, scoring, probability, log-probability and decision
+traits follow the adapter's capabilities. The shared probability traits also
+require prediction. Direct `predict_proba` remains available with a
+probability-only adapter.
+
+The composition target type is `List[Int]` for integer labels, with `-1` for
+unlabeled rows, and `List[Optional[Label]]` for other label types, with `None`
+for unlabeled rows. Direct integer fitting also accepts tagged targets. For
+tagged scoring targets, provide a label for every row. Direct scoring also
+accepts ordinary lists of true labels. Self-training delegates unweighted
+scoring to its adapter. Supplying sample weights raises because score metadata
+routing is unavailable.
+
+An integer-target model with a scoring adapter, or a pipeline ending in one,
+can use model selection's `DenseSupervisedAdapter` with `List[Int]` targets
+and the matching feature dtype. Use the same adapter for `cross_val_score`
+and `GridSearchCV`. Search takes a typed parameter callback that can update
+`threshold` through `set_params`. The [Iris notebook](../../../notebooks/semi_supervised/plot_semi_supervised_versus_svm_iris.ipynb)
+checks Pipeline, explicit KFold scores and threshold search against sklearn.
+
+Use `ClassifierAdapter` for a native classifier that implements
+`NumericClassifierClasses` and `ProbabilityPredictor`, such as logistic regression
+or linear discriminant analysis:
+
+```mojo
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.semi_supervised import ClassifierAdapter, SelfTrainingClassifier
+
+var base = ClassifierAdapter(LinearDiscriminantAnalysis())
+var model = SelfTrainingClassifier[type_of(base)](base^)
+_ = model.fit(X, List[Int]([3, 7, -1, -1]))
+```
+
+The adapter accepts dense Float32 or Float64 features and list targets, or
+rank-one `NDArray[DType.int64]` targets for integer labels. The adapter uses
+`get_classes()` to preserve probability-column order. It returns predictions
+as a list of labels and widens Float32 probabilities to Float64, materializing
+strided views before conversion. Score delegates to the classifier without
+sample weights. Log probabilities and decision values are available when the
+classifier implements the corresponding trait with dense Float32 or Float64
+outputs.
+The adapter can pass an empty optional weight in the feature array type or
+`List[Float64]`, depending on the base classifier's score signature.
+`NumericClassifierAdapter` selects the integer-label specialization.
+
+For a classifier that implements `ClassifierMixin` and `ProbabilityPredictor`
+and exposes its classes directly, pass a non-capturing class reader. The reader
+returns an owned value in the classifier's target representation and preserves
+the fitted probability column order. Self-training retains the reader when it
+clones the base.
+
+```mojo
+from moxie.naive_bayes import BernoulliNB
+from moxie.semi_supervised import NumericClassifierAdapter, SelfTrainingClassifier
+
+def read_classes(model: BernoulliNB[]) -> List[Int]:
+    return model.classes_.copy()
+
+var base = NumericClassifierAdapter(BernoulliNB(), read_classes)
+var model = SelfTrainingClassifier[type_of(base)](base^)
+_ = model.fit(X, List[Int]([3, 7, -1, -1]))
+```
+
+The adapter infers `String` from a `List[String]` target. Use
+`List[Optional[String]]` to fit the self-training wrapper. `None` denotes an
+unlabeled row, so the string `"-1"` can be used as a class label.
+
+```mojo
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.semi_supervised import ClassifierAdapter, SelfTrainingClassifier
+
+comptime Estimator = LinearDiscriminantAnalysis[DType.float64, String]
+
+def read_classes(estimator: Estimator) -> List[String]:
+    return estimator.classes_.copy()
+
+# In a raising function with five Float64 feature rows:
+var base = ClassifierAdapter(Estimator(), read_classes)
+var model = SelfTrainingClassifier(base^)
+var y: List[Optional[String]] = [String("z"), String("z"), String("-1"), String("-1"), None]
+_ = model.fit(X, y)
+```
+
 `GaussianNBAdapter`, `GraphClassifierAdapter`, `LogisticRegressionAdapter`,
-and `CalibratedClassifierAdapter`. Other classifiers can implement the
+`CalibratedClassifierAdapter`, and `SVCAdapter` support their respective
+classifier types. Other classifiers can implement the
 `ProbabilisticEstimatorAdapter` contract.
 
 ## Exclusions
 
-Sparse data, KNN graphs, Python callbacks, metadata routing, feature names,
-Python reflection, serialization, and Python exception classes are not supported.
+Sparse data, KNN graphs, Python callbacks, metadata routing, Python reflection,
+serialization, and Python exception classes are not supported.
 Errors use descriptive Mojo `Error` messages. There are no fallback distributions
 for disconnected samples: fitting preserves zero rows, while prediction divides
 by zero with IEEE NaN results, following the reference.
 
 ## Numerical agreement
+
+Run `python families/semi_supervised/tools/parity.py --named-inputs` from the
+Moxie root environment to include the pandas-backed named estimator fixtures
+for both feature dtypes.
 
 Oracle checks use absolute tolerances of 2e-9 for Float64 graph/GaussianNB
 probabilities, 3e-5 for Float32 graphs, and 5e-5 for Float32 GaussianNB. Float32
@@ -192,7 +331,9 @@ exactly away from probability ties. Near-tie label checks permit a maximizer
 within 1e-14 for Float64 or 3e-7 for Float32. For example, a sklearn distribution
 of `[0.5, 0.5000000000000001]` can be exactly tied in native arithmetic. Native
 argmax chooses the first class on an exact tie. Iteration counts are checked
-exactly on the oracle fixtures.
+exactly on the oracle fixtures. The k-best boundary fixture checks the shared
+selection count and confidence cutoff against scikit-learn and asserts native
+row membership and pseudo-labels using input order for the tied candidates.
 
 The binary and multiclass logistic regression compositions use absolute
 tolerances of 2e-5 for probabilities and 1e-4 for log probabilities and decision
@@ -201,6 +342,17 @@ values with Float64 features. The corresponding Float32 bounds are 9e-4 and
 account for optimizer and rounding differences between native L-BFGS and the
 pinned sklearn reference.
 
+The linear discriminant analysis compositions use integer labels on Iris and
+string labels on a binary fixture. Both match pinned scikit-learn's class order,
+predictions, self-training iterations, pseudo-labels, and score. Float64
+probabilities agree to 1e-10 absolute, allowing for differences between native
+and LAPACK factorizations.
+
+The BernoulliNB composition checks Float64 probabilities and log probabilities
+within 2e-9 absolute to allow for differences in log normalization and
+reduction order. Learned labels, iterations, predictions, and score match
+the pinned oracle on the fixture.
+
 The calibrated SVC composition checks probabilities to an absolute tolerance
 of 3e-5 for the binary and multiclass Float64 fixtures, allowing for
 differences in LIBSVM kernel arithmetic and sigmoid optimization. Class order,
@@ -208,3 +360,9 @@ predictions, score, pseudo-label iterations, and termination match exactly on
 these fixtures. The oracle executes pinned self-training and calibration
 sources and requires the installed SVC wrapper and packaged LIBSVM sources to
 match the same revision byte for byte.
+
+Direct SVC composition uses that same oracle. Binary and multiclass fixtures
+with Float32 and Float64 features check probabilities, log probabilities, and
+decision values within 3e-5 absolute, allowing for differences in LIBSVM
+kernel arithmetic and probability fitting. They check classes, predictions,
+score, pseudo-labels, iteration counts, and termination exactly.

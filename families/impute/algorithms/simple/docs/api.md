@@ -67,18 +67,23 @@ raises a descriptive ValueError-prefixed Error in that case, rather than reading
 outside the result. Feature names likewise follow statistics validity, including
 NaN callback statistics even with keep_empty_features=True.
 
-Errors use Mojo Error with ValueError/NotFittedError prefixes. When transform
-drops fitted columns, scikit-learn emits a `UserWarning` identifying those
-columns. Inspect `get_feature_names_out()` for retained features and
-`statistics_` for unavailable statistics in Mojo. Transform does not emit a
-warning. Output uses the native types documented here. `set_output` and
-Python metadata routing are unavailable.
+Errors use Mojo Error with ValueError/NotFittedError prefixes. Numeric
+`SimpleImputer` and `IntegerSimpleImputer` record a `UserWarning` in
+`fit_warnings` when the fitted statistics cause columns to be dropped.
+The record lists the original zero-based indices or the names passed to
+`fit_named`, in column order. The native list uses comma-separated labels.
+scikit-learn emits this diagnostic on transform. Moxie records it once per
+fit so callers can inspect it after either `fit` or `fit_transform`.
+String imputation still exposes retained columns through
+`get_feature_names_out()`. `set_output` and Python metadata routing
+are unavailable.
 
 The [floating parity runner](../tests/parity.py) checks `copy=False` against
 writable NumPy inputs in both dtypes, including independent native outputs
 from `fit_transform` and `transform`. It verifies the constant statistics
-dtype on each side and reproduces the reference's transform warning and
-`IndexError` on an entirely flagged retained column. The
+dtype on each side and compares the recorded warning with the reference's
+transform warning. It checks the native `ValueError` on an entirely flagged
+retained column, where the pinned reference raises `IndexError`. The
 [string parity runner](../tests/string_parity.py) checks retained empty
 most-frequent columns and the reference's numeric-zero fill.
 

@@ -3,6 +3,7 @@ import numojo as nm
 from std.math import isfinite
 from std.utils import Variant
 from moxie._feature_metadata import FeatureNamesOut
+from moxie.warnings import FitWarning
 from moxie.impute._base import Imputer
 from moxie.impute._plumbing import MissingValue, missing_mask, FeatureLayout, select_features, append_indicator, validate_matrix
 from moxie.impute._indicator import MissingIndicator, _indicator_mask
@@ -55,6 +56,7 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
     var indicator_: Optional[MissingIndicator[Self.dtype]]
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
+    var fit_warnings: List[FitWarning]
 
     def __init__(out self, *, missing_values: MissingValue[Self.dtype] = MissingValue[Self.dtype](), strategy: String = "mean", fill_value: Optional[SIMD[Self.dtype, 1]] = None, copy: Bool = True, add_indicator: Bool = False, keep_empty_features: Bool = False, callback: Self.Callback = Self.Callback()) raises:
         comptime assert Self._floating or Self.dtype == DType.int8 or Self.dtype == DType.int16 or Self.dtype == DType.int32 or Self.dtype == DType.int64 or Self.dtype == DType.uint8 or Self.dtype == DType.uint16 or Self.dtype == DType.uint32 or Self.dtype == DType.uint64
@@ -65,6 +67,7 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
         self.indicator_ = None
         self.n_features_in_ = 0
         self.feature_names_in_ = None
+        self.fit_warnings = []
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self._params.copy()
@@ -131,7 +134,10 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
         self._fit(X, y)
         return self
 
-    def _fit(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises:
+    def _fit(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        names: Optional[List[String]] = None,
+    ) raises:
         var strategy = self._params.strategy
         if strategy != "mean" and strategy != "median" and strategy != "most_frequent" and strategy != "constant" and strategy != "callable":
             raise Error("ValueError: unknown imputation strategy")
@@ -144,7 +150,7 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
                     marker = MissingValue[DType.float64](Float64(self._params.missing_values.value))
                 var promoted = self._promote_integer_input(X)
                 var model = SimpleImputer[DType.float64, Self.Callback](missing_values=marker, strategy=strategy, copy=self._params.copy_input, add_indicator=self._params.add_indicator, keep_empty_features=self._params.keep_empty_features, callback=self._params.callback)
-                _ = model.fit(promoted)
+                model._fit(promoted, names=names)
                 var indicator: Optional[MissingIndicator[Self.dtype]] = None
                 if self._params.add_indicator:
                     var next_indicator = MissingIndicator[Self.dtype](missing_values=self._params.missing_values, error_on_new=False)
@@ -154,7 +160,8 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
                 self._layout = model._layout.copy()
                 self.indicator_ = indicator^
                 self.n_features_in_ = X.shape[1]
-                self.feature_names_in_ = None
+                self.feature_names_in_ = names.copy()
+                self.fit_warnings = model.fit_warnings.copy()
                 return
         var mask = _indicator_mask(X, self._params.missing_values)
         var layout = FeatureLayout()
@@ -219,17 +226,33 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
             var next_indicator = MissingIndicator[Self.dtype](missing_values=self._params.missing_values, error_on_new=False)
             next_indicator.fit_mask(mask)
             indicator = next_indicator^
+        var warnings = List[FitWarning]()
+        if len(retained) < X.shape[1]:
+            var dropped = List[String](capacity=X.shape[1] - len(retained))
+            for j in range(X.shape[1]):
+                var value = statistics.unsafe_get(j)
+                if value != value:
+                    if names:
+                        dropped.append(names.value()[j].copy())
+                    else:
+                        dropped.append(String(j))
+            var columns = ", ".join(dropped)
+            warnings.append(FitWarning(
+                "UserWarning",
+                String(t"Skipping features without any observed values: [{columns}]. ")
+                + String(t"At least one non-missing value is needed for imputation with strategy='{strategy}'."),
+            ))
         self.statistics_ = statistics^
         self.indicator_ = indicator^
         self.n_features_in_ = X.shape[1]
         self._layout = layout^
-        self.feature_names_in_ = None
+        self.feature_names_in_ = names.copy()
+        self.fit_warnings = warnings^
 
     def fit_named(mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None) raises:
         if X.ndim != 2 or len(feature_names) != X.shape[1]:
             raise Error("ValueError: feature_names length mismatch")
-        _ = self.fit(X, y)
-        self.feature_names_in_ = feature_names.copy()
+        self._fit(X, y, Optional(feature_names.copy()))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         comptime if Self._floating:

@@ -4,6 +4,8 @@
 from std.math import abs, sqrt, isfinite, isnan
 from numojo import NDArray, Shape, zeros
 from moxie._dense import sum_axis2d
+from moxie.compose._table import ColumnTable
+from moxie.warnings import FitWarning
 from ._base import SemiSupervisedClassifier
 from ._contracts import DenseAffinity, ClassEncoding, ZeroMassPolicy, integer_targets, validate_features
 from ._affinity import RBFAffinity, finite_features
@@ -41,8 +43,10 @@ struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAf
     var label_distributions_: Self.Probabilities
     var transduction_: List[Self.L]
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
     var n_iter_: Int
     var converged_: Bool
+    var fit_warnings: List[FitWarning]
     var _fitted: Bool
 
     def __init__(out self, kernel: String = "rbf", *, gamma: Float64 = 20, n_neighbors: Int = 7, max_iter: Int = 30 if Self.spreading else 1000, tol: Float64 = 0.001, n_jobs: Optional[Int] = None, alpha: Float64 = 0.2, var affinity: Optional[Self.K] = None) raises:
@@ -60,8 +64,10 @@ struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAf
         self.label_distributions_ = zeros[DType.float64](Shape(0, 0))
         self.transduction_ = List[Self.L]()
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
         self.n_iter_ = 0
         self.converged_ = False
+        self.fit_warnings = []
         self._fitted = False
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -205,11 +211,35 @@ struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAf
                         for j in range(c):
                             current.unsafe_set(i * c + j, initial.unsafe_get(i * c + j))
             self.n_iter_ += 1
+        var fit_warnings = List[FitWarning]()
         if not self.converged_:
-            print("ConvergenceWarning: max_iter=" + String(self.max_iter) + " was reached without convergence.")
+            fit_warnings.append(FitWarning(
+                "ConvergenceWarning",
+                String("max_iter={} was reached without convergence.").format(self.max_iter),
+            ))
         self.label_distributions_ = RowNormalizer().normalize(current, ZeroMassPolicy.PRESERVE)
         self.transduction_ = self._labels(self.label_distributions_)
+        self.fit_warnings = fit_warnings^
+        self.feature_names_in_ = None
         self._fitted = True
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        var values = X._numeric_input()
+        var names = X.schema().names.copy()
+        _ = self.fit(values, y)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: List[Optional[Self.L]],
+    ) raises -> ref[self] Self:
+        var values = X._numeric_input()
+        var names = X.schema().names.copy()
+        _ = self.fit(values, y)
+        self.feature_names_in_ = names^
         return self
 
     def _labels(self, probabilities: Self.Probabilities) raises -> List[Self.L]:
@@ -224,9 +254,18 @@ struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAf
             result.append(self.classes_[best].copy())
         return result^
 
-    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
+    def _require_fitted(self) raises:
         if not self._fitted:
             raise Error("NotFittedError: fit the graph estimator first")
+
+    def _named_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
+        self._require_fitted()
+        if self.feature_names_in_ and self.feature_names_in_.value() != X.schema().names:
+            raise Error("ValueError: feature names must match the names and order used during fit")
+        return X._numeric_input()
+
+    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
+        self._require_fitted()
         finite_features(X)
         if X.shape[1] != self.n_features_in_:
             raise Error("ValueError: feature count differs from fit")
@@ -236,6 +275,15 @@ struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAf
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         return self._labels(self.predict_proba(X))
+
+    def predict_proba(self, X: ColumnTable[Self.dtype]) raises -> Self.Probabilities:
+        return self.predict_proba(self._named_input(X))
+
+    def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
+        return self.predict(self._named_input(X))
+
+    def score(self, X: ColumnTable[Self.dtype], y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
+        return self.score(self._named_input(X), y, sample_weight)
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         var predicted = self.predict(X)

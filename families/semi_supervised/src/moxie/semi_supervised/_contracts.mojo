@@ -104,7 +104,7 @@ trait DenseAffinity:
 
 trait ProbabilisticEstimatorAdapter(Copyable, Movable):
     """Typed self-training composition, with configuration-only cloning."""
-    comptime Input: Copyable
+    comptime Input: Movable
     comptime Label: Copyable & Equatable & Deinitable
 
     def clone_unfitted(self) raises -> Self:

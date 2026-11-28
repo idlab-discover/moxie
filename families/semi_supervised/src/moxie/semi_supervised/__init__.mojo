@@ -5,3 +5,5 @@ from ._self_training import SelfTrainingClassifier, GraphClassifierAdapter
 from ._gaussian_adapter import GaussianNBAdapter
 from ._logistic_adapter import LogisticRegressionAdapter
 from ._calibrated_adapter import CalibratedClassifierAdapter
+from ._svc_adapter import SVCAdapter
+from ._numeric_adapter import ClassifierAdapter, NumericClassifierAdapter

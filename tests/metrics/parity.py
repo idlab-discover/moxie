@@ -1,4 +1,4 @@
-"""Check native dense classification scores against the pinned local sklearn build."""
+"""Check native dense metrics against the pinned local sklearn build."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -9,6 +9,8 @@ import sklearn
 from sklearn import config_context
 from sklearn.metrics import (
     accuracy_score,
+    adjusted_mutual_info_score,
+    adjusted_rand_score,
     balanced_accuracy_score,
     classification_report,
     confusion_matrix,
@@ -28,11 +30,12 @@ ROOT = Path(__file__).resolve().parents[2]
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
-def verify_oracle():
+def verify_oracle(*, regression=False, log_loss=False, ranking=False, clustering=False):
     checkout = ROOT.parent / "scikit-learn"
     installed = Path(sklearn.__file__).resolve().parent
     paths = [
         "metrics/_classification.py",
+        "metrics/cluster/_supervised.py",
         "utils/_array_api.py",
         "utils/extmath.py",
         "utils/multiclass.py",
@@ -42,6 +45,39 @@ def verify_oracle():
         "model_selection/_split.py",
         "model_selection/_validation.py",
     ]
+    if regression:
+        paths = [
+            "metrics/_regression.py",
+            "metrics/_scorer.py",
+            "utils/_array_api.py",
+            "utils/stats.py",
+            "utils/validation.py",
+            "dummy.py",
+            "model_selection/_split.py",
+            "model_selection/_validation.py",
+        ]
+    if log_loss:
+        paths += [
+            "metrics/_scorer.py",
+            "preprocessing/_label.py",
+            "externals/array_api_extra/_agnostic/_elementwise.py",
+        ]
+    if ranking:
+        paths += [
+            "metrics/_ranking.py",
+            "metrics/_base.py",
+            "metrics/_scorer.py",
+            "preprocessing/_label.py",
+        ]
+    if clustering:
+        paths = [
+            "metrics/cluster/_expected_mutual_info_fast.pyx",
+            "metrics/cluster/_supervised.py",
+            "utils/_array_api.py",
+            "utils/_param_validation.py",
+            "utils/multiclass.py",
+            "utils/validation.py",
+        ]
     for path in paths:
         committed = subprocess.check_output(
             ["git", "-C", checkout, "show", f"{REVISION}:sklearn/{path}"]
@@ -208,9 +244,13 @@ def check_confusion_reference_errors():
     return len(cases) + 1
 
 
-def cv_scores(metric):
+def cv_scores(metric, *, weighted=True):
     X = np.array([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5])[:, None]
     y = np.array([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1])
+    if not weighted:
+        return cross_val_score(
+            GaussianNB(), X, y, cv=KFold(3), scoring=make_scorer(metric), error_score="raise",
+        )
     with config_context(enable_metadata_routing=True):
         estimator = GaussianNB().set_fit_request(sample_weight=False)
         scorer = make_scorer(metric).set_score_request(sample_weight=True)
@@ -522,13 +562,63 @@ def compare(actual, expected):
         )
 
 
+def check_regression(executable, scorer):
+    from regression_parity import regression_cases, regression_cv_scores, regression_errors
+
+    verify_oracle(regression=True)
+    expected, warnings = regression_cases()
+    actual = native_output(executable, warnings)
+    np.testing.assert_equal(set(actual), set(expected))
+    for name, values in expected.items():
+        # Native Float32 and mixed inputs reduce in Float64. Per-output order
+        # and shape are checked by both the native assertions and this comparison.
+        tolerance = 2e-6 if name.startswith(("float32_", "mixed_")) else 1e-14
+        np.testing.assert_allclose(
+            actual[name], values, atol=tolerance, rtol=tolerance, equal_nan=True, err_msg=name,
+        )
+    errors = regression_errors()
+    scores = regression_cv_scores()
+    compare(native_output(scorer), scores)
+    print(
+        f"Matched {sum(map(len, expected.values()))} regression metric values, "
+        f"{errors} error cases, {len(warnings)} warnings, "
+        f"and {sum(map(len, scores.values()))} weighted CV scores against sklearn {REVISION}"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("classification", type=Path)
-    parser.add_argument("scorer", type=Path)
-    parser.add_argument("precision_recall", type=Path)
+    parser.add_argument("classification", type=Path, nargs="?")
+    parser.add_argument("scorer", type=Path, nargs="?")
+    parser.add_argument("precision_recall", type=Path, nargs="?")
     parser.add_argument("classification_report", type=Path, nargs="?")
+    parser.add_argument("--regression", type=Path)
+    parser.add_argument("--regression-scorer", type=Path)
+    parser.add_argument("--log-loss", type=Path)
+    parser.add_argument("--log-loss-scorer", type=Path)
     args = parser.parse_args()
+    if args.log_loss is not None or args.log_loss_scorer is not None:
+        if args.log_loss is None or args.log_loss_scorer is None:
+            parser.error("--log-loss and --log-loss-scorer must be used together")
+        if any((
+            args.classification, args.scorer, args.precision_recall,
+            args.classification_report, args.regression, args.regression_scorer,
+        )):
+            parser.error("select only the log loss binaries for a scoped comparison")
+        from log_loss_parity import check_log_loss
+
+        verify_oracle(log_loss=True)
+        check_log_loss(args.log_loss, args.log_loss_scorer, native_output, REVISION)
+        return
+    if args.regression is not None or args.regression_scorer is not None:
+        if args.regression is None or args.regression_scorer is None:
+            parser.error("--regression and --regression-scorer must be used together")
+        if args.classification is not None:
+            parser.error("select the regression or classification binaries for a scoped comparison")
+        check_regression(args.regression, args.regression_scorer)
+        return
+    if None in (args.classification, args.scorer, args.precision_recall):
+        parser.error("classification parity requires the classification, scorer and precision_recall binaries")
     verify_oracle()
     cases = classification_cases() | confusion_cases()
     compare(native_output(args.classification), cases)
@@ -542,6 +632,8 @@ def main():
         "cv": cv_scores(accuracy_score),
         "cv_balanced": cv_scores(balanced_accuracy_score),
         "cv_f1": cv_scores(f1_score),
+        "cv_ari": cv_scores(adjusted_rand_score, weighted=False),
+        "cv_ami": cv_scores(adjusted_mutual_info_score, weighted=False),
     }
     compare(native_output(args.scorer), scores)
     if args.classification_report is not None:

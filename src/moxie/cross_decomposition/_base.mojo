@@ -1,5 +1,6 @@
 """Capabilities shared by the dense cross-decomposition estimators."""
-from moxie.base import RegressorMixin, SupervisedEstimator, TransformerMixin
+from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFeatureCount
+from moxie.base import RegressorMixin, SupervisedEstimator, TransformerMixin, UnsupervisedEstimator, clone
 from moxie.compose._table import ColumnTable
 from moxie.cross_decomposition._contracts import Matrix, PairedScores
 
@@ -30,3 +31,63 @@ trait CrossDecompositionTransformer(SupervisedEstimator, TransformerMixin):
 
 trait PLSPredictor(RegressorMixin):
     pass
+
+
+@fieldwise_init
+struct TableProjection[
+    E: CrossDecompositionTransformer & EstimatorClassName & FeatureNamesOut
+        & InputFeatureCount & Copyable & Deinitable,
+](
+    Copyable, TransformerMixin, UnsupervisedEstimator,
+    EstimatorClassName, FeatureNamesOut, InputFeatureCount,
+):
+    """Expose the labeled X projection as a typed pipeline step."""
+
+    comptime Input = Self.E.Input
+    comptime Target = Self.E.Target
+    comptime Transformed = ColumnTable[DType.float64]
+    comptime Params = Self.E.Params
+
+    var estimator: Self.E
+
+    @staticmethod
+    def name() -> String:
+        return Self.E.name()
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self.estimator.get_params(deep)
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        _ = self.estimator.set_params(params)
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(clone(self.estimator))
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return self.estimator.__sklearn_is_fitted__()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        if not y:
+            raise Error("ValueError: " + Self.name() + " requires y")
+        _ = self.estimator.fit(X, y.value())
+        return self
+
+    def transform(self, X: Self.Input) raises -> Self.Transformed:
+        comptime assert Self.E.Transformed == Matrix, "TableProjection requires Float64 matrix scores"
+        var scores = rebind_var[Matrix](self.estimator.transform(X))
+        return ColumnTable(scores, self.get_feature_names_out())
+
+    def get_n_features_in(self) raises -> Int:
+        return self.estimator.get_n_features_in()
+
+    def get_feature_names_out(
+        self, input_features: Optional[List[String]] = None,
+    ) raises -> List[String]:
+        return self.estimator.get_feature_names_out(input_features)

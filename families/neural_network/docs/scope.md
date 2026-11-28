@@ -4,7 +4,8 @@ The family is owned by Moxie. Dense Float32/Float64 BernoulliRBM supports fit,
 transform, fit_transform, Gibbs sampling, pseudolikelihood, typed parameters,
 cloning and feature names. For incremental fitting, a Float64 model accepts both
 batch dtypes. A Float32 model accepts Float32 batches after ordinary fit.
-See the [RBM scope](../algorithms/rbm/docs/scope.md).
+See the [RBM scope](../algorithms/rbm/docs/scope.md) and
+[native persistence API](../algorithms/rbm/docs/api.md#native-persistence).
 
 The [MLP estimators](mlp.md) implement ordinary fit with dense Float32/Float64
 features, integer single-label and multilabel classification, single- and
@@ -15,7 +16,8 @@ SGD and Adam support validation-set early stopping. See the
 
 Dense finite rank-2 inputs, both dtypes and arbitrary valid strides use NuMojo
 storage and Moxie RNG. Sparse inputs, implicit densification, Python reflection,
-pandas, metadata routing and serialization are unsupported. RBM's typed and
+pandas and metadata routing are unsupported. Persistence is available only for
+BernoulliRBM. RBM's typed and
 named `set_params` overloads and `fit` return mutable self. The family-specific
 `RBMSampling.partial_fit` contract returns None.
 

@@ -1,7 +1,8 @@
 """Public BernoulliRBM lifecycle sequences against the pinned local RBM methods.
 
 The sequences in lifecycle_dump.mojo are replayed with the original pinned
-method bodies (see kernel_parity.py). Bernoulli samples (particles, gibbs) must
+method bodies (see kernel_parity.py), including continuation after native
+archive restore. Bernoulli samples (particles, gibbs) must
 match exactly. Real arrays use the family tolerances: Float64 2e-12 absorbs
 matmul/summation order over at most 16 terms and 4 epochs; Float32 3e-5 is
 about 250 float32 ulps at unit scale for the same accumulations. Verbose lines

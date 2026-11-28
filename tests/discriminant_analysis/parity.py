@@ -209,14 +209,19 @@ def composition_features(n):
 
 
 def check_pipeline_projection(output):
-    """Compare both projection calls with one consistent sign per LDA axis."""
+    """Compare labeled projections with pandas output and a fixed sign per axis."""
+    columns = {}
     projections = {}
     for line in output.splitlines():
-        if line.startswith('projection '):
+        if line.startswith('projection_column '):
+            _, dtype, split, name = line.split()
+            columns.setdefault((dtype, split), []).append(name)
+        elif line.startswith('projection '):
             _, dtype, split, *values = line.split()
             projections.setdefault((dtype, split), []).append([float(v) for v in values])
     assert set(projections) == {(dtype, split) for dtype in ('float32', 'float64')
                                for split in ('train', 'query')}
+    assert set(columns) == set(projections)
 
     X = composition_features(52)
     y = np.arange(45) % 3
@@ -226,16 +231,20 @@ def check_pipeline_projection(output):
         features = X.astype(dtype)
         pipe = ORACLE['pipeline'].make_pipeline(ORACLE['data'].StandardScaler(),
                                                 DA.LinearDiscriminantAnalysis(n_components=2))
+        pipe.set_output(transform='pandas')
         train = pipe.fit_transform(features[:45], y)
         query = pipe.transform(features[45:])
         actual_train = np.asarray(projections[dtype.__name__, 'train'])
-        signs = np.where(np.sum(actual_train * train, axis=0) < 0, -1, 1)
-        for split, expected in [('train', train), ('query', query)]:
+        signs = np.where(np.sum(actual_train * train.to_numpy(), axis=0) < 0, -1, 1)
+        for split, frame in [('train', train), ('query', query)]:
+            assert columns[dtype.__name__, split] == frame.columns.tolist()
+            expected = frame.to_numpy()
+            assert expected.dtype == dtype
             actual = np.asarray(projections[dtype.__name__, split]) * signs
             np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance,
                                        err_msg=f'{dtype.__name__} {split} projection')
             errors[f'{dtype.__name__}/{split}'] = float(np.max(np.abs(actual - expected)))
-    print(f'PASS: pinned sklearn scaler → LDA projection, four comparisons (max errors {errors})')
+    print(f'PASS: pinned sklearn scaler → LDA labeled projection, four comparisons (max errors {errors})')
 
 
 def check_pipeline_routed_scores(output):

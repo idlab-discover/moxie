@@ -33,6 +33,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Probability | `ProbabilityPredictor`, `LogProbabilityPredictor` | Columns follow `classes_`; rows normalize |
 | Decision values | `DecisionFunction` | Shape/sign follow the individual estimator |
 | Transformation | `TransformerMixin`, `FitTransformer`, `InverseTransformer` | Independently opt into each capability |
+| Labeled transformation | `LabeledTransformer` | Return the estimator's statically typed labeled result from `transform_table` and `fit_transform_table` |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
 | Clustering | `ClusterMixin` | `fit_predict`; unseen-data prediction is separate |
 | Unsupervised scoring | `UnsupervisedScorer` | `score(X, y=None)` applies the estimator's aggregation |

@@ -378,6 +378,13 @@ var query_projection = pipe.transform(X_query)
 var predictions = pipe.predict(X_query)
 ```
 
+When the final estimator implements `moxie.base.LabeledTransformer`, a supervised
+pipeline also exposes `fit_transform_table(X, y)` and `transform_table(X)`.
+The prefix processes the usual pipeline input and the final estimator supplies
+the labeled result. For example, the pipeline above returns an LDA
+`ColumnTable` with component names from these methods. Callers select labeled
+output through the method name so the return type is known at compile time.
+
 Availability can also depend on the estimator's configuration. LDA's
 `lsqr` solver raises on projection. The discriminant analysis parity suite
 checks training and held-out projections in both dense floating-point dtypes.

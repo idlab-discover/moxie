@@ -131,6 +131,9 @@ count, the table names only the columns present. A zero-width projection
 retains all rows and has an empty column schema. `get_feature_names_out()`
 reports the fitted component limit.
 
+The same methods work on a [supervised Pipeline](../pipeline/sequential.md#supervised-predictors-with-transforms)
+with LDA as its final estimator. The final LDA supplies the table schema.
+
 ## Score sample-weight requests
 
 LDA and QDA expose the shared [sample-weight request contract](../interfaces.md#sample-weight-requests).

@@ -4,7 +4,7 @@ from std.iter import downcast
 from moxie._feature_metadata import InputFeatureCount
 from moxie.base import (
     BaseEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
-    TransformerMixin, FitTransformer, InverseTransformer, SupervisedScorer, ClassifierMixin, clone,
+    TransformerMixin, FitTransformer, LabeledTransformer, InverseTransformer, SupervisedScorer, ClassifierMixin, clone,
     ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
     NumericClassifierClasses, WeightedSupervisedEstimator,
     ClusterMixin, DensityMixin, FitPredictor, OutlierMixin, UnsupervisedScorer,
@@ -88,6 +88,7 @@ struct Pipeline[
   Copyable where conforms_to(P, Copyable) and conforms_to(E, Copyable),
   TransformingPipeline where conforms_to(E, TransformerMixin),
   FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
+  LabeledTransformer where conforms_to(E, LabeledTransformer),
   SupervisedScorer where conforms_to(E, SupervisedScorer),
   ClassifierMixin where conforms_to(E, ClassifierMixin),
   NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
@@ -118,6 +119,7 @@ struct Pipeline[
     ) = Self.E.Transformed if conforms_to(Self.E, TransformerMixin) else (
         Self.E.Transformed if conforms_to(Self.E, FitTransformer) else NoneType
     )
+    comptime LabeledOutput where conforms_to(Self.E, LabeledTransformer) = Self.E.LabeledOutput
     comptime SampleWeight = Self.E.SampleWeight if conforms_to(Self.E, WeightedSupervisedEstimator) else (
         Self.E.SampleWeight if conforms_to(Self.E, SupervisedScorer) else Int
     )
@@ -330,6 +332,32 @@ struct Pipeline[
                 )
             else:
                 comptime assert False, "pipeline final step must support fit_transform or transform"
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def transform_table(
+        self, X: Self.Input,
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransformer):
+        """Transform the prefix and let the final step label its output."""
+        check_is_fitted(self)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self.transformer.transform(X)
+            return self.estimator.transform_table(rebind[Self.E.Input](transformed))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransformer):
+        """Fit and transform the prefix, then fit and project with labeled output."""
+        self._validate_names()
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
+            if not y:
+                raise Error("ValueError: supervised pipeline fit_transform_table requires y")
+            var transformed = _fit_transform(self.transformer, X, y.value())
+            return self.estimator.fit_transform_table(
+                rebind[Self.E.Input](transformed), rebind[Optional[Self.E.Target]](y),
+            )
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 

@@ -3,7 +3,7 @@
 """LinearDiscriminantAnalysis: 'svd', 'lsqr' and 'eigen' solvers (sklearn.discriminant_analysis)."""
 from std.math import sqrt, abs
 from numojo import NDArray, Shape, zeros
-from moxie.base import NumericClassifierClasses
+from moxie.base import LabeledTransformer, NumericClassifierClasses
 from moxie.utils.validation import FittedState, check_is_fitted
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
@@ -343,7 +343,7 @@ struct LinearDiscriminantAnalysis[
     L: ClassLabel = Int,
     C: CovarianceEstimator = NoCovarianceEstimator,
 ](
-    LinearDiscriminantTransformer, FeatureNamesOut, InputFeatureCount, Copyable,
+    LinearDiscriminantTransformer, LabeledTransformer, FeatureNamesOut, InputFeatureCount, Copyable,
     FitScoreMetadataRequestProvider, NumericClassifierClasses where L == Int,
 ):
     """Linear Discriminant Analysis (sklearn.discriminant_analysis.LinearDiscriminantAnalysis).
@@ -376,6 +376,7 @@ struct LinearDiscriminantAnalysis[
     comptime Probabilities = NDArray[Self.dtype]
     comptime Decision = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
 
     var solver: String
     var shrinkage: Shrinkage

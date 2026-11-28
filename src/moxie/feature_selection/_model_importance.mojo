@@ -26,7 +26,7 @@ trait SelectionEstimator(BaseEstimator, ImportanceProvider, Copyable, Deinitable
         return self.feature_importances()
 
     def selection_importances(self, getter: String) raises -> nm.NDArray[Self.selection_importance_dtype]:
-        """Return the raw importances for SelectFromModel in their selection dtype."""
+        """Return raw importances in the dtype used for feature selection."""
         comptime assert Self.selection_importance_dtype == Self.dtype, (
             "override selection_importances when selection and input dtypes differ"
         )

@@ -4,8 +4,8 @@ from std.testing import assert_equal, assert_true, assert_raises
 from moxie.base import FeatureImportancesProvider, SupervisedEstimator, clone
 from moxie.ensemble._forest import Forest
 from moxie.feature_selection import (
-    DecisionTreeClassifierImportance, DenseFeatureImportance, ForestImportance,
-    MaxFeatures, ModelThreshold, SelectFromModel, SelectionEstimator,
+    DecisionTreeClassifierImportance, DenseFeatureImportance, DenseSupervisedCV, ForestImportance,
+    MaxFeatures, ModelThreshold, RFE, RFECV, SelectFromModel, SelectionEstimator, SequentialCV,
 )
 from moxie.tree import BaseDecisionTree, DecisionTreeClassifier
 
@@ -105,6 +105,15 @@ def run_near_tie[Adapter: SelectionEstimator, //, key: Int](var adapter: Adapter
         X[nm.Item(row, 0)] = Float32(row // 2)
         X[nm.Item(row, 1)] = Float32(row % 2)
         y[nm.Item(row)] = Float64(row // 2) + (1 + Float64(1) / 134217728) * Float64(row % 2)
+    var rfe = RFE(adapter.copy(), importance_getter="feature_importances_")
+    # RFE removes the first feature on a tie, so place the stronger feature first.
+    var reversed = X.view_with_layout(X.shape, nm.NDArrayStrides(2, -1), 1)
+    _ = rfe.fit(rebind[RFE[Adapter].Input](reversed), rebind[Adapter.Target](y))
+    var support = rfe.support_()
+    var ranking = rfe.ranking_()
+    print("RFE_MASK", key, Int(support[0]), Int(support[1]))
+    print("RFE_RANK", key, ranking[0], ranking[1])
+
     var selector = SelectFromModel(adapter^, threshold=ModelThreshold(Float64(0.5)))
     _ = selector.fit(rebind[SelectFromModel[Adapter].Input](X), rebind[Adapter.Target](y).copy())
     var fitted = selector.estimator_()
@@ -122,6 +131,29 @@ def run_near_tie[Adapter: SelectionEstimator, //, key: Int](var adapter: Adapter
     var selected = prefit.transform(rebind[SelectFromModel[Adapter].Input](X))
     for row in range(selected.shape[0]):
         print("TOP_DATA", key, selected.item(row, 0))
+
+
+def run_rfecv_near_tie() raises:
+    comptime Key = 24
+    comptime Adapter = ForestImportance[False, False]
+    var X = nm.zeros[DType.float32](nm.Shape(12, 2))
+    var y = nm.zeros[DType.float64](nm.Shape(12))
+    for row in range(12):
+        var strong = row % 2
+        var weak = (row % 4) // 2
+        X[nm.Item(row, 0)] = Float32(strong)
+        X[nm.Item(row, 1)] = Float32(weak)
+        y[nm.Item(row)] = (1 + Float64(1) / 134217728) * Float64(strong) + Float64(weak)
+    var model = Adapter(Forest[False](n_estimators=5, bootstrap=False, max_features=2, random_state=0))
+    var selector = RFECV[DenseSupervisedCV[Adapter, DType.float32]](model^, cv=SequentialCV(3))
+    _ = selector.fit(X, y)
+    var results = selector.cv_results_()
+    for fold in range(3):
+        var prefix = "split" + String(fold)
+        ref support = results[prefix + "_support"][List[List[Bool]]]
+        ref ranking = results[prefix + "_ranking"][List[List[Int]]]
+        print("RFECV_MASK", Key, Int(support[0][0]), Int(support[0][1]))
+        print("RFECV_RANK", Key, ranking[0][0], ranking[0][1])
 
 
 def run_classifier_threshold() raises:
@@ -220,3 +252,4 @@ def main() raises:
     run_near_tie[21](ForestImportance[False, True](extra_forest^))
     run_classifier_threshold()
     run_float64_categories()
+    run_rfecv_near_tie()

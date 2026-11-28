@@ -6,7 +6,7 @@ import numpy as np
 from sklearn.ensemble import (
     ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor,
 )
-from sklearn.feature_selection import SelectFromModel
+from sklearn.feature_selection import RFE, RFECV, SelectFromModel
 from sklearn.tree import (
     DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor,
 )
@@ -26,10 +26,15 @@ def check_near_ties(cases):
         assert scores[0] < 0.5 < scores[1]
         np.testing.assert_array_equal(scores.astype(np.float32), [0.5, 0.5])
         top = SelectFromModel(threshold.estimator_, prefit=True, threshold=-np.inf, max_features=1)
+        rfe = RFE(kind(random_state=0, max_features=2, **params),
+                  importance_getter="feature_importances_").fit(X[:, ::-1], y)
+        np.testing.assert_array_equal(rfe.support_, [True, False])
         expected = {
             "THRESHOLD_MASK": threshold.get_support()[None, :],
             "TOP_MASK": top.get_support()[None, :],
             "TOP_DATA": top.transform(X),
+            "RFE_MASK": rfe.support_[None, :],
+            "RFE_RANK": rfe.ranking_[None, :],
         }
         for tag, values in expected.items():
             np.testing.assert_array_equal(cases[key][tag], values, err_msg=f"case {key} {kind.__name__} near-tie {tag}")
@@ -45,6 +50,21 @@ def check_near_ties(cases):
     np.testing.assert_array_equal(cases[22]["SHAPE"], [classifier.transform(X).shape])
     checks += 4
     return checks
+
+
+def check_rfecv_near_tie(case):
+    X = np.tile(np.array([[0, 0], [1, 0], [0, 1], [1, 1]], dtype=np.float32), (3, 1))
+    y = (1 + 2.0**-27) * X[:, 0].astype(np.float64) + X[:, 1].astype(np.float64)
+    model = RandomForestRegressor(n_estimators=5, bootstrap=False, max_features=2, random_state=0)
+    selector = RFECV(model, cv=3).fit(X, y)
+    expected = {
+        "RFECV_MASK": [selector.cv_results_[f"split{fold}_support"][0] for fold in range(3)],
+        "RFECV_RANK": [selector.cv_results_[f"split{fold}_ranking"][0] for fold in range(3)],
+    }
+    np.testing.assert_array_equal(expected["RFECV_MASK"], [[True, False]] * 3)
+    for tag, values in expected.items():
+        np.testing.assert_array_equal(case[tag], values, err_msg=tag)
+    return sum(np.size(values) for values in expected.values())
 
 
 def check_float64_categories(case):
@@ -84,12 +104,12 @@ def main():
     for line in output.splitlines():
         tag, key, *values = line.split()
         cases[int(key)][tag].append([float(value) for value in values])
-    assert set(cases) == set(range(8)) | {9, 10, 12, 14} | set(range(16, 24))
+    assert set(cases) == set(range(8)) | {9, 10, 12, 14} | set(range(16, 25))
 
     kinds = (DecisionTreeRegressor, ExtraTreeRegressor, DecisionTreeClassifier, ExtraTreeClassifier)
     forests = (RandomForestRegressor, ExtraTreesRegressor, RandomForestClassifier, ExtraTreesClassifier)
     rows = np.arange(8)
-    exact = check_near_ties(cases) + check_float64_categories(cases[23])
+    exact = check_near_ties(cases) + check_float64_categories(cases[23]) + check_rfecv_near_tie(cases[24])
     numeric = 0
     for key, case in sorted(cases.items()):
         if key >= 16:

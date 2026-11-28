@@ -81,7 +81,8 @@ Custom getter logic belongs in a typed adapter's `importances` method; Python
 attribute paths and dynamic callable objects are not interpreted.
 An adapter with importances in a different dtype from its inputs can declare
 `selection_importance_dtype` and override `selection_importances(getter)` for
-`SelectFromModel`.
+`SelectFromModel`, `RFE`, and `RFECV`. The recursive selectors square and rank
+importances in that dtype.
 
 `DenseFeatureImportance[Estimator, dtype](model)` adapts supervised dense
 estimators implementing [`FeatureImportancesProvider`](../interfaces.md#shared-contract).
@@ -120,7 +121,8 @@ also needs prediction, scoring or class labels.
 `DecisionTreeClassifierImportance` supports single-output classification.
 Its `feature_importances()` returns the selector's declared dtype.
 `selection_importances()` returns the owned Float64 vector used by
-`SelectFromModel` for thresholds and top-k ranking.
+`SelectFromModel` for thresholds and top-k ranking and by recursive selectors
+for elimination.
 With this adapter, fit accepts dense NaN features and transform preserves NaNs
 in the selected columns, in input feature order.
 For a Float64 tree, use
@@ -163,7 +165,7 @@ forest's feature dtype, which defaults to Float32. All four public forests
 can select Float64 at compile time with `feature_dtype=DType.float64`. Optional
 weights use the selector's feature dtype and are widened to Float64 for the
 forest. The adapter's `feature_importances()` returns the feature dtype.
-`SelectFromModel` reads the owned Float64 vector through
+All three selectors read the owned Float64 vector through
 `selection_importances()` with `"auto"` or `"feature_importances_"`.
 The adapter preserves fitted state when copied for `prefit=True` and starts
 unfitted when cloned.

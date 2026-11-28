@@ -2,6 +2,7 @@
 import numojo as nm
 from std.math import log, max, min, isfinite
 from moxie._dense import row_squared_norms
+from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
 from moxie.utils.validation import FittedState
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer
@@ -231,7 +232,9 @@ def _single[dtype: DType](x: nm.NDArray[dtype], weights: nm.NDArray[dtype], var 
     return CentroidResult[dtype](labels^, centers^, loss, iterations)
 
 
-struct KMeans[dtype: DType = DType.float64](PredictiveClusterer, ClusterDistanceTransformer, Copyable, Movable):
+struct KMeans[dtype: DType = DType.float64](
+    PredictiveClusterer, ClusterDistanceTransformer, FeatureNamesOut, Copyable, Movable,
+):
     comptime Params = KMeansParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = nm.NDArray[Self.dtype]

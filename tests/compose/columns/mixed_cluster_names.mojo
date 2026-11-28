@@ -2,7 +2,7 @@
 from std.testing import assert_equal, assert_raises
 from moxie._categorical import categorical_column
 from moxie._feature_metadata import FeatureNamesOut
-from moxie.cluster import Birch, BisectingKMeans, FeatureAgglomeration, MiniBatchKMeans
+from moxie.cluster import Birch, BisectingKMeans, FeatureAgglomeration, KMeans, MiniBatchKMeans
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, make_column_selector
 from moxie.preprocessing import OneHotEncoder
 from numojo import NDArray, Shape, zeros
@@ -35,8 +35,10 @@ def main() raises:
     var numeric_dtypes: List[String] = ["number"]
     var categorical_names: List[String] = ["color"]
     var numeric_columns = make_column_selector(dtype_include=numeric_dtypes^)
+    var initial_centers = measurements([2.0, 16.0], [4.0, 18.0])
     var model = ColumnTransformer(
-        ColumnEntry("pool", FeatureAgglomeration(n_clusters=1), numeric_columns^),
+        ColumnEntry("pool", FeatureAgglomeration(n_clusters=1), numeric_columns.copy()),
+        ColumnEntry("distance", KMeans(n_clusters=2, init=initial_centers, n_init=1, random_state=0), numeric_columns^),
         ColumnEntry("cat", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), categorical_names^),
     )
     with assert_raises(contains="NotFittedError"):
@@ -49,12 +51,14 @@ def main() raises:
         _ = model.fit_transform(missing_color)
     line.add("after_failed_refit", model.transform(test))
     var names = model.get_feature_names_out(train.schema().names)
-    assert_equal(len(names), 3)
+    assert_equal(len(names), 5)
     assert_equal(names[0], "pool__featureagglomeration0")
+    assert_equal(names[1], "distance__kmeans0")
+    assert_equal(names[2], "distance__kmeans1")
     line.emit()
     for name in names:
         print(String("name|", name))
     ref spans = model.output_indices_.value()
-    for name in ["pool", "cat", "remainder"]:
+    for name in ["pool", "distance", "cat", "remainder"]:
         ref span = spans[name]
         print(String("span|", name, "|", span.start, "|", span.stop))

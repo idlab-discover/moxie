@@ -417,6 +417,15 @@ def main():
         for mode in ("nan", "clip", "raise"):
             estimator([1.0], [3.0], mode=mode, query=[-10.0, 1.0, 10.0])
             estimator([1.0, 1.0, 1.0], [0.0, 3.0, 8.0], [1.0, 2.0, 1.0], mode=mode, query=[-10.0, 10.0])
+        # The feature span overflows. Evaluate from the opposite endpoint
+        # after a NaN, preserve NaNs for unequal targets if both attempts
+        # fail, and return the common target for equal infinite bounds.
+        wide_x = [-1.7e308, 1.7e308]
+        wide_query = [-1.7e308, -1.5e308, 0, 1.5e308, 1.7e308]
+        with np.errstate(over="ignore", invalid="ignore"):
+            estimator(wide_x, [1, 2], query=wide_query)
+            estimator(wide_x, [-1.7e308, 1.7e308], query=wide_query)
+            estimator(wide_x, [1, 2], low=np.inf, query=wide_query)
         for x, y in [
             ([0.0, 1e-16, 1.0, 1.0 + 1e-14], [0.0, 2.0, 3.0, 4.0]),
             ([0.0, 4.1e-320, 4.4e-314, 1.0], [0.42, 0.42, 0.44, 0.44]),

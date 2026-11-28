@@ -629,7 +629,14 @@ struct IsotonicRegression[dtype: DType = DType.float64](
             if x == x_right:
                 return y_right
             var slope = (y_right - y_left) / (x_right - x_left)
-            return y_left + slope * (x - x_left)
+            var estimate = y_left + slope * (x - x_left)
+            if isnan(estimate):
+                # SciPy delegates Float64 interpolation to NumPy. Retry from
+                # the right when a zero slope meets an overflowing distance.
+                estimate = y_right + slope * (x - x_right)
+                if isnan(estimate) and y_left == y_right:
+                    return y_left
+            return estimate
 
     def f_(self, T: Self.Vector) raises -> Self.Vector:
         """Evaluate the fitted interpolator directly, without input clipping."""

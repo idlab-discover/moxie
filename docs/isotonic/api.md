@@ -121,7 +121,10 @@ See the [shared fit-warning contract](../interfaces.md#fit-warnings).
 
 Prediction interpolates between retained thresholds and handles out-of-range
 inputs according to `out_of_bounds`. Float64 returns the fitted value at an
-exact knot. Float32 follows SciPy's normalized-distance blend, using the
+exact knot. Between knots it follows NumPy's slope-based calculation, retrying
+from the right endpoint if the first estimate is NaN. If both estimates are NaN
+and the fitted values are equal, it returns their common value.
+Float32 follows SciPy's normalized-distance blend, using the
 interval to the left at an interior knot. At extreme Float32 feature ranges,
 the interval width can overflow and the blend can produce zero or NaN.
 A single retained X threshold predicts a constant everywhere for all three
@@ -284,8 +287,8 @@ for in-place fitting and typed configuration differences.
 `pixi run python tools/isotonic_checks.py test` covers trait conformance,
 validation, clone/copy ownership, repeat fits, 1-D and one-column equivalence,
 strided arrays, direction, bounds, weighted R², and native persistence.
-`pixi run python tools/isotonic_checks.py parity` compares 858 Float64 and
-723 Float32 deterministic cases, including extreme Float32 interpolation,
+`pixi run python tools/isotonic_checks.py parity` compares 861 Float64 and
+723 Float32 deterministic cases, including extreme interpolation in both dtypes,
 both public helpers with Lists and NDArrays, default and labeled transform
 output, scaler pipeline predictions,
 interpolator reconstruction, validation edges, warning

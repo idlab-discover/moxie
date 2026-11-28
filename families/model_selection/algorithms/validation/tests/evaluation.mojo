@@ -1,5 +1,5 @@
 from moxie.dummy import DummyRegressor as _DummyRegressor
-from moxie.model_selection import TypedScorer, ParameterAdapter, DefaultCVAdapter, PredictionAdapter, cross_validate, cross_val_score, cross_val_predict, KFold, StratifiedKFold, SplitLabels, IndexArray, IndexSplit, ErrorPolicy
+from moxie.model_selection import TypedScorer, ParameterAdapter, DefaultCVAdapter, PredictionAdapter, cross_validate, cross_val_score, cross_val_predict, KFold, GroupKFold, RepeatedKFold, StratifiedKFold, SplitLabels, IndexArray, IndexSplit, ErrorPolicy
 from moxie.model_selection._split import _rows
 from numojo import NDArray, Shape, Item, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
@@ -121,11 +121,26 @@ def main() raises:
     var weighted_prediction = cross_val_predict[Adapter](
         estimator, X, y, five_fold, cv=Adapter().default_cv(X, y), fit_metadata=weights.copy(),
     )
+    var groups = IndexArray(Shape(8))
+    for row in range(8):
+        groups[Item(row)] = Int64(row % 3)
+    var grouped = cross_val_predict[Adapter](
+        estimator, X, y, five_fold, cv=GroupKFold(3),
+        groups=groups.copy(), fit_metadata=weights.copy(),
+    )
+    var direct_default = cross_val_predict[Adapter](estimator, X, y, five_fold, cv=KFold(5))
+    with assert_raises(contains="requires test indices to partition samples"):
+        _ = cross_val_predict[Adapter](
+            estimator, X, y, five_fold,
+            cv=RepeatedKFold(n_splits=2, n_repeats=2, random_state=42),
+        )
     assert_equal(default_prediction.ndim, 1)
     assert_equal(weighted_default.ndim, 1)
     assert_equal(default_prediction.size, 8)
     assert_equal(weighted_default.size, 8)
     for row in range(8):
+        assert_equal(direct_default[Item(row)], default_prediction[Item(row)])
+        print("prediction_grouped", row, grouped[Item(row)])
         print("prediction_default", row, default_prediction[Item(row)])
         print("prediction_weighted_default", row, weighted_default[Item(row)])
     assert_false(estimator.__sklearn_is_fitted__())

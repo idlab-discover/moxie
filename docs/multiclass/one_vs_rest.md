@@ -100,6 +100,35 @@ labels raise `ValueError`. An `(n, 1)` column target is accepted and flattened.
 State is committed only after every component fits; a failed fit leaves the
 previous model intact (sklearn may leave partial state).
 
+## Batch fit metadata
+
+Use the `metadata` keyword to route sample weights to a component that
+implements weighted fit and exposes a fit request. Supply a
+`Dict[String, E.SampleWeight]` with the component's native weight type.
+Passing the dictionary enables routing for that fit, in place of scikit-learn's
+configuration context and dynamic keyword arguments.
+
+```mojo
+from moxie.multiclass import OneVsRestClassifier
+from moxie.naive_bayes import MultinomialNB, NumericDomain
+
+var component = MultinomialNB[NumericDomain[DType.int64]]()
+_ = component.set_fit_request(sample_weight=String("training"))
+var model = OneVsRestClassifier(component^)
+var metadata = Dict[String, List[Float64]]()
+metadata["training"] = weights.copy()  # one weight per row of X
+_ = model.fit(X, y, metadata=metadata)
+```
+
+A `True` request consumes `"sample_weight"`. An alias consumes only the
+aliased key. Passing `"sample_weight"` to an unset request raises
+`UnsetMetadataPassedError`. Unknown keys, including declined weights,
+raise `TypeError`. An empty dictionary selects the unweighted fit.
+The same requested weights go to every nonconstant component, including
+multilabel fits. Constant components skip child fit as in scikit-learn.
+Clone preserves the prototype's request through its component clone.
+The wrapper's `score` continues to accept explicit sample weights.
+
 ## Single-label incremental fitting
 
 `partial_fit(X, y, classes=None)` is available when `E` implements
@@ -151,7 +180,7 @@ rank one, and probabilities have two columns. Later indicator batches update
 only the retained component. A new ordinary `fit` restores the full component
 set. Prefer consistently shaped indicator batches when training a multilabel problem.
 
-Incremental regressors and metadata routing remain unsupported.
+Incremental regressors and routing metadata to `partial_fit` remain unsupported.
 
 Updates run on copies of learned components and install results only after all
 updates succeed. As with ordinary fit, this differs from sklearn's possible
@@ -199,9 +228,8 @@ is accepted on assignment and rejected with `ValueError` when `fit` or
   from `E`. When the first component is constant, sklearn may expose methods
   absent on the prototype (and fail on later nonconstant components); here
   those methods stay unavailable.
-- Not yet supported: sparse
-  inputs, `fit_params`/metadata routing,
-  `label_binarizer_` and `feature_names_in_`. Unsupported targets raise; other
+- Not yet supported: sparse inputs, `label_binarizer_` and `feature_names_in_`.
+  Unsupported targets raise; other
   cases fail to compile. The "Label not x is present in all training examples"
   warning is not emitted.
 
@@ -211,6 +239,18 @@ is accepted on assignment and rejected with `ValueError` when `fit` or
 one-class cases, ties, invalid inputs, unfitted errors, refits, failed fits,
 clone/params, weighted score, multilabel subset accuracy and transitions
 between single-label and multilabel fits) and compile-time capability rejections.
+After local dependency assembly, the weighted MultinomialNB composition can be
+checked with the locked Mojo compiler and the pinned scikit-learn environment:
+
+```bash
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/multiclass/test_discrete_nb_component.mojo -o builds/ovr_nb
+builds/reference-env/bin/python tests/multiclass/ovr_metadata_parity.py builds/ovr_nb
+```
+
+The parity runner checks sorted classes, predictions and weighted class counts
+exactly. The probability tolerance is `rtol=1e-12`, `atol=1e-14` for Float64
+accumulation and normalization in both feature dtypes.
+
 `tests/multiclass/test_parallel.mojo` checks joblib's `n_jobs` resolution, that parallel
 fits are bitwise identical to sequential ones across repeated runs, where the
 `n_jobs=0` error falls in the validation order, and that the first failing

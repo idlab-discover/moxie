@@ -3,7 +3,7 @@ import numojo as nm
 from std.math import nan, sqrt, cbrt, abs, max, min, isnan, isfinite, sin, cos, asin
 from moxie.neighbors._contracts import DenseMetric
 from moxie._linalg import covariance_inverse
-from moxie._dense import pow_float64, sum_axis2d
+from moxie._dense import pow_float64, row_squared_norms, sum_axis2d
 
 
 def metric_power(x: Float64, p: Float64) -> Float64:
@@ -22,6 +22,35 @@ def metric_power(x: Float64, p: Float64) -> Float64:
 
 def at[dtype: DType](x: nm.NDArray[dtype], i: Int, j: Int) raises -> Float64:
     return Float64(x.unsafe_get(i * Int(x.strides[0]) + j * Int(x.strides[1])))
+
+
+@fieldwise_init
+struct NormalizedCosine(DenseMetric):
+    """sklearn pairwise cosine on rows prepared once before explicit queries."""
+
+    comptime dtype = DType.float64
+
+    @staticmethod
+    def normalize_rows(mut x: nm.NDArray[DType.float64]) raises:
+        var norms = row_squared_norms(x)
+        for i in range(x.shape[0]):
+            var norm = sqrt(norms.item(i))
+            # sklearn's normalize leaves rows below ten epsilons unscaled.
+            if norm < 10 * 2.220446049250313e-16:
+                continue
+            for j in range(x.shape[1]):
+                x[nm.Item(i, j)] = at(x, i, j) / norm
+
+    def validate_features(self, n_features: Int) raises:
+        if n_features <= 0:
+            raise Error("ValueError: cosine requires at least one feature")
+
+    def distance(self, x: nm.NDArray[DType.float64], x_row: Int,
+                 y: nm.NDArray[DType.float64], y_row: Int) raises -> Float64:
+        var similarity = Float64(0)
+        for j in range(x.shape[1]):
+            similarity += at(x, x_row, j) * at(y, y_row, j)
+        return min(Float64(2), max(Float64(0), 1 - similarity))
 
 
 def canonical_metric(name: String) raises -> String:

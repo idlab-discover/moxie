@@ -23,6 +23,9 @@ all four covariance types are implemented. Methods: `fit`, `fit_predict`,
 for GaussianMixture), clone, plus `fit_with_rng`, `fit_predict_with_rng`,
 `sample_with_rng`. No `bic`/`aic` (Gaussian-only, as in sklearn).
 
+Full and tied covariance sampling use the
+[same SVD and warning policy as GaussianMixture](../gaussian/api.md).
+
 Learned attributes: `weights_`, `means_`, `covariances_`, `precisions_`,
 `precisions_cholesky_`, `converged_`, `n_iter_`, `lower_bound_`,
 `lower_bounds_`, `weight_concentration_prior_`, `weight_concentration_`,

@@ -18,6 +18,9 @@
             "UnsupervisedEstimator": "moxie.base",
             "clone": "moxie.base"
           },
+          "moxie.compose": {
+            "ColumnTable": "moxie.compose._table"
+          },
           "moxie.frozen": {
             "FrozenEstimatorAPI": "moxie.frozen._base"
           },
@@ -33,12 +36,15 @@
         "docs/interfaces.md": null,
         "src/moxie/__init__.mojo": null,
         "src/moxie/base.mojo": null,
+        "src/moxie/_feature_metadata.mojo": null,
+        "src/moxie/warnings.mojo": null,
         "src/moxie/utils/__init__.mojo": null,
         "src/moxie/utils/validation.mojo": null,
         "src/moxie/isotonic.mojo": null,
         "src/moxie/_calibration_algorithms.mojo": null,
         "src/moxie/_calibration_curve.mojo": null,
         "src/moxie/_calibration_estimator.mojo": null,
+        "src/moxie/_classifier_targets.mojo": null,
         "src/moxie/frozen/_base.mojo": null,
         "src/moxie/_calibration_cv.mojo": null,
         "src/moxie/_calibration_display.mojo": null,
@@ -47,8 +53,14 @@
       },
       "id": "moxie",
       "modules": {
-        "moxie.warnings": {
-          "file": "src/moxie/warnings.mojo"
+        "moxie._categorical": {
+          "file": "src/moxie/_categorical.mojo"
+        },
+        "moxie.compose._table": {
+          "file": "src/moxie/compose/_table.mojo"
+        },
+        "moxie._feature_metadata": {
+          "file": "src/moxie/_feature_metadata.mojo"
         },
         "moxie._categorical": {
           "file": "src/moxie/_categorical.mojo"
@@ -58,6 +70,15 @@
         },
         "moxie.base": {
           "file": "src/moxie/base.mojo"
+        },
+        "moxie.metadata_routing": {
+          "file": "src/moxie/metadata_routing.mojo"
+        },
+        "moxie.warnings": {
+          "file": "src/moxie/warnings.mojo"
+        },
+        "moxie._multiclass_contracts": {
+          "file": "src/moxie/_multiclass_contracts.mojo"
         },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
@@ -73,6 +94,9 @@
         },
         "moxie._calibration_estimator": {
           "file": "src/moxie/_calibration_estimator.mojo"
+        },
+        "moxie._classifier_targets": {
+          "file": "src/moxie/_classifier_targets.mojo"
         },
         "moxie.frozen._base": {
           "file": "src/moxie/frozen/_base.mojo"
@@ -339,11 +363,17 @@
         "moxie.semi_supervised._logistic_adapter": {
           "file": "src/moxie/semi_supervised/_logistic_adapter.mojo"
         },
+        "moxie.semi_supervised._numeric_adapter": {
+          "file": "src/moxie/semi_supervised/_numeric_adapter.mojo"
+        },
         "moxie.semi_supervised._probability": {
           "file": "src/moxie/semi_supervised/_probability.mojo"
         },
         "moxie.semi_supervised._self_training": {
           "file": "src/moxie/semi_supervised/_self_training.mojo"
+        },
+        "moxie.semi_supervised._svc_adapter": {
+          "file": "src/moxie/semi_supervised/_svc_adapter.mojo"
         }
       },
       "assets": {
@@ -361,7 +391,10 @@
             "GraphClassifierAdapter": "moxie.semi_supervised._self_training",
             "GaussianNBAdapter": "moxie.semi_supervised._gaussian_adapter",
             "LogisticRegressionAdapter": "moxie.semi_supervised._logistic_adapter",
-            "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter"
+            "ClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
+            "NumericClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
+            "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter",
+            "SVCAdapter": "moxie.semi_supervised._svc_adapter"
           }
         }
       }
@@ -679,8 +712,14 @@
         "moxie.linear_model._linear_loss": {
           "file": "src/moxie/linear_model/_linear_loss.mojo"
         },
+        "moxie.linear_model._sag": {
+          "file": "src/moxie/linear_model/_sag.mojo"
+        },
         "moxie.linear_model._logistic_solver": {
           "file": "src/moxie/linear_model/_logistic_solver.mojo"
+        },
+        "moxie.linear_model._cd_fast": {
+          "file": "src/moxie/linear_model/_cd_fast.mojo"
         },
         "moxie.linear_model._logistic": {
           "file": "src/moxie/linear_model/_logistic.mojo"
@@ -714,6 +753,9 @@
         },
         "moxie._linear_linalg.indefinite": {
           "file": "src/mojo_linalg/indefinite.mojo"
+        },
+        "moxie._linear_linalg.symmetric": {
+          "file": "src/mojo_linalg/symmetric.mojo"
         }
       },
       "assets": {},
@@ -722,7 +764,8 @@
         "packages": {
           "moxie._linear_linalg": {
             "IndefiniteFactor": "moxie._linear_linalg.indefinite",
-            "symmetric_indefinite": "moxie._linear_linalg.indefinite"
+            "symmetric_indefinite": "moxie._linear_linalg.indefinite",
+            "symmetric_pinv": "moxie._linear_linalg.symmetric"
           }
         }
       },
@@ -983,6 +1026,63 @@
         "src/moxie/svm/_linear.mojo": null
       },
       "revision": "HEAD"
+    },
+    {
+      "id": "svm-libsvm",
+      "revision": "HEAD",
+      "files": {},
+      "path": "../svm/shared/libsvm",
+      "modules": {
+        "moxie.svm._libsvm": {
+          "file": "src/moxie/svm/_libsvm.mojo"
+        },
+        "moxie.svm._cache": {
+          "file": "src/moxie/svm/_cache.mojo"
+        },
+        "moxie.svm._kernels": {
+          "file": "src/moxie/svm/_kernels.mojo"
+        }
+      },
+      "assets": {
+        "licenses/svm-libsvm/LIBSVM.txt": "LICENSES/LIBSVM.txt",
+        "licenses/svm-libsvm/scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.svm": {}
+        }
+      }
+    },
+    {
+      "id": "svm-c-svm",
+      "revision": "HEAD",
+      "files": {},
+      "path": "../svm/algorithms/c_svm",
+      "modules": {
+        "moxie.svm._c_svm": {
+          "file": "src/moxie/svm/_c_svm.mojo"
+        },
+        "moxie.svm._classification": {
+          "file": "src/moxie/svm/_classification.mojo"
+        }
+      },
+      "assets": {
+        "licenses/svm-c_svm/scikit-learn.txt": "SCIKIT_LEARN_LICENSE"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.svm": {
+            "SVC": "moxie.svm._c_svm",
+            "SVR": "moxie.svm._c_svm",
+            "Gamma": "moxie.svm._classification",
+            "Probability": "moxie.svm._classification",
+            "SVCParams": "moxie.svm._c_svm",
+            "SVRParams": "moxie.svm._c_svm"
+          }
+        }
+      }
     }
   ],
   "overrides": []

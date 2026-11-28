@@ -572,6 +572,9 @@
         "moxie.linear_model._least_squares": {
           "file": "src/moxie/linear_model/_least_squares.mojo"
         },
+        "moxie.linear_model._sag": {
+          "file": "src/moxie/linear_model/_sag.mojo"
+        },
         "moxie.linear_model._ridge": {
           "file": "src/moxie/linear_model/_ridge.mojo"
         },
@@ -2338,7 +2341,8 @@
           "moxie": {},
           "moxie.decomposition": {
             "DecompositionTransformer": "moxie.decomposition._base",
-            "DictionaryLearning": "moxie.decomposition._api",
+            "DictionaryLearning": "moxie.decomposition._dictionary",
+            "DictionaryLearningParams": "moxie.decomposition._dictionary",
             "DictionaryLearningResult": "moxie.decomposition._dictionary",
             "FactorAnalysis": "moxie.decomposition._factor_analysis",
             "FactorAnalysisParams": "moxie.decomposition._factor_analysis",
@@ -3033,11 +3037,17 @@
         "moxie.semi_supervised._logistic_adapter": {
           "file": "src/moxie/semi_supervised/_logistic_adapter.mojo"
         },
+        "moxie.semi_supervised._numeric_adapter": {
+          "file": "src/moxie/semi_supervised/_numeric_adapter.mojo"
+        },
         "moxie.semi_supervised._probability": {
           "file": "src/moxie/semi_supervised/_probability.mojo"
         },
         "moxie.semi_supervised._self_training": {
           "file": "src/moxie/semi_supervised/_self_training.mojo"
+        },
+        "moxie.semi_supervised._svc_adapter": {
+          "file": "src/moxie/semi_supervised/_svc_adapter.mojo"
         }
       },
       "assets": {
@@ -3055,7 +3065,10 @@
             "GraphClassifierAdapter": "moxie.semi_supervised._self_training",
             "GaussianNBAdapter": "moxie.semi_supervised._gaussian_adapter",
             "LogisticRegressionAdapter": "moxie.semi_supervised._logistic_adapter",
-            "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter"
+            "ClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
+            "NumericClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
+            "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter",
+            "SVCAdapter": "moxie.semi_supervised._svc_adapter"
           }
         }
       }

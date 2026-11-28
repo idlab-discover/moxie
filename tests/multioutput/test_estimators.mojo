@@ -256,6 +256,70 @@ def check_chain_random_streams(X: NDArray[DType.float64], table: ColumnTable[DTy
     assert_equal(global_rng[].next_uint32(), global_control.next_uint32())
 
 
+def check_mixed_tables(
+    X: NDArray[DType.float64], query: NDArray[DType.float64],
+    y: NDArray[DType.float64], labels: NDArray[DType.int64],
+) raises:
+    var train = ColumnTable(X, List[String](["time"]))
+    train.add_numeric("count", nm.array[DType.int64]([0, 0, 8, 8], [4]), position=0)
+    train.add_numeric("offset", nm.array[DType.float32]([0.5, 0.5, 0.5, 0.5], [4]))
+    train.add_numeric("flag", nm.array[DType.bool]([False, True, False, True], [4]))
+    var test = ColumnTable(query, List[String](["time"]))
+    test.add_numeric("count", nm.array[DType.int64]([8, 0, 0], [3]), position=0)
+    test.add_numeric("offset", nm.array[DType.float32]([0.5, 0.5, 0.5], [3]))
+    test.add_numeric("flag", nm.array[DType.bool]([False, True, True], [3]))
+
+    var reg = MultiOutputRegressor(Nearest[DType.float64]())
+    var clf = MultiOutputClassifier(Nearest[DType.int64]())
+    var rc = RegressorChain(Nearest[DType.float64](), order=List[Int]([1, 0]))
+    var cc = ClassifierChain(Nearest[DType.int64](), order=List[Int]([1, 0]))
+    _ = reg.fit(train, y)
+    _ = clf.fit(train, labels)
+    _ = rc.fit(train, y)
+    _ = cc.fit(train, labels)
+    assert_equal(reg.n_features_in_.value(), 4)
+    assert_equal(reg.feature_names_in_.value(), List[String](["count", "time", "offset", "flag"]))
+    ref fitted = reg.estimators_[0].x
+    assert_equal(fitted.item(3, 0), 8.0)
+    assert_equal(fitted.item(3, 1), 3.0)
+    assert_equal(fitted.item(3, 2), 0.5)
+    assert_equal(fitted.item(3, 3), 1.0)
+    assert_equal(reg.score(train, y), 1.0)
+    assert_equal(clf.score(train, labels), 1.0)
+    assert_equal(rc.score(train, y), 1.0)
+    assert_equal(cc.score(train, labels), 1.0)
+    parity_matrix("MultiOutputRegressorMixed", reg.predict(test))
+    parity_matrix("MultiOutputClassifierMixed", clf.predict(test))
+    parity_matrix("RegressorChainMixed", rc.predict(test))
+    parity_matrix("ClassifierChainMixed", cc.predict(test))
+    parity_matrix("MultiOutputClassifierMixedProba", clf.predict_proba(test)[1])
+    parity_matrix("ClassifierChainMixedProba", cc.predict_proba(test))
+
+    var invalid = train.copy()
+    invalid.add_strings("text", List[String](["a", "b", "c", "d"]))
+    with assert_raises(contains="column 'text' requires numeric storage"):
+        _ = reg.fit(invalid, y)
+    assert_equal(reg.n_features_in_.value(), 4)
+    assert_equal(reg.score(train, y), 1.0)
+    var reordered = ColumnTable(query, List[String](["time"]))
+    reordered.add_numeric("count", nm.array[DType.int64]([8, 0, 0], [3]))
+    reordered.add_numeric("offset", nm.array[DType.float32]([0.5, 0.5, 0.5], [3]))
+    reordered.add_numeric("flag", nm.array[DType.bool]([False, True, True], [3]))
+    with assert_raises(contains="feature names must match"):
+        _ = cc.predict(reordered)
+
+    var inc_reg = clone(reg)
+    var inc_clf = clone(clf)
+    _ = inc_reg.partial_fit(train, y)
+    _ = inc_clf.partial_fit(train, labels, clf.classes_.copy())
+    _ = inc_reg.partial_fit(train, y)
+    _ = inc_clf.partial_fit(train, labels)
+    assert_equal(inc_reg.estimators_[0].x.shape, Shape(8, 4))
+    assert_equal(inc_clf.estimators_[0].x.shape, Shape(8, 4))
+    assert_equal(inc_reg.score(train, y), 1.0)
+    assert_equal(inc_clf.score(train, labels), 1.0)
+
+
 def main() raises:
     var X = nm.zeros[DType.float64](Shape(4, 1))
     var y = nm.zeros[DType.float64](Shape(4, 2))
@@ -332,6 +396,7 @@ def main() raises:
     query.unsafe_set(0, 0.4)
     query.unsafe_set(1, 1.7)
     query.unsafe_set(2, 2.6)
+    check_mixed_tables(X, query, y, labels)
     var named_query = ColumnTable(query, List[String](["time"]))
     var a = reg.predict(named_query)
     var b = rc.predict(named_query)

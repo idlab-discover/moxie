@@ -25,19 +25,25 @@ Use explicit type parameters `[Component, dtype, label]` for other numeric
 feature/target dtypes. Regression targets default to the feature dtype;
 classification targets default to Int64.
 
-All four wrappers accept a same-dtype
-[`ColumnTable`](../compose/named-columns.md) backed by one numeric matrix.
-Pass it to `fit` and to prediction, score, and response methods. The two
-independent wrappers also accept it for `partial_fit` when their components
-support incremental updates.
+All four wrappers accept a [`ColumnTable`](../compose/named-columns.md)
+whose matrix dtype matches the wrapper's input dtype. Pass it to `fit`
+and to prediction, score, and response methods. The two independent
+wrappers also accept it for `partial_fit` when their components support
+incremental updates. Columns added with `add_numeric` may use Float32,
+Float64, Int64 or Bool. Mixed numeric tables are gathered in schema order
+into the wrapper's floating-point dtype. Boolean values become zero or
+one, and integer or Float64 values can round when converted. Text and
+categorical storage raise an error.
 
 ```mojo
 from moxie.compose import ColumnTable
 
 var train = ColumnTable(X, List[String](["height", "width"]))
+train.add_numeric("count", counts)
 _ = model.fit(train, Y)
-var names = model.feature_names_in_.value().copy()
-var predictions = model.predict(ColumnTable(X_test, names))
+var test = ColumnTable(X_test, List[String](["height", "width"]))
+test.add_numeric("count", test_counts)
+var predictions = model.predict(test)
 ```
 
 `feature_names_in_` is an owned `Optional[List[String]]`. An ordinary fit

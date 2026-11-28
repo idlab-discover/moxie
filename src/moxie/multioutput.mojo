@@ -631,7 +631,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y)
+        _ = self.fit(X._numeric_input(), y)
         self.feature_names_in_ = names^
         return self
 
@@ -649,7 +649,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self where conforms_to(Self.E, WeightedSupervisedEstimator):
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, sample_weight=sample_weight)
+        _ = self.fit(X._numeric_input(), y, sample_weight=sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -672,7 +672,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, metadata=metadata)
+        _ = self.fit(X._numeric_input(), y, metadata=metadata)
         self.feature_names_in_ = names^
         return self
 
@@ -746,18 +746,18 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         _check_column_names(X, self.feature_names_in_)
         var first_fit = not self.__sklearn_is_fitted__()
         var names = X.schema().names.copy() if first_fit else List[String]()
-        _ = self.partial_fit(X.values(), y)
+        _ = self.partial_fit(X._numeric_input(), y)
         if first_fit:
             self.feature_names_in_ = names^
         return self
 
     def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
         _check_column_names(X, self.feature_names_in_)
-        return self.predict(X.values())
+        return self.predict(X._numeric_input())
 
     def score(self, X: ColumnTable[Self.dtype], y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         _check_column_names(X, self.feature_names_in_)
-        return self.score(X.values(), y, sample_weight)
+        return self.score(X._numeric_input(), y, sample_weight)
 
 struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dtype: DType = DType.float64, label: DType = DType.int64](
     MultiOutputClassifierAPI,
@@ -834,7 +834,7 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y)
+        _ = self.fit(X._numeric_input(), y)
         self.feature_names_in_ = names^
         return self
 
@@ -852,7 +852,7 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self where conforms_to(Self.E, WeightedSupervisedEstimator):
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, sample_weight=sample_weight)
+        _ = self.fit(X._numeric_input(), y, sample_weight=sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -875,7 +875,7 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, metadata=metadata)
+        _ = self.fit(X._numeric_input(), y, metadata=metadata)
         self.feature_names_in_ = names^
         return self
 
@@ -992,22 +992,22 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         _check_column_names(X, self.feature_names_in_)
         var first_fit = not self.__sklearn_is_fitted__()
         var names = X.schema().names.copy() if first_fit else List[String]()
-        _ = self.partial_fit(X.values(), y, classes)
+        _ = self.partial_fit(X._numeric_input(), y, classes)
         if first_fit:
             self.feature_names_in_ = names^
         return self
 
     def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
         _check_column_names(X, self.feature_names_in_)
-        return self.predict(X.values())
+        return self.predict(X._numeric_input())
 
     def score(self, X: ColumnTable[Self.dtype], y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         _check_column_names(X, self.feature_names_in_)
-        return self.score(X.values(), y, sample_weight)
+        return self.score(X._numeric_input(), y, sample_weight)
 
     def predict_proba(self, X: ColumnTable[Self.dtype]) raises -> List[NDArray[DType.float64]] where conforms_to(Self.E, ProbabilityPredictor):
         _check_column_names(X, self.feature_names_in_)
-        return self.predict_proba(X.values())
+        return self.predict_proba(X._numeric_input())
 
 
 def _chain_order[rng_origin: MutOrigin](
@@ -1147,7 +1147,7 @@ struct RegressorChain[
         ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y)
+        _ = self.fit(X._numeric_input(), y)
         self.feature_names_in_ = names^
         return self
 
@@ -1165,7 +1165,7 @@ struct RegressorChain[
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self where conforms_to(Self.E, WeightedSupervisedEstimator):
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, sample_weight=sample_weight)
+        _ = self.fit(X._numeric_input(), y, sample_weight=sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -1188,7 +1188,7 @@ struct RegressorChain[
         *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, metadata=metadata)
+        _ = self.fit(X._numeric_input(), y, metadata=metadata)
         self.feature_names_in_ = names^
         return self
 
@@ -1207,7 +1207,7 @@ struct RegressorChain[
         *, mut random_state: RandomState, sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, random_state=random_state, sample_weight=sample_weight)
+        _ = self.fit(X._numeric_input(), y, random_state=random_state, sample_weight=sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -1305,7 +1305,7 @@ struct RegressorChain[
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target, *, cv: ChainCV,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, cv=cv)
+        _ = self.fit(X._numeric_input(), y, cv=cv)
         self.feature_names_in_ = names^
         return self
 
@@ -1320,17 +1320,17 @@ struct RegressorChain[
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target, *, cv: CV,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, cv=cv)
+        _ = self.fit(X._numeric_input(), y, cv=cv)
         self.feature_names_in_ = names^
         return self
 
     def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
         _check_column_names(X, self.feature_names_in_)
-        return self.predict(X.values())
+        return self.predict(X._numeric_input())
 
     def score(self, X: ColumnTable[Self.dtype], y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         _check_column_names(X, self.feature_names_in_)
-        return self.score(X.values(), y, sample_weight)
+        return self.score(X._numeric_input(), y, sample_weight)
 
 struct ClassifierChain[
     E: SupervisedEstimator & Predictor & Deinitable,
@@ -1463,7 +1463,7 @@ struct ClassifierChain[
         ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y)
+        _ = self.fit(X._numeric_input(), y)
         self.feature_names_in_ = names^
         return self
 
@@ -1481,7 +1481,7 @@ struct ClassifierChain[
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self where conforms_to(Self.E, WeightedSupervisedEstimator):
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, sample_weight=sample_weight)
+        _ = self.fit(X._numeric_input(), y, sample_weight=sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -1504,7 +1504,7 @@ struct ClassifierChain[
         *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, metadata=metadata)
+        _ = self.fit(X._numeric_input(), y, metadata=metadata)
         self.feature_names_in_ = names^
         return self
 
@@ -1523,7 +1523,7 @@ struct ClassifierChain[
         *, mut random_state: RandomState, sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, random_state=random_state, sample_weight=sample_weight)
+        _ = self.fit(X._numeric_input(), y, random_state=random_state, sample_weight=sample_weight)
         self.feature_names_in_ = names^
         return self
 
@@ -1638,7 +1638,7 @@ struct ClassifierChain[
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target, *, cv: ChainCV,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, cv=cv)
+        _ = self.fit(X._numeric_input(), y, cv=cv)
         self.feature_names_in_ = names^
         return self
 
@@ -1653,26 +1653,26 @@ struct ClassifierChain[
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target, *, cv: CV,
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
-        _ = self.fit(X.values(), y, cv=cv)
+        _ = self.fit(X._numeric_input(), y, cv=cv)
         self.feature_names_in_ = names^
         return self
 
     def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
         _check_column_names(X, self.feature_names_in_)
-        return self.predict(X.values())
+        return self.predict(X._numeric_input())
 
     def score(self, X: ColumnTable[Self.dtype], y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         _check_column_names(X, self.feature_names_in_)
-        return self.score(X.values(), y, sample_weight)
+        return self.score(X._numeric_input(), y, sample_weight)
 
     def predict_proba(self, X: ColumnTable[Self.dtype]) raises -> NDArray[DType.float64] where conforms_to(Self.E, ProbabilityPredictor):
         _check_column_names(X, self.feature_names_in_)
-        return self.predict_proba(X.values())
+        return self.predict_proba(X._numeric_input())
 
     def predict_log_proba(self, X: ColumnTable[Self.dtype]) raises -> NDArray[DType.float64] where conforms_to(Self.E, ProbabilityPredictor):
         _check_column_names(X, self.feature_names_in_)
-        return self.predict_log_proba(X.values())
+        return self.predict_log_proba(X._numeric_input())
 
     def decision_function(self, X: ColumnTable[Self.dtype]) raises -> NDArray[DType.float64] where conforms_to(Self.E, DecisionFunction):
         _check_column_names(X, self.feature_names_in_)
-        return self.decision_function(X.values())
+        return self.decision_function(X._numeric_input())

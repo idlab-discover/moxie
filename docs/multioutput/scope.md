@@ -42,8 +42,9 @@ original sample order.
   typed metadata map. Incremental sample weights, arbitrary metadata, parent
   routing through a wrapper, and Python reflection remain unsupported.
 - Numeric `ColumnTable` input preserves fitted feature names at the wrapper.
-  Components receive positional matrices. See the [API](api-surface.md) for
-  name checks and incremental fits.
+  Components receive positional matrices in schema order, including when the
+  table mixes numeric or Boolean column dtypes. See the [API](api-surface.md)
+  for conversion, name checks and incremental fits.
 - Component inputs must match the wrapper's feature array type. Regressor
   component targets and predictions use the declared NDArray type. Classifier
   components also accept a list of scalars of the declared label dtype, or

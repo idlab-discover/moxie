@@ -41,8 +41,19 @@ Updates use typed parameter records or named keyword arguments. `fit` and
 `set_params` return a mutable borrow of the estimator for fluent chaining,
 following the current Moxie contract. Clone contains configuration
 only. Learned attributes are `X_`, `classes_`, `label_distributions_`,
-`transduction_`, `n_features_in_`, and `n_iter_`. `X_` is an independent copy,
-including when the input is strided.
+`transduction_`, `n_features_in_`, `feature_names_in_`, and `n_iter_`. `X_` is
+an independent copy, including when the input is strided.
+
+Pass `ColumnTable(X, names)` from `moxie.compose` to `fit`, `predict`,
+`predict_proba`, or `score` with named features. The table dtype must match the
+graph estimator dtype. Added Float32, Float64, Int64, and Bool columns are
+materialized in schema order and cast to the table dtype. Text and categorical
+columns require preprocessing. `feature_names_in_` is an owned
+`Optional[List[String]]`. Named queries must match the fitted names in order.
+A successful positional refit clears the names, and configuration clones start
+with `None`. Switching between named and positional calls is allowed without
+emitting scikit-learn's feature-name warning. The shared composition traits
+use positional arrays.
 
 Weighted `score` requires one finite weight per sample and a nonzero total
 weight. Negative weights are accepted, matching sklearn's accuracy calculation.
@@ -50,7 +61,8 @@ weight. Negative weights are accepted, matching sklearn's accuracy calculation.
 `converged_` records whether the convergence test succeeded. Reaching the
 iteration limit records a `ConvergenceWarning` in `fit_warnings`. Learned
 fields have empty initial values. Inference checks fitted state before using
-them. A failed fit invalidates inference.
+them. A failure during graph fitting invalidates inference. If table conversion
+fails before fitting begins, the previous fitted state stays usable.
 
 For string labels, select the label type explicitly:
 
@@ -86,15 +98,10 @@ Pass an explicit estimator adapter. The wrapper infers Float32 or Float64
 features from the adapter's input type. You can also specify the matching
 dtype as the second type parameter. The missing-estimator default raises at fit.
 
-Use `ColumnTable(X, names)` from `moxie.compose` to fit or query with named
-features. Supply a single Float32 or Float64 numeric block matching the adapter
-dtype. The wrapper owns the fit-time column names in
-`feature_names_in_: Optional[List[String]]` and checks name and order on
-named queries. Array refits clear the names, and configuration clones start
-with `None`. Mixing named and positional calls is allowed without emitting
-scikit-learn's feature-name warning. The wrapper passes positional arrays to
-the base estimator during pseudo-labeling, final fit, and inference.
-The shared composition traits continue to use the positional array input.
+Named inputs follow the graph estimators' `ColumnTable` and feature-name
+rules. The table dtype must match the adapter input. The wrapper passes
+positional arrays to the base estimator during pseudo-labeling, final fit,
+and inference.
 
 Defaults are `threshold=0.75`, `criterion="threshold"`, `k_best=10`,
 `max_iter=10`, and `verbose=False`. `max_iter=None` continues until all samples
@@ -304,8 +311,8 @@ classifier types. Other classifiers can implement the
 
 ## Exclusions
 
-Sparse data, KNN graphs, Python callbacks, metadata routing, graph feature names,
-Python reflection, serialization, and Python exception classes are not supported.
+Sparse data, KNN graphs, Python callbacks, metadata routing, Python reflection,
+serialization, and Python exception classes are not supported.
 Errors use descriptive Mojo `Error` messages. There are no fallback distributions
 for disconnected samples: fitting preserves zero rows, while prediction divides
 by zero with IEEE NaN results, following the reference.
@@ -313,7 +320,7 @@ by zero with IEEE NaN results, following the reference.
 ## Numerical agreement
 
 Run `python families/semi_supervised/tools/parity.py --named-inputs` from the
-Moxie root environment to include the pandas-backed named self-training fixtures
+Moxie root environment to include the pandas-backed named estimator fixtures
 for both feature dtypes.
 
 Oracle checks use absolute tolerances of 2e-9 for Float64 graph/GaussianNB

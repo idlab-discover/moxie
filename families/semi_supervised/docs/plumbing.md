@@ -110,8 +110,9 @@ pins or cached snapshots are used.
 Family modules and fixture modules are live inputs; edits do not require
 repinning their contents. Each consumer gets one `builds/deps` namespace.
 Module and export collisions fail before replacing an existing valid assembly.
-The focused closure includes the splitters and their RNG dependency for
-calibration. Published baseline tags remain unchanged.
+The focused closure includes calibration's splitters and the logistic solver's
+dense SAG engine. Both use the shared RNG module. Published baseline tags remain
+unchanged.
 
 Use Mojo 1.0.0 / MAX 26.5.0 with the current local NuMojo source. From Moxie, run
 `pixi run semi-supervised-test` and `pixi run semi-supervised-parity`. The latter records oracle revisions,

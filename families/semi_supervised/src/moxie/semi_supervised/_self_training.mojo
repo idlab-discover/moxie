@@ -214,8 +214,9 @@ struct SelfTrainingClassifier[
         ref[origin] self, ref[x_origin] X: ColumnTable[input_dtype], ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
         comptime assert input_dtype == Self.dtype, "table dtype must match the adapter input"
+        var values = X._numeric_input()
         var names = X.schema().names.copy()
-        _ = self.fit(rebind[Self.Input](X.values()), y)
+        _ = self.fit(rebind[Self.Input](values), y)
         self.feature_names_in_ = names^
         return self
 
@@ -223,8 +224,9 @@ struct SelfTrainingClassifier[
         ref[origin] self, ref[x_origin] X: ColumnTable[input_dtype], ref[y_origin] y: List[Optional[Self.Label]],
     ) raises -> ref[self] Self where Self.Label == Int:
         comptime assert input_dtype == Self.dtype, "table dtype must match the adapter input"
+        var values = X._numeric_input()
         var names = X.schema().names.copy()
-        _ = self.fit(rebind[Self.Input](X.values()), y)
+        _ = self.fit(rebind[Self.Input](values), y)
         self.feature_names_in_ = names^
         return self
 
@@ -373,34 +375,29 @@ struct SelfTrainingClassifier[
         self._check(X)
         return self.estimator_.value().decision_function(X)
 
-    def _check_names[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises:
+    def _named_input[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> NDArray[input_dtype]:
         comptime assert input_dtype == Self.dtype, "table dtype must match the adapter input"
         self._require_fitted()
         if self.feature_names_in_ and self.feature_names_in_.value() != X.schema().names:
             raise Error("ValueError: feature names must match the names and order used during fit")
+        return X._numeric_input()
 
     def predict_proba[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Probabilities:
-        self._check_names(X)
-        return self.predict_proba(rebind[Self.Input](X.values()))
+        return self.predict_proba(rebind[Self.Input](self._named_input(X)))
 
     def predict[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Prediction where conforms_to(Self.E, PredictingEstimatorAdapter):
-        self._check_names(X)
-        return self.predict(rebind[Self.Input](X.values()))
+        return self.predict(rebind[Self.Input](self._named_input(X)))
 
     def score[input_dtype: DType](
         self, X: ColumnTable[input_dtype], y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
-        self._check_names(X)
-        return self.score(rebind[Self.Input](X.values()), y, sample_weight)
+        return self.score(rebind[Self.Input](self._named_input(X)), y, sample_weight)
 
     def score[input_dtype: DType](self, X: ColumnTable[input_dtype], y: List[Self.Label]) raises -> Float64 where Self.Label != Int and conforms_to(Self.E, ScoringEstimatorAdapter):
-        self._check_names(X)
-        return self._score(rebind[Self.Input](X.values()), y)
+        return self._score(rebind[Self.Input](self._named_input(X)), y)
 
     def predict_log_proba[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityEstimatorAdapter):
-        self._check_names(X)
-        return self.predict_log_proba(rebind[Self.Input](X.values()))
+        return self.predict_log_proba(rebind[Self.Input](self._named_input(X)))
 
     def decision_function[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Decision where conforms_to(Self.E, DecisionEstimatorAdapter):
-        self._check_names(X)
-        return self.decision_function(rebind[Self.Input](X.values()))
+        return self.decision_function(rebind[Self.Input](self._named_input(X)))

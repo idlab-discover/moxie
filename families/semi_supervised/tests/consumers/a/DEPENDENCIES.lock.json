@@ -748,6 +748,9 @@
         "moxie.linear_model._linear_loss": {
           "file": "src/moxie/linear_model/_linear_loss.mojo"
         },
+        "moxie.linear_model._sag": {
+          "file": "src/moxie/linear_model/_sag.mojo"
+        },
         "moxie.linear_model._logistic_solver": {
           "file": "src/moxie/linear_model/_logistic_solver.mojo"
         },

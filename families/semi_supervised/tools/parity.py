@@ -438,7 +438,7 @@ def named_input_cases(training, logistic, pandas):
         lines += [
             '    var mixed = table.copy()',
             '    mixed.add_strings("text", ["a", "a", "b", "b", "a", "b"])',
-            '    with assert_raises(contains="mixed ColumnTable"):',
+            '    with assert_raises(contains="requires numeric storage"):',
             '        _ = model.fit(mixed, tagged)',
             '    assert_equal(model.feature_names_in_.value(), names)',
             '    assert_equal(model.predict(table), model.predict(X))',
@@ -447,10 +447,102 @@ def named_input_cases(training, logistic, pandas):
             f'    _ = model.fit(X, {ints(y)})',
             '    assert_true(not model.feature_names_in_)',
             '    assert_equal(model.predict(table), model.predict(X))',
+            '    var first = zeros[DType.int64](Shape(6))',
+            f'    var second = zeros[DType.{dtype}](Shape(6, 1))',
+            '    for row in range(6):',
+            '        first.unsafe_set(row, X.unsafe_get(2 * row).cast[DType.int64]())',
+            '        second.unsafe_set(row, X.unsafe_get(2 * row + 1))',
+            '    var mixed_numeric = ColumnTable(second, ["width"])',
+            '    mixed_numeric.add_numeric("length", first, position=0)',
+            '    _ = model.fit(mixed_numeric, tagged)',
+            '    assert_equal(model.feature_names_in_.value(), names)',
+            '    assert_equal(model.predict(mixed_numeric), model.predict(table))',
         ]
+        mixed_table = table.astype({'length': 'int64'})
+        oracle.fit(mixed_table, y)
+        lines += check_array('model.predict_proba(mixed_numeric)', oracle.predict_proba(mixed_table),
+                             tolerances['probability'])
         oracle.fit(X, y)
         assert not hasattr(oracle, 'feature_names_in_')
         yield name, '\n'.join(lines)
+
+
+def named_graph_cases(graph, pandas):
+    names = ['length', 'width']
+    y = [7, 7, 3, 3, -1, -1]
+    truth = [7, 7, 3, 3, 7, 7]
+    weights = [1., 2., 3., 4., 5., 6.]
+    for dtype, tolerance in (('float32', '3e-5'), ('float64', '2e-9')):
+        X = np.array([[-3, 0], [-2, 1], [3, 0], [2, -1], [-2, .5], [2, -.5]], dtype=dtype)
+        table = pandas.DataFrame(X, columns=names).astype({'length': 'int64'})
+        for estimator in ('LabelPropagation', 'LabelSpreading'):
+            oracle = getattr(graph, estimator)(gamma=.7).fit(table, y)
+            assert oracle.feature_names_in_.tolist() == names
+            reordered = table[names[::-1]]
+            renamed = table.rename(columns={'width': 'depth'})
+            for invalid in (reordered, renamed):
+                for method, args in (('predict', ()), ('predict_proba', ()), ('score', (truth,))):
+                    with np.testing.assert_raises_regex(ValueError, 'feature names'):
+                        getattr(oracle, method)(invalid, *args)
+
+            name = f'named_{estimator.lower()}_{dtype}'
+            lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
+            lines += array('second', X[:, 1:], dtype)
+            lines += [
+                '    var names = List[String](["length", "width"])',
+                '    var first = zeros[DType.int64](Shape(6))',
+                '    for row in range(6):',
+                '        first.unsafe_set(row, X.unsafe_get(2 * row).cast[DType.int64]())',
+                '    var table = ColumnTable(second, ["width"])',
+                '    table.add_numeric("length", first, position=0)',
+                f'    var model = {estimator}[DType.{dtype}](gamma=.7)',
+                '    with assert_raises(contains="NotFittedError"):',
+                '        _ = model.predict(table)',
+                f'    _ = model.fit(table, {ints(y)})',
+                '    assert_equal(model.feature_names_in_.value(), names)',
+                f'    assert_equal(model.n_features_in_, {oracle.n_features_in_})',
+                f'    assert_equal(model.n_iter_, {oracle.n_iter_})',
+                f'    assert_equal(model.classes_, {ints(oracle.classes_)})',
+                f'    assert_equal(model.transduction_, {ints(oracle.transduction_)})',
+                f'    assert_equal(model.predict(table), {ints(oracle.predict(table))})',
+                f'    var weights = List[Float64]({weights})',
+                f'    assert_equal(model.score(table, {ints(truth)}, weights^), '
+                f'{literal(oracle.score(table, truth, sample_weight=weights))})',
+            ]
+            lines += check_array('model.label_distributions_', oracle.label_distributions_, tolerance)
+            lines += check_array('model.predict_proba(table)', oracle.predict_proba(table), tolerance)
+            lines += [
+                '    var cloned = model.__sklearn_clone__()',
+                '    assert_true(not cloned.feature_names_in_)',
+                '    assert_true(not cloned.__sklearn_is_fitted__())',
+                '    assert_equal(model.predict(X), model.predict(table))',
+                '    var reordered = ColumnTable(X, ["width", "length"])',
+                '    var renamed = ColumnTable(X, ["length", "depth"])',
+                f'    for invalid in List[ColumnTable[DType.{dtype}]]([reordered^, renamed.copy()]):',
+                '        with assert_raises(contains="feature names"):',
+                '            _ = model.predict(invalid)',
+                '        with assert_raises(contains="feature names"):',
+                '            _ = model.predict_proba(invalid)',
+                '        with assert_raises(contains="feature names"):',
+                f'            _ = model.score(invalid, {ints(truth)})',
+                '    var tagged: List[Optional[Int]] = [7, 7, 3, 3, None, None]',
+                '    var mixed = table.copy()',
+                '    mixed.add_strings("text", ["a", "a", "b", "b", "a", "b"])',
+                '    with assert_raises(contains="requires numeric storage"):',
+                '        _ = model.fit(mixed, tagged)',
+                '    assert_equal(model.feature_names_in_.value(), names)',
+                '    assert_equal(model.predict(table), model.predict(X))',
+                '    _ = model.fit(renamed, tagged)',
+                '    assert_equal(model.feature_names_in_.value(), List[String](["length", "depth"]))',
+                f'    _ = model.fit(X, {ints(y)})',
+                '    assert_true(not model.feature_names_in_)',
+                '    assert_equal(model.predict(table), model.predict(X))',
+            ]
+            oracle.fit(renamed, y)
+            assert oracle.feature_names_in_.tolist() == ['length', 'depth']
+            oracle.fit(X, y)
+            assert not hasattr(oracle, 'feature_names_in_')
+            yield name, '\n'.join(lines)
 
 
 def iris_self_training_case(training, estimator, adapter, name, probability_tolerance=None):
@@ -625,6 +717,15 @@ def direct_svc_cases(training, svc):
             yield name, '\n'.join(lines)
 
 
+def run_batch(name, preamble, cases, fixtures):
+    entry = 'def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases)
+    path = OUT / f'oracle_cases_{name}.mojo'
+    path.write_text('\n\n'.join([preamble, *fixtures, entry]) + '\n')
+    binary = f'parity_estimators_{name}'
+    compile_file(ROOT, path, binary)
+    return run(ROOT / 'builds' / binary, check=False)
+
+
 def main(named_inputs=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
@@ -642,7 +743,7 @@ def main(named_inputs=False):
     # The pinned 0.24 release highlight uses default LogisticRegression on Iris.
     pinned_source(RELEASE_HIGHLIGHT)
     rng = np.random.RandomState(731)
-    source = ['''from std.testing import assert_equal, assert_true, assert_raises
+    preamble = '''from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
 from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter, ClassifierAdapter, NumericClassifierAdapter
@@ -695,8 +796,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     var gamma: Float64
     def affinity(self, train: Self.Input, query: Self.Input) raises -> NDArray[DType.float64]:
         return RBFAffinity[Self.dtype](self.gamma).affinity(train, query)
-''']
+'''
+    source = []
     cases = []
+    batches = {}
     fixtures = [
         (np.array([[0.], [1.], [.9], [.1]]), np.array([9, 2, -1, -1])),
         (np.array([[0., 0.]]), np.array([4])),
@@ -759,6 +862,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             lines += check_labels('model.transduction_', estimator.transduction_, estimator.label_distributions_, estimator.classes_, '1e-14')
             lines += ['    var probabilities = model.predict_proba(X)'] + check_array('probabilities', estimator.predict_proba(X), '2e-9')
             source.append('\n'.join(lines)); cases.append(identifier)
+    batches['graph'] = len(cases)
     for dtype in ('float64', 'float32'):
         X = np.concatenate([rng.normal(-1, .8, (12, 2)), rng.normal(1, .8, (12, 2))]).astype(dtype)
         y = np.array([0]*4+[-1]*8+[1]*4+[-1]*8)
@@ -795,24 +899,37 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             'numeric_adapter_iris_lda', LDA_PROBABILITY_TOLERANCE,
         ),
         string_classifier_adapter_case(training, lda),
-        *calibrated_svc_cases(training, calibration, svc),
-        *direct_svc_cases(training, svc),
     ]:
         source.append(code)
         cases.append(name)
+    batches['self_training'] = len(cases)
+    for name, code in (*calibrated_svc_cases(training, calibration, svc), *direct_svc_cases(training, svc)):
+        source.append(code)
+        cases.append(name)
+    batches['svc'] = len(cases)
     if named_inputs:
         import pandas
         validation_path = 'sklearn/utils/validation.py'
-        training.validate_data = reference('reference_validation', validation_path).validate_data
-        for name, code in named_input_cases(training, logistic, pandas):
+        validation = reference('reference_validation', validation_path)
+        training.validate_data = validation.validate_data
+        graph.validate_data = validation.validate_data
+        for name, code in (*named_input_cases(training, logistic, pandas), *named_graph_cases(graph, pandas)):
             source.append(code)
             cases.append(name)
-    source.append('def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases))
-    path = OUT/'oracle_cases.mojo';path.write_text('\n\n'.join(source)+'\n')
+        batches['named'] = len(cases)
     assemble(ROOT)
-    compile_file(ROOT, path, 'parity_estimators')
-    result = run(ROOT/'builds/parity_estimators', check=False)
-    (OUT/'native.log').write_text(result.stdout + result.stderr)
+    # Separate estimator groups keep specialization within the compiler memory cap.
+    batch_counts = {}
+    start = 0
+    with (OUT / 'native.log').open('w') as log:
+        for name, stop in batches.items():
+            result = run_batch(name, preamble, cases[start:stop], source[start:stop])
+            log.write(result.stdout + result.stderr)
+            if result.returncode:
+                print(result.stdout[-3000:], result.stderr[-4000:])
+                raise RuntimeError(f'native parity failed in {name}; see builds/parity/native.log')
+            batch_counts[name] = stop - start
+            start = stop
     manifest = {'reference_revision': REVISION, 'support_sklearn_version': sklearn.__version__, 'python': platform.python_version(), 'numpy': np.__version__, 'seed':731, 'cases':len(cases), 'tolerances':{'float64':2e-9,'float32_graph':3e-5,'float32_gaussian':5e-5,'near_tie_float64':1e-14,'near_tie_float32':3e-7}, 'threads':{key:os.environ.get(key) for key in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS')}, 'k_best':'input-order tie breaking; Float32 k-best oracle fixtures use var_smoothing=.05 to avoid saturated boundary ties', 'flags':['-O3','--fp-mode=contract=off'], 'source_hashes':{str(p.relative_to(REFERENCE)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [REFERENCE/'sklearn/semi_supervised/_label_propagation.py',REFERENCE/'sklearn/semi_supervised/_self_training.py',REFERENCE/'sklearn/naive_bayes.py',REFERENCE/'sklearn/metrics/_classification.py']}}
     logistic_paths = [logistic_oracle[name] for name in ('LOSS', 'LOGISTIC', 'NEWTON')]
     manifest['source_hashes'].update(logistic_oracle['verify_reference'](logistic_paths))
@@ -830,6 +947,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     manifest['logistic_seed'] = LOGISTIC_SEED
     manifest['tolerances']['logistic'] = LOGISTIC_TOLERANCES
     manifest['release_highlight_seed'] = RELEASE_HIGHLIGHT_SEED
+    manifest['batches'] = batch_counts
     if named_inputs:
         manifest['pandas'] = pandas.__version__
         manifest['source_hashes'][validation_path] = hashlib.sha256(
@@ -837,14 +955,12 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     for path in (IRIS_DATA, RELEASE_HIGHLIGHT):
         manifest['source_hashes'][path] = hashlib.sha256((REFERENCE / path).read_bytes()).hexdigest()
     (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    if result.returncode:
-        print(result.stdout[-3000:],result.stderr[-4000:]);raise RuntimeError('native parity failed; see builds/parity/native.log')
     print(f'PASS {len(cases)} sklearn oracle cases; evidence in builds/parity')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--named-inputs', action='store_true',
-                        help='also compare named self-training inputs using pandas')
+                        help='also compare named semi-supervised inputs using pandas')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')

@@ -184,15 +184,12 @@ def _skip_word_characters(bytes: Span[UInt8, _], start: Int, count: Int) -> Int:
 def _append_nonempty_word_matches(
     document: String, start: Int, end: Int, length: Int,
     min_length: Int, max_length: Int, start_boundary: Bool, end_boundary: Bool,
-    mut tokens: List[String],
+    mut tokens: List[String], *, empty_before_match: Bool,
 ):
     if length < min_length:
         return
-    if length <= max_length:
-        tokens.append(String(document[byte=start:end]))
-        return
     var bytes = document.as_bytes()
-    if end_boundary:
+    if end_boundary and length > max_length:
         if not start_boundary:
             # The leftmost match ending at the boundary is the longest suffix.
             var suffix = _skip_word_characters(bytes, start, length - max_length)
@@ -200,21 +197,23 @@ def _append_nonempty_word_matches(
         return
     var offset = start
     var remaining = length
-    while remaining > max_length:
-        var next_offset = _skip_word_characters(bytes, offset, max_length)
+    while remaining >= min_length:
+        var next_offset = end
+        if remaining > max_length:
+            next_offset = _skip_word_characters(bytes, offset, max_length)
+        if empty_before_match:
+            tokens.append(String())
         tokens.append(String(document[byte=offset:next_offset]))
-        if start_boundary:
+        if start_boundary or remaining <= max_length:
             return
         offset = next_offset
         remaining -= max_length
-    if remaining >= min_length:
-        tokens.append(String(document[byte=offset:end]))
 
 
 def _append_word_matches(
     document: String, start: Int, end: Int, length: Int,
     min_length: Int, max_length: Int, start_boundary: Bool, end_boundary: Bool,
-    mut tokens: List[String],
+    mut tokens: List[String], *, lazy: Bool,
 ):
     if max_length == 0:
         # The trailing position is handled below, so only count earlier ones.
@@ -222,12 +221,17 @@ def _append_word_matches(
         for _ in range(empty_count):
             tokens.append(String())
     else:
-        if min_length == 0 and end_boundary and length > max_length:
-            # A positive match cannot reach the far boundary from start.
+        if min_length == 0 and end_boundary and (lazy or length > max_length):
+            # An empty match reaches the boundary at the start of the word.
             tokens.append(String())
+        var min_nonempty = max(1, min_length)
+        # With a trailing boundary, the leftmost nonempty match must reach
+        # the end of the run even for a lazy quantifier.
+        var match_limit = min_nonempty if lazy and not end_boundary else max_length
         _append_nonempty_word_matches(
-            document, start, end, length, max(1, min_length), max_length,
+            document, start, end, length, min_nonempty, match_limit,
             start_boundary, end_boundary, tokens,
+            empty_before_match=lazy and min_length == 0 and not end_boundary,
         )
     if min_length == 0:
         tokens.append(String())
@@ -235,7 +239,7 @@ def _append_word_matches(
 
 def _word_tokens(
     document: String, min_length: Int, max_length: Int, ascii_only: Bool,
-    start_boundary: Bool, end_boundary: Bool,
+    start_boundary: Bool, end_boundary: Bool, *, lazy: Bool,
 ) -> List[String]:
     var tokens = List[String]()
     var start = 0
@@ -252,6 +256,7 @@ def _word_tokens(
                 _append_word_matches(
                     document, start, offset, length, min_length, max_length,
                     start_boundary, end_boundary, tokens,
+                    lazy=lazy,
                 )
             elif min_length == 0 and not (start_boundary or end_boundary):
                 tokens.append(String())
@@ -261,6 +266,7 @@ def _word_tokens(
         _append_word_matches(
             document, start, offset, length, min_length, max_length,
             start_boundary, end_boundary, tokens,
+            lazy=lazy,
         )
     elif min_length == 0 and not (start_boundary or end_boundary):
         tokens.append(String())
@@ -425,6 +431,7 @@ struct DocumentTokenizer(Copyable, Movable):
     var _ascii_only: Bool
     var _start_boundary: Bool
     var _end_boundary: Bool
+    var _lazy: Bool
 
     def __init__(out self, callback: Optional[TextTokenizer]):
         self.callback = callback
@@ -433,6 +440,7 @@ struct DocumentTokenizer(Copyable, Movable):
         self._ascii_only = False
         self._start_boundary = True
         self._end_boundary = True
+        self._lazy = False
 
     def __init__(out self, pattern: String) raises:
         self = Self(None)
@@ -451,6 +459,10 @@ struct DocumentTokenizer(Copyable, Movable):
         if body.startswith("(") and body.endswith(")"):
             var captured = String(body[byte=1:body.byte_length() - 1])
             body = captured^
+        self._lazy = body.endswith("?") and body != "\\w?"
+        if self._lazy:
+            var quantified = String(body[byte=0:body.byte_length() - 1])
+            body = quantified^
         var lengths = _word_pattern_lengths(body)
         self._min_length = lengths[0]
         self._max_length = lengths[1]
@@ -461,6 +473,7 @@ struct DocumentTokenizer(Copyable, Movable):
         return _word_tokens(
             document, self._min_length, self._max_length, self._ascii_only,
             self._start_boundary, self._end_boundary,
+            lazy=self._lazy,
         )
 
 

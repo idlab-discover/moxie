@@ -208,6 +208,13 @@ def test_whole_word_pattern_snapshots_and_validation() raises:
         _ = CountVectorizer(token_pattern="\\b\\w{4294967295,}\\b").build_tokenizer()
     var optional = CountVectorizer(token_pattern="\\b\\w{0,2}\\b").build_tokenizer()
     assert_equal(optional(" a öbc !"), ["a", "", "", ""])
+    params.token_pattern = String("\\b(\\w{2,4}?)")
+    _ = model.set_params(params).fit(docs)
+    assert_equal(model.get_feature_names_out(), ["ab", "él"])
+    assert_equal(clone(model).build_tokenizer()(docs[0]), ["ab", "ab", "él"])
+    assert_equal(snapshot(docs[0]), ["abc", "élan"])
+    with assert_raises(contains="unsupported word token_pattern"):
+        _ = CountVectorizer(token_pattern="\\w+??").build_tokenizer()
     with assert_raises(contains="unsupported word token_pattern"):
         _ = CountVectorizer(token_pattern="\\w{}").build_tokenizer()
     with assert_raises(contains="token_pattern must be a string"):

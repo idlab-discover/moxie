@@ -408,6 +408,17 @@ def main():
                 token_pattern=rf"{flag}{leading}(\w{repetition}){trailing}",
                 ngram_range=(1, 2),
             ))
+    lazy_docs = optional_docs + ["abcdef abcd abc ab a", "abécd", "a-b_c"]
+    for body in (
+        r"\w+?", r"\w\w+?", r"(\w??)", r"\w*?", r"\w{2,4}?", r"\w{2,}?",
+        r"\w{2}?", r"\w{0}?", r"(\w{,2}?)", r"\w{,}?",
+    ):
+        for leading, trailing in (("", ""), (r"\b", ""), ("", r"\b"), (r"\b", r"\b")):
+            flag = "(?a)" if body == r"(\w{,2}?)" else "(?u)"
+            cases.append(mojo_case(
+                len(cases), reference, lazy_docs, word_query, inspect=lazy_docs + word_query,
+                token_pattern=f"{flag}{leading}{body}{trailing}", ngram_range=(1, 2),
+            ))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

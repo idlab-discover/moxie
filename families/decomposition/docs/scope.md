@@ -10,15 +10,14 @@ non_negative_factorization (cd and mu, all beta losses), LatentDirichletAllocati
 learned inverse maps; see [kernel_pca.md](kernel_pca.md)), SparseCoder/sparse_encode
 (all five dense coding modes; see [sparse_coding.md](sparse_coding.md)), and randomized_svd (both
 drivers) from `shared/svd_engine`. Batch [DictionaryLearning and dict_learning](dictionary.md)
-support LARS and coordinate descent. See the guides linked from the
-README for adaptations and tolerances.
+and [MiniBatchDictionaryLearning and dict_learning_online](online_dictionary.md)
+support LARS and coordinate descent. The guides document adaptations and tolerances.
 
 "arpack" is served by an exact truncated factorization: on dense input the
 leading singular triplets are what ARPACK converges to, so every `tol` is
 satisfied; no Lanczos iteration is performed.
 
-The remaining raising declarations are MiniBatchDictionaryLearning,
-dict_learning_online, SparsePCA and MiniBatchSparsePCA.
+The remaining raising declarations are SparsePCA and MiniBatchSparsePCA.
 
 `SparseCoder` defaults to OMP and `sparse_encode` defaults to Lasso LARS.
 

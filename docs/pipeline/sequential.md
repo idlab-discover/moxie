@@ -445,9 +445,11 @@ var log_likelihood = density.score(X_query)
 Training prefers the prefix's `fit_transform` and otherwise calls its
 `fit` and `transform`. `fit_predict` delegates through `FitPredictor` and
 returns the final estimator's labels directly. Prediction on unseen rows
-requires `Predictor`, independently of `FitPredictor`. The pipeline forwards
-transformation, per-sample scoring, and decision values when the final
-estimator declares those capabilities. `score` follows `UnsupervisedScorer` and
+requires `Predictor`, independently of `FitPredictor`. The pipeline also
+preserves the final estimator's `ClusterIdentity`, including a frozen final
+step. Use `moxie.base.is_clusterer(pipe)` to query it before or after fit.
+The pipeline forwards transformation, per-sample scoring, and decision values
+when the final estimator declares those capabilities. `score` follows `UnsupervisedScorer` and
 uses the final estimator's aggregation. A concrete final-step method beyond
 these traits is accessible on `pipe.estimator`, with input already transformed
 by the caller. Configuration-dependent methods retain final-step validation.

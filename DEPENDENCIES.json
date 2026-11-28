@@ -738,7 +738,7 @@
             "FrozenEstimatorAPI": "moxie.frozen._base",
             "FrozenEstimator": "moxie.frozen._frozen",
             "FrozenParams": "moxie.frozen._frozen",
-            "is_clusterer": "moxie.frozen._frozen"
+            "is_clusterer": "moxie.base"
           },
           "moxie._kernel_ridge": {
             "pairwise": "moxie._kernel_ridge._kernels",

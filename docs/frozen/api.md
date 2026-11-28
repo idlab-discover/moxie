@@ -66,6 +66,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `Predictor` | `predict`, preserving the associated prediction type |
 | `SupervisedScorer` | `score`, including optional sample weights |
 | `ClassifierMixin`, `RegressorMixin` | Corresponding trait identity and scoring |
+| `ClusterIdentity` | Cluster identity through `moxie.base.is_clusterer` |
 | `ProbabilityPredictor`, `LogProbabilityPredictor` | `predict_proba`, `predict_log_proba` |
 | `DecisionFunction` | `decision_function` |
 | `TransformerMixin`, `InverseTransformer` | `transform`, `inverse_transform` |
@@ -147,16 +148,15 @@ incremental traits and are not synthesized. Nonincremental estimators reject
 
 ### Cluster identity
 
-Use `from moxie.frozen import is_clusterer` and `is_clusterer(model)` for native
-cluster identity. The query recognizes `ClusterMixin` on ordinary estimators
-and unwraps nested `FrozenEstimator` values, including unfitted ones. It returns
-false for nonclusterers. It neither fits the estimator nor exposes `fit_predict`.
+Use `from moxie.base import is_clusterer` and `is_clusterer(model)` for native
+cluster identity. The query checks the `ClusterIdentity` trait, which ordinary
+clusterers inherit through `ClusterMixin`. Frozen wrappers preserve that
+identity through clones and nesting, including before fit. The original
+`moxie.frozen.is_clusterer` import remains available.
 
-This family-local query adapts sklearn's `sklearn.base.is_clusterer` location:
-the shared Mojo `ClusterMixin` bundles identity with required `fit_predict`.
-Frozen wrappers therefore still do not conform to that trait. A predictive
-clusterer's independent `Predictor` capability can still be forwarded.
-Shared cluster identity remains open.
+The identity trait works independently of `fit_predict` and `predict`.
+Freezing removes the training-label capability and continues to forward
+`predict` when the child supports it.
 
 ### Estimator tags
 
@@ -322,7 +322,7 @@ documented native scope, not full Python API parity.
 
 The focused incremental, identity, and tag comparison uses synthetic stateful
 probes. It loads both `_frozen.py` and `base.py` from the same pinned checkout
-and compares 15 observations exactly. Run it from this project with a reference
+and compares 16 observations exactly. Run it from this project with a reference
 Python environment.
 
 ```sh

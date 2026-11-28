@@ -1,11 +1,13 @@
 """Compare dense unsupervised finals against pinned scikit-learn."""
+import argparse
 from inspect import getfile
 from pathlib import Path
 import sys
 
 import numpy as np
-from sklearn.base import clone
+from sklearn.base import clone, is_clusterer
 from sklearn.cluster import DBSCAN, KMeans
+from sklearn.frozen import FrozenEstimator
 from sklearn.neighbors import KernelDensity, LocalOutlierFactor
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -16,14 +18,26 @@ import compose_parity_io as io
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cluster-only", action="store_true")
+    args = parser.parse_args()
     sources = {
         Pipeline: "sklearn/pipeline.py",
         StandardScaler: "sklearn/preprocessing/_data.py",
         DBSCAN: "sklearn/cluster/_dbscan.py",
         KMeans: "sklearn/cluster/_kmeans.py",
-        KernelDensity: "sklearn/neighbors/_kde.py",
-        LocalOutlierFactor: "sklearn/neighbors/_lof.py",
+        FrozenEstimator: "sklearn/frozen/_frozen.py",
+        is_clusterer: "sklearn/base.py",
     }
+    binaries = ["test_pipeline_cluster"]
+    expected_cases = {"dbscan", "kmeans"}
+    if not args.cluster_only:
+        sources.update({
+            KernelDensity: "sklearn/neighbors/_kde.py",
+            LocalOutlierFactor: "sklearn/neighbors/_lof.py",
+        })
+        binaries.append("test_pipeline_density")
+        expected_cases.update({"density", "novelty"})
     io.verify_reference(sources.values())
     for estimator, relative in sources.items():
         assert Path(getfile(estimator)).read_bytes() == (io.REFERENCE / relative).read_bytes(), (
@@ -31,10 +45,10 @@ def main():
         )
 
     actual = {}
-    for binary in ("test_pipeline_cluster", "test_pipeline_density"):
+    for binary in binaries:
         output = io.run(ROOT, ROOT / "builds/tests/pipeline" / binary, capture=True).stdout
         actual.update(io.parse_results(output))
-    assert set(actual) == {"dbscan", "kmeans", "density", "novelty"}
+    assert set(actual) == expected_cases
 
     X = np.array(
         [[-6, -3], [-5, -2], [-4, -3], [-3, -2], [3, 3], [4, 2], [5, 3], [6, 2], [0, 9]],
@@ -64,6 +78,15 @@ def main():
         io.close(native["fit_transform"], clone(kmeans).fit_transform(X), 0, 1e-12, "KMeans training distances"),
     )
     print(f"PASS: nested KMeans labels and predictions match exactly, max distance error {error:.3g}")
+
+    frozen_final = make_pipeline(StandardScaler(), FrozenEstimator(kmeans[-1]))
+    before = is_clusterer(frozen_final)
+    frozen_final.fit(X)
+    np.testing.assert_array_equal(native["frozen_identity"], [before, is_clusterer(frozen_final)])
+    np.testing.assert_array_equal(native["frozen_predictions"], frozen_final.predict(query))
+    print("PASS: pipeline with frozen final step preserves cluster identity and predictions")
+    if args.cluster_only:
+        return
 
     density = make_pipeline(StandardScaler(), KernelDensity(bandwidth=0.45)).fit(X)
     native = actual["density"]

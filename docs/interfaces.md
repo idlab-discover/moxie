@@ -34,7 +34,8 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Decision values | `DecisionFunction` | Shape/sign follow the individual estimator |
 | Transformation | `TransformerMixin`, `FitTransformer`, `InverseTransformer` | Independently opt into each capability |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
-| Clustering | `ClusterMixin` | `fit_predict`; unseen-data prediction is separate |
+| Cluster identity | `ClusterIdentity` | `moxie.base.is_clusterer(estimator)` recognizes this trait independently of fitted state |
+| Clustering | `ClusterMixin` | Includes `ClusterIdentity` and requires `fit_predict`; unseen-data prediction is separate |
 | Unsupervised scoring | `UnsupervisedScorer` | `score(X, y=None)` applies the estimator's aggregation |
 | Density | `DensityMixin` | `score_samples`; `score` aggregation follows the estimator |
 | Outliers | `OutlierMixin` | +1 inliers, -1 outliers; zero decision boundary |

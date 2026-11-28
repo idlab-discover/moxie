@@ -99,13 +99,14 @@ def main() raises:
     with assert_raises():
         _ = m.partial_fit(X, y, sample_weight=zero.copy())
     assert_equal(m.class_count_.item(0), 2)
-    var bad: List[Int] = [0, 99]
-    with assert_raises():
-        _ = m.partial_fit(X, bad)
     var short: List[Int] = [0]
+    with assert_raises():
+        _ = m.partial_fit(X, short)
     with assert_raises():
         _ = m.fit(X, short)
     assert_equal(m.class_count_.item(0), 2)
+    _ = m.partial_fit(X, List[Int]([0, 99]))
+    assert_equal(m.class_count_.tolist(), List[Float64]([4.0, 0.0]))
     var prior: List[Float64] = [1]
     var wrong_prior = MultinomialNB(class_prior=prior^)
     with assert_raises():

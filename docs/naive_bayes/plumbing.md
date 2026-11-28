@@ -52,6 +52,11 @@ targets and rank-two targets raise. `Labels` remains `List[Int]` for the
 preserved List estimators; `int_classes(domain)` returns an Int64 domain as a
 List[Int].
 
+The built-in domains also implement `encode_with_unknowns`, which uses code
+`-1` for unseen labels. Discrete updates apply the reference's one-class and
+binary fallbacks before counting. Third-party domains that implement only
+`encode` retain its strict behavior. Gaussian updates use strict encoding.
+
 | Type / function | Exact layout and semantics |
 | --- | --- |
 | `validate_matrix[dtype](X: NDArray[dtype], expected: Int=0, nonnegative: Bool=False) raises -> Int` | Rank 2, nonempty, finite; checks logical elements using NuMojo layout; returns features |
@@ -60,7 +65,7 @@ List[Int].
 | `prepare_batch[dtype](X, y: StringTarget, current: Optional[StringDomain]=None, classes: Optional[StringTarget]=None, ...) raises -> LabeledBatch[StringDomain]` | Same contract for string labels |
 | `prepare_batch[dtype](X, y: List[Int], current: List[Int], classes: Optional[List[Int]]=None, ...) raises -> LabeledBatch[NumericDomain[int64]]` | List[Int] compatibility; empty `current` means unfitted |
 | `LabeledBatch[D](domain: D, batch: BatchContract)` | The domain to store as `classes_` and the batch encoded against it |
-| `BatchContract(targets: NDArray[int64], n_classes: Int, weights: List[Float64], n_features: Int)` | Owned validated metadata; `targets[i]` is sample i's sorted class code; changing inputs cannot change the record |
+| `BatchContract(targets: NDArray[int64], n_classes: Int, weights: List[Float64], n_features: Int)` | Owned validated metadata. `targets[i]` is sample i's sorted class code or `-1` for a row excluded from discrete counts. |
 | `CountStatistics(class_count: DenseMatrix, feature_count: DenseMatrix)` | Float64 vectors `(C,)` and matrix `(C,F)` |
 | `TypedGaussianStatistics[dtype](class_count, mean, variance: NDArray[dtype], epsilon: Scalar[dtype])` | `(C,)`, `(C,F)`, `(C,F)`; variance is population variance including stored epsilon, removed before next merge. `GaussianStatistics` remains its Float64 alias |
 | `CategoryStatistics(class_count: DenseMatrix, category_count: List[DenseMatrix], n_categories: List[Int])` | `(C,)`; F independent `(C,K_f)` matrices; F latest inferred category counts; allocated K_f never shrinks |

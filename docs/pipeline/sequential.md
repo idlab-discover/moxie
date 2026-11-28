@@ -278,18 +278,20 @@ native math rounding. Negative infinity must match exactly.
 ## Ordered class labels
 
 `pipe.classes_()` returns the final classifier's ordered labels when the
-classifier implements `NumericClassifierClasses`. The pipeline also
-implements that trait, so generic consumers can call `get_classes()`, including
-through nested pipelines. The result uses the final classifier's target
-representation and is owned by the caller. Updating it leaves the fitted
-classifier intact. The classifier controls when labels become available.
+classifier implements `ClassifierClasses`. Generic consumers can call
+`get_classes()` through nested pipelines and `FrozenEstimator`. The result
+uses the final classifier's target representation and is owned by the caller.
+Updating it leaves the fitted classifier intact. The classifier controls when
+labels become available.
 
 Mojo exposes `classes_` as a method. Classifiers that expose only a stored
 `classes_` field still provide it through `pipe.estimator.classes_`.
 The [focused parity check](../../tests/pipeline/classes_parity.py) compares
-class order exactly for direct and nested LogisticRegression pipelines,
-including clone independence and refits with changed labels. It compares
-probability columns within `1e-12` absolute tolerance for solver rounding.
+class order exactly for direct and nested LogisticRegression and string-label
+SVC pipelines, including clone independence and changed labels on refit.
+It also checks frozen SVC class order and SVC predictions exactly.
+LogisticRegression probability columns use `1e-12` absolute tolerance for
+solver rounding.
 
 ## Decision values
 
@@ -532,7 +534,7 @@ from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 
 This implementation exposes fit, final-step weighted fit, conditional fit_predict,
 predict, conditional transforms and score, per-sample scores, decision and probability methods,
-ordered numeric classes, feature names, input feature counts, configuration,
+ordered class labels, feature names, input feature counts, configuration,
 typed step access, a typed `named_steps()` view, read-only slicing, length,
 cloning and the two factories. The following sklearn Pipeline
 API is **deferred** (absent from the typed API, so use fails at compile time):

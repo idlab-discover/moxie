@@ -6,7 +6,7 @@ from moxie.base import (
     BaseEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
     TransformerMixin, FitTransformer, InverseTransformer, SupervisedScorer, ClassifierMixin, clone,
     ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
-    NumericClassifierClasses, WeightedSupervisedEstimator,
+    ClassifierClasses, NumericClassifierClasses, WeightedSupervisedEstimator,
     ClusterMixin, DensityMixin, FitPredictor, OutlierMixin, UnsupervisedScorer,
 )
 from moxie._pipeline import validate_names
@@ -90,6 +90,7 @@ struct Pipeline[
   FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
   SupervisedScorer where conforms_to(E, SupervisedScorer),
   ClassifierMixin where conforms_to(E, ClassifierMixin),
+  ClassifierClasses where conforms_to(E, ClassifierClasses),
   NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
   _NamedWeightedPipeline where conforms_to(E, WeightedSupervisedEstimator),
   ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
@@ -184,13 +185,13 @@ struct Pipeline[
         return self.estimator.__sklearn_is_fitted__()
 
     def classes_(self) raises -> Self.Target where conforms_to(
-        Self.E, NumericClassifierClasses
+        Self.E, ClassifierClasses
     ):
         """Return the final classifier's fitted classes in probability-column order."""
         return self.estimator.get_classes()
 
     def get_classes(self) raises -> Self.Target where conforms_to(
-        Self.E, NumericClassifierClasses
+        Self.E, ClassifierClasses
     ):
         return self.classes_()
 

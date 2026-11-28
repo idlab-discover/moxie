@@ -1,4 +1,4 @@
-# Dense clustering agreement
+# Dense clustering metrics
 
 ```mojo
 from moxie.metrics import adjusted_rand_score, pair_confusion_matrix
@@ -89,6 +89,28 @@ when they have a positive denominator. This makes the degenerate case
 deterministic where the pinned reference can vary with rounding.
 See [Vinh, Epps and Bailey (2010)](https://jmlr.org/papers/v11/vinh10a.html).
 
+## Centroid-based scores
+
+Import `calinski_harabasz_score(X, labels)` and
+`davies_bouldin_score(X, labels)` from `moxie.metrics` or
+`moxie.metrics.cluster`. Both return Float64. Use a finite, rank-two NuMojo
+feature matrix of Float32, Float64, or integer values and one rank-one cluster
+label per row. The label types are the same as for the agreement scores.
+The native API requires rank-one labels and raises `ValueError:` for
+column-shaped labels. Strided feature and label arrays
+are read in logical order, including reversed axes. At least one feature and
+between two and `n_samples - 1` distinct labels are required.
+
+Calinski–Harabasz compares between-cluster and within-cluster squared
+dispersion and returns one when within-cluster dispersion is zero.
+Davies–Bouldin averages the worst ratio of within-cluster scatter to
+centroid separation for each cluster. It returns zero when all scatters or
+all centroid separations are within `1e-8` of zero. Coincident centroid
+pairs contribute zero for finite scatter. The implementation accumulates
+centroids and distances in Float64. Direct row differences avoid the
+cancellation possible in the reference's Gram-based distances. Each
+centroid pair is visited once, with no cluster-by-cluster distance matrix.
+
 ## Validation
 
 Use the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and a Python environment
@@ -98,9 +120,11 @@ with the pinned scikit-learn build.
 python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
 mojo build -I builds/deps tests/metrics/clustering.mojo -o builds/metrics/clustering
 mojo build -I builds/deps tests/metrics/clustering_information.mojo -o builds/metrics/clustering_information
+mojo build -I builds/deps tests/metrics/clustering_centroids.mojo -o builds/metrics/clustering_centroids
 mojo build -I builds/deps tests/metrics/scorer.mojo -o builds/metrics/scorer
 python tests/metrics/clustering_parity.py builds/metrics/clustering builds/metrics/scorer
 python tests/metrics/clustering_information_parity.py builds/metrics/clustering_information builds/metrics/scorer
+python tests/metrics/clustering_centroids_parity.py builds/metrics/clustering_centroids
 ```
 
 The comparator verifies the installed oracle source against the pinned
@@ -119,3 +143,10 @@ normalizers, empty and constant partitions, independence, reversed and
 strided inputs, precomputed counts with a zero margin, and 100,000 distinct
 labels. Three GaussianNB cross-validation folds exercise adjusted mutual
 information through `model_selection.TypedScorer`.
+
+The centroid comparator uses absolute tolerance `1e-14` and relative
+tolerance `1e-13` for Float64 reduction order. It uses relative tolerance
+`2e-6` for Float32 inputs because the native path widens the full calculation.
+Cases cover singleton clusters, coincident centroids, near-zero scatter
+and separation, integer features, string and fractional labels, reversed
+views, and invalid inputs. See the [reference source](https://github.com/scikit-learn/scikit-learn/blob/4358542a1bd39af2e7e1cbace8b9fed067473c5b/sklearn/metrics/cluster/_unsupervised.py).

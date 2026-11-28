@@ -35,6 +35,9 @@
         "moxie.metrics._clustering": {
           "file": "src/moxie/metrics/_clustering.mojo"
         },
+        "moxie.metrics._clustering_centroids": {
+          "file": "src/moxie/metrics/_clustering_centroids.mojo"
+        },
         "moxie.metrics._clustering_information": {
           "file": "src/moxie/metrics/_clustering_information.mojo"
         },
@@ -711,10 +714,12 @@
             "average_precision_score": "moxie.metrics._ranking",
             "average_precision_score_raw": "moxie.metrics._ranking",
             "balanced_accuracy_score": "moxie.metrics._confusion",
+            "calinski_harabasz_score": "moxie.metrics._clustering_centroids",
             "classification_report": "moxie.metrics._report",
             "classification_report_dict": "moxie.metrics._report",
             "completeness_score": "moxie.metrics._clustering_information",
             "confusion_matrix": "moxie.metrics._confusion",
+            "davies_bouldin_score": "moxie.metrics._clustering_centroids",
             "coverage_error": "moxie.metrics._multilabel_ranking",
             "dcg_score": "moxie.metrics._discounted_gain",
             "det_curve": "moxie.metrics._ranking",
@@ -759,8 +764,10 @@
           "moxie.metrics.cluster": {
             "adjusted_mutual_info_score": "moxie.metrics._clustering_information",
             "adjusted_rand_score": "moxie.metrics._clustering",
+            "calinski_harabasz_score": "moxie.metrics._clustering_centroids",
             "completeness_score": "moxie.metrics._clustering_information",
             "contingency_matrix": "moxie.metrics._clustering",
+            "davies_bouldin_score": "moxie.metrics._clustering_centroids",
             "entropy": "moxie.metrics._clustering_information",
             "expected_mutual_information": "moxie.metrics._clustering_information",
             "fowlkes_mallows_score": "moxie.metrics._clustering",

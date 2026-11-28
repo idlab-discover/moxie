@@ -92,6 +92,14 @@ struct FitScoreMetadataRequest(Copyable, Movable):
     var score: SampleWeightRequest
 
 
+trait FitMetadataRequestProvider(BaseEstimator):
+    """Expose a fit-only sample-weight request to generic parents."""
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        """Return an independently owned snapshot of the fit request."""
+        ...
+
+
 trait FitScoreMetadataRequestProvider(BaseEstimator):
     """Expose fit and score sample-weight requests to generic parents."""
 

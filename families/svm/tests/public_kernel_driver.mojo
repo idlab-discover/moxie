@@ -4,7 +4,7 @@ import numojo as nm
 from moxie.compose import ColumnTable
 from moxie.svm import SVC, NuSVC, SVR, NuSVR, OneClassSVM, Gamma, ClassWeight, Probability
 from moxie.warnings import FitWarning
-from moxie.metadata_routing import SampleWeightRequest
+from moxie.metadata_routing import FitMetadataRequestProvider, SampleWeightRequest
 from moxie.serialization import ModelSchema, load_model, save_model
 from moxie.svm.kernel_serialization import SVCSchema, NuSVCSchema, SVRSchema, NuSVRSchema, OneClassSVMSchema
 
@@ -42,6 +42,15 @@ def emit_request(method: String, request: SampleWeightRequest):
         print("REQUEST", method, "True" if value[Bool] else "False")
     else:
         print("REQUEST", method, "None")
+
+
+def resolve_fit_weights[E: FitMetadataRequestProvider](
+    model: E, metadata: Dict[String, nm.NDArray[DType.float64]],
+) raises -> nm.NDArray[DType.float64]:
+    var weights = model.get_metadata_routing().route(metadata)
+    if not weights:
+        raise Error("Expected fit request to resolve training weights")
+    return weights.take()
 
 
 def strided_float32(X: nm.NDArray[DType.float64]) raises -> nm.NDArray[DType.float32]:
@@ -218,10 +227,13 @@ def main() raises:
     elif kind == 2:
         var model = OneClassSVM(kernel=kernel.copy(), gamma=gamma.copy(), degree=degree, coef0=coef0, tol=tol, shrinking=shrinking, max_iter=limit, nu=nu)
         _ = model.set_fit_request(sample_weight="training_weight")
+        var metadata = Dict[String, nm.NDArray[DType.float64]]()
+        metadata["training_weight"] = sw^
+        var weights = resolve_fit_weights(model, metadata)
         if single:
-            _ = model.fit(ColumnTable(strided_float32(x), feature_names), sample_weight=sw.copy())
+            _ = model.fit(ColumnTable(strided_float32(x), feature_names), sample_weight=weights^)
         else:
-            _ = model.fit(training, sample_weight=sw.copy())
+            _ = model.fit(training, sample_weight=weights^)
         if len(args) == 3:
             model = restore[OneClassSVMSchema](model, String(args[2]))
         emit_request("fit", model.get_metadata_routing())

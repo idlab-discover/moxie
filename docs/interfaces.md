@@ -127,6 +127,12 @@ and can be called before fit. Isotonic regression implements this trait for
 both dtypes. A parent also needs the corresponding weighted fit or score
 capability to forward a resolved value.
 
+Estimators with a fit-only request can opt into `FitMetadataRequestProvider`
+from the same module. Its `get_metadata_routing()` returns an independently
+owned `SampleWeightRequest` before or after fit. OneClassSVM implements this
+trait, and a parent can resolve weights with `route(metadata)` for its
+weighted fit overload.
+
 ## Estimator tags
 
 Estimators can opt into `EstimatorTagsProvider` from `moxie.base`. Call

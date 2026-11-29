@@ -4,6 +4,7 @@ from std.math import abs
 from std.utils.numerics import inf
 from numojo import NDArray, Shape, zeros, NDArrayStrides
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.decomposition import KernelPCA
 
 
@@ -82,7 +83,62 @@ def check[dtype: DType]() raises:
     with assert_raises(): _ = keep.inverse_transform(zero)
 
 
+def check_named[dtype: DType]() raises:
+    var x = zeros[dtype](Shape(5, 2))
+    for i in range(x.size):
+        x.unsafe_set(i, Scalar[dtype]((i * i) % 7))
+    var names: List[String] = ["width", "height"]
+    var table = ColumnTable(x, names)
+    var reordered_names: List[String] = ["height", "width"]
+    var reordered = ColumnTable(x, reordered_names)
+    var mixed = table.copy()
+    mixed.add_strings("label", ["a", "b", "a", "c", "b"])
+
+    var model = KernelPCA[dtype](2, kernel="rbf")
+    with assert_raises(contains="NotFittedError: KernelPCA"):
+        _ = model.transform(table)
+    var projected = model.fit(table).transform(table)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.get_feature_names_out(names.copy()), ["kernelpca0", "kernelpca1"])
+    var positional = model.transform(x)
+    var added = ColumnTable(zeros[dtype](Shape(5, 0)), [])
+    for column in range(2):
+        var values = zeros[DType.int64](Shape(5))
+        for row in range(5):
+            values.unsafe_set(row, Int64(x.unsafe_get(row * 2 + column)))
+        added.add_numeric(names[column], values)
+    var added_projection = model.transform(added)
+    for i in range(projected.size):
+        assert_equal(projected.unsafe_get(i), positional.unsafe_get(i))
+        assert_equal(added_projection.unsafe_get(i), positional.unsafe_get(i))
+    with assert_raises(contains="feature names should match"):
+        _ = model.transform(reordered)
+    with assert_raises(contains="input_features is not equal"):
+        _ = model.get_feature_names_out(reordered_names^)
+    with assert_raises(contains="TypeError"):
+        _ = model.fit_transform(mixed)
+    x.unsafe_set(0, inf[dtype]())
+    with assert_raises(contains="ValueError"):
+        _ = model.fit(ColumnTable(x, ["new_width", "new_height"]))
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.transform(table).unsafe_get(0), projected.unsafe_get(0))
+    x.unsafe_set(0, 0)
+
+    var clone_model = clone(model)
+    assert_false(Bool(clone_model.feature_names_in_))
+    var copied_model = model.copy()
+    model.feature_names_in_.value()[0] = "changed"
+    assert_equal(copied_model.feature_names_in_.value(), names)
+    _ = model.fit(x)
+    assert_false(Bool(model.feature_names_in_))
+    var positional_table = model.transform(reordered)
+    for i in range(positional.size):
+        assert_equal(positional_table.unsafe_get(i), positional.unsafe_get(i))
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_named[DType.float32]()
+    check_named[DType.float64]()
     print("PASS: KernelPCA contracts Float32/Float64")

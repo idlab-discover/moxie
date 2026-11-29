@@ -50,7 +50,8 @@ row order.
 KernelPCA restores the fitted training data, eigenspace and kernel centering
 statistics, including for precomputed kernels and zero-component fits. It
 stores any learned inverse map independently of the current
-`fit_inverse_transform` setting.
+`fit_inverse_transform` setting. Version 2 also preserves learned input
+column names. Version 1 files load with absent names.
 NMF and MiniBatchNMF preserve the learned rank, reconstruction error, and
 iteration count. MiniBatchNMF also restores the numerator and denominator
 accumulators, step count, and fit-time settings needed to continue

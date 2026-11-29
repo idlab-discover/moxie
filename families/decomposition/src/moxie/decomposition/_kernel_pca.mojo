@@ -8,6 +8,7 @@ from std.math import sqrt, isfinite
 from std.utils import Variant
 from moxie.base import UnsupervisedEstimator
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie.compose._table import ColumnTable
 from moxie._kernel_ridge._kernels import pairwise, validate_kernel
 from mojo_linalg import cholesky
 from moxie._symmetric_eigh import SymmetricEigenpairs, leading_symmetric_eigenpairs
@@ -69,6 +70,7 @@ struct KernelPCA[dtype: DType = DType.float64](
     var dual_coef_: Optional[NDArray[Self.dtype]]
     var _kernel_mean: Optional[NDArray[Self.dtype]]
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
     var gamma_: Float64
     var _kernel_all: Float64
 
@@ -112,6 +114,7 @@ struct KernelPCA[dtype: DType = DType.float64](
         self.dual_coef_ = None
         self._kernel_mean = None
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
         self.gamma_ = 0
         self._kernel_all = 0
 
@@ -222,6 +225,15 @@ struct KernelPCA[dtype: DType = DType.float64](
                 set2(result, i, j, get2(kernel, i, j) - get1(self._kernel_mean.value(), j) - row + self._kernel_all)
         return result^
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y)
+        self.feature_names_in_ = names^
+        return self
+
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         var power = self._validate()
         validate_matrix(X)
@@ -316,7 +328,15 @@ struct KernelPCA[dtype: DType = DType.float64](
         self._kernel_all = total
         self.gamma_ = gamma
         self.n_features_in_ = X.shape[1]
+        self.feature_names_in_ = None
         return self
+
+    def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
+        if not self.__sklearn_is_fitted__():
+            raise Error("NotFittedError: KernelPCA is not fitted")
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: The feature names should match those that were passed during fit.")
+        return self.transform(X._numeric_input())
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         if not self.eigenvalues_: raise Error("NotFittedError: KernelPCA is not fitted")
@@ -335,7 +355,16 @@ struct KernelPCA[dtype: DType = DType.float64](
         return centered @ scaled
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
-        self.fit(X, y)
+        _ = self.fit(X, y)
+        return self._training_embedding()
+
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        _ = self.fit(X, y)
+        return self._training_embedding()
+
+    def _training_embedding(self) raises -> Self.Transformed:
         var result = contiguous(self.eigenvectors_.value())
         for i in range(result.shape[0]):
             for t in range(result.shape[1]):
@@ -358,6 +387,9 @@ struct KernelPCA[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         if not self.eigenvalues_: raise Error("NotFittedError: KernelPCA is not fitted")
+        if Bool(input_features) and Bool(self.feature_names_in_):
+            if input_features.value() != self.feature_names_in_.value():
+                raise Error("ValueError: input_features is not equal to feature_names_in_")
         return feature_names("kernelpca", self.eigenvalues_.value().size, input_features, self.n_features_in_)
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:

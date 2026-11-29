@@ -941,6 +941,25 @@ def barnes_hut_float32_neighbor_layout_contract() raises:
             assert_equal(actual[i][1], expected[i][1])
             assert_equal(actual[i][2], expected[i][2])
 
+        var weight_backing = zeros[DType.float32](Shape(2 * width))
+        var packed_weights = zeros[DType.float32](Shape(width))
+        for j in range(width):
+            var weight = Float32(j) / Float32(width)
+            weight_backing.unsafe_set(2 * (width - 1 - j), weight)
+            packed_weights.unsafe_set(j, weight)
+        var strided_weights = weight_backing.view_with_layout(
+            Shape(width), NDArrayStrides(-2), 2 * (width - 1),
+        )
+        var packed_options = TSNEMetricParams[DType.float32](p=3.5, w=packed_weights^)
+        var strided_options = TSNEMetricParams[DType.float32](p=3.5, w=strided_weights^)
+        expected = _neighbor_probabilities(packed, "minkowski", packed_options^, 2)
+        actual = _neighbor_probabilities(backwards, "minkowski", strided_options^, 2, n_jobs=2)
+        assert_equal(len(actual), len(expected))
+        for i in range(len(expected)):
+            assert_equal(actual[i][0], expected[i][0])
+            assert_equal(actual[i][1], expected[i][1])
+            assert_equal(actual[i][2], expected[i][2])
+
 
 def barnes_hut_chebyshev_order_contract() raises:
     comptime width = 16
@@ -959,6 +978,27 @@ def barnes_hut_chebyshev_order_contract() raises:
             saw_higher_index = saw_higher_index or pair[1] == 2
     assert_true(saw_lower_index)
     assert_true(not saw_higher_index)
+
+
+def barnes_hut_minkowski_order_contract() raises:
+    comptime width = 16
+    var data = zeros[DType.float32](Shape(6, width))
+    data.unsafe_set(width, 1)
+    data.unsafe_set(width + 1, 0.01)
+    data.unsafe_set(2 * width, 1)
+    data.unsafe_set(3 * width, 0.25)
+    data.unsafe_set(4 * width, 0.28)
+    data.unsafe_set(5 * width, 0.30)
+    var options = TSNEMetricParams[DType.float32](p=3.5)
+    var saw_lower_index = False
+    var saw_higher_index = False
+    # The fourth neighbor of row zero would be tied if rooted before selection.
+    for pair in _neighbor_probabilities(data, "minkowski", options^, 1.3):
+        if pair[0] == 0:
+            saw_lower_index = saw_lower_index or pair[1] == 1
+            saw_higher_index = saw_higher_index or pair[1] == 2
+    assert_true(not saw_lower_index)
+    assert_true(saw_higher_index)
 
 
 def weighted_boolean_contract[dtype: DType]() raises:
@@ -1090,6 +1130,7 @@ def main() raises:
     barnes_hut_euclidean_precision_contract()
     barnes_hut_float32_neighbor_layout_contract()
     barnes_hut_chebyshev_order_contract()
+    barnes_hut_minkowski_order_contract()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

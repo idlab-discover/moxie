@@ -102,6 +102,17 @@ Barnes–Hut applies the same Euclidean dispatch to `metric="minkowski"`
 when `p=2` and no weights are supplied. This includes the default `p`.
 Supplying feature weights keeps the Minkowski distance calculation.
 
+For the finite-order Minkowski kernel, Barnes–Hut ranks neighbors by the
+powered sum before taking the root. For Float32 data it uses Float64
+arithmetic when sklearn's auto policy selects KDTree or weighted BallTree.
+Otherwise it subtracts in Float32, accumulates powers in Float64, and
+rounds both the sum and the rooted distance to Float32. Orders below one
+always use the brute-force precision. Sklearn emits a triangle-inequality
+warning for these orders. Moxie takes this path silently. Moxie applies
+this precision policy to packed and strided inputs and breaks cutoff ties
+by sample index. Sklearn can select a pairwise fallback based on input
+layout or runtime configuration.
+
 For Float32 `manhattan`, `cityblock`, `l1` and unweighted Minkowski with
 `p=1`, Barnes–Hut uses Float64 distances when sklearn's auto policy selects
 KDTree. Otherwise it follows sklearn's optimized brute-force kernel. It
@@ -408,6 +419,11 @@ one and two workers. The native contract compares negative sample strides
 with packed rows for both dispatch paths.
 Float32 Chebyshev and unweighted Minkowski with `p=inf` use the same
 dispatch fixtures, worker counts, tolerances and negative-stride contract.
+Finite-order Minkowski checks use both input dtypes and the same tolerances
+and workers. They cover KDTree, weighted BallTree, both brute-force triggers,
+and an order below one. The native contract covers negative sample and
+weight strides and a cutoff where taking the root before ranking ties
+two distinct powered sums.
 Float32 Canberra and Bray–Curtis comparisons use signed inputs with zero
 coordinates, exercise BallTree and both brute-force triggers, and check
 the same probability, fit, worker and negative-stride contracts.

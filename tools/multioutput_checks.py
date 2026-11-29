@@ -9,7 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / 'tests/multioutput'
 DEPS = ROOT / 'builds/deps'
-MODULES = ('multioutput', '_multioutput', '_multioutput_contracts')
+MODULES = ('multioutput', '_multioutput', '_multioutput_contracts', 'multioutput_serialization')
 
 
 def sources():

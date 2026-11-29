@@ -32,14 +32,22 @@ fill and newly observed values are preserved. `add_indicator=True` appends
 the original missing mask columns selected at fit. `fit_named(X, names)`
 records feature names explicitly.
 
+## Named input
+
+Pass a `ColumnTable[dtype]` backed entirely by one dense matrix to ordinary
+`fit`, `fit_transform`, and `transform` to work with named input and receive
+arrays from the transformation methods. Column names are recorded on fit and
+checked in order on table replay. Both fitting methods accept `metadata=`
+when the regressor supports fit metadata. A subsequent array fit clears the
+fitted names.
+
 ## Labeled output
 
 Call `fit_transform_table(X)` and `transform_table(X)` for owned
 `ColumnTable[dtype]` results. Both accept a matching Float32 or Float64
-NDArray or a table backed entirely by one dense matrix. Table fits retain
-the input column names. Table replay checks any fitted names in order.
-Array fits generate `x0`, `x1`, and subsequent names. The output names
-follow the retained features and then the fitted missing indicators.
+NDArray or a table backed entirely by one dense matrix. Array fits generate
+`x0`, `x1`, and subsequent names. The output names follow the retained
+features and then the fitted missing indicators.
 Native tables use positional rows and require unique output names.
 
 The Float64 specialization also accepts signed and unsigned integer NDArrays
@@ -58,7 +66,8 @@ fit metadata.
 Build `tests/integration/labeled_output.mojo` against the impute family
 manifest, then run `python tests/labeled_output_parity.py <driver-binary>`
 from the algorithm directory with the locked toolchain. It checks names,
-shapes, dtypes and indicators exactly against the pinned pandas output.
+shapes, dtypes and indicators exactly against the pinned reference with
+default and pandas output.
 Posterior values use the same Float32 and Float64 tolerances as dense parity.
 The parity cases include integer training data, strided integer replay and
 replay after a named integer fit.
@@ -199,8 +208,8 @@ replays the fitted regressors without fit metadata.
 The `tests/integration/fit_metadata.mojo` driver exercises both request
 providers. Run `python tests/fit_metadata_parity.py <driver-binary>` with the locked
 Python environment to compare the fitted sequence and replay against the
-pinned reference. The driver also compares labeled integer training with
-aliased sample weights.
+pinned reference. The driver covers dense table training and replay, and
+labeled integer training with aliased sample weights.
 
 ## Numerical implementation and validation
 

@@ -118,9 +118,20 @@ def check[dtype: DType, with_score_request: Bool]() raises:
     var array_output = fresh.fit_transform_table(X, metadata=metadata)
     assert_equal(array_output.schema().names[2], "missingindicator_x1")
     assert_equal(array_output.values().unsafe_get(4), Scalar[dtype](13))
-    var named_output = fresh.fit_transform_table(ColumnTable(X, names), metadata=metadata)
+    var table = ColumnTable(X, names)
+    var named_output = fresh.fit_transform_table(table, metadata=metadata)
     assert_equal(named_output.schema().names[2], "missingindicator_size")
     assert_equal(named_output.values().unsafe_get(4), Scalar[dtype](13))
+    var dense_named_fit = fresh.fit_transform(table, metadata=metadata)
+    var dense_named_replay = fresh.fit(table, metadata=metadata).transform(table)
+    assert_equal(fresh.get_feature_names_out()[2], "missingindicator_size")
+    for i in range(dense_named_fit.size):
+        print(Float64(dense_named_fit.unsafe_get(i)), Float64(dense_named_replay.unsafe_get(i)))
+    var wrong_names = ColumnTable(X, [String("one"), String("two")])
+    with assert_raises(contains="expected four original weights"):
+        _ = fresh.fit(wrong_names, metadata={"training_weights": nm.ones[dtype](nm.Shape(3))})
+    assert_equal(fresh.feature_names_in_.value(), names)
+    assert_equal(fresh.transform(table).unsafe_get(4), Scalar[dtype](13))
     with assert_raises(contains="unexpected metadata keys"):
         _ = model.fit(X, metadata={"sample_weight": weights.view()})
     with assert_raises(contains="unexpected metadata keys"):

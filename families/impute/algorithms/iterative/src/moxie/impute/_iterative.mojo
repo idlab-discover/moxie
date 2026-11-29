@@ -658,6 +658,21 @@ struct IterativeImputer[
         _ = self.fit_transform(X, y, metadata=metadata)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.LabeledOutput,
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit from a dense table and record its column names."""
+        _ = self.fit_transform(X, y)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.LabeledOutput,
+        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> ref[self] Self where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        _ = self.fit_transform(X, y, metadata=metadata)
+        return self
+
     def fit_named(
         mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None,
     ) raises:
@@ -679,6 +694,22 @@ struct IterativeImputer[
         *, metadata: Dict[String, Self._FitWeight],
     ) raises -> Self.Transformed where conforms_to(Self._FitWeight, Copyable & Deinitable):
         return self._fit_transform_routed(X, None, metadata)
+
+    def fit_transform(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        """Return the dense training result while recording the table's names."""
+        return self._fit_transform(
+            X.values(), Optional(X.schema().names.copy()), Self._fit_unweighted,
+        )
+
+    def fit_transform(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.Transformed where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        return self._fit_transform_routed(
+            X.values(), Optional(X.schema().names.copy()), metadata,
+        )
 
     @staticmethod
     def _fit_unweighted(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises:
@@ -754,6 +785,15 @@ struct IterativeImputer[
                 var rng: Optional[RandomState] = None
                 self._replay(filled, mask, rng)
         return self._finish(filled^, original_mask)
+
+    def transform(self, X: Self.LabeledOutput) raises -> Self.Transformed:
+        """Replay on a dense table, checking any fitted names in order."""
+        if not self.__sklearn_is_fitted__():
+            raise Error("NotFittedError: IterativeImputer")
+        ref values = X.values()
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: input_features differ from fitted names")
+        return self.transform(values)
 
     def _replay(
         self, mut filled: Self.Input, mask: nm.NDArray[DType.bool],
@@ -843,11 +883,8 @@ struct IterativeImputer[
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         """Replay on a dense table, checking any fitted feature names."""
-        var input_names: Optional[List[String]] = None
-        if self.feature_names_in_:
-            input_names = X.schema().names.copy()
-        var names = self.get_feature_names_out(input_names)
-        return ColumnTable(self.transform(X.values()), names)
+        var values = self.transform(X)
+        return ColumnTable(values, self.get_feature_names_out())
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -865,9 +902,7 @@ struct IterativeImputer[
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
         """Label the training result using the dense table's feature names."""
-        var values = self._fit_transform(
-            X.values(), Optional(X.schema().names.copy()), Self._fit_unweighted,
-        )
+        var values = self.fit_transform(X, y)
         return ColumnTable(values, self.get_feature_names_out())
 
     def fit_transform_table(
@@ -893,9 +928,7 @@ struct IterativeImputer[
         *, metadata: Dict[String, Self._FitWeight],
     ) raises -> Self.LabeledOutput where conforms_to(Self._FitWeight, Copyable & Deinitable):
         """Retain table names when routing regressor fit metadata."""
-        var values = self._fit_transform_routed(
-            X.values(), Optional(X.schema().names.copy()), metadata,
-        )
+        var values = self.fit_transform(X, y, metadata=metadata)
         return ColumnTable(values, self.get_feature_names_out())
 
     def get_feature_names_out(

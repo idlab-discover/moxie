@@ -1020,6 +1020,14 @@ An empty dictionary uses ordinary `fit_predict`. Unexpected keys and unset
 requests raise before any step fits.
 Terminal sample weights require a separate `fit_predict` request contract.
 
+`fit_predict` also accepts `metadata: Dict[String, Bool]` for training
+prefixes that call `fit` followed by `transform`. For example, when a frozen
+scaler requests the alias `"scale_copy"`, pass
+`clusters.fit_predict(X, metadata={"scale_copy": False})`. Pass the keys to
+the outermost pipeline even when the request comes from a nested prefix.
+As with `fit`, either flag preserves the borrowed training array, including
+strided views. A mutable-only transform receives an owned workspace.
+
 Prediction on unseen rows requires `Predictor`, independently of
 `FitPredictor`. The pipeline also
 preserves the final estimator's `ClusterIdentity`, including a frozen final
@@ -1106,6 +1114,8 @@ The check also exercises nested scaler weight aliases before DBSCAN in
 Float32 and Float64. It compares weighted and unweighted
 refit labels exactly and allows absolute errors of `2e-7` and `1e-12` in
 the learned scaler means to account for rounding in the prefix transforms.
+It also compares DBSCAN labels exactly with both copy flags routed to a
+frozen scaler in Float32 and Float64.
 Run the script with Python from an environment where scikit-learn is built
 from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 `test_pipeline_density.mojo` into `builds/tests/pipeline/`.
@@ -1115,7 +1125,7 @@ Use `--cluster-only` to run the clustering comparisons with just
 ## Current boundary
 
 This implementation exposes fit, final-step weighted fit, fit sample-weight
-routing, conditional fit_predict with prefix sample-weight routing,
+routing, conditional fit_predict with prefix sample-weight and copy routing,
 predict, conditional transforms, final-step output selection and score, per-sample scores, decision and probability methods,
 ordered class labels, feature names, input feature counts, configuration,
 typed step access, a typed `named_steps()` view, read-only slicing, length,

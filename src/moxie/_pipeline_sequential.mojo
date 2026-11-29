@@ -2134,6 +2134,18 @@ trait _OptionalRoutedFitPredictor(FitPredictor):
         ...
 
 
+trait _OptionalFitPredictCopyRouter(FitPredictor):
+    def _resolve_fit_predict_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool: ...
+
+    def _fit_predict_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Labels: ...
+
+
 trait _OptionalRoutedTrainingTransformOutput(ConfigurableTransformOutput):
     def _fit_transform_output_optional_routed[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
@@ -2338,6 +2350,9 @@ struct TransformerPipeline[
     FitPredictor where conforms_to(E, FitPredictor),
     _OptionalRoutedFitPredictor where conforms_to(E, FitPredictor) and (
         _RoutesOptionalFitWeight[P] or conforms_to(E, _OptionalRoutedFitPredictor)
+    ),
+    _OptionalFitPredictCopyRouter where conforms_to(E, FitPredictor) and (
+        _RoutesTrainingCopy[P] or conforms_to(E, _OptionalFitPredictCopyRouter)
     ),
     ClusterIdentity where conforms_to(E, ClusterIdentity),
     ClusterMixin where conforms_to(E, ClusterMixin),
@@ -2613,6 +2628,47 @@ struct TransformerPipeline[
         _validate_training_weight_keys("fit_predict", len(metadata), len(used), unset)
         var index = 0
         return self._fit_predict_optional_routed(X, y, metadata, keys, index)
+
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Bool],
+    ) raises -> Self.Labels where conforms_to(Self, _OptionalFitPredictCopyRouter):
+        """Route copy requests to the transforms that produce training features."""
+        if len(metadata) == 0:
+            return self.fit_predict(X, y)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_fit_predict_copy(metadata, accepted, requests)
+        _validate_copy_metadata("fit_predict", len(metadata), len(accepted), unset)
+        var index = 0
+        return self._fit_predict_with_copy(X, y, requests, index)
+
+    def _resolve_fit_predict_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self, _OptionalFitPredictCopyRouter):
+        self._validate_names()
+        var prefix_unset = _resolve_training_step_copy(self.transformer, metadata, accepted, requests)
+        comptime if conforms_to(Self.E, _OptionalFitPredictCopyRouter):
+            var final_unset = self.estimator._resolve_fit_predict_copy(metadata, accepted, requests)
+            return prefix_unset or final_unset
+        return prefix_unset
+
+    def _fit_predict_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Labels where conforms_to(Self, _OptionalFitPredictCopyRouter):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(
+            Self.P.Transformed, Deinitable
+        ):
+            var transformed = _fit_optional_step_with_copy(self.transformer, X, y, requests, index)
+            ref final_input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _OptionalFitPredictCopyRouter):
+                return self.estimator._fit_predict_with_copy(final_input, y, requests, index)
+            else:
+                return self.estimator.fit_predict(final_input, y)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 
     def _resolve_fit_predict_weights[W: Copyable & Deinitable](
         self, metadata: Dict[String, W], mut used: Set[String],

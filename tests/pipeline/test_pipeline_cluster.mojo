@@ -7,7 +7,7 @@ from moxie.cluster import DBSCAN, KMeans
 from moxie.frozen import FrozenEstimator
 from moxie.pipeline import UnsupervisedPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
-from numojo import NDArray, Shape, zeros
+from numojo import NDArray, NDArrayStrides, Shape, zeros
 from parity_io import ResultLine
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from unsupervised_fixtures import query_data, training_data
@@ -123,8 +123,51 @@ def check_weighted_dbscan[dtype: DType]() raises:
     line.emit()
 
 
+def check_copy_dbscan[dtype: DType]() raises:
+    var original = training_data[dtype]()
+    var backing = zeros[dtype](Shape(original.shape[0], 3))
+    for row in range(original.shape[0]):
+        backing.unsafe_set(3 * row, original.unsafe_get(2 * row))
+        backing.unsafe_set(3 * row + 1, original.unsafe_get(2 * row + 1))
+        backing.unsafe_set(3 * row + 2, 99)
+    var X = backing.view_with_layout(original.shape, NDArrayStrides(3, 1), 0)
+    var snapshot = backing.tolist()
+
+    var scaler = StandardScaler[dtype]()
+    _ = scaler.fit(X)
+    var unset = make_pipeline(FrozenEstimator(scaler.copy()), DBSCAN[dtype](eps=0.55, min_samples=2))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset.fit_predict(X, metadata={"copy": False})
+    assert_false(unset.estimator.__sklearn_is_fitted__())
+
+    _ = scaler.set_transform_request(copy="scale_copy")
+    var direct = make_pipeline(FrozenEstimator(scaler^), DBSCAN[dtype](eps=0.55, min_samples=2))
+    var nested = make_pipeline(
+        StandardScaler[dtype](with_mean=False, with_std=False), clone(direct),
+    )
+    with assert_raises(contains="Pipeline.fit_predict got unexpected metadata keys"):
+        _ = nested.fit_predict(X, metadata={"scale_copy": False, "unknown": True})
+    assert_false(nested.transformer.__sklearn_is_fitted__())
+    assert_false(nested.estimator.estimator.__sklearn_is_fitted__())
+
+    var labels = direct.fit_predict(X, metadata={"scale_copy": False})
+    var copied = nested.fit_predict(X, metadata={"scale_copy": True})
+    var target = Optional[NDArray[dtype]](zeros[dtype](Shape(X.shape[0])))
+    var reused = nested.fit_predict(X, target, metadata={"scale_copy": False})
+    var ordinary = nested.fit_predict(X, metadata=Dict[String, Bool]())
+    assert_equal(labels.tolist(), copied.tolist())
+    assert_equal(labels.tolist(), reused.tolist())
+    assert_equal(labels.tolist(), ordinary.tolist())
+    assert_equal(backing.tolist(), snapshot)
+    var line = ResultLine("copy_dbscan_f32" if dtype == DType.float32 else "copy_dbscan_f64")
+    line.add("labels", labels)
+    line.emit()
+
+
 def main() raises:
     check_dbscan()
     check_kmeans()
     check_weighted_dbscan[DType.float32]()
     check_weighted_dbscan[DType.float64]()
+    check_copy_dbscan[DType.float32]()
+    check_copy_dbscan[DType.float64]()

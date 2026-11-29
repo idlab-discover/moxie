@@ -5,6 +5,7 @@ import sys
 import warnings
 
 import numpy as np
+import pandas as pd
 import sklearn.compose
 import sklearn.impute
 
@@ -55,6 +56,16 @@ def main(binary):
                 assert [next(records) for _ in range(name_count)] == model.get_feature_names_out(names).tolist()
                 compare_matrix(records, fitted, parse)
                 compare_matrix(records, transformed, parse)
+                named = imputer(strategy=strategy, fill_value=extra, keep_empty_features=keep)
+                named.set_output(transform="pandas")
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", message="Skipping features without any observed values")
+                    train_table = named.fit_transform(pd.DataFrame(train, columns=names))
+                    query_table = named.transform(pd.DataFrame(query, columns=names))
+                for table in (train_table, query_table):
+                    name_count = int(next(records))
+                    assert [next(records) for _ in range(name_count)] == table.columns.tolist()
+                    compare_matrix(records, table.to_numpy(), parse)
 
     boolean_train = np.array([[False, np.nan], [True, np.nan], [np.nan, np.nan]], dtype=object)
     for strategy in ("most_frequent", "constant"):
@@ -74,8 +85,6 @@ def main(binary):
     io.pinned_code(encoder.fit, encoder_path)
     io.pinned_code(compose.ColumnTransformer.fit_transform, compose_path)
     io.pinned_code(pipeline.Pipeline.fit_transform, pipeline_path)
-    import pandas as pd
-
     train = pd.DataFrame({"count": pd.Series([2**53 + 1, np.nan, 2**53], dtype=object)})
     query = pd.DataFrame({"count": pd.Series([np.nan, 2**53 + 1], dtype=object)})
     model = compose.ColumnTransformer([
@@ -85,7 +94,7 @@ def main(binary):
     compare_matrix(records, model.transform(query), float)
     assert [next(records)] == model.get_feature_names_out().tolist()
     assert next(records, None) is None
-    print("PASS: 14 categorical imputation cases and exact ColumnTransformer pipeline parity")
+    print("PASS: 14 categorical cases, 24 named table comparisons, and exact ColumnTransformer pipeline parity")
 
 
 if __name__ == "__main__":

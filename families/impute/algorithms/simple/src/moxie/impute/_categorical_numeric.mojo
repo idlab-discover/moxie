@@ -3,6 +3,7 @@ import numojo as nm
 from std.math import isfinite
 from moxie._categorical import CategoricalColumn, NumericCategories
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut
+from moxie.compose._table import ColumnTable
 from moxie.impute._base import Imputer
 from moxie.utils.validation import FittedState
 
@@ -30,6 +31,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
     var _state: FittedState
     var statistics_: List[Optional[Self.Value]]
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
 
     def __init__(
         out self, *, strategy: String = "most_frequent",
@@ -40,6 +42,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
         self._state = FittedState()
         self.statistics_ = []
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
 
     @staticmethod
     def name() -> String:
@@ -121,6 +124,34 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
+        self._fit(X, None)
+        return self
+
+    def fit[table_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[table_dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self._fit_table_input(X)
+        return self
+
+    @staticmethod
+    def _table_columns[table_dtype: DType](
+        X: ColumnTable[table_dtype], width: Int,
+    ) raises -> Self.Input:
+        var indices = List[Int](capacity=width)
+        for index in range(width):
+            indices.append(index)
+        return X.categorical_columns[Self.Domain](indices)
+
+    def _fit_table_input[table_dtype: DType](
+        mut self, X: ColumnTable[table_dtype],
+    ) raises -> Self.Input:
+        var names = X.schema().names.copy()
+        var columns = Self._table_columns(X, len(names))
+        self._fit(columns, Optional(names^))
+        return columns^
+
+    def _fit(mut self, X: Self.Input, var names: Optional[List[String]]) raises:
         if self._params.strategy != "most_frequent" and self._params.strategy != "constant":
             raise Error("ValueError: categorical numeric imputation requires most_frequent or constant")
         comptime if Self.dtype == DType.float32 or Self.dtype == DType.float64:
@@ -134,7 +165,7 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
         self._state.record_fit(rows, len(X))
         self.statistics_ = statistics^
         self.n_features_in_ = len(X)
-        return self
+        self.feature_names_in_ = names^
 
     @staticmethod
     def _fill(column: Self.Column, value: Self.Value) raises -> Self.Column:
@@ -179,12 +210,52 @@ struct CategoricalNumericImputer[dtype: DType = DType.int64](
         _ = self.fit(X, y)
         return self.transform(X)
 
+    def transform[table_dtype: DType](self, X: ColumnTable[table_dtype]) raises -> Self.Transformed:
+        var schema = X.schema()
+        ref names = schema.names
+        self._state.check_features(len(names))
+        self._check_input_names(names)
+        return self.transform(Self._table_columns(X, len(names)))
+
+    def fit_transform[table_dtype: DType](
+        mut self, X: ColumnTable[table_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        return self.transform(self._fit_table_input(X))
+
+    @staticmethod
+    def _labeled_result[table_dtype: DType](
+        columns: Self.Transformed, names: List[String], rows: Int,
+    ) raises -> ColumnTable[table_dtype]:
+        var result = ColumnTable[table_dtype](nm.zeros[table_dtype](nm.Shape(rows, 0)), [])
+        for index in range(len(columns)):
+            result.add_categorical(names[index], columns[index])
+        return result^
+
+    def transform_table[table_dtype: DType](
+        self, X: ColumnTable[table_dtype],
+    ) raises -> ColumnTable[table_dtype]:
+        var names = self.get_feature_names_out(X.schema().names.copy())
+        return Self._labeled_result[table_dtype](self.transform(X), names, X.rows())
+
+    def fit_transform_table[table_dtype: DType](
+        mut self, X: ColumnTable[table_dtype], y: Optional[Self.Target] = None,
+    ) raises -> ColumnTable[table_dtype]:
+        var columns = self.fit_transform(X, y)
+        return Self._labeled_result[table_dtype](columns, self.get_feature_names_out(), X.rows())
+
+    def _check_input_names(self, names: List[String]) raises:
+        if self.feature_names_in_ and names != self.feature_names_in_.value():
+            raise Error("ValueError: input_features differ from fitted names")
+
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._state.check_features(self.n_features_in_)
-        if input_features and len(input_features.value()) != self.n_features_in_:
-            raise Error("ValueError: input_features length mismatch")
+        if input_features:
+            if len(input_features.value()) != self.n_features_in_:
+                raise Error("ValueError: input_features length mismatch")
+            self._check_input_names(input_features.value())
+        var names = input_features.copy() if input_features else self.feature_names_in_.copy()
         var result = List[String]()
         for j in range(self.n_features_in_):
             if self.statistics_[j]:
-                result.append(input_features.value()[j] if input_features else "x" + String(j))
+                result.append(names.value()[j] if names else "x" + String(j))
         return result^

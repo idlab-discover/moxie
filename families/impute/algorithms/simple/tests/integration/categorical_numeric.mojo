@@ -23,6 +23,16 @@ def emit[dtype: DType](X: List[CategoricalColumn[NumericCategories[dtype]]], row
             print(column.get(i).value())
 
 
+def emit_table[dtype: DType, table_dtype: DType](X: ColumnTable[table_dtype]) raises:
+    var schema = X.schema()
+    var indices = List[Int](capacity=len(schema.names))
+    print(len(schema.names))
+    for index in range(len(schema.names)):
+        print(schema.names[index])
+        indices.append(index)
+    emit[dtype](X.categorical_columns[NumericCategories[dtype]](indices), X.rows())
+
+
 def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dtype]) raises:
     comptime Model = CategoricalNumericImputer[dtype]
     var train = ColumnTable(nm.zeros[DType.float64](nm.Shape(4, 1)), ["measurement"])
@@ -38,6 +48,14 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
     var X = train.categorical_columns[Model.Domain]([1, 2, 3])
     var Z = query.categorical_columns[Model.Domain]([2, 3, 1])
     var names: List[String] = ["count", "empty", "complete"]
+    var named_train = ColumnTable(nm.zeros[DType.float32](nm.Shape(4, 0)), [])
+    var named_query = ColumnTable(nm.zeros[DType.float64](nm.Shape(2, 0)), [])
+    var reordered = ColumnTable(nm.zeros[DType.float64](nm.Shape(2, 0)), [])
+    for index in range(len(names)):
+        named_train.add_categorical(names[index], X[index])
+        named_query.add_categorical(names[index], Z[index])
+    for index in [2, 0, 1]:
+        reordered.add_categorical(names[index], Z[index])
 
     for strategy in ["most_frequent", "constant"]:
         for keep in [False, True]:
@@ -59,6 +77,29 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
             emit[dtype](fitted, 4)
             var replay = model.transform(Z)
             emit[dtype](replay, 2)
+
+            var named = clone(model)
+            with assert_raises(contains="NotFittedError"):
+                _ = named.transform_table(named_query)
+            var labeled: ColumnTable[DType.float32] = named.fit_transform_table(named_train)
+            emit_table[dtype](labeled)
+            var labeled_query: ColumnTable[DType.float64] = named.transform_table(named_query)
+            emit_table[dtype](labeled_query)
+            assert_equal(named.feature_names_in_.value(), names)
+            assert_equal(named.get_feature_names_out(), out_names)
+            assert_equal(named.transform(named_query)[0].domain().size(), replay[0].domain().size())
+            with assert_raises(contains="input_features differ from fitted names"):
+                _ = named.transform(reordered)
+            with assert_raises(contains="input_features differ from fitted names"):
+                _ = named.get_feature_names_out(reordered.schema().names.copy())
+            with assert_raises(contains="category"):
+                _ = named.fit(train)
+            assert_equal(named.feature_names_in_.value(), names)
+            assert_false(Bool(clone(named).feature_names_in_))
+            _ = named.fit(named_query)
+            _ = named.fit(X)
+            assert_false(Bool(named.feature_names_in_))
+
             assert_equal(replay[0].domain().size(), 3 if strategy == "most_frequent" else 2)
             assert_false(Bool(X[0].get(1)))
             assert_false(Bool(Z[0].get(1)))
@@ -86,6 +127,11 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
         _ = invalid.fit(X)
     var empty = Model()
     assert_equal(len(empty.fit_transform([X[1].copy()])), 0)
+    var all_missing = ColumnTable(nm.zeros[DType.float64](nm.Shape(4, 0)), [])
+    all_missing.add_categorical("empty", X[1])
+    var dropped = empty.fit_transform_table(all_missing)
+    assert_equal(dropped.rows(), 4)
+    assert_equal(len(dropped.schema().names), 0)
     with assert_raises(contains="samples and features"):
         _ = empty.fit([])
 
@@ -98,6 +144,15 @@ def check_boolean() raises:
     var model = Model(keep_empty_features=True)
     var X: Model.Input = [column^, absent^]
     var result = model.fit_transform(X)
+    var named = ColumnTable(nm.zeros[DType.float64](nm.Shape(3, 0)), [])
+    named.add_categorical("flag", X[0])
+    var wrong = ColumnTable(nm.zeros[DType.float64](nm.Shape(3, 0)), [])
+    var numeric = NumericCategories[DType.int64](vector[DType.int64]([0, 1]))
+    wrong.add_categorical("flag", CategoricalColumn(numeric, vector[DType.int64]([0, 1, -1])))
+    _ = model.fit(named)
+    with assert_raises(contains="different categorical domain"):
+        _ = model.transform(wrong)
+    assert_equal(model.transform_table(named).categorical_columns[Model.Domain]([0])[0].get(2).value(), False)
     assert_equal(result[0].get(2).value(), False)
     assert_equal(result[1].get(2).value(), False)
     _ = model.set_params(strategy="constant", fill_value=Scalar[DType.bool](True))

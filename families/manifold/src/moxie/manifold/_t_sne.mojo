@@ -1471,6 +1471,8 @@ def _neighbor_probabilities[dtype: DType](
         "euclidean" if precomputed else name, options,
         allow_covariance=tree_eligible, neighbor_query=True,
     )
+    if kernel.name == "minkowski" and kernel.w and kernel.p == inf[DType.float64]():
+        raise Error("ValueError: MinkowskiDistance requires finite p. For p=inf, use ChebyshevDistance.")
     if name in ["hamming", "jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule"]:
         # SciPy's parallel boolean path uses Float64 after bool conversion.
         # Parallel Hamming uses the input dtype unless BallTree is selected.

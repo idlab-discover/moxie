@@ -6,7 +6,7 @@ from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.linear_model import Ridge
-from moxie.multioutput import MultiOutputClassifier, MultiOutputRegressor
+from moxie.multioutput import MultiOutputClassifier, MultiOutputRegressor, RegressorChain
 from moxie.naive_bayes import GaussianNB, NumericDomain
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -40,7 +40,7 @@ def check_regressor() raises:
     )
     _ = component.transformer.set_fit_request(sample_weight="scale")
     _ = component.estimator.transformer.set_fit_request(sample_weight="center")
-    var model = MultiOutputRegressor(component^, n_jobs=2)
+    var model = MultiOutputRegressor(component.copy(), n_jobs=2)
     var fresh = clone(model)
     var requests = fresh.get_fit_weight_requests()
     assert_equal(len(requests), 2)
@@ -72,8 +72,9 @@ def check_regressor() raises:
 
     var parent = make_pipeline(StandardScaler(), clone(model))
     _ = parent.transformer.set_fit_request(sample_weight="outer")
-    metadata["outer"] = outer.copy()
-    _ = parent.fit(X, Y, metadata=metadata)
+    var parent_metadata = metadata.copy()
+    parent_metadata["outer"] = outer.copy()
+    _ = parent.fit(X, Y, metadata=parent_metadata)
     emit("PARENT", parent.predict(X))
     emit("OUTER", parent.transformer.mean_.value())
 
@@ -81,6 +82,51 @@ def check_regressor() raises:
     _ = fresh.fit(X, Y)
     assert_equal(model.predict(X).tolist(), fresh.predict(X).tolist())
     assert_false(Bool(model.feature_names_in_))
+
+    var chain = RegressorChain(component^, cv=2, order=List[Int]([1, 0]))
+    var fresh_chain = clone(chain)
+    assert_false(fresh_chain.__sklearn_is_fitted__())
+    var chain_requests = fresh_chain.get_fit_weight_requests()
+    assert_equal(len(chain_requests), 2)
+    assert_equal(chain_requests[0].requested_name().value(), "scale")
+    assert_equal(chain_requests[1].requested_name().value(), "center")
+    with assert_raises(contains="unexpected fit metadata"):
+        _ = fresh_chain.fit(X, Y, metadata={"scale": scale.copy(), "typo": center.copy()})
+    _ = fresh_chain.estimator.estimator.transformer.set_fit_request(sample_weight=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = fresh_chain.fit(X, Y, metadata={"scale": scale.copy(), "sample_weight": center.copy()})
+    assert_false(fresh_chain.__sklearn_is_fitted__())
+
+    # The second link sees out-of-fold predictions from unweighted clones.
+    _ = chain.fit(table, Y, metadata=metadata)
+    assert_equal(chain.order_, [1, 0])
+    assert_equal(chain.feature_names_in_.value(), ["a", "b"])
+    assert_false(chain.estimator.__sklearn_is_fitted__())
+    var chain_predictions = chain.predict(table)
+    emit("CHAIN_CV", chain_predictions)
+    emit("CHAIN_SCALE", chain.estimators_[0].transformer.scale_.value())
+    emit("CHAIN_CV_CENTER", chain.estimators_[1].estimator.transformer.mean_.value())
+
+    with assert_raises(contains="sample_weight"):
+        _ = chain.fit(X, Y, metadata={"scale": scale.copy(), "center": X.copy()})
+    assert_equal(chain.predict(table).tolist(), chain_predictions.tolist())
+    assert_equal(chain.order_, [1, 0])
+    assert_equal(chain.feature_names_in_.value(), ["a", "b"])
+
+    var teacher_forced = RegressorChain(chain.estimator.copy(), order=List[Int]([1, 0]))
+    _ = teacher_forced.fit(X, Y, metadata=metadata)
+    emit("CHAIN_TEACHER", teacher_forced.predict(X))
+
+    var chain_parent = make_pipeline(StandardScaler(), clone(chain))
+    _ = chain_parent.transformer.set_fit_request(sample_weight="outer")
+    _ = chain_parent.fit(X, Y, metadata=parent_metadata)
+    emit("CHAIN_PARENT", chain_parent.predict(X))
+    emit("CHAIN_OUTER", chain_parent.transformer.mean_.value())
+
+    _ = chain.fit(X, Y, metadata={})
+    _ = fresh_chain.fit(X, Y)
+    assert_equal(chain.predict(X).tolist(), fresh_chain.predict(X).tolist())
+    assert_false(Bool(chain.feature_names_in_))
 
 
 def check_classifier() raises:

@@ -33,12 +33,12 @@ def main(binary):
     iterative, bayesian = oracle()
     records = iter(subprocess.check_output([binary], text=True).splitlines())
     names = ["age", "empty", "count"]
+    settings = dict(random_state=17, max_iter=2, sample_posterior=True, add_indicator=True)
     for dtype in (np.float32, np.float64):
         X = np.array([[1, np.nan, 2], [2, np.nan, np.nan], [3, np.nan, 6],
                       [4, np.nan, 7], [5, np.nan, 11]], dtype=dtype)
         query = np.array([[2, 3, np.nan], [4, np.nan, np.nan]], dtype=dtype)
         named_query = pd.DataFrame(query, columns=names, index=[41, 12])
-        settings = dict(random_state=17, max_iter=2, sample_posterior=True, add_indicator=True)
         model = iterative(estimator=bayesian(), **settings).set_output(transform="pandas")
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message="Skipping features without any observed values")
@@ -64,6 +64,28 @@ def main(binary):
             replay = fitted_only.fit(training).transform(named_query)
             compare(records, replay, dtype, fitted_only.get_feature_names_out().tolist())
 
+    for dtype in (np.float32, np.float64):
+        training = pd.DataFrame({
+            "age": np.arange(1, 6, dtype=np.int64),
+            "empty": np.full(5, np.nan, dtype=np.float64),
+            "count": np.array([2, np.nan, 6, 7, 11], dtype=dtype),
+            "flag": [True, False, True, False, True],
+        })
+        query = pd.DataFrame({
+            "age": np.array([2, 4], dtype=np.int64),
+            "empty": np.array([3, np.nan], dtype=np.float32),
+            "count": [np.nan, np.nan],
+            "flag": [False, True],
+        })
+        if dtype == np.float32:
+            training = training.astype(dtype)
+            query = query.astype(dtype)
+        model = iterative(estimator=bayesian(), **settings).set_output(transform="pandas")
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Skipping features without any observed values")
+            compare(records, model.fit_transform(training), dtype)
+            compare(records, model.transform(query), dtype)
+
     X = np.array([[1, 2], [2, 0], [3, 6], [4, 7], [5, 11]], dtype=np.int32)
     query = np.array([[4, 0], [2, 0]], dtype=np.uint16)[::-1]
     model = iterative(
@@ -76,7 +98,7 @@ def main(binary):
     model.fit(pd.DataFrame(X, columns=names))
     compare(records, model.transform(pd.DataFrame(query, columns=names)), np.float64)
     assert next(records, None) is None
-    print("PASS: 21 labeled and dense training and replay comparisons for arrays and tables")
+    print("PASS: 25 labeled and dense training and replay comparisons for arrays and tables")
 
 
 if __name__ == "__main__":

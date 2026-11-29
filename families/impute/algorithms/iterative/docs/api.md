@@ -34,18 +34,26 @@ records feature names explicitly.
 
 ## Named input
 
-Pass a `ColumnTable[dtype]` backed entirely by one dense matrix to ordinary
+Pass a numeric `ColumnTable[dtype]` to ordinary
 `fit`, `fit_transform`, and `transform` to work with named input and receive
 arrays from the transformation methods. Column names are recorded on fit and
 checked in order on table replay. Both fitting methods accept `metadata=`
 when the regressor supports fit metadata. A subsequent array fit clears the
 fitted names.
 
+A table may combine a dense matrix with individually added Float32, Float64,
+Int64 and Boolean columns. The imputer gathers them in schema order and casts
+them to the table's floating dtype before checking for missing values.
+Boolean values become zero or one. Conversion can round Float64 and large
+Int64 values when the table dtype cannot represent them. The caller selects
+the dtype through the table and estimator types. String and categorical
+storage raise a numeric-input error.
+
 ## Labeled output
 
 Call `fit_transform_table(X)` and `transform_table(X)` for owned
 `ColumnTable[dtype]` results. Both accept a matching Float32 or Float64
-NDArray or a table backed entirely by one dense matrix. Array fits generate
+NDArray or a numeric table as described above. Array fits generate
 `x0`, `x1`, and subsequent names. The output names follow the retained
 features and then the fitted missing indicators.
 Native tables use positional rows and require unique output names.
@@ -71,6 +79,9 @@ default and pandas output.
 Posterior values use the same Float32 and Float64 tolerances as dense parity.
 The parity cases include integer training data, strided integer replay and
 replay after a named integer fit.
+They also cover mixed numeric storage, insertion order, strided Int64 input,
+and a change in storage dtype on replay. The Float32 comparison casts the
+pandas input explicitly to match the estimator's selected dtype.
 
 ## Iteration and regressors
 

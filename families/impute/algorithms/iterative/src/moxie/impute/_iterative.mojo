@@ -700,7 +700,7 @@ struct IterativeImputer[
     ) raises -> Self.Transformed:
         """Return the dense training result while recording the table's names."""
         return self._fit_transform(
-            X.values(), Optional(X.schema().names.copy()), Self._fit_unweighted,
+            X._numeric_input(), Optional(X.schema().names.copy()), Self._fit_unweighted,
         )
 
     def fit_transform(
@@ -708,7 +708,7 @@ struct IterativeImputer[
         *, metadata: Dict[String, Self._FitWeight],
     ) raises -> Self.Transformed where conforms_to(Self._FitWeight, Copyable & Deinitable):
         return self._fit_transform_routed(
-            X.values(), Optional(X.schema().names.copy()), metadata,
+            X._numeric_input(), Optional(X.schema().names.copy()), metadata,
         )
 
     @staticmethod
@@ -790,7 +790,7 @@ struct IterativeImputer[
         """Replay on a dense table, checking any fitted names in order."""
         if not self.__sklearn_is_fitted__():
             raise Error("NotFittedError: IterativeImputer")
-        ref values = X.values()
+        var values = X._numeric_input()
         if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
             raise Error("ValueError: input_features differ from fitted names")
         return self.transform(values)

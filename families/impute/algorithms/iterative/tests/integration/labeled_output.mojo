@@ -48,7 +48,7 @@ def check[dtype: DType]() raises:
         _ = model.transform_table(reordered)
     var mixed = named_query.copy()
     mixed.add_strings("label", [String("a"), String("b")])
-    with assert_raises(contains="mixed ColumnTable"):
+    with assert_raises(contains="requires numeric storage"):
         _ = model.fit_transform_table(mixed)
     emit(model.transform_table(named_query))
     emit(model.transform_table(query))
@@ -84,9 +84,9 @@ def check[dtype: DType]() raises:
     assert_equal(named.feature_names_in_.value(), names)
     with assert_raises(contains="input_features differ from fitted names"):
         _ = named.transform(reordered)
-    with assert_raises(contains="mixed ColumnTable"):
+    with assert_raises(contains="requires numeric storage"):
         _ = named.transform(mixed)
-    with assert_raises(contains="mixed ColumnTable"):
+    with assert_raises(contains="requires numeric storage"):
         _ = named.fit(mixed)
     assert_equal(named.feature_names_in_.value(), names)
     emit_values(named.transform(named_query), named.get_feature_names_out())
@@ -97,6 +97,41 @@ def check[dtype: DType]() raises:
     _ = fitted_only.fit(X)
     assert_false(Bool(fitted_only.feature_names_in_))
     assert_equal(fitted_only.transform(reordered).shape[1], 4)
+
+
+def check_numeric_table[dtype: DType]() raises:
+    var nan = Float64("nan")
+    # Store the matrix column after an inserted Int64 column in schema order.
+    var training = ColumnTable(
+        nm.array[dtype]([2, nan.cast[dtype](), 6, 7, 11], [5, 1]), [String("count")],
+    )
+    var age = nm.array[DType.int64]([5, 4, 3, 2, 1], [5])
+    training.add_numeric(
+        "age", age.view_with_layout(nm.Shape(5), nm.Strides(-1), 4), position=0,
+    )
+    training.add_numeric("flag", nm.array[DType.bool]([True, False, True, False, True], [5]))
+    training.add_numeric("empty", nm.full[DType.float64](nm.Shape(5), nan), position=1)
+
+    var query = ColumnTable(nm.zeros[dtype](nm.Shape(2, 0)), List[String]())
+    query.add_numeric("age", nm.array[DType.int64]([2, 4], [2]))
+    query.add_numeric("empty", nm.array[DType.float32]([3, nan.cast[DType.float32]()], [2]))
+    query.add_numeric("count", nm.full[DType.float64](nm.Shape(2), nan))
+    query.add_numeric("flag", nm.array[DType.bool]([False, True], [2]))
+
+    var model = IterativeImputer[dtype](
+        random_state=17, max_iter=2, sample_posterior=True, add_indicator=True,
+    )
+    emit(model.fit_transform_table(training))
+    assert_equal(model.n_features_in_, 4)
+    assert_equal(model.feature_names_in_.value(), training.schema().names)
+    var reordered = ColumnTable(nm.zeros[dtype](nm.Shape(2, 0)), List[String]())
+    reordered.add_numeric("flag", nm.array[DType.bool]([False, True], [2]))
+    reordered.add_numeric("age", nm.array[DType.int64]([2, 4], [2]))
+    reordered.add_numeric("empty", nm.array[DType.float32]([3, 0], [2]))
+    reordered.add_numeric("count", nm.full[DType.float64](nm.Shape(2), nan))
+    with assert_raises(contains="input_features differ from fitted names"):
+        _ = model.transform(reordered)
+    emit(model.transform_table(query))
 
 
 def check_integer() raises:
@@ -122,4 +157,6 @@ def check_integer() raises:
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_numeric_table[DType.float32]()
+    check_numeric_table[DType.float64]()
     check_integer()

@@ -102,8 +102,11 @@ version 3 for PLSSVD. Earlier versions restore the default dense output.
 For direct calls with dense arrays, the estimator's dtype parameter is the X
 dtype. The target of `fit`, `fit_inplace`, paired `fit_transform` and paired
 `transform` can independently be Float32 or Float64. This includes the paired
-table and runtime-selected output methods. Generic composition traits and
-named-input overloads use the estimator's declared target dtype.
+table and runtime-selected output methods. Direct `score` on PLSRegression,
+PLSCanonical and CCA also accepts either target dtype, with arrays or numeric
+tables for either input. Score arithmetic and optional sample weights use
+Float64. Generic composition traits and named fit and projection overloads
+use the estimator's declared target dtype.
 
 ```mojo
 # X is NDArray[DType.float32] and y is NDArray[DType.float64].
@@ -188,8 +191,9 @@ in place. `True` and `None` preserve both inputs. The table keeps its column nam
 Pass a numeric `ColumnTable` with the estimator's input dtype as `y` to
 `fit(X, y)`, paired `fit_transform(X, y)`, or paired `transform(X, y)`.
 PLSRegression, PLSCanonical and CCA also accept a target table in
-`score(X, y, sample_weight=...)`. These overloads accept either a dense
-array or a table for X and borrow both inputs.
+`score(X, y, sample_weight=...)`, where the target table can be Float32 or
+Float64. These overloads accept either a dense array or a table for X and
+borrow both inputs.
 
 Targets are read in table column order, and their names serve as labels for
 the caller. Only X contributes to `feature_names_in_`. A one-column target
@@ -596,11 +600,11 @@ runner hashes. The suites retain conditioning-aware tolerances, reference
 perturbation checks, component objectives, score spectra, and null-space
 orthonormality comparisons.
 
-The PLS and CCA score contract checks validation order and array shapes,
-signed weights, all-zero and cancelling weights, one-sample scores,
-non-finite inputs, and underflow or overflow when squaring residuals before
-weighting. It uses the pinned scikit-learn R² implementation and
-sample-weight validator.
+The PLS and CCA score contract checks mixed target dtypes on array and table
+inputs, validation order and array shapes, signed weights, all-zero and
+cancelling weights, one-sample scores, non-finite inputs, and underflow or
+overflow when squaring residuals before weighting. It uses the pinned
+scikit-learn R² implementation and sample-weight validator.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/pls/score_edges.mojo -o builds/cross_decomposition_score_edges

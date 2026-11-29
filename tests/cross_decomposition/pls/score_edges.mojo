@@ -4,9 +4,9 @@ from moxie.cross_decomposition._pls import _PLS
 from numojo import NDArray, Shape
 
 
-def emit_score[flavor: Int](
-    model: _PLS[flavor], name: String,
-    X: NDArray[DType.float64], y: NDArray[DType.float64],
+def emit_score[flavor: Int, x_dtype: DType, y_dtype: DType](
+    model: _PLS[flavor, x_dtype], name: String,
+    X: NDArray[x_dtype], y: NDArray[y_dtype],
     weights: Optional[NDArray[DType.float64]] = None,
 ):
     try:
@@ -16,9 +16,9 @@ def emit_score[flavor: Int](
         print(model.name() + "|" + name + "|" + String(error))
 
 
-def emit_score[flavor: Int](
-    model: _PLS[flavor], name: String,
-    X: ColumnTable[DType.float64], y: ColumnTable[DType.float64],
+def emit_score[flavor: Int, x_dtype: DType, y_dtype: DType](
+    model: _PLS[flavor, x_dtype], name: String,
+    X: ColumnTable[x_dtype], y: ColumnTable[y_dtype],
     weights: Optional[NDArray[DType.float64]] = None,
 ):
     try:
@@ -144,6 +144,34 @@ def check_named_score[flavor: Int](var model: _PLS[flavor]) raises:
     emit_score(model, "numeric_named_target", features, target)
 
 
+def check_mixed_score[y_dtype: DType, flavor: Int, x_dtype: DType](
+    var model: _PLS[flavor, x_dtype],
+) raises:
+    var X = NDArray[x_dtype](Shape(4, 1))
+    var y = NDArray[y_dtype](Shape(4, 2))
+    var weights = NDArray[DType.float64](Shape(4))
+    for row in range(4):
+        X.unsafe_set(row, Scalar[x_dtype](row - 1))
+        y.unsafe_set(2 * row, Scalar[y_dtype](0.7 * Float64(row)))
+        y.unsafe_set(2 * row + 1, Scalar[y_dtype](Float64(row * row) / 3.0))
+        weights.unsafe_set(row, Float64(row + 1))
+    var features = ColumnTable(X.copy(), ["x"])
+    _ = model.fit(X, y)
+    y.unsafe_set(0, Scalar[y_dtype](0.2))
+    y.unsafe_set(3, Scalar[y_dtype](-0.5))
+    var targets = ColumnTable(y.copy(), ["one", "two"])
+
+    var case_prefix = String(x_dtype) + "_"
+    var prefix = model.name() + "|" + case_prefix
+    emit_score(model, case_prefix + "array", X, y)
+    emit_score(model, case_prefix + "tables", features, targets, weights.copy())
+    print(prefix + "target_table|" + String(model.score(X, targets)))
+    print(prefix + "feature_table|" + String(model.score(features, y, weights^)))
+
+    y.unsafe_set(0, Float64("nan").cast[y_dtype]())
+    emit_score(model, case_prefix + "invalid_target", X, y)
+
+
 def main() raises:
     check_score(PLSRegression(n_components=1))
     check_score(PLSCanonical(n_components=1))
@@ -151,3 +179,9 @@ def main() raises:
     check_named_score(PLSRegression(n_components=1))
     check_named_score(PLSCanonical(n_components=1))
     check_named_score(CCA(n_components=1))
+    check_mixed_score[DType.float32](PLSRegression(n_components=1))
+    check_mixed_score[DType.float32](PLSCanonical(n_components=1))
+    check_mixed_score[DType.float32](CCA(n_components=1))
+    check_mixed_score[DType.float64](PLSRegression[DType.float32](n_components=1))
+    check_mixed_score[DType.float64](PLSCanonical[DType.float32](n_components=1))
+    check_mixed_score[DType.float64](CCA[DType.float32](n_components=1))

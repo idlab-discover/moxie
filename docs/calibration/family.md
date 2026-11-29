@@ -65,8 +65,16 @@ With `ensemble=False`, test indices must include every sample exactly once.
 With `ensemble=True`, repeated holdouts and incomplete test coverage are allowed. `ensemble="auto"` means true except
 for a frozen adapter. True fits one classifier/calibrator pair per fold and
 averages probabilities. False fits one calibrator on out-of-fold responses
-and refits the base classifier on all samples. All computation is serial;
-`n_jobs` accepts only None or 1.
+and refits the base classifier on all samples.
+
+`n_jobs=None` or `1` fits folds serially. Positive values request that many
+native CPU workers, capped by the number of folds. Negative values count back
+from the logical CPU count. `-1` uses all logical CPUs up to that cap, and
+`0` raises. Workers use MAX threads in the same process.
+Custom adapters must support concurrent cloning and independent fits
+when using multiple workers. Ensemble averaging, pooled response assembly
+and the final pooled refit stay serial. Fitted pairs and errors are consumed
+in split order.
 
 `calibrated_classifiers_` stores fitted pairs. The pairs expose their estimator,
 classes, method and native sigmoid/isotonic/temperature models. Sigmoid models
@@ -381,7 +389,7 @@ limits.
 ## Limits and validation
 
 Remaining gaps include sparse estimators, typed estimator labels, arbitrary fit
-metadata, parallel jobs, routing calibration's own requests through parent
+metadata, routing calibration's own requests through parent
 estimators, persistence for other base estimators, feature names and Matplotlib
 object interoperability. Temperature ensemble folds with missing training
 classes are rejected explicitly.

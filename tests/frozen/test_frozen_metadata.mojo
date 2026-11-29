@@ -4,7 +4,7 @@ from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from moxie.base import (
     ConfigurableTransformOutput, FitTransformer, LabeledTransformer,
-    SupervisedEstimator, WeightedIncrementalClassifier,
+    SupervisedEstimator, UnsupervisedEstimator, WeightedIncrementalClassifier,
     WeightedUnsupervisedEstimator, clone,
 )
 from moxie.compose import ColumnTable
@@ -749,7 +749,7 @@ def check_predict_request() raises:
     print("predict_copy_predictions", ordinary[0], ordinary[1])
 
 
-struct CopyProbe(SupervisedEstimator, PredictCopyRequestProvider):
+struct CopyProbe(SupervisedEstimator, UnsupervisedEstimator, PredictCopyRequestProvider):
     comptime Input = Int
     comptime Target = Int
     comptime Prediction = Int
@@ -782,6 +782,11 @@ struct CopyProbe(SupervisedEstimator, PredictCopyRequestProvider):
     def get_predict_request(self) -> MetadataRequest["copy"]:
         return self.request.copy()
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Int, y: Optional[Int] = None,
+    ) raises -> ref[self] Self:
+        return self
+
     def predict(self, X: Int) raises -> Int:
         return -1
 
@@ -796,6 +801,12 @@ def check_pipeline_predict_request() raises:
     assert_equal(probe.predict(7, metadata={"copy": False}), 0)
     assert_equal(probe.predict(7, metadata={"copy": True}), 1)
     assert_equal(probe.predict(7, metadata=Dict[String, Bool]()), -1)
+    var optional_target = FrozenEstimator(TransformerPipeline(
+        Passthrough[Int](), CopyProbe(),
+    ))
+    assert_equal(optional_target.predict(7, metadata={"copy": False}), 0)
+    assert_equal(optional_target.predict(7, metadata={"copy": True}), 1)
+    assert_equal(optional_target.predict(7, metadata={}), -1)
 
     comptime Dense = NDArray[DType.float64]
     var X = array[DType.float64]([1.0, 3.0, 5.0, 7.0], [4, 1])
@@ -828,6 +839,11 @@ def check_pipeline_predict_request() raises:
     var prefix = make_pipeline(scaler^, Passthrough[Dense]())
     var tail = Pipeline(Passthrough[Dense](), clone(frozen))
     var nested = Pipeline(prefix^, tail^)
+    var frozen_unfitted = FrozenEstimator(clone(nested))
+    with assert_raises(contains="NotFittedError"):
+        _ = frozen_unfitted.predict(
+            query, metadata={"scaler_copy": True, "predict_copy": False},
+        )
     _ = nested.fit(X, y)
     var fresh_query = array[DType.float64]([2.0, 6.0], [2, 1])
     var predicted = nested.predict(
@@ -836,6 +852,25 @@ def check_pipeline_predict_request() raises:
     assert_equal(predicted, nested.predict(fresh_query).tolist())
     assert_equal(fresh_query.tolist(), [2.0, 6.0])
     print("nested_pipeline_predict_copy_predictions", predicted[0], predicted[1])
+
+    var wrapped = FrozenEstimator(FrozenEstimator(nested^))
+    var metadata = {"scaler_copy": True, "predict_copy": False}
+    var wrapped_predictions = wrapped.predict(fresh_query, metadata=metadata).tolist()
+    assert_equal(wrapped_predictions, predicted)
+    assert_equal(wrapped.predict(fresh_query, metadata={}).tolist(), predicted)
+    var outer_scaler = StandardScaler(with_std=False)
+    _ = outer_scaler.set_transform_request(copy="outer_copy")
+    var outer = Pipeline(outer_scaler^, clone(wrapped))
+    _ = outer.fit(X, y)
+    metadata["outer_copy"] = False
+    var outer_predictions = outer.predict(fresh_query, metadata=metadata).tolist()
+    assert_equal(outer_predictions, outer.predict(fresh_query).tolist())
+    metadata["unknown"] = True
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = outer.predict(fresh_query, metadata=metadata)
+    assert_equal(fresh_query.tolist(), [2.0, 6.0])
+    print("frozen_pipeline_predict_predictions", wrapped_predictions[0], wrapped_predictions[1])
+    print("outer_frozen_pipeline_predict_predictions", outer_predictions[0], outer_predictions[1])
 
     var unset = PLSRegression(1)
     _ = unset.fit(X, y)

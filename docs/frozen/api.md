@@ -312,11 +312,21 @@ var predictions = frozen.predict(X, copy=copy)
 With a frozen predictor as the final step, pass the request to
 `pipe.predict(X, metadata=...)`. The pipeline resolves the final predictor's
 copy alias along with any prefix transform aliases. This also works when the
-final predictor sits inside a nested supervised pipeline.
+final predictor sits inside a nested supervised pipeline. A frozen wrapper
+around a fitted `Pipeline` or predictive `TransformerPipeline` accepts the
+same `predict(X, metadata=...)` call as the wrapped pipeline. If that wrapper
+is itself a final step, the outer pipeline validates its own aliases and
+the aliases of the wrapped pipeline together before running any transforms.
+The pinned sklearn wrapper accepts these aliases in a direct call, but its
+parent pipeline rejects the wrapped pipeline's aliases.
+The native pipeline call borrows the caller's input and allows in-place
+operations on owned intermediates. In sklearn, a first step that receives
+`copy=False` can modify the caller's input.
 
-The keyword overload takes mutable `X`. `False` centers it in place, and
-`True` or an absent key preserves it. The snapshot and overload are available
-through clones and nested wrappers. Call `predict(X)` for immutable inputs.
+The direct `predict(X, copy=...)` overload takes mutable `X`. `False` centers
+it in place, and `True` or an absent key preserves it. The snapshot and
+overload are available through clones and nested wrappers. Call `predict(X)`
+for immutable inputs.
 
 Broader automatic routing and arbitrary per-method metadata remain open
 in the shared routing and composition contracts.

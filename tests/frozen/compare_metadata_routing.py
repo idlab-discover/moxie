@@ -405,6 +405,24 @@ def main():
         predictions = pipeline.predict(query, scaler_copy=True, predict_copy=False)
         predict_copy_observations["nested_pipeline_predict_copy_predictions"] = predictions
 
+        wrapped = Frozen(Frozen(pipeline))
+        predict_metadata = {"scaler_copy": True, "predict_copy": False}
+        predict_copy_observations["frozen_pipeline_predict_predictions"] = (
+            wrapped.predict(query, **predict_metadata)
+        )
+        outer_scaler = FitOnlyScaler(with_std=False).set_transform_request(copy="outer_copy")
+        outer = reference_pipeline.make_pipeline(outer_scaler, clone(wrapped)).fit(
+            features, targets
+        )
+        with np.testing.assert_raises_regex(TypeError, "unexpected argument"):
+            outer.predict(query.copy(), outer_copy=False, **predict_metadata)
+        # The reference wrapper exposes its own request record to the parent.
+        # Route the prefix separately so the frozen pipeline still predicts
+        # with its original fitted state and both of its requested aliases.
+        predict_copy_observations["outer_frozen_pipeline_predict_predictions"] = (
+            wrapped.predict(outer_scaler.transform(query.copy(), copy=False), **predict_metadata)
+        )
+
         features = np.array([[1.0], [3.0], [5.0], [7.0]])
         query = np.array([[2.0], [6.0]])
         projected_output_observations = {}

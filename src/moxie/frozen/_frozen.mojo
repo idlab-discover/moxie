@@ -38,7 +38,8 @@ from moxie.base import (
 )
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._pipeline import (
-    _ProjectionCopyPipeline, _LabeledProjectionCopyPipeline, _OutputProjectionCopyPipeline,
+    _PredictCopyRoutingPipeline, _ProjectionCopyPipeline,
+    _LabeledProjectionCopyPipeline, _OutputProjectionCopyPipeline,
 )
 from moxie._pipeline_contracts import PipelineSlice, PipelineSteps, _SliceBound
 from moxie.compose._base import NamedColumnTransformers
@@ -182,6 +183,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         and not conforms_to(E, TransformTableCopyRequest)
         and not conforms_to(E, TransformCopyRequestProvider)
     ),
+    _PredictCopyRoutingPipeline where conforms_to(E, _PredictCopyRoutingPipeline),
     _ProjectionCopyPipeline where conforms_to(E, _ProjectionCopyPipeline),
     _LabeledProjectionCopyPipeline where conforms_to(E, _LabeledProjectionCopyPipeline),
     _OutputProjectionCopyPipeline where conforms_to(E, _OutputProjectionCopyPipeline),
@@ -532,6 +534,30 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self, X: Self.Input
     ) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
         return self._estimator[].predict(X)
+
+    def predict(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Prediction where conforms_to(Self.E, _PredictCopyRoutingPipeline):
+        """Forward copy metadata through the wrapped pipeline."""
+        return self._estimator[].predict(X, metadata=metadata)
+
+    def _resolve_predict_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self.E, _PredictCopyRoutingPipeline):
+        return self._estimator[]._resolve_predict_copy[mutable_input](
+            metadata, accepted, requests,
+        )
+
+    def _predict_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction where conforms_to(Self.E, _PredictCopyRoutingPipeline):
+        return self._estimator[]._predict_with_copy(X, requests, step)
+
+    def _predict_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction where conforms_to(Self.E, _PredictCopyRoutingPipeline):
+        return self._estimator[]._predict_mutable_with_copy(X, requests, step)
 
     def get_predict_request(self) -> MetadataRequest["copy"] where conforms_to(
         Self.E, PredictCopyRequestProvider

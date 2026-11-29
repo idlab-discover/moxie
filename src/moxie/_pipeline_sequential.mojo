@@ -17,7 +17,7 @@ from moxie.base import (
     UnsupervisedScorer, WeightedUnsupervisedScorer,
 )
 from moxie._pipeline import (
-    validate_names, _ProjectionCopyPipeline, _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
+    validate_names, _PredictCopyRoutingPipeline, _ProjectionCopyPipeline, _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
     _fit_transform_with_training_copy, _has_independent_dense_copy,
     _project_step_with_copy, _resolve_copy_request, _resolve_projection_step,
     _validate_copy_metadata, _TrainingCopyWeightRouter, _fit_transform_weight_router,
@@ -424,24 +424,6 @@ def _resolve_score_weight[W: Copyable & Deinitable](
         if weights:
             return weights^
     raise Error("TypeError: Pipeline.score got unexpected metadata keys")
-
-
-trait _PredictCopyRoutingPipeline(Predictor):
-    def _resolve_predict_copy[mutable_input: Bool = False](
-        self, metadata: Dict[String, Bool], mut accepted: Set[String],
-        mut requests: List[Optional[Bool]],
-    ) raises -> Bool:
-        ...
-
-    def _predict_with_copy(
-        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
-    ) raises -> Self.Prediction:
-        ...
-
-    def _predict_mutable_with_copy(
-        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
-    ) raises -> Self.Prediction:
-        ...
 
 
 def _resolve_prediction_copy[P: TransformerMixin, E: Predictor, //, mutable_input: Bool](

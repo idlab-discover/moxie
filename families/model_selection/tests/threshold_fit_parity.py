@@ -112,6 +112,18 @@ def main(executable):
             ).fit(X, y, fit_weights=fit_weights, score_weights=score_weights)
             cases[name] = model, model.predict_proba(X)[:, 1], model.predict(X) == "zebra"
 
+        fitted = GaussianNB().fit(X[train], y[train])
+        for name, thresholds in (
+            ("prefit_automatic", 9),
+            ("prefit_explicit", np.array([0, 0.25, 0.5, 0.75, 1], dtype=np.float32)),
+        ):
+            model = TunedThresholdClassifierCV(
+                fitted, scoring=scorer, cv="prefit", refit=False,
+                thresholds=thresholds, store_cv_results=True,
+            ).fit(X[test], y[test], score_weights=score_weights[test])
+            assert model.estimator_ is fitted
+            cases[name] = model, fitted.predict_proba(X)[:, 1], model.predict(X) == "zebra"
+
     indices = np.arange(len(X))[:, None]
     model = TunedThresholdClassifierCV(
         IndexedPrecomputedSVC(X @ X.T), scoring="accuracy", cv=folds,
@@ -123,7 +135,7 @@ def main(executable):
         thresholds = model.cv_results_["thresholds"]
         scores = model.cv_results_["scores"]
         got_grid, got_scores = np.asarray(actual.pop(name)).T
-        if name == "explicit":
+        if name in {"explicit", "prefit_explicit"}:
             np.testing.assert_array_equal(got_grid, thresholds.astype(np.float64))
         else:
             np.testing.assert_allclose(got_grid, thresholds, rtol=0, atol=2e-12, err_msg=name)

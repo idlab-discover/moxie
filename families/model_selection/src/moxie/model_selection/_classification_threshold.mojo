@@ -288,6 +288,9 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             return self.estimator_.value()
         return self.estimator
 
+    def _take_estimator(deinit self) -> Self.E:
+        return self.estimator^
+
     def get_classes(self) raises -> Self.Target:
         return self._fitted_estimator().get_classes()
 
@@ -673,13 +676,10 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         *, count: Int = 100, grid: Optional[NDArray[grid_dtype]] = None,
         refit: Bool = True, fit_weights: Optional[Self.SampleWeight] = None,
         score_weights: Optional[NDArray[DType.float64]] = None,
+        prefit: Bool = False,
     ) raises -> _ThresholdFit[Self.E, grid_dtype] where response_dtype.is_floating_point() and grid_dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
-        """Fit independent fold classifiers and return the final fit and selected cutoff."""
+        """Select a cutoff from validation responses and retain the classifier."""
         self._validate_fit(X, y)
-        if len(folds) == 0:
-            raise Error("ValueError: threshold tuning requires at least one fold")
-        if not refit and len(folds) != 1:
-            raise Error("ValueError: several folds require refit=True")
         if self._uses_probability() != probability:
             raise Error("ValueError: threshold tuning response does not match response_method")
         if grid:
@@ -688,14 +688,34 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             raise Error("ValueError: thresholds must be positive")
         ref features = rebind[NDArray[Self._InputDType]](X)
         var samples = features.shape[0]
-        for index in range(len(folds)):
-            folds[index].validate(samples)
-            if folds[index].train.size == 0 or folds[index].test.size == 0:
-                raise Error("ValueError: threshold folds require nonempty train and test indices")
         if score_weights:
             ref weight = score_weights.value()
             if weight.ndim != 1 or weight.size != samples:
                 raise Error("ValueError: expected one score weight per sample")
+
+        if prefit:
+            comptime if conforms_to(Self.E, Copyable):
+                var model = Self(
+                    self.estimator.copy(), pos_label=self.pos_label.copy(),
+                    response_method=self.response_method.copy(),
+                )
+                var curves = List[_ThresholdCurve[grid_dtype]](capacity=1)
+                curves.append(model._score_held_out[response_dtype, probability, grid_dtype](
+                    X, y, samples, count, grid, score_weights, score,
+                ))
+                var selection = Self._select_cutoff(curves, count, grid)
+                return _ThresholdFit((model^)._take_estimator(), selection^)
+            else:
+                raise Error("TypeError: prefit CV requires a copyable estimator or FrozenEstimator")
+
+        if len(folds) == 0:
+            raise Error("ValueError: threshold tuning requires at least one fold")
+        if not refit and len(folds) != 1:
+            raise Error("ValueError: several folds require refit=True")
+        for index in range(len(folds)):
+            folds[index].validate(samples)
+            if folds[index].train.size == 0 or folds[index].test.size == 0:
+                raise Error("ValueError: threshold folds require nonempty train and test indices")
 
         var final_estimator = self._fit_threshold_estimator(X, y, fit_weights) if refit else (
             self._fit_threshold_fold(features, y, folds[0].train, fit_weights)
@@ -718,10 +738,15 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                 rebind[Self.Input](held_out), self._target_rows(y, fold.test), fold.test.size,
                 count, grid, weights, score,
             ))
+        return _ThresholdFit(final_estimator^, Self._select_cutoff(curves, count, grid))
+
+    @staticmethod
+    def _select_cutoff[dtype: DType](
+        curves: List[_ThresholdCurve[dtype]], count: Int, grid: Optional[NDArray[dtype]],
+    ) raises -> _ThresholdSelection[dtype] where dtype.is_floating_point():
         if grid:
-            ref cutoffs = grid.value()
-            return _ThresholdFit(final_estimator^, _select_threshold(curves, cutoffs))
-        return _ThresholdFit(final_estimator^, _select_threshold(curves, count))
+            return _select_threshold(curves, grid.value())
+        return _select_threshold(curves, count)
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         return self._predict[False](X)
@@ -808,29 +833,41 @@ struct _ThresholdCV(Copyable):
     var count: Int
     var fraction: Optional[Float64]
     var folds: Optional[List[IndexSplit]]
+    var mode: Optional[String]
 
     @implicit
     def __init__(out self, count: Int):
         self.count = count
         self.fraction = None
         self.folds = None
+        self.mode = None
 
     @implicit
     def __init__(out self, fraction: Float64):
         self.count = 0
         self.fraction = fraction
         self.folds = None
+        self.mode = None
 
     @implicit
     def __init__(out self, folds: List[IndexSplit]):
         self.count = 0
         self.fraction = None
         self.folds = Self._copy_folds(folds)
+        self.mode = None
+
+    @implicit
+    def __init__(out self, var mode: String):
+        self.count = 0
+        self.fraction = None
+        self.folds = None
+        self.mode = mode^
 
     def __init__(out self, *, copy: Self):
         self.count = copy.count
         self.fraction = copy.fraction
         self.folds = None
+        self.mode = copy.mode.copy()
         if copy.folds:
             self.folds = Self._copy_folds(copy.folds.value())
 
@@ -871,7 +908,7 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
     InputFeatureCount where conforms_to(E, InputFeatureCount),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
 ):
-    """Tune a cutoff on held-out responses from independent binary classifiers."""
+    """Tune a cutoff on held-out responses from a binary classifier."""
 
     comptime Params = TunedThresholdParams[Self.E]
     comptime Input = Self.E.Input
@@ -1028,20 +1065,21 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
     ) raises where dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         var scoring = self.scoring.or_else(Self._balanced_accuracy)
+        var prefit = Bool(self.cv.mode)
         if self.thresholds.isa[Int]():
             self._store(self._model._fit_tuned_threshold[dtype, probability](
                 X, y, folds, scoring, count=self.thresholds[Int], refit=self.refit,
-                fit_weights=fit_weights, score_weights=score_weights,
+                fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
             ))
         elif self.thresholds.isa[NDArray[DType.float32]]():
             self._store(self._model._fit_tuned_threshold[dtype, probability, DType.float32](
                 X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float32]].view(),
-                refit=self.refit, fit_weights=fit_weights, score_weights=score_weights,
+                refit=self.refit, fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
             ))
         else:
             self._store(self._model._fit_tuned_threshold[dtype, probability, DType.float64](
                 X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float64]].view(),
-                refit=self.refit, fit_weights=fit_weights, score_weights=score_weights,
+                refit=self.refit, fit_weights=fit_weights, score_weights=score_weights, prefit=prefit,
             ))
 
     def _store[dtype: DType](mut self, var fitted: _ThresholdFit[Self.E, dtype]) raises:
@@ -1064,6 +1102,18 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         mut self, X: Self.Input, y: Self.Target,
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
     ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        if self.cv.mode:
+            if self.cv.mode.value() != "prefit":
+                raise Error("ValueError: the only named CV mode is prefit")
+            if self.refit:
+                raise Error("ValueError: cv='prefit' requires refit=False")
+            if not self._model.estimator.__sklearn_is_fitted__():
+                raise Error("NotFittedError: cv='prefit' requires a fitted estimator")
+            if fit_weights:
+                raise Error("ValueError: cv='prefit' accepts score_weights only")
+            self._fit_folds(X, y, List[IndexSplit](), None, score_weights)
+            return
+
         self._model._validate_fit(X, y)
         if self.cv.fraction:
             if not self.random_state:

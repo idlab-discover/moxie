@@ -3,8 +3,9 @@ from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie._labels import StringTarget
 from moxie._random import RandomState
 from moxie.base import clone
+from moxie.frozen import FrozenEstimator
 from moxie.metrics._classification import accuracy_score
-from moxie.model_selection import FixedThresholdClassifier, IndexSplit, ThresholdCVResults, TunedThresholdClassifierCV
+from moxie.model_selection import FixedThresholdClassifier, IndexSplit, ThresholdCVResults, TunedThresholdClassifierCV, select_rows
 from moxie.naive_bayes import GaussianNB, StringDomain
 from moxie.svm import SVC
 from numojo import Item, NDArray, Shape, array
@@ -33,7 +34,7 @@ def emit(name: String, results: ThresholdCVResults, cutoff: Float64, score: Floa
         print(name, results.thresholds[Item(point)], results.scores[Item(point)])
     print(name + "_best", cutoff, score)
 
-def emit_fractional(
+def emit_predictions(
     name: String, model: TunedThresholdClassifierCV[GaussianNB[StringDomain]],
     X: NDArray[DType.float64],
 ) raises:
@@ -92,6 +93,7 @@ def probability_cases(folds: List[IndexSplit]) raises:
         print("explicit_predict", Int(reversed_predictions.get(row) == "zebra"))
 
     fractional_cases(X, y, fit_weights, score_weights)
+    prefit_cases(X, y, score_weights, folds[0])
 
     var defaults = TunedThresholdClassifierCV(GaussianNB[StringDomain](), store_cv_results=True)
     _ = defaults.fit(X, y, sample_weight=fit_weights)
@@ -133,6 +135,60 @@ def probability_cases(folds: List[IndexSplit]) raises:
         _ = model._fit_tuned_threshold[DType.float64, True](X, y, single, string_accuracy)
 
 
+def prefit_cases(
+    X: NDArray[DType.float64], y: StringTarget, score_weights: NDArray[DType.float64],
+    fold: IndexSplit,
+) raises:
+    var train = select_rows(X, fold.train)
+    var validation = select_rows(X, fold.test)
+    var labels = y.values()
+    var train_target = StringTarget(select_rows(labels, fold.train))
+    var target = StringTarget(select_rows(labels, fold.test))
+    var weights = select_rows(score_weights, fold.test)
+    var estimator = GaussianNB[StringDomain]()
+    _ = estimator.fit(train, train_target)
+    var frozen_tuner = TunedThresholdClassifierCV(
+        FrozenEstimator(estimator.copy()), cv="prefit", refit=False, thresholds=9,
+        scoring=string_accuracy,
+    )
+    var tuner = TunedThresholdClassifierCV(
+        estimator^, cv="prefit", refit=False, thresholds=9,
+        scoring=string_accuracy, store_cv_results=True,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = tuner.estimator_()
+    _ = tuner.fit(validation, target, score_weights=weights.copy())
+    emit_predictions("prefit_automatic", tuner, X)
+    var threshold = tuner.best_threshold_()
+    var frozen_clone = clone(frozen_tuner)
+    assert_false(frozen_clone.__sklearn_is_fitted__())
+    _ = frozen_clone.fit(validation, target, score_weights=weights.copy())
+    assert_equal(frozen_clone.best_threshold_(), threshold)
+
+    var fresh = clone(tuner)
+    assert_false(fresh.__sklearn_is_fitted__())
+    with assert_raises(contains="requires a fitted estimator"):
+        _ = fresh.fit(validation, target)
+    with assert_raises(contains="accepts score_weights only"):
+        _ = tuner.fit(validation, target, sample_weight=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+    with assert_raises(contains="one score weight per sample"):
+        _ = tuner.fit(validation, target, score_weights=score_weights.copy())
+    var params = tuner.get_params()
+    params.refit = True
+    with assert_raises(contains="requires refit=False"):
+        _ = tuner.set_params(params).fit(validation, target)
+    params.refit = False
+    params.cv = "unknown"
+    with assert_raises(contains="only named CV mode"):
+        _ = tuner.set_params(params).fit(validation, target)
+    assert_equal(tuner.best_threshold_(), threshold)
+
+    params.cv = "prefit"
+    params.thresholds = array[DType.float32]([0.0, 0.25, 0.5, 0.75, 1.0], [5])
+    _ = tuner.set_params(params).fit(validation, target, score_weights=weights.copy())
+    emit_predictions("prefit_explicit", tuner, X)
+
+
 def fractional_cases(
     X: NDArray[DType.float64], y: StringTarget,
     fit_weights: List[Float64], score_weights: NDArray[DType.float64],
@@ -150,7 +206,7 @@ def fractional_cases(
         _ = tuner.set_params(params).fit(
             X, y, fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
         )
-        emit_fractional(name, tuner, X)
+        emit_predictions(name, tuner, X)
         params.refit = True
 
     var rng = RandomState(42)
@@ -165,7 +221,7 @@ def fractional_cases(
         _ = fresh.set_params(params).fit(
             X, y, rng, fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
         )
-        emit_fractional(name, fresh, X)
+        emit_predictions(name, fresh, X)
         params.refit = True
 
     var threshold = fresh.best_threshold_()

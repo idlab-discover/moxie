@@ -87,9 +87,16 @@ exist before fitting because Mojo structs have fixed fields; they are valid
 only when `__sklearn_is_fitted__()` is true. Inference checks fitted state.
 
 `f_(T)` is a native method that evaluates the fitted interpolator without
-input clipping. Empty queries return empty output. With multiple thresholds,
-NaN queries return NaN and infinite queries follow the fitted out-of-bounds
-behavior. With one threshold, all query values return the fitted constant.
+input clipping. With multiple thresholds, NDArray queries of any rank return
+an owned NDArray with the same shape and dtype. Rank-zero output uses NuMojo's
+read-only scalar wrapper. Strided queries are read in logical order. NaN
+queries return NaN and infinite queries follow the fitted
+out-of-bounds behavior. With one threshold, pass a one-dimensional query to
+receive the fitted constant at every position. Other ranks raise a Mojo
+`Error`, matching the reference callable's rank restriction. Empty accepted
+queries return empty output. The List overload accepts a one-dimensional List
+and returns a List. `predict` and `transform` accept `(n,)` and `(n, 1)` and
+return `(n,)` in both fitted cases.
 
 ### Labeled transforms
 
@@ -299,9 +306,9 @@ for in-place fitting and typed configuration differences.
 `pixi run python tools/isotonic_checks.py test` covers trait conformance,
 validation, clone/copy ownership, repeat fits, 1-D and one-column equivalence,
 strided arrays, direction, bounds, weighted R², and native persistence.
-`pixi run python tools/isotonic_checks.py parity` compares 863 Float64 and
-729 Float32 deterministic cases, including Float32 R² underflow and overflow,
-extreme interpolation in both dtypes,
+`pixi run python tools/isotonic_checks.py parity` compares deterministic
+Float64 and Float32 cases, including Float32 R² underflow and overflow,
+extreme interpolation and scalar and multidimensional `f_` queries in both dtypes,
 both public helpers with Lists and NDArrays, default and labeled transform
 output, scaler pipeline predictions, labeled tables and weighted scoring,
 scoring dense column targets with and without weights directly and through a

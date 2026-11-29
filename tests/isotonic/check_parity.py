@@ -428,6 +428,28 @@ def main():
                     else:
                         assert expected.shape == query.shape and expected.dtype == dtype
                     add("interpolator", x, y, mode, query, expected)
+                for shape, values in (
+                    ((), [0.5]),
+                    ((3, 1), [0, 0.5, 1]),
+                    ((2, 3), [0, 0.5, 1, np.nan, -1, 2]),
+                    ((1, 2, 2), [1, 0.5, 0, np.nan]),
+                    ((0, 2), []),
+                ):
+                    query = np.asarray(values, dtype=dtype).reshape(shape)
+                    try:
+                        result = model.f_(query)
+                    except ValueError as error:
+                        if n == 1 and "broadcast" in str(error):
+                            expected = "rank error"
+                        elif mode == "raise" and "interpolation range" in str(error):
+                            expected = "bounds error"
+                        else:
+                            raise
+                    else:
+                        assert result.shape == shape and result.dtype == dtype
+                        expected = result.ravel()
+                    add("interpolator_shape", x, y, mode, query.ravel(),
+                        ",".join(map(str, shape)) or "-", expected)
 
     pipeline()
     default_output()

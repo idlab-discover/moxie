@@ -27,7 +27,7 @@ from moxie.metadata_routing import (
 from moxie.utils.validation import check_is_fitted
 from moxie.warnings import FitWarning
 from numax.core.libm import log
-from numojo import NDArray, array
+from numojo import NDArray, array, empty
 
 
 trait IsotonicRegressorAPI(FitTransformer, RegressorMixin, TransformerMixin):
@@ -811,9 +811,20 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         return self
 
     def f_(self, T: Self.Input) raises -> Self.Prediction:
+        """Evaluate the fitted interpolator and preserve the query shape."""
         check_is_fitted(self)
-        var predictions = self.f_(_feature(T))
-        return array(predictions, [len(predictions)])
+        if len(self.X_thresholds_) == 1 and T.ndim != 1:
+            # sklearn's single-knot callable repeats the fitted value by the
+            # query's shape, which requires a single repeat count.
+            raise Error("ValueError: single-knot interpolator requires a 1d query")
+        if T.ndim == 0:
+            # NuMojo's vector indexing constructs a populated rank-zero array.
+            return array([self._interpolate(T.item())], [1])[0]
+        var values = T.tolist()
+        var predictions = empty[Self.dtype](T.shape)
+        for i in range(len(values)):
+            predictions.unsafe_set(i, self._interpolate(values[i]))
+        return predictions^
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         check_is_fitted(self)

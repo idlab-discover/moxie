@@ -100,6 +100,22 @@ def check[dtype: DType]() raises:
     _ = fold_clone.set_params(defaults).fit(x, y)
     assert_true(Bool(fold_clone.cv_results_))
 
+    _ = fold_clone.set_params(scoring=String("neg_mean_absolute_error")).fit(x, y, sample_weight=w)
+    var named_clone = clone(fold_clone)
+    assert_false(named_clone.__sklearn_is_fitted__())
+    assert_equal(named_clone.get_params().scoring.value(), String("neg_mean_absolute_error"))
+    _ = named_clone.fit(x, y, sample_weight=2.0)
+    assert_equal(named_clone.alpha_[Float64], fold_clone.alpha_[Float64])
+    assert_equal(named_clone.best_score_[Float64], fold_clone.best_score_[Float64])
+    var held_out = named_clone.cv_results_.value().unsafe_get(0)
+    assert_true(held_out > 3)
+    _ = named_clone.set_params(scoring=String("neg_max_error"))
+    with assert_raises():
+        _ = named_clone.fit(x, y, sample_weight=w)
+    assert_equal(named_clone.cv_results_.value().unsafe_get(0), held_out)
+    _ = named_clone.set_params(defaults).fit(x, y)
+    assert_true(named_clone.cv_results_.value().unsafe_get(0) < 1)
+
 
 def main() raises:
     check[DType.float32]()

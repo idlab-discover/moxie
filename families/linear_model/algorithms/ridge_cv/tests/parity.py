@@ -5,6 +5,7 @@ import sys
 import warnings
 
 import numpy as np
+import sklearn.metrics as metrics
 
 CHILD = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CHILD.parents[1] / 'tools'))
@@ -15,11 +16,34 @@ RIDGE = 'sklearn/linear_model/_ridge.py'
 SPLIT = 'sklearn/model_selection/_split.py'
 VALIDATION = 'sklearn/model_selection/_validation.py'
 SEARCH = 'sklearn/model_selection/_search.py'
+REGRESSION = 'sklearn/metrics/_regression.py'
+SCORER = 'sklearn/metrics/_scorer.py'
+REGRESSION_SCORERS = {
+    'd2_absolute_error_score': 'd2_absolute_error_score',
+    'explained_variance': 'explained_variance_score',
+    'neg_max_error': 'max_error',
+    'neg_mean_absolute_error': 'mean_absolute_error',
+    'neg_mean_absolute_percentage_error': 'mean_absolute_percentage_error',
+    'neg_mean_gamma_deviance': 'mean_gamma_deviance',
+    'neg_mean_poisson_deviance': 'mean_poisson_deviance',
+    'neg_mean_squared_error': 'mean_squared_error',
+    'neg_mean_squared_log_error': 'mean_squared_log_error',
+    'neg_median_absolute_error': 'median_absolute_error',
+    'neg_root_mean_squared_error': 'root_mean_squared_error',
+    'neg_root_mean_squared_log_error': 'root_mean_squared_log_error',
+    'r2': 'r2_score',
+}
 RNG = np.random.default_rng(8149)
 
 
 def compare(driver):
-    print('Pinned sources', io.verify_reference([BASE, RIDGE, SPLIT, VALIDATION, SEARCH]))
+    print('Pinned sources', io.verify_reference([BASE, RIDGE, SPLIT, VALIDATION, SEARCH, REGRESSION, SCORER]))
+    regression = io.load_pinned(REGRESSION, register=True)
+    for name in REGRESSION_SCORERS.values():
+        function = getattr(regression, name)
+        io.pinned_code(function, REGRESSION)
+        setattr(metrics, name, function)
+    scorer = io.load_pinned(SCORER, register=True)
     split = io.load_pinned(SPLIT, register=True)
     io.load_pinned(VALIDATION, register=True)
     search = io.load_pinned(SEARCH, register=True)
@@ -27,6 +51,7 @@ def compare(driver):
     ridge = io.load_pinned(RIDGE, register=True)
     # The support package's public re-export was bound before loading the pinned module.
     ridge.GridSearchCV = search.GridSearchCV
+    ridge.check_scoring = scorer.check_scoring
     io.pinned_code(search.GridSearchCV.fit, SEARCH)
     for function in (ridge.RidgeCV.fit, ridge._BaseRidgeCV.fit, ridge._RidgeGCV.fit, ridge.Ridge.fit):
         io.pinned_code(function, RIDGE)
@@ -97,6 +122,35 @@ def compare(driver):
     add('fold-negative-alpha', X, y, folds=4, store=False, alphas=(-1.0,), reject=True)
     add('fold-invalid-scorer', X, y, folds=4, store=False, scoring='invalid', reject=True)
 
+    scoring_rng = np.random.default_rng(3643)
+    for samples, features in ((21, 5), (8, 12)):
+        X = scoring_rng.normal(size=(samples, features))
+        signal = X[:, 0] - 0.5 * X[:, 1] + scoring_rng.normal(scale=0.3, size=samples)
+        y = 10 + signal
+        Y = np.column_stack([y, 15 + scoring_rng.normal(size=samples)])
+        weights = scoring_rng.uniform(0.2, 3, samples)
+        for scoring in REGRESSION_SCORERS:
+            add(f'loo-{samples}-{scoring}', X, y, scoring=scoring, mode='eigen',
+                weights=None if scoring == 'neg_max_error' else weights, brute=True)
+        add(f'loo-{samples}-joint', X, Y, scoring='neg_root_mean_squared_error',
+            mode='svd', weights=weights, brute=True)
+        add(f'loo-{samples}-per-target', X, Y, scoring='r2', mode='svd',
+            weights=weights, per_target=True, brute=True)
+        add(f'loo-{samples}-per-target-max', X, Y, scoring='neg_max_error',
+            per_target=True, brute=True)
+        add(f'loo-{samples}-scalar-weight', X, y[:, None], scoring='neg_mean_absolute_error',
+            weights=2.0, per_target=True, brute=True)
+        add(f'loo-{samples}-no-intercept', X, signal, scoring='r2',
+            intercept=False, weights=weights, brute=True)
+        add(f'loo-{samples}-no-results', X, y, scoring='neg_mean_absolute_error', store=False)
+    add('loo-invalid-scorer', X, y, scoring='invalid', reject=True)
+    add('loo-weighted-max', X, y, scoring='neg_max_error', weights=weights, reject=True)
+    add('loo-joint-max', X, Y, scoring='neg_max_error', reject=True)
+    add('loo-gamma-domain', X, signal - 10, scoring='neg_mean_gamma_deviance', reject=True)
+    zero_weight = weights.copy()
+    zero_weight[0] = 0
+    add('loo-zero-weight-r2', X, y, scoring='r2', weights=zero_weight, reject=True)
+
     lines = []
     for name, bits, X, y, weights, params, *_ in cases:
         options = dict(mode=params['mode'] or 'none', intercept=int(params['fit_intercept']),
@@ -126,16 +180,19 @@ def compare(driver):
         expected = ridge.RidgeCV(**{k: v for k, v in params.items() if k not in ('mode', 'folds')},
                                  gcv_mode=params['mode'], cv=cv)
         if reject:
-            try:
-                expected.fit(X, y, sample_weight=weights)
-            except ValueError:
-                assert 'ValueError' in actual.get('error', ''), (name, actual)
-            else:
-                raise AssertionError(f'{name} accepted by the reference')
+            with np.errstate(invalid='ignore'):
+                try:
+                    expected.fit(X, y, sample_weight=weights)
+                except (ValueError, TypeError) as error:
+                    category = 'ValueError' if isinstance(error, ValueError) else 'TypeError'
+                    assert category in actual.get('error', ''), (name, actual)
+                else:
+                    raise AssertionError(f'{name} accepted by the reference')
             continue
-        # Native scalar fit weights are expanded once so every fold scorer gets a vector.
+        # Native scalar fit weights are expanded once so named scorers get a vector.
         oracle_weights = np.full(len(y), weights, dtype=X.dtype) if (
-            folds is not None and weights is not None and np.ndim(weights) == 0
+            (folds is not None or params['scoring'] is not None)
+            and weights is not None and np.ndim(weights) == 0
         ) else weights
         with warnings.catch_warnings():
             if folds == len(y):
@@ -174,8 +231,9 @@ def compare(driver):
                 for i in range(len(y)):
                     train = np.arange(len(y)) != i
                     model = ridge.Ridge(alpha=alpha, fit_intercept=params['fit_intercept'], solver='svd')
-                    delta = model.fit(X[train], y[train], sample_weight=w[train]).predict(X[i:i+1])[0] - y[i]
-                    loo.append(w[i] * delta**2)
+                    prediction = model.fit(X[train], y[train], sample_weight=w[train]).predict(X[i:i+1])[0]
+                    prediction = np.asarray(prediction).reshape(np.shape(y[i]))
+                    loo.append(prediction if params['scoring'] else w[i] * (prediction - y[i])**2)
                     refits += 1
                 np.testing.assert_allclose(expected.cv_results_[..., column], loo, rtol=tol, atol=tol, err_msg=name)
     assert distinct > 0, 'cases must exercise distinct per-target winners'

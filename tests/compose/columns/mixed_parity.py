@@ -209,6 +209,9 @@ class CopyProbe(BaseEstimator):
     def fit(self, X, y=None):
         return self
 
+    def __sklearn_is_fitted__(self):
+        return True
+
     def transform(self, X, copy=None):
         output = X.copy()
         if copy is not None:
@@ -224,6 +227,66 @@ class CopyProbe(BaseEstimator):
 
     def set_output(self, *, transform=None):
         return self
+
+
+def check_column_terminal_output():
+    train = pd.DataFrame({
+        "count": np.array([-4, 0, 7, 0, 13], dtype=np.int64),
+        "age": [10.0, np.nan, 30.0, 40.0, 20.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue"]),
+    })
+    test = pd.DataFrame({
+        "age": [35.0, np.nan, 15.0],
+        "color": pd.Categorical(["green", None, "red"]),
+        "count": np.array([0, -4, 13], dtype=np.int64),
+    })
+    with config_context(enable_metadata_routing=True):
+        probe = CopyProbe().set_transform_request(copy="branch_copy")
+        columns = compose.ColumnTransformer([
+            ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"),
+                                           data.StandardScaler(), probe),
+             compose.make_column_selector(dtype_include="number")),
+            ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
+             compose.make_column_selector(dtype_include="category")),
+        ])
+        wrapped = pipeline.make_pipeline("passthrough", columns)
+        io.pinned_code(wrapped.transform, PIPELINE)
+        io.pinned_code(columns.transform, COMPOSE)
+        wrapped.fit(train)
+        with np.testing.assert_raises(TypeError):
+            wrapped.transform(test, branch_copy=True, unknown=False)
+        default = wrapped.transform(test, branch_copy=False)
+        assert isinstance(default, np.ndarray)
+        wrapped.set_output(transform="pandas").fit(train)
+        labeled_true = wrapped.transform(test, branch_copy=True)
+        labeled_false = wrapped.transform(test, branch_copy=False)
+        unrouted = wrapped.transform(test)
+        names = wrapped.get_feature_names_out().tolist()
+        for value in (labeled_true, labeled_false, unrouted):
+            assert isinstance(value, pd.DataFrame)
+            assert value.columns.tolist() == names
+            assert value.index.equals(test.index)
+        assert labeled_true.iloc[0, 1] == 10.0
+        assert labeled_false.iloc[0, 1] == -10.0
+
+    case = "column_terminal_output"
+    output = io.run(ROOT, BUILD / case, capture=True).stdout
+    actual = io.parse_results(output)[case]
+    expected = {
+        "default_false": default,
+        "explicit_true": labeled_true.to_numpy(),
+        "configured_false": labeled_false.to_numpy(),
+        "explicit_true_mutable": labeled_true.to_numpy(),
+        "unrouted": unrouted.to_numpy(),
+    }
+    errors = []
+    for name, value in expected.items():
+        errors.append(io.close(actual[name][:, :2], value[:, :2], 1e-12, 1e-12, name))
+        np.testing.assert_array_equal(actual[name][:, 2:], value[:, 2:])
+    actual_names = [line.split("|")[1] for line in output.splitlines() if line.startswith("name|")]
+    assert actual_names == names
+    print(f"{case}: {len(expected)} outputs matched, names and one-hot values exact, "
+          f"maximum numeric error {max(errors):.3g}")
 
 
 def check_mixed_integer_columns():
@@ -1157,6 +1220,7 @@ if __name__ == "__main__":
     check_categorical_imputation("mixed_numeric_impute", numeric=True)
     check_mixed_float_columns()
     check_mixed_integer_columns()
+    check_column_terminal_output()
     check_column_training_copy()
     check_supervised_training_metadata()
     check_mixed_boolean_columns()

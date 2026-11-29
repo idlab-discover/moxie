@@ -1,13 +1,20 @@
 from std.testing import assert_equal, assert_raises
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
-from moxie.impute import MixedStringSimpleImputer, StringMatrix, StringSimpleImputer
+from moxie.impute import MixedStringSimpleImputer, StringImputationResult, StringMatrix, StringSimpleImputer
 
 
 def labeled_fit[T: LabeledTransformer](
     mut model: T, X: T.Input,
 ) raises -> T.LabeledOutput where conforms_to(T.Target, Deinitable):
     return model.fit_transform_table(X)
+
+
+def configured_fit[T: ConfigurableTransformOutput](
+    mut model: T, X: T.Input, mode: String,
+) raises -> T.TransformOutput where conforms_to(T.Target, Deinitable):
+    _ = model.set_output(transform=mode)
+    return model.fit_transform_output(X)
 
 
 def emit(table: ColumnTable[DType.float64]) raises:
@@ -25,23 +32,55 @@ def emit(table: ColumnTable[DType.float64]) raises:
                 print(Int(values.unsafe_get(i)))
 
 
+def emit(result: StringImputationResult) raises:
+    print(result.shape[0], result.shape[1])
+    for i in range(result.shape[0]):
+        for j in range(result.values.columns()):
+            print(result.values.get(i, j).value())
+        for k in range(result.indicators.shape[1]):
+            print(Int(result.indicators.unsafe_get(i * result.indicators.shape[1] + k)))
+
+
 def main() raises:
+    comptime Table = ColumnTable[DType.float64]
     comptime assert not conforms_to(MixedStringSimpleImputer, LabeledTransformer)
+    comptime assert not conforms_to(MixedStringSimpleImputer, ConfigurableTransformOutput)
     var X = StringMatrix(["blue", None, "x", None, None, "y", "amber", None, "x"], 3, 3)
     var query = StringMatrix([None, "new", None, "", None, "z"], 2, 3)
     var model = StringSimpleImputer(strategy="most_frequent", add_indicator=True, copy=False)
     with assert_raises(contains="NotFittedError"):
         _ = model.transform_table(query)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_output(query)
+    var default_result = model.fit_transform_output(X)
+    emit(default_result[StringImputationResult])
+    var configured = configured_fit(model, X, "table")
+    emit(configured[Table])
     var owned = labeled_fit(model, X)
     emit(owned)
     model.fit_named(X, ["color", "empty", "label"])
     emit(model.transform_table(query))
+    assert_equal(model.transform(query).values.columns(), 2)
+    _ = model.set_output()
+    with assert_raises(contains="output must be 'default' or 'table'"):
+        _ = model.set_output(transform="pandas")
+    var named = model.transform_output(query)
+    emit(named[Table])
+    var cloned = clone(model)
+    with assert_raises(contains="NotFittedError"):
+        _ = cloned.transform_output(query)
+    _ = cloned.set_params(copy=True)
+    var cloned_result = cloned.fit_transform_output(X)
+    emit(cloned_result[Table])
+    var reset = model.set_output(transform="default").transform_output(query)
+    emit(reset[StringImputationResult])
     with assert_raises(contains="NotFittedError"):
         _ = clone(model).transform_table(query)
-    assert_equal(model.transform(query).values.columns(), 2)
     assert_equal(X.get(0, 0).value(), "blue")
     X.set(0, 0, "changed")
     assert_equal(owned.string_column(0)[0], "blue")
+    assert_equal(configured[Table].string_column(0)[0], "blue")
+    assert_equal(default_result[StringImputationResult].values.get(0, 0).value(), "blue")
     assert_equal(owned.schema().names[0], "x0")
 
     var constant = StringSimpleImputer(
@@ -51,10 +90,16 @@ def main() raises:
 
     var empty = StringSimpleImputer(strategy="most_frequent")
     var missing = StringMatrix([None, None], 2, 1)
-    emit(empty.fit_transform_table(missing))
+    var empty_result = empty.set_output(transform="table").fit_transform_output(missing)
+    emit(empty_result[Table])
     var indicator_only = StringSimpleImputer(strategy="most_frequent", add_indicator=True)
-    emit(indicator_only.fit_transform_table(missing))
+    var indicator_result = indicator_only.set_output(transform="table").fit_transform_output(missing)
+    emit(indicator_result[Table])
 
     model.fit_named(X, ["color", "empty", "missingindicator_color"])
     with assert_raises(contains="unique"):
         _ = model.transform_table(query)
+    _ = model.set_output(transform="table")
+    with assert_raises(contains="unique"):
+        _ = model.transform_output(query)
+    assert_equal(model.transform(query).values.columns(), 2)

@@ -133,6 +133,7 @@ struct StringSimpleParams(Copyable, Movable):
 
 struct _StringSimpleImputer[mixed_output: Bool](
     Imputer, Copyable, Movable, LabeledTransformer where not mixed_output,
+    ConfigurableTransformOutput where not mixed_output,
 ):
     """Impute strings, with opt-in typed support for numeric zero fills."""
 
@@ -142,7 +143,9 @@ struct _StringSimpleImputer[mixed_output: Bool](
     comptime Values = _StringCells[Self.mixed_output]
     comptime Transformed = _StringResult[Self.mixed_output]
     comptime LabeledOutput = ColumnTable[DType.float64]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     var _params: Self.Params
+    var _table_output: Bool
     var _layout: FeatureLayout
     var statistics_: List[Optional[Self.Values.Cell]]
     var indicator_: Optional[MissingIndicator[DType.float64]]
@@ -152,6 +155,7 @@ struct _StringSimpleImputer[mixed_output: Bool](
 
     def __init__(out self, *, missing_values: Optional[String] = None, strategy: String = "mean", fill_value: Optional[String] = None, copy: Bool = True, add_indicator: Bool = False, keep_empty_features: Bool = False):
         self._params = Self.Params(missing_values=missing_values, strategy=strategy, fill_value=fill_value, copy=copy, add_indicator=add_indicator, keep_empty_features=keep_empty_features)
+        self._table_output = False
         self._layout = FeatureLayout()
         self.statistics_ = []
         self.indicator_ = None
@@ -169,7 +173,9 @@ struct _StringSimpleImputer[mixed_output: Bool](
         ref[origin] self,
         ref[params_origin] params: Self.Params,
     ) raises -> ref[self] Self:
+        var table_output = self._table_output
         self = Self(missing_values=params.missing_values, strategy=params.strategy, fill_value=params.fill_value, copy=params.copy_input, add_indicator=params.add_indicator, keep_empty_features=params.keep_empty_features)
+        self._table_output = table_output
         return self
 
     def _updated_params(self, *, strategy: Optional[String] = None, copy: Optional[Bool] = None, add_indicator: Optional[Bool] = None, keep_empty_features: Optional[Bool] = None) raises -> Self.Params:
@@ -206,6 +212,7 @@ struct _StringSimpleImputer[mixed_output: Bool](
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         _ = result.set_params(self._params)
+        result._table_output = self._table_output
         return result^
 
     def as_categorical(
@@ -325,7 +332,9 @@ struct _StringSimpleImputer[mixed_output: Bool](
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput where not Self.mixed_output:
         """Return retained text features followed by Boolean indicator columns."""
-        var result = self.transform(X)
+        return self._label_output(self.transform(X))
+
+    def _label_output(self, result: Self.Transformed) raises -> Self.LabeledOutput where not Self.mixed_output:
         var names = self.get_feature_names_out()
         var rows = result.values.rows()
         var width = result.values.columns()
@@ -346,6 +355,29 @@ struct _StringSimpleImputer[mixed_output: Bool](
     ) raises -> Self.LabeledOutput where not Self.mixed_output:
         _ = self.fit(X, y)
         return self.transform_table(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self where not Self.mixed_output:
+        """Select the container returned by the runtime transform methods."""
+        if transform:
+            var mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error(t"ValueError: StringSimpleImputer output must be 'default' or 'table', got '{mode}'")
+            self._table_output = mode == "table"
+        return self
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput where not Self.mixed_output:
+        var result = self.transform(X)
+        if self._table_output:
+            return Self.TransformOutput(self._label_output(result))
+        return Self.TransformOutput(result^)
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where not Self.mixed_output:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> StringMatrix:
         self._layout.state.check_features(self.n_features_in_)

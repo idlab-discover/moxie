@@ -120,12 +120,25 @@ The owned `ColumnTable[DType.float64]` stores retained values as raw UTF-8
 columns and appends fitted indicator columns as Boolean arrays. The Float64
 type parameter describes the empty dense backing block. The table preserves
 positional rows even when every feature is dropped. Names must be unique.
+
+`StringSimpleImputer` also implements `ConfigurableTransformOutput`.
+Call `set_output(transform="table")` to select the native table or
+`set_output(transform="default")` to select the owned `StringImputationResult`.
+`fit_transform_output(X)` and `transform_output(X)` return a
+`Variant[StringImputationResult, ColumnTable[DType.float64]]`. The default
+result keeps text values and Boolean indicators in separate typed blocks.
+Calling `set_output()` keeps the current selection, and other mode names raise
+`ValueError`. Cloning, refitting, and parameter updates preserve the selection.
+Typed compositions continue to use the result of `fit_transform` and
+`transform`.
+
 Use the typed result of `MixedStringSimpleImputer.transform` for columns
 that can contain both text and integer zero.
 
 The [labeled string parity runner](../tests/integration/labeled_string_parity.py)
-compares the matching Mojo driver with the pinned scikit-learn pandas output.
-It checks exact shapes, names, string values and Boolean indicators.
+compares the matching Mojo driver with the pinned scikit-learn default and
+pandas outputs. It checks exact shapes, table names, string values and Boolean
+indicators.
 
 With the locked toolchain and pandas installed for the reference check, run
 from the repository root:

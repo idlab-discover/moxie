@@ -1,4 +1,4 @@
-"""Check dense forest selectors with the source-built, pinned sklearn oracle."""
+"""Check dense tree and forest selectors with the source-built sklearn oracle."""
 import argparse
 import json
 from pathlib import Path
@@ -25,13 +25,21 @@ CASES = (
     ("RFE", "RandomForestRegressor", "float64", "regression"),
     ("SelectFromModel", "ExtraTreesRegressor", "float32", "regression"),
 )
+GENERIC_CASES = (
+    ("RFE", "DecisionTreeRegressor", "float32", "regression"),
+    ("SelectFromModel", "RandomForestClassifier", "float32", "string"),
+    ("RFE", "ExtraTreesClassifier", "float32", "int64"),
+    ("RFECV", "RandomForestClassifier", "float32", "string"),
+    ("RFECV", "RandomForestRegressor", "float64", "regression"),
+)
 
 HEADER = """\
 import numojo as nm
 from moxie._labels import StringTarget
-from moxie.base import clone
+from moxie.base import ClassifierMixin, ProbabilityPredictor, RegressorMixin, clone
 from moxie.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor
-from moxie.feature_selection import DenseSupervisedCV, FeatureCount, ForestImportance, RFE, RFECV, SelectFromModel, SequentialCV
+from moxie.feature_selection import DenseFeatureImportance, DenseSupervisedCV, FeatureCount, ForestImportance, RFE, RFECV, SelectFromModel, SequentialCV
+from moxie.tree import DecisionTreeRegressor
 from std.math import isnan, nan
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
@@ -70,7 +78,7 @@ def fixture(dtype, domain):
     return X, y, weights
 
 
-def source(case, X, y, weights):
+def source(case, X, y, weights, *, generic=False):
     selector, model, dtype, domain = case
     if domain == "string":
         model_type = f"{model}[string_labels=True]"
@@ -81,7 +89,10 @@ def source(case, X, y, weights):
     else:
         model_type = f"{model}[DType.float64]" if dtype == "float64" else model
         target = f"nm.array[DType.float64]({y.tolist()}, [{len(y)}])"
-    constructor = f"{model_type}(n_estimators=5, max_features=1.0, max_depth=2, bootstrap=False, random_state=11)"
+    options = "max_depth=2, random_state=11"
+    if model != "DecisionTreeRegressor":
+        options += ", max_features=1.0, n_estimators=5, bootstrap=False"
+    constructor = f"{model_type}({options})"
     code = [HEADER]
 
     def add(line):
@@ -95,7 +106,17 @@ def source(case, X, y, weights):
         backing = [0.0, *weights[::-1].tolist()]
         add(f"var backing = nm.array[DType.{dtype}]({backing}, [{len(backing)}])")
         add(f"var weights = backing.view_with_layout(nm.Shape({len(X)}), nm.NDArrayStrides(-1), {len(X)})")
-    add(f"var adapter = ForestImportance({constructor})")
+    if generic:
+        add(f"var candidate = {constructor}")
+        add(f"var adapter = DenseFeatureImportance[type_of(candidate), DType.{dtype}, allow_nan=True](candidate^)")
+        trait = "RegressorMixin" if domain == "regression" else "ClassifierMixin"
+        add(f"comptime assert conforms_to(type_of(adapter), {trait})")
+        if domain == "regression":
+            add("comptime assert not conforms_to(type_of(adapter), ProbabilityPredictor)")
+        add('with assert_raises(contains="NotFittedError"):')
+        add("    _ = adapter.predict(X)")
+    else:
+        add(f"var adapter = ForestImportance({constructor})")
     add('with assert_raises(contains="NotFittedError"):')
     add('    _ = adapter.importances("auto")')
     add('with assert_raises(contains="requires y"):')
@@ -151,7 +172,8 @@ def source(case, X, y, weights):
         predictor = "fitted" if selector == "SelectFromModel" else "model"
         add(f"dump({predictor}.predict_proba(X))")
         add(f"dump({predictor}.predict_log_proba(X))")
-        add(f'{"dump_list" if domain == "string" else "dump"}({predictor}.classes_())')
+        classes = "fitted.model.classes_" if generic else f"{predictor}.classes_()"
+        add(f'{"dump_list" if domain == "string" else "dump"}({classes})')
     if selector == "RFECV":
         add("var results = model.cv_results_()")
         add('dump_list(results["n_features"][List[Int]])')
@@ -165,15 +187,17 @@ def source(case, X, y, weights):
 
 def compare(case, X, y, weights, stdout):
     import sklearn
-    from sklearn import ensemble, feature_selection
+    from sklearn import ensemble, feature_selection, tree
 
     assert ORACLE in Path(sklearn.__file__).parents, sklearn.__file__
     receipt = ROOT / "families/ensemble/docs/private/forest_engine/oracle-build.json"
     assert json.loads(receipt.read_text())["revision"] == REVISION
     selector, forest, dtype, domain = case
-    model = getattr(ensemble, forest)(
-        n_estimators=5, max_features=1.0, max_depth=2, bootstrap=False, random_state=11
-    )
+    options = dict(max_features=1.0, max_depth=2, random_state=11)
+    if forest == "DecisionTreeRegressor":
+        model = tree.DecisionTreeRegressor(**options)
+    else:
+        model = getattr(ensemble, forest)(n_estimators=5, bootstrap=False, **options)
     if selector == "SelectFromModel":
         reference = feature_selection.SelectFromModel(model, importance_getter="feature_importances_")
     elif selector == "RFE":
@@ -244,17 +268,22 @@ def main():
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--build-only", action="store_true")
     action.add_argument("--compare-only", action="store_true")
+    parser.add_argument("--generic-only", action="store_true", help="check only the generic adapter")
     args = parser.parse_args()
     assert subprocess.check_output(["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True).strip() == REVISION
     OUTPUT.mkdir(parents=True, exist_ok=True)
     total = 0
-    for case in CASES:
+    cases = [(case, True) for case in GENERIC_CASES]
+    if not args.generic_only:
+        cases = [(case, False) for case in CASES] + cases
+    for case, generic in cases:
         selector, forest, dtype, domain = case
         X, y, weights = fixture(dtype, domain)
-        binary = OUTPUT / f"{selector}-{forest}"
+        prefix = "generic-" if generic else ""
+        binary = OUTPUT / f"{prefix}{selector}-{forest}"
         if not args.compare_only:
             driver = binary.with_suffix(".mojo")
-            driver.write_text(source(case, X, y, weights))
+            driver.write_text(source(case, X, y, weights, generic=generic))
             with binary.with_suffix(".log").open("w") as log:
                 try:
                     subprocess.run(compiler_command([
@@ -266,7 +295,8 @@ def main():
         if not args.build_only:
             count = compare(case, X, y, weights, subprocess.check_output([binary], text=True))
             total += count
-            print(f"PASS {selector}/{forest}/{dtype}/{domain} ({count} comparisons)", flush=True)
+            adapter = "generic" if generic else "dedicated"
+            print(f"PASS {adapter}/{selector}/{forest}/{dtype}/{domain} ({count} comparisons)", flush=True)
     if not args.build_only:
         print(f"PASS forest selector parity ({total} comparisons)")
 

@@ -106,17 +106,39 @@ importance dtype, including Float64 importances for Float32 input. Transformed
 features keep the input dtype. The adapter's `feature_importances()` accessor
 returns the input dtype and `selection_importances()` returns the native
 importance dtype. The fitted model is available through `selector.estimator_().model`.
-Optional weights use the selector's dtype and are forwarded to models with
-a matching or Float64 weighted-fit overload. Set the `allow_nan=True` type
+Optional fit and score weights use the selector's dtype. The adapter forwards
+weights of the model's dtype and widens Float32 weights for models that take
+Float64 weights. Set the `allow_nan=True` type
 parameter for a model configuration that supports missing inputs. The flag
 controls selector transformation and the model still validates fitting inputs.
 A fitted copy supports `prefit=True`.
 
-RandomForest and ExtraTrees classifiers and regressors also support
-`DenseFeatureImportance` with `SelectFromModel`. For example, pass
-`DenseFeatureImportance[RandomForestClassifier, DType.float32, allow_nan=True](model)`
-for a default RandomForest classifier. Use `ForestImportance` when a selector
-also needs prediction, scoring or class labels.
+The adapter preserves the wrapped model's typed prediction, scoring,
+classifier/regressor, probability and decision capabilities. Use it with RFE
+for prediction after elimination, or with `DenseSupervisedCV` for RFECV when
+the model scores. RandomForest and ExtraTrees classifiers and regressors can
+use the same adapter.
+
+```mojo
+from moxie.ensemble import RandomForestClassifier
+from moxie.feature_selection import DenseFeatureImportance, DenseSupervisedCV, RFECV
+
+comptime Model = RandomForestClassifier[]
+comptime Adapter = DenseFeatureImportance[Model, DType.float32, allow_nan=True]
+var selector = RFECV[DenseSupervisedCV[Adapter, DType.float32]](
+    Adapter(Model(random_state=11)),
+)
+_ = selector.fit(X, y)
+var predictions = selector.predict(X)
+```
+
+Probability responses use the wrapped model's native type, such as a list
+of probability arrays for trees. Classifiers implementing the shared
+`ClassifierClasses` trait also expose `classes_()` through the adapter and
+recursive selectors. The dedicated `ForestImportance` and
+`DecisionTreeClassifierImportance` adapters expose ordered class labels for
+their respective models, and `DecisionTreeClassifierImportance` returns a
+single probability matrix.
 
 `DecisionTreeClassifierImportance` supports single-output classification.
 Its `feature_importances()` returns the selector's declared dtype.
@@ -170,12 +192,14 @@ All three selectors read the owned Float64 vector through
 The adapter preserves fitted state when copied for `prefit=True` and starts
 unfitted when cloned.
 
-The focused forest parity driver checks selection, predictions, class order,
-weighted fitting, and three-fold RFECV with the source-built oracle. From the
+The focused tree and forest parity driver checks selection, predictions, class
+order, weighted fitting and three-fold RFECV with the source-built oracle. From the
 assembled root, run `python families/ensemble/tools/prepare_oracle.py`, then
 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python tests/feature_selection/parity_forest_importance.py --build-only`
 with the locked Mojo on PATH. Compare the outputs with
 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 families/ensemble/builds/oracle-env/bin/python tests/feature_selection/parity_forest_importance.py --compare-only`.
+Pass `--generic-only` to both runs to check `DenseFeatureImportance` with a
+decision-tree regressor and forest classifiers and regressors.
 Masks, ranks, shapes, and labels are exact. Comparisons of floating-point
 values use relative tolerance `2e-6` and absolute tolerance `2e-7` for forest
 reductions and the Float32 importance conversion.

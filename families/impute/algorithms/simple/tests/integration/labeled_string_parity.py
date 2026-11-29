@@ -1,8 +1,10 @@
 """Compare labeled string imputation with the pinned SimpleImputer."""
 
+import importlib.util
 from pathlib import Path
 import subprocess
 import sys
+from unittest.mock import patch
 import warnings
 
 import numpy as np
@@ -10,7 +12,7 @@ import pandas as pd
 from sklearn.base import clone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from oracle import load
+from oracle import SOURCE, load
 
 
 def compare(records, expected):
@@ -38,13 +40,58 @@ def compare_default(records, expected):
             assert next(records) == value
 
 
+def compare_mixed(records, expected):
+    if isinstance(expected, pd.DataFrame):
+        assert [next(records) for _ in expected.columns] == expected.columns.tolist()
+    assert tuple(map(int, next(records).split())) == expected.shape
+    for value in np.asarray(expected).flat:
+        kind, payload = next(records).split(" ", 1)
+        if isinstance(value, (bool, np.bool_)):
+            assert kind == "bool" and int(payload) == int(value)
+        elif isinstance(value, str):
+            assert kind == "string" and payload == value
+        else:
+            assert isinstance(value, (int, np.integer))
+            assert kind == "int" and int(payload) == value
+
+
+def check_mixed(reference, records):
+    X = np.array([["red", np.nan], ["blue", np.nan], [np.nan, np.nan]], dtype=object)
+    query = np.array([[np.nan, "0"], ["", np.nan]], dtype=object)
+    names = ["color", "empty"]
+    model = reference(
+        strategy="most_frequent", keep_empty_features=True, add_indicator=True, copy=False,
+    )
+    compare_mixed(records, model.fit_transform(X.copy()))
+    model.set_output(transform="pandas")
+    compare_mixed(records, model.fit_transform(X.copy()))
+    compare_mixed(records, model.fit_transform(X.copy()))
+    model.fit(pd.DataFrame(X.copy(), columns=names))
+    named_query = pd.DataFrame(query.copy(), columns=names)
+    compare_mixed(records, model.set_output().transform(named_query.copy()))
+    compare_mixed(records, model.transform(named_query.copy()))
+    compare_mixed(records, clone(model).set_params(copy=True).fit_transform(X.copy()))
+    compare_mixed(records, model.set_output(transform="default").transform(named_query.copy()))
+
+    dropped = reference(strategy="most_frequent").set_output(transform="pandas")
+    compare_mixed(records, dropped.fit_transform(np.full((2, 1), np.nan, dtype=object)))
+
+
 def main(binary):
     reference = load().SimpleImputer
+    wrapper = "sklearn/utils/_set_output.py"
+    subprocess.run(["git", "-C", SOURCE, "diff", "HEAD", "--exit-code", "--", wrapper], check=True)
+    spec = importlib.util.spec_from_file_location("sklearn.utils._pinned_set_output", SOURCE / wrapper)
+    pinned = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pinned)
     records = iter(subprocess.check_output([binary], text=True).splitlines())
     X = np.array([["blue", np.nan, "x"], [np.nan, np.nan, "y"], ["amber", np.nan, "x"]], dtype=object)
     query = [[np.nan, "new", np.nan], ["", np.nan, "z"]]
     names = ["color", "empty", "label"]
-    with warnings.catch_warnings():
+    with (
+        patch("sklearn.utils._set_output._wrap_data_with_container", pinned._wrap_data_with_container),
+        warnings.catch_warnings(),
+    ):
         warnings.simplefilter("ignore", UserWarning)
         model = reference(strategy="most_frequent", add_indicator=True, copy=False)
         compare_default(records, model.fit_transform(X.copy()))
@@ -67,8 +114,10 @@ def main(binary):
         for add_indicator in (False, True):
             empty = reference(strategy="most_frequent", add_indicator=add_indicator)
             compare(records, empty.set_output(transform="pandas").fit_transform(missing))
+        check_mixed(reference, records)
     assert next(records, None) is None
     print("PASS: 8 table and 2 default string imputer comparisons with exact values, shapes and table names")
+    print("PASS: 6 named and 2 default mixed-string comparisons with exact cell types, values, shapes and names")
 
 
 if __name__ == "__main__":

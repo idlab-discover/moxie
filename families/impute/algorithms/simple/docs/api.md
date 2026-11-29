@@ -132,13 +132,25 @@ Calling `set_output()` keeps the current selection, and other mode names raise
 Typed compositions continue to use the result of `fit_transform` and
 `transform`.
 
-Use the typed result of `MixedStringSimpleImputer.transform` for columns
-that can contain both text and integer zero.
+`MixedStringSimpleImputer` implements both output traits for the same
+`StringMatrix` input. Its `LabeledOutput` has a `result` field of type
+`MixedStringSimpleImputer.Transformed` and an owned `names` list. This
+native named result keeps the original tagged string or integer cells and
+the Boolean indicator block, including when a single column contains both
+`"0"` and integer `0`. Names follow the value columns and then the
+indicators, and must be unique. Rows are positional.
+
+Call `transform_table` or `fit_transform_table` to obtain that result directly.
+For runtime selection, use `set_output(transform="table")` with
+`transform_output` or `fit_transform_output`. The variant arms are
+`MixedStringSimpleImputer.Transformed` (the `"default"` mode) and
+`MixedStringSimpleImputer.LabeledOutput` (the `"table"` mode). The
+selection follows the same lifecycle as for `StringSimpleImputer`.
 
 The [labeled string parity runner](../tests/integration/labeled_string_parity.py)
 compares the matching Mojo driver with the pinned scikit-learn default and
-pandas outputs. It checks exact shapes, table names, string values and Boolean
-indicators.
+pandas outputs. It checks exact shapes, output names, string values, integer
+zeros and Boolean indicators.
 
 With the locked toolchain and pandas installed for the reference check, run
 from the repository root:

@@ -1303,9 +1303,13 @@ struct _NumericCalibrationSchema[
     comptime Model = CalibratedNumericClassifierCV[Self.E, Self.label_dtype]
     comptime _EngineSchema = _CalibrationSchema[Self.Codec]
     comptime _ListDomain = Self.Model._Adapter._domain
+    # The archive container has no Boolean array payload.
+    comptime _WireDType = DType.int64 if Self.label_dtype == DType.bool else Self.label_dtype
     comptime TypeId: StaticString = (
         ("moxie.calibration.CalibratedNumericClassifierCV.List/"
          if Self._ListDomain.supported
+         else "moxie.calibration.CalibratedNumericClassifierCV.Boolean/"
+         if Self.label_dtype == DType.bool
          else "moxie.calibration.CalibratedNumericClassifierCV/")
         + Self.Codec.TypeId
     )
@@ -1345,7 +1349,13 @@ struct _NumericCalibrationSchema[
 
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var shape: List[Int] = [len(values)]
-        archive.add_array[Self.label_dtype]("classes_", shape, values)
+        comptime if Self.label_dtype == DType.bool:
+            var codes = List[Int64](capacity=len(values))
+            for label in values:
+                codes.append(label.cast[DType.int64]())
+            archive.add_array[DType.int64]("classes_", shape, codes)
+        else:
+            archive.add_array[Self.label_dtype]("classes_", shape, values)
         var writer = BinaryWriter()
         _write_child(
             writer, archive, "calibration/",
@@ -1363,11 +1373,15 @@ struct _NumericCalibrationSchema[
         ref payload = archive.payloads[0]
         if payload.name != "classes_" or len(payload.shape) != 1:
             raise Error("ModelSchemaError: numeric calibration classes must be a vector")
-        var values = payload.values[Self.label_dtype]()
-        Self._check_label_order(values)
-        var classes = NDArray[Self.label_dtype](Shape(len(values)))
-        for i in range(len(values)):
-            classes[Item(i)] = values[i]
+        var wire_values = payload.values[Self._WireDType]()
+        Self._check_label_order(wire_values)
+        var classes = NDArray[Self.label_dtype](Shape(len(wire_values)))
+        for i in range(len(wire_values)):
+            var value = wire_values[i]
+            comptime if Self.label_dtype == DType.bool:
+                if value != 0 and value != 1:
+                    raise Error("ModelSchemaError: Boolean calibration classes must be 0 or 1")
+            classes[Item(i)] = value.cast[Self.label_dtype]()
 
         var reader = BinaryReader(Span(archive.manifest))
         var array_index = 1
@@ -1403,7 +1417,7 @@ struct _NumericCalibrationSchema[
                 raise Error("ModelSchemaError: invalid numeric calibration class code")
 
     @staticmethod
-    def _check_label_order(values: List[Scalar[Self.label_dtype]]) raises:
+    def _check_label_order[dtype: DType](values: List[Scalar[dtype]]) raises:
         for i in range(1, len(values)):
             if not (values[i - 1] < values[i]):
                 raise Error("ModelSchemaError: invalid numeric calibration class order")

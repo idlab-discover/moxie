@@ -107,6 +107,17 @@ Float32-feature base estimator and with its frozen counterpart. It compares
 restored class order, predictions and probabilities for weighted sigmoid and
 isotonic calibration. See [the typed archive schemas](../calibration/family.md#native-model-files).
 
+The Boolean-label fixture checks weighted sigmoid and isotonic calibration,
+exact class order and predictions, and fitted and unfitted archive round
+trips for all five classifiers. It also covers a frozen GaussianNB.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  tests/naive_bayes/calibration/boolean_parity_runner.mojo -o builds/nb-boolean-calibration
+"${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
+  tests/naive_bayes/calibration/boolean_parity.py builds/nb-boolean-calibration
+```
+
 To check native string-label archives against scikit-learn, compile the scoped
 runner against the assembled current sources and run the oracle with the
 pinned validation environment.

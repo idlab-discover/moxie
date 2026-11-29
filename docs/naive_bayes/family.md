@@ -329,7 +329,7 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   `IncrementalCVAdapter`. See `notebooks/naive_bayes/plot_learning_curve.ipynb`.
 - `moxie.calibration.adapt_classifier` wraps all five Naive Bayes classifiers
   with Float32 or Float64 trait inputs and either the default integer label
-  domain or `NumericDomain` with Int64, Float32, or Float64 labels. For example, use
+  domain or `NumericDomain` with Boolean, Int64, Float32, or Float64 labels. For example, use
   `CalibratedClassifierCV(adapt_classifier(GaussianNB[NumericDomain[DType.float64]]()), cv=2)`.
   Calibration takes integral labels in a Float64 vector in the range
   ±(2⁵³ − 1). It converts targets to the estimator's label representation
@@ -346,8 +346,10 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   container and dtype. For example, a Pipeline ending in
   `MultinomialNB[NumericDomain[DType.float32], DType.float32]()` accepts
   Float32 label arrays and returns Float32 classes and predictions. Its
-  calibrator returns Float64 probabilities. Use the typed metadata dictionary
-  to route independent classifier and calibration weights.
+  calibrator returns Float64 probabilities. With `NumericDomain[DType.bool]`,
+  the native calibrator accepts Boolean label arrays and returns Boolean
+  classes and predictions. Use the typed metadata dictionary to route
+  independent classifier and calibration weights.
 - For a `StringDomain` classifier, construct
   `CalibratedStringClassifierCV(GaussianNB[StringDomain](), cv=2)` from
   `moxie.calibration`. The same constructor accepts the other four classifiers

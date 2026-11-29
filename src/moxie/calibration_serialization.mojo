@@ -20,6 +20,7 @@ from ._calibration_estimator import (
 )
 from ._calibration_splits import CalibrationCV, CalibrationSplit
 from ._classifier_targets import NumericListTarget
+from ._discriminant_analysis._labels import ClassLabel
 from ._labels import StringTarget, encode_column
 from ._naive_bayes_dense import ClassDomain
 from .base import ClassifierClasses
@@ -266,7 +267,11 @@ struct _LinearSVCCodec[
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(LinearSVCSchema[Self.Label].decode(archive))
+        var estimator = LinearSVCSchema[Self.Label].decode(archive)
+        comptime if Self.Label == String:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -294,9 +299,11 @@ struct _FrozenLinearSVCCodec[
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier[Self.Label](
-            FrozenEstimator(LinearSVCSchema[Self.Label].decode(archive))
-        )
+        var estimator = FrozenEstimator(LinearSVCSchema[Self.Label].decode(archive))
+        comptime if Self.Label == String:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier[Self.Label](estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -674,104 +681,144 @@ struct _FrozenCategoricalNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
         return adapter.estimator().estimator().n_features_in_
 
 
-struct _LDACodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[LinearDiscriminantAnalysis[]]
+struct _LDACodec[dtype: DType = DType.float64, L: ClassLabel = Int](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[LinearDiscriminantAnalysis[Self.dtype, Self.L]]
     comptime TypeId: StaticString = (
         "moxie.calibration.CalibratedClassifierCV.LinearDiscriminantAnalysis"
     )
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
+        var valid_reader = (
+            not adapter._read_classes if Self.L == String else adapter._builtin_reader
+        )
+        if not valid_reader:
             raise Error(
                 "ModelSchemaError: calibration requires the built-in LDA adapter"
             )
         if adapter.estimator().covariance_estimator:
             raise Error("ModelSchemaError: calibrated LDA requires covariance_estimator=None")
-        return LinearDiscriminantAnalysisSchema[].encode(adapter.estimator())
+        return LinearDiscriminantAnalysisSchema[Self.dtype, Self.L].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(LinearDiscriminantAnalysisSchema[].decode(archive))
+        var estimator = LinearDiscriminantAnalysisSchema[Self.dtype, Self.L].decode(archive)
+        comptime if Self.L == String:
+            return _restore_string_adapter(estimator^)
+        else:
+            comptime assert Self.dtype == DType.float64 and Self.L == Int
+            return rebind_var[Self.Adapter](
+                adapt_classifier(rebind_var[LinearDiscriminantAnalysis[]](estimator^))
+            )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenLDACodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[LinearDiscriminantAnalysis[]]]
+struct _FrozenLDACodec[dtype: DType = DType.float64, L: ClassLabel = Int](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[LinearDiscriminantAnalysis[Self.dtype, Self.L]]]
     comptime TypeId: StaticString = (
         "moxie.calibration.CalibratedClassifierCV.FrozenLinearDiscriminantAnalysis"
     )
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
+        var valid_reader = (
+            not adapter._read_classes if Self.L == String else adapter._builtin_reader
+        )
+        if not valid_reader:
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen LDA adapter"
             )
         ref estimator = adapter.estimator().estimator()
         if estimator.covariance_estimator:
             raise Error("ModelSchemaError: calibrated LDA requires covariance_estimator=None")
-        return LinearDiscriminantAnalysisSchema[].encode(estimator)
+        return LinearDiscriminantAnalysisSchema[Self.dtype, Self.L].encode(estimator)
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        var estimator = LinearDiscriminantAnalysisSchema[].decode(archive)
-        return adapt_classifier(FrozenEstimator(estimator^))
+        var estimator = LinearDiscriminantAnalysisSchema[Self.dtype, Self.L].decode(archive)
+        var frozen = FrozenEstimator(estimator^)
+        comptime if Self.L == String:
+            return _restore_string_adapter(frozen^)
+        else:
+            comptime assert Self.dtype == DType.float64 and Self.L == Int
+            return rebind_var[Self.Adapter](
+                adapt_classifier(rebind_var[FrozenEstimator[LinearDiscriminantAnalysis[]]](frozen^))
+            )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().estimator().n_features_in_
 
 
-struct _QDACodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[QuadraticDiscriminantAnalysis[]]
+struct _QDACodec[dtype: DType = DType.float64, L: ClassLabel = Int](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[QuadraticDiscriminantAnalysis[Self.dtype, Self.L]]
     comptime TypeId: StaticString = (
         "moxie.calibration.CalibratedClassifierCV.QuadraticDiscriminantAnalysis"
     )
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
+        var valid_reader = (
+            not adapter._read_classes if Self.L == String else adapter._builtin_reader
+        )
+        if not valid_reader:
             raise Error(
                 "ModelSchemaError: calibration requires the built-in QDA adapter"
             )
         if adapter.estimator().covariance_estimator:
             raise Error("ModelSchemaError: calibrated QDA requires covariance_estimator=None")
-        return QuadraticDiscriminantAnalysisSchema[].encode(adapter.estimator())
+        return QuadraticDiscriminantAnalysisSchema[Self.dtype, Self.L].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(QuadraticDiscriminantAnalysisSchema[].decode(archive))
+        var estimator = QuadraticDiscriminantAnalysisSchema[Self.dtype, Self.L].decode(archive)
+        comptime if Self.L == String:
+            return _restore_string_adapter(estimator^)
+        else:
+            comptime assert Self.dtype == DType.float64 and Self.L == Int
+            return rebind_var[Self.Adapter](
+                adapt_classifier(rebind_var[QuadraticDiscriminantAnalysis[]](estimator^))
+            )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenQDACodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[QuadraticDiscriminantAnalysis[]]]
+struct _FrozenQDACodec[dtype: DType = DType.float64, L: ClassLabel = Int](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[QuadraticDiscriminantAnalysis[Self.dtype, Self.L]]]
     comptime TypeId: StaticString = (
         "moxie.calibration.CalibratedClassifierCV.FrozenQuadraticDiscriminantAnalysis"
     )
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
+        var valid_reader = (
+            not adapter._read_classes if Self.L == String else adapter._builtin_reader
+        )
+        if not valid_reader:
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen QDA adapter"
             )
         ref estimator = adapter.estimator().estimator()
         if estimator.covariance_estimator:
             raise Error("ModelSchemaError: calibrated QDA requires covariance_estimator=None")
-        return QuadraticDiscriminantAnalysisSchema[].encode(estimator)
+        return QuadraticDiscriminantAnalysisSchema[Self.dtype, Self.L].encode(estimator)
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        var estimator = QuadraticDiscriminantAnalysisSchema[].decode(archive)
-        return adapt_classifier(FrozenEstimator(estimator^))
+        var estimator = QuadraticDiscriminantAnalysisSchema[Self.dtype, Self.L].decode(archive)
+        var frozen = FrozenEstimator(estimator^)
+        comptime if Self.L == String:
+            return _restore_string_adapter(frozen^)
+        else:
+            comptime assert Self.dtype == DType.float64 and Self.L == Int
+            return rebind_var[Self.Adapter](
+                adapt_classifier(rebind_var[FrozenEstimator[QuadraticDiscriminantAnalysis[]]](frozen^))
+            )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -1174,10 +1221,10 @@ comptime CalibratedFrozenCategoricalNBClassifierCVSchema = CalibratedFrozenCateg
 comptime CalibratedFrozenCategoricalNBFloat32ClassifierCVSchema = CalibratedFrozenCategoricalNBSchema[
     dtype=DType.float32
 ]
-comptime CalibratedLDAClassifierCVSchema = _CalibrationSchema[_LDACodec]
-comptime CalibratedQDAClassifierCVSchema = _CalibrationSchema[_QDACodec]
-comptime CalibratedFrozenLDAClassifierCVSchema = _CalibrationSchema[_FrozenLDACodec]
-comptime CalibratedFrozenQDAClassifierCVSchema = _CalibrationSchema[_FrozenQDACodec]
+comptime CalibratedLDAClassifierCVSchema = _CalibrationSchema[_LDACodec[]]
+comptime CalibratedQDAClassifierCVSchema = _CalibrationSchema[_QDACodec[]]
+comptime CalibratedFrozenLDAClassifierCVSchema = _CalibrationSchema[_FrozenLDACodec[]]
+comptime CalibratedFrozenQDAClassifierCVSchema = _CalibrationSchema[_FrozenQDACodec[]]
 
 
 struct _StringCalibrationSchema[
@@ -1294,6 +1341,34 @@ comptime CalibratedFrozenStringCategoricalNBSchema[dtype: DType = DType.float64]
         FrozenEstimator[CategoricalNB[StringDomain, dtype]], _FrozenCategoricalNBCodec[StringDomain, dtype]
     ]
 )
+
+comptime CalibratedStringLinearSVCSchema = _StringCalibrationSchema[
+    LinearSVC[String], _LinearSVCCodec[String, native_labels=True],
+]
+comptime CalibratedFrozenStringLinearSVCSchema = _StringCalibrationSchema[
+    FrozenEstimator[LinearSVC[String]], _FrozenLinearSVCCodec[String, native_labels=True],
+]
+comptime CalibratedStringSVCSchema = _StringCalibrationSchema[
+    SVC[String], _SVCCodec[String, native_labels=True],
+]
+comptime CalibratedFrozenStringSVCSchema = _StringCalibrationSchema[
+    FrozenEstimator[SVC[String]], _FrozenSVCCodec[String, native_labels=True],
+]
+
+comptime CalibratedStringLDASchema[dtype: DType = DType.float64] = _StringCalibrationSchema[
+    LinearDiscriminantAnalysis[dtype, String], _LDACodec[dtype, String],
+]
+comptime CalibratedFrozenStringLDASchema[dtype: DType = DType.float64] = _StringCalibrationSchema[
+    FrozenEstimator[LinearDiscriminantAnalysis[dtype, String]], _FrozenLDACodec[dtype, String],
+]
+
+comptime CalibratedStringQDASchema[dtype: DType = DType.float64] = _StringCalibrationSchema[
+    QuadraticDiscriminantAnalysis[dtype, String], _QDACodec[dtype, String],
+]
+comptime CalibratedFrozenStringQDASchema[dtype: DType = DType.float64] = _StringCalibrationSchema[
+    FrozenEstimator[QuadraticDiscriminantAnalysis[dtype, String]], _FrozenQDACodec[dtype, String],
+]
+
 
 struct _NumericCalibrationSchema[
     E: ClassifierClasses & Deinitable, label_dtype: DType, Codec: _AdapterCodec

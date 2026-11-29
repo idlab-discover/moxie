@@ -885,8 +885,15 @@ alongside the calibration state so loading returns native string predictions.
 | ComplementNB | `CalibratedStringComplementNBSchema[dtype]` | `CalibratedFrozenStringComplementNBSchema[dtype]` |
 | BernoulliNB | `CalibratedStringBernoulliNBSchema[dtype]` | `CalibratedFrozenStringBernoulliNBSchema[dtype]` |
 | CategoricalNB | `CalibratedStringCategoricalNBSchema[dtype]` | `CalibratedFrozenStringCategoricalNBSchema[dtype]` |
+| LDA | `CalibratedStringLDASchema[dtype]` | `CalibratedFrozenStringLDASchema[dtype]` |
+| QDA | `CalibratedStringQDASchema[dtype]` | `CalibratedFrozenStringQDASchema[dtype]` |
+| LinearSVC | `CalibratedStringLinearSVCSchema` | `CalibratedFrozenStringLinearSVCSchema` |
+| SVC | `CalibratedStringSVCSchema` | `CalibratedFrozenStringSVCSchema` |
 
-The feature dtype defaults to Float64 and can be Float32. For example, call
+For Naive Bayes, LDA and QDA the feature dtype defaults to Float64 and can be
+Float32. The SVM schemas use Float64 features. LDA, QDA, LinearSVC and SVC
+keep their `List[String]` classes. Pass a `StringTarget` to the calibrator's
+`fit` and read predictions as `StringTarget`. For example, call
 `save_model[CalibratedStringGaussianNBSchema[]](model, "strings.moxie")`
 and `load_model[CalibratedStringGaussianNBSchema[]]("strings.moxie")`
 for a Float64 GaussianNB string calibrator.

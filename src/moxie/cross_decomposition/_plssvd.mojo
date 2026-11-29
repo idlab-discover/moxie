@@ -356,6 +356,18 @@ struct PLSSVD[dtype: DType = DType.float64](
         var scores = self.fit_transform_inplace(X, y)
         return _selected_output(self, self._table_output, scores^)
 
+    def transform_output(
+        self, X: Self.Input,
+        y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y))
+
+    def transform_output(
+        self, X: ColumnTable[Self.dtype],
+        y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y))
+
     def transform_table(self, X: Self.Input) raises -> ColumnTable[DType.float64]:
         """Transform X and label the projected columns with component names."""
         return ColumnTable(self.transform(X), self.get_feature_names_out())
@@ -369,6 +381,18 @@ struct PLSSVD[dtype: DType = DType.float64](
 
     def transform_table(
         self, X: ColumnTable[Self.dtype], y: Self.Target
+    ) raises -> PairedTableScores:
+        return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
+
+    def transform_table(
+        self, X: Self.Input,
+        y: ColumnTable[Self.dtype],
+    ) raises -> PairedTableScores:
+        return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
+
+    def transform_table(
+        self, X: ColumnTable[Self.dtype],
+        y: ColumnTable[Self.dtype],
     ) raises -> PairedTableScores:
         return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
 

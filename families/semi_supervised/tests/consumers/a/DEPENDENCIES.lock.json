@@ -98,6 +98,9 @@
         "moxie.frozen._frozen": {
           "file": "src/moxie/frozen/_frozen.mojo"
         },
+        "moxie._pipeline": {
+          "file": "src/moxie/_pipeline.mojo"
+        },
         "moxie._pipeline_contracts": {
           "file": "src/moxie/_pipeline_contracts.mojo"
         },

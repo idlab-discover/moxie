@@ -27,7 +27,7 @@ from ._self_training import (
     DecisionEstimatorAdapter,
     LogProbabilityEstimatorAdapter,
     PredictingEstimatorAdapter,
-    _LogProbabilityAvailability,
+    _SelfTrainingLogProbability,
     _SelfTrainingProbability,
 )
 
@@ -71,7 +71,9 @@ struct ClassifierAdapter[
     ScoringEstimatorAdapter where conforms_to(E, SupervisedScorer),
     DirectScoreWeightEstimatorAdapter where conforms_to(E, SupervisedScorer),
     ScoreWeightEstimatorAdapter where conforms_to(E, SupervisedScorer & FitScoreMetadataRequestProvider),
-    LogProbabilityEstimatorAdapter where conforms_to(E, LogProbabilityPredictor),
+    LogProbabilityEstimatorAdapter where (
+        conforms_to(E, _SelfTrainingLogProbability) or conforms_to(E, LogProbabilityPredictor)
+    ),
     DecisionEstimatorAdapter where conforms_to(E, DecisionFunction),
 ):
     """Use native class labels and dense Float32/Float64 probabilities."""
@@ -360,18 +362,24 @@ struct ClassifierAdapter[
         # The locked compiler does not refine the return type from the where clause.
         return rebind_var[NDArray[Self.probability_dtype]](model.predict_proba(X))
 
-    def has_predict_log_proba(self) raises -> Bool where conforms_to(
-        Self.E, LogProbabilityPredictor
+    def has_predict_log_proba(self) raises -> Bool where (
+        conforms_to(Self.E, _SelfTrainingLogProbability) or conforms_to(Self.E, LogProbabilityPredictor)
     ):
-        comptime if conforms_to(Self.E, _LogProbabilityAvailability):
+        comptime if conforms_to(Self.E, _SelfTrainingLogProbability):
             return self.estimator.has_predict_log_proba()
-        else:
-            return Self._native_probability_check(self.estimator)
+        return Self._native_probability_check(self.estimator)
 
     def predict_log_proba(
         self, X: Self.Input
-    ) raises -> NDArray[DType.float64] where conforms_to(Self.E, LogProbabilityPredictor):
-        return Self._probability_response(self.estimator.predict_log_proba(X))
+    ) raises -> NDArray[DType.float64] where (
+        conforms_to(Self.E, _SelfTrainingLogProbability) or conforms_to(Self.E, LogProbabilityPredictor)
+    ):
+        comptime if conforms_to(Self.E, _SelfTrainingLogProbability):
+            return self.estimator.predict_log_proba(X)
+        elif conforms_to(Self.E, LogProbabilityPredictor):
+            return Self._probability_response(self.estimator.predict_log_proba(X))
+        else:
+            comptime assert False, "expected a log-probability provider"
 
     def decision_function(
         self, X: Self.Input

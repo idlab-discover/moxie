@@ -46,8 +46,13 @@ trait LogProbabilityEstimatorAdapter(ProbabilisticEstimatorAdapter):
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
 
-trait _LogProbabilityAvailability(LogProbabilityPredictor):
+trait _SelfTrainingLogProbability(SupervisedEstimator):
+    """Provide log probabilities to a nesting adapter even without prediction."""
+
     def has_predict_log_proba(self) raises -> Bool:
+        ...
+
+    def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
 
 trait _SelfTrainingProbability(SupervisedEstimator):
@@ -139,7 +144,8 @@ struct SelfTrainingClassifier[
     ClassifierClasses where conforms_to(E, PredictingEstimatorAdapter & ScoringEstimatorAdapter),
     ProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter),
     ProbabilityAvailability where conforms_to(E, PredictingEstimatorAdapter),
-    _LogProbabilityAvailability where conforms_to(E, PredictingEstimatorAdapter & LogProbabilityEstimatorAdapter),
+    LogProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter & LogProbabilityEstimatorAdapter),
+    _SelfTrainingLogProbability where conforms_to(E, LogProbabilityEstimatorAdapter),
     DecisionFunction where conforms_to(E, DecisionEstimatorAdapter),
 ):
     comptime Input = Self.E.Input

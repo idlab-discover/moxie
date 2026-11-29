@@ -45,11 +45,39 @@ subsampling history have empty OOB vectors and `oob_score_ = None`.
 An explicit `criterion` alias and a column-shaped target record the
 reference warnings in `fit_warnings`. `verbose` reports the stage and training loss in native
 text. The current constructor supports the built-in initializer and
-`"zero"`. Custom initial estimators, named feature tables,
-and a mutable object-style random state remain open. Sparse inputs follow
+`"zero"`. Custom initial estimators and a mutable object-style random
+state remain open. Sparse inputs follow
 the existing ensemble sparsity deferral. If a pathological weighted fit
 produces a nonfinite stage gradient, fit raises a Mojo error and preserves
 the previous model.
+
+## Named feature tables
+
+Both boosters accept a [`ColumnTable`](../../../docs/compose/named-columns.md)
+with the estimator's feature dtype in `fit`, `predict`, `score`, `apply`, and
+staged prediction. The classifier also accepts it for decision values and
+probabilities, including staged calls. The table fit accepts the same
+sample weights and monitor as the array fit.
+
+```mojo
+from moxie.compose import ColumnTable
+
+var table = ColumnTable(X, ["temperature", "humidity"])
+_ = model.fit(table, y)
+var predictions = model.predict(table)
+```
+
+Learned `feature_names_in_` is an owned `Optional[List[String]]` in table
+column order. Every successful fit records its input names, including a warm
+start. Array fits and unfitted clones have `None`. Failed fits preserve the
+previous names and fitted model. Table prediction and scoring after a named
+fit require the fitted names in the same order. Positional arrays and
+tables passed to `apply` use column order, as do tables passed to a model
+fitted on an array. These positional calls add no feature-name warnings.
+
+Compose borrows the underlying numeric block for ordinary tables and gathers
+individually added numeric and Boolean columns in schema order. Encode stored
+categorical or text columns before passing them to either booster.
 
 ## Fit monitors
 
@@ -98,3 +126,16 @@ training and OOB histories, R², importances and monitor traces to the pinned
 reference.
 Floating values use absolute and relative tolerance of `1e-12` for
 reduction-order rounding. Stage counts and leaf IDs must match exactly.
+
+Run the dedicated named-input check against pandas and the pinned reference.
+Use the comparison dependencies from
+[the histogram booster named-input setup](hgb-categorical.md).
+
+```sh
+PYTHONPATH="$PWD/families/ensemble/builds/hgb-named-oracle" PYTHONDONTWRITEBYTECODE=1 \
+  python families/ensemble/tools/check.py gb-named
+```
+
+It checks exact feature names, stage counts, labels and leaf IDs. Scores,
+margins, probabilities and staged regression predictions use the same
+`1e-12` tolerances for Float64 rounding.

@@ -161,13 +161,13 @@ def check_component(stem):
     execute(pinned_oracle(), ROOT/'tests'/f'{stem}_parity.py')
 
 
-def hgb_named():
+def check_named(stem):
     assemble(ROOT)
     ownership(ROOT)
-    binary = ROOT/'builds/test_hgb_named'
-    compile_file(ROOT/'tests/test_hgb_named.mojo', binary)
+    binary = ROOT/'builds'/f'test_{stem}'
+    compile_file(ROOT/'tests'/f'test_{stem}.mojo', binary)
     execute(binary)
-    execute(pinned_oracle(), ROOT/'tests/hgb_named_parity.py')
+    execute(pinned_oracle(), ROOT/'tests'/f'{stem}_parity.py')
 
 
 def public_forests():
@@ -184,8 +184,8 @@ def main():
         if sys.argv[1] in ('gb-regressor', 'gb-classifier'):
             check_component(sys.argv[1].replace('-', '_'))
             return
-        if sys.argv[1] == 'hgb-named':
-            hgb_named()
+        if sys.argv[1] in ('hgb-named', 'gb-named'):
+            check_named(sys.argv[1].replace('-', '_'))
             return
         if sys.argv[1] == 'public-forests':
             public_forests()

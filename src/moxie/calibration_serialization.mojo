@@ -1303,8 +1303,13 @@ struct _NumericCalibrationSchema[
     comptime Model = CalibratedNumericClassifierCV[Self.E, Self.label_dtype]
     comptime _EngineSchema = _CalibrationSchema[Self.Codec]
     comptime _ListDomain = Self.Model._Adapter._domain
-    # The archive container has no Boolean array payload.
-    comptime _WireDType = DType.int64 if Self.label_dtype == DType.bool else Self.label_dtype
+    # The archive container has no Boolean or narrow integer array payload.
+    comptime _WireDType = (
+        DType.int64 if Self.label_dtype == DType.bool else
+        DType.int32 if Self.label_dtype in (DType.int8, DType.int16) else
+        DType.uint32 if Self.label_dtype in (DType.uint8, DType.uint16) else
+        Self.label_dtype
+    )
     comptime TypeId: StaticString = (
         ("moxie.calibration.CalibratedNumericClassifierCV.List/"
          if Self._ListDomain.supported
@@ -1338,9 +1343,9 @@ struct _NumericCalibrationSchema[
         if model.n_features_in_ != model._model.n_features_in_:
             raise Error("ModelSchemaError: numeric calibration feature count mismatch")
         for pair in model._model.calibrated_classifiers_:
-            if not pair.estimator._numeric_encoding:
+            if not pair.estimator._numeric_domain:
                 raise Error("ModelSchemaError: missing numeric calibration fold class mapping")
-            ref labels = pair.estimator._numeric_encoding.value()[].classes
+            ref labels = pair.estimator._numeric_domain.value()[].encoding.classes
             if labels.ndim != 1 or labels.size != len(values):
                 raise Error("ModelSchemaError: numeric calibration fold class shape mismatch")
             for i in range(len(values)):
@@ -1349,11 +1354,11 @@ struct _NumericCalibrationSchema[
 
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var shape: List[Int] = [len(values)]
-        comptime if Self.label_dtype == DType.bool:
-            var codes = List[Int64](capacity=len(values))
+        comptime if Self._WireDType != Self.label_dtype:
+            var wire_values = List[Scalar[Self._WireDType]](capacity=len(values))
             for label in values:
-                codes.append(label.cast[DType.int64]())
-            archive.add_array[DType.int64]("classes_", shape, codes)
+                wire_values.append(label.cast[Self._WireDType]())
+            archive.add_array[Self._WireDType]("classes_", shape, wire_values)
         else:
             archive.add_array[Self.label_dtype]("classes_", shape, values)
         var writer = BinaryWriter()
@@ -1381,7 +1386,11 @@ struct _NumericCalibrationSchema[
             comptime if Self.label_dtype == DType.bool:
                 if value != 0 and value != 1:
                     raise Error("ModelSchemaError: Boolean calibration classes must be 0 or 1")
-            classes[Item(i)] = value.cast[Self.label_dtype]()
+            var label = value.cast[Self.label_dtype]()
+            comptime if Self._WireDType != Self.label_dtype:
+                if label.cast[Self._WireDType]() != value:
+                    raise Error("ModelSchemaError: numeric calibration class label out of range")
+            classes[Item(i)] = label
 
         var reader = BinaryReader(Span(archive.manifest))
         var array_index = 1
@@ -1390,16 +1399,16 @@ struct _NumericCalibrationSchema[
         if array_index != len(archive.payloads):
             raise Error("ModelSchemaError: unexpected numeric calibration arrays")
 
-        var encoding = ArcPointer(encode_column(
+        var domain = ArcPointer(NumericDomain[Self.Model._Adapter._array_label_dtype].from_classes(
             rebind[Self.Model._Adapter._array_target](classes)
         ))
 
         # Prefer the restored native domain over the child's legacy Float64 reader.
-        def bind_labels(mut adapter: Self.Codec.Adapter) {imm encoding}:
+        def bind_labels(mut adapter: Self.Codec.Adapter) {imm domain}:
             ref typed = rebind[Self.Model._Adapter](adapter)
             typed._read_classes = None
             typed._builtin_reader = False
-            typed._numeric_encoding = encoding.copy()
+            typed._numeric_domain = domain.copy()
 
         comptime Engine = CalibratedClassifierCV[Self.Model._Adapter]
         var engine = rebind_var[Engine](Self._EngineSchema._decode(child, bind_labels))

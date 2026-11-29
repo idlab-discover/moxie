@@ -22,6 +22,7 @@ from ._calibration_estimator import (
     validate_integral_labels,
 )
 from ._labels import StringTarget, encode_column
+from ._naive_bayes_dense import NumericDomain
 from .base import (
     ClassifierClasses,
     ClassifierMixin,
@@ -1221,9 +1222,7 @@ struct CalibratedNumericClassifierCV[
         n_jobs: Optional[Int] = None,
         var ensemble: Variant[Bool, String] = "auto",
     ) raises:
-        comptime assert Self.label_dtype in (
-            DType.bool, DType.int64, DType.float32, DType.float64,
-        ) and Self.Target == Self.E.Target and (
+        comptime assert Self.Target == Self.E.Target and (
             Self.label_dtype == Self._Adapter._array_label_dtype
         ) and (
             Self.Target == Self._LabelArray or Self._Adapter._domain.supported
@@ -1417,18 +1416,21 @@ struct CalibratedNumericClassifierCV[
     ) raises where P.Base == Self._Adapter:
         if y.ndim != 1 or y.size == 0:
             raise Error("ValueError: expected nonempty one-dimensional numeric labels")
-        var encoding = encode_column(y)
+        var target_domain = NumericDomain[Self.label_dtype].from_classes(y)
+        ref encoding = target_domain.encoding
         var codes = encoding.index.inverse.astype[DType.float64]()
         var candidate = self._model.__sklearn_clone__()
         # Fold clones only need the sorted classes, without the full target's index.
         ref domain = rebind[Self._Adapter._array_target](encoding.classes)
-        candidate.estimator._numeric_encoding = ArcPointer(encode_column(domain))
+        candidate.estimator._numeric_domain = ArcPointer(
+            NumericDomain[Self._Adapter._array_label_dtype].from_classes(domain)
+        )
         if candidate.estimator.is_frozen():
             var fitted_classes = candidate.estimator.class_labels()
             if fitted_classes.size != encoding.classes.size:
                 raise Error("ValueError: calibration labels must match the frozen classifier's classes")
         candidate._fit_using(X, codes, calibration_weight, fit_params, base_weight)
-        candidate.estimator._numeric_encoding = None
+        candidate.estimator._numeric_domain = None
         var classes = Self._restore_labels(encoding.classes.copy())
         self.n_features_in_ = candidate.n_features_in_
         self.classes_ = classes^

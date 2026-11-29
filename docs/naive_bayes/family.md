@@ -357,11 +357,13 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   `IncrementalCVAdapter`. See `notebooks/naive_bayes/plot_learning_curve.ipynb`.
 - `moxie.calibration.adapt_classifier` wraps all five Naive Bayes classifiers
   with Float32 or Float64 trait inputs and either the default integer label
-  domain or `NumericDomain` with Boolean, Int64, Float32, or Float64 labels. For example, use
+  domain or `NumericDomain` with Boolean, signed or unsigned integer, Float32,
+  or Float64 labels. For example, use
   `CalibratedClassifierCV(adapt_classifier(GaussianNB[NumericDomain[DType.float64]]()), cv=2)`.
   Calibration takes integral labels in a Float64 vector in the range
   ±(2⁵³ − 1). It converts targets to the estimator's label representation
-  and rejects values that would round in a Float32 label domain. It converts
+  and rejects values outside an integer domain's range or values that would
+  round in a Float32 label domain. It converts
   features to the classifier's dtype and forwards optional weights. Calibrated
   probabilities are Float64 in fitted class order. Pass a fitted `FrozenEstimator`
   handle to calibrate on separate data while preserving its fitted state.
@@ -369,7 +371,8 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   with `adapt_classifier(FrozenEstimator(pipeline^))` through its forwarded
   class metadata.
   See [the calibration contract](../calibration/family.md#classifier-adapter).
-- For Boolean, Int64, Float32 and Float64 label domains, pass a Naive Bayes
+- For Boolean, signed or unsigned 8-, 16-, 32-, and 64-bit integer, Float32,
+  and Float64 label domains, pass a Naive Bayes
   classifier or a Pipeline ending in one to
   `moxie.calibration.make_numeric_calibrator` to keep its native label container
   and dtype. For example, a Pipeline ending in
@@ -377,7 +380,9 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   Float32 label arrays and returns Float32 classes and predictions. Its
   calibrator returns Float64 probabilities. With `NumericDomain[DType.bool]`,
   the native calibrator accepts Boolean label arrays and returns Boolean
-  classes and predictions. Use the typed metadata dictionary to route
+  classes and predictions. The native path also preserves adjacent UInt64
+  classes near the type maximum through fitting and native model archives.
+  Use the typed metadata dictionary to route
   independent classifier and calibration weights.
 - For a `StringDomain` classifier, construct
   `CalibratedStringClassifierCV(GaussianNB[StringDomain](), cv=2)` from

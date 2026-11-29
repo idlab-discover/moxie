@@ -6,7 +6,8 @@ from std.math import isfinite
 from ._classifier_targets import NumericListTarget
 from ._calibration_algorithms import Array, vector
 from ._calibration_display import CalibrationDisplayEstimator
-from ._labels import NumericEncoding, StringEncoding, StringTarget
+from ._labels import StringEncoding, StringTarget
+from ._naive_bayes_dense import NumericDomain
 from .base import (
     BaseEstimator,
     ClassifierClasses,
@@ -114,6 +115,19 @@ comptime _ClassReader[E: ClassifierMixin] = def(E) thin raises -> Array
 comptime _Float32Array = nm.NDArray[DType.float32]
 
 
+def _numeric_array_dtype[Target: Movable]() -> DType:
+    comptime dtypes = (
+        DType.bool, DType.int8, DType.int16, DType.int32, DType.int64,
+        DType.uint8, DType.uint16, DType.uint32, DType.uint64,
+        DType.float32, DType.float64,
+    )
+    comptime for i in range(len(dtypes)):
+        comptime dtype = dtypes[i]
+        comptime if Target == nm.NDArray[dtype]:
+            return dtype
+    return DType.int64
+
+
 def _cast_calibration_array[source: DType, //, target: DType](
     values: nm.NDArray[source],
 ) raises -> nm.NDArray[target]:
@@ -157,10 +171,8 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
     comptime Params = Self.E.Params
     comptime _domain = NumericListTarget[Self.E.Target]
     comptime _array_label_dtype = (
-        Self._domain.dtype if Self._domain.supported else
-        DType.bool if Self.E.Target == nm.NDArray[DType.bool] else
-        DType.float32 if Self.E.Target == _Float32Array else
-        DType.float64 if Self.E.Target == Array else DType.int64
+        Self._domain.dtype if Self._domain.supported
+        else _numeric_array_dtype[Self.E.Target]()
     )
     comptime _array_target = nm.NDArray[Self._array_label_dtype]
     comptime _string_target = Self.E.Target == StringTarget and conforms_to(
@@ -170,7 +182,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
     var _estimator: ArcPointer[Self.E]
     var _read_classes: Optional[_ClassReader[Self.E]]
     var _string_encoding: Optional[ArcPointer[StringEncoding]]
-    var _numeric_encoding: Optional[ArcPointer[NumericEncoding[Self._array_label_dtype]]]
+    var _numeric_domain: Optional[ArcPointer[NumericDomain[Self._array_label_dtype]]]
     var _name: String
     var _builtin_reader: Bool
 
@@ -204,7 +216,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         self._estimator = ArcPointer(estimator^)
         self._read_classes = _read_classes
         self._string_encoding = None
-        self._numeric_encoding = None
+        self._numeric_domain = None
         self._name = name^
         self._builtin_reader = False
 
@@ -234,7 +246,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         )
         adapter._builtin_reader = self._builtin_reader
         adapter._string_encoding = self._string_encoding.copy()
-        adapter._numeric_encoding = self._numeric_encoding.copy()
+        adapter._numeric_domain = self._numeric_domain.copy()
         return adapter^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -310,8 +322,8 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             )
         elif Self._domain.supported:
             var labels: List[Self._domain.Label]
-            if self._numeric_encoding:
-                var decoded = self._numeric_encoding.value()[].decode(y.astype[DType.int64]())
+            if self._numeric_domain:
+                var decoded = self._numeric_domain.value()[].decode(y.astype[DType.int64]())
                 labels = Self._list_from_array(decoded)
             else:
                 labels = List[Self._domain.Label](capacity=y.size)
@@ -327,19 +339,27 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             )
         else:
             var labels: Self._array_target
-            if self._numeric_encoding:
-                labels = self._numeric_encoding.value()[].decode(y.astype[DType.int64]())
+            if self._numeric_domain:
+                labels = self._numeric_domain.value()[].decode(y.astype[DType.int64]())
             else:
                 labels = Self._array_target(y.shape)
                 for i in range(y.size):
                     var value = y[nm.Item(i)]
-                    var label = value.cast[Self._array_label_dtype]()
+                    var label: Scalar[Self._array_label_dtype]
                     comptime if Self._array_label_dtype == DType.bool:
                         if value != 0.0 and value != 1.0:
                             raise Error("ValueError: Boolean calibration labels must be 0 or 1")
-                    elif Self._array_label_dtype == DType.float32:
+                        label = value.cast[Self._array_label_dtype]()
+                    elif Self._array_label_dtype.is_integral():
+                        # Float64 targets were validated against the safe Int64 range.
+                        label = value.cast[DType.int64]().cast[Self._array_label_dtype]()
                         if label.cast[DType.float64]() != value:
-                            raise Error("ValueError: label cannot be represented exactly as Float32")
+                            raise Error("ValueError: label is outside the classifier's integer dtype range")
+                    else:
+                        label = value.cast[Self._array_label_dtype]()
+                        comptime if Self._array_label_dtype == DType.float32:
+                            if label.cast[DType.float64]() != value:
+                                raise Error("ValueError: label cannot be represented exactly as Float32")
                     labels[nm.Item(i)] = label
             Self._fit_target(
                 estimator, X, rebind[Self.E.Target](labels), sample_weight, metadata,
@@ -430,8 +450,8 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             var encoding = self._require_string_encoding()
             return encoding[].encode(labels).astype[DType.float64]()
         comptime if conforms_to(Self.E, ClassifierClasses):
-            if self._numeric_encoding:
-                ref encoding = self._numeric_encoding.value()[]
+            if self._numeric_domain:
+                ref domain = self._numeric_domain.value()[]
                 comptime if Self._domain.supported:
                     comptime if Self.E == SVC[Self._domain.Label]:
                         _check_svc_response(rebind[SVC[Self._domain.Label]](self._estimator[]))
@@ -445,12 +465,12 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                         self._estimator[].get_classes()
                     )
                     var labels = Self._list_as_array(classes)
-                    return encoding.encode(labels).astype[DType.float64]()
+                    return domain.encode(labels).astype[DType.float64]()
                 elif Self.E.Target == Self._array_target:
                     var labels = rebind_var[Self._array_target](self._estimator[].get_classes())
                     if labels.ndim != 1:
                         raise Error("ValueError: expected a one-dimensional array of classes")
-                    return encoding.encode(labels).astype[DType.float64]()
+                    return domain.encode(labels).astype[DType.float64]()
         raise Error("ValueError: calibration requires a classifier class reader")
 
     def _require_string_encoding(self) raises -> ArcPointer[StringEncoding]:

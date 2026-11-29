@@ -127,11 +127,12 @@ Adapters with `predict_proba` also support direct use with
 `CalibrationDisplay.from_estimator` after fitting. The adapter prefers
 `decision_function` for calibration and uses `predict_proba` for displays.
 With Naive Bayes it uses probabilities for both and accepts Float32 or Float64
-features with the default integer label domain or a Boolean, Int64, Float32,
-or Float64 `NumericDomain`. The adapter converts Float64 calibration targets to the
+features with the default integer label domain or a Boolean, signed or unsigned
+integer, Float32, or Float64 `NumericDomain`. The adapter converts Float64 calibration targets to the
 classifier's native numeric list or array and returns fitted classes in column
-order. Integral labels must be exactly representable in the component's target
-type. For example, `adapt_classifier(LinearSVC[Float32]())` rejects 16777217
+order. Integral labels must be between −(2⁵³ − 1) and 2⁵³ − 1 and exactly
+representable in the component's target type. For example,
+`adapt_classifier(LinearSVC[Float32]())` rejects 16777217
 because Float32 rounds it to 16777216. For a Boolean base the Float64 adapter
 accepts and returns the class codes 0 and 1. The adapter forwards explicit
 weights to all five Naive Bayes classifiers, LogisticRegression, LinearSVC and
@@ -271,7 +272,8 @@ work for fit and accuracy scoring. A fitted `FrozenEstimator` can be passed
 directly to the constructor to calibrate on separate data.
 
 Use `CalibratedNumericClassifierCV` for classifiers whose targets and
-`get_classes()` use rank-one Boolean, Int64, Float32 or Float64 arrays or native
+`get_classes()` use rank-one Boolean, signed or unsigned 8-, 16-, 32-, and
+64-bit integer, Float32, or Float64 arrays or native
 `List[Int]`, `List[Int64]`, `List[Float32]` or `List[Float64]` values.
 The constructor's `label_dtype` parameter defaults to Int64, which also
 covers `List[Int]`. For estimators that expose `NumericClassifierClasses`,
@@ -293,7 +295,7 @@ _ = list_calibrated.fit(X, list_labels)  # list_labels is List[Int64]
 ```
 
 `classes_`, `get_classes()` and `predict` preserve the label storage, dtype
-and values, including Boolean arrays and adjacent Int64 classes above `2**53`.
+and values, including Boolean arrays and adjacent Int64 or UInt64 classes above `2**53`.
 Boolean probability columns follow `[False, True]` when both classes are present.
 Floating labels must be finite, integer-valued classification targets in the
 shared label engine's range. The folds fit their classifiers on the original labels.
@@ -889,13 +891,16 @@ dtypes also include Float32. For example,
 | BernoulliNB | `CalibratedNumericBernoulliNBSchema` | `CalibratedFrozenNumericBernoulliNBSchema` |
 | CategoricalNB | `CalibratedNumericCategoricalNBSchema` | `CalibratedFrozenNumericCategoricalNBSchema` |
 
-The file retains the native class values, including adjacent Int64 labels
+The file retains the native class values, including adjacent Int64 and UInt64 labels
 above `2**53`, and loading rebuilds each fold's mapping to those classes.
 These schemas use numeric array targets. For default dtypes, pass
 `CalibratedNumericGaussianNBSchema[]` to `save_model` and `load_model`.
 For Boolean Naive Bayes labels, pass `DType.bool` as the label dtype.
 The corresponding schema stores the class vector as Int64 codes 0 and 1
 and restores it as a Boolean vector.
+For Int8 and Int16 labels, the archive uses Int32 storage. UInt8 and UInt16
+labels use UInt32 storage. Loading checks the stored values against the
+declared label dtype's range and restores that dtype.
 
 For a `CalibratedNumericClassifierCV` with native List targets, use the
 matching schema below. Each schema restores `classes_`, `get_classes()` and

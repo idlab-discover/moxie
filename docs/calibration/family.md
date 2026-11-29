@@ -40,6 +40,22 @@ a failed fit preserves the previous successful fit. `clone` clones the base
 estimator configuration and returns an unfitted calibrator. A frozen base
 estimator's clone retains its own fitted state.
 
+Pass a numeric `moxie.compose.ColumnTable` to the same four methods to use
+feature names. For example, `model.fit(ColumnTable(X, ["mass", "height"]), y)`
+records those names in order as `feature_names_in_`.
+The table uses unique string names. Appended numeric columns are gathered in
+schema order and cast to the table's storage dtype before any Float32 widening.
+Categorical and text columns require preprocessing. The ordinary weight
+argument and the typed metadata overload both accept tables.
+
+Calibration records the names from its own fit input, including for frozen
+bases. It passes numeric matrices to base adapters. sklearn takes the names
+from the first fitted base estimator. At inference a named table must match the
+learned names and their order, and a bare matrix is accepted positionally
+without a feature-name warning. `feature_names_in_` is `None` before fit,
+after cloning, or after a successful bare-matrix fit. A failed fit preserves
+the preceding names.
+
 Constructor parameters are `estimator`, `method="sigmoid"`, `cv=None`,
 `n_jobs=None`, and `ensemble="auto"`. Omitting `estimator` or passing
 `estimator=None` constructs native `LinearSVC(random_state=0)` through the
@@ -335,6 +351,8 @@ step to check the resulting classifier and calibration weights.
 
 Choose the schema from `moxie.calibration_serialization` that matches the
 calibrator's base estimator. Each schema accepts fitted and unfitted models.
+Fitted feature names round-trip in calibration state version 2. The schemas
+also read and write version 1 for models without fitted names.
 
 | Base estimator | Schema |
 | --- | --- |
@@ -390,7 +408,7 @@ limits.
 
 Remaining gaps include sparse estimators, typed estimator labels, arbitrary fit
 metadata, routing calibration's own requests through parent
-estimators, persistence for other base estimators, feature names and Matplotlib
+estimators, persistence for other base estimators and Matplotlib
 object interoperability. Temperature ensemble folds with missing training
 classes are rejected explicitly.
 

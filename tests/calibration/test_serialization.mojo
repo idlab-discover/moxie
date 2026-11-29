@@ -4,6 +4,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from std.utils import Variant
 from moxie.base import clone
+from moxie.compose._table import ColumnTable
 from moxie.calibration import (
     CalibratedClassifierCV,
     CalibrationCV,
@@ -800,7 +801,7 @@ def main() raises:
 
     var archive = Schema.encode(restored)
     var bad = archive.copy()
-    bad.schema_version += 1
+    bad.schema_version += 2
     assert_bad(bad, "unsupported estimator type or state schema")
     bad = archive.copy()
     bad.payloads[0].name = "unknown"
@@ -817,6 +818,32 @@ def main() raises:
     bad = archive.copy()
     bad.add_array[DType.float64]("extra", List[Int]([0]), List[Float64]())
     assert_bad(bad, "unexpected calibration arrays")
+
+    var names = List[String](["masse", "hauteur"])
+    var table = ColumnTable(X, names)
+    var named_file = "builds/calibration-named-model.moxie"
+    var named_model = clone(model)
+    _ = named_model.fit(table, y)
+    save_model[Schema](named_model, named_file)
+    var named = load_model[Schema](named_file)
+    assert_equal(named.feature_names_in_.value(), names)
+    assert_equal_predictions(named_model, named, X, y)
+    assert_equal(named_model.score(table, y), named.score(table, y))
+    var reordered = ColumnTable(X, ["hauteur", "masse"])
+    with assert_raises(contains="feature names"):
+        _ = named.predict(reordered)
+    assert_false(Bool(restored.feature_names_in_))
+    assert_false(Bool(unfitted.feature_names_in_))
+    var named_archive = Schema.encode(named)
+    assert_equal(named_archive.schema_version, 2)
+    _ = named_archive.manifest.pop()
+    assert_bad(named_archive, "ModelFormatError")
+    named.feature_names_in_ = List[String](["same", "same"])
+    with assert_raises(contains="duplicate calibration feature name"):
+        _ = Schema.encode(named)
+    named.feature_names_in_ = List[String](["one"])
+    with assert_raises(contains="invalid calibration feature names count"):
+        _ = Schema.encode(named)
 
     var inconsistent = restored.copy()
     inconsistent.n_features_in_ += 1

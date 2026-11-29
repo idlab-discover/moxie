@@ -11,6 +11,7 @@ import warnings
 from unittest.mock import patch
 
 import numpy as np
+import pandas as pd
 import scipy
 import sklearn
 from joblib import parallel_backend
@@ -592,6 +593,21 @@ def main():
             add_frozen_count_cases(
                 'categorical', categorical(alpha=0.25, min_categories=[4, 3, 5]), X, y, w, q, method,
             )
+    named_rng = np.random.default_rng(SEED)
+    y = np.arange(72) % 3 * 5 - 7
+    X = named_rng.normal(size=(len(y), 2)) + y[:, None] * 0.1
+    w = named_rng.uniform(0.25, 2, size=len(y))
+    names = ['mass', 'height']
+    table = pd.DataFrame(X, columns=names)
+    for ensemble in (False, True):
+        model = ref.CalibratedClassifierCV(gaussian(), cv=3, ensemble=ensemble)
+        model.fit(table, y, sample_weight=w)
+        with np.testing.assert_raises_regex(ValueError, 'feature names'):
+            model.predict_proba(table[names[::-1]])
+        add('named_gaussian', X, y, w, X, model.predict_proba(table),
+            'sigmoid', ensemble, model.predict(table), model.classes_,
+            [model.score(table, y, sample_weight=w)], ','.join(model.feature_names_in_))
+
     fixtures = out / 'cases.txt'
     fixtures.write_text('\n'.join(records) + '\n')
     command = ['mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', 'builds/deps', '-I', 'examples/calibration_support', 'tests/calibration/parity_runner.mojo', '-o', str(out / 'runner')]
@@ -599,7 +615,8 @@ def main():
     result = subprocess.run([str(out / 'runner'), str(fixtures)], cwd=ROOT, text=True, capture_output=True)
     (out / 'results.txt').write_text(result.stdout + result.stderr)
     (out / 'environment.json').write_text(json.dumps(dict(reference=REVISION, seed=SEED, python=platform.python_version(),
-        numpy=np.__version__, scipy=scipy.__version__, sklearn=sklearn.__version__, matplotlib=matplotlib.__version__,
+        numpy=np.__version__, pandas=pd.__version__, scipy=scipy.__version__,
+        sklearn=sklearn.__version__, matplotlib=matplotlib.__version__,
         mojo=subprocess.check_output(['mojo', '--version'],cwd=ROOT,text=True).strip(),
         cases=len(records), command=command), indent=2) + '\n')
     print(result.stdout, end='')

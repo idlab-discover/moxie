@@ -20,6 +20,7 @@ from ._calibration_estimator import (
     validate_integral_labels,
 )
 from .base import ClassifierMixin, ProbabilityPredictor
+from .compose._table import ColumnTable
 from .metadata_routing import SampleWeightRequest
 from .svm._linear import LinearSVC
 from ._calibration_algorithms import (
@@ -280,6 +281,15 @@ def _widen_features(X: nm.NDArray[DType.float32]) raises -> Array:
     return _cast_calibration_array[target=DType.float64](X)
 
 
+def _table_features[dtype: DType](X: ColumnTable[dtype]) raises -> Array:
+    var values = X._numeric_input()
+    comptime if dtype == DType.float64:
+        return rebind_var[Array](values^)
+    else:
+        comptime assert dtype == DType.float32, "Calibration requires a Float32 or Float64 table"
+        return _widen_features(rebind_var[nm.NDArray[DType.float32]](values^))
+
+
 struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstimator](
     CalibratedClassifier, CalibrationDisplayEstimator, Copyable, Movable
 ):
@@ -296,6 +306,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     var ensemble: Variant[Bool, String]
     var classes_: Array
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
     var calibrated_classifiers_: List[_CalibratedClassifier[Self.E]]
 
     def __init__(
@@ -314,6 +325,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         self.ensemble = ensemble^
         self.classes_ = nm.zeros[DType.float64](nm.Shape(0))
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
         self.calibrated_classifiers_ = List[_CalibratedClassifier[Self.E]]()
 
     def __init__(
@@ -414,6 +426,24 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
         """Return the current base adapter's independent fit request."""
         return self.estimator.get_fit_request()
+
+    def fit[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        var names = X.schema().names.copy()
+        _ = self.fit(_table_features(X), y, sample_weight)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Self.Target, *,
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        var names = X.schema().names.copy()
+        _ = self.fit(_table_features(X), y, metadata=metadata)
+        self.feature_names_in_ = names^
+        return self
 
     def fit(
         mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
@@ -542,6 +572,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             fitted.append(pair^)
         self.classes_ = classes^
         self.n_features_in_ = X.shape[1]
+        self.feature_names_in_ = None
         self.calibrated_classifiers_ = fitted^
 
     def _fit_fold(
@@ -589,6 +620,15 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         self._require_fitted()
         return self.predict_proba(_widen_features(X))
 
+    def _check_table_names[dtype: DType](self, X: ColumnTable[dtype]) raises:
+        self._require_fitted()
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match the names and order used during fit")
+
+    def predict_proba[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Probabilities:
+        self._check_table_names(X)
+        return self.predict_proba(_table_features(X))
+
     def class_labels(self) raises -> Array:
         self._require_fitted()
         return self.classes_.copy()
@@ -613,6 +653,10 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     def predict(self, X: nm.NDArray[DType.float32]) raises -> Self.Prediction:
         self._require_fitted()
         return self.predict(_widen_features(X))
+
+    def predict[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Prediction:
+        self._check_table_names(X)
+        return self.predict(_table_features(X))
 
     def score(
         self,
@@ -643,3 +687,10 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     ) raises -> Float64:
         self._require_fitted()
         return self.score(_widen_features(X), y, sample_weight)
+
+    def score[dtype: DType](
+        self, X: ColumnTable[dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        self._check_table_names(X)
+        return self.score(_table_features(X), y, sample_weight)

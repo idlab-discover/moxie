@@ -3,6 +3,8 @@ from std.testing import assert_equal, assert_false, assert_true, assert_raises
 import numojo as nm
 from moxie.calibration import CalibratedClassifierCV, adapt_classifier, calibration_curve
 from moxie.base import clone
+from moxie.compose._table import ColumnTable
+from moxie.naive_bayes import GaussianNB
 from moxie.svm import LinearSVC
 from moxie.calibration import CalibrationCV, CalibrationSplit
 from moxie._calibration_cv import _clip_rounding
@@ -120,7 +122,66 @@ def check_parallel_folds() raises:
             assert_equal(actual.item(i, j), expected.item(i, j))
 
 
+def check_feature_names() raises:
+    var X = array([-3.0, 1.0, 1.0, 3.0, -2.0, 4.0, 2.0, 0.0, -1.0, 2.0, 3.0, 5.0])
+    var dense = X.reshape(nm.Shape(6, 2)).astype[DType.float32]()
+    var y = array([-7.0, 4.0, -7.0, 4.0, -7.0, 4.0])
+    var names = List[String](["mass", "height"])
+    var table = ColumnTable(dense, names)
+    var wrong = ColumnTable(dense, ["height", "mass"])
+    var base = GaussianNB()
+    _ = base.set_fit_request(sample_weight=False)
+    var model = CalibratedClassifierCV(adapt_classifier(base^), cv=3)
+    assert_false(Bool(model.feature_names_in_))
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict_proba(table)
+
+    var metadata = Dict[String, Array]()
+    metadata["sample_weight"] = array([1.0, 2.0, 3.0, 1.0, 2.0, 3.0])
+    _ = model.fit(table, y, metadata=metadata)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.score(table, y), model.score(dense, y))
+    with assert_raises(contains="feature names"):
+        _ = model.predict(wrong)
+    with assert_raises(contains="feature names"):
+        _ = model.predict_proba(wrong)
+    with assert_raises(contains="feature names"):
+        _ = model.score(wrong, y)
+    with assert_raises(contains="inconsistent sample count"):
+        _ = model.fit(wrong, array([0.0, 1.0]))
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_false(Bool(clone(model).feature_names_in_))
+    var snapshot = model.copy()
+    _ = model.fit(wrong, y)
+    assert_equal(model.feature_names_in_.value()[0], "height")
+    assert_equal(snapshot.feature_names_in_.value(), names)
+    _ = model.fit(dense, y, metadata=metadata)
+    assert_false(Bool(model.feature_names_in_))
+    assert_equal(model.score(wrong, y), model.score(dense, y))
+
+    var first = nm.NDArray[DType.float32](nm.Shape(6, 1))
+    var second = nm.NDArray[DType.float32](nm.Shape(6))
+    for i in range(6):
+        first[nm.Item(i, 0)] = dense.item(i, 0)
+        second[nm.Item(i)] = dense.item(i, 1)
+    var assembled = ColumnTable(first, ["mass"])
+    assembled.add_numeric("height", second)
+    _ = model.fit(assembled, y)
+    assert_equal(model.feature_names_in_.value(), names)
+    var expected = model.predict_proba(table)
+    var actual = model.predict_proba(assembled)
+    for i in range(y.size):
+        for j in range(2):
+            assert_equal(actual.item(i, j), expected.item(i, j))
+    var mixed = ColumnTable(first, ["mass"])
+    mixed.add_strings("height", ["a", "b", "c", "d", "e", "f"])
+    with assert_raises(contains="requires numeric storage"):
+        _ = model.fit(mixed, y)
+    assert_equal(model.feature_names_in_.value(), names)
+
+
 def main() raises:
+    check_feature_names()
     check_float32_list_targets()
     check_strided_cv_targets()
     check_parallel_folds()

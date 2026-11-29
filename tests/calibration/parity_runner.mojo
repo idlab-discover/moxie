@@ -4,6 +4,7 @@ from std.utils import Variant
 from std.math import isfinite, nan
 import numojo as nm
 from moxie.base import clone
+from moxie.compose._table import ColumnTable
 from moxie.model_selection import KFold, StratifiedKFold
 from moxie.calibration import (
     CalibratedClassifierCV,
@@ -218,7 +219,29 @@ def main() raises:
             for i in range(y.size):
                 view[nm.Item(i)] = y.item(i)
             y = view^
-        if kind == "sigmoid":
+        if kind == "named_gaussian":
+            var names = List[String](["mass", "height"])
+            var table = ColumnTable(x, names)
+            var query = ColumnTable(q, names)
+            var model = CalibratedClassifierCV(
+                adapt_classifier(GaussianNB()), cv=3,
+                ensemble=fields[7] == "true",
+            )
+            _ = model.fit(table, y, w)
+            var expected_text = String(fields[11])
+            var expected_names = expected_text.split(",")
+            ref actual_names = model.feature_names_in_.value()
+            if len(actual_names) != len(expected_names):
+                raise Error(context + ": feature names count mismatch")
+            for i in range(len(actual_names)):
+                if actual_names[i] != String(expected_names[i]):
+                    raise Error(context + ": incorrect feature name")
+            compare(model.classes_, array(String(fields[9])), 0, context)
+            compare(model.predict_proba(query), expected, 5e-6, context)
+            compare(model.predict(query), array(String(fields[8])), 0, context)
+            if abs(model.score(table, y, w) - array(String(fields[10])).item(0)) > 2e-12:
+                raise Error(context + ": incorrect weighted score")
+        elif kind == "sigmoid":
             var model = _SigmoidCalibration()
             _ = model.fit(x, y, w)
             compare(model.predict(q), expected, 5e-6, context)

@@ -19,7 +19,8 @@ lines=['''import numojo as nm
 from moxie.impute import SimpleImputer, MissingIndicator
 from moxie.impute._plumbing import MissingValue
 from moxie.impute._simple import ColumnStrategy
-from std.testing import assert_equal
+from moxie.compose._table import ColumnTable
+from std.testing import assert_equal, assert_false, assert_raises
 from std.utils import Variant
 
 @no_inline
@@ -94,6 +95,56 @@ def callback_case(name: String, X: nm.NDArray[DType.float64], keep: Bool) raises
     emit(name + "t", model.get_statistics()[nm.NDArray[DType.float64]])
 
 @no_inline
+def boolean_case(
+    name: String, X: nm.NDArray[DType.bool], query: nm.NDArray[DType.bool],
+    strategy: String, marker: Float64, expected_names: List[String],
+    expected_named: List[String],
+) raises:
+    comptime Table = ColumnTable[DType.float64]
+    comptime Array = nm.NDArray[DType.float64]
+    var model = SimpleImputer[DType.float64, Minimum](
+        strategy=strategy, missing_values=MissingValue[DType.float64](marker),
+        add_indicator=True, copy=False,
+    )
+    var original = X.copy()
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(query)
+    var fitted: Array = model.fit_transform(X)
+    emit(name + "f", fitted)
+    emit(name + "s", model.get_statistics()[Array])
+    var replay: Array = model.fit(X).transform(query)
+    emit(name + "r", replay)
+    var names: List[String] = ["first", "second", "third"]
+    model.fit_named(X, names)
+    assert_equal(model.feature_names_in_.value(), names)
+    var labeled = model.transform_table(query)
+    assert_equal(labeled.schema().names, expected_named)
+    emit(name + "l", labeled._numeric_input())
+    var labeled_fit = model.fit_transform_table(X)
+    assert_false(Bool(model.feature_names_in_))
+    assert_equal(labeled_fit.schema().names, expected_names)
+    emit(name + "t", labeled_fit._numeric_input())
+    var selected = model.set_output(transform="table").fit_transform_output(X)
+    emit(name + "o", selected[Table]._numeric_input())
+    var selected_replay = model.transform_output(query)
+    emit(name + "q", selected_replay[Table]._numeric_input())
+    var dense_replay = model.set_output(transform="default").transform_output(query)
+    emit(name + "d", dense_replay[Array])
+    for row in range(X.shape[0]):
+        for column in range(X.shape[1]):
+            assert_equal(X.item(row, column), original.item(row, column))
+
+@no_inline
+def reject_boolean_categories(strategy: String, X: nm.NDArray[DType.bool]) raises:
+    var model = SimpleImputer(strategy=strategy)
+    with assert_raises(contains="Boolean arrays require"):
+        _ = model.fit(X)
+    var numeric = nm.ones[DType.float64](X.shape)
+    _ = model.fit(numeric)
+    with assert_raises(contains="Boolean arrays require"):
+        _ = model.transform(X)
+
+@no_inline
 def ownership_case[dtype: DType](
     name: String, mut X: nm.NDArray[dtype],
 ) raises where dtype == DType.float32 or dtype == DType.float64:
@@ -145,7 +196,9 @@ def scalar(x):
 
 def array(name,x,dtype):
     lines.append(f'    var {name} = nm.zeros[DType.{dtype}](nm.Shape({x.shape[0]}, {x.shape[1]}))')
-    for i,v in enumerate(x.flat): lines.append(f'    {name}.unsafe_set({i}, {scalar(v)}.cast[DType.{dtype}]())')
+    for i,v in enumerate(x.flat):
+        literal = str(bool(v)) if dtype == 'bool' else f'{scalar(v)}.cast[DType.{dtype}]()'
+        lines.append(f'    {name}.unsafe_set({i}, {literal})')
 
 def record(name,value,dtype):
     result = value if isinstance(value, str) else np.atleast_2d(np.asarray(value, dtype=float))
@@ -273,6 +326,57 @@ for dtype in ('float32', 'float64'):
     lines.append(f'    inverse_edge_case("{name}", X, query, {warning})')
     cases += 1
 
+boolean_owner = np.array([[True, False, True], [False, True, True],
+                          [True, False, True], [False, False, True]])
+boolean_query = np.array([[False, True, False], [True, False, True], [True, True, True]])
+for strategy, marker, strided in (('mean', np.nan, False), ('median', 1.0, True),
+                                   ('callable', 0.0, True)):
+    train = boolean_owner[::-1, ::-1] if strided else boolean_owner
+    query = boolean_query[::-1, ::-1] if strided else boolean_query
+    callback = lambda a: np.min(a) if len(a) else 17
+    reference = oracle.SimpleImputer(
+        strategy=callback if strategy == 'callable' else strategy,
+        missing_values=marker, add_indicator=True, copy=False,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', UserWarning)
+        fitted = reference.fit_transform(train)
+        replay = reference.transform(query)
+    assert fitted.dtype == replay.dtype == reference.statistics_.dtype == np.float64
+    name = f'c{cases}'
+    for suffix, values in [('f', fitted), ('s', reference.statistics_), ('r', replay),
+                           ('l', replay), ('t', fitted), ('o', fitted), ('q', replay), ('d', replay)]:
+        record(name + suffix, values, 'float64')
+    lines.extend(['@no_inline', f'def case{cases}() raises:'])
+    array('X', boolean_owner, 'bool')
+    array('query', boolean_query, 'bool')
+    train_expr, query_expr = 'X', 'query'
+    if strided:
+        lines.extend([
+            '    var train_view = X.view_with_layout(nm.Shape(4, 3), nm.Strides(-3, -1), 11)',
+            '    var query_view = query.view_with_layout(nm.Shape(3, 3), nm.Strides(-3, -1), 8)',
+        ])
+        train_expr, query_expr = 'train_view', 'query_view'
+    names = json.dumps(reference.get_feature_names_out().tolist())
+    named = json.dumps(reference.get_feature_names_out(['first', 'second', 'third']).tolist())
+    lines.append(
+        f'    boolean_case("{name}", {train_expr}, {query_expr}, "{strategy}", '
+        f'{scalar(marker)}, {names}, {named})'
+    )
+    cases += 1
+
+for strategy in ('constant', 'most_frequent'):
+    reference = oracle.SimpleImputer(strategy=strategy)
+    with np.testing.assert_raises(ValueError):
+        reference.fit(boolean_owner)
+    reference.fit(boolean_owner.astype(np.float64))
+    with np.testing.assert_raises(ValueError):
+        reference.transform(boolean_owner)
+    lines.extend(['@no_inline', f'def case{cases}() raises:'])
+    array('X', boolean_owner, 'bool')
+    lines.append(f'    reject_boolean_categories("{strategy}", X)')
+    cases += 1
+
 lines.append('def main() raises:')
 for i in range(cases): lines.append(f'    case{i}()')
 source=BUILDS/'parity_cases.mojo';source.write_text('\n'.join(lines)+'\n')
@@ -298,6 +402,6 @@ for line in output:
         assert values.shape==wanted.shape,(name,values.shape,wanted.shape)
         np.testing.assert_allclose(values,wanted,rtol=tolerance,atol=tolerance,equal_nan=True,err_msg=name)
 assert seen==set(expected),set(expected)-seen
-report=dict(cases=cases,records=len(seen),seed=278,float32_rtol=3e-6,float64_rtol=3e-13,scope='floating strategies, callbacks, indicators, inverse and overflow; not full dense acceptance')
+report=dict(cases=cases,records=len(seen),seed=278,float32_rtol=3e-6,float64_rtol=3e-13,scope='floating and Boolean input, callbacks, indicators, inverse and overflow; not full dense acceptance')
 (ROOT/'docs/private/impute.simple/parity.json').write_text(json.dumps(report,indent=2)+'\n')
 print(f'PASS: {cases} pinned sklearn differential cases, {len(seen)} result records')

@@ -8,7 +8,7 @@ from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from moxie.impute._base import Imputer
-from moxie.impute._plumbing import MissingValue, missing_mask, FeatureLayout, select_features, append_indicator, validate_matrix
+from moxie.impute._plumbing import MissingValue, missing_mask, FeatureLayout, select_features, append_indicator, validate_matrix, promote_integer_matrix
 from moxie.impute._indicator import MissingIndicator, _indicator_mask
 
 
@@ -479,6 +479,51 @@ struct SimpleImputer[
     def fit_transform_output(
         mut self, X: Self._DenseTable, y: Optional[Self.Target] = None,
     ) raises -> Self.TransformOutput where Self._floating:
+        return self._selected_output(self.fit_transform(X, y))
+
+    def _promote_boolean_input(
+        self, X: nm.NDArray[DType.bool],
+    ) raises -> Self.Input where Self.dtype == DType.float64:
+        if self._params.strategy == "constant" or self._params.strategy == "most_frequent":
+            raise Error("ValueError: Boolean arrays require mean, median or callable imputation")
+        return rebind_var[Self.Input](promote_integer_matrix(X))
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: nm.NDArray[DType.bool],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self where Self.dtype == DType.float64:
+        self._fit(self._promote_boolean_input(X), y)
+        return self
+
+    def fit_named(
+        mut self, X: nm.NDArray[DType.bool], feature_names: List[String],
+        y: Optional[Self.Target] = None,
+    ) raises where Self.dtype == DType.float64:
+        self.fit_named(self._promote_boolean_input(X), feature_names, y)
+
+    def transform(self, X: nm.NDArray[DType.bool]) raises -> Self.Transformed where Self.dtype == DType.float64:
+        self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        return self.transform(self._promote_boolean_input(X))
+
+    def fit_transform(
+        mut self, X: nm.NDArray[DType.bool], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed where Self.dtype == DType.float64:
+        return self.fit_transform(self._promote_boolean_input(X), y)
+
+    def transform_table(self, X: nm.NDArray[DType.bool]) raises -> Self.LabeledOutput where Self.dtype == DType.float64:
+        return self._label_output(self.transform(X))
+
+    def fit_transform_table(
+        mut self, X: nm.NDArray[DType.bool], y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput where Self.dtype == DType.float64:
+        return self._label_output(self.fit_transform(X, y))
+
+    def transform_output(self, X: nm.NDArray[DType.bool]) raises -> Self.TransformOutput where Self.dtype == DType.float64:
+        return self._selected_output(self.transform(X))
+
+    def fit_transform_output(
+        mut self, X: nm.NDArray[DType.bool], y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where Self.dtype == DType.float64:
         return self._selected_output(self.fit_transform(X, y))
 
     def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:

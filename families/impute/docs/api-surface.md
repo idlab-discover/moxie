@@ -45,7 +45,7 @@ for requesting weighted regressors.
 
 | Reference capability | Native implementation | Remaining limits |
 | --- | --- | --- |
-| SimpleImputer, dense floating data | `SimpleImputer`, including native callback strategies | Documented ownership and inverse edge adaptations |
+| SimpleImputer, dense floating and Boolean data | `SimpleImputer`, including native callback strategies | Documented ownership and inverse edge adaptations. Boolean arrays promote to Float64 for mean, median and callable strategies. |
 | SimpleImputer, dense integer data | `IntegerSimpleImputer` | Typed output and range adaptations |
 | SimpleImputer, string data | `StringSimpleImputer`, `MixedStringSimpleImputer` for retained empty most-frequent columns | Inverse and heterogeneous inputs |
 | SimpleImputer, typed categorical columns | `CategoricalStringImputer`, `CategoricalNumericImputer` | One category domain per stage, most-frequent and constant; separate indicator stage |

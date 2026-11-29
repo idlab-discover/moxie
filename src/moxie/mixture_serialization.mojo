@@ -375,23 +375,23 @@ def _check_covariance_prior[dtype: DType](
         raise Error("ModelSchemaError: BayesianGaussianMixture covariance prior is not positive semidefinite")
 
 
-def _check_gaussian_posterior_count(
-    mean_precision: Float64, degrees_of_freedom: Float64,
-    mean_precision_prior: Float64, degrees_of_freedom_prior: Float64,
-    tolerance: Float64,
+def _check_posterior_count(
+    first: Float64, second: Float64, first_prior: Float64, second_prior: Float64,
+    tolerance: Float64, message: StaticString,
 ) raises:
-    var mean_count = mean_precision - mean_precision_prior
-    var dof_count = degrees_of_freedom - degrees_of_freedom_prior
-    var scale = max(
-        max(mean_precision, mean_precision_prior),
-        max(degrees_of_freedom, degrees_of_freedom_prior),
-    )
-    if not isfinite(mean_count) or abs(mean_count - dof_count) > tolerance * scale:
-        raise Error("ModelSchemaError: BayesianGaussianMixture Gaussian posterior counts disagree")
+    var first_count = first - first_prior
+    var second_count = second - second_prior
+    var scale = max(max(first, first_prior), max(second, second_prior))
+    if (
+        not isfinite(first_count) or not isfinite(second_count)
+        or abs(first_count - second_count) > tolerance * scale
+    ):
+        raise Error(message)
 
 
 def _check_gaussian_posterior_counts[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
     var components = model.mean_precision_.size
+    comptime MESSAGE = "ModelSchemaError: BayesianGaussianMixture Gaussian posterior counts disagree"
     # Bound rounding in both stored posteriors and the tied sum and quotient.
     var tolerance = 4 * dtype_eps[dtype]()
     if model._fitted_covariance_type == "tied":
@@ -402,17 +402,31 @@ def _check_gaussian_posterior_counts[dtype: DType](model: BayesianGaussianMixtur
             average = average + Sum(precision / Float64(components), 0.0)
         # Fitting accumulates component counts sequentially in Float64.
         tolerance += Float64(components) * dtype_eps[DType.float64]()
-        _check_gaussian_posterior_count(
+        _check_posterior_count(
             average.value, Float64(_logical_value(model.degrees_of_freedom_, 0)),
-            model.mean_precision_prior_, model.degrees_of_freedom_prior_, tolerance,
+            model.mean_precision_prior_, model.degrees_of_freedom_prior_, tolerance, MESSAGE,
         )
         return
 
     for index in range(components):
-        _check_gaussian_posterior_count(
+        _check_posterior_count(
             Float64(_logical_value(model.mean_precision_, index)),
             Float64(_logical_value(model.degrees_of_freedom_, index)),
-            model.mean_precision_prior_, model.degrees_of_freedom_prior_, tolerance,
+            model.mean_precision_prior_, model.degrees_of_freedom_prior_, tolerance, MESSAGE,
+        )
+
+
+def _check_weight_posterior_counts[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
+    # The fitted layout is encoded by the concentration arrays.
+    var prior = 1.0 if len(model.weight_concentration_) == 2 else model.weight_concentration_prior_
+    var tolerance = 4 * dtype_eps[dtype]()
+    ref concentration = model.weight_concentration_[0]
+    for index in range(concentration.size):
+        _check_posterior_count(
+            Float64(_logical_value(model.mean_precision_, index)),
+            Float64(_logical_value(concentration, index)),
+            model.mean_precision_prior_, prior, tolerance,
+            "ModelSchemaError: BayesianGaussianMixture weight and Gaussian posterior counts disagree",
         )
 
 
@@ -521,6 +535,7 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
     )
     if model.n_iter_ > 0:
         _check_gaussian_posterior_counts(model)
+        _check_weight_posterior_counts(model)
 
     if model.n_iter_ != len(model.lower_bounds_):
         raise Error("ModelSchemaError: BayesianGaussianMixture history length differs from n_iter_")

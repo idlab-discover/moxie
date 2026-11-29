@@ -151,9 +151,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   serially. `None` resolves to one job. Negative values resolve to
   `max(1, logical_cores + 1 + n_jobs)` using the logical CPUs visible to the
   Mojo runtime. Python Joblib settings can give the reference a different CPU
-  count. For cosine, weighted correlation, weighted Boolean metrics, and
-  unweighted Dice and Sokal–Sneath brute linkage, an effective count above
-  one uses the computed self-distances from sliced pairwise calls.
+  count. Brute linkage uses computed self-distances when the effective count
+  exceeds one for cosine, nan-Euclidean with the default missing marker,
+  weighted correlation, weighted Boolean metrics, and unweighted Dice and
+  Sokal–Sneath.
   Otherwise these metrics use a zero diagonal. The estimator
   raises on zero for feature input.
   This native API uses the shared dense metrics and Mojo estimator traits.
@@ -197,6 +198,8 @@ coordinates, serial and sliced pairwise calls, invalid weight vectors,
 and the tree dispatch restrictions.
 Cosine cases cover zero and near-zero rows, core distances for `n_jobs=1`
 and `n_jobs=2`, and medoids returned in their original feature units.
+Large-offset cases cover brute Euclidean, `"l2"`, nan-Euclidean, and
+unweighted Minkowski with `p=2` across both input dtypes and layouts.
 Weighted correlation cases cover excluded coordinates, signed-stride weight
 views, centered and uncentered distances, both selection methods, serial and
 sliced pairwise calls, nonfinite row filtering, and zero weighted variance or

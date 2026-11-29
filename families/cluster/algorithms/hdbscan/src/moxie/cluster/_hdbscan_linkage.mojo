@@ -340,6 +340,32 @@ def _weighted_boolean_distance(
     )
 
 
+def _pairwise_squared_norms(X: nm.NDArray[DType.float64]) raises -> nm.NDArray[DType.float64]:
+    # Brute linkage and medoid preparation both pass contiguous rows.
+    # Match the locked NumPy einsum's two-lane contiguous reduction.
+    # Copyright (c) 2011 Mark Wiebe and the University of British Columbia.
+    # NumPy BSD-3-Clause license distributed as licenses/random-NumPy.txt.
+    var features = X.shape[1]
+    var norms = nm.empty[DType.float64](nm.Shape(X.shape[0]))
+    var block_end = features // 8 * 8
+    var even_end = features // 2 * 2
+    for row in range(X.shape[0]):
+        var start = row * features
+        var lanes = SIMD[DType.float64, 2](0)
+        for block in range(0, block_end, 8):
+            comptime for pair_index in range(4):
+                var pair = X.unsafe_load[width=2](start + block + (3 - pair_index) * 2)
+                lanes += pair * pair
+        for feature in range(block_end, even_end, 2):
+            var pair = X.unsafe_load[width=2](start + feature)
+            lanes += pair * pair
+        if even_end < features:
+            var last = X.unsafe_get(start + even_end)
+            lanes[0] += last * last
+        norms.unsafe_set(row, lanes[0] + lanes[1])
+    return norms^
+
+
 struct BruteFeatureMetric(Movable):
     """Prepare self-query parameters for brute linkage or medoid selection."""
 
@@ -347,10 +373,11 @@ struct BruteFeatureMetric(Movable):
     var _weight_sum: Float64
     var _correlation_anchor: Int
     var _weighted_boolean: Bool
+    var _squared_norms: Optional[nm.NDArray[DType.float64]]
 
     def __init__(
         out self, X: nm.NDArray[DType.float64], metric: Metric[DType.float64],
-        correlation_centered: Bool,
+        correlation_centered: Bool, *, pairwise_euclidean: Bool = True,
     ) raises:
         var weight_sum: Float64 = 0
         var anchor = -1
@@ -387,6 +414,12 @@ struct BruteFeatureMetric(Movable):
         self._weight_sum = weight_sum
         self._correlation_anchor = anchor
         self._weighted_boolean = weighted_boolean
+        self._squared_norms = None
+        # HDBSCAN has removed all nonfinite feature rows before this stage.
+        if (name == "euclidean" and pairwise_euclidean) or (
+            name == "nan_euclidean" and isnan(metric.missing_values)
+        ):
+            self._squared_norms = _pairwise_squared_norms(X)
 
     def distance(
         self, X: nm.NDArray[DType.float64], i: Int, j: Int, *,
@@ -395,6 +428,21 @@ struct BruteFeatureMetric(Movable):
         """Evaluate a pair from data already normalized for the cosine metric."""
         if zero_diagonal and i == j:
             return 0
+        if self._squared_norms:
+            ref norms = self._squared_norms.value()
+            # sklearn adds the two norms separately after its BLAS product.
+            # Evaluate one pair at a time to keep pairwise storage bounded.
+            var dot: Float64 = 0
+            for feature in range(X.shape[1]):
+                dot = at(X, i, feature).fma(at(X, j, feature), dot)
+            var squared = (-2 * dot + norms.unsafe_get(i)) + norms.unsafe_get(j)
+            if squared < 0:
+                squared = 0
+            if self._metric.name == "nan_euclidean":
+                # Every feature is present with the default missing marker.
+                var count = Float64(X.shape[1])
+                squared = (squared / count) * count
+            return sqrt(squared)
         if self._metric.name == "hamming" and self._weight_sum > 0:
             ref weights = self._metric.w.value()
             var mismatched: Float64 = 0
@@ -452,6 +500,7 @@ def _feature_hierarchy(
     leaf_size: Int,
     n_jobs: Int,
     correlation_centered: Bool,
+    pairwise_euclidean: Bool,
 ) raises -> MergeTree:
     if metric.name == "precomputed":
         raise Error("ValueError: feature linkage requires a feature metric")
@@ -470,11 +519,15 @@ def _feature_hierarchy(
     if backend == "brute":
         if metric.name == "mahalanobis" and metric.V:
             raise Error("ValueError: brute Mahalanobis accepts VI, not covariance V")
-        var prepared = BruteFeatureMetric(X, metric, correlation_centered)
+        var prepared = BruteFeatureMetric(
+            X, metric, correlation_centered, pairwise_euclidean=pairwise_euclidean,
+        )
         # Unweighted Dice and Sokal–Sneath are undefined between empty rows.
         var allow_undefined_pair = not metric.w and metric.name in ("dice", "sokalsneath")
         # Sliced cdist evaluates self-distances that pdist + squareform skips.
         var compute_diagonal = metric.name == "cosine" or allow_undefined_pair or (
+            metric.name == "nan_euclidean" and isnan(metric.missing_values)
+        ) or (
             Bool(metric.w) and (metric.name == "correlation" or _scipy_boolean_metric(metric.name))
         )
         var zero_diagonal = not compute_diagonal or not _uses_sliced_pairwise(n_jobs)
@@ -524,6 +577,7 @@ def dense_feature_hierarchy[dtype: DType](
     leaf_size: Int = 40,
     n_jobs: Int = 1,
     correlation_centered: Bool = True,
+    pairwise_euclidean: Bool = True,
 ) raises -> MergeTree:
     """Build a dense hierarchy from finite, borrowed Float32 or Float64 features."""
     validate_matrix(X)
@@ -544,7 +598,7 @@ def dense_feature_hierarchy[dtype: DType](
             ref features = rebind[nm.NDArray[DType.float64]](X)
             return _feature_hierarchy(
                 features, min_samples, alpha, metric, algorithm, leaf_size, n_jobs,
-                correlation_centered,
+                correlation_centered, pairwise_euclidean,
             )
     var features = nm.empty[DType.float64](X.shape)
     for i in range(X.shape[0]):
@@ -556,5 +610,6 @@ def dense_feature_hierarchy[dtype: DType](
     if normalize_cosine:
         NormalizedCosine.normalize_rows(features)
     return _feature_hierarchy(
-        features, min_samples, alpha, metric, algorithm, leaf_size, n_jobs, correlation_centered,
+        features, min_samples, alpha, metric, algorithm, leaf_size, n_jobs,
+        correlation_centered, pairwise_euclidean,
     )

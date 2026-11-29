@@ -17,7 +17,6 @@ import numpy as np
 import scipy
 from scipy.sparse import issparse
 from scipy.spatial.distance import cdist
-from sklearn.metrics import pairwise_distances
 from sklearn.metrics._dist_metrics import DistanceMetric
 from sklearn.neighbors import NearestNeighbors
 from setuptools import Distribution, Extension
@@ -82,11 +81,15 @@ def build_pinned_extensions(stems, files, *, source_edits=()):
 
 
 def pinned_linkage_oracles():
+    validation_path = Path("sklearn/utils/validation.py")
+    pairwise_path = Path("sklearn/metrics/pairwise.py")
     files = [
         REFERENCE / name for name in ("_linkage.pyx", "_reachability.pyx", "_tree.pxd", "hdbscan.py")
     ]
-    files.append(Path("sklearn/utils/validation.py"))
+    files.extend((validation_path, pairwise_path))
     extensions = build_pinned_extensions(("_reachability", "_linkage"), files)
+    pairwise = {"__name__": "sklearn.metrics.pinned_pairwise"}
+    exec(compile((SOURCE / pairwise_path).read_bytes(), str(pairwise_path), "exec"), pairwise)
     scope = {
         "np": np,
         "sp": scipy.sparse,
@@ -95,13 +98,13 @@ def pinned_linkage_oracles():
         "make_single_linkage": extensions["_linkage"].make_single_linkage,
         "mst_from_mutual_reachability": extensions["_linkage"].mst_from_mutual_reachability,
         "mst_from_data_matrix": extensions["_linkage"].mst_from_data_matrix,
-        "pairwise_distances": pairwise_distances,
+        "pairwise_distances": pairwise["pairwise_distances"],
         "DistanceMetric": DistanceMetric,
         "NearestNeighbors": NearestNeighbors,
         "mutual_reachability_graph": extensions["_reachability"].mutual_reachability_graph,
     }
     for path, functions in [
-        (files[-1], {"_allclose_dense_sparse"}),
+        (validation_path, {"_allclose_dense_sparse"}),
         (REFERENCE / "hdbscan.py", {"_hdbscan_brute", "_hdbscan_prims", "_brute_mst", "_process_mst"}),
     ]:
         nodes = [

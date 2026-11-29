@@ -62,7 +62,7 @@ and call `pipe.fit_transform(X, y.copy())` for training data or
 | `transform_table(X)`, `fit_transform_table(X, y)` | yes (not `lsqr`) | no | `ColumnTable[dtype]` with component names |
 | `get_feature_names_out(input_features=None)` | yes | no | `lineardiscriminantanalysis0`, ... |
 | `get_n_features_in()` | yes | yes | `n_features_in_`; `NotFittedError` before fit |
-| `get_classes()` | integer labels | integer labels | owned `List[Int]` in fitted order, raises `NotFittedError` before fit |
+| `get_classes()` | yes | yes | owned `List[L]` in fitted order, raises `NotFittedError` before fit |
 | `get_params` | yes | yes | typed params record |
 | `set_params` | yes | yes | mutable borrow of self |
 | `__sklearn_clone__`, `__sklearn_is_fitted__` | yes | yes | unfitted copy, fitted-state Boolean |
@@ -77,6 +77,9 @@ shared `InputFeatureCount` contract and LDA the shared `FeatureNamesOut` contrac
 
 `copy()` preserves fitted state in an independent copy of either estimator.
 Use `clone` to copy constructor configuration into an unfitted estimator.
+Both estimators implement `ClassifierClasses` for every supported label type.
+`pipe.classes_()` returns the same ordered `List[L]` through direct and nested
+pipelines.
 With the default `List[Int]` labels, both estimators implement
 `NumericClassifierClasses`. Pipeline and FrozenEstimator forward that
 capability for [calibration](../calibration/family.md).

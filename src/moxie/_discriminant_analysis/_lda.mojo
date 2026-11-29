@@ -3,7 +3,7 @@
 """LinearDiscriminantAnalysis: 'svd', 'lsqr' and 'eigen' solvers (sklearn.discriminant_analysis)."""
 from std.math import sqrt, abs
 from numojo import NDArray, Shape, zeros
-from moxie.base import LabeledTransformer, NumericClassifierClasses
+from moxie.base import ClassifierClasses, LabeledTransformer, NumericClassifierClasses
 from moxie.utils.validation import FittedState, check_is_fitted
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
@@ -344,7 +344,8 @@ struct LinearDiscriminantAnalysis[
     C: CovarianceEstimator = NoCovarianceEstimator,
 ](
     LinearDiscriminantTransformer, LabeledTransformer, FeatureNamesOut, InputFeatureCount, Copyable,
-    FitScoreMetadataRequestProvider, NumericClassifierClasses where L == Int,
+    FitScoreMetadataRequestProvider, ClassifierClasses,
+    NumericClassifierClasses where L == Int,
 ):
     """Linear Discriminant Analysis (sklearn.discriminant_analysis.LinearDiscriminantAnalysis).
 
@@ -525,7 +526,8 @@ struct LinearDiscriminantAnalysis[
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.is_fitted()
 
-    def get_classes(self) raises -> Self.Target where Self.L == Int:
+    def get_classes(self) raises -> Self.Target:
+        """Return an owned copy of the fitted class order."""
         check_is_fitted(self)
         return self.classes_.copy()
 

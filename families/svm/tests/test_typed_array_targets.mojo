@@ -34,6 +34,47 @@ def round_trip[Schema: ModelSchema](
     return load_model[Schema](path)
 
 
+def check_default_label_conversion(X: Dense, table: ColumnTable[DType.float32]) raises:
+    var signed = nm.zeros[DType.int64](nm.Shape(8))
+    var unsigned = nm.zeros[DType.uint64](nm.Shape(8))
+    var signed_min: Int64 = -9223372036854775808
+    var signed_exact: Int64 = 9007199254740994
+    var unsigned_exact: UInt64 = 18446744073709549568
+    for i in range(8):
+        signed[nm.Item(i)] = signed_min if i < 4 else signed_exact
+        unsigned[nm.Item(i)] = 0 if i < 4 else unsigned_exact
+
+    var svc = SVC(kernel="linear")
+    var predictions = svc.fit(X, signed).predict(X)
+    assert_equal(svc.classes_, [Float64(signed_min), Float64(signed_exact)])
+    report("svc-exact-int64", svc.classes_, predictions, svc.score(X, signed))
+    # This value rounds to the fitted class, which used to inflate accuracy.
+    signed[nm.Item(0)] = signed_min + 1
+    with assert_raises(contains="integer target is not exactly representable as Float64"):
+        _ = svc.score(X, signed)
+    signed[nm.Item(0)] = 9223372036854775807
+    with assert_raises(contains="integer target is not exactly representable as Float64"):
+        _ = svc.fit(X, signed)
+    assert_equal(svc.predict(X), predictions)
+
+    var nu_svc = NuSVC(kernel="linear", nu=0.25)
+    _ = nu_svc.fit(table, unsigned)
+    assert_equal(nu_svc.classes_, [Float64(0), Float64(unsigned_exact)])
+    report(
+        "nu-svc-exact-uint64", nu_svc.classes_, nu_svc.predict(table),
+        nu_svc.score(table, unsigned),
+    )
+    unsigned[nm.Item(4)] = unsigned_exact + 1
+    with assert_raises(contains="integer target is not exactly representable as Float64"):
+        _ = nu_svc.score(table, unsigned)
+
+    var linear = LinearSVC(dual=False, random_state=0)
+    unsigned[nm.Item(4)] = 18446744073709551615
+    with assert_raises(contains="integer target is not exactly representable as Float64"):
+        _ = linear.fit(X, unsigned)
+    assert_true(not linear.__sklearn_is_fitted__())
+
+
 def check_discrete_labels(
     X: Dense, table: ColumnTable[DType.float32], weights: Optional[Dense],
 ) raises:
@@ -176,4 +217,5 @@ def main() raises:
     with assert_raises(contains="vector must be finite"):
         _ = float32_model.fit(X, floating)
     assert_equal(float32_model.classes_, expected_float32)
+    check_default_label_conversion(X64, table)
     check_discrete_labels(X64, table, sample_weight)

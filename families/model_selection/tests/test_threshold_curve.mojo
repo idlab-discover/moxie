@@ -1,4 +1,4 @@
-from std.math import nan
+from std.math import inf, nan
 from std.testing import assert_equal, assert_raises
 
 from moxie._labels import StringTarget
@@ -45,6 +45,28 @@ def probability_case() raises:
     var curve = model._score_response_curve[DType.float32, True](probabilities, 5, truth, weights, weighted_balanced_accuracy)
     emit("probability", curve)
 
+    var descending = array[DType.float64]([1.5, 0.5000000000000001, 0.5, 0.5, -0.5], [5])
+    var grid = descending.view_with_layout(Shape(5), Strides(-1), 4)
+    var explicit = model._score_response_curve[DType.float32, True](
+        probabilities, grid, truth, weights, weighted_balanced_accuracy,
+    )
+    descending[Item(0)] = 2.0
+    emit("explicit_probability", explicit)
+
+    with assert_raises(contains="finite and ascending"):
+        _ = model._score_response_curve[DType.float32, True](
+            probabilities, descending, truth, weights, weighted_balanced_accuracy,
+        )
+    with assert_raises(contains="finite and ascending"):
+        var infinite = array[DType.float64]([0.0, inf[DType.float64]()], [2])
+        _ = model._score_response_curve[DType.float32, True](
+            probabilities, infinite, truth, weights, weighted_balanced_accuracy,
+        )
+    with assert_raises(contains="nonempty threshold vector"):
+        _ = model._score_response_curve[DType.float32, True](
+            probabilities, NDArray[DType.float64](Shape(0)), truth, weights, weighted_balanced_accuracy,
+        )
+
     _ = model.set_params(pos_label=String("missing"))
     with assert_raises(contains="pos_label is not a fitted class"):
         _ = model._score_response_curve[DType.float32, True](probabilities, 5, truth, weights, weighted_balanced_accuracy)
@@ -64,6 +86,16 @@ def decision_case() raises:
     emit("decision", curve)
     var folds: List[_ThresholdCurve[DType.float64]] = [curve^]
     assert_equal(_select_threshold(folds, 9).best_index, 5)
+
+    var constant = array[DType.float64]([0.5, 0.5, 0.5, 0.5, 0.5], [5])
+    var cutoffs = array[DType.float32]([-1, -0.5, -0.25, 0], [4])
+    var explicit = model._score_response_curve[DType.float64, False](
+        constant, cutoffs, truth, weights, accuracy,
+    )
+    emit("explicit_constant", explicit)
+    var explicit_folds = List[_ThresholdCurve[DType.float32]]()
+    explicit_folds.append(explicit^)
+    assert_equal(_select_threshold(explicit_folds, cutoffs).best_index, 2)
 
     with assert_raises(contains="rank-one binary decision response"):
         _ = model._score_response_curve[DType.float64, False](

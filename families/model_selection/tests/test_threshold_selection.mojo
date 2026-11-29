@@ -44,6 +44,13 @@ def main() raises:
     assert_equal(_select_threshold(tied, 7).best_index, 2)
     assert_equal(_threshold_grid(min_knot, max_knot, 1)[Item(0)], min_knot)
 
+    var cutoffs = array[DType.float64]([-1, 0.25, 0.5, 0.75, 2], [5])
+    var explicit = _select_threshold(tied, cutoffs)
+    cutoffs[Item(0)] = -2
+    emit("explicit_grid", explicit.curve.thresholds)
+    emit("explicit_scores", explicit.curve.scores)
+    print("explicit_best", 0, explicit.best_index)
+
     var nonfinite: List[_ThresholdCurve[DType.float64]] = [
         _ThresholdCurve(
             knots^, array[DType.float64]([0.0, inf[DType.float64](), inf[DType.float64](), nan[DType.float64]()], [4]),

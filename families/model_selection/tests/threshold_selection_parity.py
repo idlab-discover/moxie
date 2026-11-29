@@ -1,4 +1,4 @@
-"""Check automatic threshold selection against the pinned scikit-learn reducer."""
+"""Check threshold selection against the pinned scikit-learn reducer."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -49,6 +49,14 @@ def main(executable):
     )
     expected["nonfinite_scores"] = nonfinite
     expected["nonfinite_best"] = [np.argmax(nonfinite)]
+    explicit = np.array([-1, 0.25, 0.5, 0.75, 2])
+    explicit_scores = _mean_interpolated_score(
+        explicit, [np.linspace(-0.25, 1.25, 4)], [[0, 1, 1, 0]]
+    )
+    np.testing.assert_array_equal(actual["explicit_grid"], explicit)
+    expected["explicit_grid"] = explicit
+    expected["explicit_scores"] = explicit_scores
+    expected["explicit_best"] = [np.argmax(explicit_scores)]
     assert set(actual) == set(expected)
     for key, values in expected.items():
         if not key.endswith("_grid"):

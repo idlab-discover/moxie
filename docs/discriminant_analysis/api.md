@@ -185,6 +185,19 @@ it. The in-place methods preserve `X` when the flag is `True` or omitted and
 reject unknown keys before any transform. Both return the same LDA projection
 as the borrowed-input methods, with Float64 values for either input dtype.
 
+A [FeatureUnion](../pipeline/feature-union.md#route-transform-copy-requests)
+prefix also forwards its branches' copy requests when a pipeline ends in LDA.
+For example, combine a Float64 frozen PLSRegression requesting `pls_copy`
+with a passthrough branch. Fit LDA on the union's training output and assemble
+the fitted steps into a Pipeline. Fitting the steps separately accommodates
+PLSRegression's numeric target and LDA's class labels. Then call
+`pipe.transform_output(X, metadata={"pls_copy": False})`. The PLS
+branch can modify its own workspace. The passthrough branch sees the original
+values and the caller's array stays intact, including with
+`transform_output_inplace` and `transform_table_inplace`. In scikit-learn's
+sequential union, a later branch can see an earlier branch's in-place changes.
+The final LDA controls the output container and component names.
+
 With LDA or QDA as the final estimator, `predict`, `predict_proba`,
 `predict_log_proba`, and `decision_function` accept the same Boolean metadata
 dictionary for scaler prefixes, including nested supervised pipelines.

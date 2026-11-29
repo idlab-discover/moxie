@@ -394,6 +394,49 @@ def check_mutable_prefix_output(output):
                 assert np.array_equal(first_query, query) == copy
                 np.testing.assert_array_equal(query, X[45:])
     print('PASS: pinned sklearn frozen PLS → LDA copy routing, 24 projection and 4 query comparisons')
+    check_union_lda_projection(output, pls, frozen)
+
+
+def check_union_lda_projection(output, pls, frozen):
+    """Compare LDA after union branches that each see the original query."""
+    projections = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('union_lda_projection '):
+            _, copy, value = line.split()
+            projections[int(copy)].append(float(value))
+    assert set(projections) == {0, 1}
+
+    X = composition_features(52)
+    train, query = X[:45], X[45:].copy()
+    with config_context(enable_metadata_routing=True):
+        projection = pls(1, scale=False).fit(train, train[:, 0])
+        projection.set_transform_request(copy='pls_copy')
+        union = ORACLE['pipeline'].FeatureUnion([
+            ('projection', frozen(projection)), ('raw', 'passthrough'),
+        ])
+        lda = DA.LinearDiscriminantAnalysis(n_components=1).set_output(transform='pandas')
+        pipe = ORACLE['pipeline'].make_pipeline(union, lda).fit(train, np.arange(45) % 3)
+        routed = pipe.transform(query, pls_copy=True)
+        assert routed.columns.tolist() == ['lineardiscriminantanalysis0']
+        shared = query.copy()
+        shared_projection = pipe.transform(shared, pls_copy=False).to_numpy().ravel()
+        # sklearn's sequential passthrough sees the input after PLS has centered it.
+        assert not np.array_equal(shared, query)
+        assert not np.allclose(shared_projection, routed.to_numpy().ravel())
+        for copy in (False, True):
+            # Give PLS its own workspace to match Mojo's independent union branches.
+            workspace = query.copy()
+            scores = projection.transform(workspace, copy=copy)
+            assert np.array_equal(workspace, query) == copy
+            expected = lda.transform(np.column_stack((scores, query))).to_numpy().ravel()
+            np.testing.assert_array_equal(expected, routed.to_numpy().ravel())
+            actual = np.asarray(projections[int(copy)])
+            if np.dot(actual, expected) < 0:
+                actual = -actual
+            # Float64 factorization differences and SVD signs follow the existing LDA parity rules.
+            np.testing.assert_allclose(actual, expected, rtol=TOLERANCE[np.float64],
+                                       atol=TOLERANCE[np.float64], err_msg=f'FeatureUnion copy={copy}')
+    print('PASS: pinned sklearn FeatureUnion → LDA, two copy-routing projection comparisons')
 
 
 def check_pipeline_routed_inference(output, *, nested=False):

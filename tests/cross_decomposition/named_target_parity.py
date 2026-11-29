@@ -110,8 +110,10 @@ def main(runner):
         options = {"algorithm": "svd"} if name == "PLSCanonical" else {}
         # The native borrowing methods preserve their inputs even with copy=False.
         model = getattr(reference, name)(n_components=2, **options)
+        training = model.fit_transform(features, targets)
         for operation, expected in (
-            ("fit_transform", model.fit_transform(features, targets)),
+            ("fit_transform", training),
+            ("fit_transform_output", training),
             ("transform", model.transform(features, query)),
         ):
             for encoded, block in zip(records.pop((name, operation)), expected, strict=True):

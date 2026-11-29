@@ -166,6 +166,11 @@ table is a two-dimensional target, so PLS predictions keep the column
 dimension. Paired scores are Float64 arrays, with one row per row of the
 respective input block.
 
+For paired training with a target table, `fit_transform_table(X, y)` labels
+the X scores with the fitted component names. `fit_transform_output(X, y)`
+uses the current `set_output` choice. Both retain dense Y scores and borrow
+both inputs even when the estimator is configured with `copy=False`.
+
 For paired inference with a target table, `transform_table(X, y)` labels the
 X scores with the fitted component names, and `transform_output(X, y)` uses
 the current `set_output` choice. Both retain dense Y scores. PLSRegression,
@@ -176,11 +181,14 @@ Tables with individually stored columns use a gathered workspace and
 retain their values and storage dtypes. Passing `copy=True` or `copy=None`
 preserves both inputs. PLSSVD borrows both inputs for paired inference.
 
-`fit_inplace(X, y)`, paired `fit_transform_inplace(X, y)`, and X-only
-`fit_transform_x_inplace(X, y)` also accept a mutable target table with
-either feature input. With `copy=False` and Float64 input, a matrix-backed
-target table receives the fit workspace. Tables with added columns are
-gathered for fitting and preserve their original columns and storage dtypes.
+`fit_inplace(X, y)` and the paired in-place training projections accept a
+mutable target table with either feature input. Use `fit_transform_inplace`
+for dense paired scores, `fit_transform_table_inplace` for labeled X and
+dense Y scores, or `fit_transform_output_inplace` for runtime output selection.
+Use `fit_transform_x_inplace` for the X scores alone.
+With `copy=False` and Float64 input, a matrix-backed target table receives
+the fit workspace. Tables with added columns are gathered for fitting and
+preserve their original columns and storage dtypes.
 Float32 target tables and targets fitted with `copy=True` retain their values.
 The training projections read the caller-visible inputs after fitting.
 
@@ -469,8 +477,10 @@ one-column target fit, and in-place workspaces. For borrowing X-only training,
 it compares the X scores and component names with the first element and feature
 names of the reference's paired fit-transform. For paired PLS and CCA
 inference it compares scores and caller-visible input buffers with the
-reference's `copy=False` transform. Native checks cover input preservation
-and dense, labeled, and runtime-selected results. Float64 comparisons use
+reference's `copy=False` transform. The paired training checks compare both
+blocks with the reference, including runtime table output. Native checks
+cover component names and output types, input preservation on borrowing
+calls, and in-place workspaces with both fit copy settings. Float64 comparisons use
 `1e-10` tolerances. Float32 workspaces and scores use `1e-7` to account for
 normalization in the input dtype.
 

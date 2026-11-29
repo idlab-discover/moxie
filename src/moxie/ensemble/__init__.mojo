@@ -18,7 +18,6 @@ from ._api import (
     AdaBoostRegressor,
     BaggingClassifier,
     BaggingRegressor,
-    GradientBoostingClassifier,
     IsolationForest,
     RandomTreesEmbedding,
     StackingClassifier,
@@ -37,3 +36,4 @@ from ._hist_gradient_boosting.classifier import (
 )
 
 from ._gb import GradientBoostingRegressor, GradientBoostingRegressorParams
+from ._gb_classifier import GradientBoostingClassifier, GradientBoostingClassifierParams

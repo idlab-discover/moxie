@@ -11,8 +11,9 @@ RandomForestClassifier/Regressor and ExtraTreesClassifier/Regressor now
 use this engine; see [forests.md](forests.md) for supported types, methods and
 limits. [HistGradientBoostingClassifier](hgb-classifier.md) and
 [HistGradientBoostingRegressor](hgb-regressor.md) support dense numerical inputs.
-[GradientBoostingRegressor](gradient-boosting-regressor.md) supports dense
-single-output regression. GradientBoostingClassifier, AdaBoost, bagging,
+[GradientBoostingClassifier](gradient-boosting-classifier.md) and
+[GradientBoostingRegressor](gradient-boosting-regressor.md) support dense CART
+boosting. AdaBoost, bagging,
 voting, stacking, isolation, and random embedding remain declarations that raise.
 
 Deferred sparse branches: all CSR/CSC/COO inputs, conversions, sparse passthrough,

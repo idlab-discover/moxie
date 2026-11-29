@@ -82,6 +82,23 @@ def exercise_labeled[dtype: DType](
     emit(name + "_transform_selected", selected_replay[ColumnTable[dtype]].values(),
          selected_replay[ColumnTable[dtype]].schema().names)
 
+def exercise_boolean_output(
+    name: String, X: nm.NDArray[DType.bool], T: nm.NDArray[DType.bool],
+    mut model: KNNImputer[DType.float64],
+) raises:
+    comptime Table = ColumnTable[DType.float64]
+    var dense_fit: nm.NDArray[DType.float64] = model.fit_transform(X)
+    emit(name + "_fit_dense", dense_fit, model.get_feature_names_out())
+    var fitted: Table = model.fit_transform_table(X)
+    emit(name + "_fit_table", fitted.values(), fitted.schema().names)
+    var replay: Table = model.transform_table(T)
+    emit(name + "_replay_table", replay.values(), replay.schema().names)
+    _ = model.set_output(transform="table")
+    var selected_fit = model.fit_transform_output(X)
+    emit(name + "_fit_selected", selected_fit[Table].values(), selected_fit[Table].schema().names)
+    var selected_replay = model.transform_output(T)
+    emit(name + "_replay_selected", selected_replay[Table].values(), selected_replay[Table].schema().names)
+
 def numeric_table[dtype: DType, ratio_dtype: DType](
     X: nm.NDArray[dtype], ratio: nm.NDArray[ratio_dtype],
     count: nm.NDArray[DType.int64], active: nm.NDArray[DType.bool],
@@ -315,17 +332,23 @@ with warnings.catch_warnings():
     lines.extend(['@no_inline',f'def case{cases}() raises:']);array('X',X,'float64')
     lines.append('    var model = KNNImputer[DType.float64, L1](n_neighbors=2, metric="callable", metric_callback=L1())')
     lines.extend(['    model.fit(X)',f'    emit("{name}", model.transform(X), model.get_feature_names_out())']);cases+=1
-    # sklearn validates integer input with FLOAT_DTYPES: Float64 before masking.
-    for dtype, mojo_type, layout, indicator in (
-        ('int64', 'Int64', 'contiguous', False),
-        ('int32', 'Int32', 'offset', True),
-        ('int64', 'Int64', 'strided', True),
-        ('uint16', 'UInt16', 'reversed', True),
+    # sklearn validates integer and Boolean input with FLOAT_DTYPES before masking.
+    for dtype, mojo_type, layout, indicator, marker in (
+        ('int64', 'Int64', 'contiguous', False, -1),
+        ('int32', 'Int32', 'offset', True, -1),
+        ('int64', 'Int64', 'strided', True, -1),
+        ('uint16', 'UInt16', 'reversed', True, 99),
+        ('bool', 'Bool', 'contiguous', False, np.nan),
+        ('bool', 'Bool', 'strided', True, 0),
+        ('bool', 'Bool', 'reversed', True, 1),
     ):
-        marker = 99 if dtype == 'uint16' else -1
-        X = np.array([[1, 2, marker], [3, 4, 3], [marker, 6, 5],
-                      [8, 8, 7], [2, marker, 4]], dtype=dtype)
-        T = np.array([[marker, 2, 3], [4, marker, marker]], dtype=dtype)
+        if dtype == 'bool':
+            X = np.array([[1, 1, 0], [0, 1, 1], [1, 0, 1], [1, 1, 1], [0, 0, 1]], dtype=dtype)
+            T = np.array([[0, 1, 0], [0, 0, 0], [1, 0, 1]], dtype=dtype)
+        else:
+            X = np.array([[1, 2, marker], [3, 4, 3], [marker, 6, 5],
+                          [8, 8, 7], [2, marker, 4]], dtype=dtype)
+            T = np.array([[marker, 2, 3], [4, marker, marker]], dtype=dtype)
         name = f'c{cases}'
         lines.extend(['@no_inline', f'def case{cases}() raises:'])
         oracle_inputs = []
@@ -348,7 +371,8 @@ with warnings.catch_warnings():
             shape = ', '.join(map(str, backing.shape))
             lines.append(f'    var {label}_owner = nm.zeros[DType.{dtype}](nm.Shape({shape}))')
             for i, value in enumerate(backing.flat):
-                lines.append(f'    {label}_owner.unsafe_set({i}, {mojo_type}({int(value)}))')
+                literal = str(bool(value)) if dtype == 'bool' else f'{mojo_type}({int(value)})'
+                lines.append(f'    {label}_owner.unsafe_set({i}, {literal})')
             strides = ', '.join(str(stride // view.itemsize) for stride in view.strides)
             offset = (view.ctypes.data - backing.ctypes.data) // view.itemsize
             lines.append(f'    var {label} = {label}_owner.view_with_layout(nm.Shape({rows}, {cols}), nm.NDArrayStrides({strides}), {offset})')
@@ -356,8 +380,19 @@ with warnings.catch_warnings():
         out = fitted.transform(oracle_inputs[1])
         assert out.dtype == np.float64
         expected[name] = (out, list(fitted.get_feature_names_out()), 'float64')
-        lines.append(f'    var model = KNNImputer(missing_values=MissingValue[DType.float64]({marker}), n_neighbors=2, add_indicator={indicator})')
+        lines.append(f'    var model = KNNImputer(missing_values=MissingValue[DType.float64]({scalar(marker)}), n_neighbors=2, add_indicator={indicator})')
         lines.extend(['    _ = model.fit(X)', f'    emit("{name}", model.transform(T), model.get_feature_names_out())'])
+        if dtype == 'bool':
+            fitted.set_output(transform="pandas")
+            training = fitted.fit_transform(oracle_inputs[0])
+            replay = fitted.transform(oracle_inputs[1])
+            for suffix, frame in (
+                ("fit_dense", training), ("fit_table", training), ("fit_selected", training),
+                ("replay_table", replay), ("replay_selected", replay),
+            ):
+                assert frame.values.dtype == np.float64
+                expected[f"{name}_{suffix}"] = (frame.values, frame.columns.tolist(), 'float64')
+            lines.append(f'    exercise_boolean_output("{name}", X, T, model)')
         cases += 1
 for dtype in ('float32', 'float64'):
     for marker, weights in ((np.nan, 'uniform'), (-1., 'distance')):

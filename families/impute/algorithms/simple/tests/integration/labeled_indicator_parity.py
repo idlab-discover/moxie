@@ -24,6 +24,27 @@ def numeric_frame(*, query):
     )
 
 
+def heterogeneous_frame(*, query):
+    def category(value, missing_row):
+        cells = [value] * 3
+        cells[missing_row] = np.nan
+        return pd.Categorical(cells)
+
+    return pd.DataFrame(
+        {
+            "label": ["nan", "", "None"],
+            "rate": [1., 1., np.nan] if query else [1., np.nan, 1.],
+            "color": pd.Categorical([np.nan, "green", "red"] if query else ["blue", np.nan, "red"]),
+            "price": [np.nan, 1., 1.] if query else [1., 1., 1.],
+            "count": category(1, 0 if query else 2),
+            "active": category(True, 1 if query else 0),
+            "fraction": category(1., 2 if query else 1),
+            "amount": category(1., 0 if query else 2),
+        },
+        index=[8, 3, 5] if query else [6, 2, 9],
+    )
+
+
 def compare(records, expected, *, labeled=True):
     rows, columns = map(int, next(records).split())
     assert (rows, columns) == expected.shape
@@ -77,6 +98,23 @@ def main(binary):
         compare(records, model.fit_transform(train))
         compare(records, model.transform(query))
 
+    train = heterogeneous_frame(query=False)
+    query = heterogeneous_frame(query=True)
+    for _ in (np.float32, np.float64):
+        model = reference(error_on_new=False)
+        compare(records, model.fit_transform(train), labeled=False)
+        compare(records, model.fit(train).transform(query), labeled=False)
+        model.set_output(transform="pandas")
+        compare(records, model.fit_transform(train))
+        compare(records, model.transform(query))
+        compare(records, model.fit_transform(train))
+        compare(records, model.transform(query))
+        all_features = reference(features="all").set_output(transform="pandas")
+        compare(records, all_features.fit_transform(train))
+        compare(records, all_features.transform(query))
+        finite = reference(missing_values=0, features="all").set_output(transform="pandas")
+        compare(records, finite.fit_transform(pd.DataFrame({"label": ["0", "", "nan"], "n": [0., 0., 0.]})))
+
     integer = np.array([[2**53, 2**53 + 1], [0, 0]], dtype=np.int64)
     model = reference(missing_values=2**53 + 1, features="all").set_output(transform="pandas")
     compare(records, model.fit_transform(integer))
@@ -101,7 +139,7 @@ def main(binary):
     compare(records, model.transform(frame))
 
     assert next(records, None) is None
-    print("PASS: 42 indicator output comparisons with exact Boolean values, names and shapes")
+    print("PASS: 60 indicator output comparisons with exact Boolean values, names and shapes")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,10 @@
 """Dense missing indicators using the family-owned missingness layout."""
 import numojo as nm
 from std.utils import Variant
-from moxie._categorical import CategoricalColumn, CategoryDomain
-from moxie.compose._table import ColumnTable
+from moxie._categorical import (
+    CategoricalColumn, CategoryDomain, NumericCategories, StringCategories,
+)
+from moxie.compose._table import ColumnSchema, ColumnTable
 from moxie._feature_metadata import FeatureNamesOut
 from moxie.base import (
     ConfigurableTransformOutput, FitTransformer, LabeledTransformer,
@@ -24,6 +26,48 @@ def _indicator_mask[dtype: DType](X: nm.NDArray[dtype], marker: MissingValue[dty
                 for j in range(X.shape[1]):
                     mask.unsafe_set(i * X.shape[1] + j, X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1])) == marker.value)
         return mask^
+
+
+def _category_mask[dtype: DType](
+    X: ColumnTable[dtype], index: Int,
+) raises -> nm.NDArray[DType.bool]:
+    if X.has_categorical_domain[StringCategories](index):
+        return X._copy_category[StringCategories](index).missing_mask()
+    comptime domains = (DType.bool, DType.int64, DType.float32, DType.float64)
+    comptime for i in range(len(domains)):
+        comptime Domain = NumericCategories[domains[i]]
+        if X.has_categorical_domain[Domain](index):
+            return X._copy_category[Domain](index).missing_mask()
+    raise Error("TypeError: unsupported categorical indicator domain")
+
+
+def _table_indicator_mask[dtype: DType](
+    X: ColumnTable[dtype], schema: ColumnSchema, marker: MissingValue[dtype],
+) raises -> nm.NDArray[DType.bool]:
+    var width = len(schema.dtypes)
+    if "category" not in schema.dtypes and "string" not in schema.dtypes:
+        return _indicator_mask(X._numeric_input(), marker)
+    var rows = X.rows()
+    if rows == 0:
+        raise Error("ValueError: input must have samples and features")
+    if "category" in schema.dtypes and not marker.is_nan:
+        raise Error("ValueError: categorical indicators require the column missing tag")
+
+    var mask = nm.zeros[DType.bool](nm.Shape(rows, width))
+    var numeric = List[Int](capacity=width)
+    for j in range(width):
+        if schema.dtypes[j] == "category":
+            var missing = _category_mask(X, j)
+            for row in range(rows):
+                mask.unsafe_set(row * width + j, missing.unsafe_get(row))
+        elif schema.dtypes[j] != "string":
+            numeric.append(j)
+    if len(numeric) > 0:
+        var missing = _indicator_mask(X._select_numeric(numeric, False), marker)
+        for row in range(rows):
+            for j in range(len(numeric)):
+                mask.unsafe_set(row * width + numeric[j], missing.unsafe_get(row * len(numeric) + j))
+    return mask^
 
 
 def _indicator_table(
@@ -169,17 +213,17 @@ struct MissingIndicator[dtype: DType = DType.float64](
         ref[origin] self, ref[x_origin] X: Self._DenseTable,
         y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self where Self._floating:
-        """Fit from numeric table columns and retain their names."""
+        """Fit from named numeric, text, or categorical columns."""
         _ = self._fit_table_mask(X)
         return self
 
     def _fit_table_mask(
         mut self, X: Self._DenseTable,
     ) raises -> Self.Transformed where Self._floating:
-        var names = X.schema().names.copy()
-        var mask = _indicator_mask(X._numeric_input(), self._params.missing_values)
+        var schema = X.schema()
+        var mask = _table_indicator_mask(X, schema, self._params.missing_values)
         self.fit_mask(mask)
-        self.feature_names_in_ = names^
+        self.feature_names_in_ = schema.names.copy()
         return mask^
 
     def fit_named(mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None) raises:
@@ -196,10 +240,13 @@ struct MissingIndicator[dtype: DType = DType.float64](
     def transform(
         self, X: Self._DenseTable,
     ) raises -> Self.Transformed where Self._floating:
-        self._layout.state.check_features(self.n_features_in_)
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+        var schema = X.schema()
+        self._layout.state.check_features(len(schema.names))
+        if self.feature_names_in_ and schema.names != self.feature_names_in_.value():
             raise Error("ValueError: input_features differ from fitted names")
-        return self.transform(X._numeric_input())
+        return self._layout.indicator(
+            _table_indicator_mask(X, schema, self._params.missing_values),
+        )
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)

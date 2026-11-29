@@ -1,5 +1,6 @@
 """Verify OvR target binarization and routed MultinomialNB weights against sklearn."""
 
+from ast import literal_eval
 import inspect
 from contextlib import redirect_stderr, redirect_stdout
 import io
@@ -11,8 +12,8 @@ import warnings
 
 from joblib import parallel_config
 import numpy as np
-from sklearn import config_context, multiclass, naive_bayes
-from sklearn.preprocessing import _label
+from sklearn import config_context, multiclass, naive_bayes, pipeline
+from sklearn.preprocessing import _data, _label
 from sklearn.utils import _metadata_requests
 from sklearn.utils import validation
 from sklearn.utils._metadata_requests import UnsetMetadataPassedError
@@ -24,17 +25,27 @@ REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
 def main():
-    for module, path in (
+    reference_modules = (
         (multiclass, "sklearn/multiclass.py"),
         (naive_bayes, "sklearn/naive_bayes.py"),
         (_label, "sklearn/preprocessing/_label.py"),
         (_metadata_requests, "sklearn/utils/_metadata_requests.py"),
         (validation, "sklearn/utils/validation.py"),
-    ):
+    )
+    if sys.argv[2:] == ["--nested-fit"]:
+        reference_modules += (
+            (pipeline, "sklearn/pipeline.py"),
+            (_data, "sklearn/preprocessing/_data.py"),
+        )
+    for module, path in reference_modules:
         pinned = subprocess.check_output(
             ["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"]
         )
         assert Path(inspect.getfile(module)).read_bytes() == pinned, path
+
+    if sys.argv[2:] == ["--nested-fit"]:
+        check_nested_fit(Path(sys.argv[1]).resolve())
+        return
 
     if sys.argv[2:] == ["--feature-names"]:
         check_feature_names(Path(sys.argv[1]).resolve())
@@ -123,6 +134,53 @@ def main():
     print(f"PASS: 17 {state}OvR/MultinomialNB target checkpoints match pinned sklearn. Max probability error {error:.3g}.")
     if not serialized:
         check_verbose(Path(sys.argv[1]).resolve())
+
+
+def check_nested_fit(binary):
+    rows = np.arange(9)
+    X = np.column_stack(((rows % 3) * 2 + rows // 3, rows * 5 % 7)).astype(float)
+    y = -7 + 5 * (rows % 3)
+    scale = 1.0 + rows % 4
+    train = 1.0 + rows
+    outer = 9.0 - rows
+    lines = iter(subprocess.check_output([binary], text=True).splitlines())
+
+    def compare(expected, *, exact=False):
+        observed = np.asarray(literal_eval(next(lines)))
+        if exact:
+            np.testing.assert_array_equal(observed, expected)
+            return 0.0
+        np.testing.assert_allclose(observed, expected, rtol=0, atol=2e-12)
+        return np.max(np.abs(observed - expected))
+
+    with config_context(enable_metadata_routing=True), parallel_config(backend="threading"):
+        child = pipeline.make_pipeline(
+            _data.StandardScaler().set_fit_request(sample_weight="scale"),
+            naive_bayes.GaussianNB().set_fit_request(sample_weight="train"),
+        )
+        model = multiclass.OneVsRestClassifier(child, n_jobs=2)
+        np.testing.assert_raises(TypeError, model.fit, X, y, scale=scale, typo=train)
+        child[-1].set_fit_request(sample_weight=None)
+        np.testing.assert_raises(
+            UnsetMetadataPassedError, model.fit, X, y, scale=scale, sample_weight=train
+        )
+        child[-1].set_fit_request(sample_weight="train")
+        model.fit(X, y, scale=scale, train=train)
+        error = compare(model.predict_proba(X).ravel())
+        for estimator in model.estimators_:
+            error = max(error, compare(estimator[0].mean_))
+            compare(estimator[-1].class_count_, exact=True)
+
+        parent = pipeline.make_pipeline(
+            _data.StandardScaler().set_fit_request(sample_weight="outer"), model
+        )
+        parent.fit(X, y, scale=scale, train=train, outer=outer)
+        error = max(error, compare(parent.predict_proba(X).ravel()), compare(parent[0].mean_))
+        for estimator in parent[-1].estimators_:
+            compare(estimator[-1].class_count_, exact=True)
+
+    assert next(lines, None) is None
+    print(f"PASS: direct and parent-routed OvR fits, exact weighted class counts, max error {error:.3g}")
 
 
 def check_verbose(binary):

@@ -2,6 +2,8 @@
 """One-vs-the-rest classification over dense labels or multilabel indicators."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
+from std.collections import Set
+from std.iter import downcast
 from moxie._multiclass_labels import MulticlassLabels, NumericLabels, StringLabels
 from moxie.preprocessing._label import (
     LabelBinarizer,
@@ -26,7 +28,8 @@ from moxie.base import (
 )
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
-    FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider,
+    FitScoreMetadataRequestProvider, FitWeightRouter,
+    PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
 from moxie._multiclass_binary import (
     BinaryTarget,
@@ -51,6 +54,15 @@ from moxie._multiclass_contracts import (
 comptime _NOT_FITTED = (
     "NotFittedError: This OneVsRestClassifier instance is not fitted yet."
     " Call 'fit' with appropriate arguments before using this estimator."
+)
+
+comptime _RoutesLeafFitWeight[E: SupervisedEstimator] = conforms_to(
+    E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider
+)
+comptime _FitMetadataWeight[E: SupervisedEstimator] = (
+    E.FitMetadataWeight if conforms_to(E, FitWeightRouter) else (
+        E.SampleWeight if _RoutesLeafFitWeight[E] else NoneType
+    )
 )
 
 
@@ -144,6 +156,9 @@ struct OneVsRestClassifier[
     MulticlassClassifier,
     PairwiseInput,
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
+    FitWeightRouter where (
+        conforms_to(E, FitWeightRouter) or _RoutesLeafFitWeight[E]
+    ) and conforms_to(_FitMetadataWeight[E], Copyable & Deinitable),
     MulticlassDecision where conforms_to(E, DecisionFunction),
     MulticlassProbability where conforms_to(E, ProbabilityPredictor),
 ):
@@ -168,9 +183,7 @@ struct OneVsRestClassifier[
     comptime Target = Self.kind.Target
     comptime Prediction = Self.kind.Target
     comptime SampleWeight = NDArray[DType.float64]
-    comptime _FitWeight = Self.E.SampleWeight if conforms_to(
-        Self.E, WeightedSupervisedEstimator
-    ) else NoneType
+    comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime _PartialFitWeight = Self.E.PartialFitWeight if conforms_to(
         Self.E, WeightedIncrementalClassifier
     ) else NoneType
@@ -321,35 +334,74 @@ struct OneVsRestClassifier[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> ref[self] Self where (
-        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
-        and conforms_to(Self._FitWeight, Copyable & Deinitable)
-    ):
-        """Route the requested sample weight to each nonconstant binary fit."""
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
+        """Validate and route fit weights to each nonconstant binary fit."""
         if len(metadata) == 0:
             return self.fit(X, y)
-        if len(metadata) != 1:
+        var used = Set[String]()
+        var unset = False
+        for request in self.get_fit_weight_requests():
+            var name = request.requested_name()
+            if "sample_weight" in metadata and request.value().isa[NoneType]():
+                used.add("sample_weight")
+                unset = True
+            elif name and name.value() in metadata:
+                used.add(name.value())
+        if len(used) != len(metadata):
             raise Error("TypeError: OneVsRestClassifier.fit got unexpected metadata keys")
-        var requests = self.estimator.get_metadata_routing()
-        var weights = requests.fit.route(metadata)
-        if not weights:
-            raise Error("TypeError: OneVsRestClassifier.fit got unexpected metadata keys")
-
-        def fit_component(
-            mut component: Self.E, X: Self.E.Input, codes: BinaryTarget,
-        ) raises {imm weights}:
-            ref sample_weight = rebind[Self.E.SampleWeight](weights.value())
-            comptime if Self.E.Target == BinaryTarget:
-                _ = component.fit(X, rebind[Self.E.Target](codes), sample_weight=sample_weight)
-            else:
-                comptime target_dtype = DType.float32 if Self.E.Target == NDArray[DType.float32] else DType.float64
-                var target = codes.astype[target_dtype]()
-                _ = component.fit(X, rebind[Self.E.Target](target), sample_weight=sample_weight)
-
-        self._fit(X, y, fit_component)
-        self.feature_names_in_ = None
+        if unset:
+            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        self.fit_with_routed_weights(X, y, metadata)
         return self
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(Self, FitWeightRouter):
+        """Return owned fit-weight requests from the configured component."""
+        comptime if conforms_to(Self.E, FitWeightRouter):
+            return self.estimator.get_fit_weight_requests()
+        elif _RoutesLeafFitWeight[Self.E]:
+            return [self.estimator.get_metadata_routing().fit.copy()]
+        else:
+            comptime assert False, "component must support fit-weight routing"
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self, FitWeightRouter):
+        """Fit using parent-validated metadata, leaving other keys for siblings."""
+        if len(metadata) == 0:
+            _ = self.fit(X, y)
+            return
+        comptime if conforms_to(Self.E, FitWeightRouter):
+            def fit_routed_component(
+                mut component: Self.E, X: Self.E.Input, codes: BinaryTarget,
+            ) raises {imm metadata}:
+                ref weights = rebind[Dict[String, Self.E.FitMetadataWeight]](metadata)
+                comptime if Self.E.Target == BinaryTarget:
+                    component.fit_with_routed_weights(X, rebind[Self.E.Target](codes), weights)
+                else:
+                    comptime target_dtype = DType.float32 if Self.E.Target == NDArray[DType.float32] else DType.float64
+                    var target = codes.astype[target_dtype]()
+                    component.fit_with_routed_weights(X, rebind[Self.E.Target](target), weights)
+
+            self._fit(X, y, fit_routed_component)
+        elif _RoutesLeafFitWeight[Self.E]:
+            var weights = self.estimator.get_metadata_routing().fit.route(metadata)
+            if weights:
+                def fit_weighted_component(
+                    mut component: Self.E, X: Self.E.Input, codes: BinaryTarget,
+                ) raises {imm weights}:
+                    fit_binary_target(
+                        component, X, codes,
+                        sample_weight=rebind[Self.E.SampleWeight](weights.value()),
+                    )
+
+                self._fit(X, y, fit_weighted_component)
+            else:
+                _ = self.fit(X, y)
+        else:
+            comptime assert False, "component must support fit-weight routing"
+        self.feature_names_in_ = None
 
     def fit(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target,
@@ -362,11 +414,8 @@ struct OneVsRestClassifier[
 
     def fit(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> ref[self] Self where (
-        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
-        and conforms_to(Self._FitWeight, Copyable & Deinitable)
-    ):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
         """Fit on named numeric columns with routed sample weights."""
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, metadata=metadata)

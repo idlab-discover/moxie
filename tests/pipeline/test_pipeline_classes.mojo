@@ -8,7 +8,7 @@ from moxie.frozen import FrozenEstimator
 from moxie.linear_model import LogisticRegression
 from moxie.pipeline import Pipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
-from moxie.svm import SVC
+from moxie.svm import LinearSVC, NuSVC, SVC
 from parity_io import ResultLine
 
 
@@ -83,6 +83,40 @@ def check_svc(X: NDArray[DType.float64]) raises:
     print("svc_frozen", " ".join(classes_of(frozen)))
 
 
+def check_svm_classes[E: ClassifierClasses & Deinitable](
+    var final: E, name: String, X: NDArray[DType.float64],
+) raises where (
+    E.Input == NDArray[DType.float64]
+    and E.Target == List[String]
+    and E.Prediction == List[String]
+):
+    var y: List[String] = ["zebra", "zebra", "zebra", "ant", "ant", "ant"]
+    var new_labels: List[String] = ["bee", "bee", "bee", "yak", "yak", "yak"]
+    with assert_raises(contains="NotFittedError"):
+        _ = rebind_var[List[String]](classes_of(final))
+    var pipe = make_pipeline(StandardScaler(), make_pipeline(StandardScaler(), final^))
+    with assert_raises(contains="NotFittedError"):
+        _ = rebind_var[List[String]](pipe.classes_())
+
+    _ = pipe.fit(X, rebind[E.Target](y))
+    var classes = rebind_var[List[String]](classes_of(pipe))
+    assert_equal(len(classes), 2)
+    assert_equal(classes[0], "ant")
+    classes[0] = "changed"
+    print(name + "_direct", " ".join(rebind_var[List[String]](pipe.estimator.classes_())))
+    print(name + "_nested", " ".join(rebind_var[List[String]](pipe.classes_())))
+    print(name + "_predict", " ".join(rebind_var[List[String]](pipe.predict(X))))
+
+    var fresh = clone(pipe)
+    with assert_raises(contains="NotFittedError"):
+        _ = rebind_var[List[String]](classes_of(fresh))
+    _ = fresh.fit(X, rebind[E.Target](new_labels))
+    assert_equal(rebind_var[List[String]](classes_of(pipe))[0], "ant")
+    print(name + "_clone", " ".join(rebind_var[List[String]](classes_of(fresh))))
+    _ = pipe.fit(X, rebind[E.Target](new_labels))
+    print(name + "_refit", " ".join(rebind_var[List[String]](classes_of(pipe))))
+
+
 def main() raises:
     comptime assert not conforms_to(
         Pipeline[StandardScaler[], DummyRegressor[]], ClassifierClasses
@@ -92,3 +126,5 @@ def main() raises:
         X.unsafe_set(i, Float64(i))
     check_logistic(X)
     check_svc(X)
+    check_svm_classes(LinearSVC[String](random_state=0), "linear_svc", X)
+    check_svm_classes(NuSVC[String](kernel="linear", random_state=0), "nu_svc", X)

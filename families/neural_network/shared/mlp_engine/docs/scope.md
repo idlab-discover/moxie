@@ -31,6 +31,12 @@ batches, using steps of 2e-3 or 1e-5 and absolute gradient tolerances of
 multioutput squared-error fixture compares directly with the reference's
 loss and gradient conventions.
 
+The logistic activation matches the reference's zero probability when
+`exp(-logit)` overflows in the evaluation dtype. The parity probe uses zero
+absolute tolerance to distinguish zero from positive subnormal probabilities.
+It uses relative tolerances of 5e-7 in Float32 and 6e-16 in Float64 for nonzero
+values, allowing rounding in the exponential and division.
+
 L-BFGS parity compares 76 fixtures using SciPy 1.18.1 from the root lock.
 Absolute and relative tolerances for loss and predictions are 3e-6 in
 Float32 and 2e-12 in Float64. The accepted parameters use 1e-5 and 5e-12,

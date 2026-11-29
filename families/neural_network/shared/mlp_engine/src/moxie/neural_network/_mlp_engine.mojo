@@ -2,6 +2,7 @@
 
 Adapted from scikit-learn (BSD-3-Clause; see LICENSES).
 """
+from numax.core.libm import exp as precise_exp
 from numojo import NDArray, Shape, transpose, zeros
 from std.math import clamp, isfinite, isnan, sqrt, tanh
 from std.sys import llvm_intrinsic
@@ -152,8 +153,16 @@ def _activate[dtype: DType](
     for i in range(values.size):
         var x = values.unsafe_get(i)
         if activation == "logistic":
-            var e = _exp(-abs(x))
-            values.unsafe_set(i, (1 if x >= 0 else e) / (1 + e))
+            comptime if dtype == DType.float64:
+                values.unsafe_set(i, 1 / (1 + precise_exp(-x)))
+            else:
+                # First Float32 logit magnitude at which exp(-x) overflows.
+                # Keep the existing Float32 training arithmetic above the cutoff.
+                if x <= -88.72283935546875:
+                    values.unsafe_set(i, 0)
+                else:
+                    var e = _exp(-abs(x))
+                    values.unsafe_set(i, (1 if x >= 0 else e) / (1 + e))
         elif activation == "tanh":
             values.unsafe_set(i, tanh(x))
         elif activation == "relu":

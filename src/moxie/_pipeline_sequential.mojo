@@ -6,8 +6,10 @@ from moxie.base import (
     BaseEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
     TransformerMixin, FitTransformer, LabeledTransformer, InverseTransformer, SupervisedScorer, ClassifierMixin, clone,
     ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
-    ClassifierClasses, NumericClassifierClasses, WeightedFitTransformer, WeightedSupervisedEstimator,
-    ClusterMixin, DensityMixin, FitPredictor, OutlierMixin, UnsupervisedScorer,
+    ClassifierClasses, NumericClassifierClasses, WeightedFitTransformer,
+    WeightedSupervisedEstimator,
+    ClusterIdentity, ClusterMixin, DensityMixin, FitPredictor, OutlierMixin,
+    UnsupervisedScorer,
 )
 from moxie._pipeline import validate_names
 from moxie._pipeline_contracts import PipelineEstimator, PredictivePipeline, SliceablePipeline, TransformingPipeline
@@ -632,6 +634,7 @@ struct TransformerPipeline[
     TransformingPipeline where conforms_to(E, TransformerMixin),
     FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
     FitPredictor where conforms_to(E, FitPredictor),
+    ClusterIdentity where conforms_to(E, ClusterIdentity),
     ClusterMixin where conforms_to(E, ClusterMixin),
     SampleScorer where conforms_to(E, SampleScorer),
     DensityMixin where conforms_to(E, DensityMixin),

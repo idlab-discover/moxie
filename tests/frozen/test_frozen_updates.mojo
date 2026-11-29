@@ -2,10 +2,10 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import (
     clone, IncrementalRegressor, IncrementalClassifier, IncrementalTransformer,
-    ClusterMixin, FitTransformer,
-    EstimatorTags, EstimatorTagsProvider, InputTags, get_tags,
+    ClusterIdentity, ClusterMixin, FitTransformer,
+    EstimatorTags, EstimatorTagsProvider, InputTags, get_tags, is_clusterer,
 )
-from moxie.frozen import FrozenEstimator, is_clusterer
+from moxie.frozen import FrozenEstimator, is_clusterer as frozen_is_clusterer
 from moxie.utils.validation import check_is_fitted
 
 
@@ -215,6 +215,8 @@ def main() raises:
     comptime assert conforms_to(FrozenEstimator[ClassifierProbe], IncrementalClassifier)
     comptime assert conforms_to(FrozenEstimator[ClusterProbe], IncrementalTransformer)
     comptime assert not conforms_to(FrozenEstimator[ClusterProbe], ClusterMixin)
+    comptime assert conforms_to(FrozenEstimator[ClusterProbe], ClusterIdentity)
+    comptime assert not conforms_to(FrozenEstimator[RegressorProbe], ClusterIdentity)
     comptime assert not conforms_to(FrozenEstimator[ClusterProbe], FitTransformer)
     comptime assert not conforms_to(
         FrozenEstimator[RegressorProbe], EstimatorTagsProvider
@@ -269,6 +271,11 @@ def main() raises:
     var cluster = FrozenEstimator(ClusterProbe())
     assert_true(is_clusterer(ClusterProbe()))
     assert_true(is_clusterer(cluster))
+    assert_true(frozen_is_clusterer(cluster))
+    var cluster_clone = clone(cluster)
+    assert_false(cluster_clone.__sklearn_is_fitted__())
+    assert_true(is_clusterer(cluster_clone))
+    print("unfitted_cluster_clone_identity", Int(is_clusterer(cluster_clone)))
     assert_false(is_clusterer(RegressorProbe()))
     assert_false(is_clusterer(regression))
     var nested_cluster = FrozenEstimator(cluster.copy())

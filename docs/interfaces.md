@@ -38,7 +38,8 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Weighted fit and transform | `WeightedFitTransformer` | Fit with a typed `sample_weight` argument and return transformed training rows |
 | Labeled transformation | `LabeledTransformer` | Return the estimator's statically typed labeled result from `transform_table` and `fit_transform_table` |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
-| Clustering | `ClusterMixin` | `fit_predict`; unseen-data prediction is separate |
+| Cluster identity | `ClusterIdentity` | `moxie.base.is_clusterer(estimator)` recognizes this trait independently of fitted state |
+| Clustering | `ClusterMixin` | Includes `ClusterIdentity` and requires `fit_predict`; unseen-data prediction is separate |
 | Unsupervised scoring | `UnsupervisedScorer` | `score(X, y=None)` applies the estimator's aggregation |
 | Density | `DensityMixin` | `score_samples`; `score` aggregation follows the estimator |
 | Outliers | `OutlierMixin` | +1 inliers, -1 outliers; zero decision boundary |

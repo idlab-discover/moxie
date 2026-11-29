@@ -1,6 +1,10 @@
 """Typed fit_predict with predictive and non-predictive clusterers."""
-from moxie.base import ClusterMixin, Predictor, TransformerMixin, clone
+from moxie.base import (
+    ClusterIdentity, ClusterMixin, FitPredictor, Predictor, TransformerMixin,
+    clone, is_clusterer,
+)
 from moxie.cluster import DBSCAN, KMeans
+from moxie.frozen import FrozenEstimator
 from moxie.pipeline import UnsupervisedPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, Shape, zeros
@@ -68,6 +72,22 @@ def check_kmeans() raises:
     var fresh = clone(pipe)
     assert_false(fresh.__sklearn_is_fitted__())
     line.add("fit_transform", fresh.fit_transform(X))
+    var frozen_final = FrozenEstimator(pipe.estimator.copy())
+    var frozen_pipeline = make_pipeline(StandardScaler(), frozen_final^)
+    comptime assert conforms_to(type_of(frozen_pipeline), ClusterIdentity)
+    comptime assert not conforms_to(type_of(frozen_pipeline), FitPredictor)
+    assert_true(is_clusterer(frozen_pipeline))
+    assert_false(frozen_pipeline.transformer.__sklearn_is_fitted__())
+    var identity = zeros[DType.int64](Shape(2))
+    identity.unsafe_set(0, Int64(is_clusterer(frozen_pipeline)))
+    _ = frozen_pipeline.fit(X)
+    identity.unsafe_set(1, Int64(is_clusterer(frozen_pipeline)))
+    var predicted = frozen_pipeline.predict(query)
+    var original = pipe.predict(query)
+    for row in range(query.shape[0]):
+        assert_equal(predicted.unsafe_get(row), original.unsafe_get(row))
+    line.add("frozen_identity", identity)
+    line.add("frozen_predictions", predicted)
     line.emit()
 
 

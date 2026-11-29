@@ -248,7 +248,18 @@ trait FitPredictor(UnsupervisedEstimator):
         ...
 
 
-trait ClusterMixin(FitPredictor):
+trait ClusterIdentity(BaseEstimator):
+    """Identify a clusterer independently of its training capabilities."""
+
+    pass
+
+
+def is_clusterer[E: BaseEstimator](estimator: E) -> Bool:
+    """Return whether the estimator has cluster identity, regardless of fit state."""
+    return conforms_to(E, ClusterIdentity)
+
+
+trait ClusterMixin(ClusterIdentity, FitPredictor):
     """Clustering fit_predict does not imply prediction of unseen data."""
 
     pass

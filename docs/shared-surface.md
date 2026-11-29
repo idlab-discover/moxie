@@ -18,7 +18,8 @@ not implemented. Estimator families document their own modules.
 | `OneToOneFeatureMixin`, `ClassNamePrefixFeaturesOutMixin` | family `get_feature_names_out` methods, `moxie._feature_metadata.FeatureNamesOut` | Adapted: each estimator implements the naming rule itself |
 | `MetaEstimatorMixin`, `MultiOutputMixin` | none | Deferred: they only set Python tags, which are outside the scaffold |
 | `BiclusterMixin` | none | Deferred with the cluster family's biclustering estimators |
-| `is_classifier`, `is_regressor`, `is_clusterer`, `is_outlier_detector` | none; use `conforms_to(E, ClassifierMixin)` and similar | Deferred: `tests/test_estimator_kinds.mojo` checks that concrete estimators declare the mixins sklearn's predicates expect. `Pipeline` and `SelfTrainingClassifier` do not declare them yet |
+| `is_clusterer` | `moxie.base.is_clusterer` | Uses `ClusterIdentity`, including frozen clusterers and unsupervised pipelines with a clusterer as the final step |
+| `is_classifier`, `is_regressor`, `is_outlier_detector` | Use `conforms_to(E, ClassifierMixin)` and the corresponding regression and outlier traits | `tests/test_estimator_kinds.mojo` checks concrete estimator conformance |
 
 ## `sklearn.utils` and `sklearn.utils.validation`
 

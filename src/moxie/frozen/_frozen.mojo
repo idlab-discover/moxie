@@ -26,7 +26,7 @@ from moxie.base import (
     IncrementalClassifier,
     IncrementalRegressor,
     IncrementalTransformer,
-    ClusterMixin,
+    ClusterIdentity,
 )
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._pipeline_contracts import PipelineSlice, PipelineSteps, _SliceBound
@@ -37,11 +37,6 @@ from moxie.metadata_routing import (
 )
 from moxie.utils.validation import check_is_fitted
 from ._base import FrozenEstimatorAPI
-
-
-trait _FrozenIdentity(BaseEstimator):
-    def _is_clusterer(self) -> Bool:
-        ...
 
 
 struct FrozenPipelineSlice[
@@ -126,6 +121,7 @@ struct FrozenParams[E: BaseEstimator & Deinitable](Copyable, Movable):
 struct FrozenEstimator[E: BaseEstimator & Deinitable](
     ClassifierClasses where conforms_to(E, ClassifierClasses),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
+    ClusterIdentity where conforms_to(E, ClusterIdentity),
     Copyable,
     DecisionFunction where conforms_to(E, DecisionFunction),
     DensityMixin where conforms_to(E, DensityMixin),
@@ -135,7 +131,6 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         E, FitScoreMetadataRequestProvider
     ),
     FrozenEstimatorAPI,
-    _FrozenIdentity,
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
     IncrementalRegressor where conforms_to(E, IncrementalRegressor),
     IncrementalTransformer where conforms_to(E, IncrementalTransformer),
@@ -282,9 +277,6 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
 
     def __sklearn_clone__(self) raises -> Self:
         return self.copy()
-
-    def _is_clusterer(self) -> Bool:
-        return is_clusterer(self._estimator[])
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._estimator[].__sklearn_is_fitted__()
@@ -469,11 +461,3 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self,
     ) raises -> Int where conforms_to(Self.E, InputFeatureCount):
         return self._estimator[].get_n_features_in()
-
-
-def is_clusterer[E: BaseEstimator](estimator: E) -> Bool:
-    """Query cluster identity through frozen wrappers, without fit_predict."""
-    comptime if conforms_to(E, _FrozenIdentity):
-        return estimator._is_clusterer()
-    else:
-        return conforms_to(E, ClusterMixin)

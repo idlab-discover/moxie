@@ -129,6 +129,7 @@ def main():
 
     cluster = Frozen(ClusterProbe())
     assert base.is_clusterer(cluster)  # identity does not require fitted state
+    expected['unfitted_cluster_clone_identity'] = int(base.is_clusterer(base.clone(cluster)))
     nested_cluster = Frozen(cluster)
     tags = cluster.__sklearn_tags__()
     expected['tags_one_d_array'] = int(tags.input_tags.one_d_array)

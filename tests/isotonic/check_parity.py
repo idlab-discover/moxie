@@ -183,12 +183,14 @@ def main():
         model = reference.IsotonicRegression().fit(
             np.asarray([0, 1], dtype=dtype), np.asarray([1, 2], dtype=dtype)
         )
+        large_weight = 2.0 ** (np.finfo(dtype).nmant + 3)
         for kind, values, weights in [
             ("list", [0], None),
             ("column", [0], None),
             ("array", [0], None),
             ("array_weighted", [0], [2]),
             ("array_weighted", [0], [0]),
+            ("array_weighted", [0, 1, 0], [large_weight, 1, -large_weight]),
             ("array", [0, 1], None),
         ]:
             x = np.asarray(values, dtype=dtype)
@@ -202,7 +204,28 @@ def main():
                     if "at least one non-zero number" not in str(error):
                         raise
                     expected = "error"
+                except ZeroDivisionError as error:
+                    if "Weights sum to zero" not in str(error):
+                        raise
+                    expected = "error"
             add("score_warnings", x, y, weights, kind, expected, *warning_fields(caught))
+
+    def score_reductions():
+        # Rounded means can turn a constant target into apparent variance.
+        # Exercise sequential, eight-lane and recursively split reductions.
+        for n in (7, 8, 10, 128, 129, 257):
+            for weights in (None, [2.3] * n):
+                estimator([0, 1], [0, 0], query=np.linspace(0, 1, n),
+                          score_data=([0.1] * n, weights))
+        with np.errstate(over="ignore", invalid="ignore"):
+            # Every individual input is finite, but the same-dtype weighted
+            # product or unweighted sum used for the mean can overflow.
+            large = np.finfo(dtype).max / 2
+            estimator([0, 1], [0, 0], query=[0, 0.5, 1],
+                      score_data=([large] * 3, None))
+            weight = np.finfo(dtype).max / 3
+            estimator([0, 1], [3.75, 3.75], query=[0, 1],
+                      score_data=([4, 4], [weight, weight]))
 
     def kernel(y, w=None, low=None, high=None, increasing=True):
         y = np.asarray(y, dtype=dtype)
@@ -413,6 +436,7 @@ def main():
     validation_edges()
     fit_warnings()
     score_warnings()
+    score_reductions()
     routing_requests()
     serialized_requests()
     estimator_tags()
@@ -484,6 +508,7 @@ def main():
     validation_edges()
     fit_warnings()
     score_warnings()
+    score_reductions()
     routing_requests()
     serialized_requests()
     estimator_tags()
@@ -516,10 +541,6 @@ def main():
             # Each square is finite here, but the reduction overflows.
             estimator([0, 1], [0, 0], query=[0, 0.25, 0.75, 1],
                       score_data=([-1e19, -1e19, 1e19, 1e19], None))
-        # Summing ten copies of 0.1 sequentially in Float32 can round the
-        # mean away from the target and make the constant target appear to vary.
-        estimator([0, 1], [0, 0], query=np.linspace(0, 1, 10),
-                  score_data=([0.1] * 10, None))
         for direction in (True, False, "auto"):
             estimator([0, 1e-7, 1e-6, 2e-6, 1], [0, 2, 3, 1, 4], direction=direction)
         for mode in ("nan", "clip", "raise"):

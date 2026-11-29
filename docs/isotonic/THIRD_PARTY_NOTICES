@@ -29,7 +29,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 NumPy 2.5.3 (dd88c0c19b54ad9ed3533224221285bf0873249a)
-Reference for the Float64 interpolation fallback.
+Reference for the Float64 interpolation fallback and the R² pairwise reduction.
 
 Copyright (c) 2005-2025, NumPy Developers.
 All rights reserved.

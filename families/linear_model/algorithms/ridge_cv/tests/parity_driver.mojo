@@ -1,5 +1,5 @@
 from numojo import NDArray, Shape, zeros
-from moxie.linear_model import LinearCV, RidgeCV
+from moxie.linear_model import ClassWeight, LinearCV, RidgeCV, RidgeClassifierCV
 from moxie.linear_model._ridge import ScalarOrVector, alpha_values
 from moxie.model_selection._split import KFold, TimeSeriesSplit
 from callable_scorer import ValidationScorer
@@ -69,11 +69,58 @@ def run[dtype: DType](case_data: Fixture) raises:
     result.emit()
 
 
+def run_classifier[dtype: DType](case_data: Fixture) raises:
+    var class_weight = Optional[ClassWeight](None)
+    if case_data.has("class_weight"):
+        if case_data.text("class_weight") == "balanced":
+            class_weight = ClassWeight.balanced_weights()
+        else:
+            var values = Dict[Int, Float64]()
+            values[-7] = 0.5
+            values[3] = 1.7
+            class_weight = ClassWeight.explicit(values^)
+    var alphas = case_data.arrays["alphas"].values.copy()
+    var model = RidgeClassifierCV[dtype](
+        ScalarOrVector(alphas^), fit_intercept=case_data.flag("intercept"),
+        class_weight=class_weight^, store_cv_results=case_data.flag("store"),
+    )
+    var x = case_data.array[dtype]("x")
+    var y = case_data.array[DType.int64]("y")
+    if case_data.has("scalar_weight"):
+        _ = model.fit(x, y, sample_weight=case_data.number("scalar_weight"))
+    elif case_data.has("weights"):
+        _ = model.fit(x, y, sample_weight=case_data.array[dtype]("weights"))
+    else:
+        _ = model.fit(x, y)
+    var result = ResultLine(case_data.id)
+    result.add("coef", model.coef_)
+    result.add("intercept", model.intercept_)
+    result.add("classes", model.classes_)
+    result.add("predictions", model.predict(x))
+    result.add("decision", model.decision_function(x))
+    result.scalar("alpha", model.alpha_)
+    result.scalar("best_score", model.best_score_)
+    result.scalar("score", model.score(x, y))
+    result.integer("features", model.n_features_in_)
+    if model.cv_results_:
+        ref errors = model.cv_results_.value()
+        result.integer("cv_ndim", errors.ndim)
+        for axis in range(errors.ndim):
+            result.integer(String("cv_dim", axis), errors.shape[axis])
+        result.add("cv_results", errors.reshape(Shape(errors.size)))
+    result.emit()
+
+
 def main() raises:
     for line in fixture_lines():
         var case_data = Fixture(line)
         try:
-            if case_data.bits == 32:
+            if case_data.has("classifier"):
+                if case_data.bits == 32:
+                    run_classifier[DType.float32](case_data)
+                else:
+                    run_classifier[DType.float64](case_data)
+            elif case_data.bits == 32:
                 run[DType.float32](case_data)
             else:
                 run[DType.float64](case_data)

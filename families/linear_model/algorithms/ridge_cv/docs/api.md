@@ -110,7 +110,45 @@ during fit leaves the previous fitted state available. The typed parameter
 record supports keyword updates and can reset optional configuration to
 `None`. Clone copies configuration into an unfitted estimator.
 
-`RidgeClassifierCV` remains open under tracking PR #8.
+## RidgeClassifierCV
+
+```mojo
+from moxie.linear_model import ClassWeight, RidgeClassifierCV
+
+var model = RidgeClassifierCV[DType.float32](
+    class_weight=ClassWeight.balanced_weights(), store_cv_results=True,
+)
+var predicted = model.fit(X, labels, sample_weight=weights).predict(X)
+```
+
+The default leave-one-out fit selects the first alpha with the highest negative
+mean squared error of the `{-1, 1}` encoded targets. All leave-one-out alphas
+must be positive, and the defaults are `0.1, 1.0, 10.0`. The classifier reuses
+RidgeCV's Float64 spectral solve and casts the learned arrays to the feature
+dtype. Sample weights can be scalars or arrays. Fit combines sample weights
+with balanced or explicit class weights before the leave-one-out solve.
+`score` returns accuracy, or subset accuracy for multilabel targets, with its
+own optional sample weights.
+
+Features use Float32 or Float64. Labels are integer-valued numeric arrays of
+`label_dtype` (Int64 by default). A rank-one or single-column target produces
+vector predictions with sorted fitted classes. A rank-two multilabel target
+uses one 0/1 indicator per column. Explicit class weight dictionaries use
+`Int` keys and multilabel weighting supports the balanced mode.
+
+`alpha_` and `best_score_` are Float64 scalars. `coef_` has shape
+`(n_features,)` for binary classification and `(n_targets, n_features)` for
+multiclass and multilabel. `intercept_` is always an array of length
+`n_targets`. With `store_cv_results=True`, the optional `cv_results_` array
+holds squared weighted leave-one-out residuals in candidate order with shape
+`(n_samples, n_targets, n_alphas)`, including a length-one target axis for
+binary classification. `get_classes()` returns an owned copy of `classes_`.
+
+`get_params()` and `set_params(record)` use `RidgeClassifierCVParams`.
+Keyword updates change supplied values, and the record can reset optional
+values. Cloning copies configuration into an unfitted estimator. Explicit
+folds (`cv=LinearCV(...)`) and scoring overrides remain open under tracking
+PR #8 and raise at fit.
 
 ## Validation
 
@@ -129,3 +167,9 @@ Alpha selection is checked exactly. Numerical tolerances are
 reduction order and Float32 fitting and scoring. The Float32 mean score of the
 sensitive unregularized time-series case uses `2e-5` to account for rounding
 amplified by the first fold's normal equations.
+
+The classifier parity cases cover binary, column-vector, multiclass and
+multilabel targets, weighted and unweighted fits, and tall, square and wide
+designs. They check selected alphas, class order, predictions and accuracy
+exactly. Coefficients, intercepts, decisions, best scores and stored residuals
+use the same Float64 and Float32 spectral tolerances.

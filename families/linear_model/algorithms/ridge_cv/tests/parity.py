@@ -265,6 +265,98 @@ def compare(driver):
     rejected = sum(case[-2] for case in cases)
     print(f'PASS: {len(cases)-rejected} dense RidgeCV fits, {rejected} rejections, {refits} explicit LOO refits')
     print('Maximum absolute errors', maximum)
+    compare_classifier(driver, ridge)
+
+
+def compare_classifier(driver, ridge):
+    io.pinned_code(ridge.RidgeClassifierCV.fit, RIDGE)
+    io.pinned_code(ridge._RidgeClassifierMixin._prepare_data, RIDGE)
+    rng = np.random.default_rng(52501)
+    cases = []
+    grid = (0.01, 0.1, 1.0, 10.0, 100.0)
+
+    def add(name, X, y, *, alphas=grid, intercept=True, weights=None,
+            class_weight=None, store=True, reject=False):
+        for bits, dtype in ((32, np.float32), (64, np.float64)):
+            cases.append((f'{name}-{bits}', bits, X.astype(dtype), y,
+                          np.asarray(weights, dtype=dtype) if np.ndim(weights) else weights,
+                          dict(alphas=alphas, fit_intercept=intercept, class_weight=class_weight,
+                               store_cv_results=store), reject))
+
+    for n, p in ((26, 5), (9, 9), (9, 13)):
+        X = rng.normal(size=(n, p))
+        X[:, -1] = X[:, 0]
+        binary = np.where(X[:, 1] + 0.2 * X[:, 2] > 0, -7, 3)
+        multiclass = np.array([-7, 3, 42])[np.arange(n) % 3]
+        multilabel = np.column_stack([X[:, 0] > 0, X[:, 1] < 0, X[:, 2] > 0]).astype(int)
+        weights = rng.uniform(0.1, 2, n)
+        weights[2] = 0
+        add(f'{n}x{p}-binary', X, binary)
+        add(f'{n}x{p}-column', X, binary[:, None], weights=0.75, class_weight='balanced')
+        add(f'{n}x{p}-multiclass', X, multiclass, weights=weights, class_weight={-7: 0.5, 3: 1.7})
+        add(f'{n}x{p}-multiclass-unweighted', X, multiclass, store=False, intercept=False)
+        add(f'{n}x{p}-multilabel', X, multilabel, weights=weights, class_weight='balanced')
+        add(f'{n}x{p}-multilabel-unweighted', X, multilabel, intercept=False)
+    add('first-tie', np.zeros_like(X), multiclass, alphas=(2.0, 0.1, 0.1))
+    add('positive-alpha-required', X, binary, alphas=(0.1, 0.0), reject=True)
+    add('negative-alpha', X, binary, alphas=(-0.1, 1.0), reject=True)
+    add('nonfinite-features', np.full_like(X, np.inf), binary, reject=True)
+    add('weights-shape', X, binary, weights=np.ones((len(binary), 1)), reject=True)
+    add('invalid-target-matrix', X, np.column_stack([binary, multiclass]), reject=True)
+
+    fixture = driver.parent / 'classifier_loo.fixtures'
+    lines = []
+    for name, bits, X, y, weights, params, _ in cases:
+        options = dict(classifier=1, intercept=int(params['fit_intercept']), store=int(params['store_cv_results']))
+        arrays = dict(x=X, y=y, alphas=params['alphas'])
+        if params['class_weight'] is not None:
+            options['class_weight'] = 'balanced' if params['class_weight'] == 'balanced' else 'explicit'
+        if np.ndim(weights):
+            arrays['weights'] = weights
+        elif weights is not None:
+            options['scalar_weight'] = weights
+        lines.append(io.case_line(name, bits, options, arrays))
+    fixture.write_text('\n'.join(lines) + '\n')
+    results = io.parse_results(subprocess.check_output([driver, fixture], text=True))
+    assert len(results) == len(cases)
+    maximum = {}
+    for name, bits, X, y, weights, params, reject in cases:
+        actual = results[name]
+        model = ridge.RidgeClassifierCV(**params)
+        with warnings.catch_warnings():
+            warnings.filterwarnings('ignore', message='A column-vector y was passed.*')
+            try:
+                model.fit(X, y, sample_weight=weights)
+            except ValueError:
+                assert reject and 'ValueError' in actual.get('error', ''), (name, actual)
+                continue
+        assert not reject and 'error' not in actual, (name, actual)
+        assert actual['features'] == model.n_features_in_
+        assert actual['alpha'] == model.alpha_, (name, actual['alpha'], model.alpha_)
+        for key, value in (('classes', model.classes_), ('predictions', model.predict(X)),
+                           ('score', model.score(X, y))):
+            np.testing.assert_array_equal(actual[key], value, err_msg=name)
+        assert model.coef_.dtype == X.dtype
+        if params['fit_intercept']:
+            assert model.intercept_.dtype == X.dtype
+        expected = dict(coef=model.coef_, intercept=np.atleast_1d(model.intercept_),
+                        decision=model.decision_function(X), best_score=model.best_score_)
+        # The native intercept is a length-n_targets array even without an intercept fit.
+        expected['intercept'] = np.broadcast_to(expected['intercept'], actual['intercept'].shape)
+        if params['store_cv_results']:
+            assert actual['cv_ndim'] == model.cv_results_.ndim
+            assert tuple(actual[f'cv_dim{i}'] for i in range(model.cv_results_.ndim)) == model.cv_results_.shape
+            assert model.cv_results_.dtype == X.dtype
+            expected['cv_results'] = model.cv_results_.ravel()
+        else:
+            assert 'cv_results' not in actual
+        tol = 2e-10 if bits == 64 else 4e-6
+        for key, value in expected.items():
+            error = io.close(actual[key], value, tol, tol, f'{name}.{key}')
+            maximum[key] = max(maximum.get(key, 0), error)
+    rejected = sum(case[-1] for case in cases)
+    print(f'PASS: {len(cases)-rejected} dense RidgeClassifierCV fits, {rejected} rejections')
+    print('Classifier maximum absolute errors', maximum)
 
 
 if __name__ == '__main__':

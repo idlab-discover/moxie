@@ -7,6 +7,7 @@
 | LinearRegression, LinearRegressionParams | [Least squares](../algorithms/least_squares/docs/api.md) |
 | Ridge, RidgeParams, RidgeClassifier, RidgeClassifierParams, ridge_regression, RidgeRegressionResult, ClassWeight | [Ridge](../algorithms/ridge/docs/api.md) |
 | RidgeCV, RidgeCVParams, RidgeCVScorer | [Cross-validated ridge regression](../algorithms/ridge_cv/docs/api.md) |
+| RidgeClassifierCV, RidgeClassifierCVParams | [Cross-validated ridge classification](../algorithms/ridge_cv/docs/api.md#ridgeclassifiercv) |
 | ElasticNet, ElasticNetParams, Lasso, LassoParams, enet_path, lasso_path, CoordinatePathResult | [Coordinate estimators](../algorithms/elastic_net/docs/api.md) |
 | MultiTaskElasticNet, MultiTaskElasticNetParams, MultiTaskLasso, MultiTaskLassoParams | [Dense multi-task coordinate regression](../algorithms/multitask/docs/api.md) |
 | BayesianRidge, BayesianRidgeParams | [Bayesian ridge](../algorithms/bayesian/docs/api.md) |

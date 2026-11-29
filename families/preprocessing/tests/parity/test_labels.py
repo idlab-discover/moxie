@@ -408,20 +408,28 @@ def mojo_classes(classes, kind):
 
 MLB = [
     ('str_auto', [['sci-fi', 'thriller'], ['comedy'], [], ['comedy', 'comedy', 'drama']], 'str', None,
-     [['drama', 'noir'], ['thriller']]),
+     [['drama', 'noir', 'action'], ['thriller', 'noir']]),
     ('str_given', [['sci-fi', 'thriller'], ['comedy'], [], ['noir']], 'str', ['thriller', 'comedy', 'western'],
      [['comedy', 'sci-fi'], ['western']]),
-    ('int_auto', [[3, 1], [2], [1, 1, 0], []], 'int64', None, [[0, 7], [3]]),
-    ('int_given', [[3, 1], [2], [1, 1, 0]], 'int64', [3, 2, 9, 1], [[9, 1, 4]]),
+    ('int_auto', [[3, 1], [2], [1, 1, 0], []], 'int64', None, [[0, 7, 10], [3, -5, 7]]),
+    ('int_given', [[3, 1], [2], [1, 1, 0, 10]], 'int64', [3, 2, 9, 1], [[9, 1, 4]]),
 ]
+
+
+def capture_warning(call):
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter('always')
+        result = call()
+    assert len(recorded) <= 1
+    return result, [[w.category.__name__, str(w.message)] for w in recorded]
+
+
 for key, y, kind, classes, test in MLB:
     case = f'mlb_{key}'
     ref = P.MultiLabelBinarizer(classes=classes)
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore')
-        Y = ref.fit_transform(y)
-        Y_fit = P.MultiLabelBinarizer(classes=classes).fit(y).transform(y)
-        Y_test = ref.transform(test)
+    Y, fit_warning = capture_warning(lambda: ref.fit_transform(y))
+    Y_fit, _ = capture_warning(lambda: P.MultiLabelBinarizer(classes=classes).fit(y).transform(y))
+    Y_test, test_warning = capture_warning(lambda: ref.transform(test))
     line(case, f'var y: {mojo_rows(y, kind)}')
     line(case, f'var test: {mojo_rows(test, kind)}')
     if classes is None:
@@ -431,15 +439,25 @@ for key, y, kind, classes, test in MLB:
         line(case, f'var model = MultiLabelBinarizer[{MOJO[kind]}](classes=classes^)')
     line(case, 'var Y = model.fit_transform(y)')
     line(case, 'emit("Y", Y)')
+    line(case, 'emit_int("fit_warnings", len(model.fit_warnings))')
+    line(case, 'if len(model.fit_warnings):\n    emit_warning("fit_warning", model.fit_warnings[0].copy())')
     line(case, 'emit_labels("classes", model.classes_)')
     line(case, 'emit_rows("inverse", model.inverse_transform(Y))')
     line(case, 'emit("test", model.transform(test))')
+    line(case, 'var diagnosed = model.transform_with_warning(test)')
+    line(case, 'emit("test_diagnosed", diagnosed[0])')
+    line(case, 'emit_warning("test_warning", diagnosed[1])')
     line(case, 'var fresh = clone(model)')
     line(case, 'fresh.fit(y)')
     line(case, 'emit("fit_then_transform", fresh.transform(y))')
     expect(case, 'Y', Y)
+    expect(case, 'fit_warnings', len(fit_warning))
+    if fit_warning:
+        expect(case, 'fit_warning', fit_warning[0])
     expect(case, 'classes', as_expected(ref.classes_, kind))
     expect(case, 'test', Y_test)
+    expect(case, 'test_diagnosed', Y_test)
+    expect(case, 'test_warning', test_warning[0] if test_warning else [])
     expect(case, 'fit_then_transform', Y_fit)
     inverse = ref.inverse_transform(Y)
     expect(case, 'inverse_n', len(inverse))

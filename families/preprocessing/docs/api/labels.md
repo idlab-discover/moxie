@@ -106,10 +106,16 @@ columns.
 * `sparse_output=True` raises `sparse output is deferred` once sklearn's own
   label checks pass: at fit, at transform (also after `set_params`) and in
   `label_binarize`. `sparse_input_` is always False.
-* MultiLabelBinarizer ignores unknown labels at transform, as sklearn does,
-  but emits no warning because Moxie has no warning channel.
-  `inverse_transform` returns `List[List[V]]` rather than tuples. NaN labels
-  raise because Python's set and sort rules for NaN have no native equivalent.
+* MultiLabelBinarizer ignores unknown labels. With explicit classes,
+  `fit_transform(y)` records a single `UserWarning` in `fit_warnings` when
+  labels are ignored. `transform_with_warning(y)` returns the usual indicator
+  and an `Optional[FitWarning]`. The warning lists distinct unknown labels in
+  string order. Display uses native scalar formatting and Mojo string quoting,
+  which can differ from Python for some floats and escaped strings.
+  `transform(y)` returns the indicator alone. Both inference methods preserve
+  the fit record. `inverse_transform` returns `List[List[V]]`. NaN labels
+  raise during class learning because Python's set and sort rules for NaN
+  have no native equivalent.
   Keyword `set_params(classes=...)` cannot reset `classes` to None; use the
   `Params` record overload for that.
 * Codes passed to `LabelEncoder.inverse_transform` are Int64. Empty transforms
@@ -144,13 +150,15 @@ vector and, for strings, a `StringTarget` copy. Float LabelEncoder targets with
 non-finite labels also get a compact copy of the finite labels.
 MultiLabelBinarizer with `classes=None` flattens all labels once. Transforms
 allocate the Int64 result, O(n_classes) lookup workspace and, on error, the
-unknown labels. LabelBinarizer and label_binarize also run one engine
+unknown labels. MultiLabelBinarizer collects unknown occurrences for
+`transform_with_warning` and explicit-class `fit_transform`, then deduplicates
+them for the diagnostic. LabelBinarizer and label_binarize also run one engine
 target-kind scan per call. Lookups are binary searches, O(log n_classes) per
 label.
 
 ## Parity
 
-`tests/parity/test_labels.py`, 595 checks, all exact. Outputs are integers,
+`tests/parity/test_labels.py` compares results exactly. Outputs are integers,
 and classes and inverses are copies of input labels, so no tolerance applies.
 The checks cover:
 * LabelEncoder: Int64 labels, including Int64 extremes; Float64 and Float32
@@ -167,7 +175,8 @@ The checks cover:
   indicators with reordered classes and non-unit values.
 * MultiLabelBinarizer: automatic and explicit classes, string and Int64
   labels, unknown labels, `fit_transform` against `fit` then `transform`, and
-  inverses.
+  inverses. The warning cases check category, message, duplicate suppression,
+  and ordering by string value.
 * 44 error cases: parameter, sparse, multioutput, continuous, NaN, infinity,
   empty, unseen, shape, duplicate, indicator and unfitted errors.
 

@@ -92,8 +92,30 @@ the fitted `classes_` list and raises a NotFittedError-style error before fit.
 For example, a pipeline ending in `LinearSVC[String]` exposes the ordered
 strings through `pipe.classes_()`.
 
+`make_numeric_calibrator` accepts `SVC`, `NuSVC`, and `LinearSVC`
+specialized with `Int32` or `Scalar[DType.bool]`. Pass a native List to
+`fit` and `score`. The calibrator preserves the List element type in
+`get_classes()` and `predict()`, and returns Float64 probabilities in class
+order. It uses consecutive class codes internally.
+
+```mojo
+from moxie.calibration import make_numeric_calibrator
+from moxie.svm import LinearSVC
+
+var calibrated = make_numeric_calibrator(
+    LinearSVC[Scalar[DType.bool]](dual=False, random_state=0), cv=3,
+)
+_ = calibrated.fit(X, boolean_labels)  # List[Scalar[DType.bool]]
+```
+
+Build `tests/test_typed_calibration.mojo` using the commands above and run
+`python families/svm/tests/typed_calibration_parity.py`. The test compares
+classes and predictions exactly, weighted accuracy within `1e-15`, and sigmoid
+probabilities with `rtol=2e-6` and `atol=2e-7` for solver stopping differences.
+
 All three classifiers expose `NumericClassifierClasses` with `Float64`,
-`Float32`, `Int32`, `Int64`, and `Int` labels. `Int` labels use Int64 for
+`Float32`, `Int32`, `Int64`, `Int`, and `Scalar[DType.bool]` labels.
+`Int` labels use Int64 for
 selecting a positive class. `FixedThresholdClassifier` accepts these estimators
 with their native `List` targets and returns predictions in the same label type.
 

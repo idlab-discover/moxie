@@ -14,7 +14,7 @@ from std.math import sqrt, isfinite, isnan
 import numojo as nm
 from numojo import NDArray, Shape
 from mojo_linalg import svd, SVDFactor
-from moxie.base import LabeledTransformer
+from moxie.base import FitTransformer, LabeledTransformer
 from moxie._feature_metadata import (
     EstimatorClassName,
     FeatureNamesOut,
@@ -1026,6 +1026,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     EstimatorClassName,
     FeatureNamesOut,
     FitScoreMetadataRequestProvider,
+    FitTransformer,
     InputFeatureCount,
     LabeledTransformer,
     Movable,
@@ -1697,6 +1698,24 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         var yr = self._normalized_y(y)
         write_back(y, yr)
         return PairedScores(x_scores^, compact_float64(yr) @ self.y_rotations_)
+
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        """Fit with y and return only the dense X scores."""
+        if not y:
+            raise Error("ValueError: " + Self.name() + ".fit_transform requires y")
+        _ = self.fit(X, y.value())
+        return self.transform(X)
+
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        """Fit named features with y and return only the dense X scores."""
+        if not y:
+            raise Error("ValueError: " + Self.name() + ".fit_transform requires y")
+        var values = self._fit_named(X, y.value())
+        return self.transform(values)
 
     def fit_transform(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target

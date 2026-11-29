@@ -19,7 +19,8 @@ from moxie._pipeline import (
     validate_names, _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
     _fit_transform_with_training_copy, _has_independent_dense_copy,
     _project_step_with_copy, _resolve_copy_request, _resolve_projection_step,
-    _validate_copy_metadata,
+    _validate_copy_metadata, _TrainingCopyWeightRouter, _fit_transform_weight_router,
+    _resolve_fit_weight,
 )
 from moxie._pipeline_contracts import (
     FlatPipelineSlice, FlatPipelineSteps, PipelineEstimator, PipelineSteps,
@@ -206,24 +207,6 @@ def _pipeline_feature_names[P: TransformerMixin, E: BaseEstimator](
             raise Error("AttributeError: Estimator " + last_name + " does not provide get_feature_names_out")
     else:
         raise Error("AttributeError: Estimator " + first_name + " does not provide get_feature_names_out")
-
-
-def _resolve_fit_weight[W: Copyable & Deinitable](
-    request: SampleWeightRequest, metadata: Dict[String, W], mut used: Set[String],
-    mut keys: List[Optional[String]],
-) -> Bool:
-    if "sample_weight" in metadata and request.value().isa[NoneType]():
-        # Count the key as recognized so unexpected keys take precedence.
-        used.add("sample_weight")
-        keys.append(None)
-        return True
-    var key = request.requested_name()
-    if key and key.value() in metadata:
-        used.add(key.value())
-        keys.append(key^)
-        return False
-    keys.append(None)
-    return False
 
 
 trait _LabeledTrainingCopyRouter(LabeledTransformer):
@@ -2322,14 +2305,6 @@ trait _OptionalRoutedFitTransformer(FitTransformer):
         ...
 
 
-trait _TrainingCopyWeightRouter(_TrainingCopyRouter, FitTransformWeightRouter):
-    def _fit_transform_with_copy_and_weights[W: Copyable & Deinitable](
-        mut self, X: Self.Input, y: Optional[Self.Target],
-        metadata: Dict[String, W],
-        copy_requests: List[Optional[Bool]], mut copy_index: Int,
-    ) raises -> Self.Transformed: ...
-
-
 def _validate_training_weight_keys(method: String, supplied: Int, used: Int, unset: Bool) raises:
     if used != supplied:
         raise Error("TypeError: Pipeline." + method + " got unexpected metadata keys")
@@ -2478,19 +2453,6 @@ comptime _OptionalStepTransformed[E: UnsupervisedEstimator] = (
         E.Transformed if conforms_to(E, FitTransformer) else NoneType
     )
 )
-
-
-def _fit_transform_weight_router[E: FitTransformWeightRouter, W: Copyable & Deinitable](
-    mut step: E, X: E.Input, y: Optional[E.Target], metadata: Dict[String, W],
-    copy_requests: List[Optional[Bool]], mut copy_index: Int,
-) raises -> E.Transformed:
-    comptime if conforms_to(E, _TrainingCopyWeightRouter):
-        if len(copy_requests) > 0:
-            return step._fit_transform_with_copy_and_weights(X, y, metadata, copy_requests, copy_index)
-    elif _RoutesTrainingCopy[E]:
-        if len(copy_requests) > 0:
-            raise Error("TypeError: pipeline step must support joint training copy and sample-weight routing")
-    return step.fit_transform_with_routed_weights(X, y, metadata)
 
 
 def _fit_optional_routed_step[

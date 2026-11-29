@@ -574,6 +574,59 @@ def check_pipeline_prefix_training_metadata(output, frozen):
     print('PASS: pinned sklearn weighted LDA pipeline prefix, 10 projections and 2 scaler means')
 
 
+def check_union_training_weights(output):
+    """Compare FeatureUnion branch statistics and LDA training scores."""
+    projections = defaultdict(list)
+    means = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith("union_weighted_projection "):
+            _, dtype, copy, value = line.split()
+            projections[dtype, int(copy)].append(float(value))
+        elif line.startswith("union_weighted_means "):
+            _, dtype, left, right = line.split()
+            means[dtype].append([float(left), float(right)])
+
+    path = 'sklearn/frozen/_frozen.py'
+    assert not subprocess.check_output(
+        ['git', '-C', str(ROOT / '../scikit-learn'), 'status', '--porcelain', '--', path],
+        text=True,
+    )
+    frozen_estimator = _module('sklearn.frozen._da_pinned_frozen', path).FrozenEstimator
+    pipeline = ORACLE['pipeline']
+    scaler = ORACLE['data'].StandardScaler
+    X = composition_features(90)
+    y = np.arange(45) % 3
+    assert set(projections) == {(dtype.__name__, copy) for dtype in (np.float32, np.float64) for copy in (0, 1)}
+    assert set(means) == {'float32', 'float64'}
+    with config_context(enable_metadata_routing=True):
+        for dtype in (np.float32, np.float64):
+            train, prefit = X.astype(dtype).reshape((2, 45, 4))
+            for copy in (False, True):
+                left = scaler().set_fit_request(sample_weight='left_weight')
+                right = scaler(with_std=False).set_fit_request(sample_weight='right_weight')
+                frozen = frozen_estimator(scaler(with_mean=False).fit(prefit))
+                frozen.set_transform_request(copy='branch_copy')
+                inner = pipeline.FeatureUnion([('right', right), ('frozen', frozen)])
+                union = pipeline.FeatureUnion([('left', left), ('inner', inner)])
+                lda = DA.LinearDiscriminantAnalysis(n_components=1)
+                pipe = pipeline.make_pipeline(union, lda)
+                expected = pipe.fit_transform(
+                    train.copy(), y, left_weight=(1 + np.arange(45) % 7).astype(dtype),
+                    right_weight=(1 + (np.arange(45) + 3) % 7).astype(dtype),
+                    branch_copy=copy,
+                ).ravel()
+                actual = np.asarray(projections[dtype.__name__, int(copy)])
+                if np.dot(actual, expected) < 0:
+                    actual = -actual
+                np.testing.assert_allclose(actual, expected, rtol=0,
+                                           atol=TOLERANCE[dtype] * max(1, np.max(np.abs(expected))))
+                np.testing.assert_allclose(
+                    means[dtype.__name__], np.column_stack((left.mean_, right.mean_)),
+                    atol=1e-12, rtol=1e-12,
+                )
+    print('PASS: pinned sklearn weighted FeatureUnion → LDA, four projections and four branch means')
+
+
 def check_union_lda_training(output, pls, frozen):
     """Compare training after a frozen union branch with a different target type."""
     projections = defaultdict(list)
@@ -1079,6 +1132,8 @@ def main():
     check_training_metadata(subprocess.check_output([str(training_metadata)], text=True))
     column_output = ROOT / 'builds/tests/discriminant_analysis/column_output'
     check_column_lda_projection(subprocess.check_output([str(column_output)], text=True))
+    union_training = ROOT / 'builds/tests/discriminant_analysis/union_training_weights'
+    check_union_training_weights(subprocess.check_output([str(union_training)], text=True))
     check_pipeline_routed_inference(output)
     check_pipeline_routed_inference(output, nested=True)
     check_pipeline_routed_scores(output)

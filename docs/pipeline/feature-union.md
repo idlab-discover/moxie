@@ -160,6 +160,33 @@ backing buffer. In scikit-learn, a branch that mutates its input with
 `copy=False` can also change what the next branch sees when the union runs
 sequentially.
 
+## Route sample weights during training projections
+
+Set a branch's fit request before constructing the union. Pass its alias
+in `metadata` as a rank-one `NDArray` with the union's dtype. Use
+`copy_metadata` for Boolean flags when the same call carries both kinds of
+metadata.
+
+```mojo
+var scaler = StandardScaler()
+_ = scaler.set_fit_request(sample_weight="scale_weight")
+var combined = FeatureUnion(UnionPair(
+    union_step("scale", scaler^),
+    union_step("projection", FrozenEstimator(projection^)),
+))
+var features = combined.fit_transform(
+    X, metadata={"scale_weight": weights}, copy_metadata={"projection_copy": False},
+)
+```
+
+This applies to branches such as StandardScaler and nested FeatureUnions
+with the same weight dtype. Distinct aliases let branches use different
+weights. An alias can also serve multiple branches. The union validates
+both dictionaries before fitting any branch. When the union is a Pipeline
+prefix, pass the dictionaries to the outer training call. The same requests
+are used by the pipeline's `fit` because it trains the prefix with
+`fit_transform`.
+
 ## Configuration, cloning and names
 
 `get_params(deep=True)` returns `FeatureUnionParams` with all constructor options
@@ -237,8 +264,8 @@ ignored `builds/union-parity.json`.
 
 Sparse inputs/outputs, mixed-dtype promotion, pandas/polars output, Python
 reflection, dynamic heterogeneous indexing, arbitrary metadata beyond
-the documented copy requests, serialization, and parallel scheduling remain
-unsupported.
+the documented copy and training-weight requests, serialization, and parallel
+scheduling remain unsupported.
 Unsupported methods such as `set_output` and `get_metadata_routing` are absent;
 extra arguments fail at compile time. `make_union` accepts two or three
 transformers (see [factories](sequential.md#factories)). `named_transformers`

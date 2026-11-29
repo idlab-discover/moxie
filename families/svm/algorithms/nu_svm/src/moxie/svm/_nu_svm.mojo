@@ -494,8 +494,11 @@ struct NuSVC[Label: Copyable & Comparable & Deinitable = Float64](
             result.append(self.classes_[winner].copy())
         return result^
 
+    def has_predict_proba(self) raises -> Bool:
+        return self.probability.enabled()
+
     def predict_proba(self, X: Dense) raises -> Dense:
-        if not self.probability.enabled():
+        if not self.has_predict_proba():
             raise Error("AttributeError: predict_proba requires probability=True")
         var raw = self._raw_decisions(X)
         if self.probA_.size == 0:
@@ -607,7 +610,7 @@ struct NuSVC[Label: Copyable & Comparable & Deinitable = Float64](
 
 
     def predict_proba[Provider: KernelProvider](self, X: Dense, provider: Provider) raises -> Dense:
-        if not self.probability.enabled():
+        if not self.has_predict_proba():
             raise Error("AttributeError: predict_proba requires probability=True")
         var raw = self._raw_with_kernel(X, provider)
         if self.probA_.size == 0:

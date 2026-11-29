@@ -5,6 +5,13 @@ The five estimators call the native family LIBSVM engine. Constructors retain
 scikit-learn's parameter names and defaults, including `gamma="scale"`,
 `max_iter=-1`, and the pinned reference's `probability="deprecated"` default.
 `probability=True` enables fitted classifier calibration and probability methods.
+`SVC` and `NuSVC` expose `has_predict_proba()` through `ProbabilisticSVC`.
+Use it in generic Mojo code in place of Python's `hasattr(model, "predict_proba")`.
+It reports the current configuration before or after fit. A true result
+allows selecting the probability response, which still requires a fit with
+probability calibration and valid query data.
+To change the setting after construction, pass a typed value such as
+`model.set_params(probability=Probability(False))`.
 Disabled probability methods raise `AttributeError`-prefixed Mojo errors; enabling
 `probability` after a fit without it raises a `NotFittedError`-prefixed error, as in sklearn.
 

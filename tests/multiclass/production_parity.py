@@ -13,7 +13,7 @@ wraps real Moxie estimators and their sklearn counterparts:
   `moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
   `QuadraticDiscriminantAnalysis`, and
   `moxie.naive_bayes.GaussianNB` through `BinaryAdapter` for the native List
-  targets. GaussianNB also exercises unweighted and weighted incremental OvR
+  or `StringTarget` targets. GaussianNB also exercises unweighted and weighted incremental OvR
   and OvO updates.
 - Dense MultinomialNB, ComplementNB, BernoulliNB and CategoricalNB with
   their native Int64 array target domain, including incremental OvR and OvO.
@@ -165,6 +165,8 @@ COMPONENTS = {
                   'BinaryAdapter(QuadraticDiscriminantAnalysis[{dtype}](solver="eigen", shrinkage=0.1))'),
     "gaussian-nb": (GaussianNB,
                     "BinaryAdapter(GaussianNB[IntListDomain, {dtype}]())"),
+    "gaussian-nb-string": (GaussianNB,
+                           "BinaryAdapter(GaussianNB[StringDomain, {dtype}]())"),
     "kernel-ridge": (KernelRidge, "KernelRidge[{dtype}]()"),
     "kernel-ridge-precomputed": (
         lambda: KernelRidge(kernel="precomputed"),
@@ -201,6 +203,7 @@ COMPONENT_TYPE = {
     "qda": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
     "qda-eigen": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
     "gaussian-nb": "BinaryAdapter[GaussianNB[IntListDomain, {dtype}]]",
+    "gaussian-nb-string": "BinaryAdapter[GaussianNB[StringDomain, {dtype}]]",
     "kernel-ridge": "KernelRidge[{dtype}]",
     "kernel-ridge-precomputed": "KernelRidge[{dtype}]",
     "dummy": "BinaryAdapter[DummyClassifier[dtype={dtype}]]",
@@ -210,6 +213,7 @@ COMPONENT_TYPE = {
     "knn-precomputed-distance": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
 }
 LINEAR_SVC_VARIANTS = ("linear-svc-int32", "linear-svc-string")
+GAUSSIAN_NB_COMPONENTS = ("gaussian-nb", "gaussian-nb-string")
 SVC_COMPONENTS = ("svc", "svc-probability", "svc-precomputed")
 KNN_PRECOMPUTED = ("knn-precomputed", "knn-precomputed-distance")
 KERNEL_RIDGE_COMPONENTS = ("kernel-ridge", "kernel-ridge-precomputed")
@@ -220,7 +224,7 @@ OUTPUT_CODE_RESPONSE = {
     "logistic": ("decision_function", "Float64(response[Item(i)])"),
     "tree": ("predict_proba", "response[0][Item(i, 1)]"),
     "tree-depth2": ("predict_proba", "response[0][Item(i, 1)]"),
-    "gaussian-nb": ("predict_proba", "response[Item(i, 1)]"),
+    **{name: ("predict_proba", "response[Item(i, 1)]") for name in GAUSSIAN_NB_COMPONENTS},
     "dummy": ("predict_proba", "response[Item(i, 1)]"),
     "knn": ("predict_proba", "response[0][Item(i, 1)]"),
     "knn-distance": ("predict_proba", "response[0][Item(i, 1)]"),
@@ -307,7 +311,7 @@ def reference(c):
             # Pinned sklearn uses zeros_like(y) for OvO batch codes. GaussianNB
             # rejects the resulting strings. Discrete NB treats them as
             # unknown labels and counts every sample in class 0.
-            if c["component"] == "gaussian-nb":
+            if c["component"] in GAUSSIAN_NB_COMPONENTS:
                 with np.testing.assert_raises_regex(ValueError, "initial classes"):
                     model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target))
             else:
@@ -389,7 +393,7 @@ from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDis
 from moxie.dummy import DummyClassifier
 from moxie.kernel_ridge import KernelRidge
 from moxie.linear_model import LogisticRegression, RidgeClassifier
-from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, IntListDomain, MultinomialNB, NumericDomain
+from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, IntListDomain, MultinomialNB, NumericDomain, StringDomain
 from moxie.neighbors import KNeighborsClassifier
 from moxie.svm import LinearSVC, SVC
 from moxie.tree import DecisionTreeClassifier
@@ -528,7 +532,7 @@ def emit(name: String, y: StringTarget) raises:
             body.append("    emit('code_book', m.code_book_)")
             if c["component"] in OUTPUT_CODE_RESPONSE:
                 method, value = OUTPUT_CODE_RESPONSE[c["component"]]
-                if c["component"] == "gaussian-nb" and c["dtype"] == "float32":
+                if c["component"] in GAUSSIAN_NB_COMPONENTS and c["dtype"] == "float32":
                     value = f"Float64({value})"
                 body += [
                     "    var scores = NDArray[DType.float64](Shape(Xt.shape[0], len(m.estimators_)))",
@@ -562,7 +566,7 @@ def tolerance(c, key):
         return TOLERANCE["svc"]
     if c["component"] in ("lda", "qda", "qda-eigen"):
         return TOLERANCE["lda32" if c["dtype"] == "float32" else "lda64"]
-    if c["component"] == "gaussian-nb":
+    if c["component"] in GAUSSIAN_NB_COMPONENTS:
         return TOLERANCE["gaussian-nb32" if c["dtype"] == "float32" else "gaussian-nb64"]
     if c["component"] in DISCRETE_NB:
         return TOLERANCE["discrete-nb"]
@@ -596,7 +600,7 @@ def main():
         "svc": SVC_COMPONENTS,
         "lda": ("lda",),
         "qda": ("qda", "qda-eigen"),
-        "gaussian-nb": ("gaussian-nb",),
+        **{name: (name,) for name in GAUSSIAN_NB_COMPONENTS},
         **{name: (name,) for name in DISCRETE_NB},
         "kernel-ridge": KERNEL_RIDGE_COMPONENTS,
         "dummy": ("dummy",),
@@ -620,7 +624,7 @@ def main():
             assert Path(inspect.getfile(LogisticRegression)).read_bytes() == (
                 REFERENCE / "sklearn/linear_model/_logistic.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in ("linear-svc", "output-code-stream"):
+        if group in ("linear-svc", "output-code-stream", *GAUSSIAN_NB_COMPONENTS):
             assert Path(inspect.getfile(OutputCodeClassifier)).read_bytes() == (
                 REFERENCE / "sklearn/multiclass.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
@@ -657,7 +661,7 @@ def main():
                 dict(c, name=c["name"] + "-borrowed-stream", borrow_stream=True)
                 for c in batch if c["wrapper"] == "oc"
             ]
-        if group == "gaussian-nb" or group in DISCRETE_NB:
+        if group in GAUSSIAN_NB_COMPONENTS or group in DISCRETE_NB:
             assert Path(inspect.getfile(naive_bayes)).read_bytes() == (
                 REFERENCE / "sklearn/naive_bayes.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
@@ -665,7 +669,7 @@ def main():
                 dict(c, name=c["name"] + "-incremental", incremental=True)
                 for c in batch if c["wrapper"] in ("ovr", "ovo")
             ]
-        if group == "gaussian-nb":
+        if group in GAUSSIAN_NB_COMPONENTS:
             batch += [
                 dict(c, name=c["name"] + "-weighted", incremental=True,
                      weights=0.5 + (np.arange(len(c["y"])) % 11) * 0.25)

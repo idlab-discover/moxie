@@ -13,8 +13,9 @@ from moxie.base import (
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from moxie.dummy import DummyClassifier
 from moxie.metadata_routing import PartialFitMetadataRequestProvider
-from moxie.multiclass import BinaryAdapter, OneVsRestClassifier
-from moxie.naive_bayes import GaussianNB
+from moxie.multiclass import BinaryAdapter, OneVsRestClassifier, StringTarget
+from moxie._naive_bayes_dense import ClassDomain
+from moxie.naive_bayes import GaussianNB, IntListDomain, StringDomain
 from moxie.svm import LinearSVC
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
@@ -239,8 +240,8 @@ def check_qda[dtype: DType]() raises:
     assert_equal(fitted_copy.predict(X).item(0), 0)
 
 
-def check_gaussian_nb() raises:
-    comptime Adapter = BinaryAdapter[GaussianNB[]]
+def check_gaussian_nb[Domain: ClassDomain]() raises:
+    comptime Adapter = BinaryAdapter[GaussianNB[Domain]]
     comptime assert conforms_to(Adapter, IncrementalClassifier)
     comptime assert conforms_to(Adapter, WeightedIncrementalClassifier)
     comptime assert conforms_to(Adapter, PartialFitMetadataRequestProvider)
@@ -258,7 +259,7 @@ def check_gaussian_nb() raises:
     storage[nm.Item(2)] = 1
     var classes = storage.view_with_layout(nm.Shape(2), nm.NDArrayStrides(-2), 2)
 
-    var model = BinaryAdapter(GaussianNB())
+    var model = BinaryAdapter(GaussianNB[Domain]())
     with assert_raises(contains="NotFittedError"):
         _ = model.predict_proba(X)
     with assert_raises(contains="classes"):
@@ -272,8 +273,12 @@ def check_gaussian_nb() raises:
     var negative_rows: List[Int] = [0, 1]
     _ = model.partial_fit(X[positive_rows], y[positive_rows], classes^)
     check_class_codes(model, -1)
-    assert_equal(model.estimator.classes_[0], -1)
-    assert_equal(model.estimator.classes_[1], 1)
+    comptime if Domain == StringDomain:
+        var native_classes = rebind_var[StringTarget](model.estimator.get_classes())
+        assert_equal(native_classes.values(), ["-1", "1"])
+    else:
+        var native_classes = rebind_var[List[Int]](model.estimator.get_classes())
+        assert_equal(native_classes, [-1, 1])
     var fitted_copy = model.copy()
     _ = model.partial_fit(X[negative_rows], y[negative_rows])
     assert_equal(fitted_copy.estimator.class_count_.item(0), 0.0)
@@ -295,6 +300,9 @@ def check_gaussian_nb() raises:
     assert_equal(model.estimator.class_count_.item(0), 2.0)
     assert_equal(model.fit(X, y).predict(X).item(0), 0)
     check_class_codes(model, 0)
+    comptime if Domain == StringDomain:
+        var native_classes = rebind_var[StringTarget](model.estimator.get_classes())
+        assert_equal(native_classes.values(), ["0", "1"])
     assert_equal(model.estimator.class_count_.item(1), 2.0)
 
     _ = model.estimator.set_partial_fit_request(sample_weight=String("batch_weight"))
@@ -385,5 +393,6 @@ def main() raises:
     check_lda()
     check_qda[DType.float32]()
     check_qda[DType.float64]()
-    check_gaussian_nb()
+    check_gaussian_nb[IntListDomain]()
+    check_gaussian_nb[StringDomain]()
     check_dummy()

@@ -213,6 +213,26 @@ transforming `X`. The standard key raises `UnsetMetadataPassedError` for an
 unset request. Declined, unknown, or extra keys raise `TypeError`. Pass only
 the supplied key when using an alias, such as `validation_weight` above.
 
+If the prefix implements `TransformCopyRequestProvider`, scoring accepts its
+`copy` request through a separate `copy_metadata: Dict[String, Bool]`. Mojo
+uses typed dictionaries for the two metadata value types.
+
+```mojo
+_ = pipe.transformer.set_transform_request(copy=String("scaler_copy"))
+var score = pipe.score(
+    X_test, y_test,
+    copy_metadata={"scaler_copy": False},
+    metadata={"validation_weight": weights.copy()},
+)
+```
+
+Scope `copy_metadata` to this pipeline's immediate prefix. Use it on its own
+for unweighted scoring or with an explicit `sample_weight`. Supply both
+dictionaries to route both requests. The same key validation as for
+`transform` applies to `copy_metadata`, including the standard `"copy"` key
+and support for either Boolean value. StandardScaler preserves the input
+array even when the request resolves to `False`.
+
 Unsupported final estimators fail at compile time; ordinary fit/predict remains
 available. The foundation scoring trait includes optional weights, so a native
 scorer that cannot accept them must reject nonempty weights explicitly. Python

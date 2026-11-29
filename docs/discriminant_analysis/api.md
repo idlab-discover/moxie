@@ -159,6 +159,11 @@ setting the alias on `pipe.estimator`.
 For nested supervised pipelines, set the alias on the innermost LDA or QDA
 and pass the metadata dictionary to the outermost pipeline.
 
+To route a StandardScaler prefix's transform request during scoring, set its
+`copy` request and pass the matching key in `copy_metadata`, such as
+`pipe.score(X, y, copy_metadata={"copy": False})` for a standard request.
+Supply `metadata` in the same call to route score weights as well.
+
 If the prefix is StandardScaler, the Pipeline can also route weights during
 [`fit`](../pipeline/sequential.md#prefix-sample-weight-routing) using the
 scaler's fit request. The scaler uses the weights to learn its statistics.

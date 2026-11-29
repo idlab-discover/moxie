@@ -1,15 +1,16 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import SupervisedEstimator, UnsupervisedEstimator, TransformerMixin, FitTransformer, Predictor, clone
+from moxie.base import SupervisedEstimator, UnsupervisedEstimator, TransformerMixin, FitTransformer, Predictor, SupervisedScorer, clone
 from moxie.frozen import FrozenEstimator
 from moxie.pipeline import Pipeline, PredictivePipeline, TransformingPipeline, make_pipeline
 from moxie.metadata_routing import MetadataRequest, TransformCopyRequestProvider
 
 
-struct Shift(SupervisedEstimator, Predictor, TransformerMixin, Copyable):
+struct Shift(SupervisedEstimator, Predictor, TransformerMixin, SupervisedScorer, Copyable):
     comptime Input = Int
     comptime Target = Int
     comptime Transformed = Int
     comptime Prediction = Int
+    comptime SampleWeight = Int
     comptime Params = Int
     var offset: Int
     var fitted: Bool
@@ -65,6 +66,9 @@ struct Shift(SupervisedEstimator, Predictor, TransformerMixin, Copyable):
 
     def predict(self, X: Int) raises -> Int:
         return self.transform(X)
+
+    def score(self, X: Int, y: Int, sample_weight: Optional[Int] = None) raises -> Float64:
+        return Float64(self.transform(X) + y * sample_weight.or_else(1))
 
 
 struct Fused[inference_transform: Bool = True](
@@ -267,15 +271,27 @@ def main() raises:
     check_final_transformers()
     check_training_only_final()
     var routed = Pipeline(Unsupervised(), Shift())
+    with assert_raises(contains="NotFittedError"):
+        _ = routed.score(5, 7, copy_metadata={"copy": False})
     _ = routed.fit(5, 7)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = routed.score(5, 7, copy_metadata={"copy": False})
+    routed.transformer.copy_request.set(False)
+    with assert_raises(contains="TypeError: Pipeline.score"):
+        _ = routed.score(5, 7, copy_metadata={"copy": False})
     routed.transformer.copy_request.set(True)
     assert_equal(routed.transform(5, metadata={"copy": True}), 112)
     assert_equal(routed.predict(5, metadata={"copy": True}), 112)
+    assert_equal(routed.score(5, 7, copy_metadata={"copy": True}), 119.0)
     routed.transformer.copy_request.set(String("scaler_copy"))
     assert_equal(routed.transform(5, metadata={"scaler_copy": False}), 212)
     assert_equal(routed.predict(5, metadata={"scaler_copy": False}), 212)
+    assert_equal(routed.score(5, 7, sample_weight=3, copy_metadata={"scaler_copy": False}), 233.0)
+    with assert_raises(contains="TypeError: Pipeline.score"):
+        _ = routed.score(5, 7, copy_metadata={"scaler_copy": False, "unknown": True})
     assert_equal(routed.transform(5, metadata=Dict[String, Bool]()), 12)
     assert_equal(routed.predict(5, metadata=Dict[String, Bool]()), 12)
+    assert_equal(routed.score(5, 7, copy_metadata=Dict[String, Bool]()), 19.0)
     var prefix = Unsupervised()
     prefix.copy_request.set(String("scaler_copy"))
     var frozen_routed = Pipeline(FrozenEstimator(prefix^), Shift())

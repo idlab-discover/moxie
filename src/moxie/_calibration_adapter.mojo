@@ -77,6 +77,7 @@ def adapt_classifier[E: ClassifierClasses & Deinitable](
     and conforms_to(E.Target, Deinitable)
     and E != SVC[]
     and E != LinearSVC[Int] and E != LinearSVC[Int64]
+    and E != LinearSVC[Int32] and E != LinearSVC[Scalar[DType.bool]]
     and E != LinearSVC[Float32] and E != LinearSVC[Float64]
     and E != LinearDiscriminantAnalysis[DType.float32] and E != LinearDiscriminantAnalysis[]
     and E != QuadraticDiscriminantAnalysis[DType.float32] and E != QuadraticDiscriminantAnalysis[]
@@ -316,7 +317,7 @@ def adapt_classifier[Label: Copyable & Comparable & Deinitable](
 ) -> ClassifierCalibrationAdapter[NuSVC[Label]]:
     """Calibrate decision scores from a dense NuSVC classifier."""
     comptime assert NumericListTarget[List[Label]].supported, (
-        "Calibration requires Float64, Float32, Int, or Int64 NuSVC labels"
+        "Calibration requires supported numeric NuSVC List labels"
     )
 
     def classes(model: NuSVC[Label]) raises -> Array:

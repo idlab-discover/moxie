@@ -183,12 +183,12 @@ Scikit-learn evaluates the sigmoid objective in the response dtype. The
 allows an absolute probability difference of `2e-4` for this precision difference.
 
 The adapter also supports all five Naive Bayes classifiers, the default
-type specialization of `SVC`, and dense `NuSVC` with `Float64`, `Float32`,
-`Int`, or `Int64` labels. For `LinearDiscriminantAnalysis` and
+type specialization of `SVC`, and dense `NuSVC` and `LinearSVC` with
+`Float64`, `Float32`, `Int`, `Int32`, `Int64`, or `Scalar[DType.bool]`
+labels. For `LinearDiscriminantAnalysis` and
 `QuadraticDiscriminantAnalysis`, use Float32 or Float64 features with the
 default `Int` label type and covariance type. The adapter widens Float32
-decision scores for calibration. For `LinearSVC`, use any of `Int`, `Int64`,
-`Float32` or `Float64` as the label type.
+decision scores for calibration.
 Adapters with `predict_proba` also support direct use with
 `CalibrationDisplay.from_estimator` after fitting. The adapter prefers
 `decision_function` for calibration and uses `predict_proba` for displays.
@@ -387,7 +387,8 @@ Float32 QDA, weighted LinearSVC and SVC against the pinned reference.
 Use `CalibratedNumericClassifierCV` for classifiers whose targets and
 `get_classes()` use rank-one Boolean, signed or unsigned 8-, 16-, 32-, and
 64-bit integer, Float32, or Float64 arrays or native
-`List[Int]`, `List[Int64]`, `List[Float32]` or `List[Float64]` values.
+`List[Int]`, `List[Int32]`, `List[Int64]`, `List[Scalar[DType.bool]]`,
+`List[Float32]`, or `List[Float64]` values.
 The constructor's `label_dtype` parameter defaults to Int64, which also
 covers `List[Int]`. With `ClassifierClasses`, `make_numeric_calibrator`
 can infer the label dtype from the supported numeric array target. It also

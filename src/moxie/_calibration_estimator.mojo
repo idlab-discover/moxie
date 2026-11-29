@@ -164,6 +164,25 @@ comptime _IsNumericArray[Target: Movable] = (
 )
 
 
+def _calibration_label[dtype: DType](value: Float64) raises -> Scalar[dtype]:
+    """Convert a label already validated to be a safe integral Float64."""
+    comptime if dtype == DType.bool:
+        if value != 0.0 and value != 1.0:
+            raise Error("ValueError: Boolean calibration labels must be 0 or 1")
+        return value.cast[dtype]()
+    elif dtype.is_integral():
+        var label = value.cast[DType.int64]().cast[dtype]()
+        if label.cast[DType.float64]() != value:
+            raise Error("ValueError: label is outside the classifier's integer dtype range")
+        return label
+    else:
+        var label = value.cast[dtype]()
+        comptime if dtype == DType.float32:
+            if label.cast[DType.float64]() != value:
+                raise Error("ValueError: label cannot be represented exactly as Float32")
+        return label
+
+
 def _cast_calibration_array[source: DType, //, target: DType](
     values: nm.NDArray[source],
 ) raises -> nm.NDArray[target]:
@@ -370,12 +389,8 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             else:
                 labels = List[Self._domain.Label](capacity=y.size)
                 for i in range(y.size):
-                    var value = y[nm.Item(i)]
-                    var label = Self._domain.from_array_label(value)
-                    comptime if Self._domain.dtype == DType.float32:
-                        if Self._domain.as_float64(label) != value:
-                            raise Error("ValueError: label cannot be represented exactly as Float32")
-                    labels.append(label)
+                    var label = _calibration_label[Self._array_label_dtype](y[nm.Item(i)])
+                    labels.append(Self._domain.from_array_label(label))
             Self._fit_target(
                 estimator, X, rebind[Self.E.Target](labels), sample_weight, metadata,
             )
@@ -386,23 +401,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             else:
                 labels = Self._array_target(y.shape)
                 for i in range(y.size):
-                    var value = y[nm.Item(i)]
-                    var label: Scalar[Self._array_label_dtype]
-                    comptime if Self._array_label_dtype == DType.bool:
-                        if value != 0.0 and value != 1.0:
-                            raise Error("ValueError: Boolean calibration labels must be 0 or 1")
-                        label = value.cast[Self._array_label_dtype]()
-                    elif Self._array_label_dtype.is_integral():
-                        # Float64 targets were validated against the safe Int64 range.
-                        label = value.cast[DType.int64]().cast[Self._array_label_dtype]()
-                        if label.cast[DType.float64]() != value:
-                            raise Error("ValueError: label is outside the classifier's integer dtype range")
-                    else:
-                        label = value.cast[Self._array_label_dtype]()
-                        comptime if Self._array_label_dtype == DType.float32:
-                            if label.cast[DType.float64]() != value:
-                                raise Error("ValueError: label cannot be represented exactly as Float32")
-                    labels[nm.Item(i)] = label
+                    labels[nm.Item(i)] = _calibration_label[Self._array_label_dtype](y[nm.Item(i)])
             Self._fit_target(
                 estimator, X, rebind[Self.E.Target](labels), sample_weight, metadata,
             )

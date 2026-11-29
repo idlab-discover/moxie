@@ -92,6 +92,20 @@ def main():
 
         features = np.array([[-3.0], [-2.0], [-1.0], [1.0], [2.0], [3.0]])
         labels = [0, 0, 0, 1, 1, 1]
+        query = np.array([[-2.0], [2.0]])
+        weights = [99.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+        pipe = reference_pipeline.make_pipeline(nested_scaler, LinearDiscriminantAnalysis())
+        try:
+            pipe.fit(features, labels, **{fit_only_alias: weights})
+        except NotFittedError:
+            pass
+        else:
+            raise AssertionError("Pipeline accepted an unfitted frozen scaler with weights")
+        scaler.fit([[0.0], [2.0]])
+        pipe.fit(features, labels, **{fit_only_alias: weights})
+        expected["routed_fit_predictions"] = " ".join(map(str, pipe.predict(query)))
+        expected["routed_fit_scaled"] = " ".join(map(str, pipe[0].transform(query).ravel()))
+
         scaler = StandardScaler().set_transform_request(copy="scaler_copy").fit(features)
         prefix = Frozen(clone(Frozen(scaler)))
         pipe = make_pipeline(prefix, LinearDiscriminantAnalysis()).fit(features, labels)
@@ -174,7 +188,8 @@ def main():
         )
     for key in ("prediction", "weighted_score"):
         actual[key] = str(float(actual[key]))
-    for key in ("fit_only_weights", "partial_fit_first_counts", "partial_fit_second_counts"):
+    for key in ("fit_only_weights", "routed_fit_scaled",
+                "partial_fit_first_counts", "partial_fit_second_counts"):
         actual[key] = " ".join(str(float(value)) for value in actual[key].split())
     assert actual == expected, (actual, expected)
     print(f"Passed {len(expected)} exact routing comparisons and "

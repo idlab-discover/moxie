@@ -23,6 +23,7 @@ from moxie.base import (
     DensityMixin,
     OutlierMixin,
     WeightedSupervisedEstimator,
+    WeightedUnsupervisedEstimator,
     WeightedIncrementalClassifier,
     IncrementalClassifier,
     IncrementalRegressor,
@@ -168,6 +169,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     WeightedSupervisedEstimator where conforms_to(
         E, WeightedSupervisedEstimator
     ),
+    WeightedUnsupervisedEstimator where conforms_to(E, WeightedUnsupervisedEstimator),
 ):
     """No-op fit, preserved fitted clone, and conditional inference forwarding.
 
@@ -180,6 +182,9 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     comptime Classes = Self.E.Classes if conforms_to(
         Self.E, IncrementalClassifier
     ) else NoneType
+    comptime FitWeight where conforms_to(
+        Self.E, WeightedUnsupervisedEstimator
+    ) = Self.E.FitWeight
     comptime Params = FrozenParams[Self.E]
     comptime PartialFitWeight where conforms_to(
         Self.E, WeightedIncrementalClassifier
@@ -387,6 +392,19 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     ) raises -> ref[self] Self:
         """The reference ignores even inputs outside the estimator's input type.
         """
+        check_is_fitted(self)
+        return self
+
+    def fit[
+        origin: MutOrigin,
+        x_origin: ImmOrigin,
+        sample_weight_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        *,
+        ref[sample_weight_origin] sample_weight: Self.FitWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedUnsupervisedEstimator):
         check_is_fitted(self)
         return self
 

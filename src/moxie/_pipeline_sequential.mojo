@@ -8,7 +8,7 @@ from moxie.base import (
     TransformerMixin, FitTransformer, LabeledTransformer, InverseTransformer, SupervisedScorer, ClassifierMixin, clone,
     ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
     ClassifierClasses, NumericClassifierClasses, WeightedFitTransformer,
-    WeightedSupervisedEstimator,
+    WeightedSupervisedEstimator, WeightedUnsupervisedEstimator,
     ClusterIdentity, ClusterMixin, DensityMixin, FitPredictor, OutlierMixin,
     UnsupervisedScorer,
 )
@@ -351,7 +351,9 @@ struct Pipeline[
   ClassifierClasses where conforms_to(E, ClassifierClasses),
   NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
   _NamedWeightedPipeline where conforms_to(E, WeightedSupervisedEstimator),
-  _FitWeightRoutingPipeline where conforms_to(P, WeightedFitTransformer & FitMetadataRequestProvider)
+  _FitWeightRoutingPipeline where (conforms_to(P, FitMetadataRequestProvider) and (
+      conforms_to(P, WeightedFitTransformer) or conforms_to(P, WeightedUnsupervisedEstimator)
+  ))
       or conforms_to(E, _FitWeightRoutingPipeline)
       or (conforms_to(E, WeightedSupervisedEstimator) and (
           conforms_to(E, FitScoreMetadataRequestProvider)
@@ -361,7 +363,8 @@ struct Pipeline[
       conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin)
   ) and (
       conforms_to(E, _FitTransformWeightRoutingPipeline)
-      or (conforms_to(P, WeightedFitTransformer & FitMetadataRequestProvider)
+      or (conforms_to(P, FitMetadataRequestProvider)
+          and (conforms_to(P, WeightedFitTransformer) or conforms_to(P, WeightedUnsupervisedEstimator))
           and not conforms_to(E, WeightedSupervisedEstimator)
           and not conforms_to(E, _FitWeightRoutingPipeline))
       or (conforms_to(E, TransformerMixin & WeightedSupervisedEstimator) and (
@@ -370,7 +373,8 @@ struct Pipeline[
   ),
   _LabeledFitTransformWeightRoutingPipeline where conforms_to(E, LabeledTransformer) and (
       conforms_to(E, _LabeledFitTransformWeightRoutingPipeline)
-      or (conforms_to(P, WeightedFitTransformer & FitMetadataRequestProvider)
+      or (conforms_to(P, FitMetadataRequestProvider)
+          and (conforms_to(P, WeightedFitTransformer) or conforms_to(P, WeightedUnsupervisedEstimator))
           and not conforms_to(E, WeightedSupervisedEstimator)
           and not conforms_to(E, _FitWeightRoutingPipeline))
       or (conforms_to(E, WeightedSupervisedEstimator) and (
@@ -417,12 +421,14 @@ struct Pipeline[
     comptime LabeledOutput where conforms_to(Self.E, LabeledTransformer) = Self.E.LabeledOutput
     comptime PrefixWeight = Self.P.FitTransformWeight if conforms_to(
         Self.P, WeightedFitTransformer
-    ) else Int
+    ) else (
+        Self.P.FitWeight if conforms_to(Self.P, WeightedUnsupervisedEstimator) else Int
+    )
     comptime SampleWeight = Self.E.SampleWeight if conforms_to(Self.E, WeightedSupervisedEstimator) else (
         Self.E.SampleWeight if conforms_to(Self.E, SupervisedScorer) else Int
     )
-    comptime RoutesPrefixFitWeight = conforms_to(
-        Self.P, WeightedFitTransformer & FitMetadataRequestProvider
+    comptime RoutesPrefixFitWeight = conforms_to(Self.P, FitMetadataRequestProvider) and (
+        conforms_to(Self.P, WeightedFitTransformer) or conforms_to(Self.P, WeightedUnsupervisedEstimator)
     )
     comptime RoutesFinalFitWeight = conforms_to(Self.E, WeightedSupervisedEstimator) and (
         conforms_to(Self.E, FitScoreMetadataRequestProvider)
@@ -674,14 +680,20 @@ struct Pipeline[
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
         key: Optional[String],
     ) raises -> Self.P.Transformed where conforms_to(Self.Target, Copyable & Deinitable):
-        comptime if conforms_to(Self.P, WeightedFitTransformer & FitMetadataRequestProvider):
-            comptime assert W == Self.P.FitTransformWeight, (
+        comptime if Self.RoutesPrefixFitWeight:
+            comptime assert W == Self.PrefixWeight, (
                 "Pipeline.fit metadata requires matching sample-weight types"
             )
             if key:
-                return self.transformer.fit_transform(
-                    X, sample_weight=rebind[Self.P.FitTransformWeight](metadata[key.value()]),
-                )
+                comptime if conforms_to(Self.P, WeightedFitTransformer):
+                    return self.transformer.fit_transform(
+                        X, sample_weight=rebind[Self.P.FitTransformWeight](metadata[key.value()]),
+                    )
+                elif conforms_to(Self.P, WeightedUnsupervisedEstimator):
+                    _ = self.transformer.fit(
+                        X, sample_weight=rebind[Self.P.FitWeight](metadata[key.value()]),
+                    )
+                    return self.transformer.transform(X)
         return _fit_transform(self.transformer, X, y)
 
     def fit[

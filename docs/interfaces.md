@@ -44,6 +44,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Density | `DensityMixin` | `score_samples`; `score` aggregation follows the estimator |
 | Outliers | `OutlierMixin` | +1 inliers, -1 outliers; zero decision boundary |
 | Weighted fit | `WeightedSupervisedEstimator` | Explicit opt-in overload |
+| Weighted unsupervised fit | `WeightedUnsupervisedEstimator` | `fit(X, sample_weight=...)` with an estimator-specific weight type |
 | Incremental learning | `IncrementalClassifier`, `IncrementalRegressor`, `IncrementalTransformer` | Preserve state according to estimator rules |
 | Weighted regressor updates | `WeightedIncrementalRegressor` | Explicit `partial_fit(X, y, sample_weight=...)` overload |
 | Weighted classifier updates | `WeightedIncrementalClassifier` | Explicit `partial_fit(X, y, classes, sample_weight=...)` overload |
@@ -141,8 +142,10 @@ Estimators with a fit-only request can opt into `FitMetadataRequestProvider`
 from the same module. Its `get_metadata_routing()` returns an independently
 owned `SampleWeightRequest` before or after fit. OneClassSVM and StandardScaler
 implement this trait. StandardScaler also implements `WeightedFitTransformer`
-from `moxie.base`, which lets a parent fit and transform a prefix with the
-weights resolved by `route(metadata)`.
+and `WeightedUnsupervisedEstimator` from `moxie.base`. The latter exposes
+`fit(X, sample_weight=...)` and composes with a separate `transform`.
+`FrozenEstimator` preserves this weighted fit capability and checks fitted
+state without using the weight.
 
 `PartialFitMetadataRequestProvider.get_partial_fit_request()` returns an owned
 `SampleWeightRequest` for incremental updates. Parents can resolve it with

@@ -77,6 +77,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `EstimatorTagsProvider` | `get_tags(frozen)` from `moxie.base` returns the child's native tags with `_skip_test=True` |
 | `FitMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit-only sample-weight request |
 | `FitScoreMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit and score sample-weight requests |
+| `WeightedUnsupervisedEstimator` | `fit(X, sample_weight=...)` checks fitted state |
 | `PartialFitMetadataRequestProvider`, `PartialFitClassesRequestProvider` | `get_partial_fit_request()` and `get_partial_fit_classes_request()` return the child's incremental requests |
 | `TransformCopyRequestProvider` | `get_transform_request()` and `transform(X, copy=...)` forward the child's copy request and transform overload |
 | `PredictCopyRequestProvider` | `get_predict_request()` and `predict(X, copy=...)` forward the child's copy request and prediction overload |
@@ -186,6 +187,14 @@ For a fit-only provider such as StandardScaler, `get_metadata_routing()`
 returns a single `SampleWeightRequest`. Call `route(metadata)` directly on
 that owned snapshot. The getter works before fitting and through clones and
 nested wrappers.
+
+For a frozen StandardScaler prefix, configure
+`scaler.set_fit_request(sample_weight="scaler_fit_weights")` before wrapping.
+Pass a `Dict[String, NDArray[dtype]]` keyed by that alias to
+`pipe.fit(X, y, metadata=...)`. The pipeline calls the frozen wrapper's
+weighted `fit`, which checks fitted state and ignores the weight, then
+transforms with the existing scaler statistics. The same routing works with
+`pipe.fit_transform(X, y, metadata=...)` when the final step supports it.
 
 The combined snapshot has fixed fit and score fields. Each unconfigured request
 is unset. The Python wrapper initially reports an empty routing record until
@@ -376,6 +385,7 @@ pixi run python tests/frozen/compare_metadata_routing.py --sklearn-root ../sciki
 ```
 
 The metadata comparison checks the fit-only scaler alias and resolved weights,
+predictions and scaled values after routing weights to a frozen scaler prefix,
 both isotonic weight aliases, a frozen prediction after weighted fit,
 the score using the resolved score weight, and the transform
 alias and predictions of a pipeline with a frozen scaler prefix. The fixtures use

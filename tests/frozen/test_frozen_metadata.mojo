@@ -2,7 +2,10 @@
 
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
-from moxie.base import SupervisedEstimator, WeightedIncrementalClassifier, clone
+from moxie.base import (
+    FitTransformer, SupervisedEstimator, WeightedIncrementalClassifier,
+    WeightedUnsupervisedEstimator, clone,
+)
 from moxie.cross_decomposition import PLSRegression
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
@@ -66,6 +69,47 @@ def check_fit_only_request() raises:
     assert_equal(values, [1.0, 2.0])
     print("fit_only_alias", alias_name)
     print("fit_only_weights", values[0], values[1])
+
+
+def check_routed_fit_weight() raises:
+    comptime FrozenScaler = FrozenEstimator[StandardScaler[]]
+    comptime assert conforms_to(FrozenScaler, WeightedUnsupervisedEstimator)
+    comptime assert not conforms_to(FrozenScaler, FitTransformer)
+    var X = array[DType.float64]([-3.0, -2.0, -1.0, 1.0, 2.0, 3.0], [6, 1])
+    var y: List[Int] = [0, 0, 0, 1, 1, 1]
+    var query = array[DType.float64]([-2.0, 2.0], [2, 1])
+    var metadata: Dict[String, NDArray[DType.float64]] = {
+        "scaler_fit_weights": array[DType.float64]([99.0, 1.0, 1.0, 1.0, 1.0, 1.0], [6]),
+    }
+    var scaler = StandardScaler()
+    _ = scaler.set_fit_request(sample_weight="scaler_fit_weights")
+    var unfitted = Pipeline(FrozenEstimator(clone(scaler)), LinearDiscriminantAnalysis())
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.fit(X, y, metadata=metadata)
+    assert_false(unfitted.estimator.__sklearn_is_fitted__())
+
+    _ = scaler.fit(array[DType.float64]([0.0, 2.0], [2, 1]))
+    var frozen = FrozenEstimator(scaler^)
+    var prefix = FrozenEstimator(clone(frozen))
+    var pipe = Pipeline(prefix^, LinearDiscriminantAnalysis())
+    var unknown: Dict[String, NDArray[DType.float64]] = {"unknown": metadata["scaler_fit_weights"].copy()}
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit(X, y, metadata=unknown)
+    assert_false(pipe.estimator.__sklearn_is_fitted__())
+
+    _ = pipe.fit(X, y, metadata=metadata)
+    var predictions = pipe.predict(query)
+    assert_equal(predictions, [0, 1])
+    var scaled = pipe.transformer.transform(query).tolist()
+    assert_equal(scaled, [-3.0, 1.0])
+    assert_equal(frozen.transform(query).tolist(), scaled)
+
+    var projection = pipe.fit_transform(X, y.copy(), metadata=metadata)
+    var explicit = LinearDiscriminantAnalysis()
+    var expected = explicit.fit_transform(frozen.transform(X), y^)
+    assert_equal(projection.tolist(), expected.tolist())
+    print("routed_fit_predictions", predictions[0], predictions[1])
+    print("routed_fit_scaled", scaled[0], scaled[1])
 
 
 def check_transform_request() raises:
@@ -313,6 +357,7 @@ def check_partial_fit_requests() raises:
 
 def main() raises:
     check_fit_only_request()
+    check_routed_fit_weight()
     check_transform_request()
     check_predict_request()
     check_pipeline_predict_request()

@@ -475,7 +475,9 @@ struct SimpleImputer[
         for k in range(n_retained):
             while True:
                 if original >= self.n_features_in_:
-                    raise Error("ValueError: inverse indicator layout exhausts original features")
+                    raise Error(
+                        t"IndexError: index {original} is out of bounds for axis 1 with size {self.n_features_in_}"
+                    )
                 var all_missing = True
                 for i in range(X.shape[0]):
                     all_missing = all_missing and original_mask.unsafe_get(i * self.n_features_in_ + original)

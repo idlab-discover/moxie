@@ -19,7 +19,7 @@ lines=['''import numojo as nm
 from moxie.impute import SimpleImputer, MissingIndicator
 from moxie.impute._plumbing import MissingValue
 from moxie.impute._simple import ColumnStrategy
-from std.testing import assert_equal, assert_raises
+from std.testing import assert_equal
 from std.utils import Variant
 
 @no_inline
@@ -41,8 +41,9 @@ def exercise[dtype: DType](name: String, X: nm.NDArray[dtype], T: nm.NDArray[dty
         try:
             var inverse = model.inverse_transform(output)
             emit(name + "i", inverse)
-        except:
+        except err:
             print("E", name + "i")
+            print(err)
 
 @no_inline
 def indicate[dtype: DType](name: String, X: nm.NDArray[dtype], features: String, error_on_new: Bool, sparse: Variant[Bool, String]) raises:
@@ -112,8 +113,11 @@ def inverse_edge_case[dtype: DType](
     assert_equal(model.fit_warnings[0].category, "UserWarning")
     assert_equal(model.fit_warnings[0].message, warning)
     emit(name, output)
-    with assert_raises(contains="ValueError: inverse indicator layout exhausts original features"):
+    try:
         _ = model.inverse_transform(output)
+    except err:
+        print("E", name + "i")
+        print(err)
 ''']
 expected={}
 cases=0
@@ -129,7 +133,9 @@ def array(name,x,dtype):
     for i,v in enumerate(x.flat): lines.append(f'    {name}.unsafe_set({i}, {scalar(v)}.cast[DType.{dtype}]())')
 
 def record(name,value,dtype):
-    expected[name]=(None if value is None else np.asarray(value,dtype=float).reshape(1,-1) if np.asarray(value).ndim==1 else np.asarray(value,dtype=float),3e-6 if dtype=='float32' else 3e-13)
+    result = value if isinstance(value, str) else np.atleast_2d(np.asarray(value, dtype=float))
+    tolerance = 3e-6 if dtype == 'float32' else 3e-13
+    expected[name] = result, tolerance
 
 rng=np.random.default_rng(278)
 with warnings.catch_warnings():
@@ -149,8 +155,10 @@ with warnings.catch_warnings():
                         name=f'c{cases}'
                         record(name+'s',model.statistics_,dtype);record(name+'o',output,dtype)
                         if indicator:
-                            try: inverse=model.inverse_transform(output)
-                            except IndexError: inverse=None
+                            try:
+                                inverse = model.inverse_transform(output)
+                            except IndexError as err:
+                                inverse = f'IndexError: {err}'
                             record(name+'i',inverse,dtype)
                         lines.extend(['@no_inline',f'def case{cases}() raises:'])
                         array('X',X,dtype);array('T',T,dtype)
@@ -228,13 +236,13 @@ for dtype in ('float32', 'float64'):
         output = reference.transform(query)
     assert len(caught) == 1 and caught[0].category is UserWarning
     assert 'Skipping features without any observed values: [0]' in str(caught[0].message)
+    name = f'c{cases}'
     try:
         reference.inverse_transform(output)
-    except IndexError:
-        pass
+    except IndexError as err:
+        record(name + 'i', f'IndexError: {err}', dtype)
     else:
         raise AssertionError('Pinned inverse unexpectedly accepted an entirely flagged retained column')
-    name = f'c{cases}'
     record(name, output, dtype)
     lines.extend(['@no_inline', f'def case{cases}() raises:'])
     array('X', X, dtype)
@@ -259,9 +267,10 @@ for line in output:
     seen.add(name)
     wanted,tolerance=expected[name]
     if header[0]=='E':
-        assert wanted is None,name
+        error = next(output)
+        assert error == wanted, (name, error, wanted)
     else:
-        assert wanted is not None,name
+        assert isinstance(wanted, np.ndarray),name
         rows,cols=map(int,header[2:])
         values=np.array([float(next(output)) for _ in range(rows*cols)]).reshape(rows,cols)
         assert values.shape==wanted.shape,(name,values.shape,wanted.shape)

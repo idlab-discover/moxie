@@ -85,10 +85,20 @@ names such as `x0`. Both table and array inputs to `fit_transform_table`
 accept `sample_weight=weights` with a rank-one input-dtype array. You can also
 call `fit(table, sample_weight=weights)` followed by `transform_table`.
 
-The methods select the native output type explicitly where scikit-learn uses
-`set_output(transform="pandas")`. Native tables preserve row order, use
-positional rows, require unique column names, and copy the transformed values
-into table storage.
+### Runtime output selection
+
+`KBinsDiscretizer` implements `ConfigurableTransformOutput`. Call
+`set_output(transform="table")` to select the native counterpart of sklearn's
+pandas output or `set_output(transform="default")` to select an owned array.
+`set_output()` preserves the current selection, which survives refits and
+unfitted cloning. `fit_transform_output` and `transform_output` return
+`Variant[NDArray[out_dtype], ColumnTable[out_dtype]]` for both array and
+homogeneous table inputs. `fit_transform_output` accepts rank-one sample
+weights for both input types. The statically typed methods are available
+independently of the mode, and unsupported modes raise at `set_output`.
+
+Native tables preserve row order, use positional rows, require unique column
+names, and copy the transformed values into table storage.
 
 ### Local 1-D k-means
 
@@ -161,7 +171,8 @@ weighted quantile (both methods, zero and integer weights), weighted uniform
 weights; feature names; subsampling with two seeds, with and without weights,
 and a borrowed RandomState over two fits; empty-cluster relocation; refits and
 ordinal inverse indexing. Labeled parity checks dense ordinal and one-hot
-output against pandas for array and named inputs, weighted fits, and both
+output against pandas through explicit table methods and runtime selection for
+array and named inputs, weighted fits, and both
 Float32-to-Float64 and Float64-to-Float32 configurations. 25 error cases cover
 parameter validation, `n_bins` arrays, weights, k-means sample counts, NaN,
 unfitted use, feature counts and inverse shapes/indices. The oracle runs with

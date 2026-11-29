@@ -49,6 +49,25 @@ var fitted = qt.fit_transform_table(named)
 var transformed = qt.transform_table(ColumnTable(X_new, ["mass", "height"]))
 ```
 
+### Runtime output selection
+
+Both transformers implement `ConfigurableTransformOutput`. Call
+`set_output(transform="table")` to select an owned native table, or
+`set_output(transform="default")` to select an owned array.
+`set_output()` preserves the current selection, which survives refits and
+unfitted cloning. With either array or homogeneous table input,
+`fit_transform_output` and `transform_output` return
+`Variant[NDArray[dtype], ColumnTable[dtype]]`. The statically typed methods
+remain available independently of the mode.
+
+```mojo
+var selected = qt.set_output(transform="table").fit_transform_output(named)
+ref fitted_table = selected[ColumnTable[DType.float64]]
+```
+
+Native tables use positional rows and require unique names. The table mode
+corresponds to sklearn's pandas output. Unsupported modes raise at `set_output`.
+
 ## Behavior
 
 QuantileTransformer follows sklearn's dense path: `n_quantiles_ =
@@ -137,8 +156,9 @@ fit_transform, transform of new data, inverse transforms, `power_transform`,
 transforms with fixed lambdas (0, 1, 2, negative) and the error cases above.
 Labeled parity checks values, dtypes, row order and column names for both
 transformers and both dtypes against sklearn's pandas output when pandas is
-installed. The native contracts in `tests/test_quantiles.mojo` also cover
-reordered columns, mixed input rejection, failed fits and refits.
+installed. It covers explicit table methods and runtime selection. The native
+contracts in `tests/test_quantiles.mojo` also cover reordered columns, mixed
+input rejection, failed fits, refits and selection across cloning.
 
 Tolerances and why:
 

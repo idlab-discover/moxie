@@ -20,7 +20,8 @@ sample_weight)`: explicit init, one run, algorithm='lloyd', max_iter=300,
 tol=1e-4 scaled by the column variance, single-threaded accumulation.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
-from moxie.base import LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer
+from std.utils import Variant
 from moxie.compose._table import ColumnTable
 from numojo import NDArray, Shape
 from std.math import sqrt, isinf, isnan, inf
@@ -28,12 +29,13 @@ from moxie._random import RandomState, check_random_state
 from moxie.preprocessing._base import Preprocessor
 from moxie.preprocessing._common import (
     at, at1, matrix, vector, check_matrix, check_fitted, check_n_features,
-    check_set_output, check_names_length, feature_names_in, dtype_name,
+    check_names_length, feature_names_in, dtype_name,
 )
 from moxie.preprocessing._special_math import pairwise_sum, pairwise_sum_in, sort_prefix
 from moxie.preprocessing._percentiles import (
     linspace_scalar, weighted_percentile_column, percentile_sorted, quantile_method_code,
 )
+from moxie.preprocessing._scalers import _check_table_names, _table_output_mode
 from moxie.warnings import FitWarning
 
 
@@ -243,7 +245,7 @@ def _contains(options: List[String], value: String) -> Bool:
 
 
 struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
-    Preprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer,
+    Preprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
 ):
     """Bin continuous data into intervals.
 
@@ -259,6 +261,8 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
     comptime Transformed = NDArray[Self.out_dtype]
     comptime TableInput = ColumnTable[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.out_dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    var _table_output: Bool
     var n_bins: Int
     var n_bins_per_feature: Optional[List[Int]]
     var encode: String
@@ -288,6 +292,7 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
         self.quantile_method = quantile_method
         self.subsample = subsample
         self.random_state = random_state
+        self._table_output = False
         self.bin_edges_ = List[NDArray[DType.float64]]()
         self.n_bins_ = vector[DType.int64](0)
         self.n_features_in_ = 0
@@ -364,13 +369,17 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         _ = result.set_params(self.get_params())
+        result._table_output = self._table_output
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _table_output_mode(transform, self._table_output, _OWNER)
+        return self
 
     # -- validation ---------------------------------------------------------
 
@@ -764,10 +773,46 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
         return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
 
     def transform_table(self, X: Self.TableInput) raises -> Self.LabeledOutput:
+        return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
+
+    def _transform_named(self, X: Self.TableInput) raises -> Self.Transformed:
         check_fitted(self.__sklearn_is_fitted__(), _OWNER)
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match feature_names_in_ in order")
-        return self.transform_table(X.values())
+        _check_table_names(X, self.feature_names_in_)
+        return self.transform(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def transform_output(self, X: Self.TableInput) raises -> Self.TransformOutput:
+        return self._selected_output(self._transform_named(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        var values = self.fit_transform(X, y)
+        return self._selected_output(values^)
+
+    def fit_transform_output(
+        mut self, X: Self.TableInput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self._selected_output(self.transform(X.values()))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, *, sample_weight: NDArray[Self.dtype],
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, sample_weight=sample_weight))
+
+    def fit_transform_output(
+        mut self, X: Self.TableInput, *, sample_weight: NDArray[Self.dtype],
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, sample_weight=sample_weight)
+        return self._selected_output(self.transform(X.values()))
+
+    def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(Self.LabeledOutput(values, self.get_feature_names_out()))
+        return Self.TransformOutput(values^)
 
     def _bin(self, value: Scalar[Self.out_dtype], j: Int) raises -> Int:
         """`np.searchsorted(bin_edges_[j][1:-1], value, side='right')`."""

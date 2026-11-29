@@ -387,6 +387,8 @@ for dt in (np.float32, np.float64):
         ):
             expect(tag, key, np.asarray(result), tol, dt)
             expect(tag, key + '_names', columns, 'names')
+            expect(tag, 'selected_' + key, np.asarray(result), tol, dt)
+            expect(tag, 'selected_' + key + '_names', columns, 'names')
         if tag_prefix == 'power':
             # The force-transform fit path preserves constant features exactly.
             expect(tag, 'constant', np.asarray(named_fit)[:, 1], EXACT, dt)
@@ -413,6 +415,21 @@ emit_names("dense_test_names", dense_test.schema().names)
 emit_names("named_fit_names", named_fit.schema().names)
 emit_names("named_test_names", named_test.schema().names)
 {constant_echo}
+comptime Table = ColumnTable[{MOJO[dt]}]
+var train_table = Table(X, ["mass", "height"])
+var test_table = Table(test, ["mass", "height"])
+var selected_dense_fit = model.set_output(transform="table").fit_transform_output(X)
+var selected_dense_test = model.transform_output(test)
+var selected_named_fit = model.fit_transform_output(train_table)
+var selected_named_test = model.transform_output(test_table)
+emit("selected_dense_fit", selected_dense_fit[Table].values())
+emit("selected_dense_test", selected_dense_test[Table].values())
+emit("selected_named_fit", selected_named_fit[Table].values())
+emit("selected_named_test", selected_named_test[Table].values())
+emit_names("selected_dense_fit_names", selected_dense_fit[Table].schema().names)
+emit_names("selected_dense_test_names", selected_dense_test[Table].schema().names)
+emit_names("selected_named_fit_names", selected_named_fit[Table].schema().names)
+emit_names("selected_named_test_names", selected_named_test[Table].schema().names)
 """)
 
 out = d.run(imports='from moxie.preprocessing import QuantileTransformer, PowerTransformer, quantile_transform, power_transform')

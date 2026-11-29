@@ -907,7 +907,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     CalibratedClassifier, ClassifierClasses, EstimatorTagsProvider, WeightedSupervisedEstimator,
     FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
 ):
-    """Calibrate a dense classifier with rank-one StringTarget labels."""
+    """Calibrate a dense classifier with StringTarget or List[String] targets."""
 
     comptime Input = Array
     comptime Target = StringTarget
@@ -930,8 +930,8 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         n_jobs: Optional[Int] = None,
         var ensemble: Variant[Bool, String] = "auto",
     ) raises:
-        comptime assert Self.E.Target == StringTarget, (
-            "CalibratedStringClassifierCV requires a StringTarget classifier"
+        comptime assert Self._Adapter._string_target, (
+            "CalibratedStringClassifierCV requires a StringTarget or List[String] classifier"
         )
         self._model = CalibratedClassifierCV(
             Self._Adapter(estimator^, String(reflect[Self.E].base_name()), _read_classes=None),

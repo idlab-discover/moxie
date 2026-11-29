@@ -249,9 +249,10 @@ preserves that handle. Fitting keeps the base estimator frozen, and
 `ensemble="auto"` fits one pooled calibrator.
 Explicit sample weights affect only the calibration fit for a frozen model.
 
-For a classifier with `StringTarget` labels and ordered classes exposed through
-`ClassifierClasses`, use the typed constructor. This entry point takes the base
-classifier directly and uses the same cross-validation engine.
+Use the typed constructor for classifiers that expose ordered classes through
+`ClassifierClasses` and use `StringTarget` or `List[String]` labels. Pass the
+base classifier directly. Examples include `GaussianNB[StringDomain]()`,
+`LinearDiscriminantAnalysis[L=String]()` and `LinearSVC[String]()`.
 
 ```mojo
 from moxie.calibration import CalibratedStringClassifierCV
@@ -264,12 +265,20 @@ _ = calibrated.fit(X, string_labels)
 var predictions = calibrated.predict(X)
 ```
 
-Use rank-one `StringTarget` values. `classes_`, `get_classes()`, and
-`predict(X)` preserve the original strings. Probability columns follow sorted
-class order. The classifier fits on string labels and receives Float32 or
-Float64 features according to its input type. Explicit Float64 sample weights
-work for fit and accuracy scoring. A fitted `FrozenEstimator` can be passed
-directly to the constructor to calibrate on separate data.
+Use rank-one `StringTarget` values at the calibration boundary, including when
+the base classifier takes a list. Wrap a list with `StringTarget(labels)`.
+`classes_`, `get_classes()`, and `predict(X)` return `StringTarget` values
+with the original strings. Probability columns follow sorted class order.
+The classifier fits on the original labels in its own target type and
+receives Float32 or Float64 features according to its input type. Explicit
+Float64 sample weights work for accuracy scoring and for fitting with a
+weighted or frozen base. Pass a fitted `FrozenEstimator` directly to the
+constructor to calibrate on separate data. For multiclass `SVC[String]`,
+use the default one-vs-rest decision scores and a built-in feature kernel.
+
+The [string-list oracle](../../tests/calibration/check_string_list_labels.py)
+checks classes, predictions, accuracy and probabilities for LDA, frozen
+Float32 QDA, weighted LinearSVC and SVC against the pinned reference.
 
 Use `CalibratedNumericClassifierCV` for classifiers whose targets and
 `get_classes()` use rank-one Boolean, signed or unsigned 8-, 16-, 32-, and

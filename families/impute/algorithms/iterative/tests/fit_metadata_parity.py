@@ -76,8 +76,19 @@ def main(binary):
                 max_iter=1, missing_values=-99,
             )
             assert direct.fit_transform(X, sample_weight=weights)[1, 1] == 13
+            if dtype == np.float64:
+                labeled = model.set_output(transform="pandas").fit_transform(
+                    X.astype(np.int32), training_weights=weights,
+                )
+                rows, columns, storage = next(lines).split()
+                assert (int(rows), int(columns)) == labeled.shape
+                assert storage == "float64"
+                assert all(kind == np.float64 for kind in labeled.dtypes)
+                assert [next(lines) for _ in labeled.columns] == labeled.columns.tolist()
+                values = [float(next(lines)) for _ in labeled.to_numpy().flat]
+                np.testing.assert_array_equal(values, labeled.to_numpy().ravel())
     assert next(lines, None) is None
-    print("PASS: exact routed fit and replay parity for Float32 and Float64")
+    print("PASS: exact routed fit and replay parity for Float32 and Float64, plus labeled integer fit")
 
 
 if __name__ == "__main__":

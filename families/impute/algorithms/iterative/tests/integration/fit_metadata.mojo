@@ -152,8 +152,16 @@ def check[dtype: DType, with_score_request: Bool]() raises:
     comptime if dtype == DType.float64:
         var integer = X.astype[DType.int32]()
         assert_equal(fresh.fit_transform(integer, metadata=metadata).unsafe_get(4), Scalar[dtype](13))
+        var labeled = fresh.fit_transform_table(integer, metadata=metadata)
+        ref labeled_values = labeled.values()
+        print(labeled_values.shape[0], labeled_values.shape[1], String(dtype))
+        for name in labeled.schema().names:
+            print(name)
+        for i in range(labeled_values.size):
+            print(labeled_values.unsafe_get(i))
         fresh.fit_named(integer, names, metadata=metadata)
         assert_equal(fresh.get_feature_names_out()[2], "missingindicator_size")
+        assert_equal(fresh.transform_table(integer).schema().names[2], "missingindicator_size")
         assert_equal(fresh.fit(integer, metadata=metadata).transform(integer).unsafe_get(4), Scalar[dtype](13))
 
 

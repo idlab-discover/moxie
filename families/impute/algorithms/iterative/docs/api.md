@@ -42,18 +42,26 @@ Array fits generate `x0`, `x1`, and subsequent names. The output names
 follow the retained features and then the fitted missing indicators.
 Native tables use positional rows and require unique output names.
 
+The Float64 specialization also accepts signed and unsigned integer NDArrays
+for both labeled methods. It applies the same promotion as dense imputation,
+including for strided arrays, and returns a Float64 table. An integer array
+fit generates names. Call `fit_named` first to attach your own names for
+labeled replay.
+
 These methods implement the shared `LabeledTransformer` trait. Select the
 return type at the call site. Ordinary `fit_transform` and `transform`
 return NDArrays. The labeled training call wraps the values produced by its
-single training pass, including posterior sampling. Both concrete labeled
-training overloads accept the same optional `metadata=` keyword as
-`fit_transform` when the regressor supports fit metadata.
+single training pass, including posterior sampling. It accepts the same
+optional `metadata=` keyword as `fit_transform` when the regressor supports
+fit metadata.
 
 Build `tests/integration/labeled_output.mojo` against the impute family
 manifest, then run `python tests/labeled_output_parity.py <driver-binary>`
 from the algorithm directory with the locked toolchain. It checks names,
 shapes, dtypes and indicators exactly against the pinned pandas output.
 Posterior values use the same Float32 and Float64 tolerances as dense parity.
+The parity cases include integer training data, strided integer replay and
+replay after a named integer fit.
 
 ## Iteration and regressors
 
@@ -191,7 +199,8 @@ replays the fitted regressors without fit metadata.
 The `tests/integration/fit_metadata.mojo` driver exercises both request
 providers. Run `python tests/fit_metadata_parity.py <driver-binary>` with the locked
 Python environment to compare the fitted sequence and replay against the
-pinned reference.
+pinned reference. The driver also compares labeled integer training with
+aliased sample weights.
 
 ## Numerical implementation and validation
 

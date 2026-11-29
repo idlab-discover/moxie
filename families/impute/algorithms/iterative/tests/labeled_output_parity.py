@@ -51,8 +51,20 @@ def main(binary):
             compare(records, fresh.transform(named_query), dtype)
             empty = iterative(max_iter=0).set_output(transform="pandas")
             compare(records, empty.fit_transform(np.full((2, 1), np.nan, dtype=dtype)), dtype)
+
+    X = np.array([[1, 2], [2, 0], [3, 6], [4, 7], [5, 11]], dtype=np.int32)
+    query = np.array([[4, 0], [2, 0]], dtype=np.uint16)[::-1]
+    model = iterative(
+        estimator=bayesian(), missing_values=0, random_state=17,
+        max_iter=2, sample_posterior=True, add_indicator=True,
+    ).set_output(transform="pandas")
+    compare(records, model.fit_transform(X), np.float64)
+    compare(records, model.transform(query), np.float64)
+    names = ["age", "count"]
+    model.fit(pd.DataFrame(X, columns=names))
+    compare(records, model.transform(pd.DataFrame(query, columns=names)), np.float64)
     assert next(records, None) is None
-    print("PASS: 12 Float32/Float64 labeled training and replay comparisons")
+    print("PASS: 15 labeled training and replay comparisons for floating and integer inputs")
 
 
 if __name__ == "__main__":

@@ -665,6 +665,19 @@ def cross_val_score[E: UnsupervisedScorer & Deinitable, dtype: DType](
     )
 
 
+def cross_val_score[C: CrossValidator, //, E: UnsupervisedScorer & Deinitable, dtype: DType](
+    estimator: E, X: NDArray[dtype], *, cv: C,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> NDArray[DType.float64] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Score fresh clones using a configured splitter and optional split-only labels."""
+    comptime Adapter = DenseUnsupervisedAdapter[E, dtype]
+    return cross_val_score[Adapter](
+        estimator, X, None, Adapter(), cv=cv, split_target=split_target^, groups=groups,
+        fit_metadata=None, score_metadata=None, error_score=error_score,
+    )
+
+
 def _checked_prediction_splits(cv: List[IndexSplit], n: Int) raises:
     _checked_splits(cv, n)
     var seen = zeros[DType.int64](Shape(n))

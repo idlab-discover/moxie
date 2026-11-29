@@ -84,6 +84,7 @@ for dtype in (np.float32, np.float64):
     x = samples.astype(dtype)
     got = run_native(driver, dtype, [x])
     folds = list(split.KFold(4).split(x))
+    groups = np.arange(len(x)) % 6
     reducer = pipeline.make_pipeline(
         scalers.StandardScaler(with_std=False), scalers.StandardScaler(with_mean=False),
         pca.PCA(2, svd_solver="full"),
@@ -96,12 +97,19 @@ for dtype in (np.float32, np.float64):
         ("lda", lda.LatentDirichletAllocation(n_components=2, random_state=0, max_iter=3), 3),
         ("kde", kde.KernelDensity(bandwidth=1.3), None),
         ("pipeline_cv", reducer, None),
+        ("pipeline_shuffled_cv", reducer, split.KFold(4, shuffle=True, random_state=42)),
+        ("pca_stratified", pca.PCA(2, svd_solver="full"), list(split.StratifiedKFold(3).split(x, groups))),
     ]
     # Native decomposition and sklearn use different SVD/reduction kernels.
     tol = 3e-4 if dtype == np.float32 else 2e-8
     for name, estimator, cv in cases:
         expected = validation.cross_val_score(estimator, x, cv=cv, error_score="raise")
         assert_close(got[name], expected, tol, f"{dtype} {name}")
+    grouped_scores = validation.cross_val_score(
+        fa.FactorAnalysis(2, svd_method="lapack"), x, cv=split.GroupKFold(3),
+        groups=groups, error_score="raise",
+    )
+    assert_close(got["fa_grouped"], grouped_scores, tol, f"{dtype} fa_grouped")
     compare_grid(x, got, tol, pca.PCA(svd_solver="full"), "n_components", [2, 1, 3], "grid_")
     compare_grid(x, got, tol, reducer, "pca__n_components", [3, 1, 2], "pipeline_grid_")
-print(f"PASS: 14 targetless CV cases and 4 PCA and pipeline grid searches against sklearn {REVISION}")
+print(f"PASS: 20 targetless CV cases and 4 PCA and pipeline grid searches against sklearn {REVISION}")

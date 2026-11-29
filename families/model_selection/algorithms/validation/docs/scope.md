@@ -112,7 +112,12 @@ For a Float32 or Float64 feature matrix and an estimator implementing
 unfitted clone and calls its `score(X_test)` with the target omitted. The
 result contains five Float64 scores in unshuffled KFold order. Pass `cv=3`
 for a different fold count or `cv=folds` with a borrowed `List[IndexSplit]`
-for explicit train/test rows. `error_score` uses the typed `ErrorPolicy`.
+for explicit train/test rows. Pass a sample-count splitter as
+`cv=KFold(4, shuffle=True, random_state=42)` or
+`cv=GroupKFold(3), groups=group_ids.copy()`. A splitter that needs labels can take
+`split_target=labels.copy()`. The typed `split_target` and `groups` arguments
+are available only with a splitter and are used only to generate folds.
+`error_score` uses the typed `ErrorPolicy`.
 The same `DenseUnsupervisedAdapter[Estimator, dtype]` works with the explicit
 `cross_validate` API using `None` for the target and both metadata values.
 These calls select ordinary sample rows. Use an explicit pairwise adapter

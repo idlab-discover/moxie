@@ -426,6 +426,41 @@ def test_search_named_metadata() raises:
     assert_equal(random_search.n_splits_(), 3)
     assert_equal(grid_search.best_index_(), random_search.best_index_())
 
+    var empty = Dict[String, List[Float64]]()
+    assert_equal(grid_search.score(X, y, metadata=empty),
+                 grid_search.score(X, y, metadata=Optional[List[Float64]]()))
+    assert_equal(random_search.score(X, y, metadata=empty),
+                 random_search.score(X, y, metadata=Optional[List[Float64]]()))
+    with assert_raises(contains="unexpected metadata training"):
+        _ = grid_search.score(X, y, metadata=metadata)
+    var estimator_weights = {"estimator_score": weights.copy()}
+    with assert_raises(contains="unexpected metadata estimator_score"):
+        _ = random_search.score(X, y, metadata=estimator_weights)
+
+    var default_search = GridSearchCV[Adapter](model, grid, adapter)
+    with assert_raises(contains="NotFittedError"):
+        _ = default_search.score(X, y, metadata=estimator_weights)
+    _ = default_search.fit(X, y, metadata=metadata, cv=KFold(3))
+    assert_equal(default_search.score(X, y, metadata=estimator_weights),
+                 default_search.score(X, y, metadata=Optional(weights.copy())))
+    var X_eval: List[Float64] = [0, 3, 5]
+    var y_eval: List[Float64] = [1, 2, 5]
+    var eval_weights: List[Float64] = [1, 7, 2]
+    assert_equal(
+        default_search.score(X_eval, y_eval, metadata={"estimator_score": eval_weights.copy()}),
+        default_search.score(X_eval, y_eval, metadata=Optional(eval_weights^)),
+    )
+    var short_weights: List[Float64] = [1]
+    with assert_raises(contains="one value per sample"):
+        _ = default_search.score(X, y, metadata={"estimator_score": short_weights^})
+    assert_true(default_search.__sklearn_is_fitted__())
+
+    _ = model.set_score_request(sample_weight=None)
+    var unset_score = GridSearchCV[Adapter](model, grid, adapter)
+    _ = unset_score.fit(X, y, metadata=metadata, cv=KFold(3))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset_score.score(X, y, metadata={"sample_weight": weights.copy()})
+
     var copied = grid_search.__sklearn_clone__()
     metadata["estimator_score"] = weights.copy()
     with assert_raises(contains="unexpected metadata estimator_score"):

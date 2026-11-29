@@ -56,7 +56,7 @@ from moxie.model_selection._results import RefitSelector
 from moxie.model_selection._split import RepeatedKFold
 from moxie.model_selection._split import RepeatedStratifiedKFold
 from moxie.model_selection._results import ScoreTable
-from moxie.model_selection._search import SearchAdapter
+from moxie.model_selection._search import RoutedSearchScoringAdapter, SearchAdapter
 from moxie.model_selection._base import SearchEstimator
 from moxie.model_selection._search import SearchParams
 from moxie.model_selection._search import SearchRefit

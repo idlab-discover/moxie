@@ -10,8 +10,7 @@ from moxie.model_selection import (
     IndexSplit,
     KFold,
     RoutedPredictionAdapter,
-    RoutedScoringAdapter,
-    SearchAdapter,
+    RoutedSearchScoringAdapter,
     SearchScorer,
     select_rows,
 )
@@ -114,7 +113,7 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
 
 
 struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False](
-    SearchAdapter, RoutedPredictionAdapter, RoutedScoringAdapter
+    RoutedSearchScoringAdapter, RoutedPredictionAdapter
 ):
     """Adapt isotonic data for cross-validation and typed parameter search."""
 
@@ -135,14 +134,7 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
         """Resolve the training weights for cross_val_predict."""
         var requests = estimator.get_metadata_routing()
         ref request = requests.fit
-        var name = request.requested_name()
-        var rejects_standard_name = request.value().isa[NoneType]()
-        for key in metadata.keys():
-            if (name and key == name.value()) or (
-                rejects_standard_name and key == "sample_weight"
-            ):
-                continue
-            raise Error("TypeError: unexpected metadata " + key)
+        self._validate_weight_keys(request.copy(), None, metadata)
         return request.route(metadata)
 
     def route_metadata(
@@ -174,15 +166,48 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
             return self.route_metadata(estimator, metadata, scoring=scoring.value())._into_arguments()
         return self.route_metadata(estimator, metadata)._into_arguments()
 
+    def route_score_metadata(
+        self,
+        estimator: Self.Scorer.Estimator,
+        metadata: Dict[String, Self.ScoringMetadataValue],
+        scoring: Optional[Self.Scorer],
+    ) raises -> Self.Scorer.Metadata:
+        var score_request = (
+            scoring.value().get_metadata_routing()
+            if scoring
+            else Optional(estimator.get_metadata_routing().score.copy())
+        )
+        self._validate_weight_keys(None, score_request, metadata)
+        if score_request:
+            return score_request.value().route(metadata)
+        return None
+
     def _route_metadata(
         self,
         fit_request: SampleWeightRequest,
         score_request: Optional[SampleWeightRequest],
         metadata: Dict[String, Self.Scorer.Target],
     ) raises -> IsotonicRoutedMetadata[Self.Scorer.Target]:
-        var fit_name = fit_request.requested_name()
+        self._validate_weight_keys(fit_request.copy(), score_request, metadata)
+        var fit_weights = fit_request.route(metadata)
+        var score_weights: Self.Scorer.Metadata = None
+        if score_request:
+            score_weights = score_request.value().route(metadata)
+        return IsotonicRoutedMetadata(fit_weights^, score_weights^)
+
+    def _validate_weight_keys(
+        self,
+        fit_request: Optional[SampleWeightRequest],
+        score_request: Optional[SampleWeightRequest],
+        metadata: Dict[String, Self.Scorer.Target],
+    ) raises:
+        var fit_name: Optional[String] = None
         var score_name: Optional[String] = None
-        var rejects_standard_name = fit_request.value().isa[NoneType]()
+        var rejects_standard_name = False
+        if fit_request:
+            ref request = fit_request.value()
+            fit_name = request.requested_name()
+            rejects_standard_name = request.value().isa[NoneType]()
         if score_request:
             ref request = score_request.value()
             score_name = request.requested_name()
@@ -195,11 +220,6 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
             ):
                 continue
             raise Error("TypeError: unexpected metadata " + key)
-        var fit_weights = fit_request.route(metadata)
-        var score_weights: Self.Scorer.Metadata = None
-        if score_request:
-            score_weights = score_request.value().route(metadata)
-        return IsotonicRoutedMetadata(fit_weights^, score_weights^)
 
     def n_samples(self, X: Self.Scorer.Input, y: Self.Scorer.Target) raises -> Int:
         var n: Int

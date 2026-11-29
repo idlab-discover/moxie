@@ -92,8 +92,13 @@ Cross-entropy probes compare the loss and residual exactly against the
 pinned reference in both dtypes for clipped binary probabilities, NaN,
 fractional binary targets, and weighted categorical and multilabel losses.
 Single-output binary loss also has exact weighted and unweighted probes
-around NumPy's pairwise reduction boundaries. Broader batch fixtures allow
-for differences in floating-point reduction order elsewhere in the objective.
+around NumPy's pairwise reduction boundaries. Ten additional comparisons
+exercise the Float32 classifier's encoded boolean targets against the
+pinned binary loss exactly. They cover binary and multilabel widths,
+probability clipping, weighted and unweighted loss, and reversed weight
+views with a sum that differs between Float32 and Float64. The weighted
+residual is checked exactly in Float32. Broader batch fixtures allow for
+differences in floating-point reduction order elsewhere in the objective.
 
 Softmax checks 24 maximum-class probabilities exactly against the pinned
 reference in both dtypes. The probes vary the maximum's column and the row

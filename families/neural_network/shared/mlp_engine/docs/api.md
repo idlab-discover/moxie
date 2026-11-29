@@ -27,12 +27,13 @@ Import helpers from `moxie.neural_network._mlp_engine`. They use the family's
 
 Targets are finite rank-two arrays matching the output shape. The accepted
 output/loss pairs are identity with `squared_error`, exp with `poisson`,
-logistic with `binary_log_loss`, and softmax with `log_loss`. Use nonnegative
-Poisson targets, encoded binary targets, or categorical indicators as
-appropriate. Wrappers are responsible for encoding targets. For multioutput
-squared error the pinned implementation averages the reported loss across
-outputs while using the unscaled residual in backpropagation. The engine
-preserves both behaviors. Cross-entropy clips probabilities in the
+logistic with `binary_log_loss` or `boolean_binary_log_loss`, and softmax
+with `log_loss`. Use nonnegative Poisson targets, encoded binary targets,
+or categorical indicators as appropriate. Wrappers encode targets and use
+`boolean_binary_log_loss` for binary and multilabel classification.
+For multioutput squared error the pinned implementation averages the reported
+loss across outputs while using the unscaled residual in backpropagation.
+The engine preserves both behaviors. Cross-entropy clips probabilities in the
 loss, propagates NaN, and uses the original activations for the residual.
 Each objective averages per output before reducing the output means.
 Single-output losses use NumPy's contiguous pairwise order and allocate
@@ -51,14 +52,18 @@ width one uses the same contiguous pairwise reduction as the binary loss.
 For wider layers, the sample axis is strided, so each column sums in sample
 order. L-BFGS uses the same order and retains widened accumulation and
 division for multi-unit hidden layers in a Float32 objective.
-Training reduces sample weights in the weight dtype with NumPy's contiguous
-pairwise order and compacts non-unit-stride weight views. A zero or nonfinite
-total in the weight dtype raises a Mojo `Error` with a `ValueError` prefix.
-Regularization accumulates squared coefficients by layer, sums the layer
-totals in forward order, and adds the scaled penalty to the data loss in the
-working dtype. Layer norms traverse logical row-major coefficients in
-blocks of 32 fused lanes for Float32 and 16 for Float64, with the pinned
-OpenBLAS Haswell/Zen fold for each dtype. Float32 rounds the tail products
+Gradients and regularization reduce sample weights in the weight dtype with
+NumPy's contiguous pairwise order and compact non-unit-stride weight views.
+For Float32 inputs, the Boolean binary loss combines Float32 positive terms
+and Float64 complement terms and reduces them in Float64. A weighted batch
+uses one Float64 scratch value per sample to sum its weights in the loss dtype.
+A zero weight sum in either reduction or a nonfinite sum in the weight dtype
+raises a Mojo `Error` with a `ValueError` prefix. Regularization accumulates
+squared coefficients by layer, sums the layer totals in forward order, and
+adds the scaled penalty to the data loss in the loss dtype. Layer norms
+traverse logical row-major coefficients in blocks of 32 fused lanes for
+Float32 and 16 for Float64, with the pinned OpenBLAS Haswell/Zen fold for each
+dtype. Float32 rounds the tail products
 to Float32, sums them and the folded block subtotal in Float64, then rounds
 the norm to Float32. Float64 adds the tail products to the subtotal in
 Float64. Strided views use the same order without copying the matrix.

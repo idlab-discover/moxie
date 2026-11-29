@@ -303,20 +303,25 @@ def _weight_sum[dtype: DType, weight_origin: ImmOrigin, batch_objective: Bool = 
     return total
 
 
-def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
+def _loss_and_delta[
+    dtype: DType, weight_origin: ImmOrigin, boolean_binary: Bool = False,
+](
     prediction: NDArray[dtype], y: NDArray[dtype],
     sample_weight: Optional[ImmPointer[NDArray[dtype], weight_origin]],
     normalizer: Float64, loss: String,
     mut delta: NDArray[dtype],
 ) raises -> Float64:
     comptime assert dtype.is_floating_point()
+    comptime loss_dtype = DType.float64 if boolean_binary else dtype
     var width = prediction.shape[1]
     var cross_entropy = loss == "log_loss" or loss == "binary_log_loss"
     # For a single output NumPy reduces along the contiguous sample axis.
     var rows = prediction.shape[0]
     var pairwise = width == 1 and rows >= 8
-    var terms: Optional[NDArray[dtype]] = empty[dtype](Shape(rows)) if pairwise else None
-    var column_sums = zeros[dtype](Shape(width))
+    var terms: Optional[NDArray[loss_dtype]] = (
+        empty[loss_dtype](Shape(rows)) if pairwise else None
+    )
+    var column_sums = zeros[loss_dtype](Shape(width))
     # sklearn clips probabilities at machine epsilon in the reported loss.
     comptime epsilon = 1.1920928955078125e-7 if dtype == DType.float32 else 2.220446049250313e-16
     for row in range(rows):
@@ -330,35 +335,50 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
             var estimate = prediction.unsafe_get(index)
             var residual = estimate - target
             delta.unsafe_set(index, residual * weight)
-            var contribution: Scalar[dtype]
+            var contribution: Scalar[loss_dtype]
             if loss == "squared_error":
-                contribution = residual * residual
+                contribution = (residual * residual).cast[loss_dtype]()
             elif loss == "poisson":
                 if target < 0:
                     raise Error("ValueError: Poisson targets must be nonnegative")
-                contribution = (_xlogy(target, target / estimate) - target) + estimate
+                contribution = ((_xlogy(target, target / estimate) - target) + estimate).cast[loss_dtype]()
             else:
                 var p = estimate
                 if not isnan(p):
                     p = clamp(p, Scalar[dtype](epsilon), Scalar[dtype](1 - epsilon))
-                contribution = _xlogy(target, p)
+                contribution = _xlogy(target, p).cast[loss_dtype]()
                 if loss == "binary_log_loss":
-                    contribution += _xlogy(1 - target, 1 - p)
-            var weighted = weight * contribution
+                    # sklearn's 1 - boolean target is Int64. SciPy promotes
+                    # that xlogy term after the probability complement rounds.
+                    contribution += _xlogy(
+                        (1 - target).cast[loss_dtype](), (1 - p).cast[loss_dtype](),
+                    )
+            var weighted = weight.cast[loss_dtype]() * contribution
             if terms:
                 terms.value().unsafe_set(row, weighted)
             else:
                 column_sums.unsafe_set(j, column_sums.unsafe_get(j) + weighted)
     if terms:
-        column_sums.unsafe_set(0, Scalar[dtype](0) + _sum_contiguous(terms.value(), 0, rows))
-    var divisor = normalizer.cast[dtype]()
+        column_sums.unsafe_set(0, Scalar[loss_dtype](0) + _sum_contiguous(terms.value(), 0, rows))
+    var divisor = normalizer.cast[loss_dtype]()
+    comptime if boolean_binary:
+        if sample_weight:
+            ref weights = sample_weight.value()[]
+            var promoted = empty[loss_dtype](Shape(rows))
+            for row in range(rows):
+                promoted.unsafe_set(
+                    row, weights.unsafe_get(row * Int(weights.strides[0])).cast[loss_dtype](),
+                )
+            divisor = Scalar[loss_dtype](0) + _sum_contiguous(promoted, 0, rows)
+            if divisor == 0:
+                raise Error("ValueError: sample weights need a nonzero sum in the loss dtype")
     for j in range(width):
         column_sums.unsafe_set(j, column_sums.unsafe_get(j) / divisor)
-    var mean_sum = Scalar[dtype](0) + _sum_contiguous(column_sums, 0, width)
+    var mean_sum = Scalar[loss_dtype](0) + _sum_contiguous(column_sums, 0, width)
     # sklearn averages the squared loss across outputs, but uses the
     # unscaled residual for its gradient even in multioutput regression.
     if loss == "squared_error":
-        return Float64(0.5 * (mean_sum / Scalar[dtype](width)))
+        return Float64(0.5 * (mean_sum / Scalar[loss_dtype](width)))
     return -Float64(mean_sum) if cross_entropy else Float64(mean_sum)
 
 
@@ -500,7 +520,8 @@ def _loss_gradient[
         raise Error("ValueError: target shape differs from the network output shape")
     if (loss, output_activation) not in (
         ("squared_error", "identity"), ("poisson", "exp"),
-        ("binary_log_loss", "logistic"), ("log_loss", "softmax"),
+        ("binary_log_loss", "logistic"), ("boolean_binary_log_loss", "logistic"),
+        ("log_loss", "softmax"),
     ):
         raise Error("ValueError: unsupported loss and output activation pair")
     if output_activation == "softmax" and y.shape[1] < 2:
@@ -523,9 +544,15 @@ def _loss_gradient[
         activations.append(activated^)
 
     var delta = zeros[dtype](y.shape)
-    var objective = _loss_and_delta(
-        activations[last], y, sample_weight, loss_weight_sum, loss, delta,
-    )
+    var objective: Float64
+    if loss == "boolean_binary_log_loss":
+        objective = _loss_and_delta[boolean_binary=dtype == DType.float32](
+            activations[last], y, sample_weight, loss_weight_sum, "binary_log_loss", delta,
+        )
+    else:
+        objective = _loss_and_delta(
+            activations[last], y, sample_weight, loss_weight_sum, loss, delta,
+        )
     var units = List[Int]()
     units.append(X.shape[1])
     for coefs in params.coefs:
@@ -574,4 +601,6 @@ def _loss_gradient[
     for layer in range(last, -1, -1):
         total += layer_norms[layer]
     var penalty = (0.5 * alpha).cast[dtype]() * total / normalizer.cast[dtype]()
+    if loss == "boolean_binary_log_loss":
+        return (objective + Float64(penalty), gradients^)
     return (Float64(objective.cast[dtype]() + penalty), gradients^)

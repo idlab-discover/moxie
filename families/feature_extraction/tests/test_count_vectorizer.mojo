@@ -221,8 +221,6 @@ def test_whole_word_pattern_snapshots_and_validation() raises:
         _ = CountVectorizer(token_pattern=None).build_tokenizer()
     with assert_raises(contains="More than 1 capturing group in token pattern"):
         _ = CountVectorizer(token_pattern="(\\w)(\\w)").build_tokenizer()
-    with assert_raises(contains="unsupported word token_pattern"):
-        _ = CountVectorizer(token_pattern="\\b").build_tokenizer()
     var custom = CountVectorizer(tokenizer=split_on_comma, token_pattern="[a-z]+|[0-9]+")
     assert_equal(custom.build_tokenizer()("x,y"), ["x", "y"])
     var characters = CountVectorizer(analyzer=String("char"), token_pattern="[a-z]+|[0-9]+")
@@ -245,7 +243,7 @@ def test_token_sequence_validation_and_snapshots() raises:
     assert_equal(model.get_feature_names_out(), ["document", "one", "sample"])
     assert_equal(tokenize("1st café 2nd café 3rd x"), ["café", "café"])
 
-    for pattern in ["(?:a|)", "(?:a|b)+", "(?:\\w|a)", "(a", "a)"]:
+    for pattern in ["(?:a|", "(?:a|b)+", "(?:\\w|a)", "(a", "a)"]:
         with assert_raises(contains="token_pattern"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
@@ -283,9 +281,32 @@ def test_position_assertions() raises:
     assert_equal(len(strict_end("é猫\n")), 0)
     var non_boundary = CountVectorizer(token_pattern="\\B\\w*?").build_tokenizer()
     assert_equal(non_boundary(""), [""])
-    for pattern in ["^+a", "a$*", "\\A?a", "a\\Z{2}", "\\B+a", "\\A\\z"]:
+    for pattern in ["^+a", "a$*", "\\A?a", "a\\Z{2}", "\\B+a", "("]:
         with assert_raises(contains="token_pattern"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
+def test_empty_token_pattern_matches() raises:
+    var model = CountVectorizer(token_pattern="")
+    var snapshot = model.build_tokenizer()
+    var docs: List[String] = ["é猫", ""]
+    var counts = model.fit_transform(docs)
+    assert_equal(snapshot(docs[0]), ["", "", ""])
+    assert_equal(model.get_feature_names_out(), [""])
+    assert_equal(counts.shape, Shape(2, 1))
+    assert_equal(counts.unsafe_get(0), 3)
+    assert_equal(counts.unsafe_get(1), 1)
+
+    var boundary = CountVectorizer(token_pattern="\\b").build_tokenizer()
+    assert_equal(boundary(" a é"), ["", "", "", ""])
+    var empty_document = CountVectorizer(token_pattern="\\A\\z").build_tokenizer()
+    assert_equal(empty_document(""), [""])
+    assert_equal(len(empty_document("é")), 0)
+
+    var prefer_suffix = CountVectorizer(token_pattern="(?:|a)(b?)").build_tokenizer()
+    assert_equal(prefer_suffix("ab"), ["", "b", ""])
+    var retry_branch = CountVectorizer(token_pattern="((?:|a))b??").build_tokenizer()
+    assert_equal(retry_branch("ab"), ["", "a", "", "", ""])
 
 
 def test_wildcard_and_line_modes() raises:
@@ -308,7 +329,7 @@ def test_wildcard_and_line_modes() raises:
     assert_equal(literal("a..\n"), [".."])
     with assert_raises(contains="incompatible"):
         _ = CountVectorizer(token_pattern="(?a)(?us).").build_tokenizer()
-    for pattern in ["(?si).", "(?s:.)", "a(?m).", "(?m)"]:
+    for pattern in ["(?si).", "(?s:.)", "a(?m)."]:
         with assert_raises(contains="unsupported word token_pattern"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
@@ -475,6 +496,7 @@ def main() raises:
     test_token_sequence_validation_and_snapshots()
     test_top_level_token_alternation()
     test_position_assertions()
+    test_empty_token_pattern_matches()
     test_wildcard_and_line_modes()
     test_literal_pattern_escapes()
     test_byte_documents()

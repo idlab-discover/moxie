@@ -594,8 +594,8 @@ def _literal_alternatives(pattern: String, mut i: Int) raises -> List[List[Int]]
         var literal = List[Int]()
         while _pattern_byte(bytes, i) not in (-1, ord("|"), ord(")")):
             literal.append(_literal_character(pattern, i))
-        if not literal or i == len(bytes):
-            raise Error("NotImplementedError: token_pattern requires nonempty literal alternatives")
+        if i == len(bytes):
+            raise Error("ValueError: unterminated noncapturing group in token_pattern")
         alternatives.append(literal^)
         i += 1
         if Int(bytes[i - 1]) == ord(")"):
@@ -627,7 +627,6 @@ def _parse_token_branches(
     var steps = List[_TokenStep]()
     var bytes = pattern.as_bytes()
     var i = start
-    var has_atom = False
     var has_capture = False
     var in_capture = False
     while i < len(bytes):
@@ -637,7 +636,6 @@ def _parse_token_branches(
             i += 3
             var alternatives = _literal_alternatives(pattern, i)
             steps.append(_TokenStep(_TokenStep.ALTERNATIVES, empty^, alternatives=alternatives^))
-            has_atom = True
         elif byte == ord("("):
             if _pattern_byte(bytes, i + 1) == ord("?"):
                 raise Error("NotImplementedError: unsupported word token_pattern group")
@@ -683,11 +681,8 @@ def _parse_token_branches(
             steps.append(_TokenStep(
                 _TokenStep.REPEAT, characters^, bounds[0], bounds[1], bounds[2],
             ))
-            has_atom = True
     if in_capture:
         raise Error("ValueError: unterminated capture in token_pattern")
-    if not has_atom:
-        raise Error("NotImplementedError: unsupported word token_pattern without a character atom")
     branches.append(steps^)
     return has_capture
 
@@ -787,9 +782,14 @@ def _match_token_branch(
                     choices = _TokenChoices()
                     for literal in step.alternatives:
                         if _starts_with_literal(codepoints, i, literal):
-                            var candidate = suffix[i + len(literal)].first
-                            if candidate.end >= 0:
-                                choices = _TokenChoices(candidate, candidate)
+                            var continuation = suffix[i + len(literal)]
+                            if choices.first.end < 0:
+                                choices.first = continuation.first
+                            # An empty alternative can consume through its suffix.
+                            choices.nonempty = (
+                                continuation.nonempty if not literal else continuation.first
+                            )
+                            if choices.nonempty.end >= 0:
                                 break
                 elif (
                     (step.kind == _TokenStep.BOUNDARY and not boundaries[i])

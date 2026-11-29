@@ -154,8 +154,10 @@ by default.
 
 Both vectorizers accept word token patterns formed by concatenating literal
 Unicode characters, wildcards, character categories, bracket classes, word
-boundaries, anchors, and groups as described below. Each pattern needs at least
-one character atom.
+boundaries, anchors, and groups as described below. An empty pattern matches
+at every code-point boundary, including both ends of a nonempty document.
+An assertion-only pattern matches at each position where its assertions hold.
+Each zero-length match contributes an empty string token.
 A leading `(?u)` or no character-mode flag uses Unicode word characters.
 `(?a)` uses ASCII alphanumerics and underscore for word characters and
 boundaries. `(?s)` lets the wildcard `.` consume U+000A. Without this
@@ -189,13 +191,14 @@ For example, `"\\w*?"` produces `["", "a", "", "b", ""]` on `"ab"`.
 
 Join whole-pattern alternatives with `|`, as in `[a-z]+|[0-9]+`.
 At each start position, the first matching branch in written order wins.
-A branch may be empty if another branch contains a character atom. For
-example, `"|a"` produces `["", "a", ""]` on `"a"`. Use `\\|` in a Mojo
-string or `[|]` to match a literal pipe.
+A branch may be empty. For example, `"|a"` produces `["", "a", ""]` on
+`"a"`. Use `\\|` in a Mojo string or `[|]` to match a literal pipe.
 
 Put literal alternatives inside a noncapturing group, such as
-`(?:st|nd|rd|th)`. Each alternative must be nonempty. The first branch that
-allows the rest of the pattern to match wins. A single capturing group
+`(?:st|nd|rd|th)`. Alternatives can include the empty string, as in
+`(?:|a)`. The first branch that allows the rest of the pattern to match
+wins. After an empty match, a retry can consume characters through that
+branch's suffix or a later branch. A single capturing group
 `(...)` can enclose a sequence of these atoms. When present, it gives the
 token text, while the full match controls where the next search begins.
 A branch that matches without the capture contributes an empty string. For

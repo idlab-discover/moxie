@@ -145,7 +145,9 @@ Python containers, pandas/polars output, general metadata forwarding, sklearn
 tags, pickling and Python bindings are unsupported.
 [StandardScaler](api/scalers.md#sample-weight-requests)
 exposes typed fit and incremental sample-weight requests and [copy requests
-for both transform directions](api/scalers.md#transform-copy-requests). Python callables
+for both transform directions](api/scalers.md#transform-copy-requests).
+[Normalizer, Binarizer and KernelCenterer](api/simple.md#transform-copy-requests)
+expose typed copy requests for forward transforms. Python callables
 become typed Mojo callables where an estimator needs them. The reference's
 experimental callback API (`sklearn.callback`, `StandardScaler.set_callbacks`)
 has no Moxie counterpart.

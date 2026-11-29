@@ -71,6 +71,20 @@ Normalizer and Binarizer. Table mode requires a fit to establish names and
 uses positional rows with unique column names. The ordinary `fit_transform`
 and `transform` methods return arrays in either mode.
 
+## Transform copy requests
+
+All three estimators expose `set_transform_request(copy=...)` and
+`get_transform_request()` through the shared
+[copy request contract](../../../../docs/interfaces.md#transform-copy-requests).
+The setter accepts `True`, `False`, `None`, or an alias. Omitting the keyword
+keeps the previous request. Requests start unset and survive fitting and
+unfitted cloning. The getter returns an independently owned request.
+
+A transformer Pipeline can forward a resolved copy flag to `transform`,
+`transform_table`, or `transform_output` with dense array input.
+Both flag values produce an owned result from borrowed input. Use
+`transform_inplace` with mutable input to update the caller's array.
+
 Parity (`tests/parity/test_simple.py`): Float32/Float64 Gaussian, zero-row,
 subnormal, wide and single-element inputs; every norm/axis pair with returned
 norms; three thresholds; dummy values; linear-kernel centering of training and
@@ -78,3 +92,7 @@ test kernels; labeled output values, dtypes and column names; NaN, invalid
 norm, non-square and unfitted errors. Tolerances:
 Float64 rtol 1e-12, Float32 rtol 4e-6 with atol 1e-6 for cancelling kernels,
 because reduction order differs from NumPy's pairwise/SIMD loops.
+
+`tests/pipeline/transforming_parity.py` compares a nested pipeline with all
+three copy requests against pinned sklearn for Float32 and Float64.
+The native contracts check input preservation and table column names.

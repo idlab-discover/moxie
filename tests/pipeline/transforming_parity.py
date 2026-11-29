@@ -25,6 +25,8 @@ io.pinned_code(pipeline.Pipeline.n_features_in_.fget, PIPELINE)
 io.pinned_code(scalers.StandardScaler.inverse_transform, PREPROCESSING)
 io.pinned_code(scalers.StandardScaler.transform, PREPROCESSING)
 io.pinned_code(scalers.MinMaxScaler.inverse_transform, PREPROCESSING)
+for estimator in (scalers.Normalizer, scalers.Binarizer, scalers.KernelCenterer):
+    io.pinned_code(estimator.transform, PREPROCESSING)
 io.pinned_code(polynomial.PolynomialFeatures.transform, POLYNOMIAL)
 io.pinned_code(polynomial.PolynomialFeatures.get_feature_names_out, POLYNOMIAL)
 
@@ -113,6 +115,25 @@ def terminal_projection_copy_cases(X):
     }
 
 
+def simple_copy_cases(dtype):
+    X = np.array([[0, 2], [3, 0]], dtype=dtype)
+    with config_context(enable_metadata_routing=True):
+        normalizer = scalers.Normalizer().set_transform_request(copy="norm_copy")
+        binarizer = scalers.Binarizer(threshold=0.5).set_transform_request(copy="binary_copy")
+        centerer = scalers.KernelCenterer().set_transform_request(copy="kernel_copy")
+        pipe = pipeline.make_pipeline(normalizer, pipeline.make_pipeline(binarizer, centerer))
+        pipe.fit(X)
+        projected = pipe.transform(X.copy(), norm_copy=False, binary_copy=True, kernel_copy=False)
+    assert projected.dtype == dtype
+    assert list(pipe.get_feature_names_out()) == ["kernelcenterer0", "kernelcenterer1"]
+    return {
+        "simple_copy_dense": projected,
+        "simple_copy_labeled": projected,
+        "simple_copy_selected": projected,
+        "simple_copy_input_after": X,
+    }
+
+
 output = io.run(ROOT, BUILD / "test_transforming_pipeline", capture=True).stdout
 actual = io.parse_results(output)
 assert set(actual) == {"float32", "float64"}
@@ -139,6 +160,7 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     expected.update(selected_projection_cases(X))
     expected.update(weighted_projection_cases(X))
     expected.update(terminal_projection_copy_cases(X))
+    expected.update(simple_copy_cases(dtype))
     with config_context(enable_metadata_routing=True):
         first = scalers.StandardScaler().set_transform_request(copy="first_copy")
         last = scalers.StandardScaler().set_transform_request(copy="last_copy")

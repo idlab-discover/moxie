@@ -72,6 +72,9 @@ even if the resolved prior has changed. When the fit ran at least one EM
 iteration, the final Dirichlet-process second concentration must equal the
 resolved weight concentration prior rounded to the storage dtype. Each
 Dirichlet-distribution concentration must be at least that rounded prior.
+Posterior mean precision and degrees of freedom must also be at least their
+respective rounded priors after an EM iteration. A zero-iteration warm start
+can retain both posterior arrays from an earlier fit with different priors.
 Fitted full and tied covariance priors must be positive semidefinite within a
 rounding tolerance.
 The check scales the lower triangle by its largest absolute entry and adds

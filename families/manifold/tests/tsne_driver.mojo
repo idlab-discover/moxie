@@ -186,7 +186,7 @@ def barnes_hut_objective[dtype: DType]() raises:
                     squared = args[9] == "squared"
                 params = TSNEMetricParams[dtype](squared=squared, missing_values=missing_values)
         elif args[5] in ["cosine", "precomputed", "euclidean", "l2", "sqeuclidean",
-                         "minkowski", "manhattan", "cityblock", "l1"]:
+                         "minkowski", "manhattan", "cityblock", "l1", "canberra", "braycurtis"]:
             n_jobs = Int(String(args[8]))
             if args[5] == "minkowski" and len(args) > 9:
                 params = TSNEMetricParams[dtype](p=Float64(String(args[9])))

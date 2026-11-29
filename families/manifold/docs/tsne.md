@@ -110,6 +110,14 @@ and ranks the distances rounded to Float32. Moxie uses the same rounding on
 strided and packed inputs. Sklearn can fall back to its pairwise kernel
 depending on array layout and runtime configuration.
 
+For Float32 `canberra` and `braycurtis`, Barnes–Hut uses Float64
+distances when sklearn's auto policy selects BallTree. In the optimized
+brute-force case it subtracts coordinates in Float32, computes the ratios
+and sums in Float64, and rounds the final distances to Float32 before
+ranking. Moxie applies these dispatch rules to both packed and strided
+inputs. Sklearn can select its pairwise fallback based on array layout or
+runtime configuration.
+
 With `method="exact"` and `metric="l2"`, use
 `TSNEMetricParams[dtype](squared=True)` to compute squared Euclidean distances
 before t-SNE applies its own square. This passes fourth powers of Euclidean
@@ -392,6 +400,9 @@ KDTree and both brute-force triggers (feature count and neighbor count).
 They use the Euclidean-family probability and fit tolerances and check
 one and two workers. The native contract compares negative sample strides
 with packed rows for both dispatch paths.
+Float32 Canberra and Bray–Curtis comparisons use signed inputs with zero
+coordinates, exercise BallTree and both brute-force triggers, and check
+the same probability, fit, worker and negative-stride contracts.
 
 Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned
 rows around the normalization cutoff, with zero and opposite rows, and

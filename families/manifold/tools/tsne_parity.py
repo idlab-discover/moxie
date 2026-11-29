@@ -727,6 +727,57 @@ def barnes_hut_manhattan_checks(reference):
     return checks
 
 
+def barnes_hut_ratio_checks(reference):
+    rng = np.random.RandomState(108)
+    checks = 0
+    for shape, backend in (((40, 5), "ball_tree"), ((40, 16), "brute"), ((12, 5), "brute")):
+        data = rng.normal(size=shape).astype(np.float32)
+        data[::5, 0] = 0
+        initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+        for metric, jobs in product(("canberra", "braycurtis"), (1, 2)):
+            nearest = reference.NearestNeighbors(n_neighbors=7, metric=metric, n_jobs=jobs).fit(data)
+            assert nearest._fit_method == backend
+            distances = nearest.kneighbors_graph(mode="distance")
+            assert distances.dtype == np.dtype(np.float64)
+            rows = np.repeat(np.arange(len(data)), 7)
+            values = data.astype(np.float64) if backend == "ball_tree" else data
+            left, right = values[rows], values[distances.indices]
+            numerator = np.abs(left - right).astype(np.float64)
+            denominator = np.abs(left.astype(np.float64)) + np.abs(right.astype(np.float64))
+            if metric == "canberra":
+                direct = np.divide(numerator, denominator, out=np.zeros_like(numerator), where=denominator > 0)
+                direct = np.add.accumulate(direct, axis=1)[:, -1]
+            else:
+                direct = np.add.accumulate(numerator, axis=1)[:, -1] / np.add.accumulate(denominator, axis=1)[:, -1]
+            if backend == "brute":
+                direct = direct.astype(np.float32)
+            np.testing.assert_array_equal(distances.data, direct)
+            distances.data **= 2
+            expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
+            lines = native(
+                "barnes_hut_objective", data.dtype, matrix("X", data), matrix("Y", initial),
+                metric, 2, 0, jobs,
+            ).splitlines()
+            actual = read_barnes_hut_probabilities(lines[1 + initial.size:], len(data))
+            np.testing.assert_allclose(actual, expected, atol=5e-12, rtol=5e-10,
+                                       err_msg=f"{shape}, {metric}, {backend}, n_jobs={jobs}")
+            model = reference.TSNE(
+                method="barnes_hut", metric=metric, n_jobs=jobs,
+                init=initial.copy(), perplexity=2, max_iter=275, early_exaggeration=1,
+                learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+            )
+            coordinates = model.fit_transform(data)
+            iteration, kl, rate, features, actual = native_fit(
+                data, initial, method="barnes_hut", metric=metric, max_iter=275,
+                perplexity=2, lr=0.125, angle=0, n_jobs=jobs,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+            np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+            checks += 1
+    return checks
+
+
 def barnes_hut_cosine_checks(reference):
     rng = np.random.RandomState(86)
     for dtype in (np.float32, np.float64):
@@ -1353,11 +1404,13 @@ def main():
         euclidean_precision_checks = barnes_hut_euclidean_precision_checks(reference)
         brute_euclidean_checks = barnes_hut_brute_euclidean_checks(reference)
         manhattan_checks = barnes_hut_manhattan_checks(reference)
+        ratio_checks = barnes_hut_ratio_checks(reference)
         barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
     print(f"PASS: {euclidean_precision_checks} Barnes–Hut Euclidean-family probability matrices and fits")
     print(f"PASS: {brute_euclidean_checks} Barnes–Hut brute Euclidean probability matrices and fits with large offsets")
     print(f"PASS: {manhattan_checks} Barnes–Hut Manhattan probability matrices and fits")
+    print(f"PASS: {ratio_checks} Barnes–Hut Canberra/Bray–Curtis probability matrices and fits")
     print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")

@@ -886,14 +886,25 @@ def barnes_hut_euclidean_precision_contract() raises:
     for i in range(6):
         for j in range(16):
             packed_wide.unsafe_set(i * 16 + j, Float32(at(reversed_wide, i, j)))
-    for metric in ["euclidean", "l2", "sqeuclidean"]:
-        var expected = _neighbor_probabilities(packed_wide, metric, None, 1.25)
-        var actual = _neighbor_probabilities(reversed_wide, metric, None, 1.25, n_jobs=2)
+    for metric in ["euclidean", "l2", "sqeuclidean", "minkowski"]:
+        var expected_metric = "euclidean" if metric == "minkowski" else metric
+        var options: Optional[TSNEMetricParams[DType.float32]] = None
+        if metric == "minkowski":
+            options = TSNEMetricParams[DType.float32](p=2.0)
+        var expected = _neighbor_probabilities(packed_wide, expected_metric, None, 1.25)
+        var actual = _neighbor_probabilities(reversed_wide, metric, options, 1.25, n_jobs=2)
         assert_equal(len(actual), len(expected))
         for i in range(len(expected)):
             assert_equal(actual[i][0], expected[i][0])
             assert_equal(actual[i][1], expected[i][1])
             assert_equal(actual[i][2], expected[i][2])
+
+    var weights = zeros[DType.float32](Shape(16))
+    var weighted = TSNEMetricParams[DType.float32](p=2.0, w=weights^)
+    var uniform = _neighbor_probabilities(reversed_wide, "minkowski", weighted^, 2.0)
+    assert_equal(len(uniform), 15)
+    for pair in uniform:
+        assert_equal(pair[2], uniform[0][2])
 
 
 def weighted_boolean_contract[dtype: DType]() raises:

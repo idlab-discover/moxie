@@ -183,7 +183,7 @@ def barnes_hut_objective[dtype: DType]() raises:
                 if args[9] != "default":
                     squared = args[9] == "squared"
                 params = TSNEMetricParams[dtype](squared=squared, missing_values=missing_values)
-        elif args[5] in ["cosine", "precomputed", "euclidean", "l2", "sqeuclidean"]:
+        elif args[5] in ["cosine", "precomputed", "euclidean", "l2", "sqeuclidean", "minkowski"]:
             n_jobs = Int(String(args[8]))
         else:
             params = weight_params[dtype](String(args[8]))

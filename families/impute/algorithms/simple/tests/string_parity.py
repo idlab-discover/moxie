@@ -15,30 +15,46 @@ builds = parser.parse_args().build_dir.resolve()
 check.BUILDS = builds
 oracle = load()
 lines = ['''import numojo as nm
-from moxie.impute import StringMatrix, StringSimpleImputer, StringMissingIndicator
+from std.utils import Variant
+from moxie.impute import MixedStringSimpleImputer, StringMatrix, StringSimpleImputer, StringMissingIndicator
+
+def emit_text(value: String):
+    print("V", value.count_codepoints())
+    for cp in value.codepoints():
+        print(Int(cp))
 
 @no_inline
 def emit(name: String, cells: List[Optional[String]], rows: Int, columns: Int) raises:
     print("S", name, rows, columns)
     for cell in cells:
         if cell:
-            print("V", cell.value().count_codepoints())
-            for cp in cell.value().codepoints():
-                print(Int(cp))
+            emit_text(cell.value())
         else:
             print("N")
 
 @no_inline
-def exercise(name: String, X: StringMatrix, T: StringMatrix, strategy: String, marker: Optional[String], fill: Optional[String], keep: Bool, indicator: Bool) raises:
-    var model = StringSimpleImputer(strategy=strategy, missing_values=marker, fill_value=fill, keep_empty_features=keep, add_indicator=indicator)
+def emit_mixed(name: String, cells: List[Optional[Variant[String, Int]]], rows: Int, columns: Int):
+    print("S", name, rows, columns)
+    for cell in cells:
+        if not cell:
+            print("N")
+        elif cell.value().isa[Int]():
+            print("I", cell.value()[Int])
+        else:
+            emit_text(cell.value()[String])
+''']
+exercise = '''
+@no_inline
+def MODEL_exercise(name: String, X: StringMatrix, T: StringMatrix, strategy: String, marker: Optional[String], fill: Optional[String], keep: Bool, indicator: Bool) raises:
+    var model = MODEL(strategy=strategy, missing_values=marker, fill_value=fill, keep_empty_features=keep, add_indicator=indicator)
     var names = List[String]()
     for j in range(X.columns()):
         names.append("field" + String(j))
     try:
         model.fit_named(X, names)
         var result = model.transform(T)
-        emit(name + "s", model.statistics_, 1, model.n_features_in_)
-        emit(name + "v", result.values.values(), result.values.rows(), result.values.columns())
+        EMIT_VALUES(name + "s", model.statistics_, 1, model.n_features_in_)
+        EMIT_VALUES(name + "v", result.values.values(), result.values.rows(), result.values.columns())
         print("B", name + "b", result.indicators.shape[0], result.indicators.shape[1])
         for i in range(result.indicators.size):
             print(Int(result.indicators.unsafe_get(i)))
@@ -54,7 +70,9 @@ def exercise(name: String, X: StringMatrix, T: StringMatrix, strategy: String, m
         emit(name + "w", diagnostic, 1, len(diagnostic))
     except:
         print("E", name)
-''']
+'''
+lines.append(exercise.replace('MODEL', 'StringSimpleImputer').replace('EMIT_VALUES', 'emit'))
+lines.append(exercise.replace('MODEL', 'MixedStringSimpleImputer').replace('EMIT_VALUES', 'emit_mixed'))
 lines.append('''
 @no_inline
 def exercise_indicator(name: String, X: StringMatrix, T: StringMatrix, marker: Optional[String], features: String, error_on_new: Bool) raises:
@@ -96,10 +114,14 @@ def oracle_input(data):
 
 
 def normalized(data):
-    return np.array([None if not isinstance(v, str) else v for v in np.asarray(data).flat], dtype=object).reshape(np.asarray(data).shape)
+    data = np.asarray(data)
+    return np.array(
+        [None if isinstance(v, (float, np.floating)) and np.isnan(v) else v for v in data.flat],
+        dtype=object,
+    ).reshape(data.shape)
 
 
-def case(X, T, strategy, marker, fill, keep, indicator):
+def case(X, T, strategy, marker, fill, keep, indicator, mixed=False):
     global cases
     name = f'c{cases}'
     with warnings.catch_warnings(record=True) as caught:
@@ -112,9 +134,9 @@ def case(X, T, strategy, marker, fill, keep, indicator):
         except ValueError:
             expected[name] = None
         else:
-            if strategy == 'most_frequent' and any(not isinstance(v, str) for v in model.statistics_ if not (isinstance(v, float) and np.isnan(v))):
-                # The reference fills retained empty object columns with numeric 0.
-                assert keep and any(v == 0 for v in model.statistics_)
+            numeric_zero = any(isinstance(v, (int, np.integer)) and v == 0 for v in model.statistics_)
+            if numeric_zero and not mixed:
+                assert strategy == 'most_frequent' and keep
                 expected[name] = None
             else:
                 expected[name + 's'] = normalized(model.statistics_).reshape(1, -1)
@@ -133,7 +155,8 @@ def case(X, T, strategy, marker, fill, keep, indicator):
     lines.extend(['@no_inline', f'def case{cases}() raises:'])
     matrix('X', X)
     matrix('T', T)
-    lines.append(f'    exercise("{name}", X, T, {string(strategy)}, {string(marker)}, {string(fill)}, {keep}, {indicator})')
+    model_name = 'MixedStringSimpleImputer' if mixed else 'StringSimpleImputer'
+    lines.append(f'    {model_name}_exercise("{name}", X, T, {string(strategy)}, {string(marker)}, {string(fill)}, {keep}, {indicator})')
     cases += 1
 
 
@@ -153,6 +176,9 @@ for strategy in ('most_frequent', 'constant'):
                         T = X[:3].copy()
                         T[0, 3] = marker
                         case(X, T, strategy, marker, fill, keep, indicator)
+                        if empty_column:
+                            T[0, 2] = '0'
+                            case(X, T, strategy, marker, fill, keep, indicator, mixed=True)
 # Deliberate lexicographic ties, repeated modes, empty text and numeric-looking text.
 for values in (['z', 'a', None], ['é', 'é', None], ['🐈', '中', None], ['', 'a', None], ['10', '2', None], ['a\x00b', 'a', None]):
     X = np.array(values, dtype=object).reshape(-1, 1)
@@ -161,6 +187,7 @@ for strategy in ('most_frequent', 'constant'):
     X = np.full((2, 3), None, dtype=object)
     for keep in (False, True):
         case(X, X, strategy, None, None, keep, True)
+        case(X, X, strategy, None, None, keep, True, mixed=True)
 for strategy in ('mean', 'median', 'invalid'):
     X = np.array([['red'], [None]], dtype=object)
     case(X, X, strategy, None, None, False, False)
@@ -235,13 +262,15 @@ for line in output:
             cell = next(output).split()
             if cell[0] == 'N':
                 got.append(None)
+            elif cell[0] == 'I':
+                got.append(int(cell[1]))
             else:
                 assert cell[0] == 'V', cell
                 got.append(''.join(chr(int(next(output))) for _ in range(int(cell[1]))))
     actual = np.array(got, dtype=bool if kind == 'B' else object).reshape(rows, columns)
     np.testing.assert_array_equal(actual, wanted, err_msg=name)
 assert seen == set(expected), set(expected) - seen
-report = dict(cases=cases, standalone_indicator_cases=indicator_cases, records=len(seen), seed=317, comparison='exact Unicode strings and Boolean values', native_limits='retained empty modes reject numeric zero; inverse unsupported; no numeric parsing or heterogeneous categories')
+report = dict(cases=cases, standalone_indicator_cases=indicator_cases, records=len(seen), seed=317, comparison='exact Unicode strings, integer zeros and Boolean values', native_limits='retained empty modes require MixedStringSimpleImputer; inverse unsupported; string inputs only')
 evidence = ROOT / 'docs/private/impute.simple/strings'
 evidence.mkdir(parents=True, exist_ok=True)
 (evidence / 'parity.json').write_text(json.dumps(report, indent=2) + '\n')

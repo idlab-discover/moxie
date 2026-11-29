@@ -2313,6 +2313,7 @@
             "StringMatrix": "moxie.impute._string",
             "CategoricalNumericImputer": "moxie.impute._categorical_numeric",
             "CategoricalStringImputer": "moxie.impute._string",
+            "MixedStringSimpleImputer": "moxie.impute._string",
             "StringSimpleImputer": "moxie.impute._string",
             "StringMissingIndicator": "moxie.impute._string",
             "IterativeBound": "moxie.impute._iterative",

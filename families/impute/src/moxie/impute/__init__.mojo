@@ -8,6 +8,7 @@ from ._iterative import IterativeBound, IterativeImputer, IterativeParams
 from ._string import (
     CategoricalStringImputer,
     StringMissingIndicator,
+    MixedStringSimpleImputer,
     StringSimpleImputer,
     StringMatrix,
     StringImputationResult,

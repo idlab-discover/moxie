@@ -33,7 +33,8 @@ and Boolean indexing uses exact-value assertions; `pixi run parity` additionally
 verifies floating, integer and string imputation branches against scikit-learn.
 IntegerSimpleImputer supports signed/unsigned integer arrays with the documented
 typed-result and range adaptations. StringSimpleImputer supports most-frequent
-and constant strategies with the documented typed result and empty/inverse limits.
+and constant strategies. MixedStringSimpleImputer returns numeric zero for missing
+cells in retained empty most-frequent columns alongside the string cells.
 Standalone string missing indicators use `StringMissingIndicator`.
 `MissingIndicator` accepts a typed selection of `ColumnTable` categorical
 columns. `CategoricalStringImputer` and `CategoricalNumericImputer` provide

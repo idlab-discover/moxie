@@ -33,6 +33,22 @@ split_spec = importlib.util.spec_from_file_location('sklearn.model_selection._mo
 split = importlib.util.module_from_spec(split_spec)
 split_spec.loader.exec_module(split)
 prediction_ns = dict(ns, check_cv=split.check_cv)
+if '--write-svc-permutation-fixtures' in sys.argv:
+    from permutation_parity import svc_permutation_datasets, write_svc_permutation_fixtures
+
+    directory = Path(sys.argv[sys.argv.index('--write-svc-permutation-fixtures') + 1])
+    directory.mkdir(parents=True, exist_ok=True)
+    write_svc_permutation_fixtures(directory, *svc_permutation_datasets(ORACLE))
+    raise SystemExit()
+if '--svc-permutation-reference-only' in sys.argv:
+    from permutation_parity import svc_permutation_datasets, svc_permutation_reference
+
+    datasets, y = svc_permutation_datasets(ORACLE)
+    for _, score, null_scores, pvalue in svc_permutation_reference(
+        prediction_ns, split.StratifiedKFold, datasets, y,
+    ):
+        print(score, *null_scores, pvalue, sep='\n')
+    raise SystemExit()
 if '--svc-permutations-only' in sys.argv:
     from permutation_parity import check_svc_permutations
 

@@ -21,7 +21,8 @@ from the assembled package.
 | ElasticNetCV, LassoCV, MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |
 | lars_path, lars_path_gram | [Dense least-angle and Lasso paths](../algorithms/lars/docs/api.md) |
 | Lars, LassoLars | [Dense least-angle estimators](../algorithms/lars/docs/api.md#lars-and-lassolars), with multiple targets, optional Gram input, and full-path or endpoint fitting |
-| LarsCV, LassoLarsCV, LassoLarsIC | Missing |
+| LassoLarsIC | [Dense AIC and BIC selection](../algorithms/lars/docs/api.md#lassolarsic), with supplied or estimated noise variance |
+| LarsCV, LassoLarsCV | Missing |
 | orthogonal_mp, orthogonal_mp_gram | [Dense fixed-count and residual-tolerance OMP](../algorithms/omp/docs/api.md), with per-target paths and diagnostics |
 | OrthogonalMatchingPursuit | [Dense Float32/Float64 regression](../algorithms/omp/docs/api.md), including multioutput and per-target diagnostics |
 | OrthogonalMatchingPursuitCV | [Dense single-target OMP with cross-validation](../algorithms/omp/docs/api.md#orthogonalmatchingpursuitcv) |

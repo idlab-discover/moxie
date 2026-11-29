@@ -26,6 +26,19 @@ def compile(source,out,c=ROOT):
 
 def algorithm_check(algorithm, action):
     from childcheck import FLAGS, SUPPORT, run as child_run
+    if algorithm == 'lars_ic':
+        child = ROOT / 'algorithms/lars/tests'
+        output = ROOT / 'builds/lars/information_criterion'
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if not action.endswith('-only'):
+            child_run(ROOT, 'mojo', 'build', *FLAGS, '-I', ROOT/'builds/deps', '-I', SUPPORT,
+                      child/'information_criterion.mojo', '-o', output)
+        mode = action.removesuffix('-only')
+        if mode == 'test':
+            child_run(ROOT, output)
+        if mode == 'parity':
+            child_run(ROOT, sys.executable, child/'information_criterion_parity.py', output)
+        return
     child = ROOT / 'algorithms' / algorithm
     output = ROOT / 'builds' / algorithm
     output.mkdir(parents=True, exist_ok=True)
@@ -47,7 +60,7 @@ def algorithm_check(algorithm, action):
 def main():
     action=sys.argv[1]
     algorithm, _, mode_text = action.partition('-')
-    focused = algorithm in ('logistic', 'omp', 'lars', 'multitask')
+    focused = algorithm in ('logistic', 'omp', 'lars', 'lars_ic', 'multitask')
     if focused:
         action = mode_text
     assert action in ('build','test','start','parity','test-only','parity-only')
@@ -86,6 +99,7 @@ def main():
         algorithm_check("logistic", action)
         algorithm_check("omp", action)
         algorithm_check("lars", action)
+        algorithm_check("lars_ic", action)
         algorithm_check("multitask", action)
         child=ROOT/'shared/coordinate_engine'
         run([sys.executable, child/'tools/check.py', action],child)

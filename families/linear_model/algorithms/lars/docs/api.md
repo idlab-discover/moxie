@@ -112,6 +112,41 @@ target adds one draw per sample.
 `score(X, y, sample_weight=None)` returns weighted or unweighted
 uniform-average R². `fit` uses unweighted least-angle regression.
 
+## LassoLarsIC
+
+`LassoLarsIC(criterion="aic")` selects the first minimum of the AIC or BIC
+along the dense Lasso path. Pass a target vector or one-column matrix.
+`predict` returns a vector in the input dtype. `coef_` and `alphas_` also
+use the input dtype, `alpha_` is a scalar of that dtype, and `intercept_`
+is a length-one array. `criterion_` is Float64, with one entry per alpha.
+`n_iter_` is an integer and `noise_variance_` is Float64.
+
+The fit estimates noise variance from an intercept-free least-squares fit
+of the preprocessed data. `positive=True` uses nonnegative least squares
+for this estimate and restricts the Lasso path to nonnegative coefficients.
+Supply a finite nonnegative `noise_variance` when
+`n_samples <= n_features + fit_intercept`. Zero variance gives NaN criteria
+and selects the first knot, as in the reference. The complexity term counts
+the coefficients whose magnitude exceeds the machine epsilon for the input
+dtype. Residual sums of squares accumulate in Float64.
+
+`precompute=None` computes the Gram matrix when samples outnumber features.
+`True` always computes it and `False` uses the design directly. A supplied
+`gram` takes precedence and is copied into configuration. Supply the Gram
+matrix of the data as seen by the solver after any centering. Both constructor
+and fit-time `copy_X` settings preserve caller arrays and feature order.
+`verbose` is retained in the typed configuration and path diagnostics are
+available in `fit_warnings`. Use the `LassoLarsICParams` record to clear
+optional settings, or keyword `set_params` for partial updates. Clone copies
+configuration and failed refits preserve learned state. `score` accepts
+optional sample weights for R².
+
+Criterion evaluation uses the approved NuMojo rank-2 matrix product with
+one coefficient column at a time. This bounds extra prediction storage by
+the sample count. Numax's `linalg.blas.matvec` requires static dimensions.
+Its dynamic `linalg.blas.matmul` delegates to MAX, whose single-column
+CPU kernel requires padding for partial lanes on the locked toolchain.
+
 ## Focused validation
 
 Run these checks from the repository root with the locked Mojo 1.0 / MAX 26.5 environment active.
@@ -137,3 +172,20 @@ allows for rounding in centering, covariance products and predictions.
 For direct multioutput cases with `copy_X=False`, the oracle enables copying
 so each output sees the original feature order. The native fit preserves
 that order and the caller buffer for either copy setting.
+
+```sh
+python families/linear_model/tools/check.py lars_ic-test
+python families/linear_model/tools/check.py lars_ic-parity-only
+```
+
+The information-criterion suite compares both criteria, exact selected knot
+indices, iteration counts on stable paths, supplied and OLS/NNLS-estimated variances,
+intercept modes, all Gram options, predictions and weighted scores against
+the same pinned revision. It covers wide designs, exhausted residual degrees
+of freedom, zero variance, invalid inputs and diabetes data. The absolute
+and relative tolerances are `2e-4` for Float32 and `2e-10` for Float64
+to allow for rounding in least squares, path calculations and residual sums.
+The direct-fit oracle enables copying to preserve feature order during
+criterion evaluation. On the full rank-deficient Float32 case, rounding
+changes the number and values of near-zero knots. The suite compares the
+stable prefix, selected model and predictions for that case.

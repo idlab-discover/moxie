@@ -57,6 +57,12 @@ if '--predictions-only' in sys.argv:
 
     check_predictions(prediction_ns, dummy, split, Path(sys.argv[sys.argv.index('--predictions-only') + 1]).resolve())
     raise SystemExit()
+if '--display-factories-only' in sys.argv:
+    from incremental_display_parity import check_display_factories
+
+    binary = Path(sys.argv[sys.argv.index('--display-factories-only') + 1]).resolve()
+    check_display_factories(prediction_ns, split, dummy, ORACLE, binary)
+    raise SystemExit()
 if '--curves-only' in sys.argv:
     from curve_parity import check_curves
     from learning_parity import check_learning
@@ -88,7 +94,8 @@ from permutation_parity import check_permutations
 permutation_report=check_permutations(prediction_ns,split,dummy,ROOT)
 from prediction_parity import check_predictions
 prediction_report=check_predictions(prediction_ns,dummy,split,ROOT)
-from incremental_display_parity import check_incremental_display
+from incremental_display_parity import check_display_factories, check_incremental_display
+check_display_factories(prediction_ns, split, dummy, ORACLE, ROOT / 'builds/displays_estimator')
 extra = check_incremental_display(ns, ROOT, ORACLE)
 report=dict(incremental_display=extra,class_predictions=prediction_report,permutations=permutation_report,learning=learning_report,curves=curve_report,reference=REV,support_sklearn=sklearn.__version__,files={f:hashlib.sha256((ORACLE/f).read_bytes()).hexdigest() for f in files},scores=len(actual_scores),predictions=len(actual_prediction),rtol=1e-13,atol=1e-13)
 dest=ROOT/'docs/private/reference/parity.json';dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(json.dumps(report,indent=2)+'\n')

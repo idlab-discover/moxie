@@ -901,7 +901,7 @@ struct _L2NeighborSquared[input_dtype: DType](DenseMetric):
 
 
 @fieldwise_init
-struct _ManhattanNeighborDistance[input_dtype: DType](DenseMetric):
+struct _AbsoluteDifferenceNeighborDistance[input_dtype: DType, chebyshev: Bool](DenseMetric):
     comptime dtype = Self.input_dtype
 
     def validate_features(self, n_features: Int) raises:
@@ -910,11 +910,14 @@ struct _ManhattanNeighborDistance[input_dtype: DType](DenseMetric):
     def distance(
         self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
     ) raises -> Float64:
-        # ArgKmin subtracts in Float32 and rounds the Float64 sum before ranking.
+        # ArgKmin subtracts in the input dtype and rounds the reduction before ranking.
         var total: Float64 = 0
         for feature in range(x.shape[1]):
             var delta = at(x, i, feature).cast[Self.dtype]() - at(y, j, feature).cast[Self.dtype]()
-            total += Float64(abs(delta))
+            comptime if Self.chebyshev:
+                total = max(total, Float64(abs(delta)))
+            else:
+                total += Float64(abs(delta))
         return Float64(total.cast[Self.dtype]())
 
 
@@ -1305,10 +1308,15 @@ def _neighbor_probabilities[dtype: DType](
         )
     comptime if dtype == DType.float32:
         var manhattan = kernel.name == "manhattan"
+        var chebyshev = kernel.name == "chebyshev"
         var ratio_metric = name == "canberra" or name == "braycurtis"
         if manhattan and not tree_eligible:
             return _metric_neighbor_probabilities(
-                _ManhattanNeighborDistance[dtype](), X, False, perplexity, verbose, workers,
+                _AbsoluteDifferenceNeighborDistance[dtype, False](), X, False, perplexity, verbose, workers,
+            )
+        if chebyshev and not tree_eligible:
+            return _metric_neighbor_probabilities(
+                _AbsoluteDifferenceNeighborDistance[dtype, True](), X, False, perplexity, verbose, workers,
             )
         if ratio_metric and not tree_eligible:
             return _metric_neighbor_probabilities(
@@ -1316,7 +1324,7 @@ def _neighbor_probabilities[dtype: DType](
                 X, False, perplexity, verbose, workers,
             )
         # The reference keeps returned neighbor distances in Float64.
-        if use_norms or tree_euclidean or manhattan or ratio_metric:
+        if use_norms or tree_euclidean or manhattan or chebyshev or ratio_metric:
             var wide = zeros[DType.float64](X.shape)
             for i in range(X.shape[0]):
                 for j in range(X.shape[1]):

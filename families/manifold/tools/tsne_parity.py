@@ -1284,14 +1284,22 @@ def barnes_hut_ratio_checks(reference):
 
 def barnes_hut_cosine_checks(reference):
     rng = np.random.RandomState(86)
+    tiny_rng = np.random.RandomState(186)
+    checks = 0
     for dtype in (np.float32, np.float64):
         eps = np.finfo(dtype).eps
         edge = np.zeros((8, 4), dtype=dtype)
         edge[:5, 0] = [1, -4, 9 * eps, 10 * eps, 11 * eps]
         edge[5:7, 1] = [2, -16]
         ordinary = rng.normal(size=(24, 4)).astype(dtype)
-        for data in (edge, ordinary):
-            initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+        tiny = tiny_rng.normal(size=(24, 4)).astype(dtype)
+        tiny[:, 0] = np.linspace(1, 3, len(tiny))
+        tiny[0] = [9 * eps, 0, 0, 0]
+        for data in (edge, ordinary, tiny, tiny[::-1]):
+            has_tiny_row = np.shares_memory(data, tiny)
+            initial_rng = tiny_rng if has_tiny_row else rng
+            initial = initial_rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+            rate = 0.025 if has_tiny_row else 0.125
             for jobs in (1, 2):
                 nearest = reference.NearestNeighbors(
                     n_neighbors=7, metric="cosine", n_jobs=jobs,
@@ -1303,6 +1311,16 @@ def barnes_hut_cosine_checks(reference):
                     assert distances[0, 2] > 0.99
                     assert distances[0, 3] == distances[0, 4] == 0
                     assert distances[0, 7] == 1
+                if has_tiny_row:
+                    # The tiny row retains its original magnitude after normalization.
+                    # Its self-distance is one in the parallel cross-query.
+                    row = np.argmin(np.linalg.norm(data, axis=1))
+                    candidates = nearest.kneighbors(nearest._fit_X, n_neighbors=8, return_distance=False)[row]
+                    retained = distances.getrow(row).indices
+                    if jobs == 1:
+                        assert row in candidates and candidates[1] in retained
+                    else:
+                        assert row not in candidates and candidates[0] not in retained
                 distances.data **= 2
                 expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
                 lines = native(
@@ -1315,16 +1333,18 @@ def barnes_hut_cosine_checks(reference):
                 model = reference.TSNE(
                     method="barnes_hut", metric="cosine", n_jobs=jobs,
                     init=initial.copy(), perplexity=2, max_iter=275, early_exaggeration=1,
-                    learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+                    learning_rate=rate, min_grad_norm=0, random_state=0, angle=0,
                 )
                 coordinates = model.fit_transform(data)
                 iteration, kl, rate, features, actual = native_fit(
                     data, initial, method="barnes_hut", metric="cosine", max_iter=275,
-                    perplexity=2, lr=0.125, angle=0, n_jobs=jobs,
+                    perplexity=2, lr=rate, angle=0, n_jobs=jobs,
                 )
                 assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
                 np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
                 np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+                checks += 1
+    return checks
 
 
 def barnes_hut_nan_euclidean_checks(reference):
@@ -1866,7 +1886,7 @@ def main():
         discrete_checks = barnes_hut_discrete_metric_checks(reference)
         callable_checks = barnes_hut_callable_checks(reference)
         ratio_checks = barnes_hut_ratio_checks(reference)
-        barnes_hut_cosine_checks(reference)
+        cosine_checks = barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
     print(f"PASS: {euclidean_precision_checks} Barnes–Hut Euclidean-family probability matrices and fits")
     print(f"PASS: {brute_euclidean_checks} Barnes–Hut brute Euclidean probability matrices and fits with large offsets")
@@ -1881,7 +1901,7 @@ def main():
     print(f"PASS: {discrete_checks} Barnes–Hut Hamming and boolean probability matrices and fits")
     print(f"PASS: {callable_checks} Barnes–Hut callable probability matrices and fits")
     print(f"PASS: {ratio_checks} Barnes–Hut Canberra/Bray–Curtis probability matrices and fits")
-    print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
+    print(f"PASS: {cosine_checks} Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)

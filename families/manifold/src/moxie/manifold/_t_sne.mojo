@@ -1579,6 +1579,7 @@ def _neighbor_probabilities[dtype: DType](
         var normalized = _cosine_rows(X)
         return _metric_neighbor_probabilities(
             _CosineDistance[dtype](), normalized, False, perplexity, verbose, workers,
+            rank_self_distance=jobs > 1,
         )
     if name == "nan_euclidean":
         var squared = options.value().squared.or_else(False) if options else False
@@ -1605,7 +1606,7 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     *, allow_nan: Bool = False, root_reduced_distance: Bool = False,
     round_squared_to_float32: Bool = False, minkowski_p: Optional[Float64] = None,
     haversine_reduced: Bool = False, distance_is_squared: Bool = False,
-    recompute_before_squaring: Bool = False,
+    recompute_before_squaring: Bool = False, rank_self_distance: Bool = False,
 ) raises -> List[_Pair]:
     var n = X.shape[0]
     var k = min(n - 1, Int(3 * perplexity + 1))
@@ -1613,8 +1614,10 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     search.fit(X)
     if verbose:
         print("[t-SNE] Computing", k, "nearest neighbors per sample")
+    # A computed diagonal only changes the result if it misses the first k+1.
+    var extra_candidate = rank_self_distance and k < n - 1
     var neighborhood = search.kneighbors(X, k + 1) if precomputed else search.kneighbors_self(
-        k, workers=workers,
+        k + Int(extra_candidate), workers=workers,
     )
     ref distances = neighborhood.distances.value()
     var squared = zeros[DType.float32](Shape(n, k))
@@ -1634,6 +1637,14 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
                 if neighborhood.indices[offset] == i:
                     excluded = offset
                     break
+        elif extra_candidate:
+            var last = stop - 1
+            var diagonal = kernel.distance(X, i, X, i)
+            var cutoff = Float64(distances.unsafe_get(last))
+            # When the diagonal misses the cutoff, sklearn drops the nearest
+            # candidate. Otherwise keep the closest k other samples.
+            var diagonal_selected = diagonal < cutoff or (diagonal == cutoff and i < neighborhood.indices[last])
+            excluded = last if diagonal_selected else start
         for offset in range(start, stop):
             if offset == excluded:
                 continue

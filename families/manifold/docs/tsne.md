@@ -102,11 +102,13 @@ their original values, following sklearn's cosine pairwise path. The
 normalized rows are packed in a temporary matrix, including for strided
 input. Norm and dot-product accumulations can round differently from
 sklearn's NumPy and BLAS reductions. The Barnes–Hut neighbor query snapshots
-the normalized rows, excludes each query row by index, and breaks ties by
-sample index. Sklearn's partial sort can select other tied neighbors at the
-cutoff. In a parallel cross-query, a tiny row can also have a nonzero
-self-distance. When sklearn's candidate set omits the query row, it drops
-the first candidate before returning the neighborhood.
+the normalized rows and breaks ties by sample index. A parallel cross-query
+can give a tiny row a nonzero self-distance. If the row would rank outside the
+first `k + 1` candidates, the query drops the nearest candidate, following
+sklearn's self-query rule. Otherwise it keeps the nearest `k` distinct rows.
+The parallel search keeps at most one extra candidate per row. Serial search
+uses sklearn's unchunked convention of a zero diagonal. Sklearn's partial
+sort can select other tied neighbors at the cutoff.
 
 Exact `euclidean` and `l2` compute squared distances from Float64 row norms
 and dot products, following sklearn's dense pairwise path. They clamp
@@ -475,6 +477,10 @@ row stride, a non-unit feature stride and a nonzero offset with packed rows.
 Barnes–Hut cosine checks compare neighbor probabilities and fits on rows
 around the normalization cutoff, zero rows, and ordinary inputs with a
 bounded neighborhood. They cover both dtypes and one or two workers.
+The tiny-row fixture tests selection with the query sample outside the
+parallel cutoff in both sample orders. The native contract also uses a
+negative row stride, a non-unit feature stride and a nonzero offset.
+Probability tolerances are `2e-8` absolute and `2e-5` relative.
 The fits allow absolute errors of `5e-6` in KL divergence and `5e-5` in
 coordinates for Float32 tree and optimizer rounding.
 Barnes–Hut Euclidean-family checks use Float32 inputs with three or sixteen

@@ -86,7 +86,13 @@ discretization continue from that position. Integer seeds create a fresh
 stream and `None` uses the shared native stream. Pass a mutable `RandomState`
 by keyword to `fit`, `fit_predict`, or `spectral_clustering` to advance an
 existing stream. The explicit stream takes precedence over the estimator's
-configured seed for that call. Cluster QR itself uses no random draws.
+configured seed for that call, including seed validation. It leaves the
+configuration unchanged. Cluster QR itself uses no random draws.
+
+Affinity callbacks run before the estimator borrows the process stream. A
+callback can use `check_random_state()` to draw from that stream. With
+`random_state=None`, embedding and assignment continue from the resulting
+position after the callback returns.
 
 `fit` and `set_params` return a mutable borrow. `set_params` accepts a
 `SpectralClusteringParams` record or keyword updates. `clone` copies only the
@@ -138,3 +144,6 @@ Default and explicit `"arpack"` fits compare directly against the pinned
 iterative ARPACK path for blobs, moons, and signed and asymmetric graphs.
 Borrowed-stream checks compare partitions and the next random word after each
 of two successive calls, for both dtypes and all three assignment methods.
+Callback-stream checks also compare learned affinities at relative tolerance
+`2e-15` for Float64 arithmetic and decimal output. They exercise a pairwise
+callback sharing the process stream with the estimator across consecutive fits.

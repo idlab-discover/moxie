@@ -8,7 +8,7 @@ from numojo import Item, NDArray, Shape, Strides, empty, zeros
 from moxie import clone
 from moxie._kernel_ridge._api import KernelParameterValue, KernelParameters
 from moxie._kernel_ridge._kernels import pairwise
-from moxie._random import RandomState
+from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.cluster import Clusterer, SpectralClustering, spectral_clustering
 
 
@@ -45,6 +45,14 @@ def _nonfinite_affinity(
     x: NDArray[DType.float64], i: Int, j: Int, params: Optional[KernelParameters],
 ) raises -> Float64:
     return Float64("nan")
+
+
+def _random_affinity(
+    x: NDArray[DType.float64], i: Int, j: Int, params: Optional[KernelParameters],
+) raises -> Float64:
+    var distance = abs(x.item(i, 0) - x.item(j, 0))
+    with check_random_state() as rng:
+        return (1 + 0.01 * rng[].random_sample()) / (1 + distance)
 
 
 def _kernel_params(scale: Float64) -> KernelParameters:
@@ -87,6 +95,11 @@ def _contracts[dtype: DType]() raises:
     _ = default_solver.set_params(default_params).fit(x)
     for i in range(x.shape[0]):
         assert_equal(default_solver.labels_.unsafe_get(i), default_labels.unsafe_get(i))
+    _ = default_solver.set_params(random_state=Optional[Int](-1))
+    with assert_raises(contains="random_state must be between"):
+        _ = default_solver.fit(x)
+    _ = default_solver.fit(x, random_state=stream)
+    assert_equal(default_solver.get_params().random_state.value(), -1)
 
     var ignored_y = zeros[dtype](Shape(1))
     var labels = _fit_labels(model, x, Optional(ignored_y^))
@@ -228,20 +241,37 @@ def _compare[dtype: DType]() raises:
             print(labels.unsafe_get(index))
         return
 
+    if operation == "callback_stream":
+        seed_global_random_state(seed)
+        var model = SpectralClustering[dtype](
+            clusters, affinity="callable", affinity_kernel=_random_affinity,
+            eigen_solver=solver, n_init=n_init, assign_labels=assignment,
+        )
+        for _ in range(2):
+            var labels = model.fit_predict(x)
+            with check_random_state() as rng:
+                print(rng[].next_uint32())
+            ref graph = model.affinity_matrix_.value()
+            for index in range(graph.size):
+                print(graph.unsafe_get(index))
+            for index in range(labels.size):
+                print(labels.unsafe_get(index))
+        return
+
     if operation == "estimator_stream" or operation == "function_stream":
         var rng = RandomState(seed)
         for _ in range(3):
             _ = rng.random_sample()
         var model = SpectralClustering[dtype](
             clusters, affinity="precomputed", n_components=components,
-            eigen_solver=solver, random_state=seed, n_init=n_init,
+            eigen_solver=solver, random_state=-1, n_init=n_init,
             assign_labels=assignment,
         )
         for _ in range(2):
             var labels: NDArray[DType.int64]
             if operation == "estimator_stream":
                 labels = model.fit_predict(x, random_state=rng)
-                assert_equal(model.get_params().random_state.value(), seed)
+                assert_equal(model.get_params().random_state.value(), -1)
             else:
                 labels = spectral_clustering(
                     x, n_clusters=clusters, n_components=components,

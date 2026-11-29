@@ -223,6 +223,13 @@ spaces, with `n_iter=10` by default. List-only spaces sample without replacement
 capped at grid size; any distribution switches to sampling with replacement.
 Both use the existing candidate/RNG implementation.
 
+If the wrapped type supports probability prediction, both searches expose
+`has_predict_proba()` through `moxie.base.ProbabilityAvailability`, the typed
+equivalent of scikit-learn's `hasattr(search, "predict_proba")`. With refitting
+enabled, it reports availability on the refitted winner when present and on
+the constructor estimator before fit. With refitting disabled, it returns
+`False`. This query is independent of inference and does not require data.
+
 An integer `random_state` reconstructs the sampling stream for every fit and
 clone. The default `None` requires the overload
 `fit(X, y, fit_metadata, score_metadata, rng)` with an application-owned mutable

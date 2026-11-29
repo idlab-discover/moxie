@@ -19,8 +19,10 @@ targets leaves the frozen model fitted on the original training data.
 
 `threshold=None` means automatic. `response_method="auto"` selects probability
 when the active classifier enables it, then decision function. For SVC and
-NuSVC this follows the classifier’s `probability` setting, including through
-`FrozenEstimator`. An explicit response method is used as requested. The
+NuSVC this follows the classifier’s `probability` setting through
+`FrozenEstimator`, `Pipeline`, `GridSearchCV`, and `RandomizedSearchCV`.
+With a refitted search, the winning classifier controls response selection.
+An explicit response method is used as requested. The
 automatic cutoff is 0.5 for probability and 0 for decision. Scores equal to
 the cutoff predict the positive label. By default the second fitted class is
 positive. To select the first class, pass its typed label, such as

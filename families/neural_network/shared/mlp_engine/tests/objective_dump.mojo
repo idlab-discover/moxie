@@ -210,6 +210,32 @@ def dump_tanh[dtype: DType](radius: Int) raises:
         print(Float64(logits.unsafe_get(i)))
 
 
+def dump_float32_exp() raises:
+    var edges: List[Float32] = [
+        -inf[DType.float32](), -103.97208404541015625, -103.972076416015625,
+        -100, -90, -0.0, 0.0, 88.72283172607422, 88.72283935546875,
+        inf[DType.float32](), nan[DType.float32](),
+    ]
+    var logits = zeros[DType.float32](Shape(len(edges) + 4001, 1))
+    for i in range(len(edges)):
+        logits.unsafe_set(i, edges[i])
+    for i in range(-2000, 2001):
+        logits.unsafe_set(i + 2000 + len(edges), Float32(i) / 127)
+    _activate(logits, "exp")
+    for i in range(logits.size):
+        print(Float64(logits.unsafe_get(i)))
+
+
+def dump_float32_softmax() raises:
+    var logits = zeros[DType.float32](Shape(3, 17))
+    for row in range(3):
+        for column in range(17):
+            logits.unsafe_set(row * 17 + column, Float32((column * (row + 2)) % 17 - 8) / 5)
+    _activate(logits, "softmax")
+    for i in range(logits.size):
+        print(Float64(logits.unsafe_get(i)))
+
+
 def dump_poisson_loss_edges[dtype: DType]() raises:
     comptime above = 1.000000071494503e25 if dtype == DType.float32 else 1.0000000000000003e25
     comptime below = 9.999998409102022e24 if dtype == DType.float32 else 9.999999999999999e24
@@ -520,6 +546,8 @@ def main() raises:
     dump_hidden_activation_edges[DType.float64]()
     dump_tanh[DType.float32](2000)
     dump_tanh[DType.float64](1000)
+    dump_float32_exp()
+    dump_float32_softmax()
     dump_poisson_loss_edges[DType.float32]()
     dump_poisson_loss_edges[DType.float64]()
     dump_cross_entropy_edges[DType.float32]()

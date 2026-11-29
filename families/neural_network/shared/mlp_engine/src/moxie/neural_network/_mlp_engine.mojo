@@ -3,7 +3,7 @@
 Adapted from scikit-learn (BSD-3-Clause; see LICENSES).
 """
 from numojo import NDArray, Shape, empty, transpose, zeros
-from std.math import clamp, fma, isfinite, isnan, nan, sqrt, tanh
+from std.math import clamp, fma, inf, isfinite, isnan, nan, sqrt, tanh
 from std.memory import bitcast
 from std.sys import llvm_intrinsic
 from moxie._dense import sum_axis2d
@@ -109,6 +109,36 @@ def _exp[dtype: DType](x: Scalar[dtype]) -> Scalar[dtype]:
     return llvm_intrinsic["llvm.exp", Scalar[dtype], has_side_effect=False](x)
 
 
+def _array_exp[dtype: DType](x: Scalar[dtype]) -> Scalar[dtype]:
+    """Evaluate the exponential used by NumPy-backed activations."""
+    comptime if dtype == DType.float32:
+        # NumPy 2.5.3 x86 FMA path, BSD-3-Clause (shared/random/LICENSES/NumPy.txt).
+        # Reduce to a small interval, where a rational approximation is accurate.
+        if isnan(x):
+            return x
+        if x >= 88.72283935546875:
+            return inf[dtype]()
+        if x <= -103.97208404541015625:
+            return 0
+        var exponent = x * 1.4426950408889634
+        exponent = (exponent + 12582912.0) - 12582912.0  # Round to nearest even.
+        var reduced = fma(exponent, -0.693145752, x)
+        reduced = fma(exponent, -0.00000142860677, reduced)
+        var numerator = fma(Scalar[dtype](0.0005082762527590694), reduced, 0.006757896990527505)
+        numerator = fma(numerator, reduced, 0.05114512081637298)
+        numerator = fma(numerator, reduced, 0.24736154348955208)
+        numerator = fma(numerator, reduced, 0.7257664613233124)
+        numerator = fma(numerator, reduced, 1.0)
+        var denominator = fma(Scalar[dtype](0.0215950937568583), reduced, -0.27423353904116675)
+        denominator = fma(denominator, reduced, 1.0)
+        # Float64 represents the full exponent range here. The scaling is exact
+        # before rounding to Float32, including when the result is subnormal.
+        var scale = bitcast[DType.float64](UInt64(Int(exponent) + 1023) << 52)
+        return Scalar[dtype](Float64(numerator / denominator) * scale)
+    else:
+        return _exp(x)
+
+
 def _log[dtype: DType](x: Scalar[dtype]) -> Scalar[dtype]:
     return llvm_intrinsic["llvm.log", Scalar[dtype], has_side_effect=False](x)
 
@@ -212,7 +242,7 @@ def _activate[dtype: DType](
             for j in range(1, width):
                 largest = max(largest, values.unsafe_get(start + j))
             for j in range(width):
-                var value = _exp(values.unsafe_get(start + j) - largest)
+                var value = _array_exp(values.unsafe_get(start + j) - largest)
                 values.unsafe_set(start + j, value)
             var total = _sum_contiguous(values, start, width)
             for j in range(width):
@@ -236,7 +266,7 @@ def _activate[dtype: DType](
         elif activation == "relu":
             values.unsafe_set(i, 0 if x <= 0 else x)
         else:
-            values.unsafe_set(i, _exp(x))
+            values.unsafe_set(i, _array_exp(x))
 
 
 def _layer[dtype: DType](

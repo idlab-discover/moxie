@@ -220,6 +220,37 @@ def main():
         else:
             np.testing.assert_array_max_ulp(observed[5:], expected[5:], maxulp=2)
         offset = end
+    exp_edges = np.array([
+        -np.inf, -103.97208404541015625, -103.972076416015625, -100, -90,
+        -0.0, 0.0, 88.72283172607422, 88.72283935546875, np.inf, np.nan,
+    ], dtype=np.float32)
+    exp_grid = np.arange(-2000, 2001, dtype=np.float32) / np.float32(127)
+    expected_exp = np.concatenate((exp_edges, exp_grid))
+    with np.errstate(over="ignore", under="ignore"):
+        reference["inplace_exp"](expected_exp)
+    end = offset + len(expected_exp)
+    actual_exp = actual[offset:end].astype(np.float32)
+    exp_dispatch = np.lib.introspect.opt_func_info(func_name="^exp$")["exp"]["ff"]["current"]
+    if exp_dispatch in ("X86_V3", "X86_V4"):
+        np.testing.assert_array_equal(actual_exp, expected_exp)
+    else:
+        for classify in (np.isnan, np.isposinf, np.isfinite):
+            np.testing.assert_array_equal(classify(actual_exp), classify(expected_exp))
+        finite = np.isfinite(expected_exp)
+        np.testing.assert_array_equal(actual_exp == 0, expected_exp == 0)
+        np.testing.assert_array_max_ulp(actual_exp[finite], expected_exp[finite], maxulp=3)
+    offset = end
+    softmax_logits = (
+        (np.arange(17)[None, :] * np.arange(2, 5)[:, None]) % 17 - 8
+    ).astype(np.float32) / np.float32(5)
+    reference["inplace_softmax"](softmax_logits)
+    end = offset + softmax_logits.size
+    actual_softmax = actual[offset:end].astype(np.float32).reshape(softmax_logits.shape)
+    if exp_dispatch in ("X86_V3", "X86_V4"):
+        np.testing.assert_array_equal(actual_softmax, softmax_logits)
+    else:
+        np.testing.assert_allclose(actual_softmax, softmax_logits, rtol=8e-7, atol=0)
+    offset = end
     for dtype in (np.float32, np.float64):
         target = dtype(1e25)
         targets = np.array([target, target, 0, 0, 1, 1, 0], dtype=dtype)
@@ -415,6 +446,8 @@ def main():
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
     print("PASS 129 Float32 and 2001 Float64 logistic values against pinned sklearn exactly")
     print("PASS 4001 Float32 and 2001 Float64 tanh values against pinned sklearn, plus exact edge values")
+    print("PASS 4001 Float32 exponential values and 11 edge values against pinned sklearn")
+    print("PASS 51 Float32 softmax probabilities against pinned sklearn")
     print("PASS Float32 and Float64 hidden logistic and ReLU edges against pinned sklearn")
     print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")

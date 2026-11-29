@@ -59,6 +59,19 @@ between libm and NumPy's dispatched implementation on 2,001 sampled
 logits. It also checks the signs of both zeros, saturation at infinities,
 and NaN propagation in both dtypes.
 
+Float32 Poisson and softmax activations use the range reduction and fused
+rational approximation from [NumPy 2.5.3's x86 FMA exponential](https://github.com/numpy/numpy/blob/dd88c0c19b54ad9ed3533224221285bf0873249a/numpy/_core/src/umath/loops_exponent_log.dispatch.c.src).
+The engine evaluates it in the existing activation buffer. The LLVM
+exponential and the standard-library operation used by Numax and NuMojo
+can round Float32 logits differently. The Poisson activation probe compares
+4,001 ordinary logits and 11 boundary values against pinned scikit-learn.
+It requires exact agreement with NumPy's x86 FMA dispatch and allows three
+ULPs on finite results with other dispatch targets. It also checks exact
+zero, infinity, and NaN classification around underflow and overflow.
+Three 17-class softmax rows check every probability exactly with the same
+dispatch and allow relative tolerance `8e-7` for other dispatch targets.
+The logistic activation continues to follow SciPy's expit arithmetic.
+
 Hidden logistic backpropagation multiplies the incoming gradient by the
 activation and then by its complement, rounding each product in the working
 dtype. ReLU propagates NaN in the forward pass and assigns a positive zero

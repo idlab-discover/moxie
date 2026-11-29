@@ -1,7 +1,7 @@
 """CalibratedClassifierCV inside clone, Pipeline and cross_val_score."""
 import numojo as nm
-from std.testing import assert_equal, assert_true
-from moxie.base import clone
+from std.testing import assert_equal, assert_raises, assert_true
+from moxie.base import NumericClassifierClasses, clone
 from moxie.calibration import CalibratedClassifierCV, CalibrationCV, CalibrationSplit
 from moxie.preprocessing import StandardScaler
 from moxie.pipeline import make_pipeline
@@ -12,6 +12,11 @@ from calibration_centroid import Centroid
 
 comptime Dense = nm.NDArray[DType.float64]
 comptime Calibrated = CalibratedClassifierCV[Centroid]
+
+
+def fitted_classes[E: NumericClassifierClasses](estimator: E) raises -> E.Target:
+    comptime assert E.ClassLabelDType == DType.float64
+    return estimator.get_classes()
 
 
 def take_rows(X: Dense, rows: IndexArray) raises -> Dense:
@@ -81,6 +86,8 @@ def main() raises:
     _ = model.fit(X, y)
     var copied = clone(model)
     assert_true(not copied.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = fitted_classes(copied)
     assert_equal(copied.method, "isotonic")
     assert_equal(copied.cv[Int], 3)
     _ = copied.fit(X, y)
@@ -94,6 +101,11 @@ def main() raises:
     var splitter = StratifiedKFold(3, shuffle=True, random_state=17)
     var pipe = make_pipeline(StandardScaler(), Calibrated(Centroid(), cv=splitter.copy()))
     _ = pipe.fit(X, y)
+    var classes = fitted_classes(pipe)
+    for j in range(3):
+        assert_equal(classes.item(j), Float64(2 * j - 1))
+    classes[nm.Item(0)] = 99
+    assert_equal(fitted_classes(pipe).item(0), -1.0)
     var scaler = StandardScaler()
     _ = scaler.fit(X)
     var Xs = scaler.transform(X)

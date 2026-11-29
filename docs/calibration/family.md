@@ -27,14 +27,18 @@ adapters. Contiguous inputs use NuMojo's `astype`, and strided inputs use
 coordinate indexing to preserve their logical order. The associated `Input`
 type used by generic estimators and displays is Float64. Targets, weights,
 learned classes, predicted labels and probabilities also use Float64 arrays.
-The estimator's `fit` and `score` accept strided target views and copy those
-views into contiguous arrays in logical sample order.
+The estimator's `fit` accepts strided target and direct weight vectors.
+It copies strided views into contiguous arrays in logical sample order.
+`score` also accepts strided target views.
 Inputs must be finite and nonempty. Class labels are integer-valued numbers
 with magnitude at most `2**53 - 1`. Weights must be nonnegative with positive
 finite sum. Learned arrays do not alias input arrays.
 
 `classes_` is sorted. `predict_proba` returns `(n_samples, n_classes)` with
 columns in that order. `predict` breaks ties in favor of the first class.
+`get_classes()` returns an independent Float64 snapshot in probability-column
+order and raises before fit. Generic callers can use `NumericClassifierClasses`,
+including when a numeric calibrator is the final step of a Pipeline.
 `score` computes weighted accuracy. Normal fitting replaces learned state;
 a failed fit preserves the previous successful fit. `clone` clones the base
 estimator configuration and returns an unfitted calibrator. A frozen base
@@ -459,6 +463,12 @@ reference line appears once per axes. The native display retains its own
 plot records.
 
 ## Fit metadata
+
+`CalibratedClassifierCV` implements `WeightedSupervisedEstimator`. A Pipeline
+ending in this calibrator accepts `fit(X, y, sample_weight=weights)` for the final
+step. The reference Pipeline with metadata routing disabled uses
+`calibratedclassifiercv__sample_weight` for that step. To send weights to
+preprocessing as well, use [Pipeline fit metadata](#pipeline-fit-metadata).
 
 Pass `metadata=Dict[String, NDArray[DType.float64]]` to `fit` to enable typed
 sample-weight routing for that call. The overload is available on

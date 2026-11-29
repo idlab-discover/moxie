@@ -35,6 +35,7 @@ from moxie._pipeline_sequential import (
     _fit_optional_routed_step,
     _resolve_training_step_copy,
     _resolve_optional_step_weights,
+    _TrainingGroupsRoutingPipeline,
 )
 from moxie.base import (
     BaseEstimator,
@@ -612,6 +613,23 @@ def _record_training_copy[E: ColumnComponent](
     return unset
 
 
+def _record_fit_groups[E: ColumnComponent, G: Copyable & Deinitable](
+    estimator: Optional[E], name: String, metadata: Dict[String, G],
+    mut accepted: Set[String], mut keys: Dict[String, String],
+) raises:
+    comptime if conforms_to(E, FitTransformGroupsRequestProvider):
+        comptime if E.FitTransformGroups == G:
+            if not estimator:
+                return
+            var request = estimator.value().get_fit_transform_groups_request()
+            if request.value().isa[NoneType]() and "groups" in metadata:
+                raise Error("UnsetMetadataPassedError: groups was not requested")
+            var key = request.requested_name()
+            if key and key.value() in metadata:
+                accepted.add(key.value())
+                keys[name] = key.value().copy()
+
+
 def _transform_impl[dtype: DType, E: ColumnComponent, A: Deinitable](
     estimator: E, X: A, requests: List[Optional[Bool]],
 ) raises -> NDArray[dtype] where conforms_to(E.Input, Deinitable) and conforms_to(E.Transformed, Deinitable):
@@ -871,17 +889,7 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
     def resolve_fit_groups[G: Copyable & Deinitable](
         self, metadata: Dict[String, G], mut accepted: Set[String], mut keys: Dict[String, String],
     ) raises:
-        comptime if conforms_to(Self.E, FitTransformGroupsRequestProvider):
-            comptime if Self.E.FitTransformGroups == G:
-                if not self.transformer.estimator:
-                    return
-                var request = self.transformer.estimator.value().get_fit_transform_groups_request()
-                if request.value().isa[NoneType]() and "groups" in metadata:
-                    raise Error("UnsetMetadataPassedError: groups was not requested")
-                var key = request.requested_name()
-                if key and key.value() in metadata:
-                    accepted.add(key.value())
-                    keys[self.name] = key.value().copy()
+        _record_fit_groups(self.transformer.estimator, self.name, metadata, accepted, keys)
 
     def resolve_training_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -2074,6 +2082,12 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         )
         return entries_unset or remainder_unset
 
+    def _collect_fit_groups[G: Copyable & Deinitable](
+        self, metadata: Dict[String, G], mut accepted: Set[String], mut keys: Dict[String, String],
+    ) raises:
+        self.transformers.resolve_fit_groups(metadata, accepted, keys)
+        _record_fit_groups(self.remainder.estimator, "remainder", metadata, accepted, keys)
+
     def _resolve_training_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
@@ -2198,9 +2212,8 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         var group_keys = Dict[String, String]()
         if len(groups_metadata) > 0:
             var accepted = Set[String]()
-            self.transformers.resolve_fit_groups(groups_metadata, accepted, group_keys)
-            remainder.resolve_fit_groups(groups_metadata, accepted, group_keys)
-            if len(accepted) != len(groups_metadata):
+            self._collect_fit_groups(groups_metadata, accepted, group_keys)
+            if not parent_validated and len(accepted) != len(groups_metadata):
                 raise Error(t"TypeError: ColumnTransformer.{groups_method} got unexpected metadata keys")
             # The groups capability only accepts groups. Reject intersecting
             # routes before fitting so neither weights nor copy flags are lost.
@@ -2746,6 +2759,7 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     _ProjectionCopyRoutingPipeline, _TrainingCopyWeightRouter,
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
     _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter, _TrainingProjectionCopyWeightRouter,
+    _TrainingGroupsRoutingPipeline,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2777,6 +2791,25 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.columns.__sklearn_is_fitted__()
+
+    def _resolve_fit_groups[training: Bool, G: Copyable & Deinitable](
+        self, metadata: Dict[String, G], mut accepted: Set[String],
+    ) raises -> Bool:
+        self.columns._validate_params()
+        self.columns._validate_transformers()
+        var keys = Dict[String, String]()
+        self.columns._collect_fit_groups(metadata, accepted, keys)
+        # Unset requests are reported by the column router itself.
+        return False
+
+    def _fit_transform_with_groups[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises -> Self.Transformed:
+        var schema = X.schema()
+        return self.columns._fit_transform[False, G](
+            _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^,
+            parent_validated=True, groups_metadata=metadata,
+        )
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, G: Copyable & Deinitable](
         ref[origin] self, ref[x_origin] X: Self.Input,

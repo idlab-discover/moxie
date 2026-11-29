@@ -33,20 +33,21 @@ comptime Wide = Int64(9007199254740992)
 def check_round_trip[Archive: ModelSchema, E: ClassifierClasses & Deinitable](
     var estimator: E, X: Array, y: Labels,
 ) raises where Archive.Model == CalibratedNumericClassifierCV[E]:
+    comptime Native = CalibratedNumericClassifierCV[E]
     var model = CalibratedNumericClassifierCV(estimator^, cv=2)
-    _ = model.fit(X, y)
+    _ = model.fit(X, rebind[Native.Target](y))
     var data = dumps(Archive.encode(rebind[Archive.Model](model)))
     var restored = rebind_var[type_of(model)](Archive.decode(loads(data)))
-    assert_equal(restored.classes_[nm.Item(0)], Wide)
-    assert_equal(restored.classes_[nm.Item(1)], Wide + 1)
+    assert_equal(rebind[Labels](restored.classes_)[nm.Item(0)], Wide)
+    assert_equal(rebind[Labels](restored.classes_)[nm.Item(1)], Wide + 1)
     var expected = model.predict_proba(X)
     var actual = restored.predict_proba(X)
     for row in range(X.shape[0]):
         for col in range(2):
             assert_equal(actual.item(row, col), expected.item(row, col))
     assert_equal(dumps(Archive.encode(rebind[Archive.Model](restored))), data)
-    _ = restored.fit(X, y)
-    assert_equal(restored.classes_[nm.Item(1)], Wide + 1)
+    _ = restored.fit(X, rebind[Native.Target](y))
+    assert_equal(rebind[Labels](restored.classes_)[nm.Item(1)], Wide + 1)
 
 
 def main() raises:

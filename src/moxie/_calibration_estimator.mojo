@@ -125,6 +125,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
     comptime Params = Self.E.Params
     comptime _domain = NumericListTarget[Self.E.Target]
     comptime _array_label_dtype = (
+        Self._domain.dtype if Self._domain.supported else
         DType.float32 if Self.E.Target == _Float32Array else
         DType.float64 if Self.E.Target == Array else DType.int64
     )
@@ -248,14 +249,19 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                 estimator, X, rebind[Self.E.Target](labels), sample_weight
             )
         elif Self._domain.supported:
-            var labels = List[Self._domain.Label](capacity=y.size)
-            for i in range(y.size):
-                var value = y[nm.Item(i)]
-                var label = Self._domain.from_array_label(value)
-                comptime if Self._domain.dtype == DType.float32:
-                    if Self._domain.as_float64(label) != value:
-                        raise Error("ValueError: label cannot be represented exactly as Float32")
-                labels.append(label)
+            var labels: List[Self._domain.Label]
+            if self._numeric_encoding:
+                var decoded = self._numeric_encoding.value()[].decode(y.astype[DType.int64]())
+                labels = Self._list_from_array(decoded)
+            else:
+                labels = List[Self._domain.Label](capacity=y.size)
+                for i in range(y.size):
+                    var value = y[nm.Item(i)]
+                    var label = Self._domain.from_array_label(value)
+                    comptime if Self._domain.dtype == DType.float32:
+                        if Self._domain.as_float64(label) != value:
+                            raise Error("ValueError: label cannot be represented exactly as Float32")
+                    labels.append(label)
             Self._fit_target(
                 estimator, X, rebind[Self.E.Target](labels), sample_weight
             )
@@ -276,6 +282,23 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                 estimator, X, rebind[Self.E.Target](labels), sample_weight
             )
         self._estimator = ArcPointer(estimator^)
+
+    @staticmethod
+    def _list_from_array(values: Self._array_target) raises -> List[Self._domain.Label]:
+        var labels = List[Self._domain.Label](capacity=values.size)
+        for i in range(values.size):
+            labels.append(Self._domain.from_array_label(values[nm.Item(i)]))
+        return labels^
+
+    @staticmethod
+    def _list_as_array(labels: List[Self._domain.Label]) raises -> Self._array_target:
+        var result = Self._array_target(nm.Shape(len(labels)))
+        for i in range(len(labels)):
+            comptime if Self.E.Target == List[Int]:
+                result[nm.Item(i)] = Int64(rebind[Int](labels[i])).cast[Self._array_label_dtype]()
+            else:
+                result[nm.Item(i)] = rebind[Scalar[Self._array_label_dtype]](labels[i])
+        return result^
 
     @staticmethod
     def _fit_target(
@@ -315,14 +338,20 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             var labels = rebind_var[StringTarget](self._estimator[].get_classes())
             var encoding = self._require_string_encoding()
             return encoding[].encode(labels).astype[DType.float64]()
-        comptime if Self.E.Target == Self._array_target and conforms_to(
-            Self.E, ClassifierClasses
-        ):
+        comptime if conforms_to(Self.E, ClassifierClasses):
             if self._numeric_encoding:
-                var labels = rebind_var[Self._array_target](self._estimator[].get_classes())
-                if labels.ndim != 1:
-                    raise Error("ValueError: expected a one-dimensional array of classes")
-                return self._numeric_encoding.value()[].encode(labels).astype[DType.float64]()
+                ref encoding = self._numeric_encoding.value()[]
+                comptime if Self._domain.supported:
+                    var classes = rebind_var[List[Self._domain.Label]](
+                        self._estimator[].get_classes()
+                    )
+                    var labels = Self._list_as_array(classes)
+                    return encoding.encode(labels).astype[DType.float64]()
+                elif Self.E.Target == Self._array_target:
+                    var labels = rebind_var[Self._array_target](self._estimator[].get_classes())
+                    if labels.ndim != 1:
+                        raise Error("ValueError: expected a one-dimensional array of classes")
+                    return encoding.encode(labels).astype[DType.float64]()
         raise Error("ValueError: calibration requires a classifier class reader")
 
     def _require_string_encoding(self) raises -> ArcPointer[StringEncoding]:

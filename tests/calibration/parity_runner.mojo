@@ -84,22 +84,30 @@ def compare_typed_labels[dtype: DType, origin: ImmOrigin](
     var expected_predictions = array(String(fields[8]))
     var expected_score = array(String(fields[12])).item(0)
 
+    comptime if dtype == DType.int64:
+        compare_int_list_calibration(
+            x, rebind[nm.NDArray[DType.int64]](y), weight, query,
+            expected, rebind[nm.NDArray[DType.int64]](classes),
+            expected_predictions, expected_score, split, method, ensemble, context,
+        )
+
     def check[E: ClassifierClasses & Deinitable](
         model: CalibratedNumericClassifierCV[E, dtype], X: Array,
         y: nm.NDArray[dtype], weights: Array,
     ) raises {imm classes, imm query, imm expected, imm context, imm expected_predictions, imm expected_score}:
-        var actual_classes = model.get_classes()
+        comptime Native = CalibratedNumericClassifierCV[E, dtype]
+        var actual_classes = rebind_var[nm.NDArray[dtype]](model.get_classes())
         if actual_classes.size != classes.size:
             raise Error(context + ": unexpected class count")
         for i in range(classes.size):
             if actual_classes[nm.Item(i)] != classes[nm.Item(i)]:
                 raise Error(context + ": class order or value changed")
         compare(model.predict_proba(query), expected, 5e-6, context)
-        var predicted = model.predict(query)
+        var predicted = rebind_var[nm.NDArray[dtype]](model.predict(query))
         for i in range(predicted.size):
             if predicted[nm.Item(i)] != classes[nm.Item(Int(expected_predictions.item(i)))]:
                 raise Error(context + ": label changed")
-        if abs(model.score(X, y, weights.copy()) - expected_score) > 2e-12:
+        if abs(model.score(X, rebind[Native.Target](y), weights.copy()) - expected_score) > 2e-12:
             raise Error(context + ": weighted accuracy differs")
 
     var estimator = GaussianNB[NumericDomain[dtype]]()
@@ -127,6 +135,46 @@ def compare_typed_labels[dtype: DType, origin: ImmOrigin](
         var restored = Schema.decode(loads(dumps(Schema.encode(model))))
         check(restored, calibration_x, calibration_y, calibration_weight)
         compare(restored.predict_proba(query), model.predict_proba(query), 0, context)
+
+
+def compare_int_list_calibration(
+    x: Array, y: nm.NDArray[DType.int64], weight: Array, query: Array,
+    expected: Array, classes: nm.NDArray[DType.int64], expected_predictions: Array,
+    expected_score: Float64, split: Int, method: String, ensemble: Bool, context: String,
+) raises:
+    var expected_classes = List[Int](capacity=classes.size)
+    for i in range(classes.size):
+        expected_classes.append(Int(classes.item(i)))
+    var train_labels = List[Int](capacity=split)
+    var labels = List[Int](capacity=y.size - split)
+    for i in range(split):
+        train_labels.append(Int(y.item(i)))
+    for i in range(split, y.size):
+        labels.append(Int(y.item(i)))
+
+    def check[E: ClassifierClasses & Deinitable](
+        var estimator: E, X: Array, w: Array,
+    ) raises {labels, method, ensemble, expected_classes, expected_predictions, expected_score, query, expected, context}:
+        var model = CalibratedNumericClassifierCV(
+            estimator^, cv=3, method=method.copy(), ensemble=ensemble,
+        )
+        _ = model.fit(X, rebind[type_of(model).Target](labels), sample_weight=w)
+        if rebind_var[List[Int]](model.get_classes()) != expected_classes:
+            raise Error(context + ": List class order or value changed")
+        compare(model.predict_proba(query), expected, 5e-6, context + " List")
+        var predicted = rebind_var[List[Int]](model.predict(query))
+        for i in range(len(predicted)):
+            if predicted[i] != expected_classes[Int(expected_predictions.item(i))]:
+                raise Error(context + ": List label changed")
+        if abs(model.score(X, rebind[type_of(model).Target](labels), w.copy()) - expected_score) > 2e-12:
+            raise Error(context + ": List weighted accuracy differs")
+
+    var estimator = GaussianNB()
+    if split == 0:
+        check(estimator^, x, weight)
+    else:
+        _ = estimator.fit(x[:split, :], train_labels)
+        check(FrozenEstimator(estimator^), x[split:, :], weight[split:])
 
 
 def array(text: String) raises -> Array:

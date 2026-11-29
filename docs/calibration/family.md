@@ -210,27 +210,34 @@ work for fit and accuracy scoring. A fitted `FrozenEstimator` can be passed
 directly to the constructor to calibrate on separate data.
 
 Use `CalibratedNumericClassifierCV` for classifiers whose targets and
-`get_classes()` use rank-one Int64, Float32 or Float64 arrays. Pass the
-classifier directly and use `label_dtype=DType.float32` or
+`get_classes()` use rank-one Int64, Float32 or Float64 arrays or native
+`List[Int]`, `List[Int64]`, `List[Float32]` or `List[Float64]` values.
+Pass the classifier directly and use `label_dtype=DType.float32` or
 `label_dtype=DType.float64` as a compile-time parameter for floating labels.
-Int64 is the default.
+Int64 is the default and also covers `List[Int]`.
 
 ```mojo
 from moxie.calibration import CalibratedNumericClassifierCV
 from moxie.naive_bayes import GaussianNB, NumericDomain
+from moxie.svm import LinearSVC
 
 var calibrated = CalibratedNumericClassifierCV(
     GaussianNB[NumericDomain[DType.int64]](), method="temperature", cv=3,
 )
 _ = calibrated.fit(X, int64_labels)
+
+var list_calibrated = CalibratedNumericClassifierCV(LinearSVC[Int64](), cv=3)
+_ = list_calibrated.fit(X, list_labels)  # list_labels is List[Int64]
 ```
 
-`classes_`, `get_classes()` and `predict` preserve the label dtype and
-values, including adjacent Int64 classes above `2**53`. Floating labels
+`classes_`, `get_classes()` and `predict` preserve the label storage, dtype
+and values, including adjacent Int64 classes above `2**53`. Floating labels
 must be finite, integer-valued classification targets in the shared label
 engine's range. The folds fit their classifiers on the original labels.
 Calibration works with consecutive class codes internally and returns
-Float64 probabilities in sorted class order. The typed entry point accepts
+Float64 probabilities in sorted class order. Numeric lists are converted to a
+same-dtype vector for class encoding. Each fold receives labels in the base
+classifier's native container. The typed entry point accepts
 Float32 and Float64 feature arrays, strided targets, explicit Float64 sample
 weights, and fitted `FrozenEstimator` handles. With a frozen classifier,
 the calibration data must cover the same classes as the fitted base.
@@ -549,6 +556,7 @@ dtypes also include Float32. For example,
 
 The file retains the native class values, including adjacent Int64 labels
 above `2**53`, and loading rebuilds each fold's mapping to those classes.
+These schemas use numeric array targets.
 For default dtypes, pass `CalibratedNumericGaussianNBSchema[]` to
 `save_model` and `load_model`.
 
@@ -645,6 +653,9 @@ Production composition probabilities use the same `5e-6` bound to account for
 differences in the underlying classifiers' solvers and reductions. Labels
 compare exactly. Fixtures, tool versions, seed, command and results are
 retained under ignored `builds/calibration-parity/`.
+The Int64 GaussianNB cases also exercise the same labels as native `List[Int]`
+targets, checking the class order, predictions and weighted score against the
+same reference.
 
 ## Moxie integration
 

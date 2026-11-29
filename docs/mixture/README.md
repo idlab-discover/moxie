@@ -172,6 +172,11 @@ pipeline's nested mixture parameters. The notebook compares the fold scores
 and checks the refitted scaler and the search's predictions, probabilities,
 and score on held-out data.
 
+Use `cross_val_score(refitted, X)` to evaluate the selected pipeline's mean
+log likelihood with fresh fits and no target argument. The notebook checks
+that the default five Float64 fold scores reproduce the winning candidate's
+scores and compares an explicit seeded, shuffled splitter with scikit-learn.
+
 The scaled search also compares candidates by negative BIC using the
 notebook's typed callable adapter. The scorer uses the fitted scaler to
 transform the validation rows and passes those transformed rows to the fitted

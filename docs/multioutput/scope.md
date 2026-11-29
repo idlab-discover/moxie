@@ -42,7 +42,9 @@ original sample order.
   sample-weight request from a typed metadata map. Both independent wrappers
   accept direct incremental sample weights with a compatible component.
   Typed parents can discover these weight requests and forward the resolved
-  values. Arbitrary metadata and Python reflection remain unsupported.
+  values. Classifier updates can also route per-output class declarations
+  through a separate typed map when the component exposes a classes request.
+  Arbitrary metadata and Python reflection remain unsupported.
 - Numeric `ColumnTable` input preserves fitted feature names at the wrapper.
   Components receive positional matrices in schema order, including when the
   table mixes numeric or Boolean column dtypes. See the [API](api-surface.md)

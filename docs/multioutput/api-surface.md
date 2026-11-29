@@ -111,7 +111,23 @@ its configured component's partial-fit request on each call. `True` consumes
 An empty map uses the unweighted update. A lone `"sample_weight"` with an unset
 request raises `UnsetMetadataPassedError`. Declined, unrequested, and extra
 keys raise a Mojo error before any component updates. This overload explicitly
-selects routing in Mojo. Pass class declarations separately with `classes=`.
+selects routing in Mojo and accepts class declarations directly with `classes=`.
+
+For a classifier component with `PartialFitClassesRequestProvider`,
+`MultiOutputClassifier.partial_fit(X, Y, classes_metadata=classes_by_name)`
+routes class declarations from a `Dict[String, List[NDArray[label]]]`. Configure
+the component with `classes=True` to consume `"classes"`, or set an alias.
+The value contains one complete class vector per target column in target order,
+matching the shape of sklearn's explicit `classes=` argument. The wrapper
+splits it before calling each component. Pass an optional `metadata=` map in
+the same call to route sample weights. The maps have separate types so that
+class labels and sample weights retain their dtypes. An empty class map
+omits the declaration, which is allowed after initialization. An unset
+standard key raises `UnsetMetadataPassedError`. Declined or unexpected keys
+raise before any component updates. Both overloads accept dense arrays and
+named tables. A typed parent can get an owned snapshot of the configured
+classes request with `get_partial_fit_classes_request()` and forward the
+resolved per-output declaration using `classes=`.
 
 `fit(X, Y, sample_weight=weights)` requires a component with weighted-fit support.
 

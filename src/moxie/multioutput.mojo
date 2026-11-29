@@ -14,6 +14,7 @@ from moxie._labels import encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
+    ClassesRequest, PartialFitClassesRequestProvider,
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider,
     PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
@@ -923,6 +924,9 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
+    PartialFitClassesRequestProvider where conforms_to(
+        E, IncrementalClassifier & PartialFitClassesRequestProvider
+    ),
     WeightedIncrementalClassifier where conforms_to(E, WeightedIncrementalClassifier),
     PartialFitMetadataRequestProvider where conforms_to(
         E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider
@@ -974,6 +978,12 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
     ):
         """Expose the configured component's update-weight request to a parent."""
         return self.estimator.get_partial_fit_request()
+
+    def get_partial_fit_classes_request(self) -> ClassesRequest where conforms_to(
+        Self.E, IncrementalClassifier & PartialFitClassesRequestProvider
+    ):
+        """Expose the configured component's classes request to a parent."""
+        return self.estimator.get_partial_fit_classes_request()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.estimator.get_params(deep), self.n_jobs)
@@ -1204,6 +1214,28 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         return self.partial_fit(X, y, classes)
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, classes_metadata: Dict[String, Self.Classes],
+        metadata: Dict[String, Self.PartialFitWeight] = Dict[String, Self.PartialFitWeight](),
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, IncrementalClassifier & PartialFitClassesRequestProvider,
+    ):
+        """Resolve class declarations and optional weights before updating any component."""
+        var classes: Optional[Self.Classes] = None
+        if len(classes_metadata):
+            classes = self.get_partial_fit_classes_request().route(classes_metadata)
+            if not classes or len(classes_metadata) != 1:
+                raise Error("TypeError: MultiOutputClassifier.partial_fit got unexpected classes metadata keys")
+        if len(metadata):
+            comptime if conforms_to(
+                Self.E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider,
+            ):
+                return self.partial_fit(X, y, classes, metadata=metadata)
+            else:
+                raise Error("TypeError: MultiOutputClassifier.partial_fit got unexpected weight metadata keys")
+        return self.partial_fit(X, y, classes)
+
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
         ref[x_origin] X: ColumnTable[Self.dtype],
         ref[y_origin] y: Self.Target, classes: Optional[Self.Classes] = None,
@@ -1242,6 +1274,23 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         var first_fit = not self.__sklearn_is_fitted__()
         var names = X.schema().names.copy() if first_fit else List[String]()
         _ = self.partial_fit(X._numeric_input(), y, classes, metadata=metadata)
+        if first_fit:
+            self.feature_names_in_ = names^
+        return self
+
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
+        ref[y_origin] y: Self.Target, *, classes_metadata: Dict[String, Self.Classes],
+        metadata: Dict[String, Self.PartialFitWeight] = Dict[String, Self.PartialFitWeight](),
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, IncrementalClassifier & PartialFitClassesRequestProvider,
+    ):
+        _check_column_names(X, self.feature_names_in_)
+        var first_fit = not self.__sklearn_is_fitted__()
+        var names = X.schema().names.copy() if first_fit else List[String]()
+        _ = self.partial_fit(
+            X._numeric_input(), y, classes_metadata=classes_metadata, metadata=metadata,
+        )
         if first_fit:
             self.feature_names_in_ = names^
         return self

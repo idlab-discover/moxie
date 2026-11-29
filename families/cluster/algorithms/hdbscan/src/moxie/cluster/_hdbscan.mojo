@@ -327,6 +327,10 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
             raise Error("ValueError: invalid HDBSCAN algorithm")
         if config.leaf_size < 1:
             raise Error("ValueError: leaf_size must be positive")
+        # The neighbors engine retains a private legacy distance that neither
+        # the reference HDBSCAN trees nor its SciPy pairwise backend support.
+        if config.metric == "wminkowski":
+            raise Error("ValueError: HDBSCAN does not support metric='wminkowski'")
         var metric_name = "minkowski" if config.metric == "p" else config.metric
         var backend = config.algorithm
         if metric_name == "matching":

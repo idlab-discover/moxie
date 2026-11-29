@@ -91,11 +91,6 @@ All three classifiers expose `NumericClassifierClasses` with `Float64`,
 a positive class. `FixedThresholdClassifier` accepts these estimators with
 their native `List` targets and returns predictions in the same label type.
 
-`SVC`, `NuSVC`, and `LinearSVC` implement the shared `InputFeatureCount`
-trait. Use `get_n_features_in()` on a fitted classifier or its threshold
-wrapper to read the fitted input width. The direct accessor raises
-`AttributeError` before fit. A successful refit reports the new width.
-
 ```mojo
 from moxie.model_selection import FixedThresholdClassifier
 from moxie.svm import SVC
@@ -120,6 +115,25 @@ using the same commands as the LinearSVC composition test, then run
 scikit-learn build on the Python import path. The comparison checks class
 order, thresholded predictions, and weighted accuracy for both response paths,
 as well as fitted feature counts for all three classifiers.
+
+## Fitted input width
+
+All seven estimators implement the shared `InputFeatureCount` trait.
+Use `get_n_features_in()` to read the fitted `n_features_in_` through a
+generic consumer such as `FrozenEstimator` or a classifier threshold
+wrapper. The accessor raises `AttributeError` before fit, including on an
+ordinary estimator clone. A successful refit replaces the reported width.
+For a precomputed kernel, the width is the number of columns in the training
+Gram matrix. Native callable kernels report the width of the training
+features passed to the provider. sklearn's Python callable path skips recording
+that attribute.
+
+Build `test_fitted_feature_count.mojo` using the same commands as the LinearSVC
+composition test, then run `python families/svm/tests/fitted_feature_count_parity.py`
+with the pinned scikit-learn build on the Python import path. The comparison
+checks exact widths for the three regressors and OneClassSVM, including
+precomputed SVR and forwarding through FrozenEstimator. It also checks the
+documented callable-kernel difference.
 
 ## SVC cross-validation and grid search
 

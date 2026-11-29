@@ -700,6 +700,7 @@ struct NuSVRParams(Copyable, Movable):
 
 struct NuSVR(
     SupportVectorRegressor, FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
+    InputFeatureCount,
 ):
     comptime Params = NuSVRParams
     comptime Input = Dense
@@ -843,6 +844,11 @@ struct NuSVR(
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._model)
+
+    def get_n_features_in(self) raises -> Int:
+        if not self.__sklearn_is_fitted__():
+            raise Error("AttributeError: NuSVR has no n_features_in_ before fit")
+        return self.n_features_in_
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         _ = self.fit(X, y, None)

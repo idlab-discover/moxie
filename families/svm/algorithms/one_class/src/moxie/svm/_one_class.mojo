@@ -3,6 +3,7 @@
 import numojo as nm
 from moxie.compose._table import ColumnTable
 from moxie.base import FitPredictor
+from moxie._feature_metadata import InputFeatureCount
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (
     _check_feature_names, _check_feature_names_width, _kernel_float64,
@@ -31,7 +32,9 @@ struct OneClassSVMParams(Copyable, Movable):
     var max_iter: Int
 
 
-struct OneClassSVM(OneClassSupportVector, FitPredictor, FitMetadataRequestProvider):
+struct OneClassSVM(
+    OneClassSupportVector, FitPredictor, FitMetadataRequestProvider, InputFeatureCount,
+):
     comptime Params = OneClassSVMParams
     comptime Input = Dense
     comptime SampleWeight = Dense
@@ -161,6 +164,11 @@ struct OneClassSVM(OneClassSupportVector, FitPredictor, FitMetadataRequestProvid
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._model)
+
+    def get_n_features_in(self) raises -> Int:
+        if not self.__sklearn_is_fitted__():
+            raise Error("AttributeError: OneClassSVM has no n_features_in_ before fit")
+        return self.n_features_in_
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, y: Optional[Dense] = None) raises -> ref[self] Self:
         _ = self.fit(X, y, None)

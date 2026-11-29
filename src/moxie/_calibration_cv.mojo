@@ -1222,7 +1222,7 @@ struct CalibratedNumericClassifierCV[
         var ensemble: Variant[Bool, String] = "auto",
     ) raises:
         comptime assert Self.label_dtype in (
-            DType.int64, DType.float32, DType.float64,
+            DType.bool, DType.int64, DType.float32, DType.float64,
         ) and Self.Target == Self.E.Target and (
             Self.label_dtype == Self._Adapter._array_label_dtype
         ) and (

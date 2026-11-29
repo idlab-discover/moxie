@@ -158,6 +158,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
     comptime _domain = NumericListTarget[Self.E.Target]
     comptime _array_label_dtype = (
         Self._domain.dtype if Self._domain.supported else
+        DType.bool if Self.E.Target == nm.NDArray[DType.bool] else
         DType.float32 if Self.E.Target == _Float32Array else
         DType.float64 if Self.E.Target == Array else DType.int64
     )
@@ -333,7 +334,10 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                 for i in range(y.size):
                     var value = y[nm.Item(i)]
                     var label = value.cast[Self._array_label_dtype]()
-                    comptime if Self._array_label_dtype == DType.float32:
+                    comptime if Self._array_label_dtype == DType.bool:
+                        if value != 0.0 and value != 1.0:
+                            raise Error("ValueError: Boolean calibration labels must be 0 or 1")
+                    elif Self._array_label_dtype == DType.float32:
                         if label.cast[DType.float64]() != value:
                             raise Error("ValueError: label cannot be represented exactly as Float32")
                     labels[nm.Item(i)] = label

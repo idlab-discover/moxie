@@ -55,6 +55,7 @@ def _dense_numeric_classes[Target: Movable](labels: Target) raises -> Array:
             result[nm.Item(i)] = Domain.as_float64(values[i])
     else:
         comptime dtype = (
+            DType.bool if Target == nm.NDArray[DType.bool] else
             DType.int64 if Target == nm.NDArray[DType.int64] else
             DType.float32 if Target == nm.NDArray[DType.float32] else DType.float64
         )
@@ -92,7 +93,7 @@ def adapt_classifier[E: NumericClassifierClasses & Deinitable](
                 result[nm.Item(i)] = Domain.as_float64(values[i])
         else:
             comptime assert Target == ArrayTarget and E.ClassLabelDType in (
-                DType.int64, DType.float32, DType.float64,
+                DType.bool, DType.int64, DType.float32, DType.float64,
             ), "Calibration requires numeric class storage"
             var values = rebind_var[ArrayTarget](model.get_classes())
             if values.ndim != 1:

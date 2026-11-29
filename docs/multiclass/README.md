@@ -165,8 +165,8 @@ OutputCode accepts a caller-owned native random stream through a
 [fit overload](output_code.md#configuration-and-learned-state).
 OvR supports routing sample weights into [batch fit](one_vs_rest.md#batch-fit-metadata)
 and [incremental fit](one_vs_rest.md#incremental-fit-metadata).
-OvO supports sample-weight routing into [batch fit](one_vs_one.md#batch-fit-metadata)
-and [incremental fit](one_vs_one.md#incremental-fit-metadata).
+OvO supports row-group and sample-weight routing into [batch fit](one_vs_one.md#batch-fit-metadata)
+and sample-weight routing into [incremental fit](one_vs_one.md#incremental-fit-metadata).
 OutputCode supports [batch fit sample-weight routing](output_code.md#batch-fit-metadata).
 All three wrappers support numeric `ColumnTable` batch fits and record ordered
 feature names. See [named OvR inputs](one_vs_rest.md#named-inputs),

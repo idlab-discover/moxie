@@ -227,6 +227,45 @@ exactly. Coefficients and prediction responses use absolute and relative
 tolerances of `1e-5` for Float32 and `1e-6` for Float64 to allow for arithmetic
 and solver termination differences.
 
+### Typed coefficient accessors
+
+For a supervised dense estimator with fitted coefficients, bind a function with
+`coefficients=` on `DenseFeatureImportance`. Use the same adapter with
+SelectFromModel, RFE, or RFECV. The function receives the fitted model and
+returns an owned NuMojo coefficient vector `(n_features,)` or matrix
+`(n_outputs, n_features)`. This example reads the fitted coefficients of
+`LinearRegression`.
+
+```mojo
+import numojo as nm
+from moxie.feature_selection import DenseFeatureImportance, SelectFromModel
+from moxie.linear_model import LinearRegression
+
+comptime Model = LinearRegression[DType.float64]
+
+def coefficients(model: Model) raises -> nm.NDArray[DType.float64]:
+    return model.coef_.copy()
+
+comptime Adapter = DenseFeatureImportance[Model, DType.float64, coefficients=coefficients]
+var selector = SelectFromModel(Adapter(Model()), importance_getter="coef_")
+```
+
+The compile-time accessor replaces scikit-learn's Python callable or attribute
+lookup. Both `"auto"` and `"coef_"` select it. The same feature-width axis is
+used for vectors and matrices, and the selectors aggregate the matrix across
+outputs. Coefficients default to the input dtype. Pass
+`coefficient_dtype=DType.float64` for a Float64 accessor on Float32 inputs so
+selection retains the wider precision. The default threshold is the mean.
+Pass `l1_default=` with a function from the model to `Bool` to request the
+`1e-5` threshold when its configuration qualifies for the L1 default.
+
+Run `python tests/feature_selection/parity_linear_regression_importance.py --typed-coefficients`
+after assembling `builds/deps` to compare single- and multioutput regression
+through all three selectors to pinned scikit-learn. The harness checks supports,
+rankings, and CV feature counts exactly. The absolute and relative tolerances
+for coefficients, predictions, and scores are `3e-4` for Float32 and `1e-8` for
+Float64 to account for native and reference least-squares solver rounding.
+
 ### Feature-importance providers
 
 `DenseFeatureImportance[Estimator, dtype](model)` adapts supervised dense

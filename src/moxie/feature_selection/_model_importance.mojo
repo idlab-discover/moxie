@@ -37,10 +37,21 @@ trait SelectionEstimator(BaseEstimator, ImportanceProvider, Copyable, Deinitable
         return rebind_var[nm.NDArray[Self.selection_importance_dtype]](self.importances(getter))
 
 
+def _provider_dtype[E: SupervisedEstimator, dt: DType]() -> DType:
+    comptime if conforms_to(E, FeatureImportancesProvider):
+        comptime Provider = downcast[E, FeatureImportancesProvider]
+        return dt if Provider.FeatureImportances == nm.NDArray[dt] else DType.float64
+    else:
+        return dt
+
+
 struct DenseFeatureImportance[
-    E: FeatureImportancesProvider & SupervisedEstimator & Copyable & Deinitable,
+    E: SupervisedEstimator & Copyable & Deinitable,
     dt: DType,
     allow_nan: Bool = False,
+    coefficient_dtype: DType = dt,
+    coefficients: Optional[def(E) thin raises -> nm.NDArray[coefficient_dtype]] = None,
+    l1_default: Optional[def(E) thin -> Bool] = None,
 ](
     SelectionEstimator,
     SupervisedEstimator,
@@ -54,7 +65,7 @@ struct DenseFeatureImportance[
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     DecisionFunction where conforms_to(E, DecisionFunction),
 ) where conforms_to(E.Target, Copyable & Deinitable):
-    """Adapt a supervised dense estimator with a fitted importance vector."""
+    """Adapt a supervised dense estimator with fitted importances or coefficients."""
 
     comptime dtype = Self.dt
     comptime Input = nm.NDArray[Self.dtype]
@@ -66,16 +77,27 @@ struct DenseFeatureImportance[
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime Classes where conforms_to(Self.E, ClassifierClasses) = Self.Target
     comptime _Float64Vector = nm.NDArray[DType.float64]
-    comptime selection_importance_dtype = Self.dtype if Self.E.FeatureImportances == Self.Input else DType.float64
+    comptime selection_importance_dtype = (
+        Self.coefficient_dtype if Self.coefficients else _provider_dtype[Self.E, Self.dtype]()
+    )
 
     var model: Self.E
 
     def __init__(out self, var model: Self.E):
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
         comptime assert Self.E.Input == Self.Input, "selector and model input dtypes must match"
-        comptime assert Self.E.FeatureImportances == Self.Input or Self.E.FeatureImportances == Self._Float64Vector, (
-            "expected dense importances of the input dtype or Float64"
-        )
+        comptime if Self.coefficients:
+            comptime assert Self.coefficient_dtype == Self.dtype or Self.coefficient_dtype == DType.float64, (
+                "expected dense coefficients of the input dtype or Float64"
+            )
+        else:
+            comptime assert conforms_to(Self.E, FeatureImportancesProvider), (
+                "provide a typed coefficient accessor or a FeatureImportancesProvider model"
+            )
+            comptime Provider = downcast[Self.E, FeatureImportancesProvider]
+            comptime assert Provider.FeatureImportances == Self.Input or Provider.FeatureImportances == Self._Float64Vector, (
+                "expected dense importances of the input dtype or Float64"
+            )
         self.model = model^
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -176,25 +198,44 @@ struct DenseFeatureImportance[
         return values.contiguous().astype[target]()
 
     def selection_importances(self, getter: String = "auto") raises -> nm.NDArray[Self.selection_importance_dtype]:
-        if getter != "auto" and getter != "feature_importances_":
-            raise Error("ValueError: unsupported importance_getter; use a typed estimator adapter")
-        var values = self.model.get_feature_importances()
-        var vector = rebind_var[nm.NDArray[Self.selection_importance_dtype]](values^)
-        if vector.ndim != 1:
-            raise Error("ValueError: expected a rank-one feature importance vector")
-        return vector^
+        comptime if Self.coefficients:
+            comptime coefficients = Self.coefficients.value()
+            if getter != "auto" and getter != "coef_":
+                raise Error("ValueError: coefficient adapter expects auto or coef_")
+            if not self.__sklearn_is_fitted__():
+                raise Error("NotFittedError: underlying coefficient estimator is not fitted")
+            var values = coefficients(self.model)
+            if values.ndim != 1 and values.ndim != 2:
+                raise Error("ValueError: expected a coefficient vector or matrix")
+            return rebind_var[nm.NDArray[Self.selection_importance_dtype]](values^)
+        else:
+            if getter != "auto" and getter != "feature_importances_":
+                raise Error("ValueError: unsupported importance_getter; use a typed estimator adapter")
+            comptime Provider = downcast[Self.E, FeatureImportancesProvider]
+            var values = rebind[Provider](self.model).get_feature_importances()
+            var vector = rebind_var[nm.NDArray[Self.selection_importance_dtype]](values^)
+            if vector.ndim != 1:
+                raise Error("ValueError: expected a rank-one feature importance vector")
+            return vector^
 
-    def feature_importances(self) raises -> Self.Input:
-        var values = self.selection_importances()
+    def importances(self, getter: String) raises -> Self.Input:
+        var values = self.selection_importances(getter)
         comptime if Self.selection_importance_dtype == Self.dtype:
             return rebind_var[Self.Input](values^)
         else:
             return Self._cast[Self.dtype](values)
 
+    def feature_importances(self) raises -> Self.Input:
+        return self.importances("auto")
+
     def n_features(self) raises -> Int:
-        return self.selection_importances().shape[0]
+        var values = self.selection_importances()
+        return values.shape[values.ndim - 1]
 
     def uses_l1_threshold(self) -> Bool:
+        comptime if Self.l1_default:
+            comptime l1_default = Self.l1_default.value()
+            return l1_default(self.model)
         return False
 
     def allows_nan(self) -> Bool:

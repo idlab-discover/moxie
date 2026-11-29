@@ -71,9 +71,9 @@ struct ClassifierAdapter[
         Self._declared_label_dtype.is_integral()
         and Self.Label == Scalar[Self._declared_label_dtype]
     )
-    # Resolve floating dtypes and native Int lists before comparing scalar aliases.
+    # Resolve string labels, floating dtypes and native Int lists before comparing scalar aliases.
     comptime uses_integer_sentinel = (
-        False if Self._declared_label_dtype.is_floating_point() else (
+        False if Self.Label == String or Self._declared_label_dtype.is_floating_point() else (
             True if Self.E.Target == List[Int] else (
                 False if Self._typed_integral_labels else Self.Label == Int
             )

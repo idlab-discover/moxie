@@ -101,6 +101,15 @@
         "moxie.frozen._base": {
           "file": "src/moxie/frozen/_base.mojo"
         },
+        "moxie.frozen._frozen": {
+          "file": "src/moxie/frozen/_frozen.mojo"
+        },
+        "moxie._pipeline_contracts": {
+          "file": "src/moxie/_pipeline_contracts.mojo"
+        },
+        "moxie.compose._base": {
+          "file": "src/moxie/compose/_base.mojo"
+        },
         "moxie._calibration_cv": {
           "file": "src/moxie/_calibration_cv.mojo"
         },

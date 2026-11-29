@@ -120,6 +120,8 @@ trait ProbabilisticEstimatorAdapter(Copyable, Movable):
     """Typed self-training composition, with configuration-only cloning."""
     comptime Input: Movable
     comptime Label: Copyable & Equatable & Deinitable
+    # Mojo 1.0 needs a concrete value to resolve Target for scalar aliases.
+    comptime uses_integer_sentinel: Bool = Self.Label == Int
 
     def clone_unfitted(self) raises -> Self:
         ...

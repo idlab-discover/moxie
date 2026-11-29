@@ -107,8 +107,7 @@ struct SelfTrainingClassifier[
     dtype: DType = (
         DType.float32 if E.Input == NDArray[DType.float32] else DType.float64
     ),
-    # Mojo 1.0 can require an explicit value to resolve Target for scalar aliases.
-    integer_sentinel: Bool = E.Label == Int,
+    integer_sentinel: Bool = E.uses_integer_sentinel,
 ](
     Copyable, Movable, SupervisedEstimator,
     Predictor where conforms_to(E, PredictingEstimatorAdapter),

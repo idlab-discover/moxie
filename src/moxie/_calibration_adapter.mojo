@@ -19,7 +19,7 @@ from .discriminant_analysis import (
     LinearDiscriminantAnalysis,
     QuadraticDiscriminantAnalysis,
 )
-from .frozen import FrozenEstimator
+from .frozen import FrozenEstimator, FrozenEstimatorAPI
 from .linear_model import LogisticRegression
 from .naive_bayes import (
     BernoulliNB,
@@ -28,7 +28,7 @@ from .naive_bayes import (
     GaussianNB,
     MultinomialNB,
 )
-from .pipeline import Pipeline
+from .pipeline import Pipeline, PipelineEstimator
 from .svm import SVC
 from .svm._linear import LinearSVC
 
@@ -259,6 +259,25 @@ def adapt_classifier[dtype: DType, label_dtype: DType](
         return _dense_numeric_classes(model.get_classes())
 
     return ClassifierCalibrationAdapter(estimator^, classes, "LogisticRegression")
+
+
+def adapt_classifier[E: NumericClassifierClasses & Deinitable](
+    var estimator: E,
+) -> ClassifierCalibrationAdapter[E] where (
+    E.Target == nm.NDArray[E.ClassLabelDType]
+    and conforms_to(E.Target, Deinitable)
+    and not conforms_to(E, _BuiltinNaiveBayesClassifier)
+    and not conforms_to(E, FrozenEstimatorAPI)
+    and not conforms_to(E, PipelineEstimator)
+    and E != LogisticRegression[DType.float32, E.ClassLabelDType]
+    and E != LogisticRegression[DType.float64, E.ClassLabelDType]
+):
+    """Calibrate a dense numeric classifier through its ordered class metadata."""
+    def classes(model: E) raises -> Array:
+        return _dense_numeric_classes(model.get_classes())
+
+    comptime info = reflect[E]
+    return ClassifierCalibrationAdapter(estimator^, classes, String(info.base_name()))
 
 
 def adapt_classifier[Label: Copyable & Comparable & Deinitable](

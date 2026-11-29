@@ -129,6 +129,41 @@ def errors[dtype: DType]() raises:
     assert_equal(model.components_.shape[0], 2)
 
 
+def check_fitted_copy[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(5, 3))
+    var model = BernoulliRBM[dtype](2, batch_size=2, n_iter=2, random_state=42)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.copy().transform(X)
+
+    _ = model.fit(X)
+    _ = model.gibbs(X)
+    var snapshot = model.copy()
+    assert_equal(snapshot.get_n_features_in(), 3)
+    assert_equal(snapshot.get_params().random_state.value(), 42)
+    var model_samples = model.gibbs(X)
+    var copy_samples = snapshot.gibbs(X)
+    for i in range(model_samples.size):
+        assert_equal(copy_samples.unsafe_get(i), model_samples.unsafe_get(i))
+
+    var component = model.components_.unsafe_get(0)
+    var hidden_bias = model.intercept_hidden_.unsafe_get(0)
+    var visible_bias = model.intercept_visible_.unsafe_get(0)
+    var particle = model.h_samples_.unsafe_get(0)
+    assert_equal(snapshot.components_.unsafe_get(0), component)
+    assert_equal(snapshot.intercept_hidden_.unsafe_get(0), hidden_bias)
+    assert_equal(snapshot.intercept_visible_.unsafe_get(0), visible_bias)
+    assert_equal(snapshot.h_samples_.unsafe_get(0), particle)
+
+    snapshot.components_.unsafe_set(0, 123)
+    snapshot.intercept_hidden_.unsafe_set(0, 123)
+    snapshot.intercept_visible_.unsafe_set(0, 123)
+    snapshot.h_samples_.unsafe_set(0, 123)
+    assert_equal(model.components_.unsafe_get(0), component)
+    assert_equal(model.intercept_hidden_.unsafe_get(0), hidden_bias)
+    assert_equal(model.intercept_visible_.unsafe_get(0), visible_bias)
+    assert_equal(model.h_samples_.unsafe_get(0), particle)
+
+
 def check_promoted_input() raises:
     var X = zeros[DType.float32](Shape(5, 3))
     var model = BernoulliRBM[DType.float64](2, batch_size=2, random_state=42)
@@ -184,6 +219,8 @@ def main() raises:
     errors[DType.float32]()
     check[DType.float64]()
     check[DType.float32]()
+    check_fitted_copy[DType.float64]()
+    check_fitted_copy[DType.float32]()
     check_promoted_input()
     check_named_params[DType.float64]()
     check_named_params[DType.float32]()

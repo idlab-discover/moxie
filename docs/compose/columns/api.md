@@ -169,6 +169,13 @@ reordered inputs and missing and unseen categories. Feature names,
 `output_indices_`, and one-hot values match exactly. The numeric maps use
 `1e-12` absolute and relative tolerance for the well-conditioned fixture.
 
+The [mixed BernoulliRBM contract](../../../tests/compose/columns/mixed_rbm.mojo)
+combines median imputation and a seeded `BernoulliRBM` with dense one-hot
+encoding. It checks labeled Float64 output and feature names such as
+`num__bernoullirbm0` through reordered inference columns. The pinned
+comparison checks feature names, output spans and one-hot values exactly
+and allows `1e-12` absolute and relative error for hidden probabilities.
+
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in
 declaration order. Negative `n_jobs` uses logical CPUs, not joblib affinity/quota

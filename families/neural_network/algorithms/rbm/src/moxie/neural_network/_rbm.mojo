@@ -171,7 +171,9 @@ struct RBMParams(Copyable, Movable):
     var random_state: Optional[Int]
 
 
-struct BernoulliRBM[dtype: DType = DType.float64](RBMTransformer, RBMSampling, FeatureNamesOut, InputFeatureCount, Movable):
+struct BernoulliRBM[dtype: DType = DType.float64](
+    RBMTransformer, RBMSampling, FeatureNamesOut, InputFeatureCount, Copyable,
+):
     """Dense RBM. Integer seeds or explicitly borrowed mutable RNG contexts."""
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]

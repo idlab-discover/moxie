@@ -20,7 +20,8 @@ from moxie.feature_selection import (
     DenseSupervisedCV, FeatureCount, LarsImportance, LassoLarsImportance,
     RFE, RFECV, SelectFromModel, SequentialCV,
 )
-from moxie.linear_model import Lars, LassoLars
+from moxie.linear_model import Lars, LarsCV, LassoLars, LassoLarsCV, LinearCV
+from moxie.feature_selection import LarsCVImportance, LassoLarsCVImportance
 
 def dump[dtype: DType](values: nm.NDArray[dtype]) raises:
     print(values.ndim)
@@ -43,24 +44,33 @@ def pinned_estimators():
     recursive = oracle.load_pinned(elimination)
     oracle.pinned_code(models.Lars.fit, linear)
     oracle.pinned_code(models.LassoLars.fit, linear)
+    oracle.pinned_code(models.LarsCV.fit, linear)
+    oracle.pinned_code(models.LassoLarsCV.fit, linear)
     oracle.pinned_code(selection.SelectFromModel.fit, from_model)
     oracle.pinned_code(recursive.RFE.fit, elimination)
     oracle.pinned_code(recursive.RFECV.fit, elimination)
     assert selection._get_feature_importances is shared._get_feature_importances
     assert recursive._get_feature_importances is shared._get_feature_importances
-    return (models.Lars, models.LassoLars), selection.SelectFromModel, recursive
+    return (models.Lars, models.LassoLars, models.LarsCV, models.LassoLarsCV), selection.SelectFromModel, recursive
 
 
 def fixture(dtype, model_class, select_from_model, elimination):
     name = model_class.__name__
-    lasso = name == "LassoLars"
-    config = "alpha=0.04" if lasso else "n_nonzero_coefs=4"
-    model = model_class(**({"alpha": 0.04} if lasso else {"n_nonzero_coefs": 4}))
+    cross_validated = name.endswith("CV")
+    if cross_validated:
+        config = "cv=LinearCV(3)"
+        model = model_class(cv=3)
+    elif name == "LassoLars":
+        config = "alpha=0.04"
+        model = model_class(alpha=0.04)
+    else:
+        config = "n_nonzero_coefs=4"
+        model = model_class(n_nonzero_coefs=4)
     rng = np.random.default_rng(71)
     X = rng.normal(size=(36, 4)).astype(dtype)
     y = X @ np.array([[4, -2.2], [-1.4, 3.9], [0.7, 0.45], [-0.35, 0.6]], dtype=dtype)
     y += rng.normal(0, 0.08, y.shape).astype(dtype)
-    if not lasso:
+    if name != "LassoLars":
         y = y[:, 0].copy()
     weights = np.linspace(0.25, 1.75, len(X), dtype=dtype)
     lines = [
@@ -108,6 +118,14 @@ def fixture(dtype, model_class, select_from_model, elimination):
     add("_ = fresh.set_params(params)")
     add("assert_false(fresh.get_params().fit_intercept)")
     add("assert_equal(adapter.get_params().fit_intercept, True)")
+    if cross_validated:
+        dump("adapter.model.coef_", model.coef_)
+        add("print(adapter.model.alpha_)")
+        expected.append(model.alpha_)
+        add("var multioutput = nm.zeros[dtype](nm.Shape(X.shape[0], 2))")
+        add('with assert_raises(contains="one-column target"):')
+        add("    _ = adapter.fit(X, multioutput)")
+        dump('adapter.importances("coef_")', model.coef_)
 
     selection = select_from_model(model).fit(X, y)
     add("var prefit = SelectFromModel(adapter.copy(), prefit=True)")

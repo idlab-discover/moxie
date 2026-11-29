@@ -51,23 +51,30 @@ for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "Cate
     model_type = getattr(nb, name)
     io.pinned_code(model_type.fit, NB)
     frozen_base = model_type().fit(train, train_y)
+    variants = [("", False, np.float64), ("/frozen", True, np.float64)]
+    if name == "GaussianNB":
+        variants.append(("/float32", False, np.float32))
     for method in ("sigmoid", "isotonic"):
-        for frozen in (False, True):
-            case = f"{name}{'/frozen' if frozen else ''}/{method}"
+        for variant, frozen, dtype in variants:
+            case = f"{name}{variant}/{method}"
             estimator = frozen_module.FrozenEstimator(frozen_base) if frozen else model_type()
             model = calibration.CalibratedClassifierCV(estimator, method=method, cv=2)
-            model.fit(X, y, sample_weight=weights)
+            model.fit(X.astype(dtype), y, sample_weight=weights)
+            query_input = query.astype(dtype)
             cases = [case]
             if frozen and name == "GaussianNB":
                 cases.append(f"{name}/frozen_adapter/{method}")
             for ident in cases:
                 native = actual.pop(ident)
                 io.close(native["classes"], model.classes_, 0, 0, ident)
-                io.close(native["predictions"], model.predict(query), 0, 0, ident)
+                io.close(native["predictions"], model.predict(query_input), 0, 0, ident)
                 # Sigmoid convergence permits small optimizer differences.
                 tolerance = 1e-7 if method == "sigmoid" else 1e-12
+                if dtype == np.float32:
+                    # Gaussian moment accumulation and probability rounding are Float32.
+                    tolerance = 3e-5
                 error = io.close(
-                    native["probabilities"], model.predict_proba(query), 0, tolerance, ident,
+                    native["probabilities"], model.predict_proba(query_input), 0, tolerance, ident,
                 )
                 if frozen:
                     io.close(

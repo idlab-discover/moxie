@@ -165,10 +165,13 @@ _ = calibrated.fit(X_calibration, y_calibration)
 The generic overload supports fitted classifiers with Float32 or Float64
 NDArray features and responses. It prefers decision scores when both
 response traits are available. The adapter converts features to Float32
-before calling a Float32 classifier, then widens Float32 responses to
-Float64 for calibration. Calibration targets, sample weights and calibrated
+before requesting responses from a Float32 classifier, then widens those
+responses to Float64 for calibration. Calibration targets, sample weights and calibrated
 probabilities remain Float64. Widened Float32 probability rows use an
 absolute sum tolerance of `1.001e-5` to account for rounding in the classifier.
+Use `adapt_classifier(GaussianNB[dtype=DType.float32]())` to fit and calibrate
+Float32 GaussianNB in cross-validation with the default integer label domain.
+The adapter converts each training matrix to Float32 before fitting.
 The adapter reads class labels in the order
 returned by `get_classes()`. Class storage can be a supported numeric list or a
 one-dimensional Int64, Float32 or Float64 NDArray. Labels must be integral

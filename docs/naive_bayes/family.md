@@ -300,13 +300,15 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   `exploit_incremental_learning=True` drives `partial_fit` through an
   `IncrementalCVAdapter`. See `notebooks/naive_bayes/plot_learning_curve.ipynb`.
 - `moxie.calibration.adapt_classifier` wraps all five default Naive Bayes
-  specializations for `CalibratedClassifierCV`. For example, use
+  specializations and `GaussianNB[dtype=DType.float32]` for
+  `CalibratedClassifierCV`. For example, use
   `CalibratedClassifierCV(adapt_classifier(BernoulliNB()), cv=2)`.
-  The adapter accepts Float64 features and exactly representable integral
-  labels in a Float64 vector. It converts targets to the native `List[Int]`
-  domain, forwards optional weights, and uses probabilities in fitted class
-  order. Pass a fitted `FrozenEstimator` handle to calibrate on separate
-  data while preserving its fitted state.
+  Calibration accepts Float32 or Float64 features and exactly representable
+  integral labels in a Float64 vector. It converts features to the classifier's
+  dtype before training and prediction, converts targets to the native
+  `List[Int]` domain, and forwards optional weights. Calibrated probabilities
+  are Float64 in fitted class order. Pass a fitted `FrozenEstimator` handle
+  to calibrate on separate data while preserving its fitted state.
   See [the calibration contract](../calibration/family.md#classifier-adapter).
 
 ## Named dense inputs

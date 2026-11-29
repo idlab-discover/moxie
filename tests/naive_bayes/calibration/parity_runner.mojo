@@ -18,7 +18,7 @@ from moxie.naive_bayes import (
 )
 from parity_io import Fixture, ResultLine, fixture_lines
 
-def compare[E: CalibrationEstimator](
+def compare[E: CalibrationEstimator, //, float32_features: Bool = False](
     var adapter: E, name: String, fixture: Fixture, frozen: Bool = False,
 ) raises:
     var X = fixture.array[DType.float64]("X")
@@ -41,13 +41,20 @@ def compare[E: CalibrationEstimator](
 
     for method in ["sigmoid", "isotonic"]:
         var model = CalibratedClassifierCV(adapter.copy(), method=method, cv=2)
-        _ = model.fit(X, y, sample_weight=weights.copy())
+        var result = ResultLine(String(name, "/", method))
+        comptime if float32_features:
+            var features = X.astype[DType.float32]()
+            var samples = query.astype[DType.float32]()
+            _ = model.fit(features, y, sample_weight=weights.copy())
+            result.add("probabilities", model.predict_proba(samples))
+            result.add("predictions", model.predict(samples))
+        else:
+            _ = model.fit(X, y, sample_weight=weights.copy())
+            result.add("probabilities", model.predict_proba(query))
+            result.add("predictions", model.predict(query))
         assert_equal(len(model.calibrated_classifiers_), 1 if frozen else 2)
         assert_equal(model.estimator.__sklearn_is_fitted__(), frozen)
-        var result = ResultLine(String(name, "/", method))
         result.add("classes", model.classes_)
-        result.add("probabilities", model.predict_proba(query))
-        result.add("predictions", model.predict(query))
         if frozen:
             var base = adapter.response(query)
             var fitted = model.calibrated_classifiers_[0].estimator.response(query)
@@ -63,6 +70,9 @@ def main() raises:
     assert_equal(len(lines), 1)
     var fixture = Fixture(lines[0])
     compare(adapt_classifier(GaussianNB()), "GaussianNB", fixture)
+    compare[float32_features=True](
+        adapt_classifier(GaussianNB[dtype=DType.float32]()), "GaussianNB/float32", fixture,
+    )
     compare(adapt_classifier(MultinomialNB()), "MultinomialNB", fixture)
     compare(adapt_classifier(ComplementNB()), "ComplementNB", fixture)
     compare(adapt_classifier(BernoulliNB()), "BernoulliNB", fixture)

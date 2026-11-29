@@ -73,9 +73,11 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
 ```
 
 The fixture covers the five default classifiers with `cv=2`, both fitted
-per fold and frozen on separate training data. Class order and predictions
+per fold and frozen on separate training data. It also uses Float32 features
+with `GaussianNB[dtype=DType.float32]` in both folds. Class order and predictions
 are exact. Probability tolerances allow sigmoid optimizer differences and
-rounding in Naive Bayes and isotonic interpolation.
+rounding in Naive Bayes and isotonic interpolation. The Float32 cases use a
+`3e-5` absolute probability tolerance.
 
 The pre-migration family baseline failed at compilation against current Moxie
 traits, so no passing native or parity baseline is claimed. The implementations

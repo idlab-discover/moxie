@@ -80,7 +80,8 @@ Use `pixi run feature-selection-build`, `pixi run feature-selection-test` and
 running unrelated families. These include the real decomposition adapter and
 both isolated consumers. Focused diagnostic checks are not substitutes.
 
-Sparse support, Python metadata routing, container output, warning transport,
-and dynamic reflection remain deferred as described in [scope](scope.md).
+See [VarianceThreshold](variance.md) for native configurable array and table
+output. See [scope](scope.md) for the remaining binding gaps and the sparse
+deferral.
 Broader numerical and estimator-wrapper parity remains separate from fluent
 return compatibility.

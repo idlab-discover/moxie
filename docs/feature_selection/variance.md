@@ -39,9 +39,28 @@ of the fitted selector, learned attributes are accessors (`variances_()`, `n_fea
 `fit_named(X, y, names)` supplies names explicitly. The ignored `y` accepts an
 optional native array. A failed fit preserves the previous fitted state; sklearn
 can leave partially updated attributes after failure. This transactional native
-behavior is intentional and tested. Python warnings, metadata routing, dataframe
-output, integer/object arrays and cross-dtype transform calls are not provided.
+behavior is intentional and tested. Python warnings, metadata routing,
+integer/object arrays and cross-dtype transform calls are not provided.
 Sparse input remains deferred; no implicit densification is performed.
+
+`set_output(transform="table")` selects owned `ColumnTable[dtype]` output
+from `transform_output` and `fit_transform_output`. These methods return a
+`Variant[NDArray[dtype], ColumnTable[dtype]]`. The initial and `"default"`
+mode return an array. Omitting `transform` leaves the current mode in place.
+`transform_table` and `fit_transform_table` always return a table. The plain
+`transform` and `fit_transform` methods have statically typed array results.
+The native `"table"` option corresponds to sklearn's labeled dataframe modes.
+A transformer-only pipeline exposes these output methods when
+`VarianceThreshold` is its final step.
+
+`fit` and the table/output methods accept dense numeric `ColumnTable` inputs
+with unique column names.
+Fitting a table records its column names. Later table inputs must match those
+names in order. Fitting an array generates `x0`, `x1`, and subsequent names for
+the labeled output. Output names follow the support in input feature order.
+If the threshold changes after fitting and drops every column, the table keeps
+the original row count with an empty schema. Configuration clones preserve
+the output mode.
 
 The implementation composes approved NuMojo sum, finite subtraction and
 multiplication on one compact Float64 column at a time. It does not call
@@ -64,5 +83,9 @@ allow rtol=1e-10 and atol=1e-12 for reduction-order differences. NaN and infinit
 locations must match. The runner compiles bounded batches under the shared
 compiler limits and saves generated sources, expected values and native output
 under `builds/variance-parity-source`. After assembly, run the focused comparison
-with `pixi run python tests/parity_variance.py`. These fixtures do not certify
-arbitrary ill-conditioned inputs or full Python estimator parity.
+with `python tests/feature_selection/parity_variance.py` in the locked
+environment. Run `python tests/feature_selection/parity_variance_output.py`
+with pandas and the source-built sklearn oracle on the Python import path.
+The test verifies the installed oracle's source hashes against the pinned
+checkout and compares native output names, row counts, container selection and
+values exactly for Float32 and Float64.

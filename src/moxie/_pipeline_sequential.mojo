@@ -28,7 +28,8 @@ from moxie._pipeline_contracts import (
 )
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
-    FitMetadataRequestProvider, FitScoreMetadataRequestProvider, FitWeightRouter, MetadataRequest,
+    FitMetadataRequestProvider, FitScoreMetadataRequestProvider, FitTransformWeightRouter,
+    FitWeightRouter, MetadataRequest,
     InverseTransformCopyRequestProvider, MutableTransformCopyRequestProvider,
     MutableTransformOutputCopyRequestProvider,
     MutableTransformTableCopyRequestProvider,
@@ -222,21 +223,6 @@ def _resolve_fit_weight[W: Copyable & Deinitable](
     return False
 
 
-trait _FitTransformWeightRouter(FitTransformer):
-    """Resolve fit weights for a composite prefix that produces training features."""
-
-    comptime FitMetadataWeight: Copyable & Deinitable
-
-    def _append_fit_weight_requests(self, mut requests: List[SampleWeightRequest]):
-        ...
-
-    def _fit_transform_with_parent_weights(
-        mut self, X: Self.Input, y: Optional[Self.Target],
-        metadata: Dict[String, Self.FitMetadataWeight],
-    ) raises -> Self.Transformed:
-        ...
-
-
 trait _LabeledTrainingCopyRouter(LabeledTransformer):
     def _fit_transform_table_with_copy(
         mut self, X: Self.Input, y: Optional[Self.Target],
@@ -426,7 +412,7 @@ def _project_mutable_step_with_copy[Step: TransformerMixin](
 
 
 comptime _RoutesPrefixFitWeight[P: TransformerMixin] = (
-    conforms_to(P, _FitTransformWeightRouter)
+    conforms_to(P, FitTransformWeightRouter)
     or (conforms_to(P, FitMetadataRequestProvider) and (
         conforms_to(P, WeightedFitTransformer) or conforms_to(P, WeightedUnsupervisedEstimator)
     ))
@@ -442,7 +428,7 @@ comptime _RoutesFitWeights[P: TransformerMixin, E: SupervisedEstimator] = (
     or conforms_to(E, _FitWeightRoutingPipeline) or conforms_to(E, FitWeightRouter)
 )
 comptime _PrefixFitWeight[P: TransformerMixin] = (
-    P.FitMetadataWeight if conforms_to(P, _FitTransformWeightRouter) else (
+    P.FitMetadataWeight if conforms_to(P, FitTransformWeightRouter) else (
         P.FitTransformWeight if conforms_to(P, WeightedFitTransformer) else (
             P.FitWeight if conforms_to(P, WeightedUnsupervisedEstimator) else Int
         )
@@ -992,8 +978,9 @@ struct Pipeline[
     def _append_fit_weight_requests(
         self, mut requests: List[SampleWeightRequest],
     ) where conforms_to(Self, _FitWeightRoutingPipeline):
-        comptime if conforms_to(Self.P, _FitTransformWeightRouter):
-            self.transformer._append_fit_weight_requests(requests)
+        comptime if conforms_to(Self.P, FitTransformWeightRouter):
+            for request in self.transformer.get_fit_weight_requests():
+                requests.append(request.copy())
         elif Self.RoutesPrefixFitWeight and conforms_to(Self.P, FitMetadataRequestProvider):
             requests.append(self.transformer.get_metadata_routing())
         comptime if conforms_to(Self.E, _FitWeightRoutingPipeline):
@@ -1013,11 +1000,9 @@ struct Pipeline[
     ) raises -> Bool where conforms_to(Self, _FitWeightRoutingPipeline):
         self._validate_names()
         var unset = False
-        comptime if conforms_to(Self.P, _FitTransformWeightRouter):
-            var requests = List[SampleWeightRequest]()
-            self.transformer._append_fit_weight_requests(requests)
+        comptime if conforms_to(Self.P, FitTransformWeightRouter):
             var prefix_keys = List[Optional[String]]()
-            for request in requests:
+            for request in self.transformer.get_fit_weight_requests():
                 if _resolve_fit_weight(request, metadata, used, prefix_keys):
                     unset = True
             keys.append(None)
@@ -1107,7 +1092,7 @@ struct Pipeline[
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
         key: Optional[String],
     ) raises -> Self.P.Transformed where conforms_to(Self.Target, Copyable & Deinitable):
-        comptime if conforms_to(Self.P, _FitTransformWeightRouter):
+        comptime if conforms_to(Self.P, FitTransformWeightRouter):
             comptime assert W == Self.PrefixWeight, (
                 "Pipeline.fit metadata requires matching sample-weight types"
             )
@@ -1118,9 +1103,9 @@ struct Pipeline[
                 )
             else:
                 comptime assert conforms_to(Self.P, UnsupervisedEstimator), "pipeline target types must match"
-            return self.transformer._fit_transform_with_parent_weights(
+            return self.transformer.fit_transform_with_routed_weights(
                 X, rebind[Optional[Self.P.Target]](target),
-                rebind[Dict[String, Self.P.FitMetadataWeight]](metadata),
+                metadata,
             )
         elif Self.RoutesPrefixFitWeight:
             comptime assert W == Self.PrefixWeight, (

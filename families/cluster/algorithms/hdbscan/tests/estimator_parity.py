@@ -259,6 +259,25 @@ def main():
             "algorithm": backend, "n_jobs": jobs, "min_cluster_size": 2,
             "min_samples": 3, "store_centers": "both", "alpha": 1.25,
         }))
+    weighted_metrics = (
+        ("braycurtis", "brute"), ("canberra", "brute"), ("chebyshev", "brute"),
+        ("sqeuclidean", "auto"), ("sqeuclidean", "brute"),
+    )
+    # Signed data differentiates brute Bray–Curtis from the tree formula.
+    # Zero weight excludes the feature with the widest between-group spread.
+    weighted_rows = groups * [1., 10., 1.]
+    weighted_rows[::4, 0] = 0.
+    for (metric, backend), jobs in itertools.product(weighted_metrics, (1, 2)):
+        cases.append(("weighted_distance", weighted_rows, {
+            "metric": metric, "metric_params": {"w": [3., 0., 0.25]},
+            "algorithm": backend, "n_jobs": jobs, "min_samples": 3,
+            "store_centers": "both", "alpha": 1.25,
+        }))
+    for metric in ("canberra", "chebyshev", "sqeuclidean"):
+        cases.append(("zero_weights", weighted_rows, {
+            "metric": metric, "metric_params": {"w": [0.] * 3},
+            "algorithm": "brute", "allow_single_cluster": True,
+        }))
     for backend in ("auto", "kd_tree", "ball_tree"):
         cases.append(("infinity_alias", groups, {
             "metric": "infinity", "algorithm": backend, "store_centers": "centroid",
@@ -375,6 +394,24 @@ def main():
     ) + (
         ({"metric": "p", "metric_params": {"p": 3.}, "store_centers": "medoid"},
          ValueError, "pairwise distances"),
+    )
+    metric_errors += tuple(
+        ({"metric": metric, "algorithm": "brute", "metric_params": {"w": weights}},
+         ValueError, message)
+        for metric in ("braycurtis", "canberra", "chebyshev", "sqeuclidean")
+        for weights, message in (
+            ([1., -2., 3.], "finite and nonnegative"), ([1., 2.], "match features"),
+        )
+    )
+    metric_errors += tuple(
+        ({"metric": metric, "algorithm": algorithm, "metric_params": {"w": [3., 0., .25]}},
+         TypeError, f"TypeError: {backend} {metric} does not accept feature weights")
+        for metric, algorithm, backend in (
+            ("braycurtis", "auto", "ball_tree"), ("canberra", "auto", "ball_tree"),
+            ("chebyshev", "auto", "kd_tree"), ("braycurtis", "ball_tree", "ball_tree"),
+            ("canberra", "ball_tree", "ball_tree"), ("chebyshev", "ball_tree", "ball_tree"),
+            ("chebyshev", "kd_tree", "kd_tree"),
+        )
     )
     for (options, reference_error, message), dtype in itertools.product(
         metric_errors, float32_and_float64

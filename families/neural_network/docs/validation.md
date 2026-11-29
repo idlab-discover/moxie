@@ -74,10 +74,22 @@ training loss, packed gradient, test probabilities and mesh probabilities at
 the native fitted parameters against pinned scikit-learn on all 15 panels.
 The gradient check uses the respective scaler outputs and holds the fitted
 parameters fixed, with absolute and relative tolerances of `2e-12` for
-Float64 preprocessing and backpropagation rounding. Independent
-full-budget fits check exact iteration counts and test labels, and compare
-training loss and test and mesh probabilities. They cover moons and circles
-at the two largest regularization strengths and the linearly separable
+Float64 preprocessing and backpropagation rounding.
+
+Shorter fits restart from the same seed on both sides and check exact
+iteration counts at limits of 6, 12, 24, 48 and 96 for all 15 panels. At the
+four limits through 48, they also check training loss and test probabilities
+with relative tolerance `2e-10` and absolute tolerance `2e-11`. The
+probability check at 48 uses absolute tolerance `4e-10` for accumulated
+rounding across independent fits. The largest difference observed at that
+limit across the single-threaded OpenBLAS Haswell and Nehalem oracle runs
+was `2.98e-10`. The notebook reports the numerical differences at each
+limit, including 96, and identifies the panel with the largest test
+probability difference.
+
+Independent full-budget fits check exact iteration counts and test labels,
+and compare training loss and test and mesh probabilities. They cover moons
+and circles at the two largest regularization strengths and the linearly separable
 dataset at alpha `sqrt(10)`. The latter uses a probability absolute tolerance
 of `2e-8` to cover the drift observed across OpenBLAS dispatch and independent
 solves. All other probability and loss comparisons between independent fits

@@ -160,6 +160,7 @@ def _check_gaussian_state[dtype: DType](model: GaussianMixture[dtype]) raises:
         raise Error("ModelSchemaError: invalid GaussianMixture convergence warning")
     _check_precision_matrices(
         kind, features, model.covariances_, model.precisions_, model.precisions_cholesky_,
+        check_full_covariance_symmetry=kind == "full",
     )
 
 
@@ -174,6 +175,7 @@ def _c_order[dtype: DType](array: NDArray[dtype]) raises -> NDArray[dtype]:
 def _check_precision_matrices[dtype: DType](
     kind: String, features: Int, stored_covariances: NDArray[dtype],
     stored_precisions: NDArray[dtype], stored_factor: NDArray[dtype],
+    *, check_full_covariance_symmetry: Bool = False,
 ) raises:
     var covariances = _c_order(stored_covariances)
     var precisions = _c_order(stored_precisions)
@@ -193,6 +195,8 @@ def _check_precision_matrices[dtype: DType](
                     raise Error("ModelSchemaError: invalid mixture factor triangle")
     var covariance_factor = compute_precision_cholesky(covariances, kind)
     var reconstructed = precisions_from_cholesky(factor, kind)
+    if check_full_covariance_symmetry:
+        _check_gaussian_full_covariance_symmetry(covariances, width)
     for start in range(0, factor.size, block):
         for row in range(width):
             var row_norm = sqrt(Float64(precisions.unsafe_get(start + row * width + row)))
@@ -207,6 +211,27 @@ def _check_precision_matrices[dtype: DType](
                 var stored_factor = Float64(factor.unsafe_get(index))
                 if not isfinite(expected_factor) or abs(expected_factor - stored_factor) / row_norm > epsilon:
                     raise Error("ModelSchemaError: mixture covariance and precision factor disagree")
+
+
+def _check_gaussian_full_covariance_symmetry[dtype: DType](
+    covariances: NDArray[dtype], width: Int,
+) raises:
+    # The centered weighted products can differ between triangles after
+    # rounding. Scale by the feature standard deviations to allow rounding
+    # even when the off-diagonal terms nearly cancel. Cholesky has already
+    # checked the lower triangle; sampling also uses the upper triangle.
+    comptime MIN_NORMAL = 1.1754943508222875e-38 if dtype == DType.float32 else 2.2250738585072014e-308
+    var tolerance = 32 * dtype_eps[dtype]()
+    for start in range(0, covariances.size, width * width):
+        for row in range(1, width):
+            var row_std = sqrt(Float64(covariances.unsafe_get(start + row * width + row)))
+            for col in range(row):
+                var col_std = sqrt(Float64(covariances.unsafe_get(start + col * width + col)))
+                var lower = Float64(covariances.unsafe_get(start + row * width + col))
+                var upper = Float64(covariances.unsafe_get(start + col * width + row))
+                var scale = max(row_std * col_std, Float64(MIN_NORMAL))
+                if abs(lower - upper) > tolerance * scale:
+                    raise Error("ModelSchemaError: asymmetric GaussianMixture full covariance")
 
 
 struct GaussianMixtureSchema[dtype: DType = DType.float64](ModelSchema):

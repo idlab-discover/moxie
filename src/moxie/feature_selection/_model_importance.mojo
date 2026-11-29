@@ -59,6 +59,7 @@ struct DenseFeatureImportance[
     SupervisedScorer where conforms_to(E, SupervisedScorer),
     Predictor where conforms_to(E, Predictor),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
+    ClassifierClasses where conforms_to(E, ClassifierClasses),
     SelectionClassLabels where conforms_to(E, ClassifierClasses),
     RegressorMixin where conforms_to(E, RegressorMixin),
     ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
@@ -193,6 +194,9 @@ struct DenseFeatureImportance[
         return self.model.decision_function(rebind[Self.E.Input](X))
 
     def classes_(self) raises -> Self.Classes where conforms_to(Self.E, ClassifierClasses):
+        return self.get_classes()
+
+    def get_classes(self) raises -> Self.Target where conforms_to(Self.E, ClassifierClasses):
         return self.model.get_classes()
 
     @staticmethod

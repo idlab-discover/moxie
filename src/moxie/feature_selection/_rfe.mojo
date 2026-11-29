@@ -5,7 +5,7 @@ from std.iter import downcast
 from std.utils import Variant
 from std.math import isfinite
 from moxie.compose._table import ColumnTable
-from moxie.base import ConfigurableTransformOutput, LabeledTransformer, InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
+from moxie.base import ClassifierClasses, ConfigurableTransformOutput, LabeledTransformer, InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
 from moxie.base import ProbabilityAvailability
 from moxie.warnings import FitWarning
 from ._base import SupervisedSelector
@@ -17,6 +17,16 @@ from ._selector_mixin import (
 from ._model_importance import SelectionEstimator, SelectionClassLabels, aggregate_importances
 
 comptime FeatureCount = Variant[Int, Float64]
+
+
+def _has_classifier_classes[E: SelectionEstimator]() -> Bool:
+    comptime if conforms_to(E, ClassifierClasses):
+        return True
+    elif conforms_to(E, SelectionClassLabels):
+        return E.Classes == E.Target
+    else:
+        return False
+
 
 @fieldwise_init
 struct RFEParams[E: SelectionEstimator](Copyable, Movable):
@@ -77,6 +87,9 @@ struct RFE[E: SelectionEstimator](
     Predictor where conforms_to(E, Predictor),
     RegressorMixin where conforms_to(E, RegressorMixin),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
+    ClassifierClasses where conforms_to(E, ClassifierMixin)
+        and conforms_to(E, Predictor) and conforms_to(E, SupervisedScorer)
+        and _has_classifier_classes[E](),
     SupervisedScorer where conforms_to(E, SupervisedScorer),
     ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
@@ -309,6 +322,15 @@ struct RFE[E: SelectionEstimator](
         self._selection.check()
         return self._estimator.value().classes_()
 
+    def get_classes(self) raises -> Self.Target where _has_classifier_classes[Self.E]():
+        self._selection.check()
+        comptime if conforms_to(Self.E, ClassifierClasses):
+            return self._estimator.value().get_classes()
+        elif conforms_to(Self.E, SelectionClassLabels):
+            return rebind_var[Self.Target](self._estimator.value().classes_())
+        else:
+            comptime assert False, "RFE adapter must expose ordered classes"
+
     def predict(self, X: Self.Input) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
         self._selection.check()
         return self._estimator.value().predict(rebind[Self.E.Input](self.transform(X)))
@@ -423,6 +445,8 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
     Predictor where conforms_to(E, Predictor),
     RegressorMixin where conforms_to(E, RegressorMixin),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
+    ClassifierClasses where conforms_to(E, ClassifierMixin)
+        and conforms_to(E, Predictor) and _has_classifier_classes[E](),
     ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
@@ -757,6 +781,10 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
     def classes_(self) raises -> Self.Classes where conforms_to(Self.E, SelectionClassLabels):
         self._check()
         return self._fitted.value().classes_()
+
+    def get_classes(self) raises -> Self.Target where _has_classifier_classes[Self.E]():
+        self._check()
+        return self._fitted.value().get_classes()
 
     def predict(self, X: Self.Input) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
         self._check()

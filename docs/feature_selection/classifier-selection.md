@@ -30,6 +30,13 @@ forward prediction, accuracy and decision values. LinearSVC offers no
 probability capability. Set model options through the wrapped model or the
 adapter's typed parameter record.
 
+RFE and RFECV also implement the shared `ClassifierClasses` trait when the
+adapter can return fitted classes in its target representation. A Pipeline
+ending in either selector can then read the same ordered labels through
+`get_classes()` or `classes_()`. The result is an owned snapshot. Read
+`classes_()` directly on the selector when its adapter uses a distinct
+representation for the classes.
+
 For default stratification, `DenseSupervisedCV` accepts lists of String, Int,
 Int64, Float32 and Float64 alongside its existing targets. It slices the
 original labels for each fold and passes the same label values to shared

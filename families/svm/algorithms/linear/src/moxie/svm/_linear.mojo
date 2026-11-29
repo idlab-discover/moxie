@@ -596,14 +596,14 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
         return numerator / denominator
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32], ref[y_origin] y: Self.Target, sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
-        _ = self.fit(X.astype[DType.float64](), y, sample_weight)
+        _ = self.fit(_feature_float64(X), y, sample_weight)
         return self
 
     def predict(self, X: nm.NDArray[DType.float32]) raises -> Self.Prediction:
-        return self.predict(X.astype[DType.float64]())
+        return self.predict(_feature_float64(X))
 
     def decision_function(self, X: nm.NDArray[DType.float32]) raises -> Dense:
-        return self.decision_function(X.astype[DType.float64]())
+        return self.decision_function(_feature_float64(X))
 
     def set_params[origin: MutOrigin](ref[origin] self, *, penalty: Optional[String] = None, loss: Optional[String] = None, multi_class: Optional[String] = None, class_weight: Optional[ClassWeight[Self.Label]] = None, dual: Optional[Dual] = None, tol: Optional[Float64] = None, C: Optional[Float64] = None, fit_intercept: Optional[Bool] = None, intercept_scaling: Optional[Float64] = None, verbose: Optional[Int] = None, random_state: Optional[Int] = None, max_iter: Optional[Int] = None) raises -> ref[self] Self:
         if penalty:
@@ -633,7 +633,7 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
         return self
 
     def score(self, X: nm.NDArray[DType.float32], y: Self.Target, sample_weight: Optional[Dense] = None) raises -> Float64:
-        return self.score(X.astype[DType.float64](), y, sample_weight)
+        return self.score(_feature_float64(X), y, sample_weight)
 
     def score[dtype: DType, target_dtype: DType](
         self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],

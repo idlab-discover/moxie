@@ -29,6 +29,7 @@ def evaluate[dtype: DType]() raises:
     var count: Optional[Int] = None
     if args[6] != "none":
         count = Int(args[6])
+    var atoms = count.or_else(x.shape[1])
     var alpha = Float64(String(args[7]))
     var method = String(args[8])
     var transform = String(args[9])
@@ -52,8 +53,10 @@ def evaluate[dtype: DType]() raises:
             positive_dict=positive_dict, method_max_iter=solver_iter, tol=tol,
             max_no_improvement=patience,
         )
+        assert_equal(result.dictionary.shape, Shape(atoms, x.shape[1]))
         emit("components", result.dictionary)
         if result.code:
+            assert_equal(result.code.value().shape, Shape(x.shape[0], atoms))
             emit("train_code", result.code.value())
         return
 
@@ -64,6 +67,7 @@ def evaluate[dtype: DType]() raises:
         split_sign=split, tol=tol, max_no_improvement=patience,
         positive_code=positive_code, positive_dict=positive_dict, transform_max_iter=solver_iter,
     )
+    var output_width = 2 * atoms if split else atoms
     if mode == "partial":
         model.callback = None
         model = restore(model)
@@ -79,16 +83,17 @@ def evaluate[dtype: DType]() raises:
         _ = model.partial_fit(held)
     else:
         var train: NDArray[dtype] = model.fit_transform(x)
+        assert_equal(train.shape, Shape(x.shape[0], output_width))
         emit("train_code", train)
     model.callback = None
     model = restore(model)
-    assert_equal(model.components_.shape, Shape(count.or_else(x.shape[1]), x.shape[1]))
+    assert_equal(model.components_.shape, Shape(atoms, x.shape[1]))
     emit("components", model.components_)
     print("n_steps", model.n_steps_)
     print("n_iter", model.n_iter_)
     print("n_features", model.get_n_features_in())
     var codes: NDArray[dtype] = model.transform(held)
-    assert_equal(codes.shape, Shape(held.shape[0], count.or_else(x.shape[1]) * (2 if split else 1)))
+    assert_equal(codes.shape, Shape(held.shape[0], output_width))
     emit("held_code", codes)
     var reconstruction: NDArray[dtype] = model.inverse_transform(codes)
     assert_equal(reconstruction.shape, held.shape)

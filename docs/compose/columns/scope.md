@@ -14,7 +14,7 @@ categorical columns that share one domain, or scalar raw text columns as
 `transform`, `transform_table`, and `transform_output` route typed copy
 metadata to components and nested transformer pipelines. `fit`,
 `fit_transform`, `fit_transform_table` and `fit_transform_output` route typed
-sample weights or typed copy requests to compatible components and nested
+sample weights and typed copy requests to compatible components and nested
 transformer pipelines. An enclosing pipeline can route training copy requests
 through both the positional and named-table column transformers.
 

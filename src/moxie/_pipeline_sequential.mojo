@@ -2118,8 +2118,17 @@ trait _OptionalRoutedFitTransformer(FitTransformer):
     def _fit_transform_optional_routed[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
         keys: List[Optional[String]], mut index: Int,
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises -> Self.Transformed:
         ...
+
+
+trait _TrainingCopyWeightRouter(_TrainingCopyRouter, FitTransformWeightRouter):
+    def _fit_transform_with_copy_and_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.Transformed: ...
 
 
 def _validate_training_weight_keys(method: String, supplied: Int, used: Int, unset: Bool) raises:
@@ -2251,21 +2260,47 @@ comptime _OptionalStepTransformed[E: UnsupervisedEstimator] = (
 )
 
 
+def _fit_optional_weight_router[E: FitTransformWeightRouter, W: Copyable & Deinitable](
+    mut step: E, X: E.Input, y: Optional[E.Target], metadata: Dict[String, W],
+    copy_requests: List[Optional[Bool]], mut copy_index: Int,
+) raises -> E.Transformed:
+    comptime if conforms_to(E, _TrainingCopyWeightRouter):
+        if len(copy_requests) > 0:
+            return step._fit_transform_with_copy_and_weights(X, y, metadata, copy_requests, copy_index)
+    elif _RoutesTrainingCopy[E]:
+        if len(copy_requests) > 0:
+            raise Error("TypeError: pipeline step must support joint training copy and sample-weight routing")
+    return step.fit_transform_with_routed_weights(X, y, metadata)
+
+
 def _fit_optional_routed_step[
     E: UnsupervisedEstimator, T: Copyable & Deinitable, W: Copyable & Deinitable,
 ](
     mut step: E, X: E.Input, y: Optional[T], metadata: Dict[String, W],
     keys: List[Optional[String]], mut index: Int,
 ) raises -> _OptionalStepTransformed[E]:
+    var copy_index = 0
+    return _fit_optional_routed_step(
+        step, X, y, metadata, keys, index, List[Optional[Bool]](), copy_index,
+    )
+
+
+def _fit_optional_routed_step[
+    E: UnsupervisedEstimator, T: Copyable & Deinitable, W: Copyable & Deinitable,
+](
+    mut step: E, X: E.Input, y: Optional[T], metadata: Dict[String, W],
+    keys: List[Optional[String]], mut index: Int,
+    copy_requests: List[Optional[Bool]], mut copy_index: Int,
+) raises -> _OptionalStepTransformed[E]:
     comptime if conforms_to(E, _OptionalRoutedFitTransformer):
         comptime if E.Target == T:
             return rebind_var[_OptionalStepTransformed[E]](step._fit_transform_optional_routed(
-                X, rebind[Optional[E.Target]](y), metadata, keys, index,
+                X, rebind[Optional[E.Target]](y), metadata, keys, index, copy_requests, copy_index,
             ))
         else:
             var none = Optional[downcast[E.Target, Movable & Deinitable]](None)
             return rebind_var[_OptionalStepTransformed[E]](step._fit_transform_optional_routed(
-                X, rebind[Optional[E.Target]](none), metadata, keys, index,
+                X, rebind[Optional[E.Target]](none), metadata, keys, index, copy_requests, copy_index,
             ))
     else:
         var key = keys[index]
@@ -2274,13 +2309,13 @@ def _fit_optional_routed_step[
             comptime assert W == E.FitMetadataWeight, "Pipeline training metadata requires matching sample-weight types"
             if key:
                 comptime if E.Target == T:
-                    return rebind_var[_OptionalStepTransformed[E]](step.fit_transform_with_routed_weights(
-                        X, rebind[Optional[E.Target]](y), metadata,
+                    return rebind_var[_OptionalStepTransformed[E]](_fit_optional_weight_router(
+                        step, X, rebind[Optional[E.Target]](y), metadata, copy_requests, copy_index,
                     ))
                 else:
                     var none = Optional[downcast[E.Target, Movable & Deinitable]](None)
-                    return rebind_var[_OptionalStepTransformed[E]](step.fit_transform_with_routed_weights(
-                        X, rebind[Optional[E.Target]](none), metadata,
+                    return rebind_var[_OptionalStepTransformed[E]](_fit_optional_weight_router(
+                        step, X, rebind[Optional[E.Target]](none), metadata, copy_requests, copy_index,
                     ))
         elif _RoutesOptionalFitWeight[E]:
             if key:
@@ -2292,7 +2327,22 @@ def _fit_optional_routed_step[
                 elif conforms_to(E, WeightedUnsupervisedEstimator & TransformerMixin):
                     comptime assert W == E.FitWeight, "Pipeline training metadata requires matching sample-weight types"
                     _ = step.fit(X, sample_weight=rebind[E.FitWeight](metadata[key.value()]))
+                    comptime if _RoutesTrainingCopy[E]:
+                        if len(copy_requests) > 0:
+                            return rebind_var[_OptionalStepTransformed[E]](
+                                _project_step_with_copy(step, X, copy_requests, copy_index)
+                            )
                     return rebind_var[_OptionalStepTransformed[E]](step.transform(X))
+        comptime if conforms_to(E, _TrainingCopyRouter):
+            if len(copy_requests) > 0:
+                return rebind_var[_OptionalStepTransformed[E]](
+                    _fit_transform_with_training_copy(step, X, y, copy_requests, copy_index)
+                )
+        elif conforms_to(E, TransformerMixin) and _RoutesTrainingCopy[E]:
+            if len(copy_requests) > 0:
+                return rebind_var[_OptionalStepTransformed[E]](
+                    _fit_optional_step_with_copy(step, X, y, copy_requests, copy_index)
+                )
         comptime if conforms_to(E, TransformerMixin):
             return rebind_var[_OptionalStepTransformed[E]](_fit_optional_step(step, X, y))
         elif conforms_to(E, FitTransformer) and E.Target == T:
@@ -2808,7 +2858,8 @@ struct TransformerPipeline[
             return self.fit_transform(X, y)
         var keys = self._training_weight_keys[False, Self.FitMetadataWeight](metadata, "fit_transform")
         var index = 0
-        return self._fit_transform_optional_routed(X, y, metadata, keys, index)
+        var copy_index = 0
+        return self._fit_transform_optional_routed(X, y, metadata, keys, index, List[Optional[Bool]](), copy_index)
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -2893,15 +2944,18 @@ struct TransformerPipeline[
     def _fit_transform_optional_routed[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
         keys: List[Optional[String]], mut index: Int,
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises -> Self.Transformed where conforms_to(Self, _OptionalRoutedFitTransformer):
         comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = _fit_optional_routed_step(self.transformer, X, y, metadata, keys, index)
+            var transformed = _fit_optional_routed_step(
+                self.transformer, X, y, metadata, keys, index, copy_requests, copy_index,
+            )
             comptime if conforms_to(Self.E, _PassthroughStep):
                 index += 1
                 return rebind_var[Self.Transformed](transformed^)
             else:
                 return rebind_var[Self.Transformed](_fit_optional_routed_step(
-                    self.estimator, rebind[Self.E.Input](transformed), y, metadata, keys, index,
+                    self.estimator, rebind[Self.E.Input](transformed), y, metadata, keys, index, copy_requests, copy_index,
                 ))
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"

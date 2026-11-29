@@ -39,6 +39,9 @@ tree folds. Mixed-dtype parity covers Float32 input with Float64 augmentation
 using Ridge and RidgeClassifier, with the same 1e-12 tolerance as the other
 Float64 Ridge cases. Fit metadata parity covers standard-name regression
 weights and aliased GaussianNB weights with independent fits and chain CV.
+Incremental metadata parity covers standard-name weights and aliased signed
+weights on successive GaussianNB batches with the same 1e-12 probability
+tolerance.
 Random-order parity checks permutations and subsequent RNG draws exactly
 across both chains. It also checks predictions with configured CV and
 weighted fit. Named-input contracts cover fitted name ownership, cloning, refit,

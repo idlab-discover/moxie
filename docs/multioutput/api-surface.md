@@ -99,6 +99,16 @@ When the first batch is named, the wrapper retains its names across later update
 Later calls can omit either keyword. The direct weight keyword forwards weights
 without consulting metadata requests.
 
+With a component that also implements `PartialFitMetadataRequestProvider`,
+`MultiOutputClassifier.partial_fit(X, Y, classes=classes, metadata=weights_by_name)`
+accepts a `Dict[String, NDArray[DType.float64]]` for both arrays and named
+tables. The wrapper reads the configured component's partial-fit request on
+each call. `True` consumes `"sample_weight"`, and a string consumes its alias.
+An empty map uses the unweighted update. A lone `"sample_weight"` with an unset
+request raises `UnsetMetadataPassedError`. Declined, unrequested, and extra
+keys raise a Mojo error before any component updates. This overload explicitly
+selects routing in Mojo. Pass class declarations separately with `classes=`.
+
 `fit(X, Y, sample_weight=weights)` requires a component with weighted-fit support.
 
 All four wrappers also accept `fit(X, Y, metadata=weights_by_name)` with a

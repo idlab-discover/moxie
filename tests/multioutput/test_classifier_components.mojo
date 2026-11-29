@@ -163,7 +163,9 @@ def main() raises:
             first_y.unsafe_set(2 * i + j, integer_targets.item(i, j))
             second_y.unsafe_set(2 * i + j, integer_targets.item(6 + i, j))
     _ = incremental.partial_fit(first_X, first_y, classes=list_bayes.classes_.copy())
-    _ = incremental.partial_fit(second_X, second_y)
+    _ = incremental.partial_fit(
+        second_X, second_y, metadata=Dict[String, NDArray[DType.float64]](),
+    )
     parity["ComponentsGaussianNBListIncrementalLabels"](incremental.predict(X))
     parity["ComponentsGaussianNBListIncrementalProba"](incremental.predict_proba(X)[1])
 
@@ -176,7 +178,7 @@ def main() raises:
         _ = weighted.partial_fit(first_table, first_y, sample_weight=rank_two_weights)
     with assert_raises(contains="first partial_fit requires classes"):
         _ = weighted.partial_fit(first_table, first_y, sample_weight=first_weights)
-    with assert_raises(contains="total sample weight"):
+    with assert_raises(contains="sample weights must contain a nonzero value"):
         _ = weighted.partial_fit(
             first_table, first_y, list_bayes.classes_.copy(),
             sample_weight=nm.zeros[DType.float64](Shape(6)),
@@ -200,6 +202,42 @@ def main() raises:
     parity["ComponentsGaussianNBWeightedIncrementalSecondProba"](weighted.predict_proba(table)[1])
     with assert_raises(contains="NotFittedError"):
         _ = clone(weighted).predict(X)
+
+    var routed_update = MultiOutputClassifier(GaussianNB(), n_jobs=2)
+    var update_metadata = Dict[String, NDArray[DType.float64]]()
+    update_metadata["sample_weight"] = first_weights.copy()
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = routed_update.partial_fit(
+            first_table, first_y, list_bayes.classes_.copy(), metadata=update_metadata,
+        )
+    _ = routed_update.estimator.set_partial_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = routed_update.partial_fit(
+            first_table, first_y, list_bayes.classes_.copy(), metadata=update_metadata,
+        )
+    assert_equal(routed_update.__sklearn_is_fitted__(), False)
+    assert_equal(Bool(routed_update.feature_names_in_), False)
+    _ = routed_update.estimator.set_partial_fit_request(sample_weight=True)
+    _ = routed_update.partial_fit(
+        first_table, first_y, list_bayes.classes_.copy(), metadata=update_metadata,
+    )
+    assert_equal(routed_update.feature_names_in_.value()[0], "time")
+
+    _ = routed_update.estimator.set_partial_fit_request(sample_weight="batch_weights")
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = routed_update.partial_fit(second_X, second_y, metadata=update_metadata)
+    var signed_weights = nm.array[DType.float64]([3, 0, 2, -1, 2, 2], [6])
+    update_metadata["batch_weights"] = signed_weights.copy()
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = routed_update.partial_fit(second_X, second_y, metadata=update_metadata)
+    assert_equal(routed_update.estimators_[0].class_count_.item(1), 0.0)
+    update_metadata = Dict[String, NDArray[DType.float64]]()
+    update_metadata["batch_weights"] = signed_weights^
+    _ = routed_update.partial_fit(second_X, second_y, metadata=update_metadata)
+    assert_equal(routed_update.estimators_[0].class_count_.item(1), 8.0)
+    parity["ComponentsGaussianNBRoutedIncrementalLabels"](routed_update.predict(table))
+    parity["ComponentsGaussianNBRoutedIncrementalFirstProba"](routed_update.predict_proba(table)[0])
+    parity["ComponentsGaussianNBRoutedIncrementalSecondProba"](routed_update.predict_proba(table)[1])
 
     var list_chain = ClassifierChain(GaussianNB(), chain_method="predict_proba", cv=3)
     var integer_binary = binary.astype[DType.int64]()

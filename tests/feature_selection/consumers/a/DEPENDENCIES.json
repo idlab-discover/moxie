@@ -228,6 +228,7 @@
             "mutual_info_classif": "moxie.feature_selection._mutual_info",
             "mutual_info_regression": "moxie.feature_selection._mutual_info",
             "r_regression": "moxie.feature_selection._univariate_selection",
+            "RidgeClassifierCVImportance": "moxie.feature_selection._ridge_classifier_importance",
             "RidgeClassifierImportance": "moxie.feature_selection._ridge_classifier_importance",
             "LogisticRegressionCVImportance": "moxie.feature_selection._logistic_cv_importance",
             "LogisticRegressionImportance": "moxie.feature_selection._logistic_importance"
@@ -241,6 +242,7 @@
             "LogisticRegressionCVScorer": "moxie.linear_model._logistic_cv",
             "LogisticRegression": "moxie.linear_model._logistic",
             "LogisticRegressionParams": "moxie.linear_model._logistic",
+            "RidgeClassifierCV": "moxie.linear_model._ridge_cv",
             "RidgeClassifier": "moxie.linear_model._ridge",
             "RidgeClassifierParams": "moxie.linear_model._ridge",
             "BayesianRidge": "moxie.linear_model._bayes",
@@ -445,6 +447,9 @@
         },
         "moxie.linear_model._ridge": {
           "file": "src/moxie/linear_model/_ridge.mojo"
+        },
+        "moxie.linear_model._ridge_cv": {
+          "file": "src/moxie/linear_model/_ridge_cv.mojo"
         },
         "moxie.linear_model._ridge_labels": {
           "file": "src/moxie/linear_model/_ridge_labels.mojo"
@@ -927,6 +932,12 @@
       },
       "id": "model_selection.contracts",
       "modules": {
+        "moxie.model_selection._candidates": {
+          "file": "src/moxie/model_selection/_candidates.mojo"
+        },
+        "moxie.model_selection._classification_scoring": {
+          "file": "src/moxie/model_selection/_classification_scoring.mojo"
+        },
         "moxie.model_selection._base": {
           "file": "src/moxie/model_selection/_base.mojo"
         },
@@ -941,6 +952,27 @@
         }
       },
       "path": "../../../../families/model_selection"
+    },
+    {
+      "assets": {
+        "licenses/model_selection-search-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "packages": {
+          "moxie.model_selection": {}
+        },
+        "schema": 1
+      },
+      "id": "search",
+      "modules": {
+        "moxie.model_selection._search_parameters": {
+          "file": "src/moxie/model_selection/_search_parameters.mojo"
+        },
+        "moxie.model_selection._search": {
+          "file": "src/moxie/model_selection/_search.mojo"
+        }
+      },
+      "path": "../../../../families/model_selection/algorithms/search"
     },
     {
       "assets": {},

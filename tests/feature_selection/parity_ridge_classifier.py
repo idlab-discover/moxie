@@ -1,4 +1,5 @@
-"""Compare dense RidgeClassifier selectors to pinned scikit-learn."""
+"""Compare dense RidgeClassifier and RidgeClassifierCV selectors to pinned scikit-learn."""
+import argparse
 from pathlib import Path
 import subprocess
 import sys
@@ -15,11 +16,12 @@ OUTPUT = ROOT / "builds/ridge-classifier-parity"
 HEADER = """\
 import numojo as nm
 from moxie.feature_selection import (
-    DenseSupervisedCV, FeatureCount, RFE, RFECV, RidgeClassifierImportance,
+    DenseSupervisedCV, FeatureCount, RFE, RFECV, RidgeClassifierCVImportance, RidgeClassifierImportance,
     SelectFromModel, SequentialCV,
 )
-from moxie.linear_model import RidgeClassifier
-from std.testing import assert_equal, assert_false
+from moxie.base import DecisionFunction, ProbabilityPredictor
+from moxie.linear_model import RidgeClassifier, RidgeClassifierCV
+from std.testing import assert_equal, assert_false, assert_raises
 
 def dump[dtype: DType](array: nm.NDArray[dtype]) raises:
     print(array.ndim)
@@ -30,7 +32,7 @@ def dump[dtype: DType](array: nm.NDArray[dtype]) raises:
 """
 
 
-def pinned_estimators():
+def pinned_estimators(cv_estimator=False):
     linear_base = "sklearn/linear_model/_base.py"
     ridge = "sklearn/linear_model/_ridge.py"
 
@@ -39,7 +41,8 @@ def pinned_estimators():
     ]
     oracle.verify_reference([linear_base, ridge, base, model, rfe])
     oracle.load_pinned(linear_base, register=True)
-    classifier = oracle.load_pinned(ridge).RidgeClassifier
+    models = oracle.load_pinned(ridge)
+    classifier = models.RidgeClassifierCV if cv_estimator else models.RidgeClassifier
     oracle.pinned_code(classifier.fit, ridge)
     oracle.pinned_code(classifier.decision_function, linear_base)
     common = oracle.load_pinned(base, register=True)
@@ -53,7 +56,7 @@ def pinned_estimators():
     return classifier, (from_model.SelectFromModel, selectors.RFE, selectors.RFECV)
 
 
-def fixture(name, dtype, n_classes, multilabel, classifier, selector_type):
+def fixture(name, dtype, n_classes, multilabel, classifier, selector_type, *, cv_estimator=False):
     rng = np.random.default_rng(842)
     groups = rng.permutation(np.tile(np.arange(n_classes), 10))
     X = rng.normal(0, 0.55, (len(groups), 5)).astype(dtype)
@@ -72,14 +75,23 @@ def fixture(name, dtype, n_classes, multilabel, classifier, selector_type):
         "RFECV": {"cv": 3},
     }
     getter = "auto" if n_classes == 2 else "coef_"
-    model = classifier(alpha=0.5, solver="cholesky")
+    inner_cv = None if dtype == "float32" else 3
+    if cv_estimator:
+        model = classifier(cv=inner_cv)
+        adapter_type = "RidgeClassifierCVImportance"
+        inner_arg = "" if inner_cv is None else "cv=3"
+        constructor = f"RidgeClassifierCV[dtype]({inner_arg})"
+    else:
+        model = classifier(alpha=0.5, solver="cholesky")
+        adapter_type = "RidgeClassifierImportance"
+        constructor = 'RidgeClassifier[dtype](alpha=0.5, solver="cholesky")'
     ref = selector_type(model, importance_getter=getter, **options[name])
     ref.fit(X, y, **weight_kw)
 
     lines = [
         HEADER,
         f"comptime dtype = DType.{dtype}",
-        "comptime E = RidgeClassifierImportance[dtype]",
+        f"comptime E = {adapter_type}[dtype]",
         "def main() raises:",
     ]
     numeric = []
@@ -119,7 +131,14 @@ def fixture(name, dtype, n_classes, multilabel, classifier, selector_type):
     array("y", y, "DType.int64")
     if weighted:
         array("weights", weights, "dtype")
-    add('var est = E(RidgeClassifier[dtype](alpha=0.5, solver="cholesky"))')
+    add(f"var est = E({constructor})")
+    if cv_estimator:
+        add("comptime assert conforms_to(E, DecisionFunction)")
+        add("comptime assert not conforms_to(E, ProbabilityPredictor)")
+        add('with assert_raises(contains="NotFittedError"):')
+        add('    _ = est.importances("coef_")')
+        add('with assert_raises(contains="requires y"):')
+        add("    est.fit_selection(X, None, None)")
     selector = {
         "SelectFromModel": "SelectFromModel(est^",
         "RFE": "RFE(est^, n_features_to_select=FeatureCount(2)",
@@ -130,6 +149,8 @@ def fixture(name, dtype, n_classes, multilabel, classifier, selector_type):
     weight_arg = ", sample_weight=weights" if weighted else ""
     add(f"_ = selector.fit(X, {target}{weight_arg})")
     add("assert_false(selector.estimator.__sklearn_is_fitted__())")
+    if cv_estimator:
+        add("assert_false(selector.__sklearn_clone__().__sklearn_is_fitted__())")
     add("var support = selector.get_support()[List[Bool]].copy()")
     exact_list("support", ref.get_support())
     dump("selector.transform(X)", ref.transform(X))
@@ -138,6 +159,10 @@ def fixture(name, dtype, n_classes, multilabel, classifier, selector_type):
     add(f"var classes = {classes_source}.classes_()")
     label_array("classes", ref.estimator_.classes_)
     dump('fitted.importances("coef_")', ref.estimator_.coef_)
+    if cv_estimator:
+        exact("fitted.model.alpha_", ref.estimator_.alpha_)
+        add('with assert_raises(contains="expects auto or coef_"):')
+        add('    _ = fitted.importances("feature_importances_")')
     if name == "SelectFromModel":
         add("print(selector.threshold_())")
         numeric.append(ref.threshold_)
@@ -167,23 +192,44 @@ def fixture(name, dtype, n_classes, multilabel, classifier, selector_type):
                     exact_list(f"{name_var}[{i}]", values)
             else:
                 dump(f'results["{key}"][nm.NDArray[DType.float64]]', column, "DType.float64")
+    if cv_estimator and name == "SelectFromModel":
+        add("var snapshot = fitted.copy()")
+        add("var params = snapshot.get_params()")
+        add("params.alphas = 0.5")
+        add("_ = snapshot.set_params(params)")
+        add("var narrower = X.view_with_layout(nm.Shape(X.shape[0], 2), nm.NDArrayStrides(5, 2), 0)")
+        add("_ = snapshot.fit(narrower, y, sample_weight=weights)")
+        exact("snapshot.model.alpha_", 0.5)
+        exact("snapshot.n_features()", 2)
+        exact("fitted.n_features()", 5)
+        exact("selector.estimator_().model.alpha_", ref.estimator_.alpha_)
     return "\n".join(lines) + "\n", numeric, comparisons
 
 
 def main():
-    classifier, selectors = pinned_estimators()
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cv-estimator", action="store_true", help="compare RidgeClassifierCV only")
+    args = parser.parse_args()
+    classifier, selectors = pinned_estimators(args.cv_estimator)
+    output = ROOT / "builds/ridge-classifier-cv-importance-parity" if args.cv_estimator else OUTPUT
+    output.mkdir(parents=True, exist_ok=True)
     count = 0
-    for dtype, classes, multilabel in (("float32", 2, False), ("float64", 3, False), ("float64", 3, True)):
+    domains = (("float32", 2, False), ("float64", 3, False))
+    if not args.cv_estimator:
+        domains += (("float64", 3, True),)
+    for dtype, classes, multilabel in domains:
         target_kind = "multilabel" if multilabel else f"{classes}-class"
         for selector_type in selectors:
             name = selector_type.__name__
-            code, expected, exact = fixture(name, dtype, classes, multilabel, classifier, selector_type)
-            source = OUTPUT / f"{name}-{dtype}-{target_kind}.mojo"
+            code, expected, exact = fixture(
+                name, dtype, classes, multilabel, classifier, selector_type,
+                cv_estimator=args.cv_estimator,
+            )
+            source = output / f"{name}-{dtype}-{target_kind}.mojo"
             binary = source.with_suffix("")
             source.write_text(code)
             command = compiler_command(
-                ["mojo", "build", "-O3", "-I", ROOT / "builds/deps", source, "-o", binary]
+                ["mojo", "build", "-O1" if args.cv_estimator else "-O3", "-I", ROOT / "builds/deps", source, "-o", binary]
             )
             with source.with_suffix(".log").open("w") as log:
                 result = subprocess.run(command, stdout=log, stderr=log)
@@ -191,13 +237,13 @@ def main():
                 raise RuntimeError(f"See compiler log {source.with_suffix('.log')}")
             actual = np.array(subprocess.check_output([binary], text=True).split(), dtype=float)
             # The reference factorizes in the feature dtype. The native owner
-            # widens certain operations and uses a distinct Cholesky factorization.
+            # widens certain operations and uses distinct ridge factorizations.
             tolerance = 3e-4 if dtype == "float32" else 1e-8
             np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance)
             total = len(expected) + exact
             count += total
             print(f"PASS {name}/{dtype}/{target_kind} ({total} comparisons)", flush=True)
-    print(f"PASS RidgeClassifier selector parity against scikit-learn {oracle.REVISION} ({count} comparisons)")
+    print(f"PASS {classifier.__name__} selector parity against scikit-learn {oracle.REVISION} ({count} comparisons)")
 
 
 if __name__ == "__main__":

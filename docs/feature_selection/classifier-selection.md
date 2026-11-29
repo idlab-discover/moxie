@@ -164,6 +164,38 @@ indicators. Discrete comparisons are exact, including Int64 labels above
 2**53. Tolerances of 3e-4 for Float32 and 1e-8 for Float64 match the Ridge
 owner's direct-solver comparisons.
 
+### Cross-validated ridge classifier
+
+Use `RidgeClassifierCVImportance[dtype](model)` to select features with
+`RidgeClassifierCV`. The model chooses its own alpha each time the selector
+fits it on a candidate feature subset. RFECV separately chooses the number of
+features using its outer folds.
+
+```mojo
+from moxie.feature_selection import DenseSupervisedCV, RFECV, RidgeClassifierCVImportance, SequentialCV
+from moxie.linear_model import RidgeClassifierCV
+
+comptime Estimator = RidgeClassifierCVImportance[DType.float32]
+var selector = RFECV[DenseSupervisedCV[Estimator, DType.float32]](
+    Estimator(RidgeClassifierCV[DType.float32](cv=3)), cv=SequentialCV(3),
+)
+_ = selector.fit(X, y)  # Float32 features and Int64 labels
+var alpha = selector.estimator_().model.alpha_
+```
+
+Use the model's feature dtype for the adapter and for sample weights. The
+adapter defaults to Int64 labels. A different numeric label dtype or a custom
+`RidgeClassifierCVScorer` type goes in the corresponding adapter type parameter.
+The `"auto"` and `"coef_"` getters use owned copies of the model's coefficients,
+and the default SelectFromModel threshold is their mean aggregated importance.
+RFE and RFECV expose ordered classes, predictions, accuracy and decision
+values for the selected columns.
+
+Run the same parity command with `--cv-estimator` to check the adapter. It
+covers binary Float32 leave-one-out model selection and multiclass Float64
+explicit inner folds, including exact class order, alpha, support, rankings
+and CV feature counts.
+
 ## Linear-kernel SVC
 
 `SVCImportance` adapts the native dense `SVC(kernel="linear")` for

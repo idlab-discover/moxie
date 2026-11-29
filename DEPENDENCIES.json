@@ -1067,6 +1067,7 @@
             "NuSVRImportance": "moxie.feature_selection._svc_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",
             "SVRImportance": "moxie.feature_selection._svc_importance",
+            "RidgeClassifierCVImportance": "moxie.feature_selection._ridge_classifier_importance",
             "RidgeClassifierImportance": "moxie.feature_selection._ridge_classifier_importance",
             "LogisticRegressionCVImportance": "moxie.feature_selection._logistic_cv_importance",
             "LogisticRegressionImportance": "moxie.feature_selection._logistic_importance",

@@ -1,4 +1,4 @@
-"""Coefficient adapter for the native dense RidgeClassifier."""
+"""Coefficient adapters for native dense ridge classifiers."""
 
 from moxie.base import (
     ClassifierMixin,
@@ -6,7 +6,29 @@ from moxie.base import (
     WeightedSupervisedEstimator,
 )
 from moxie.linear_model import RidgeClassifier
-from ._model_importance import SelectionClassLabels
+from moxie.linear_model._ridge_cv import (
+    RidgeClassifierCV,
+    RidgeClassifierCVScorer,
+    _NoRidgeClassifierCVScorer,
+)
+from ._model_importance import DenseFeatureImportance, SelectionClassLabels
+
+
+def _ridge_classifier_cv_coefficients[
+    dtype: DType, label_dtype: DType, Scorer: RidgeClassifierCVScorer,
+](model: RidgeClassifierCV[dtype, label_dtype, Scorer]) raises -> model.Input:
+    return model.coef_.copy()
+
+
+comptime RidgeClassifierCVImportance[
+    dt: DType = DType.float64,
+    label_dtype: DType = DType.int64,
+    Scorer: RidgeClassifierCVScorer = _NoRidgeClassifierCVScorer,
+] = DenseFeatureImportance[
+    RidgeClassifierCV[dt, label_dtype, Scorer],
+    dt,
+    coefficients=_ridge_classifier_cv_coefficients[dt, label_dtype, Scorer],
+]
 
 
 struct RidgeClassifierImportance[

@@ -438,6 +438,25 @@ def literal_escape_count_cases(reference, start):
     ]
 
 
+ALTERNATION_DOCS = ["ab a aa 123 café 😀", "éé ٣𝟘 |a|| #x", "ab\nABC\n42\n", ""]
+TOP_LEVEL_PATTERNS = (
+    r"a|ab", r"ab|a", r"\w+|\d+", r"\d+|\w+",
+    r"(?a)\d+|\w+|é+", r"(?m)^[A-Z]+$|^\d+$",
+    r"a|(\d+)|é+", r"(\d+)|a|é+", r"ab|()a", r"(?:ab|a)b|\d+",
+    r"\||[|]a", r"[|]a|\|", r"\A|\b|\w+", r"a|",
+    r"|a|ab", r"a*?|ab", r"a*?|(\w+)", r"\x61|\u00e9|\U0001F600",
+)
+
+
+def top_level_alternation_count_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, ALTERNATION_DOCS, ALTERNATION_DOCS[::-1],
+                  inspect=ALTERNATION_DOCS, token_pattern=pattern,
+                  lowercase=False, ngram_range=(1, 2))
+        for i, pattern in enumerate(TOP_LEVEL_PATTERNS)
+    ]
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -562,6 +581,7 @@ def main():
         ))
     cases.extend(wildcard_count_cases(reference, len(cases)))
     cases.extend(literal_escape_count_cases(reference, len(cases)))
+    cases.extend(top_level_alternation_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

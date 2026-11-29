@@ -161,7 +161,7 @@ def test_accent_preprocessing() raises:
 
 def test_validation_and_decode() raises:
     var docs: List[String] = ["one two", "one three"]
-    var model = CountVectorizer(token_pattern="[a-z]+|[0-9]+")
+    var model = CountVectorizer(token_pattern="(?:a|b)+")
     with assert_raises(contains="unsupported word token_pattern"):
         _ = model.fit(docs)
     _ = model.set_params(CountVectorizerParams(min_df=2, max_df=Float64(0.5)))
@@ -248,6 +248,29 @@ def test_token_sequence_validation_and_snapshots() raises:
     for pattern in ["(?:a|)", "(?:a|b)+", "(?:\\w|a)", "(a", "a)"]:
         with assert_raises(contains="token_pattern"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
+def test_top_level_token_alternation() raises:
+    var model = CountVectorizer(token_pattern="a|ab|\\d+|é+")
+    var snapshot = model.build_tokenizer()
+    assert_equal(snapshot("ab 42 éé"), ["a", "42", "éé"])
+
+    var params = model.get_params()
+    params.token_pattern = String("ab|(a+)|\\d+")
+    var docs: List[String] = ["ab aaaa 42"]
+    _ = model.set_params(params).fit(docs)
+    assert_equal(model.get_feature_names_out(), ["", "aaaa"])
+    assert_equal(clone(model).build_tokenizer()(docs[0]), ["", "aaaa", ""])
+    assert_equal(snapshot("ab 42 éé"), ["a", "42", "éé"])
+
+    var empty_first = CountVectorizer(token_pattern="|a|ab").build_tokenizer()
+    assert_equal(empty_first("ab"), ["", "a", "", ""])
+    var retry = CountVectorizer(token_pattern="a*?|ab").build_tokenizer()
+    assert_equal(retry("ab"), ["", "a", "", ""])
+    var literal = CountVectorizer(token_pattern="\\||[|]a").build_tokenizer()
+    assert_equal(literal("|a||"), ["|", "|", "|"])
+    with assert_raises(contains="More than 1 capturing group in token pattern"):
+        _ = CountVectorizer(token_pattern="(a)|(b)").build_tokenizer()
 
 
 def test_position_assertions() raises:
@@ -450,6 +473,7 @@ def main() raises:
     test_whole_word_pattern_snapshots_and_validation()
     test_bracket_class_snapshots_and_validation()
     test_token_sequence_validation_and_snapshots()
+    test_top_level_token_alternation()
     test_position_assertions()
     test_wildcard_and_line_modes()
     test_literal_pattern_escapes()

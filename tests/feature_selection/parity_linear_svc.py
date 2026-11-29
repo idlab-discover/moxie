@@ -46,33 +46,55 @@ def dump[dtype: DType](values: nm.NDArray[dtype]) raises:
 """
 
 
-def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe):
+def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe, *, near_tie=False):
     multiclass = label == 'String'
     labels = ['é', 'alpha', 'z'] if multiclass else [2**53 + 1, 2**53]
-    rng = np.random.RandomState(124)
-    groups = rng.permutation(np.tile(np.arange(len(labels)), 6 if multiclass else 9))
-    X = rng.normal(scale=.4, size=(len(groups), 4))
-    X[:, 2] += 2 * groups
-    X[:, 0] += 1.4 * (groups == 1)
+    if near_tie:
+        # One Float32 input ULP separates the positive samples' two features.
+        # LIBLINEAR's Float64 coefficients differ but round to the same Float32.
+        edge = np.nextafter(np.float32(0.25), np.float32(1))
+        groups = np.tile(np.arange(2), 9)
+        X = np.array([[-0.25, -0.25], [edge, 0.25]])[groups]
+    else:
+        rng = np.random.RandomState(124)
+        groups = rng.permutation(np.tile(np.arange(len(labels)), 6 if multiclass else 9))
+        X = rng.normal(scale=.4, size=(len(groups), 4))
+        X[:, 2] += 2 * groups
+        X[:, 0] += 1.4 * (groups == 1)
     X = X.astype(dtype)
     y = np.array(labels)[groups]
     weights = np.linspace(.75, 1.75, len(y)).astype(dtype)
-    model = SVC(C=.7, penalty=penalty, dual=False, random_state=11, tol=1e-9, max_iter=5000)
+    # Keep both the unweighted full fit and the smaller RFECV folds at a
+    # Float32 rounding boundary. The weighted fixtures use C=0.7.
+    inverse_strength = 0.09 if near_tie and selector_name == 'RFECV' else 0.7
+    model = SVC(C=inverse_strength, penalty=penalty, dual=False, random_state=11, tol=1e-9, max_iter=5000)
     getter = 'coef_' if multiclass else 'auto'
+    feature_count = 1 if near_tie else 2
     if selector_name == 'SelectFromModel':
         selector = SelectFromModel(model, importance_getter=getter)
     elif selector_name == 'RFE':
-        selector = rfe.RFE(model, n_features_to_select=2, importance_getter=getter)
+        selector = rfe.RFE(model, n_features_to_select=feature_count, importance_getter=getter)
     else:
         selector = rfe.RFECV(model, cv=3, importance_getter=getter)
     weighted = selector_name != 'RFECV'
     selector.fit(X, y, **({'sample_weight': weights} if weighted else {}))
+    if near_tie:
+        np.testing.assert_array_equal(selector.get_support(), [True, False])
+        if selector_name == 'SelectFromModel':
+            first, second = np.abs(selector.estimator_.coef_[0])
+            assert first > second and np.float32(first) == np.float32(second)
+        elif selector_name == 'RFECV':
+            training_rows = [np.arange(len(y))]
+            training_rows.extend(train for train, _ in StratifiedKFold(3).split(X, y))
+            for train in training_rows:
+                first, second = np.abs(model.fit(X[train], y[train]).coef_[0])
+                assert first > second and np.float32(first) == np.float32(second)
 
     lines = [HEADER, f'comptime E = LinearSVCImportance[{label}, DType.{dtype}]']
     adapter = 'DenseSupervisedCV[E, E.dtype]' if selector_name == 'RFECV' else 'E'
     lines += [f'comptime S = {selector_name}[{adapter}]']
     lines += ['def main() raises:',
-              f'    var model = LinearSVC[{label}](C=0.7, penalty="{penalty}", dual=False, random_state=11, tol=1e-9, max_iter=5000)']
+              f'    var model = LinearSVC[{label}](C={inverse_strength}, penalty="{penalty}", dual=False, random_state=11, tol=1e-9, max_iter=5000)']
     numbers = []
     comparisons = 0
 
@@ -105,7 +127,7 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe):
     def input_array(name, values):
         # Exercise logical row/column order with negative strides and a nonzero offset.
         shape = ', '.join(map(str, values.shape))
-        strides = '-4, -1' if values.ndim == 2 else '-1'
+        strides = f'-{values.shape[1]}, -1' if values.ndim == 2 else '-1'
         add(f'var {name}_backing = nm.zeros[DType.{dtype}](nm.Shape({values.size + 1}))')
         add(f'var {name} = {name}_backing.view_with_layout(nm.Shape({shape}), nm.NDArrayStrides({strides}), {values.size})')
         for index in np.ndindex(values.shape):
@@ -122,7 +144,7 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe):
         for fold, (train, test) in enumerate(StratifiedKFold(3).split(X, y)):
             exact_list(f'splits[{fold}].train', train, shaped=True)
             exact_list(f'splits[{fold}].test', test, shaped=True)
-    options = {'SelectFromModel': '', 'RFE': ', n_features_to_select=FeatureCount(2)',
+    options = {'SelectFromModel': '', 'RFE': f', n_features_to_select=FeatureCount({feature_count})',
                'RFECV': ', cv=SequentialCV(3)'}
     add(f'var selector = S(E(model^), importance_getter="{getter}"{options[selector_name]})')
     add('with assert_raises(contains="NotFittedError"):')
@@ -138,10 +160,16 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe):
     add('var classes = fitted.classes_()')
     exact_list('classes', selector.estimator_.classes_.tolist())
     dump('fitted.importances("coef_")', selector.estimator_.coef_, dtype=dtype)
+    dump('fitted.selection_importances("coef_")', selector.estimator_.coef_)
+    if near_tie:
+        add('comptime assert type_of(selector.transform(X)) == nm.NDArray[DType.float32]')
+        add('comptime assert type_of(fitted.importances("coef_")) == nm.NDArray[DType.float32]')
     if selector_name == 'SelectFromModel':
         dump('fitted.decision_function(X)', selector.estimator_.decision_function(X))
         add('print(selector.threshold_())')
         numbers.append(selector.threshold_)
+        if near_tie:
+            return '\n'.join(lines) + '\n', numbers, comparisons
         with config_context(enable_metadata_routing=True):
             model.set_fit_request(sample_weight='selector_weights')
             routed = SelectFromModel(model, importance_getter=getter)
@@ -220,6 +248,7 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--select-from-model-only', action='store_true')
+    parser.add_argument('--near-tie-only', action='store_true', help='Run the Float32 precision regressions only')
     args = parser.parse_args()
     assert subprocess.check_output(['git', '-C', REFERENCE, 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     svc = reference_module('svm', '_classes').LinearSVC
@@ -230,10 +259,14 @@ def main():
     count = 0
     selectors = ('SelectFromModel',) if args.select_from_model_only else ('RFECV', 'RFE', 'SelectFromModel')
     for selector in selectors:
-        for dtype, label in [('float32', 'String'), ('float64', 'Int64')]:
-            penalty = 'l1' if selector == 'SelectFromModel' and label == 'Int64' else 'l2'
-            code, expected, comparisons = fixture(selector, dtype, label, penalty, svc, model, rfe)
-            source = OUTPUT / f'{selector}-{dtype}.mojo'
+        cases = [('float32', 'Int64', True)]
+        if not args.near_tie_only:
+            cases = [('float32', 'String', False), ('float64', 'Int64', False), *cases]
+        for dtype, label, near_tie in cases:
+            penalty = 'l1' if selector == 'SelectFromModel' and dtype == 'float64' else 'l2'
+            code, expected, comparisons = fixture(selector, dtype, label, penalty, svc, model, rfe, near_tie=near_tie)
+            suffix = '-near-tie' if near_tie else ''
+            source = OUTPUT / f'{selector}-{dtype}{suffix}.mojo'
             source.write_text(code)
             binary = source.with_suffix('')
             with source.with_suffix('.log').open('w') as log:
@@ -249,7 +282,7 @@ def main():
             tolerance = 3e-6 if dtype == 'float32' else 2e-7
             np.testing.assert_allclose(actual, expected, rtol=tolerance, atol=tolerance)
             count += comparisons + len(expected)
-            print(f'PASS {selector}/{dtype}/{label}/{penalty} ({comparisons + len(expected)} comparisons)', flush=True)
+            print(f'PASS {selector}/{dtype}{suffix}/{label}/{penalty} ({comparisons + len(expected)} comparisons)', flush=True)
     print(f'PASS LinearSVC selector parity ({count} comparisons)')
 
 

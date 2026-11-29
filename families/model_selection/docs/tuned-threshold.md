@@ -61,12 +61,18 @@ fitted again before it can serve as a prefit input.
 The default objective is balanced accuracy. Pass `scoring="accuracy"`,
 `"balanced_accuracy"`, or `"matthews_corrcoef"` to select a named objective.
 Precision, recall, F1 and Jaccard support the `_macro`, `_micro` and `_weighted`
-averages, for example `scoring="f1_macro"`. Other names raise during fit.
+averages, for example `scoring="f1_macro"`.
+The unweighted names are `positive_likelihood_ratio`,
+`neg_negative_likelihood_ratio`, `adjusted_mutual_info_score`,
+`adjusted_rand_score`, `completeness_score`, `fowlkes_mallows_score`,
+`homogeneity_score`, `mutual_info_score`, `normalized_mutual_info_score`,
+`rand_score`, and `v_measure_score`. Supplying `score_weights` to one of these
+names raises `TypeError`. Unsupported names raise during fit.
+
 A custom scorer is a noncapturing Mojo function returning `Float64`. It
 receives the true labels, thresholded predictions and optional Float64 score
-weights. Both named and custom objectives use `score_weights` directly when
-provided. The label representation comes from the estimator. A typed `pos_label` selects the
-positive class and defaults to the second fitted class. Use
+weights. The label representation comes from the estimator. A typed `pos_label`
+selects the positive class and defaults to the second fitted class. Use
 `fit(X, y, sample_weight=weights)` for base-estimator weights or
 `fit(X, y, fit_weights=..., score_weights=...)` to supply weights independently.
 `score(X, y)` returns accuracy on the thresholded predictions.

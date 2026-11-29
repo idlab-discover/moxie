@@ -45,6 +45,27 @@
         },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
+        },
+        "moxie.metrics._clustering": {
+          "file": "src/moxie/metrics/_clustering.mojo"
+        },
+        "moxie.metrics._clustering_information": {
+          "file": "src/moxie/metrics/_clustering_information.mojo"
+        },
+        "moxie.metrics._precision_recall": {
+          "file": "src/moxie/metrics/_precision_recall.mojo"
+        },
+        "moxie.metrics._brier": {
+          "file": "src/moxie/metrics/_brier.mojo"
+        },
+        "moxie.metrics._log_loss": {
+          "file": "src/moxie/metrics/_log_loss.mojo"
+        },
+        "moxie.metrics._regression": {
+          "file": "src/moxie/metrics/_regression.mojo"
+        },
+        "moxie.metrics._ranking": {
+          "file": "src/moxie/metrics/_ranking.mojo"
         }
       },
       "path": "../../../.."
@@ -62,6 +83,18 @@
         }
       },
       "path": "../../../../shared/numerics"
+    },
+    {
+      "assets": {
+        "licenses/numax.txt": "LICENSE",
+        "numax/core/compensated.mojo": "numax/core/compensated.mojo",
+        "numax/core/libm.mojo": "numax/core/libm.mojo",
+        "numax/core/numeric.mojo": "numax/core/numeric.mojo"
+      },
+      "exports": null,
+      "id": "numax",
+      "modules": {},
+      "path": "../../../../../numax"
     },
     {
       "assets": {
@@ -249,6 +282,9 @@
         },
         "moxie.model_selection._api_types": {
           "file": "src/moxie/model_selection/_api_types.mojo"
+        },
+        "moxie.model_selection._classification_scoring": {
+          "file": "src/moxie/model_selection/_classification_scoring.mojo"
         }
       },
       "assets": {},

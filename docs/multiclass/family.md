@@ -33,10 +33,10 @@ _ = model.fit(X, y)
 
 Moxie uses an explicit adapter where sklearn accepts a classifier's numeric
 targets directly. `BinaryAdapter` infers the component's `List[Int]`,
-`List[Int32]`, `List[Int64]`, `List[Float32]`, `List[Float64]`,
-`List[String]`, `List[moxie.dummy.Label]`, rank-one `StringTarget`, or
-`NDArray` with Boolean, signed or unsigned 8-, 16-, 32- or 64-bit integer,
-Float32 or Float64 elements.
+`List[Int8]`, `List[Int16]`, `List[Int32]`, `List[Int64]`, `List[Float32]`,
+`List[Float64]`, `List[String]`, `List[moxie.dummy.Label]`, rank-one
+`StringTarget`, or `NDArray` with Boolean, signed or unsigned 8-, 16-, 32- or
+64-bit integer, Float32 or Float64 elements.
 It converts each rank-one Int64 component target to an owned native target and
 converts the component's predictions back to a rank-one Int64 array. It
 accepts 0/1 codes for class indicators and -1/+1 codes for signed output codes.
@@ -50,8 +50,9 @@ the binary codes.
 For a component such as `LinearSVC[String]`, those codes are the strings
 `"0"` and `"1"` for class indicators or `"-1"` and `"1"` for signed margins.
 Lexicographic order gives the same class order as the numeric codes.
-`BinaryAdapter(LinearSVC[Int32]())` passes those numeric codes as Int32
-labels and exposes the fitted classes and predictions as Int64 arrays.
+`BinaryAdapter(LinearSVC[Int8]())` passes those numeric codes as Int8
+labels. Int16 and Int32 labels work the same way. The adapter exposes the
+fitted classes and predictions as rank-one Int64 arrays.
 With `BinaryAdapter(GaussianNB[NumericDomain[DType.float32]]())`, the
 underlying GaussianNB receives rank-one Float32 targets and incremental class
 declarations while features and probabilities use its default Float64 dtype.

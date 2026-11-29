@@ -52,7 +52,8 @@ Tolerances:
 - LinearSVC uses the primal solver with tol=1e-9. Allow 1e-7 relative and
   1e-8 absolute for wrapper decisions, or 4e-8 absolute for the raw margins
   used by OutputCode, because of solver reduction order and stopping.
-  Native outputs must agree exactly across Float64, Int32 and String component labels.
+  Native outputs must agree exactly across Float64, Int8, Int16, Int32 and
+  String component labels.
 - SVC uses the SVM family's public parity tolerance (3e-5 relative / 3e-6
   absolute) for LIBSVM solver, kernel and probability calibration rounding.
 - LDA uses the default SVD solver. Allow 1e-9 relative / 1e-11 absolute for
@@ -148,6 +149,14 @@ GAUSSIAN_NB_TYPE = {
     for name, domain in GAUSSIAN_NB_DOMAIN.items()
 }
 
+LINEAR_SVC_LABELS = {
+    "linear-svc-int8": "Int8",
+    "linear-svc-int16": "Int16",
+    "linear-svc-int32": "Int32",
+    "linear-svc-string": "String",
+}
+LINEAR_SVC_VARIANTS = tuple(LINEAR_SVC_LABELS)
+
 COMPONENTS = {
     **{name: (model, DISCRETE_NB_TYPE[name] + "()") for name, model in DISCRETE_NB.items()},
     # Each OvO pair sees only part of the training data. Give every component
@@ -168,10 +177,11 @@ COMPONENTS = {
                     "DecisionTreeClassifier[DType.int64](max_depth=2, random_state=0)"),
     "linear-svc": (lambda: LinearSVC(dual=False, tol=1e-9, random_state=0),
                    "BinaryAdapter(LinearSVC(dual=False, tol=1e-9, random_state=0))"),
-    "linear-svc-int32": (lambda: LinearSVC(dual=False, tol=1e-9, random_state=0),
-                         "BinaryAdapter(LinearSVC[Int32](dual=False, tol=1e-9, random_state=0))"),
-    "linear-svc-string": (lambda: LinearSVC(dual=False, tol=1e-9, random_state=0),
-                          "BinaryAdapter(LinearSVC[String](dual=False, tol=1e-9, random_state=0))"),
+    **{
+        name: (lambda: LinearSVC(dual=False, tol=1e-9, random_state=0),
+               f"BinaryAdapter(LinearSVC[{label}](dual=False, tol=1e-9, random_state=0))")
+        for name, label in LINEAR_SVC_LABELS.items()
+    },
     "svc": (lambda: SVC(tol=1e-6, random_state=0),
             "BinaryAdapter(SVC(tol=1e-6, random_state=0))"),
     "svc-probability": (lambda: SVC(probability=True, tol=1e-6, random_state=0),
@@ -215,8 +225,7 @@ COMPONENT_TYPE = {
     "tree": "DecisionTreeClassifier[DType.int64]",
     "tree-depth2": "DecisionTreeClassifier[DType.int64]",
     "linear-svc": "BinaryAdapter[LinearSVC[]]",
-    "linear-svc-int32": "BinaryAdapter[LinearSVC[Int32]]",
-    "linear-svc-string": "BinaryAdapter[LinearSVC[String]]",
+    **{name: f"BinaryAdapter[LinearSVC[{label}]]" for name, label in LINEAR_SVC_LABELS.items()},
     "svc": "BinaryAdapter[SVC[]]",
     "svc-probability": "BinaryAdapter[SVC[]]",
     "svc-precomputed": "BinaryAdapter[SVC[]]",
@@ -231,7 +240,6 @@ COMPONENT_TYPE = {
     "knn-precomputed": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
     "knn-precomputed-distance": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
 }
-LINEAR_SVC_VARIANTS = ("linear-svc-int32", "linear-svc-string")
 GAUSSIAN_NB_COMPONENTS = tuple(GAUSSIAN_NB_DOMAIN)
 SVC_COMPONENTS = ("svc", "svc-probability", "svc-precomputed")
 KNN_PRECOMPUTED = ("knn-precomputed", "knn-precomputed-distance")

@@ -68,7 +68,11 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
 
     comptime _domain = NumericListTarget[Self.E.Target]
-    comptime _uses_int32_labels = Self.E.Target == List[Int32]
+    comptime _narrow_int_dtype = (
+        DType.int8 if Self.E.Target == List[Int8] else
+        DType.int16 if Self.E.Target == List[Int16] else DType.int32
+    )
+    comptime _uses_narrow_int_labels = Self.E.Target == List[Scalar[Self._narrow_int_dtype]]
     comptime _uses_dummy_labels = Self.E.Target == List[DummyLabel]
     comptime _uses_string_target = Self.E.Target == StringTarget
     comptime _uses_string_labels = Self._uses_string_target or Self.E.Target == List[String]
@@ -91,7 +95,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime _label = (
         DummyLabel if Self._uses_dummy_labels else
         String if Self._uses_string_labels else
-        Int32 if Self._uses_int32_labels else Self._domain.Label
+        Scalar[Self._narrow_int_dtype] if Self._uses_narrow_int_labels else Self._domain.Label
     )
 
     comptime _NativeTarget = (
@@ -103,11 +107,11 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
 
     def __init__(out self, var estimator: Self.E):
         comptime assert (
-            Self._domain.supported or Self._uses_int32_labels
+            Self._domain.supported or Self._uses_narrow_int_labels
             or Self._uses_dummy_labels or Self._uses_string_labels or Self._uses_numeric_array
         ), (
-            "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], "
-            "List[Float64], List[String], List[moxie.dummy.Label], StringTarget, "
+            "BinaryAdapter requires a List of Int, Int8, Int16, Int32, Int64, Float32, "
+            "Float64, String, or moxie.dummy.Label, a StringTarget, "
             "or NDArray targets with Boolean, 8–64-bit integer, Float32, or Float64 labels"
         )
         comptime assert Self.E.Prediction == Self.E.Target, (
@@ -175,8 +179,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                 labels.append(rebind_var[Self._label](DummyLabel(Int(code))))
             elif Self._uses_string_labels:
                 labels.append(rebind_var[Self._label](String(Int(code))))
-            elif Self._uses_int32_labels:
-                labels.append(rebind_var[Self._label](code.cast[DType.int32]()))
+            elif Self._uses_narrow_int_labels:
+                labels.append(rebind_var[Self._label](code.cast[Self._narrow_int_dtype]()))
             else:
                 labels.append(rebind_var[Self._label](Self._domain.from_array_label(code)))
         comptime if Self._uses_string_target:
@@ -314,8 +318,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
             elif Self._uses_string_labels:
                 result[nm.Item(i)] = Self._string_code(rebind[String](labels[i]))
                 continue
-            elif Self._uses_int32_labels:
-                code = Float64(rebind[Int32](labels[i]))
+            elif Self._uses_narrow_int_labels:
+                code = rebind[Scalar[Self._narrow_int_dtype]](labels[i]).cast[DType.float64]()
             else:
                 code = Self._domain.as_float64(rebind[Self._domain.Label](labels[i]))
             result[nm.Item(i)] = Self._numeric_code(code)

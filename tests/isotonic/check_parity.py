@@ -169,11 +169,15 @@ def main():
                 model.set_fit_request(sample_weight="training")
                 model.set_score_request(sample_weight=score_alias)
                 scores = cross_val_score(model, x, y, params=metadata, error_score="raise")
+                validation_scores = validation.cross_validate(
+                    model, x, y, params=metadata, return_train_score=True, error_score="raise"
+                )
+                np.testing.assert_array_equal(validation_scores["test_score"], scores)
                 search = GridSearchCV(model, {"y_max": [4.0, 8.0]}, error_score="raise")
                 search.fit(x, y, **metadata)
             add("model_selection_aliases", x, y, fit_weights, metadata[score_alias],
                 score_alias, scores, search.cv_results_["mean_test_score"],
-                str(search.best_index_), search.predict(x))
+                str(search.best_index_), search.predict(x), validation_scores["train_score"])
 
     def model_selection_named_scorers():
         x = np.arange(10, dtype=dtype)
@@ -196,13 +200,18 @@ def main():
                 scores = cross_val_score(
                     model, x, y, scoring=scorer, params=metadata, error_score="raise"
                 )
+                validation_scores = validation.cross_validate(
+                    model, x, y, scoring=scorer, params=metadata,
+                    return_train_score=True, error_score="raise",
+                )
+                np.testing.assert_array_equal(validation_scores["test_score"], scores)
                 search = GridSearchCV(
                     model, {"y_max": [4.0, 8.0]}, scoring=scorer, error_score="raise"
                 )
                 search.fit(x, y, **metadata)
             add("model_selection_named", x, y, fit_weights, score_weights, name,
                 scores, search.cv_results_["mean_test_score"],
-                str(search.best_index_), search.predict(x))
+                str(search.best_index_), search.predict(x), validation_scores["train_score"])
 
     def model_selection_predictions():
         x = np.asarray([9, 1, 2, 7, 4, 5, 6, 3, 8, 0], dtype=dtype)

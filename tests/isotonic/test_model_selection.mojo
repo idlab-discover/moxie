@@ -315,23 +315,41 @@ def test_named_scoring_entry_point() raises:
     var model = IsotonicRegression(out_of_bounds="clip")
     var X: List[Float64] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     var y: List[Float64] = [0, 2, 1, 4, 3, 6, 5, 8, 7, 9]
-    var folds = adapter.default_cv(X, y)
     var metadata = Dict[String, List[Float64]]()
     var empty = cross_val_score[Adapter](model, X, y, adapter, metadata=metadata)
     assert_equal(empty.tolist(), cross_val_score[Adapter](model, X, y, adapter).tolist())
+    var unweighted = cross_validate[Adapter](model, X, y, adapter, metadata=metadata)
+    assert_equal(unweighted.scores.test_scores.tolist(), empty.tolist())
+    assert_false(Bool(unweighted.scores.train_scores))
+    assert_false(Bool(unweighted.estimators))
+    assert_false(Bool(unweighted.indices))
 
     metadata["sample_weight"] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = cross_val_score[Adapter](model, X, y, adapter, metadata=metadata)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = cross_validate[Adapter](model, X, y, adapter, metadata=metadata)
     _ = model.set_fit_request(sample_weight=True).set_score_request(sample_weight=False)
     var weighted = cross_val_score[Adapter](
-        model, X, y, adapter, cv=folds^, metadata=metadata,
+        model, X, y, adapter, cv=adapter.default_cv(X, y), metadata=metadata,
     )
     var direct = cross_val_score[Adapter](
         model, X, y, adapter,
         fit_metadata=metadata["sample_weight"].copy(), score_metadata=None,
     )
     assert_equal(weighted.tolist(), direct.tolist())
+    var validated = cross_validate[Adapter](
+        model, X, y, adapter, cv=adapter.default_cv(X, y), metadata=metadata,
+        return_estimator=True, return_indices=True,
+    )
+    assert_equal(validated.scores.test_scores.tolist(), direct.tolist())
+    assert_equal(validated.scores.metric_names, ["score"])
+    var expected_folds = adapter.default_cv(X, y)
+    assert_equal(len(validated.estimators.value()), len(expected_folds))
+    assert_equal(len(validated.indices.value()), len(expected_folds))
+    for i in range(len(expected_folds)):
+        assert_true(validated.estimators.value()[i].__sklearn_is_fitted__())
+        assert_equal(validated.indices.value()[i].test.tolist(), expected_folds[i].test.tolist())
 
     _ = model.set_score_request(sample_weight=True)
     var scorer = Adapter.Scorer("neg_mean_absolute_error")
@@ -341,10 +359,19 @@ def test_named_scoring_entry_point() raises:
         _ = cross_val_score[Adapter](
             model, X, y, adapter, scoring=scorer.copy(), metadata=metadata,
         )
+    with assert_raises(contains="unexpected metadata sample_weight"):
+        _ = cross_validate[Adapter](
+            model, X, y, adapter, scoring=scorer.copy(), metadata=metadata,
+        )
     metadata = Dict[String, List[Float64]]()
     metadata["scoring"] = [1]
     with assert_raises(contains="one value per sample"):
         _ = cross_val_score[Adapter](
+            model, X, y, adapter, cv=KFold(3), scoring=scorer.copy(), metadata=metadata,
+            error_score=ErrorPolicy(False, -123.0),
+        )
+    with assert_raises(contains="one value per sample"):
+        _ = cross_validate[Adapter](
             model, X, y, adapter, cv=KFold(3), scoring=scorer^, metadata=metadata,
             error_score=ErrorPolicy(False, -123.0),
         )

@@ -1,7 +1,8 @@
 # Classification semantics from scikit-learn; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Confusion matrices and class-balanced scoring on dense targets."""
 from std.builtin.sort import sort
-from std.math import isfinite, isinf, isnan
+from std.math import isfinite, isinf, isnan, sqrt
+from std.sys import stderr
 
 from moxie._labels import StringTarget, type_of_target
 from moxie.metrics._classification import _Weights, _check_rows
@@ -181,11 +182,10 @@ def _normalize_matrix(mut result: NDArray[DType.float64], normalize: String) rai
             result[cell] = _finite_or_limit(result[cell] / totals[group])
 
 
-def _balanced_accuracy(
-    pairs: _LabelPairs, sample_weight: _Weights, adjusted: Bool
-) raises -> Float64:
+def _observed_cells(
+    pairs: _LabelPairs, sample_weight: _Weights
+) raises -> List[Dict[Int, Float64]]:
     _validate_weights(sample_weight, len(pairs.truth))
-    # Keep only observed cells and sum each row in class order as in the matrix.
     var cells = List[Dict[Int, Float64]](capacity=pairs.classes)
     for _ in range(pairs.classes):
         cells.append(Dict[Int, Float64]())
@@ -196,17 +196,19 @@ def _balanced_accuracy(
         if sample_weight:
             weight = sample_weight.value()[Item(row)]
         counts[predicted] = counts.get(predicted, 0) + weight
+    return cells^
 
+
+def _balanced_accuracy(
+    pairs: _LabelPairs, sample_weight: _Weights, adjusted: Bool
+) raises -> Float64:
+    var cells = _observed_cells(pairs, sample_weight)
     var score: Float64 = 0
     var classes = 0
     for actual in range(pairs.classes):
         ref counts = cells[actual]
-        var columns = List[Int](capacity=len(counts))
-        for key in counts.keys():
-            columns.append(key)
-        sort(Span(columns))
         var support: Float64 = 0
-        for predicted in columns:
+        for predicted in _sorted_columns(counts):
             support += _finite_or_limit(counts.get(predicted, 0))
         var recall = _finite_or_limit(counts.get(actual, 0)) / support
         if not isnan(recall):
@@ -219,6 +221,79 @@ def _balanced_accuracy(
         var chance = 1.0 / Float64(classes)
         score = (score - chance) / (1.0 - chance)
     return score
+
+
+def _sorted_columns(counts: Dict[Int, Float64]) -> List[Int]:
+    var columns = List[Int](capacity=len(counts))
+    for column in counts.keys():
+        columns.append(column)
+    sort(Span(columns))
+    return columns^
+
+
+def _matthews_correlation(
+    pairs: _LabelPairs, sample_weight: _Weights
+) raises -> Float64:
+    var cells = _observed_cells(pairs, sample_weight)
+    if pairs.classes == 1:
+        print(
+            "UserWarning: a single label was found in y_true and y_pred",
+            file=stderr,
+        )
+    # Accumulate the trace and marginals in class order using observed cells.
+    var truth_totals = List[Float64](length=pairs.classes, fill=0)
+    var prediction_totals = List[Float64](length=pairs.classes, fill=0)
+    var correct: Float64 = 0
+    for actual in range(pairs.classes):
+        ref counts = cells[actual]
+        for predicted in _sorted_columns(counts):
+            var count = _finite_or_limit(counts.get(predicted, 0))
+            truth_totals[actual] += count
+            prediction_totals[predicted] += count
+        correct += _finite_or_limit(counts.get(actual, 0))
+
+    var total: Float64 = 0
+    var expected: Float64 = 0
+    var truth_squares: Float64 = 0
+    var prediction_squares: Float64 = 0
+    for label in range(pairs.classes):
+        var truth = truth_totals[label]
+        var predicted = prediction_totals[label]
+        total += predicted
+        expected += truth * predicted
+        truth_squares += truth * truth
+        prediction_squares += predicted * predicted
+    var total_squared = total * total
+    var variance_product = (total_squared - truth_squares) * (
+        total_squared - prediction_squares
+    )
+    if variance_product == 0:
+        return 0
+    return (correct * total - expected) / sqrt(variance_product)
+
+
+def matthews_corrcoef[dtype: DType](
+    y_true: NDArray[dtype],
+    y_pred: NDArray[dtype],
+    *,
+    sample_weight: _Weights = None,
+) raises -> Float64:
+    """Compute the Matthews correlation coefficient for single-label targets."""
+    return _matthews_correlation(_label_pairs(y_true, y_pred, None), sample_weight)
+
+
+def matthews_corrcoef(
+    y_true: StringTarget, y_pred: StringTarget, *, sample_weight: _Weights = None
+) raises -> Float64:
+    """Compute the Matthews correlation coefficient for single-label targets."""
+    return _matthews_correlation(_label_pairs(y_true, y_pred, None), sample_weight)
+
+
+def matthews_corrcoef[Label: _Label](
+    y_true: List[Label], y_pred: List[Label], *, sample_weight: _Weights = None
+) raises -> Float64:
+    """Compute the Matthews correlation coefficient for single-label targets."""
+    return _matthews_correlation(_label_pairs(y_true, y_pred, None), sample_weight)
 
 
 def confusion_matrix[dtype: DType](

@@ -78,6 +78,22 @@ and for multilabel or other multioutput targets. They follow the reference's
 numeric behavior for one-class results and suppressed NaN recalls without
 emitting Python warnings.
 
+## Matthews correlation coefficient
+
+`matthews_corrcoef` measures agreement between binary or multiclass labels
+and returns `Float64`. It accepts the same single-label targets and optional
+weights as `balanced_accuracy_score`, including strided arrays, single-column
+arrays, and signed weights. It uses the weighted confusion counts and their
+marginals, keeping only observed class pairs in memory. A zero covariance
+denominator gives 0. If both targets contain the same single label, the metric
+also emits a `UserWarning` message on stderr. With signed weights, a negative
+variance product yields IEEE NaN without a runtime warning.
+
+Validation in `tests/metrics/matthews_parity.py` compares against the pinned
+scikit-learn revision at an absolute tolerance of `1e-14`. Sequential Float64
+accumulation can round differently from NumPy's reductions. The native check
+also exercises 16,384 distinct classes.
+
 ## Precision, recall and F-scores
 
 `precision_recall_fscore_support` returns a `ClassificationScores` record by
@@ -224,10 +240,11 @@ def main() raises:
     var adapter = Adapter(scoring=scorer^)
 ```
 
-`get_scorer_names()` returns the 22 registered names in alphabetical order.
-The registry covers `accuracy`, `balanced_accuracy`, and the binary, macro,
-micro, samples, and weighted forms of `f1`, `jaccard`, `precision`, and `recall`.
-The base names use binary averaging with the numeric positive label 1.
+`get_scorer_names()` returns the 23 registered names in alphabetical order.
+The registry covers `accuracy`, `balanced_accuracy`, `matthews_corrcoef`, and the
+binary, macro, micro, samples, and weighted forms of `f1`, `jaccard`,
+`precision`, and `recall`. The unqualified forms of those four metrics use
+binary averaging with the numeric positive label 1.
 The `_samples` names require multilabel indicator arrays. For string labels,
 use a nonbinary average or supply a custom typed scorer that passes `pos_label`
 to the metric. Unknown names raise `ValueError:` at lookup.

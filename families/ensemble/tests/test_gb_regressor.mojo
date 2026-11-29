@@ -1,9 +1,12 @@
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
-from moxie.base import clone
+from moxie._random import check_random_state, seed_global_random_state
+from moxie.base import Predictor, SupervisedEstimator, clone
+from moxie.compose import ColumnTable
 from moxie.ensemble import GradientBoostingRegressor, GradientBoostingStage
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
+from moxie.tree import DecisionTreeRegressor
 from numojo import NDArray, Shape, Strides, full
 
 comptime Values = NDArray[DType.float64]
@@ -188,6 +191,124 @@ def test_monitor_stops_and_preserves_warm_fit_on_error() raises:
     var continued = model.predict(X)
     for i in range(expected.size):
         assert_equal(expected.unsafe_get(i), continued.unsafe_get(i))
+
+
+def test_custom_initializer_lifecycle() raises:
+    var X = Values(Shape(13, 1))
+    var y = Values(Shape(13))
+    for i in range(13):
+        X.unsafe_set(i, Float64(i))
+        y.unsafe_set(i, 2.0 if i < 6 else 7.0)
+    var features = X.astype[DType.float32]()
+    var initializer = DecisionTreeRegressor(max_depth=1, random_state=11)
+    _ = initializer.fit(features, full[DType.float64](Shape(13), -1.0))
+    var model = GradientBoostingRegressor(
+        init=initializer.copy(), n_estimators=1, learning_rate=0.0, random_state=7, warm_start=True,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.initial_estimator_()
+    var table = ColumnTable(X, ["feature"])
+    _ = model.fit(table, y)
+    with assert_raises(contains="initial_estimator_"):
+        _ = model.init_()
+    assert_equal(model.feature_names_in_.value()[0], "feature")
+    var fitted_initializer = model.initial_estimator_()
+    var initial = fitted_initializer.predict(features)
+    assert_equal(initial.unsafe_get(0), 2.0)
+    assert_equal(initial.unsafe_get(12), 7.0)
+    assert_equal(initializer.predict(features).unsafe_get(0), -1.0)
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    var config = cloned.get_params()
+    assert_false(config.init[DecisionTreeRegressor[DType.float32]].__sklearn_is_fitted__())
+
+    var replacement = full[DType.float64](Shape(13), 3.0)
+    _ = fitted_initializer.fit(features, replacement)
+    _ = model.set_params(n_estimators=2).fit(table, replacement)
+    assert_equal(model.predict(table).unsafe_get(0), 2.0)
+    assert_equal(model.staged_predict(table)[1].unsafe_get(12), 7.0)
+    assert_equal(model.initial_estimator_().predict(features).unsafe_get(0), 2.0)
+
+    config.warm_start = False
+    _ = model.set_params(config)
+    def fail(stage: GradientBoostingStage, raw: Values, mask: List[Bool]) raises -> Bool:
+        assert_equal(raw.unsafe_get(0), 3.0)
+        raise Error("monitor rejected replacement")
+    with assert_raises(contains="monitor rejected replacement"):
+        _ = model.fit(table, replacement, monitor=fail)
+    assert_equal(model.initial_estimator_().predict(features).unsafe_get(0), 2.0)
+    assert_equal(len(model), 2)
+    _ = model.fit(table, replacement)
+    assert_equal(model.initial_estimator_().predict(features).unsafe_get(0), 3.0)
+
+
+@fieldwise_init
+struct _InitializerParams(Copyable, Movable):
+    var value: Float64
+
+
+struct _UnweightedInitializer(Copyable, SupervisedEstimator, Predictor):
+    comptime Input = Values
+    comptime Target = Values
+    comptime Prediction = Values
+    comptime Params = _InitializerParams
+
+    var value: Float64
+    var fitted: Bool
+
+    def __init__(out self, value: Float64):
+        self.value = value
+        self.fitted = False
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return Self.Params(self.value)
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        self.value = params.value
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(self.value)
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return self.fitted
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        with check_random_state() as rng:
+            _ = rng[].randint(10)
+        self.fitted = True
+        return self
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        var backing = full[DType.float64](Shape(2 * X.shape[0]), -100.0)
+        for i in range(X.shape[0]):
+            backing.unsafe_set(2 * i, self.value)
+        return backing.view_with_layout(Shape(X.shape[0], 1), Strides(2, 1), 0)
+
+
+
+def test_custom_initializer_without_weights() raises:
+    var X = full[DType.float32](Shape(13, 1), 1.0)
+    var y = full[DType.float64](Shape(13), 4.0)
+    var model = GradientBoostingRegressor[DType.float32, _UnweightedInitializer](
+        init=_UnweightedInitializer(4.0), n_estimators=2, n_iter_no_change=1,
+    )
+    seed_global_random_state(17)
+    _ = model.fit(X, y)
+    assert_true(model.initial_estimator_().__sklearn_is_fitted__())
+    var predictions = model.predict(X)
+    for i in range(predictions.size):
+        assert_equal(predictions.unsafe_get(i), 4.0)
+
+    var weights = full[DType.float64](Shape(13), 1.0)
+    with assert_raises(contains="does not support sample weights"):
+        _ = model.fit(X, y, sample_weight=weights)
+    assert_true(model.initial_estimator_().__sklearn_is_fitted__())
+    assert_equal(model.predict(X).unsafe_get(0), 4.0)
 
 
 def main() raises:

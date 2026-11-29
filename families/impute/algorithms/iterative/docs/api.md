@@ -130,6 +130,12 @@ predictors without replacement, weighted by their absolute correlations on
 the initially completed training matrix. `random_state` accepts a UInt32-range
 integer seed or `None` for the shared default stream. The fitted
 `random_state_` stores an owned snapshot of the state at the end of fit.
+Call `get_random_state()` after fit for an owned snapshot of the current
+generator, including any posterior replay draws. When `random_state=None`,
+the snapshot also reflects draws by other users of the shared stream.
+scikit-learn exposes the live generator as `random_state_`. Drawing from the
+Mojo snapshot leaves the imputer's stream untouched. Calling the getter
+before fit raises `NotFittedError`.
 Seeded repeat fits continue the estimator's stream. Configuration-only clones
 restart it.
 
@@ -319,6 +325,8 @@ python families/impute/algorithms/iterative/tests/parity.py
 Parity compares training fills, held-out replay, initial statistics, round
 counts, estimator ordering, sampled predictor indices, RNG draws and feature names
 against the pinned iterative, simple and Bayesian regression sources.
+The generator position and next word are compared exactly after fit and each
+replay, including for posterior draws from the shared default stream.
 The stopping cases compare exact round counts where dtype rounding affects
 the scaled tolerance or the sum of changes within a row. The eight-feature
 fixtures exercise pairwise summation in Float32 and Float64.

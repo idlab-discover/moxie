@@ -2,6 +2,7 @@ import numojo as nm
 from std.math import abs, isnan
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie import clone
+from moxie._random import check_random_state, seed_global_random_state
 from moxie.impute import IterativeBound, IterativeImputer
 from moxie.impute._plumbing import MissingValue
 from moxie.linear_model import BayesianRidge
@@ -54,13 +55,23 @@ def check_posterior() raises:
     )
     with assert_raises():
         _ = model.transform(X)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.get_random_state()
     var fitted = model.fit_transform(X)
     assert_equal(model.n_iter_, 3)
     assert_equal(len(model.imputation_sequence_), 6)
+    var snapshot = model.get_random_state()
+    var fitted_position = snapshot.state_position()
+    _ = snapshot.next_uint32()
+    assert_equal(model.get_random_state().state_position(), fitted_position)
     var first = model.transform(X)
     assert_true(fitted.unsafe_get(3) != first.unsafe_get(3))
     var copied = model.copy()
+    var copied_position = copied.get_random_state().state_position()
+    assert_true(copied_position != fitted_position)
     var second = model.transform(X)
+    assert_true(model.get_random_state().state_position() != copied_position)
+    assert_equal(copied.get_random_state().state_position(), copied_position)
     assert_true(first.unsafe_get(3) != second.unsafe_get(3))
     assert_equal(second.unsafe_get(3), copied.transform(X).unsafe_get(3))
     with assert_raises():
@@ -68,8 +79,23 @@ def check_posterior() raises:
     assert_equal(model.transform(X).unsafe_get(3), copied.transform(X).unsafe_get(3))
     var fresh = clone(model)
     assert_false(fresh.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.get_random_state()
     assert_equal(fresh.fit_transform(X).unsafe_get(3), fitted.unsafe_get(3))
     assert_equal(fresh.transform(X).unsafe_get(3), first.unsafe_get(3))
+
+    seed_global_random_state(42)
+    var shared = IterativeImputer(max_iter=0)
+    _ = shared.fit(X)
+    var shared_fit_position = shared.get_random_state().state_position()
+    var expected_word: UInt32
+    with check_random_state() as generator:
+        _ = generator[].next_uint32()
+        var current = generator[].copy()
+        expected_word = current.next_uint32()
+    var shared_snapshot = shared.get_random_state()
+    assert_true(shared_snapshot.state_position() != shared_fit_position)
+    assert_equal(shared_snapshot.next_uint32(), expected_word)
 
 
 def main() raises:

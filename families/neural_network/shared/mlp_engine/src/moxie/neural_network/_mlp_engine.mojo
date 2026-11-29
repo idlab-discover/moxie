@@ -145,11 +145,10 @@ def _activate[dtype: DType](
             var largest = values.unsafe_get(start)
             for j in range(1, width):
                 largest = max(largest, values.unsafe_get(start + j))
-            var total = SIMD[dtype, 1](0)
             for j in range(width):
                 var value = _exp(values.unsafe_get(start + j) - largest)
                 values.unsafe_set(start + j, value)
-                total += value
+            var total = _sum_contiguous(values, start, width)
             for j in range(width):
                 values.unsafe_set(start + j, values.unsafe_get(start + j) / total)
         return

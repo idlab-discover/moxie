@@ -365,6 +365,18 @@ def dump_weight_normalization[dtype: DType]() raises:
                 print(result[0], gradient.unsafe_get(0), gradient.unsafe_get(1))
 
 
+def dump_softmax_reductions[dtype: DType]() raises:
+    comptime gap = 17 if dtype == DType.float32 else 37
+    var widths: List[Int] = [7, 8, 127, 128, 129, 173]
+    for width in widths:
+        var logits = zeros[dtype](Shape(2, width))
+        for j in range(width):
+            logits.unsafe_set(j, 0 if j == 0 else Scalar[dtype](-gap))
+            logits.unsafe_set(width + j, 4 if j == 1 else Scalar[dtype](4 - gap))
+        _activate(logits, "softmax")
+        print(Float64(logits.unsafe_get(0)), Float64(logits.unsafe_get(width + 1)))
+
+
 def main() raises:
     check_errors_and_extremes[DType.float32]()
     check_errors_and_extremes[DType.float64]()
@@ -393,3 +405,5 @@ def main() raises:
         dump_regularized_loss[DType.float64](grouped)
     dump_weight_normalization[DType.float32]()
     dump_weight_normalization[DType.float64]()
+    dump_softmax_reductions[DType.float32]()
+    dump_softmax_reductions[DType.float64]()

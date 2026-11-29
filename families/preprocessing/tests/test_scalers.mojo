@@ -211,6 +211,45 @@ def test_standard_scaler_lifecycle_errors[dtype: DType]() raises:
     assert_equal(model.n_samples_seen_.value(), 3.0)
 
 
+def test_standard_scaler_weighted_table[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(3, 2))
+    X.unsafe_set(4, 8)
+    var weights = zeros[dtype](Shape(3))
+    weights.unsafe_set(0, 1)
+    weights.unsafe_set(1, 1)
+    weights.unsafe_set(2, 2)
+    var table = ColumnTable(X, ["left", "right"])
+    var model = StandardScaler[dtype]()
+    _ = model.fit(table, sample_weight=weights)
+    assert_equal(model.mean_.value().unsafe_get(0), 4.0)
+    assert_equal(model.n_samples_seen_.value(), 4.0)
+    assert_equal(model.get_feature_names_out(), ["left", "right"])
+
+    var replacement = ColumnTable(X, ["mass", "height"])
+    var invalid = zeros[dtype](Shape(2))
+    with assert_raises(contains="sample_weight.shape"):
+        _ = model.fit_transform_table(replacement, sample_weight=invalid)
+    assert_equal(model.get_feature_names_out(), ["left", "right"])
+    assert_equal(model.mean_.value().unsafe_get(0), 4.0)
+
+    var dense = model.fit_transform(replacement, sample_weight=weights)
+    assert_equal(dense.item(2, 0), Scalar[dtype](1))
+    assert_equal(model.get_feature_names_out(), ["mass", "height"])
+    var labeled = model.fit_transform_table(replacement, sample_weight=weights)
+    assert_equal(labeled.values().item(2, 0), Scalar[dtype](1))
+    assert_equal(labeled.schema().names, ["mass", "height"])
+    _ = model.set_output(transform="default")
+    var selected = model.fit_transform_output(table, sample_weight=weights)
+    assert_true(selected.isa[NDArray[dtype]]())
+    assert_equal(selected[NDArray[dtype]].item(2, 0), Scalar[dtype](1))
+    assert_equal(model.get_feature_names_out(), ["left", "right"])
+
+    _ = model.set_callbacks(check_named_end[dtype])
+    with assert_raises(contains="named fit committed"):
+        _ = model.fit_transform_output(table, sample_weight=weights)
+    assert_equal(model.n_samples_seen_.value(), 4.0)
+
+
 def test_standard_scaler_requests[dtype: DType]() raises:
     def resolve_fit[P: FitMetadataRequestProvider](
         model: P, metadata: Dict[String, Float64]
@@ -522,6 +561,8 @@ def main() raises:
     test_standard_scaler_callback_errors[DType.float64]()
     test_standard_scaler_lifecycle_errors[DType.float32]()
     test_standard_scaler_lifecycle_errors[DType.float64]()
+    test_standard_scaler_weighted_table[DType.float32]()
+    test_standard_scaler_weighted_table[DType.float64]()
     test_standard_scaler_requests[DType.float32]()
     test_standard_scaler_requests[DType.float64]()
     test_standard_scaler_copy_requests[DType.float32]()

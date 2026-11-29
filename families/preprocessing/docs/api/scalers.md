@@ -125,6 +125,19 @@ A parent validates its incoming metadata keys, calls `route(metadata)` with
 a typed dictionary and forwards a resolved value to the weighted overload.
 Native requests are always available.
 
+A matrix-backed `ColumnTable(X, names)` accepts keyword-only vector
+`sample_weight` in `fit`, `fit_transform`, `fit_transform_table`, and
+`fit_transform_output`.
+Use one weight per row in the scaler's dtype. The training methods record the
+input column names and send the optional target and weights to fit callbacks.
+Choose `fit_transform` for an array, `fit_transform_table` for an owned,
+labeled table, or `fit_transform_output` for the container selected by
+`set_output`.
+
+```mojo
+var scaled = scaler.fit_transform_table(training, sample_weight=row_weights)
+```
+
 ## Transform copy requests
 
 `StandardScaler.set_transform_request(copy=...)` and

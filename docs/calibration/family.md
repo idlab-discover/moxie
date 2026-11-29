@@ -416,6 +416,14 @@ and version 1 for models without them.
 | `adapt_classifier(FrozenEstimator(LinearDiscriminantAnalysis(...)))` | `CalibratedFrozenLDAClassifierCVSchema` |
 | `adapt_classifier(FrozenEstimator(QuadraticDiscriminantAnalysis(...)))` | `CalibratedFrozenQDAClassifierCVSchema` |
 
+For an ordinary or frozen LinearSVC with an explicit numeric label type, use
+`CalibratedLinearSVCSchema[Label]` or `CalibratedFrozenLinearSVCSchema[Label]`.
+Both support `Int`, `Int64`, `Float32`, and `Float64`. The schemas preserve
+the child classifier's label type and reject a mismatched type when loading.
+The aliases in the table select `Float64` and read existing archives.
+Calibration's public targets, learned classes and predictions still use
+Float64 and follow the integral-label bounds described above.
+
 For typed Naive Bayes adapters, use the corresponding schema below with the
 base estimator's label domain and feature dtype.
 

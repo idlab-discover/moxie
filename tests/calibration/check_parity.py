@@ -502,6 +502,19 @@ def main():
                     add(kind, X, y, w, q, model.predict_proba(q),
                         method, ensemble, model.predict(q), model.classes_)
 
+                dtype = np.int64 if kind == 'list_int64' else np.float32
+                labels = y.astype(dtype)
+                prefit = ref.LinearSVC(dual=False, random_state=0, tol=1e-10).fit(
+                    X[:48], labels[:48]
+                )
+                for ensemble in ('auto', True):
+                    model = ref.CalibratedClassifierCV(
+                        FrozenEstimator(prefit), method=method, cv=3, ensemble=ensemble,
+                    ).fit(X[48:], labels[48:], sample_weight=w[48:])
+                    add(f'frozen_{kind}', X[48:], labels[48:], w[48:], q,
+                        model.predict_proba(q), method, ensemble, model.predict(q),
+                        model.classes_, X[:48], labels[:48])
+
     routing_rng = np.random.default_rng(SEED)
     cross_val_predict = ref.cross_val_predict
 

@@ -13,7 +13,6 @@ from ._calibration_cv import (
 from ._calibration_estimator import (
     CalibrationEstimator,
     ClassifierCalibrationAdapter,
-    _adapt_linear_svc,
     validate_integral_labels,
 )
 from ._calibration_splits import CalibrationCV, CalibrationSplit
@@ -240,8 +239,8 @@ trait _AdapterCodec:
     def feature_count(adapter: Self.Adapter) -> Int: ...
 
 
-struct _LinearSVCCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[LinearSVC[]]
+struct _LinearSVCCodec[Label: Copyable & Comparable & Deinitable](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[LinearSVC[Self.Label]]
     comptime TypeId: StaticString = "moxie.calibration.CalibratedClassifierCV.LinearSVC"
 
     @staticmethod
@@ -250,19 +249,19 @@ struct _LinearSVCCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in LinearSVC adapter"
             )
-        return LinearSVCSchema[].encode(adapter.estimator())
+        return LinearSVCSchema[Self.Label].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return _adapt_linear_svc(LinearSVCSchema[].decode(archive))
+        return adapt_classifier(LinearSVCSchema[Self.Label].decode(archive))
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenLinearSVCCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[LinearSVC[]]]
+struct _FrozenLinearSVCCodec[Label: Copyable & Comparable & Deinitable](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[LinearSVC[Self.Label]]]
     comptime TypeId: StaticString = (
         "moxie.calibration.CalibratedClassifierCV.FrozenLinearSVC"
     )
@@ -273,11 +272,11 @@ struct _FrozenLinearSVCCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen LinearSVC adapter"
             )
-        return LinearSVCSchema[].encode(adapter.estimator().estimator())
+        return LinearSVCSchema[Self.Label].encode(adapter.estimator().estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(FrozenEstimator(LinearSVCSchema[].decode(archive)))
+        return adapt_classifier(FrozenEstimator(LinearSVCSchema[Self.Label].decode(archive)))
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -989,10 +988,14 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
 
 
 # Each classifier kind has a distinct archive identifier.
-comptime CalibratedClassifierCVSchema = _CalibrationSchema[_LinearSVCCodec]
-comptime CalibratedFrozenLinearSVCClassifierCVSchema = _CalibrationSchema[
-    _FrozenLinearSVCCodec
-]
+comptime CalibratedLinearSVCSchema[Label: Copyable & Comparable & Deinitable = Float64] = (
+    _CalibrationSchema[_LinearSVCCodec[Label]]
+)
+comptime CalibratedFrozenLinearSVCSchema[Label: Copyable & Comparable & Deinitable = Float64] = (
+    _CalibrationSchema[_FrozenLinearSVCCodec[Label]]
+)
+comptime CalibratedClassifierCVSchema = CalibratedLinearSVCSchema[]
+comptime CalibratedFrozenLinearSVCClassifierCVSchema = CalibratedFrozenLinearSVCSchema[]
 comptime CalibratedSVCClassifierCVSchema = _CalibrationSchema[_SVCCodec]
 comptime CalibratedFrozenSVCClassifierCVSchema = _CalibrationSchema[_FrozenSVCCodec]
 

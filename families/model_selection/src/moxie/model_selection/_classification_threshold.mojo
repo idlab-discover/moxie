@@ -5,7 +5,7 @@
 from moxie._feature_metadata import InputFeatureCount
 from moxie._labels import type_of_target
 from moxie.base import (
-    DecisionFunction, LogProbabilityPredictor, NumericClassifierClasses,
+    ClassifierClasses, DecisionFunction, LogProbabilityPredictor, NumericClassifierClasses,
     ProbabilityPredictor, WeightedSupervisedEstimator, clone,
 )
 from moxie.metrics._classification import accuracy_score
@@ -13,16 +13,25 @@ from moxie.utils.validation import check_is_fitted
 from numojo import Item, NDArray, Shape
 
 
+comptime _NumericLabelDType[E: ClassifierClasses] = (
+    E.ClassLabelDType if conforms_to(E, NumericClassifierClasses) else DType.int64
+)
+comptime _ThresholdLabel[E: ClassifierClasses] = (
+    String if E.Target == List[String] else Scalar[_NumericLabelDType[E]]
+)
+
+
 @fieldwise_init
-struct FixedThresholdParams[E: NumericClassifierClasses](Copyable):
+struct FixedThresholdParams[E: ClassifierClasses](Copyable):
     var estimator: Self.E.Params
     var threshold: Optional[Float64]
-    var pos_label: Optional[Scalar[Self.E.ClassLabelDType]]
+    var pos_label: Optional[_ThresholdLabel[Self.E]]
     var response_method: String
 
 
-struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
-    NumericClassifierClasses,
+struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
+    ClassifierClasses,
+    NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     DecisionFunction where conforms_to(E, DecisionFunction),
@@ -39,11 +48,13 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
     comptime Target = Self.E.Target
     comptime Prediction = Self.Target
     comptime SampleWeight = Self.E.SampleWeight
-    comptime ClassLabelDType = Self.E.ClassLabelDType
+    comptime ClassLabelDType = _NumericLabelDType[Self.E]
     comptime _InputDType = DType.float32 if Self.Input == NDArray[DType.float32] else DType.float64
     comptime _Labels = NDArray[Self.ClassLabelDType]
-    comptime _Label = Scalar[Self.ClassLabelDType]
-    comptime _UsesList = Self.Target == List[Int]
+    comptime _Label = _ThresholdLabel[Self.E]
+    comptime _UsesString = Self.Target == List[String]
+    comptime _ListLabel = String if Self._UsesString else Int
+    comptime _UsesList = Self.Target == List[Self._ListLabel]
     comptime Params = FixedThresholdParams[Self.E]
     comptime Probabilities where conforms_to(
         Self.E, ProbabilityPredictor
@@ -58,12 +69,16 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
 
     def __init__(
         out self, var estimator: Self.E, *,
-        threshold: Optional[Float64] = None, pos_label: Optional[Self._Label] = None,
+        threshold: Optional[Float64] = None, var pos_label: Optional[Self._Label] = None,
         var response_method: String = "auto",
     ):
-        comptime assert Self.Target == Self._Labels or (
-            Self._UsesList and Self.ClassLabelDType == DType.int64
-        ), "Expected dense numeric targets or List[Int]"
+        comptime assert Self._UsesString or (
+            conforms_to(Self.E, NumericClassifierClasses) and (
+                Self.Target == Self._Labels or (
+                    Self._UsesList and Self.ClassLabelDType == DType.int64
+                )
+            )
+        ), "Expected dense numeric targets, List[Int] or List[String]"
         comptime assert Self.ClassLabelDType in (
             DType.int64, DType.float32, DType.float64,
         ), "Expected Int64, Float32 or Float64 labels"
@@ -79,13 +94,13 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
         self.estimator = estimator^
         self.estimator_ = None
         self.threshold = threshold
-        self.pos_label = pos_label
+        self.pos_label = pos_label^
         self.response_method = response_method^
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(
             self.estimator.get_params(deep), self.threshold,
-            self.pos_label, self.response_method.copy(),
+            self.pos_label.copy(), self.response_method.copy(),
         )
 
     def set_params[origin: MutOrigin, params_origin: ImmOrigin](
@@ -93,19 +108,19 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
     ) raises -> ref[self] Self:
         _ = self.estimator.set_params(params.estimator)
         self.threshold = params.threshold
-        self.pos_label = params.pos_label
+        self.pos_label = params.pos_label.copy()
         self.response_method = params.response_method.copy()
         return self
 
     def set_params[origin: MutOrigin](
         ref[origin] self, *, threshold: Optional[Float64] = None,
-        pos_label: Optional[Self._Label] = None,
+        var pos_label: Optional[Self._Label] = None,
         response_method: Optional[String] = None,
     ) -> ref[self] Self:
         if threshold:
             self.threshold = threshold
         if pos_label:
-            self.pos_label = pos_label
+            self.pos_label = pos_label^
         if response_method:
             self.response_method = response_method.value().copy()
         return self
@@ -118,7 +133,7 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
 
     def __sklearn_clone__(self) raises -> Self:
         return Self(
-            clone(self.estimator), threshold=self.threshold, pos_label=self.pos_label,
+            clone(self.estimator), threshold=self.threshold, pos_label=self.pos_label.copy(),
             response_method=self.response_method.copy(),
         )
 
@@ -146,15 +161,15 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
         _ = self._uses_probability()
         var rows: Int
         comptime if Self._UsesList:
-            ref values = rebind[List[Int]](y)
+            ref values = rebind[List[Self._ListLabel]](y)
             rows = len(values)
             if rows > 0:
-                var first = values[0]
-                var second = first
+                ref first = values[0]
+                var second = first.copy()
                 for value in values:
                     if value != first:
                         if second == first:
-                            second = value
+                            second = value.copy()
                         elif value != second:
                             raise Error("ValueError: only binary classification is supported")
         else:
@@ -213,14 +228,27 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
         return self._fitted_estimator().decision_function(X)
 
     def _binary_labels(self) raises -> Tuple[Self._Label, Self._Label]:
-        comptime if Self._UsesList:
+        comptime if Self._UsesString:
+            var labels = rebind_var[List[String]](self.get_classes())
+            if len(labels) == 2:
+                return (
+                    rebind_var[Self._Label](labels[0].copy()),
+                    rebind_var[Self._Label](labels[1].copy()),
+                )
+        elif Self._UsesList:
             var labels = rebind_var[List[Int]](self.get_classes())
             if len(labels) == 2:
-                return (Self._Label(labels[0]), Self._Label(labels[1]))
+                return (
+                    rebind[Self._Label](Int64(labels[0])),
+                    rebind[Self._Label](Int64(labels[1])),
+                )
         else:
             var labels = rebind_var[Self._Labels](self.get_classes())
             if labels.ndim == 1 and labels.size == 2:
-                return (labels[Item(0)], labels[Item(1)])
+                return (
+                    rebind[Self._Label](labels[Item(0)]),
+                    rebind[Self._Label](labels[Item(1)]),
+                )
         raise Error("ValueError: expected a fitted binary classifier with two classes")
 
     def _threshold_response[
@@ -239,7 +267,7 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
         var cutoff = Scalar[response_dtype](self.threshold.or_else(0.5 if probability else 0.0))
         var rows = response.shape[0]
 
-        def label_at(row: Int) raises {imm response, cutoff, positive_column, negative_label, positive_label} -> Self._Label:
+        def is_positive(row: Int) raises {imm response, cutoff, positive_column} -> Bool:
             var score: Scalar[response_dtype]
             comptime if probability:
                 score = response[Item(row, positive_column)]
@@ -247,17 +275,28 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
                 score = response[Item(row)]
                 if positive_column == 0:
                     score = -score
-            return positive_label if score >= cutoff else negative_label
+            return score >= cutoff
 
-        comptime if Self._UsesList:
-            var predicted = List[Int](capacity=rows)
+        comptime if Self._UsesString:
+            var predicted = List[String](capacity=rows)
+            ref positive = rebind[String](positive_label)
+            ref negative = rebind[String](negative_label)
             for row in range(rows):
-                predicted.append(Int(label_at(row)))
+                predicted.append(positive.copy() if is_positive(row) else negative.copy())
+            return rebind_var[Self.Prediction](predicted^)
+        elif Self._UsesList:
+            var predicted = List[Int](capacity=rows)
+            var positive = Int(rebind[Int64](positive_label))
+            var negative = Int(rebind[Int64](negative_label))
+            for row in range(rows):
+                predicted.append(positive if is_positive(row) else negative)
             return rebind_var[Self.Prediction](predicted^)
         else:
             var predicted = Self._Labels(Shape(rows))
+            var positive = rebind[Scalar[Self.ClassLabelDType]](positive_label)
+            var negative = rebind[Scalar[Self.ClassLabelDType]](negative_label)
             for row in range(rows):
-                predicted[Item(row)] = label_at(row)
+                predicted[Item(row)] = positive if is_positive(row) else negative
             return rebind_var[Self.Prediction](predicted^)
 
     def _predict_from[
@@ -275,11 +314,11 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         var first, second = self._binary_labels()
-        var positive = self.pos_label.or_else(second)
+        ref positive = self.pos_label.value() if self.pos_label else second
         if positive != first and positive != second:
             raise Error("ValueError: pos_label is not a fitted class")
         var column = 0 if positive == first else 1
-        var negative = second if column == 0 else first
+        ref negative = second if column == 0 else first
 
         if self._uses_probability():
             comptime if conforms_to(Self.E, ProbabilityPredictor):
@@ -319,7 +358,8 @@ struct FixedThresholdClassifier[E: NumericClassifierClasses & Deinitable](
     ) raises -> Float64:
         comptime if Self._UsesList:
             return accuracy_score(
-                rebind[List[Int]](y), rebind_var[List[Int]](predicted^), sample_weight=weights,
+                rebind[List[Self._ListLabel]](y),
+                rebind_var[List[Self._ListLabel]](predicted^), sample_weight=weights,
             )
         else:
             return accuracy_score(

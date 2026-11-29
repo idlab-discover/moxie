@@ -36,18 +36,26 @@ setting. Named updates affect supplied parameters, and `set_params(estimator=...
 replaces the constructor estimator. Like scikit-learn, the wrapper uses an
 existing `estimator_` until another fit succeeds.
 
-The dense class-order contract is `NumericClassifierClasses` in `moxie.base`.
-It supports Float32 and Float64 features and responses, with Int64, Float32 or
-Float64 array targets or `List[Int]` targets. `LogisticRegression` with those
-target dtypes and `LinearDiscriminantAnalysis` with `Int` labels implement it.
-The frozen wrapper forwards the contract. Clone preserves the fitted state of
-a frozen constructor estimator and clones an ordinary constructor estimator
-according to its usual unfitted-clone rule.
+The wrapper uses `ClassifierClasses` in `moxie.base` for fitted class order.
+It supports Float32 and Float64 features and responses. For numeric labels it
+uses `NumericClassifierClasses` with Int64, Float32, or Float64 array targets
+or `List[Int]` targets. `LogisticRegression` and integer-label
+`LinearDiscriminantAnalysis` implement that capability.
+
+A classifier with `List[String]` targets, such as
+`LinearDiscriminantAnalysis[L=String]`, accepts a String `pos_label` and
+returns owned `List[String]` predictions. For example, pass
+`pos_label=String("approved")` to select that fitted class.
+
+`FrozenEstimator` forwards class-order capabilities. Clone preserves the
+fitted state of a frozen constructor estimator and clones an ordinary
+constructor estimator according to its usual unfitted-clone rule.
 
 `tests/frozen/test_fixed_threshold.mojo` checks fitted state, clone and refit,
 public method forwarding, invalid targets, thresholds and response selection.
 `tests/frozen/compare_fixed_threshold.py` compares predictions and scores
-exactly with scikit-learn revision
-`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. The frozen gallery compares
+exactly with the threshold classifier loaded from scikit-learn revision
+`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. The oracle uses the installed
+scikit-learn package for the underlying classifiers. The frozen gallery compares
 the complete test-set predictions at a cutoff of 0.9 and the delegated
 probabilities.

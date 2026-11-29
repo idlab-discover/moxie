@@ -90,6 +90,18 @@ def main() raises:
         X.unsafe_set(i, Float64(10 * i))
         labels.unsafe_set(2 * i, Int64(i % 2))
         labels.unsafe_set(2 * i + 1, Int64(i // 2))
+    comptime ProbabilityOnly = Nearest[DType.int64]
+    comptime ProbabilityChain = ClassifierChain[ProbabilityOnly]
+    comptime assert not conforms_to(ProbabilityOnly, LogProbabilityPredictor)
+    comptime assert conforms_to(ProbabilityChain, LogProbabilityPredictor)
+    comptime assert not conforms_to(ProbabilityChain, DecisionFunction)
+    var probability_chain = ProbabilityChain(ProbabilityOnly(), chain_method="predict_proba")
+    _ = probability_chain.fit(X, labels)
+    assert_equal(probability_chain.predict_log_proba(X).shape, nm.Shape(4, 2))
+    var unavailable = ProbabilityChain(ProbabilityOnly(), chain_method="predict_log_proba")
+    with assert_raises(contains="unavailable chain_method 'predict_log_proba'"):
+        _ = unavailable.fit(X, labels)
+
     var methods: List[String] = ["predict", "predict_proba", "predict_log_proba", "decision_function"]
     for method in methods:
         var chain = ClassifierChain(Responses(), order=List[Int]([1, 0]), chain_method=method.copy())

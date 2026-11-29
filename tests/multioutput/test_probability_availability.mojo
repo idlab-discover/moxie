@@ -1,13 +1,29 @@
 """Conditional probability discovery and response selection with SVC."""
 import numojo as nm
 from std.testing import assert_equal, assert_raises
-from moxie.base import ProbabilityAvailability, clone
+from moxie.base import DecisionFunction, LogProbabilityPredictor, ProbabilityAvailability, clone
 from moxie.multioutput import ClassifierChain, MultiOutputClassifier
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
 from moxie.svm import SVC
 
 
 def report[E: ProbabilityAvailability](key: String, model: E) raises:
     print(key, Int(model.has_predict_proba()))
+
+
+def decisions[E: DecisionFunction](model: E, X: E.Input) raises -> E.Decision:
+    return model.decision_function(X)
+
+
+def log_probabilities[E: LogProbabilityPredictor](model: E, X: E.Input) raises -> E.Probabilities:
+    return model.predict_log_proba(X)
+
+
+def report_matrix(key: String, values: nm.NDArray[DType.float64]) raises:
+    assert_equal(values.shape, nm.Shape(8, 2))
+    for i in range(values.size):
+        print(key, values.unsafe_get(i))
 
 
 def main() raises:
@@ -24,6 +40,7 @@ def main() raises:
     _ = chain.fit(X, y)
     report("independent_fitted_disabled", model)
     report("chain_fitted_disabled", chain)
+    report_matrix("chain_decisions", decisions(chain, X))
     print("disabled_falls_back", Int(chain.chain_method_ == "predict"))
     var prediction = chain.predict(X)
     for i in range(y.size):
@@ -54,6 +71,13 @@ def main() raises:
     print("enabled_selects_log_proba", Int(chain.chain_method_ == "predict_log_proba"))
     assert_equal(model.predict_proba(X)[0].shape[1], 2)
     assert_equal(chain.predict_proba(X).shape[1], 2)
+
+    var pipeline = make_pipeline(StandardScaler(), clone(chain))
+    with assert_raises(contains="NotFittedError"):
+        _ = log_probabilities(pipeline, X)
+    _ = pipeline.fit(X, y)
+    report_matrix("pipeline_log_probabilities", log_probabilities(pipeline, X))
+    report_matrix("pipeline_decisions", decisions(pipeline, X))
 
     model.estimator.probability = False
     chain.estimator.probability = False

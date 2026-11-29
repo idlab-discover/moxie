@@ -87,6 +87,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         return
     if probability_availability:
         from sklearn.base import clone
+        from sklearn.preprocessing import StandardScaler
         from sklearn.svm import SVC
 
         X = np.arange(8, dtype=float).reshape(-1, 1)
@@ -106,6 +107,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         chain.fit(X, y)
         report('independent_fitted_disabled', model)
         report('chain_fitted_disabled', chain)
+        result['chain_decisions'] = chain.decision_function(X).ravel().tolist()
         result['disabled_falls_back'] = [int(chain.chain_method_ == 'predict')]
         result['fallback_labels'] = chain.predict(X).ravel().tolist()
         required = module.ClassifierChain(SVC(**options), chain_method='predict_proba')
@@ -124,6 +126,9 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         report('independent_fitted_enabled', model)
         report('chain_fitted_enabled', chain)
         result['enabled_selects_log_proba'] = [int(chain.chain_method_ == 'predict_log_proba')]
+        pipeline = make_pipeline(StandardScaler(), clone(chain)).fit(X, y)
+        result['pipeline_log_probabilities'] = pipeline.predict_log_proba(X).ravel().tolist()
+        result['pipeline_decisions'] = pipeline.decision_function(X).ravel().tolist()
         model.estimator.set_params(probability=False)
         chain.estimator.set_params(probability=False)
         report('independent_uses_fitted_links', model)
@@ -1175,13 +1180,21 @@ if __name__ == '__main__':
             for line in output.splitlines():
                 key, value = line.split()
                 actual.setdefault(key, []).append(float(value))
-            if flag == '--boolean-targets':
+            if flag in ('--boolean-targets', '--probability-availability'):
                 assert actual.keys() == reference.keys(), (actual.keys(), reference.keys())
                 for key, expected in reference.items():
-                    if key.endswith('_proba'):
+                    tolerance = None
+                    if flag == '--boolean-targets' and key.endswith('_proba'):
+                        tolerance = (1e-12, 1e-14)
+                    if flag == '--probability-availability' and key.endswith(('_decisions', '_log_probabilities')):
+                        # StandardScaler moments, SVC responses and logarithms
+                        # can differ in their floating-point operation order.
+                        tolerance = (1e-10, 1e-12)
+                    if tolerance is not None:
+                        relative, absolute = tolerance
                         assert len(actual[key]) == len(expected), key
                         assert all(
-                            math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-14)
+                            math.isclose(a, b, rel_tol=relative, abs_tol=absolute)
                             for a, b in zip(actual[key], expected)
                         ), (key, actual[key], expected)
                     else:

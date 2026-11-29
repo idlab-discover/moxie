@@ -225,6 +225,23 @@ def scoring_contract[dtype: DType]() raises:
     with assert_raises(contains="sample_weight must contain a nonzero value"):
         _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12)))
 
+    # Fit scores encoded binary labels, while score() uses the original
+    # labels and the named scorer's positive label 1.
+    var binary = clone(model)
+    params.scoring = "f1"
+    _ = binary.set_params(params).fit(X, y)
+    with assert_raises(contains="pos_label=1 must be one of the fitted classes"):
+        _ = binary.score(X, y)
+    params.scoring = "f1_macro"
+    _ = model.set_params(params)
+    assert_almost_equal(model.score(X, y), (10.0 / 11.0 + 12.0 / 13.0) / 2.0)
+    with assert_raises(contains="sample_weight must contain a nonzero value"):
+        _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12)))
+    params.scoring = "precision_samples"
+    _ = model.set_params(params)
+    with assert_raises(contains="samples averaging requires multilabel targets"):
+        _ = model.score(X, y)
+
     params.scoring = "roc_auc"
     _ = model.set_params(params)
     assert_almost_equal(model.score(X, y), 1.0)
@@ -268,6 +285,11 @@ def scoring_contract[dtype: DType]() raises:
         _ = multiclass.score(X, y, sample_weight=full[dtype](Shape(12), 1))
     with assert_raises(contains="one column per class"):
         _ = multiclass.score(X, zeros[DType.int32](Shape(12)))
+    var multi_params = multiclass.get_params()
+    multi_params.scoring = "recall"
+    _ = multiclass.set_params(multi_params)
+    with assert_raises(contains="binary averaging requires binary targets"):
+        _ = multiclass.score(X, y)
 
 
 def add_legacy_array[dtype: DType](

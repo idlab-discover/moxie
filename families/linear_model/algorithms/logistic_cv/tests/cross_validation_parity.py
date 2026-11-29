@@ -32,6 +32,9 @@ SCORER = "sklearn/metrics/_scorer.py"
 RESPONSE = "sklearn/utils/_response.py"
 ROC_SCORERS = ("roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted",
                "roc_auc_ovo", "roc_auc_ovo_weighted")
+LABEL_METRICS = ("precision", "recall", "f1", "jaccard")
+LABEL_AVERAGES = ("macro", "micro", "weighted")
+QUALIFIED_LABEL_SCORERS = {f"{metric}_{average}" for metric in LABEL_METRICS for average in LABEL_AVERAGES}
 
 
 def oracle(sag_folder):
@@ -82,6 +85,12 @@ def oracle(sag_folder):
         pinned_code(metric, CLASSIFICATION)
     for name in ROC_SCORERS:
         scorer._SCORERS[name]._score_func = ranking.roc_auc_score
+    for name in LABEL_METRICS:
+        metric = getattr(metrics, f"{name}_score")
+        pinned_code(metric, CLASSIFICATION)
+        scorer._SCORERS[name]._score_func = metric
+        for average in (*LABEL_AVERAGES, "samples"):
+            scorer._SCORERS[f"{name}_{average}"]._score_func = metric
     pinned_code(ranking.roc_auc_score, RANKING)
     pinned_code(ranking._binary_roc_auc_score, RANKING)
     pinned_code(ranking._average_multiclass_ovo_score, METRICS_BASE)
@@ -109,7 +118,21 @@ def oracle(sag_folder):
     pinned_code(logistic._log_reg_scoring_path, LOGISTIC)
     pinned_code(logistic._logistic_regression_path, LOGISTIC)
     pinned_code(logistic.LogisticRegressionCV.fit, LOGISTIC)
-    return logistic.LogisticRegressionCV, split.StratifiedKFold
+
+    # The pinned binary fold wrapper passes pos_label=1 and also expands
+    # the qualified scorer's pos_label=None. Verify the duplicate argument,
+    # then drop the redundant keyword. Nonbinary averages ignore pos_label.
+    X = np.arange(24.0).reshape(12, 2)
+    y = np.arange(12) % 2
+    try:
+        logistic.LogisticRegressionCV(
+            Cs=[1.0], cv=3, scoring="f1_macro", use_legacy_attributes=False,
+        ).fit(X, y)
+    except TypeError as error:
+        assert "multiple values for keyword argument 'pos_label'" in str(error), error
+    else:
+        raise AssertionError("Expected the pinned binary fold scorer to pass pos_label twice")
+    return logistic.LogisticRegressionCV, split.StratifiedKFold, scorer.get_scorer
 
 
 def fixtures():
@@ -145,6 +168,23 @@ def fixtures():
                 yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
                        scoring_grid | {"scoring": scoring, "refit": False, "cv": splits},
                        X, y[:, None], Z, sw)
+            # Exercise public binary scoring with label 1 at either end of
+            # the sorted class list. Folds always use the higher label.
+            binary_y = np.where(indices == 1, 1, -3) if bits == 32 else np.where(indices == 1, 8, 1)
+            for name in LABEL_METRICS:
+                for average in LABEL_AVERAGES:
+                    scoring = f"{name}_{average}"
+                    yield (f"{bits}-{classes}-scoring-{scoring}", bits,
+                           scoring_grid | {"scoring": scoring}, X, y, Z, None)
+                    yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
+                           scoring_grid | {"scoring": scoring, "refit": False, "cv": splits},
+                           X, y[:, None], Z, sw)
+                if classes == 2:
+                    yield (f"{bits}-{classes}-scoring-{name}", bits,
+                           scoring_grid | {"scoring": name}, X, binary_y, Z, None)
+                    yield (f"{bits}-{classes}-scoring-weighted-{name}", bits,
+                           scoring_grid | {"scoring": name, "refit": False, "cv": splits},
+                           X, binary_y[:, None], Z, sw)
             for scoring in ROC_SCORERS if classes == 2 else ROC_SCORERS[1:]:
                 yield (f"{bits}-{classes}-scoring-{scoring}", bits,
                        scoring_grid | {"scoring": scoring}, X, y, Z, None)
@@ -335,6 +375,9 @@ def rejections(estimator, lines):
         ("saga-dual", {"solver": "saga", "dual": True}, {}),
         ("unknown-penalty", {"penalty": "none"}, {}),
         ("unknown-scorer", {"scoring": "not_a_scorer"}, {}),
+        ("nonstandard-f1-suffix", {"scoring": "f1_binary"}, {}),
+        ("multiclass-binary-precision", {"scoring": "precision"}, {"y": np.arange(12) % 3}),
+        ("single-label-jaccard-samples", {"scoring": "jaccard_samples"}, {"y": np.arange(12) % 3}),
         ("multiclass-roc-auc", {"scoring": "roc_auc"}, {"y": np.arange(12) % 3}),
         ("weighted-multiclass-ovo", {"scoring": "roc_auc_ovo"},
          {"y": np.arange(12) % 3, "sw": np.ones(12)}),
@@ -393,7 +436,7 @@ def check_boundary_score(actual, reference, X, y, test):
 def main(binary):
     sag_folder = binary.parent / "sag_reference"
     sag_folder.mkdir(exist_ok=True)
-    estimator, stratified_folds = oracle(sag_folder)
+    estimator, stratified_folds, get_scorer = oracle(sag_folder)
     lines, expected = [], {}
     solver_options, widened, legacy_cases = {}, {}, {}
     with warnings.catch_warnings(), patch.object(_liblinear, "train_wrap", load_pinned_liblinear(binary.parent)):
@@ -428,8 +471,14 @@ def main(binary):
                     arrays[f"train_{suffix}"] = train
                     arrays[f"test_{suffix}"] = test
             lines.append(case_line(ident, bits, native_params, arrays))
+            fit_params = params
+            if params.get("scoring") in QUALIFIED_LABEL_SCORERS and np.unique(y).size == 2:
+                fold_scorer = get_scorer(params["scoring"])
+                assert fold_scorer._kwargs["pos_label"] is None
+                del fold_scorer._kwargs["pos_label"]
+                fit_params = params | {"scoring": fold_scorer}
             try:
-                model = estimator(**params, use_legacy_attributes=False).fit(X, y, sample_weight=sw)
+                model = estimator(**fit_params, use_legacy_attributes=False).fit(X, y, sample_weight=sw)
             except ValueError as error:
                 # The pinned Gram solver promotes the unpenalized multinomial
                 # step internally, then sends mixed dtypes to the Float64 loss.
@@ -439,6 +488,8 @@ def main(binary):
                     raise
                 X, Z = X.astype(np.float64), Z.astype(np.float64)
                 model = estimator(**params, use_legacy_attributes=False).fit(X, y, sample_weight=sw)
+            if fit_params is not params:
+                model.scoring = params["scoring"]
             if ident == "32-2-defaults":
                 _, test = list(stratified_folds(5).split(X, y))[2]
                 boundary = (X, y, test)

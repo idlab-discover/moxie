@@ -156,6 +156,9 @@
         "moxie.metrics._log_loss": {
           "file": "src/moxie/metrics/_log_loss.mojo"
         },
+        "moxie.metrics._precision_recall": {
+          "file": "src/moxie/metrics/_precision_recall.mojo"
+        },
         "moxie.metrics._ranking": {
           "file": "src/moxie/metrics/_ranking.mojo"
         },

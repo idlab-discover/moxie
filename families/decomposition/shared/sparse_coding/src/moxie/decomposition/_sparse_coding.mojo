@@ -192,7 +192,13 @@ struct SparseCoderParams[dtype: DType](Copyable, Movable):
     var transform_max_iter: Int
 
 
-struct SparseCoder[dtype: DType = DType.float64](InvertibleDecomposition, UnsupervisedEstimator, FeatureNamesOut, InputFeatureCount):
+struct SparseCoder[dtype: DType = DType.float64](
+    Copyable,
+    InvertibleDecomposition,
+    UnsupervisedEstimator,
+    FeatureNamesOut,
+    InputFeatureCount,
+):
     """Stateless coding with an owned fixed dictionary."""
     comptime Params = SparseCoderParams[Self.dtype]
     comptime Input = NDArray[Self.dtype]

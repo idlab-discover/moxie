@@ -73,10 +73,12 @@ dtype for unsplit output. Shape and finite-value checks remain enabled with
 or one atom.
 
 SparseCoder can transform and reconstruct before fit. Fit validates inputs and
-sets n_components_/n_features_in_; it does not learn a dictionary. Construction,
-clone and parameter records own dictionary copies. Set_params accepts a typed
-record or named updates. Clone has no fit metadata but remains usable as a
-stateless coder. All five algorithms are deterministic.
+sets n_components_/n_features_in_. The dictionary is fixed by configuration.
+Construction, parameter records, `model.copy()` and `clone(model)` own
+independent dictionary storage. A fitted copy retains fit metadata, including
+the dimensions used to generate feature names. A clone starts with empty fit
+metadata and can still transform with its dictionary. `set_params` accepts a
+typed record or named updates. All five algorithms are deterministic.
 
 Float64 supports split_sign=True: output concatenates positive and negative
 parts, and inverse_transform subtracts them before multiplication. Float32

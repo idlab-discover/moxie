@@ -224,6 +224,14 @@ column. The pinned comparison checks labeled Float64 output on reordered
 inference columns, exact feature names, output spans and one-hot values, and
 `1e-7` absolute and relative tolerance for the iterative topic proportions.
 
+The [mixed SparseCoder contract](../../../tests/compose/columns/mixed_sparse_coder.mojo)
+feeds median-imputed Int64 and Float64 columns into a three-atom
+`SparseCoder` with threshold coding. The categorical branch uses dense
+`OneHotEncoder`. The pinned comparison checks labeled Float64 output on
+reordered inference columns, with exact feature names, output spans and
+values for the binary-exact fixture. The default `split_sign=False` gives one
+output column per atom.
+
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in
 declaration order. Negative `n_jobs` uses logical CPUs, not joblib affinity/quota

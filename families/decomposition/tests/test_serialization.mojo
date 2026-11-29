@@ -573,8 +573,7 @@ def test_sparse_coder[dtype: DType](path: String) raises:
     var defaults = SparseCoder[dtype](dictionary)
     var restored_defaults = Schema.decode(Schema.encode(defaults))
     assert_equal(restored_defaults.transform_algorithm, String("omp"))
-    with assert_raises(contains="use threshold"):
-        _ = restored_defaults.transform(X)
+    same_array(restored_defaults.transform(X), defaults.transform(X))
 
     _ = model.fit(X)
     var replacement = X.view_with_layout(Shape(3, 3), NDArrayStrides(3, 1), 0)

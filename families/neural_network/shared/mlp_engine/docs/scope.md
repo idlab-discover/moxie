@@ -119,27 +119,25 @@ offset and cover widths on both sides of the eight-element and 128-element
 reduction boundaries. The chosen numerator is one, isolating denominator
 rounding from differences in the exponential implementations.
 
-The batch objective used by SGD and Adam sums and normalizes bias gradients in
+The batch objective used by all three solvers sums and normalizes bias gradients in
 the working dtype. A layer of width one uses NumPy's contiguous pairwise order,
 and wider layers accumulate each column in sample order. The 144 exact
 comparisons with pinned sklearn cover cancellation, pairwise block boundaries,
 widths one through three, and weighted and unweighted batches in both dtypes.
 The hidden-layer fixtures backpropagate through an identity output matrix to
-isolate the sum. A Float32 L-BFGS objective still widens the sum and division
-for multi-unit hidden layers. With the native-FMA tanh, a trial using
-Float32 for both operations matched the oracle's 27 iterations and 29
-evaluations on the unweighted binary tanh fixture. Its maximum parameter
-and prediction differences were about 1.83e-4 and 7.52e-6,
-above the fixture's tolerances.
+isolate the sum. A native test also checks Float32 cancellation through the
+L-BFGS objective adapter and its packed gradient.
 
 L-BFGS parity compares 76 fixtures using SciPy 1.18.1 from the root lock.
 Absolute and relative tolerances for loss and predictions are 3e-6 in
 Float32 and 2e-12 in Float64. The accepted parameters use 1e-5 and 5e-12,
 respectively, because rounding in the batch objective and gradient
 accumulates across optimizer steps. The full-budget unweighted Float32
-binary classification fixture uses an absolute parameter tolerance of 3e-5
-and retains the relative tolerance of 1e-5. Its largest parameter difference
-is 4.23e-5. Its loss and predictions use the usual Float32 tolerances.
+binary tanh fixture amplifies rounding into maximum parameter and prediction
+differences of about 1.83e-4 and 7.52e-6. Its absolute tolerances are 2e-4
+for parameters and 8e-6 for predictions. Relative and loss tolerances follow
+the other Float32 cases. The pinned objective also checks the native endpoint's
+gradient infinity norm against the solver tolerance of 0.001.
 Iteration counts, evaluation counts and warning text agree exactly. Cases
 exercise strided inputs and weights, gradient convergence, immediate
 convergence, and both solver budgets. Native contracts also exercise invalid

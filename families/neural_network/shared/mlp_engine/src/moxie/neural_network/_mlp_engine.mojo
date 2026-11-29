@@ -6,7 +6,6 @@ from numojo import NDArray, Shape, empty, transpose, zeros
 from std.math import clamp, fma, inf, isfinite, isnan, nan, sqrt, tanh
 from std.memory import bitcast
 from std.sys import llvm_intrinsic
-from moxie._dense import sum_axis2d
 from moxie._random import RandomState
 from moxie.neural_network._plumbing import LayerLayout, LayerTensors, validate_matrix
 
@@ -535,9 +534,7 @@ def loss_gradient[dtype: DType, weight_origin: ImmOrigin](
     return _loss_gradient(X, y, params, hidden_activation, output_activation, loss, alpha, weights)
 
 
-def _loss_gradient[
-    dtype: DType, weight_origin: ImmOrigin, widen_hidden_bias: Bool = False,
-](
+def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
     X: NDArray[dtype], y: NDArray[dtype], params: LayerTensors[dtype],
     hidden_activation: String, output_activation: String, loss: String,
     alpha: Float64, sample_weight: Optional[ImmPointer[NDArray[dtype], weight_origin]],
@@ -607,13 +604,6 @@ def _loss_gradient[
         if width == 1:
             var total = Scalar[dtype](0) + _sum_contiguous(delta, 0, delta.shape[0])
             bias_grad.unsafe_set(0, total / normalizer.cast[dtype]())
-        elif widen_hidden_bias and layer < last:
-            var hidden_bias_grad = sum_axis2d(delta, 0)
-            for j in range(width):
-                hidden_bias_grad.unsafe_set(
-                    j, (Float64(hidden_bias_grad.unsafe_get(j)) / normalizer).cast[dtype](),
-                )
-            bias_grad = hidden_bias_grad^
         else:
             # Both output and hidden deltas are row-major. NumPy reduces
             # each strided column in sample order in the delta dtype.

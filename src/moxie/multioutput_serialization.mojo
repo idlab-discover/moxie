@@ -6,7 +6,10 @@ from numojo import NDArray, Shape
 from std.math import floor, isfinite
 
 from .base import Predictor, SupervisedEstimator
-from .multioutput import MultiOutputClassifier, MultiOutputRegressor
+from ._multioutput import ChainOrder
+from .model_selection import IndexSplit, KFold, StratifiedKFold
+from .model_selection._indices import IndexArray
+from .multioutput import ChainCV, ChainFolds, MultiOutputClassifier, MultiOutputRegressor, RegressorChain
 from .serialization import BinaryReader, BinaryWriter, ModelArchive, ModelSchema
 
 
@@ -174,6 +177,121 @@ def _read_classes[label: DType](
     return classes^
 
 
+def _write_optional_int(mut writer: BinaryWriter, value: Optional[Int]):
+    writer.boolean(Bool(value))
+    if value:
+        writer.integer(value.value())
+
+
+def _read_optional_int(mut reader: BinaryReader[_]) raises -> Optional[Int]:
+    if reader.boolean():
+        return reader.integer()
+    return None
+
+
+def _read_order(mut reader: BinaryReader[_]) raises -> List[Int]:
+    var count = reader.count(reader.remaining() // 8)
+    var order = List[Int](capacity=count)
+    for _ in range(count):
+        order.append(reader.integer())
+    return order^
+
+
+def _write_order(mut writer: BinaryWriter, order: List[Int]):
+    writer.uint(UInt64(len(order)))
+    for column in order:
+        writer.integer(column)
+
+
+def _write_indices(mut writer: BinaryWriter, indices: IndexArray) raises:
+    if indices.ndim != 1:
+        raise Error("ModelSchemaError: chain split indices must be vectors")
+    writer.uint(UInt64(indices.size))
+    for i in range(indices.size):
+        var index = indices.item(i)
+        if index < 0:
+            raise Error("ModelSchemaError: chain split index is negative")
+        writer.integer(Int(index))
+
+
+def _read_indices(mut reader: BinaryReader[_]) raises -> IndexArray:
+    var count = reader.count(reader.remaining() // 8)
+    var indices = nm.zeros[DType.int64](Shape(count))
+    for i in range(count):
+        var index = reader.integer()
+        if index < 0:
+            raise Error("ModelSchemaError: chain split index is negative")
+        indices.unsafe_set(i, Int64(index))
+    return indices^
+
+
+def _write_splitter(
+    mut writer: BinaryWriter, n_splits: Int, shuffle: Bool, seed: Optional[Int],
+) raises:
+    # Validate mutable splitter fields using the same constructor as native CV.
+    _ = KFold(n_splits, shuffle=shuffle, random_state=seed)
+    writer.integer(n_splits)
+    writer.boolean(shuffle)
+    _write_optional_int(writer, seed)
+
+
+def _write_cv(mut writer: BinaryWriter, cv: ChainCV) raises:
+    if cv.isa[Int]():
+        _ = KFold(cv[Int])
+        writer.uint(1)
+        writer.integer(cv[Int])
+    elif cv.isa[KFold]():
+        writer.uint(2)
+        ref splitter = cv[KFold]
+        _write_splitter(writer, splitter.n_splits, splitter.shuffle, splitter.random_state)
+    elif cv.isa[StratifiedKFold]():
+        writer.uint(3)
+        ref splitter = cv[StratifiedKFold]
+        _write_splitter(writer, splitter.n_splits, splitter.shuffle, splitter.random_state)
+    elif cv.isa[ChainFolds]():
+        writer.uint(4)
+        ref splits = cv[ChainFolds]._splits
+        writer.uint(UInt64(len(splits)))
+        for i in range(len(splits)):
+            _write_indices(writer, splits[i].train)
+            _write_indices(writer, splits[i].test)
+    else:
+        writer.uint(0)
+
+
+def _read_cv(mut reader: BinaryReader[_]) raises -> ChainCV:
+    var kind = reader.uint()
+    if kind == 0:
+        return ChainCV(None)
+    if kind == 1:
+        var folds = reader.integer()
+        _ = KFold(folds)
+        return ChainCV(folds)
+    if kind == 2 or kind == 3:
+        var folds = reader.integer()
+        var shuffle = reader.boolean()
+        var seed = _read_optional_int(reader)
+        if kind == 2:
+            return ChainCV(KFold(folds, shuffle=shuffle, random_state=seed))
+        return ChainCV(StratifiedKFold(folds, shuffle=shuffle, random_state=seed))
+    if kind == 4:
+        var count = reader.count(reader.remaining() // 16)
+        var splits = List[IndexSplit](capacity=count)
+        for _ in range(count):
+            var train = _read_indices(reader)
+            var test = _read_indices(reader)
+            splits.append(IndexSplit(train^, test^))
+        return ChainCV(ChainFolds(splits))
+    raise Error("ModelSchemaError: unknown chain CV kind")
+
+
+def _validate_learned_order(order: List[Int], outputs: Int) raises:
+    if outputs > 0:
+        _ = ChainOrder(order, outputs)
+    elif len(order) != 0:
+        raise Error("ModelSchemaError: unfitted chain has a learned order")
+
+
 struct MultiOutputRegressorSchema[
     E: SupervisedEstimator & Predictor & Deinitable,
     Component: ModelSchema,
@@ -281,6 +399,97 @@ struct MultiOutputClassifierSchema[
             model.classes_.append(classes^)
             model.estimators_.append(component^)
         _finish_components(reader, archive, array_index)
+        if layout.features > 0:
+            model.n_features_in_ = layout.features
+        if layout.names:
+            model.feature_names_in_ = layout.names.take()
+        return model^
+
+
+struct RegressorChainSchema[
+    E: SupervisedEstimator & Predictor & Deinitable,
+    Component: ModelSchema,
+    dtype: DType = DType.float64,
+    label: DType = dtype,
+    feature_dtype: DType = dtype,
+](ModelSchema) where Component.Model == E:
+    """Persist a regressor chain with built-in CV and links in learned order."""
+
+    comptime Model = RegressorChain[Self.E, Self.dtype, Self.label, ChainCV, Self.feature_dtype]
+    comptime _type_id = "moxie.multioutput.RegressorChain"
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        var outputs = len(model.estimators_)
+        _validate_learned_order(model.order_, outputs)
+        if model.chain_method_ != "predict" or len(model.classes_) != 0:
+            raise Error("ModelSchemaError: invalid learned regressor chain state")
+
+        var archive = ModelArchive(Self._type_id, 1)
+        var writer = BinaryWriter()
+        _write_layout[Self.dtype, Self.label](
+            writer, model.n_jobs, model.n_features_in_, model.feature_names_in_, outputs,
+        )
+        writer.string(String(Self.feature_dtype))
+        writer.boolean(Bool(model.order))
+        if model.order:
+            _write_order(writer, model.order.value())
+        _write_optional_int(writer, model.random_state)
+        writer.boolean(model.random_order)
+        writer.boolean(model.verbose)
+        writer.string(model.chain_method)
+        _write_cv(writer, model.cv)
+        _write_order(writer, model.order_)
+        _write_component(
+            writer, archive, 0, Self.Component.encode(rebind[Self.Component.Model](model.estimator)),
+        )
+        for i in range(outputs):
+            ref component = model.estimators_[i]
+            if not component.__sklearn_is_fitted__():
+                raise Error("ModelSchemaError: unfitted regressor chain link")
+            _write_component(
+                writer, archive, i + 1, Self.Component.encode(rebind[Self.Component.Model](component)),
+            )
+        archive.manifest = writer^.finish()
+        archive.validate()
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.validate()
+        archive.expect(Self._type_id, 1)
+        var reader = BinaryReader(Span(archive.manifest))
+        var layout = _read_layout[Self.dtype, Self.label](reader)
+        if reader.string() != String(Self.feature_dtype):
+            raise Error("ModelSchemaError: regressor chain augmentation dtype mismatch")
+        var order = Optional[List[Int]]()
+        if reader.boolean():
+            order = _read_order(reader)
+        var seed = _read_optional_int(reader)
+        var random_order = reader.boolean()
+        var verbose = reader.boolean()
+        var method = reader.string(reader.remaining())
+        var cv = _read_cv(reader)
+        var learned_order = _read_order(reader)
+        _validate_learned_order(learned_order, layout.outputs)
+        if layout.outputs >= reader.remaining() // 32:
+            raise Error("ModelSchemaError: missing regressor chain component headers")
+
+        var array_index = 0
+        var estimator = Self.Component.decode(_read_component(reader, archive, 0, array_index))
+        var model = Self.Model(
+            rebind_var[Self.E](estimator^), order=order^, random_state=seed, random_order=random_order,
+            verbose=verbose, chain_method=method, cv=cv^,
+        )
+        model.n_jobs = layout.jobs
+        for i in range(layout.outputs):
+            var state = _read_component(reader, archive, i + 1, array_index)
+            var component = rebind_var[Self.E](Self.Component.decode(state))
+            if not component.__sklearn_is_fitted__():
+                raise Error("ModelSchemaError: unfitted regressor chain link")
+            model.estimators_.append(component^)
+        _finish_components(reader, archive, array_index)
+        model.order_ = learned_order^
         if layout.features > 0:
             model.n_features_in_ = layout.features
         if layout.names:

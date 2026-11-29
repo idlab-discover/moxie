@@ -49,9 +49,11 @@ original sample order.
   Components receive positional matrices in schema order, including when the
   table mixes numeric or Boolean column dtypes. See the [API](api-surface.md)
   for conversion, name checks and incremental fits.
-- Experimental model files support `MultiOutputRegressor` and
-  `MultiOutputClassifier` with an explicit component schema. See
-  [model files](README.md#model-files). Persistence for both chains is open.
+- Experimental model files support `MultiOutputRegressor`,
+  `MultiOutputClassifier` and the built-in CV form of `RegressorChain` with
+  an explicit component schema. See [model files](README.md#model-files).
+  Persistence for `ClassifierChain` and chains with custom splitter types
+  is open.
 - Component inputs must match the wrapper's feature array type. Regressor
   component targets and predictions use the declared NDArray type. Classifier
   components also accept a list of scalars of the declared label dtype, or

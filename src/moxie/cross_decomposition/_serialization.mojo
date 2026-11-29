@@ -31,7 +31,9 @@ comptime _VERSION = 1
 comptime _PLS_REQUEST_VERSION = 2
 comptime _PLS_NAMED_VERSION = 3
 comptime _PLS_COPY_REQUEST_VERSION = 4
+comptime _PLS_TABLE_OUTPUT_VERSION = 5
 comptime _PLSSVD_NAMED_VERSION = 2
+comptime _PLSSVD_TABLE_OUTPUT_VERSION = 3
 comptime _PREFIX = "moxie.cross_decomposition."
 
 
@@ -197,8 +199,11 @@ struct _PLSSchema[flavor: Int, dtype: DType = DType.float64](ModelSchema):
         var has_copy_requests = (
             not transform_request.isa[NoneType]() or not predict_request.isa[NoneType]()
         )
-        if has_copy_requests:
-            archive.schema_version = _PLS_COPY_REQUEST_VERSION
+        var has_config_header = has_copy_requests or model._table_output
+        if has_config_header:
+            archive.schema_version = (
+                _PLS_TABLE_OUTPUT_VERSION if model._table_output else _PLS_COPY_REQUEST_VERSION
+            )
             _write_optional_request(writer, transform_request)
             _write_optional_request(writer, predict_request)
             writer.boolean(has_names)
@@ -256,7 +261,7 @@ struct _PLSSchema[flavor: Int, dtype: DType = DType.float64](ModelSchema):
             if not fitted:
                 raise Error("ModelSchemaError: unfitted estimator has fitted feature names")
             _write_feature_names(writer, model.feature_names_in_.value(), model.n_features_in_)
-            if not has_copy_requests:
+            if not has_config_header:
                 writer.boolean(has_score_request)
         if has_score_request:
             _write_request(writer, score_request)
@@ -267,8 +272,8 @@ struct _PLSSchema[flavor: Int, dtype: DType = DType.float64](ModelSchema):
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = archive.schema_version
-        if version < _VERSION or version > _PLS_COPY_REQUEST_VERSION:
-            archive.expect(_PREFIX + Self.Model.name(), _PLS_COPY_REQUEST_VERSION)
+        if version < _VERSION or version > _PLS_TABLE_OUTPUT_VERSION:
+            archive.expect(_PREFIX + Self.Model.name(), _PLS_TABLE_OUTPUT_VERSION)
         archive.expect(_PREFIX + Self.Model.name(), version)
         var has_score_request = version == _PLS_REQUEST_VERSION
         var has_names = version == _PLS_NAMED_VERSION
@@ -280,14 +285,17 @@ struct _PLSSchema[flavor: Int, dtype: DType = DType.float64](ModelSchema):
             reader.integer(), reader.scalar[DType.float64](), reader.boolean(),
         )
         var model = Self.Model(params=params)
-        if version == _PLS_COPY_REQUEST_VERSION:
+        model._table_output = version == _PLS_TABLE_OUTPUT_VERSION
+        if version >= _PLS_COPY_REQUEST_VERSION:
             var has_transform_request = reader.boolean()
             if has_transform_request:
                 model._transform_request = _read_request["copy"](reader)
             var has_predict_request = reader.boolean()
             if has_predict_request:
                 model._predict_request = _read_request["copy"](reader)
-            if not (has_transform_request or has_predict_request):
+            if version == _PLS_COPY_REQUEST_VERSION and not (
+                has_transform_request or has_predict_request
+            ):
                 raise Error("ModelSchemaError: missing PLS copy requests")
             has_names = reader.boolean()
             has_score_request = reader.boolean()
@@ -383,6 +391,9 @@ struct PLSSVDSchema[dtype: DType = DType.float64](ModelSchema):
         writer.integer(params.n_components)
         writer.boolean(params.scale)
         writer.boolean(params.copy_input)
+        if model._table_output:
+            archive.schema_version = _PLSSVD_TABLE_OUTPUT_VERSION
+            writer.boolean(Bool(model.feature_names_in_))
         var fitted = model.__sklearn_is_fitted__()
         writer.boolean(fitted)
         if fitted:
@@ -403,7 +414,8 @@ struct PLSSVDSchema[dtype: DType = DType.float64](ModelSchema):
         if model.feature_names_in_:
             if not fitted:
                 raise Error("ModelSchemaError: unfitted estimator has fitted feature names")
-            archive.schema_version = _PLSSVD_NAMED_VERSION
+            if not model._table_output:
+                archive.schema_version = _PLSSVD_NAMED_VERSION
             _write_feature_names(writer, model.feature_names_in_.value(), model.n_features_in_)
         archive.manifest = writer^.finish()
         archive.validate()
@@ -411,15 +423,19 @@ struct PLSSVDSchema[dtype: DType = DType.float64](ModelSchema):
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
-        var has_names = archive.schema_version == _PLSSVD_NAMED_VERSION
-        archive.expect(
-            _PREFIX + Self.Model.name(), _PLSSVD_NAMED_VERSION if has_names else _VERSION
-        )
+        var version = archive.schema_version
+        if version < _VERSION or version > _PLSSVD_TABLE_OUTPUT_VERSION:
+            archive.expect(_PREFIX + Self.Model.name(), _PLSSVD_TABLE_OUTPUT_VERSION)
+        archive.expect(_PREFIX + Self.Model.name(), version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
         _check_input_dtype[Self.dtype](reader)
         var params = PLSSVDParams(reader.integer(), reader.boolean(), reader.boolean())
         var model = Self.Model(params=params)
+        model._table_output = version == _PLSSVD_TABLE_OUTPUT_VERSION
+        var has_names = version == _PLSSVD_NAMED_VERSION
+        if model._table_output:
+            has_names = reader.boolean()
         if not reader.boolean():
             if has_names:
                 raise Error("ModelSchemaError: unfitted estimator has fitted feature names")

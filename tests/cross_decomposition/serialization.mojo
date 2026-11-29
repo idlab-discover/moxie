@@ -401,6 +401,27 @@ def check_named_copy[flavor: Int, dtype: DType](
     same_array(model.transform(mixed), expected.x_scores)
     assert_equal(mixed.schema().dtypes, ["int64", table.schema().dtypes[0].copy(), "float64"])
 
+    var configured = model.copy()
+    _ = configured.set_output(transform="table")
+    table = ColumnTable(x, names)
+    target = y.copy()
+    var projected = configured.transform_output(table, target, copy=False)
+    same_table_scores(projected[PairedTableScores], expected, components)
+    same_array(table.values(), dense_x)
+    same_array(target, dense_y)
+    var projected_x = configured.transform_output(mixed, copy=False)
+    same_array(projected_x[ColumnTable[DType.float64]].values(), expected.x_scores)
+    var mutable_x = x.copy()
+    target = y.copy()
+    projected = configured.transform_output(mutable_x, target, copy=False)
+    same_table_scores(projected[PairedTableScores], expected, components)
+    same_array(mutable_x, dense_x)
+    same_array(target, dense_y)
+    mutable_x = x.copy()
+    projected_x = configured.transform_output(mutable_x, copy=False)
+    same_array(projected_x[ColumnTable[DType.float64]].values(), expected.x_scores)
+    same_array(mutable_x, dense_x)
+
     var prediction_input = x.copy()
     var prediction = model.predict(prediction_input, copy=False)
     table = ColumnTable(x, names)
@@ -458,13 +479,15 @@ def check_named_pls_fit[flavor: Int, dtype: DType](
     var x = inputs[dtype]()
     var y = targets[dtype](single)
     var names: List[String] = ["mass", "âge", "taux"]
+    _ = model.set_output(transform="table")
     for mixed in [False, True]:
         for copy in [False, True]:
             _ = model.set_params(copy=copy)
             var table = split_columns(x, names) if mixed else ColumnTable(x, names)
             var schema = table.schema()
             var target = y.copy()
-            var labeled = model.fit_transform_table_inplace(table, target)
+            var wrapped = model.fit_transform_output_inplace(table, target)
+            ref labeled = wrapped[PairedTableScores]
             assert_equal(model.feature_names_in_.value(), names)
             assert_equal(table.schema().dtypes, schema.dtypes)
             same_table_scores(labeled, model.transform(table, target), model.get_feature_names_out())
@@ -494,6 +517,10 @@ def check_named_pls_fit[flavor: Int, dtype: DType](
     var positional = x.copy()
     _ = model.fit_inplace(positional, target)
     assert_true(not model.feature_names_in_)
+    positional = x.copy()
+    target = y.copy()
+    var wrapped = model.fit_transform_output_inplace(positional, target)
+    same_table_scores(wrapped[PairedTableScores], scores, model.get_feature_names_out())
 
 
 @no_inline
@@ -502,6 +529,7 @@ def check_named_plssvd_fit[dtype: DType]() raises:
     var y = targets[dtype](False)
     var names: List[String] = ["mass", "âge", "taux"]
     var model = PLSSVD[dtype](2)
+    _ = model.set_output(transform="table")
     for mixed in [False, True]:
         for copy in [False, True]:
             _ = model.set_params(copy=copy)
@@ -518,9 +546,18 @@ def check_named_plssvd_fit[dtype: DType]() raises:
                 same_array(target, y)
             var next_table = split_columns(x, names) if mixed else ColumnTable(x, names)
             target = y.copy()
-            var labeled = model.fit_transform_table_inplace(next_table, target)
+            var wrapped = model.fit_transform_output_inplace(next_table, target)
+            ref labeled = wrapped[PairedTableScores]
             same_table_scores(labeled, scores, model.get_feature_names_out())
             emit_named_fit(model.name(), mixed, copy, labeled, next_table, target)
+    var mutable_x = x.copy()
+    var mutable_y = y.copy()
+    _ = model.set_params(copy=False)
+    var wrapped = model.fit_transform_output_inplace(mutable_x, mutable_y)
+    same_table_scores(
+        wrapped[PairedTableScores], model.transform(mutable_x, mutable_y),
+        model.get_feature_names_out(),
+    )
 
 
 @no_inline
@@ -539,7 +576,9 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     with assert_raises(contains="NotFittedError"):
         _ = model.inverse_transform(table)
     var positional = clone(model)
-    var scores = model.fit_transform(table, y)
+    var dense_result = model.fit_transform_output(table, y)
+    assert_true(dense_result.isa[PairedScores]())
+    var scores = dense_result[PairedScores].copy()
     var components = model.get_feature_names_out(names.copy())
     var mixed = split_columns(x, names)
     same_table_scores(model.fit_transform_table(mixed, y), scores, components)
@@ -605,7 +644,29 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     _ = fresh.fit(table, y)
     assert_equal(fresh.get_transform_request().requested_name().or_else(""), "projection_copy")
     assert_equal(fresh.get_predict_request().requested_name().or_else(""), "copy")
-    var labeled = restored.transform_table(mixed, y)
+    assert_true(restored.transform_output(mixed).isa[Matrix]())
+    _ = model.set_output(transform="table").set_output()
+    archive = Schema.encode(model)
+    assert_equal(archive.schema_version, 5)
+    restored = Schema.decode(loads(dumps(archive)))
+    same_archive(Schema.encode(restored), archive)
+    fresh = Schema.decode(loads(dumps(Schema.encode(clone(restored)))))
+    assert_true(not fresh.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.transform_output(x)
+    var fitted = fresh.fit_transform_output(x, y)
+    same_table_scores(fitted[PairedTableScores], scores, components)
+    assert_equal(fresh.get_transform_request().requested_name().or_else(""), "projection_copy")
+    var x_only = restored.transform_output(x)
+    same_array(x_only[ColumnTable[DType.float64]].values(), scores.x_scores)
+    x_only = restored.transform_output(mixed)
+    assert_equal(x_only[ColumnTable[DType.float64]].schema().names, components)
+    with assert_raises(contains="must be 'default' or 'table'"):
+        _ = restored.set_output(transform="pandas")
+    with assert_raises(contains="The feature names should match"):
+        _ = restored.transform_output(wrong)
+    var wrapped = restored.fit_transform_output(mixed, y)
+    var labeled = wrapped[PairedTableScores].copy()
     emit_named_case(model.name(), restored.feature_names_in_.value(), labeled)
     check_labeled_inverse(restored, labeled)
     check_named_copy(restored, x, y, names)
@@ -616,13 +677,17 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     same_array(independent.x_scores, scores.x_scores)
     same_scores(restored.transform(mixed, short_y), independent)
     same_table_scores(restored.transform_table(x, short_y), independent, components)
-    var independent_table = restored.transform_table(mixed, short_y)
+    var paired_query = restored.transform_output(mixed, short_y)
+    var independent_table = paired_query[PairedTableScores].copy()
     same_table_scores(independent_table, independent, components)
     var mutable_x = x.copy()
     var mutable_y = short_y.copy()
     same_scores(restored.transform_inplace(mutable_x, mutable_y), independent)
     emit_named_case(model.name(), names, independent_table)
     check_labeled_inverse(restored, independent_table)
+    _ = restored.set_output(transform="default")
+    var dense_query = restored.transform_output(x, short_y)
+    same_scores(dense_query[PairedScores], independent)
 
     var snapshot = restored.copy()
     _ = restored.fit_inplace(x, y)
@@ -646,8 +711,14 @@ def named_plssvd() raises:
     with assert_raises(contains="NotFittedError"):
         _ = model.transform_table(table)
     var positional = clone(model)
-    var scores = model.fit_transform(table, y)
+    var dense_result = model.fit_transform_output(x, y)
+    assert_true(dense_result.isa[PairedScores]())
+    _ = model.set_output(transform="table")
+    var wrapped = model.fit_transform_output(table, y)
+    var scores = dense_result[PairedScores].copy()
     var components = model.get_feature_names_out(names.copy())
+    same_table_scores(wrapped[PairedTableScores], scores, components)
+    emit_named_case(model.name(), names, wrapped[PairedTableScores])
     var mixed = split_columns(x, names)
     same_table_scores(model.fit_transform_table(mixed, y), scores, components)
     same_array(model.transform(mixed), scores.x_scores)
@@ -665,21 +736,33 @@ def named_plssvd() raises:
     with assert_raises(contains="column 'text' requires numeric storage"):
         _ = model.fit(text, y)
     assert_equal(model.feature_names_in_.value(), names)
+    _ = model.set_output(transform="default")
     var archive = Schema.encode(model)
     assert_equal(archive.schema_version, 2)
     var restored = Schema.decode(loads(dumps(archive)))
     same_archive(Schema.encode(restored), archive)
     same_array(restored.transform(table), scores.x_scores)
     assert_true(not clone(restored).feature_names_in_)
-    emit_named_case(
-        model.name(), restored.feature_names_in_.value(),
-        restored.transform_table(mixed, y),
-    )
+    assert_true(restored.transform_output(x).isa[Matrix]())
     var short_y = targets[DType.float32](False, rows=3)
     var independent = restored.transform(mixed, short_y)
     assert_equal(independent.y_scores.shape[0], 3)
     same_array(independent.x_scores, scores.x_scores)
-    var independent_table = restored.transform_table(mixed, short_y)
+    _ = restored.set_output(transform="table").set_output()
+    var configured_archive = Schema.encode(restored)
+    assert_equal(configured_archive.schema_version, 3)
+    restored = Schema.decode(loads(dumps(configured_archive)))
+    same_archive(Schema.encode(restored), configured_archive)
+    var fresh = Schema.decode(loads(dumps(Schema.encode(clone(restored)))))
+    assert_true(not fresh.__sklearn_is_fitted__())
+    var fitted = fresh.fit_transform_output(x, y)
+    same_table_scores(fitted[PairedTableScores], scores, components)
+    var x_only = restored.transform_output(x)
+    same_array(x_only[ColumnTable[DType.float64]].values(), scores.x_scores)
+    x_only = restored.transform_output(mixed)
+    assert_equal(x_only[ColumnTable[DType.float64]].schema().names, components)
+    var paired_query = restored.transform_output(mixed, short_y)
+    var independent_table = paired_query[PairedTableScores].copy()
     same_table_scores(independent_table, independent, components)
     emit_named_case(model.name(), names, independent_table)
     var invalid = archive.copy()
@@ -693,12 +776,16 @@ def named_plssvd() raises:
     _ = invalid.manifest.pop()
     with assert_raises():
         _ = Schema.decode(invalid)
+    _ = configured_archive.manifest.pop()
+    with assert_raises():
+        _ = Schema.decode(configured_archive)
     model.feature_names_in_ = List[String]()
     with assert_raises(contains="feature names must match the fitted width"):
         _ = Schema.encode(model)
     _ = restored.fit(x, y)
     assert_true(not restored.feature_names_in_)
     same_array(restored.transform(table), scores.x_scores)
+    _ = restored.set_output(transform="default")
     assert_equal(Schema.encode(restored).schema_version, 1)
 
 

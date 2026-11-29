@@ -116,6 +116,10 @@ struct SimpleImputer[
     comptime _DenseTable = ColumnTable[Self.dtype]
     comptime LabeledOutput = Self.Table
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    comptime ConstantStatistics = List[Optional[SIMD[Self.dtype, 1]]]
+    comptime Statistics = Variant[
+        nm.NDArray[DType.float64], nm.NDArray[DType.float32], Self.ConstantStatistics,
+    ]
     var _params: Self.Params
     var _table_output: Bool
     var _layout: FeatureLayout
@@ -186,6 +190,22 @@ struct SimpleImputer[
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._layout.state.is_fitted()
+
+    def get_statistics(self) raises -> Self.Statistics:
+        """Return an owned snapshot with the fitted strategy's native dtype."""
+        self._layout.state.check_features(self.n_features_in_)
+        if self._params.strategy == "constant":
+            var constants = Self.ConstantStatistics(capacity=self.n_features_in_)
+            for _ in range(self.n_features_in_):
+                constants.append(None)
+            var fill = self._params.fill_value.or_else(SIMD[Self.dtype, 1](0))
+            for j in self._layout.retained_features:
+                constants[j] = Optional(fill)
+            return Self.Statistics(constants^)
+        comptime if Self.dtype == DType.float32:
+            if self._params.strategy == "median":
+                return Self.Statistics(self.statistics_.astype[DType.float32]())
+        return Self.Statistics(self.statistics_.copy())
 
     def _promote_integer_input(self, X: Self.Input) raises -> nm.NDArray[DType.float64]:
         validate_matrix(X)

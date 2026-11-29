@@ -49,25 +49,44 @@ probabilities, decision values, incremental updates and fluent calls.
 
 Production components: `moxie.linear_model.RidgeClassifier` satisfies the
 binary component contract directly (decision values; Float32 or Float64
-features). `moxie.tree.DecisionTreeClassifier` works directly with Float32
+features). `moxie.linear_model.LogisticRegression` works directly in all
+three wrappers. See [logistic regression components](family.md#logistic-regression-components).
+`moxie.tree.DecisionTreeClassifier` works directly with Float32
 features and an Int64 component target. See [tree composition](family.md#decision-tree-components).
 `moxie.svm.SVC` and `moxie.svm.LinearSVC` work through
 [`BinaryAdapter`](family.md#binary-adapter-for-numeric-list-labels), which
 converts its binary labels between `NDArray` and numeric `List` values.
-`moxie.discriminant_analysis.LinearDiscriminantAnalysis` works through the
-same adapter with its default `Int` labels and Float32 or Float64 features.
+`moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
+`QuadraticDiscriminantAnalysis` work through the same adapter with their
+default `Int` labels and Float32 or Float64 features.
 `moxie.naive_bayes.GaussianNB` works through the adapter in both feature dtypes,
 including incremental OvR and OvO with the default List labels.
+`MultinomialNB`, `ComplementNB`, `BernoulliNB` and `CategoricalNB` work directly
+with a [native Int64 array target domain](family.md#discrete-naive-bayes-components).
 Single-output `moxie.dummy.DummyClassifier` works through the adapter with
 integer-valued native labels and either feature dtype.
 `moxie.neighbors.KNeighborsClassifier` works with dense feature matrices and
 an explicit Int64 array target type. See [KNN composition](family.md#k-nearest-neighbors-components).
-`tests/multiclass/production_parity.py` compares all three wrappers around
-these production components against pinned sklearn. Pass `--group tree`, `--group svc`,
-`--group linear-svc`, `--group lda`, `--group gaussian-nb`, `--group dummy` or `--group knn` to
+`moxie.kernel_ridge.KernelRidge` works directly in OvR and OvO with
+Float32 or Float64 features. The wrappers fit exact 0/1 codes in the
+regressor's floating target dtype and read either dtype of its native
+prediction variant. For example, use `OneVsOneClassifier(KernelRidge())`
+with Float64 features, or `OneVsRestClassifier[KernelRidge[DType.float32],
+DType.float32](KernelRidge[DType.float32]())` with Float32 features.
+OutputCode requires a decision or probability method, as in sklearn.
+
+`tests/multiclass/production_parity.py` compares these production
+compositions against pinned sklearn. Pass `--group logistic`, `--group tree`,
+`--group svc`, `--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
+`--group multinomial-nb`, `--group complement-nb`, `--group bernoulli-nb`, `--group categorical-nb`,
+`--group dummy`, `--group knn` or `--group kernel-ridge` to
 check one component after assembly. The SVC group checks RBF margins in all three
 wrappers, OvR with probability enabled, and OvO with a precomputed kernel,
 including the training indices retained for each class pair.
+The KernelRidge group covers linear and precomputed kernels in OvR and OvO,
+including OvO's retained pairwise training indices.
+The QDA group checks the default SVD solver and the eigen solver with fixed
+shrinkage, including the signed decision margins used by OutputCode.
 The GaussianNB group checks the reference's string OvO incremental error, then
 compares Moxie's string predictions and decisions against sklearn with labels
 encoded as sorted integers. See [OvO string labels](one_vs_one.md#string-labels).
@@ -86,5 +105,8 @@ Its parameter applier maps the integer `max_depth` candidates to the typed
 tree parameter record. The notebook compares all 15 outer fold scores for
 each tuned strategy against scikit-learn.
 
-Sparse inputs, metadata routing, mutable Python RNG objects, bindings and
-serialization remain outside the supported scope.
+OutputCode accepts a caller-owned native random stream through a
+[fit overload](output_code.md#configuration-and-learned-state).
+OvR supports [routing sample weights into batch fit](one_vs_rest.md#batch-fit-metadata).
+Sparse inputs, other metadata routing, bindings and serialization remain outside
+the supported scope.

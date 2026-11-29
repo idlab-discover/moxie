@@ -4,12 +4,19 @@ The other runners use paired test doubles to isolate wrapper logic. This one
 wraps real Moxie estimators and their sklearn counterparts:
 
 - `moxie.linear_model.RidgeClassifier` (decision_function component),
+- `moxie.linear_model.LogisticRegression` (direct Int64 target, decision
+  and probability component, including repeated OutputCode fits with a
+  caller-owned random stream),
 - `moxie.tree.DecisionTreeClassifier` with native Float32 features, Int64
   component targets and one Float64 probability matrix per output, and
 - `moxie.svm.SVC` and `moxie.svm.LinearSVC`,
-  `moxie.discriminant_analysis.LinearDiscriminantAnalysis`, and
+  `moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
+  `QuadraticDiscriminantAnalysis`, and
   `moxie.naive_bayes.GaussianNB` through `BinaryAdapter` for the native List
   targets. GaussianNB also exercises incremental OvR and OvO updates.
+- Dense MultinomialNB, ComplementNB, BernoulliNB and CategoricalNB with
+  their native Int64 array target domain, including incremental OvR and OvO.
+- `moxie.kernel_ridge.KernelRidge` with native floating targets in OvR and OvO.
 - `moxie.dummy.DummyClassifier` with integer-valued native labels through
   `BinaryAdapter`.
 - `moxie.neighbors.KNeighborsClassifier` with Int64 array component targets
@@ -28,9 +35,17 @@ Tolerances:
   (`scipy.linalg.solve`); the solves differ by reduction order only;
 - Float32 Ridge decisions: 2e-4 relative / 1e-5 absolute, float32 epsilon
   (1.2e-7) amplified by the conditioning of the centered normal equations;
+- LogisticRegression uses L-BFGS with tol=1e-10 and the linear-model
+  parity bounds. Absolute tolerances for margins and probabilities are
+  5e-6 and 2e-6 in Float64, and 3e-3 and 9e-4 in Float32. The native
+  solver evaluates the objective in Float64, while the pinned Float32
+  objective rounds intermediate values.
 - tree probabilities are leaf class frequencies (exact ratios of small
   integers) and must agree within 1e-15; OvO tree decisions combine them with
   votes through one division, allowed 1e-14 relative;
+- KernelRidge responses: 3e-9 relative / 1e-11 absolute for Float64,
+  2e-4 relative / 1e-5 absolute for Float32. Native Cholesky and kernel
+  arithmetic differ in accumulation order from scipy/NumPy.
 - Dummy prior probabilities use the same tolerance for small count ratios.
 - LinearSVC uses the primal solver with tol=1e-9. Allow 1e-7 relative / 1e-8
   absolute for decision values because of reduction order and stopping;
@@ -39,10 +54,16 @@ Tolerances:
 - LDA uses the default SVD solver. Allow 1e-9 relative / 1e-11 absolute for
   Float64 responses across SVD implementations, and 1e-5 relative / 5e-6
   absolute for Float32 responses because Moxie accumulates in Float64.
+- QDA uses the default SVD solver and the eigen solver with fixed shrinkage.
+  Allow the same tolerances as LDA for factorization differences and
+  Float32 rounding of fitted parameters and responses.
 - GaussianNB allows 1e-9 relative / 1e-11 absolute for Float64 responses,
   and 1e-5 relative / 5e-6 absolute for Float32 responses because the
   native estimator stores its running moments and computes likelihoods in
   Float32, while sklearn retains Float64 learned means and variances.
+- Discrete Naive Bayes uses Float64 statistics and probabilities with either
+  feature dtype. Allow 1e-12 relative and absolute for reduction and
+  normalization differences, as in the Naive Bayes family checks.
 - Uniform KNN votes use the tree probability tolerance. Distance weighting
   allows 1e-6 relative / 1e-7 absolute for Float32, where Moxie retains
   distances in the feature dtype before computing Float64 weights. Float64
@@ -60,9 +81,10 @@ from warnings import catch_warnings, filterwarnings
 import numpy as np
 import sklearn
 from sklearn import discriminant_analysis, naive_bayes
-from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from sklearn.dummy import DummyClassifier
-from sklearn.linear_model import RidgeClassifier
+from sklearn.kernel_ridge import KernelRidge
+from sklearn.linear_model import LogisticRegression, RidgeClassifier
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier, _predict_binary
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, _classification as neighbors_classification
@@ -75,22 +97,47 @@ from ovr_parity import OUT, REFERENCE, REVISION, ROOT, driver, lit, matrix, pars
 TOLERANCE = {
     "ridge64": (1e-9, 1e-11),
     "ridge32": (2e-4, 1e-5),
+    "logistic64": (0, 5e-6),
+    "logistic64-proba": (0, 2e-6),
+    "logistic32": (0, 3e-3),
+    "logistic32-proba": (0, 9e-4),
     "tree": (1e-14, 1e-15),
+    "kernel-ridge64": (3e-9, 1e-11),
+    "kernel-ridge32": (2e-4, 1e-5),
     "linear-svc": (1e-7, 1e-8),
     "svc": (3e-5, 3e-6),
     "lda64": (1e-9, 1e-11),
     "lda32": (1e-5, 5e-6),
     "gaussian-nb64": (1e-9, 1e-11),
     "gaussian-nb32": (1e-5, 5e-6),
+    "discrete-nb": (1e-12, 1e-12),
     "knn-distance64": (1e-12, 1e-14),
     "knn-distance32": (1e-6, 1e-7),
 }
 
+DISCRETE_NB = {
+    "multinomial-nb": naive_bayes.MultinomialNB,
+    "complement-nb": naive_bayes.ComplementNB,
+    "bernoulli-nb": naive_bayes.BernoulliNB,
+    "categorical-nb": naive_bayes.CategoricalNB,
+}
+DISCRETE_NB_TYPE = {
+    name: model.__name__ + "[NumericDomain[DType.int64], {dtype}]"
+    for name, model in DISCRETE_NB.items()
+}
+
 COMPONENTS = {
+    **{name: (model, DISCRETE_NB_TYPE[name] + "()") for name, model in DISCRETE_NB.items()},
+    # Each OvO pair sees only part of the training data. Give every component
+    # the full category range so it can also score rows from the other classes.
+    "categorical-nb": (lambda: naive_bayes.CategoricalNB(min_categories=5),
+                       DISCRETE_NB_TYPE["categorical-nb"] + "(min_categories=5)"),
     "ridge": (lambda: RidgeClassifier(),
               "RidgeClassifier[{dtype}]()"),
     "ridge-noint": (lambda: RidgeClassifier(alpha=0.1, fit_intercept=False),
                     "RidgeClassifier[{dtype}](0.1, fit_intercept=False)"),
+    "logistic": (lambda: LogisticRegression(tol=1e-10, max_iter=500),
+                 "LogisticRegression[{dtype}](tol=1e-10, max_iter=500)"),
     "tree": (lambda: DecisionTreeClassifier(random_state=0),
              "DecisionTreeClassifier[DType.int64](random_state=0)"),
     "tree-depth2": (lambda: DecisionTreeClassifier(max_depth=2, random_state=0),
@@ -105,8 +152,17 @@ COMPONENTS = {
                         'BinaryAdapter(SVC(kernel="precomputed", tol=1e-6, random_state=0))'),
     "lda": (LinearDiscriminantAnalysis,
             "BinaryAdapter(LinearDiscriminantAnalysis[{dtype}]())"),
+    "qda": (QuadraticDiscriminantAnalysis,
+            "BinaryAdapter(QuadraticDiscriminantAnalysis[{dtype}]())"),
+    "qda-eigen": (lambda: QuadraticDiscriminantAnalysis(solver="eigen", shrinkage=0.1),
+                  'BinaryAdapter(QuadraticDiscriminantAnalysis[{dtype}](solver="eigen", shrinkage=0.1))'),
     "gaussian-nb": (GaussianNB,
                     "BinaryAdapter(GaussianNB[IntListDomain, {dtype}]())"),
+    "kernel-ridge": (KernelRidge, "KernelRidge[{dtype}]()"),
+    "kernel-ridge-precomputed": (
+        lambda: KernelRidge(kernel="precomputed"),
+        'KernelRidge[{dtype}](kernel="precomputed")',
+    ),
     "dummy": (DummyClassifier,
               "BinaryAdapter(DummyClassifier[dtype={dtype}]())"),
     "knn": (lambda: KNeighborsClassifier(n_neighbors=3),
@@ -123,7 +179,9 @@ COMPONENTS = {
     ),
 }
 COMPONENT_TYPE = {
+    **DISCRETE_NB_TYPE,
     "ridge": "RidgeClassifier[{dtype}]", "ridge-noint": "RidgeClassifier[{dtype}]",
+    "logistic": "LogisticRegression[{dtype}]",
     "tree": "DecisionTreeClassifier[DType.int64]",
     "tree-depth2": "DecisionTreeClassifier[DType.int64]",
     "linear-svc": "BinaryAdapter[LinearSVC[]]",
@@ -131,7 +189,11 @@ COMPONENT_TYPE = {
     "svc-probability": "BinaryAdapter[SVC[]]",
     "svc-precomputed": "BinaryAdapter[SVC[]]",
     "lda": "BinaryAdapter[LinearDiscriminantAnalysis[{dtype}]]",
+    "qda": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
+    "qda-eigen": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
     "gaussian-nb": "BinaryAdapter[GaussianNB[IntListDomain, {dtype}]]",
+    "kernel-ridge": "KernelRidge[{dtype}]",
+    "kernel-ridge-precomputed": "KernelRidge[{dtype}]",
     "dummy": "BinaryAdapter[DummyClassifier[dtype={dtype}]]",
     "knn": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
     "knn-distance": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
@@ -140,8 +202,12 @@ COMPONENT_TYPE = {
 }
 SVC_COMPONENTS = ("svc", "svc-probability", "svc-precomputed")
 KNN_PRECOMPUTED = ("knn-precomputed", "knn-precomputed-distance")
-PAIRWISE_COMPONENTS = ("svc-precomputed", *KNN_PRECOMPUTED)
+KERNEL_RIDGE_COMPONENTS = ("kernel-ridge", "kernel-ridge-precomputed")
+OVO_ONLY_COMPONENTS = ("svc-precomputed", *KNN_PRECOMPUTED)
+PAIRWISE_COMPONENTS = (*OVO_ONLY_COMPONENTS, "kernel-ridge-precomputed")
 OUTPUT_CODE_RESPONSE = {
+    **{name: ("predict_proba", "response[Item(i, 1)]") for name in DISCRETE_NB},
+    "logistic": ("decision_function", "Float64(response[Item(i)])"),
     "tree": ("predict_proba", "response[0][Item(i, 1)]"),
     "tree-depth2": ("predict_proba", "response[0][Item(i, 1)]"),
     "gaussian-nb": ("predict_proba", "response[Item(i, 1)]"),
@@ -149,6 +215,8 @@ OUTPUT_CODE_RESPONSE = {
     "knn": ("predict_proba", "response[0][Item(i, 1)]"),
     "knn-distance": ("predict_proba", "response[0][Item(i, 1)]"),
     "svc": ("decision_function", "response[Item(i)]"),
+    "qda": ("decision_function", "Float64(response[Item(i)])"),
+    "qda-eigen": ("decision_function", "Float64(response[Item(i)])"),
 }
 STRINGS = ["setosa", "versicolor", "virginica", "", "zeta"]
 
@@ -160,7 +228,9 @@ def cases(components):
         for component in components:
             if component == "svc-probability" and wrapper != "ovr":
                 continue
-            if component in PAIRWISE_COMPONENTS and wrapper != "ovo":
+            if component in KERNEL_RIDGE_COMPONENTS and wrapper == "oc":
+                continue
+            if component in OVO_ONLY_COMPONENTS and wrapper != "ovo":
                 continue
             for k in (2, 3, 5):
                 for labels in ("int64", "float64", "string", "float32-features"):
@@ -175,6 +245,11 @@ def cases(components):
                     X = rng.normal(size=(n, 4)) + y[:, None] * np.array([0.8, -0.5, 0.3, 0.0])
                     Xt = rng.normal(size=(15, 4)) + rng.integers(0, k, 15)[:, None] * 0.6
                     dtype = "float32" if labels == "float32-features" or component.startswith("tree") else "float64"
+                    if component in ("multinomial-nb", "complement-nb"):
+                        X, Xt = np.abs(X), np.abs(Xt)
+                    elif component == "categorical-nb":
+                        X = np.clip(np.floor(X + 2), 0, 4)
+                        Xt = np.clip(np.floor(Xt + 2), 0, 4)
                     if labels == "float32-features":
                         X, Xt = X.astype(np.float32), Xt.astype(np.float32)
                     if labels == "string":
@@ -183,7 +258,7 @@ def cases(components):
                         target = (y * 3 - 7).astype(np.float64)
                     else:
                         target = y * 3 - 7
-                    if component == "svc-precomputed":
+                    if component in ("svc-precomputed", "kernel-ridge-precomputed"):
                         X, Xt = X @ X.T, Xt @ X.T
                     if component in KNN_PRECOMPUTED:
                         X, Xt = (
@@ -205,16 +280,27 @@ def reference(c):
     elif c["wrapper"] == "ovo":
         model = OneVsOneClassifier(base)
     else:
-        model = OutputCodeClassifier(base, code_size=c["code_size"], random_state=c["seed"])
+        random_state = np.random.RandomState(c["seed"]) if c.get("borrow_stream") else c["seed"]
+        model = OutputCodeClassifier(base, code_size=c["code_size"], random_state=random_state)
     target = c["y"]
+    first_book = None
+    if c.get("borrow_stream"):
+        random_state.uniform()
+        model.fit(c["X"], target)
+        first_book = model.code_book_.tolist()
     decoded_classes = None
     if c.get("incremental"):
         mid = len(target) // 2
         if c["wrapper"] == "ovo" and c["labels"] == "string":
-            # Pinned sklearn uses zeros_like(y) for OvO batch codes, producing
-            # string codes that GaussianNB rejects against numeric classes.
-            with np.testing.assert_raises_regex(ValueError, "initial classes"):
+            # Pinned sklearn uses zeros_like(y) for OvO batch codes. GaussianNB
+            # rejects the resulting strings. Discrete NB treats them as
+            # unknown labels and counts every sample in class 0.
+            if c["component"] == "gaussian-nb":
+                with np.testing.assert_raises_regex(ValueError, "initial classes"):
+                    model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target))
+            else:
                 model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target))
+                assert all(e.class_count_[1] == 0 for e in model.estimators_)
             decoded_classes, target = np.unique(target, return_inverse=True)
             model = OneVsOneClassifier(base)
         model.partial_fit(c["X"][:mid], target[:mid], classes=np.unique(target))
@@ -238,11 +324,16 @@ def reference(c):
         assert not hasattr(model, "predict_proba")
     if c["wrapper"] == "ovr" and hasattr(model, "predict_proba"):
         out["proba"] = model.predict_proba(c["Xt"]).tolist()
-    if c["component"] in PAIRWISE_COMPONENTS:
+    if c["component"] in KERNEL_RIDGE_COMPONENTS and c["wrapper"] == "ovr":
+        out["scores"] = np.array([e.predict(c["Xt"]) for e in model.estimators_]).T.tolist()
+    if c["component"] in PAIRWISE_COMPONENTS and c["wrapper"] == "ovo":
         out["pairwise_indices"] = [indices.tolist() for indices in model.pairwise_indices_]
     if c["wrapper"] == "oc":
         out["code_book"] = model.code_book_.tolist()
         out["scores"] = np.array([_predict_binary(e, c["Xt"]) for e in model.estimators_]).T.tolist()
+    if first_book is not None:
+        out["first_book"] = first_book
+        out["next_uniform"] = random_state.uniform()
     return out
 
 
@@ -264,10 +355,12 @@ def native_source(all_cases, expected):
     header = driver([]).split("def main() raises:")[0]
     header += '''
 from moxie.multiclass import BinaryAdapter, OneVsOneClassifier, OutputCodeClassifier, StringLabels, StringTarget
-from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie._random import RandomState
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from moxie.dummy import DummyClassifier
-from moxie.linear_model import RidgeClassifier
-from moxie.naive_bayes import GaussianNB, IntListDomain
+from moxie.kernel_ridge import KernelRidge
+from moxie.linear_model import LogisticRegression, RidgeClassifier
+from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, IntListDomain, MultinomialNB, NumericDomain
 from moxie.neighbors import KNeighborsClassifier
 from moxie.svm import LinearSVC, SVC
 from moxie.tree import DecisionTreeClassifier
@@ -306,7 +399,17 @@ def emit(name: String, y: StringTarget) raises:
             f"    var y = {target_source(c['y'], label)}",
             f"    var m = {cls}[{params}]({component}{extra})",
         ]
-        if c.get("incremental"):
+        if c.get("borrow_stream"):
+            body += [
+                f"    var stream = RandomState({c['seed']})",
+                "    _ = stream.uniform()",
+                "    _ = m.fit(X, y, random_state=stream)",
+                f"    print('{{\"case\": {i},')",
+                "    emit('first_book', m.code_book_)",
+                "    _ = m.fit(X, y, random_state=stream)",
+                "    print('\"next_uniform\":', stream.uniform(), ',')",
+            ]
+        elif c.get("incremental"):
             mid = len(c["y"]) // 2
             known = "StringTarget" if label is None else f"NDArray[{label}]"
             first = matrix(c["X"][:mid])
@@ -318,8 +421,9 @@ def emit(name: String, y: StringTarget) raises:
             ]
         else:
             body.append("    _ = m.fit(X, y)")
+        if not c.get("borrow_stream"):
+            body.append(f"    print('{{\"case\": {i},')")
         body += [
-            f"    print('{{\"case\": {i},')",
             "    emit('classes', m.classes_)",
             "    print('\"n_estimators\":', len(m.estimators_), ',')",
             "    emit('predict', m.predict(Xt))",
@@ -338,6 +442,16 @@ def emit(name: String, y: StringTarget) raises:
             body.append("""    print('"n_pairs":', len(m.pairwise_indices_.value()), ',')""")
             for pair in range(len(ref["pairwise_indices"])):
                 body.append(f"    emit('pairwise_{pair}', m.pairwise_indices_.value()[{pair}])")
+        if c["component"] in KERNEL_RIDGE_COMPONENTS and c["wrapper"] == "ovr":
+            body += [
+                "    var scores = NDArray[DType.float64](Shape(Xt.shape[0], len(m.estimators_)))",
+                "    for k in range(len(m.estimators_)):",
+                "        var response = m.estimators_[k].estimator().predict(Xt)",
+                f"        ref values = response[NDArray[{dtype}]]",
+                "        for i in range(Xt.shape[0]):",
+                "            scores[Item(i, k)] = Float64(values[Item(i)])",
+                "    emit('scores', scores)",
+            ]
         if "code_book" in ref:
             body.append("    emit('code_book', m.code_book_)")
             if c["component"] in OUTPUT_CODE_RESPONSE:
@@ -364,14 +478,21 @@ def emit(name: String, y: StringTarget) raises:
 
 
 def tolerance(c, key):
+    if c["component"] == "logistic":
+        dtype = "logistic32" if c["dtype"] == "float32" else "logistic64"
+        return TOLERANCE[f"{dtype}-proba" if key == "proba" else dtype]
+    if c["component"] in KERNEL_RIDGE_COMPONENTS:
+        return TOLERANCE["kernel-ridge32" if c["dtype"] == "float32" else "kernel-ridge64"]
     if c["component"] == "linear-svc":
         return TOLERANCE["linear-svc"]
     if c["component"] in SVC_COMPONENTS:
         return TOLERANCE["svc"]
-    if c["component"] == "lda":
+    if c["component"] in ("lda", "qda", "qda-eigen"):
         return TOLERANCE["lda32" if c["dtype"] == "float32" else "lda64"]
     if c["component"] == "gaussian-nb":
         return TOLERANCE["gaussian-nb32" if c["dtype"] == "float32" else "gaussian-nb64"]
+    if c["component"] in DISCRETE_NB:
+        return TOLERANCE["discrete-nb"]
     if c["component"] in ("dummy", "knn", "knn-precomputed"):
         return TOLERANCE["tree"]
     if c["component"] in ("knn-distance", "knn-precomputed-distance"):
@@ -395,11 +516,16 @@ def run_native(group, all_cases, expected):
 def main():
     groups = {
         "ridge-tree": ("ridge", "ridge-noint", "tree", "tree-depth2"),
+        "logistic": ("logistic",),
+        "output-code-stream": ("logistic",),
         "tree": ("tree", "tree-depth2"),
         "linear-svc": ("linear-svc",),
         "svc": SVC_COMPONENTS,
         "lda": ("lda",),
+        "qda": ("qda", "qda-eigen"),
         "gaussian-nb": ("gaussian-nb",),
+        **{name: (name,) for name in DISCRETE_NB},
+        "kernel-ridge": KERNEL_RIDGE_COMPONENTS,
         "dummy": ("dummy",),
         "knn": ("knn", "knn-distance"),
         "knn-precomputed": KNN_PRECOMPUTED,
@@ -417,11 +543,19 @@ def main():
             assert Path(inspect.getfile(tree_classes)).read_bytes() == (
                 REFERENCE / "sklearn/tree/_classes.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
+        if group in ("logistic", "output-code-stream"):
+            assert Path(inspect.getfile(LogisticRegression)).read_bytes() == (
+                REFERENCE / "sklearn/linear_model/_logistic.py"
+            ).read_bytes(), "install the pinned local scikit-learn checkout"
+        if group == "output-code-stream":
+            assert Path(inspect.getfile(OutputCodeClassifier)).read_bytes() == (
+                REFERENCE / "sklearn/multiclass.py"
+            ).read_bytes(), "install the pinned local scikit-learn checkout"
         if group in ("linear-svc", "svc"):
             assert Path(inspect.getfile(svm_classes)).read_bytes() == (
                 REFERENCE / "sklearn/svm/_classes.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group == "lda":
+        if group in ("lda", "qda"):
             assert Path(inspect.getfile(discriminant_analysis)).read_bytes() == (
                 REFERENCE / "sklearn/discriminant_analysis.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
@@ -429,8 +563,19 @@ def main():
             assert Path(inspect.getfile(neighbors_classification)).read_bytes() == (
                 REFERENCE / "sklearn/neighbors/_classification.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
+        if group == "kernel-ridge":
+            assert Path(inspect.getfile(KernelRidge)).read_bytes() == (
+                REFERENCE / "sklearn/kernel_ridge.py"
+            ).read_bytes(), "install the pinned local scikit-learn checkout"
+            with np.testing.assert_raises_regex(ValueError, "estimator"):
+                OutputCodeClassifier(KernelRidge()).fit([[0.0], [1.0]], [0, 1])
         batch = cases(components)
-        if group == "gaussian-nb":
+        if group == "output-code-stream":
+            batch = [
+                dict(c, name=c["name"] + "-borrowed-stream", borrow_stream=True)
+                for c in batch if c["wrapper"] == "oc"
+            ]
+        if group == "gaussian-nb" or group in DISCRETE_NB:
             assert Path(inspect.getfile(naive_bayes)).read_bytes() == (
                 REFERENCE / "sklearn/naive_bayes.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
@@ -457,13 +602,16 @@ def main():
                 tied_rows.append((c["name"], rows))
         if "code_book" in ref:
             checks["code_book"] = np.array_equal(ref["code_book"], out["code_book"])
+        if "first_book" in ref:
+            checks["first_book"] = np.array_equal(ref["first_book"], out["first_book"])
+            checks["next_uniform"] = ref["next_uniform"] == out["next_uniform"]
         if "pairwise_indices" in ref:
             checks["pairwise_indices"] = out["n_pairs"] == len(ref["pairwise_indices"]) and all(
                 indices == out[f"pairwise_{pair}"]
                 for pair, indices in enumerate(ref["pairwise_indices"])
             )
         for key in ("decision", "proba", "scores"):
-            if key in ref and (key != "scores" or c["component"] in OUTPUT_CODE_RESPONSE):
+            if key in ref and (key != "scores" or c["component"] in (*OUTPUT_CODE_RESPONSE, *KERNEL_RIDGE_COMPONENTS)):
                 a, b = np.asarray(ref[key], float), np.asarray(out.get(key, []), float)
                 rtol, atol = tolerance(c, key)
                 checks[key] = a.shape == b.shape and np.allclose(b, a, rtol=rtol, atol=atol)

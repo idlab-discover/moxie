@@ -13,10 +13,14 @@ from moxie.base import (
     ProbabilityPredictor,
     RegressorMixin,
     SupervisedEstimator,
+    WeightedSupervisedEstimator,
     clone,
 )
+from moxie.metadata_routing import FitScoreMetadataRequestProvider
 from moxie._multiclass_binary import (
     BinaryTarget,
+    SupportsBinaryTarget,
+    fit_binary_target,
     binary_confidence,
     predict_binary,
     binary_threshold,
@@ -110,15 +114,17 @@ struct OneVsRestClassifier[
 ):
     """One-vs-the-rest (OvR) multiclass strategy: one binary classifier per class.
 
-    `E` is a binary classifier or regressor taking `NDArray[dtype]` features and `NDArray[int64]`
-    0/1 targets. Prediction uses the component's `decision_function` when `E`
+    `E` takes `NDArray[dtype]` features and 0/1 targets. Classifiers take
+    `NDArray[int64]`; regressors can also take Float32 or Float64 arrays.
+    Prediction uses the component's `decision_function` when a classifier
     provides one, otherwise `predict_proba(X)[:, 1]`; regressors use `predict(X)`
     with a binary threshold of 0.5. `decision_function` and
     `predict_proba` are available exactly when `E` provides them.
     Class labels are a rank-one `NDArray[label]` (or an `(n, 1)` column).
     Dense 0/1 indicator targets have shape (n, n_labels), with n_labels > 1.
     `partial_fit` requires an IncrementalClassifier component.
-    `kind=StringLabels` selects StringTarget inputs. `fit_params` is unsupported.
+    `kind=StringLabels` selects StringTarget inputs. Batch fit can route
+    sample weights to a component with weighted fit and a metadata request.
     """
 
     comptime Params = OneVsRestParams[Self.E.Params]
@@ -127,6 +133,9 @@ struct OneVsRestClassifier[
     comptime Target = Self.kind.Target
     comptime Prediction = Self.kind.Target
     comptime SampleWeight = NDArray[DType.float64]
+    comptime _FitWeight = Self.E.SampleWeight if conforms_to(
+        Self.E, WeightedSupervisedEstimator
+    ) else NoneType
     comptime Decision = NDArray[DType.float64]
     comptime Probabilities = NDArray[DType.float64]
 
@@ -146,8 +155,8 @@ struct OneVsRestClassifier[
         comptime assert Self.E.Input == NDArray[Self.dtype], (
             "OneVsRestClassifier component Input must be NDArray[dtype]"
         )
-        comptime assert Self.E.Target == BinaryTarget, (
-            "OneVsRestClassifier component Target must be NDArray[DType.int64]"
+        comptime assert SupportsBinaryTarget[Self.E], (
+            "component Target must be NDArray[DType.int64] or a Float32/Float64 NDArray for regressors"
         )
         comptime assert conforms_to(Self.E, ClassifierMixin) or conforms_to(Self.E, RegressorMixin), (
             "OneVsRestClassifier requires a classifier or regressor component"
@@ -237,11 +246,51 @@ struct OneVsRestClassifier[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         """Fit one component per label, or one for single-label binary targets."""
+        def fit_component(mut component: Self.E, X: Self.E.Input, codes: BinaryTarget) raises:
+            fit_binary_target(component, X, codes)
+
+        self._fit(X, y, fit_component)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
+        and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        """Route the requested sample weight to each nonconstant binary fit."""
+        if len(metadata) == 0:
+            return self.fit(X, y)
+        if len(metadata) != 1:
+            raise Error("TypeError: OneVsRestClassifier.fit got unexpected metadata keys")
+        var requests = self.estimator.get_metadata_routing()
+        var weights = requests.fit.route(metadata)
+        if not weights:
+            raise Error("TypeError: OneVsRestClassifier.fit got unexpected metadata keys")
+
+        def fit_component(
+            mut component: Self.E, X: Self.E.Input, codes: BinaryTarget,
+        ) raises {imm weights}:
+            ref sample_weight = rebind[Self.E.SampleWeight](weights.value())
+            comptime if Self.E.Target == BinaryTarget:
+                _ = component.fit(X, rebind[Self.E.Target](codes), sample_weight=sample_weight)
+            else:
+                comptime target_dtype = DType.float32 if Self.E.Target == NDArray[DType.float32] else DType.float64
+                var target = codes.astype[target_dtype]()
+                _ = component.fit(X, rebind[Self.E.Target](target), sample_weight=sample_weight)
+
+        self._fit(X, y, fit_component)
+        return self
+
+    def _fit[F: def(mut Self.E, Self.E.Input, BinaryTarget) raises -> None](
+        mut self, X: Self.Input, y: Self.Target, fit_component: F,
+    ) raises:
         self._validate_params()
         comptime if Self.kind == NumericLabels[Self.label]:
             if Self.kind.kind(y) == "multilabel-indicator":
-                self._fit_multilabel(X, rebind[NDArray[Self.label]](y))
-                return self
+                self._fit_multilabel(X, rebind[NDArray[Self.label]](y), fit_component)
+                return
         var target = self._flat_target(y)
         var n_samples = Self.kind.size(target)
         var encoding = Self.kind.make(target)
@@ -267,14 +316,14 @@ struct OneVsRestClassifier[
             # LabelBinarizer: K columns, or a single positive column for K == 2.
             ref template = self.estimator
 
-            def fit_column(column: Int) raises {imm template, imm codes, imm X, n_classes, n_samples} -> BinaryComponent[Self.E]:
+            def fit_column(column: Int) raises {imm template, imm codes, imm X, fit_component, n_classes, n_samples} -> BinaryComponent[Self.E]:
                 var positive = 1 if n_classes == 2 else column
                 var binary = nm.zeros[DType.int64](Shape(n_samples))
                 for i in range(n_samples):
                     if Int(codes[Item(i)]) == positive:
                         binary[Item(i)] = 1
                 var component = clone(template)
-                component.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](binary))
+                fit_component(component, rebind[Self.E.Input](X), binary)
                 return BinaryComponent[Self.E](component^)
 
             components = fit_components[BinaryComponent[Self.E]](fit_column, n_columns, workers)
@@ -285,7 +334,6 @@ struct OneVsRestClassifier[
         self.n_features_in_ = n_features
         self._encoding = rebind_var[Self.Domain](encoding^)
         self._multilabel = False
-        return self
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -380,7 +428,9 @@ struct OneVsRestClassifier[
                 if y[Item(i, k)] != 0 and y[Item(i, k)] != 1:
                     raise Error("ValueError: multilabel indicators must contain only 0 or 1")
 
-    def _fit_multilabel(mut self, X: Self.Input, y: NDArray[Self.label]) raises:
+    def _fit_multilabel[F: def(mut Self.E, Self.E.Input, BinaryTarget) raises -> None](
+        mut self, X: Self.Input, y: NDArray[Self.label], fit_component: F,
+    ) raises:
         self._validate_indicator(y)
         var n_samples = y.shape[0]
         var n_labels = y.shape[1]
@@ -395,7 +445,7 @@ struct OneVsRestClassifier[
             classes[Item(k)] = Scalar[Self.label](k)
         ref template = self.estimator
 
-        def fit_column(column: Int) raises {imm template, imm X, imm y, n_samples, n_features} -> BinaryComponent[Self.E]:
+        def fit_column(column: Int) raises {imm template, imm X, imm y, fit_component, n_samples, n_features} -> BinaryComponent[Self.E]:
             var binary = nm.zeros[DType.int64](Shape(n_samples))
             var first = Int64(y[Item(0, column)])
             var constant = True
@@ -407,7 +457,7 @@ struct OneVsRestClassifier[
             if constant:
                 return BinaryComponent[Self.E](constant=first, n_features=n_features)
             var component = clone(template)
-            component.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](binary))
+            fit_component(component, rebind[Self.E.Input](X), binary)
             return BinaryComponent[Self.E](component^)
 
         var components = fit_components[BinaryComponent[Self.E]](fit_column, n_labels, workers)

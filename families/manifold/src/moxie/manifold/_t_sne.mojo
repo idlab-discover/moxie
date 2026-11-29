@@ -942,7 +942,7 @@ def _distance_jobs(n_jobs: Optional[Int]) raises -> Int:
 
 
 comptime _SQUARED_OPTION_ERROR = (
-    "ValueError: squared requires method='exact' and metric='l2', 'euclidean', or 'nan_euclidean'"
+    "ValueError: squared requires metric='nan_euclidean' or method='exact' with metric='l2' or 'euclidean'"
 )
 
 
@@ -1199,7 +1199,7 @@ def _neighbor_probabilities[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     perplexity: Float64, verbose: Int = 0, *, n_jobs: Optional[Int] = None,
 ) raises -> List[_Pair]:
-    if options and Bool(options.value().squared):
+    if options and Bool(options.value().squared) and name != "nan_euclidean":
         raise Error(_SQUARED_OPTION_ERROR)
     if options and options.value()._has_l2_norms():
         raise Error(_NORM_OPTION_ERROR)
@@ -1229,7 +1229,8 @@ def _neighbor_probabilities[dtype: DType](
             _CosineDistance[dtype](), normalized, False, perplexity, verbose, workers,
         )
     if name == "nan_euclidean":
-        var masked = _NanEuclidean[dtype](X, kernel.missing_values, False)
+        var squared = options.value().squared.or_else(False) if options else False
+        var masked = _NanEuclidean[dtype](X, kernel.missing_values, squared)
         return _metric_neighbor_probabilities(
             masked, X, False, perplexity, verbose, workers, allow_nan=True,
         )

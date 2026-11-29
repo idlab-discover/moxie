@@ -1,6 +1,7 @@
 """Validate dense t-SNE against pinned Python and Cython sklearn sources."""
 from contextlib import contextmanager
 import importlib.util
+from itertools import product
 import os
 import subprocess
 import sys
@@ -630,8 +631,12 @@ def barnes_hut_nan_euclidean_checks(reference):
         )
         for data, marker in ((X.astype(dtype), None), (masked, -8.1), (cancellation, 0)):
             init = init_fixture[: len(data)]
-            params = {} if marker is None else {"missing_values": marker}
-            for jobs in (1, 2):
+            for squared, jobs in product((None, False, True), (1, 2)):
+                params = {} if marker is None else {"missing_values": marker}
+                if squared is not None:
+                    params["squared"] = squared
+                flag = "default" if squared is None else ("squared" if squared else "unsquared")
+                metric_args = [flag] if marker is None else [flag, marker]
                 nearest = reference.NearestNeighbors(
                     n_neighbors=min(len(data) - 1, 7), metric="nan_euclidean",
                     metric_params=params, n_jobs=jobs,
@@ -642,13 +647,13 @@ def barnes_hut_nan_euclidean_checks(reference):
                 if data is masked:
                     assert 1 not in distances[0].indices and 0 not in distances[1].indices
                 if data is cancellation:
-                    assert distances[0, 1] == 3 and distances[0, 1] != distances[1, 0]
+                    assert distances[0, 1] == (9 if squared else 3)
+                    assert distances[0, 1] != distances[1, 0]
                 distances.data **= 2
                 expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
-                marker_args = [] if marker is None else [marker]
                 lines = native(
                     "barnes_hut_objective", data.dtype, matrix("X", data),
-                    matrix("Y", init), "nan_euclidean", 2, 0, jobs, *marker_args,
+                    matrix("Y", init), "nan_euclidean", 2, 0, jobs, *metric_args,
                 ).splitlines()
                 actual = read_barnes_hut_probabilities(lines[1 + init.size:], len(data))
                 np.testing.assert_allclose(actual, expected, atol=2e-8, rtol=2e-5)
@@ -661,7 +666,8 @@ def barnes_hut_nan_euclidean_checks(reference):
                 coordinates = model.fit_transform(data)
                 iteration, kl, rate, features, actual = native_fit(
                     data, init, method="barnes_hut", metric="nan_euclidean", max_iter=275,
-                    perplexity=2, lr=0.5, angle=0, n_jobs=jobs, missing_values=marker,
+                    perplexity=2, lr=0.5, angle=0, n_jobs=jobs,
+                    squared=squared, missing_values=marker,
                 )
                 assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
                 np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)

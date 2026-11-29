@@ -55,7 +55,7 @@ Constructor keywords retain the reference defaults:
 | `n_features_to_select="auto"` | A `SequentialCount` containing `"auto"`, a positive integer below the feature count, or a Float64 fraction in `(0, 1]` |
 | `tol=None` | In auto mode, stop when the new mean score improves by less than tol. Negative values are allowed for backward selection; forward selection accepts zero or positive values. Ignored for stopping with an explicit count/fraction, but still validated |
 | `direction="forward"` | Add features; `"backward"` removes them |
-| `scoring=None` | Use the adapter's default scorer; alternatively pass an instance of its typed Scorer |
+| `scoring=None` | Use the adapter's default scorer, pass a typed scorer, or pass a registered name with a `NamedScorer` adapter |
 | `cv=5` | Native `SequentialCV`: integer/None or an owned snapshot of shared `IndexSplit` pairs |
 | `n_jobs=None` | `None` and `1` run serially. Positive values request up to that many workers, bounded by the number of folds. Negative values count back from the logical CPU count, with `-1` using all logical CPUs and at least one worker. Zero raises when folds would run |
 
@@ -63,6 +63,11 @@ The native constructor specializes on a `SequentialAdapter` type. Its optional
 second positional argument supplies an adapter instance; otherwise its default
 constructor is used. `SequentialCount`, `SequentialCV`, typed scorer records and
 parameter records replace Python unions, callable reflection and dictionaries.
+For named scoring, use `DenseSupervisedCV[Model, dtype, NamedScorer[Model, dtype]]`
+and pass `scoring="roc_auc"` or another compatible name to the constructor.
+`get_scorer_names()` in `moxie.metrics` lists the shared registry. This
+specialization requires an explicit scorer. See the [RFECV example](rfecv.md)
+for how to bind the model type and update the scorer in a parameter record.
 Fitting and `set_params` mutate in place and return a mutable borrow of the selector,
 as described in [the native interfaces](../interfaces.md).
 

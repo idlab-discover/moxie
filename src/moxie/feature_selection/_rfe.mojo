@@ -1,6 +1,7 @@
 # Adapted from scikit-learn; SPDX-License-Identifier: BSD-3-Clause
 """Dense recursive feature elimination; fitting stays in estimator adapters."""
 import numojo as nm
+from std.iter import downcast
 from std.utils import Variant
 from std.math import isfinite
 from moxie.base import InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
@@ -296,7 +297,7 @@ from max.algorithm import parallelize
 from std.math import isnan, sqrt
 from std.sys import num_logical_cores
 from moxie._dense import sum_axis2d, row_squared_norms
-from moxie.model_selection._evaluation import TypedScorer
+from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
 from moxie.model_selection._indices import IndexSplit
 from moxie.model_selection._results import ScoreTable
 from ._sequential import SequentialAdapter, SequentialCV
@@ -401,6 +402,21 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         self.fit_warnings = []
         self._fitted = None
         self._results = RFECVResults()
+
+    def __init__(
+        out self, var estimator: Self.E, var adapter: Self.A = Self.A(), *,
+        scoring: String, step: FeatureCount = FeatureCount(1),
+        min_features_to_select: Int = 1, var cv: SequentialCV = SequentialCV(None),
+        verbose: Int = 0, n_jobs: Optional[Int] = None,
+        var importance_getter: String = "auto",
+    ) raises where conforms_to(Self.S, _NamedScorer):
+        comptime Scorer = downcast[Self.S, _NamedScorer]
+        var scorer = rebind_var[Self.S](Scorer(scoring))
+        self = Self(
+            estimator^, adapter^, step=step, min_features_to_select=min_features_to_select,
+            cv=cv^, scoring=Optional[Self.S](scorer^), verbose=verbose,
+            n_jobs=n_jobs, importance_getter=importance_getter^,
+        )
 
     def _scorer(self) raises -> Self.S:
         if self.scoring:

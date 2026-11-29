@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.dummy import DummyRegressor, DummyClassifier, Dense, Label
-from moxie.base import clone
+from moxie.base import ClassifierClasses, clone
 from moxie._random import RandomState, check_random_state, seed_global_random_state
 from numojo import Shape, Item
 import numojo as nm
@@ -49,6 +49,45 @@ def test_default_random_state() raises:
         for i in range(624):
             assert_equal(state[].state_word(i), expected.state_word(i))
     print("PASS shared default RNG, interleaved estimators and exception release")
+
+def fitted_classes[E: ClassifierClasses](model: E) raises -> E.Target:
+    return model.get_classes()
+
+
+def test_classifier_class_order() raises:
+    var X = nm.zeros[DType.float64](Shape(3, 1))
+    var single = DummyClassifier()
+    with assert_raises(contains="NotFittedError"):
+        _ = fitted_classes(single)
+    var labels: List[Label] = [Label("dog"), Label("cat"), Label("dog")]
+    _ = single.fit(X, labels)
+    var classes = fitted_classes(single)
+    assert_equal(len(classes), 2)
+    assert_equal(classes[0].text, "cat")
+    assert_equal(classes[1].text, "dog")
+    assert_true(single.predict_proba(X).item(0, 1) > single.predict_proba(X).item(0, 0))
+    classes[0] = Label("owl")
+    assert_equal(fitted_classes(single)[0].text, "cat")
+    with assert_raises(contains="NotFittedError"):
+        _ = fitted_classes(clone(single))
+
+    var multiple = DummyClassifier[multioutput=True]()
+    var rows: List[List[Label]] = [
+        [Label(2), Label("dog")], [Label(1), Label("cat")], [Label(1), Label("owl")],
+    ]
+    _ = multiple.fit(X, rows)
+    var per_output = fitted_classes(multiple)
+    assert_equal(len(per_output), 2)
+    assert_equal(len(per_output[0]), 2)
+    assert_equal(per_output[0][0].integer, 1)
+    assert_equal(per_output[0][1].integer, 2)
+    assert_equal(len(per_output[1]), 3)
+    assert_equal(per_output[1][0].text, "cat")
+    assert_equal(per_output[1][1].text, "dog")
+    assert_equal(per_output[1][2].text, "owl")
+    per_output[1][0] = Label("fox")
+    assert_equal(fitted_classes(multiple)[1][0].text, "cat")
+
 
 def test_single_output_api() raises:
     var X = nm.zeros[DType.float64](Shape(4, 2))
@@ -115,6 +154,7 @@ def test_single_output_api() raises:
 
 
 def main() raises:
+    test_classifier_class_order()
     test_single_output_api()
     test_default_random_state()
     var X = nm.zeros[DType.float64](Shape(4, 2))

@@ -309,7 +309,10 @@ def check_dummy() raises:
     var model = BinaryAdapter(DummyClassifier())
     with assert_raises(contains="NotFittedError"):
         _ = model.predict_proba(X)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.get_classes()
     _ = model.fit(X, y)
+    check_class_codes(model, -1)
     assert_equal(model.estimator.classes_[0].integer, -1)
     assert_equal(model.estimator.classes_[1].integer, 1)
     assert_equal(model.predict(X).item(0), 1)
@@ -328,6 +331,8 @@ def check_dummy() raises:
 
     var fresh = clone(model)
     assert_false(fresh.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.get_classes()
     var params = fresh.get_params()
     params.strategy = "most_frequent"
     _ = fresh.set_params(params).fit(X, y)
@@ -343,6 +348,7 @@ def check_dummy() raises:
     y[nm.Item(2)] = 0
     _ = model.fit(X, y)
     assert_equal(model.predict(X).item(0), 0)
+    check_class_codes(model, 0)
 
     # The outer labels need not be members of the component's binary domain.
     y[nm.Item(0)] = -7

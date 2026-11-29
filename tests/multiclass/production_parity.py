@@ -19,7 +19,7 @@ wraps real Moxie estimators and their sklearn counterparts:
   their native Int64 array target domain, including incremental OvR and OvO.
 - `moxie.kernel_ridge.KernelRidge` with native floating targets in OvR and OvO.
 - `moxie.dummy.DummyClassifier` with integer-valued native labels through
-  `BinaryAdapter`.
+  `BinaryAdapter`, including exact fitted class order.
 - `moxie.neighbors.KNeighborsClassifier` with Int64 array component targets
   and one native Float64 probability matrix per output.
 
@@ -330,6 +330,12 @@ def reference(c):
         assert all(np.array_equal(estimator.classes_, [0, 1]) for estimator in model.estimators_)
         out["class_counts"] = [estimator.class_count_.tolist() for estimator in model.estimators_]
         out["component_classes"] = [estimator.classes_.tolist() for estimator in model.estimators_]
+    if c["component"] == "dummy":
+        for k, estimator in enumerate(model.estimators_):
+            # sklearn uses a constant predictor for degenerate OutputCode columns.
+            out[f"dummy_classes_{k}"] = (
+                estimator.classes_.tolist() if isinstance(estimator, DummyClassifier) else None
+            )
     if c["wrapper"] in ("ovr", "ovo") and hasattr(model, "decision_function"):
         out["decision"] = np.asarray(model.decision_function(c["Xt"]), dtype=float).tolist()
     if c["wrapper"] == "ovr" and c["component"] == "svc":
@@ -478,6 +484,21 @@ def emit(name: String, y: StringTarget) raises:
                 "    emit('component_classes', component_classes)",
                 "    emit('class_counts', counts)",
             ]
+        if c["component"] == "dummy":
+            body += [
+                "    for k in range(len(m.estimators_)):",
+                "        ref fitted = m.estimators_[k]",
+                "        var key = 'dummy_classes_' + String(k)",
+            ]
+            if c["wrapper"] == "ovo":
+                body.append("        emit(key, fitted.get_classes())")
+            else:
+                body += [
+                    "        if fitted.is_constant():",
+                    """            print('"', key, '": null,', sep='')""",
+                    "        else:",
+                    "            emit(key, fitted.estimator().get_classes())",
+                ]
         if "pairwise_indices" in ref:
             body.append("""    print('"n_pairs":', len(m.pairwise_indices_.value()), ',')""")
             for pair in range(len(ref["pairwise_indices"])):
@@ -634,6 +655,9 @@ def main():
             assert Path(inspect.getfile(DummyClassifier)).read_bytes() == (
                 REFERENCE / "sklearn/dummy.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
+            assert Path(inspect.getfile(OneVsRestClassifier)).read_bytes() == (
+                REFERENCE / "sklearn/multiclass.py"
+            ).read_bytes(), "install the pinned local scikit-learn checkout"
         ref = [reference(c) for c in batch]
         got.extend(run_native(group, batch, ref))
         all_cases.extend(batch)
@@ -660,6 +684,11 @@ def main():
         if "class_counts" in ref:
             checks["class_counts"] = np.array_equal(ref["class_counts"], out["class_counts"])
             checks["component_classes"] = ref["component_classes"] == out["component_classes"]
+        if c["component"] == "dummy":
+            checks["component_classes"] = all(
+                ref[f"dummy_classes_{k}"] == out[f"dummy_classes_{k}"]
+                for k in range(ref["n_estimators"])
+            )
         for key in ("decision", "proba", "scores"):
             if key in ref and (key != "scores" or c["component"] in (*OUTPUT_CODE_RESPONSE, *KERNEL_RIDGE_COMPONENTS)):
                 a, b = np.asarray(ref[key], float), np.asarray(out.get(key, []), float)

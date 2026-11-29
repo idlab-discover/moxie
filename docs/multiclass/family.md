@@ -88,6 +88,9 @@ converts binary codes to integer-valued `moxie.dummy.Label` values and
 preserves the component's Float64 probabilities. If you use the
 `constant` strategy, choose an integer constant from the inner codes.
 OvR, OvO and OutputCode all use 0/1 for this probability-only component.
+The fitted adapter exposes the Int64 codes through `get_classes()`. The
+`dummy` production parity group checks their order against each fitted
+scikit-learn DummyClassifier in all three wrappers.
 
 Use `adapter.estimator` to inspect the underlying model, and use the adapter's
 typed `get_params` and `set_params` to configure it. A fitted copy owns its

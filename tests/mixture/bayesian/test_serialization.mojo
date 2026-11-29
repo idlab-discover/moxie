@@ -4,7 +4,7 @@ from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
 from moxie.mixture import BayesianGaussianMixture
 from moxie.mixture_serialization import BayesianGaussianMixtureSchema, GaussianMixtureSchema
-from moxie.serialization import ModelArchive, dumps, load_model, save_model
+from moxie.serialization import ModelArchive, dumps, load_model, loads, save_model
 
 
 def data[dtype: DType]() raises -> NDArray[dtype]:
@@ -136,6 +136,48 @@ def fitted_round_trips[dtype: DType]() raises:
     same_array(restored.predict(x), zero_iteration.predict(x))
 
 
+def pending_layout_changes() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[]
+    var x = data[DType.float64]()
+    var model = BayesianGaussianMixture(
+        n_components=2, covariance_type="spherical", warm_start=True, random_state=7,
+        weight_concentration_prior_type="dirichlet_distribution",
+    )
+    _ = model.fit(x)
+    var probabilities = model.predict_proba(x)
+    _ = model.set_params(weight_concentration_prior_type="dirichlet_process")
+    var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+    with assert_raises(contains="weight_concentration_prior_type differs from the fitted"):
+        _ = restored.predict_proba(x)
+    with assert_raises(contains="weight_concentration_prior_type differs from the fitted"):
+        _ = restored.sample()
+    with assert_raises(contains="weight_concentration_prior_type differs from the fitted"):
+        _ = restored.fit_predict(x)
+
+    _ = restored.set_params(weight_concentration_prior_type="dirichlet_distribution", covariance_type="tied")
+    with assert_raises(contains="covariance_type differs from the fitted"):
+        _ = restored.score_samples(x)
+    with assert_raises(contains="covariance_type differs from the fitted"):
+        _ = restored.fit(x)
+    _ = restored.set_params(covariance_type="spherical", n_components=3)
+    with assert_raises(contains="n_components"):
+        _ = restored.score(x)
+    with assert_raises(contains="n_components"):
+        _ = restored.fit(x)
+    _ = restored.set_params(n_components=2)
+    same_array(restored.predict_proba(x), probabilities)
+
+    _ = restored.set_params(
+        n_components=3, covariance_type="tied", warm_start=False,
+        weight_concentration_prior_type="dirichlet_process",
+    )
+    _ = restored.fit(x)
+    assert_equal(restored.predict_proba(x).shape, Shape(8, 3))
+    assert_equal(restored.covariances_.shape, Shape(2, 2))
+    assert_equal(len(restored.weight_concentration_), 2)
+    _ = Schema.encode(restored)
+
+
 def replace_array(mut archive: ModelArchive, name: String, shape: List[Int], values: List[Float64]) raises:
     for index in range(len(archive.payloads)):
         if archive.payloads[index].name == name:
@@ -228,5 +270,6 @@ def main() raises:
     unfitted_configuration()
     fitted_round_trips[DType.float32]()
     fitted_round_trips[DType.float64]()
+    pending_layout_changes()
     invalid_archives()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

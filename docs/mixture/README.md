@@ -52,10 +52,13 @@ updates after fit. Both schemas store the Gaussian arrays and convergence
 history and warning. The Bayesian schema also stores resolved priors, posterior
 mean precision and degrees of freedom, and both layouts of posterior weight
 concentration. Configuration arrays preserve logical values in C order. Fit
-still validates their suitability for the training data. After editing
-structural settings such as covariance type, refit with `warm_start=False`
-or restore the fitted settings before inference. Caller-owned RNG streams
-remain with the caller.
+still validates their suitability for the training data. Both estimators
+raise a native `ValueError` before inference or a warm-start fit if
+`n_components` or `covariance_type` differs from the fitted layout.
+`BayesianGaussianMixture` also checks `weight_concentration_prior_type`.
+This explicit check is a Moxie adaptation for both live and loaded estimators.
+Restore the fitted settings to reuse the state, or fit with `warm_start=False`
+to learn a new layout. Caller-owned RNG streams remain with the caller.
 
 Saving and loading check that learned covariances, precisions and precision
 factors agree. Both also check Bayesian weights against the fitted

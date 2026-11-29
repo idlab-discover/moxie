@@ -126,6 +126,35 @@ def fitted_round_trips[dtype: DType]() raises:
     same_array(restored.weights_, initializer.weights_)
 
 
+def pending_layout_changes() raises:
+    comptime Schema = GaussianMixtureSchema[]
+    var x = data[DType.float64]()
+    var model = GaussianMixture(2, covariance_type="spherical", warm_start=True, random_state=7)
+    _ = model.fit(x)
+    var labels = model.predict(x)
+    _ = model.set_params(covariance_type="full")
+    var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+    with assert_raises(contains="covariance_type differs from the fitted"):
+        _ = restored.predict(x)
+    with assert_raises(contains="covariance_type differs from the fitted"):
+        _ = restored.sample()
+    with assert_raises(contains="covariance_type differs from the fitted"):
+        _ = restored.fit_predict(x)
+    _ = restored.set_params(covariance_type="spherical", n_components=3)
+    with assert_raises(contains="n_components"):
+        _ = restored.bic(x)
+    with assert_raises(contains="n_components"):
+        _ = restored.fit(x)
+    _ = restored.set_params(n_components=2)
+    same_array(restored.predict(x), labels)
+
+    _ = restored.set_params(n_components=3, covariance_type="full", warm_start=False)
+    _ = restored.fit(x)
+    assert_equal(restored.predict_proba(x).shape, Shape(8, 3))
+    assert_equal(restored.covariances_.shape, Shape(3, 2, 2))
+    _ = Schema.encode(restored)
+
+
 def invalid_archives() raises:
     comptime Schema = GaussianMixtureSchema[]
     var x = data[DType.float64]()
@@ -202,5 +231,6 @@ def main() raises:
     unfitted_configuration()
     fitted_round_trips[DType.float32]()
     fitted_round_trips[DType.float64]()
+    pending_layout_changes()
     invalid_archives()
     print("PASS: GaussianMixture archive round trips and invalid state")

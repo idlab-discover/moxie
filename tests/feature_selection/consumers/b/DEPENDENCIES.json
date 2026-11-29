@@ -157,6 +157,7 @@
             "ForestImportance": "moxie.feature_selection._forest_importance",
             "DecisionTreeClassifierImportance": "moxie.feature_selection._tree_importance",
             "LinearSVCImportance": "moxie.feature_selection._linear_svc_importance",
+            "LinearSVRImportance": "moxie.feature_selection._linear_svr_importance",
             "LarsCVImportance": "moxie.feature_selection._least_angle_importance",
             "LarsImportance": "moxie.feature_selection._least_angle_importance",
             "LassoLarsCVImportance": "moxie.feature_selection._least_angle_importance",
@@ -341,6 +342,9 @@
         },
         "moxie.feature_selection._linear_svc_importance": {
           "file": "src/moxie/feature_selection/_linear_svc_importance.mojo"
+        },
+        "moxie.feature_selection._linear_svr_importance": {
+          "file": "src/moxie/feature_selection/_linear_svr_importance.mojo"
         },
         "moxie.feature_selection._least_angle_importance": {
           "file": "src/moxie/feature_selection/_least_angle_importance.mojo"

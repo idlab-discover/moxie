@@ -12,7 +12,7 @@ for consumer in [ROOT, *(ROOT / 'tests/feature_selection/consumers' / name for n
         'BayesianRidgeImportance', 'DenseFeatureImportance', 'ForestImportance',
         'LarsCVImportance', 'LarsImportance', 'LassoLarsCVImportance',
         'LassoLarsICImportance', 'LassoLarsImportance', 'LinearRegressionImportance',
-        'LinearSVCImportance', 'LogisticRegressionCVImportance',
+        'LinearSVCImportance', 'LinearSVRImportance', 'LogisticRegressionCVImportance',
         'LogisticRegressionImportance', 'MultiTaskElasticNetImportance',
         'MultiTaskLassoImportance', 'OrthogonalMatchingPursuitCVImportance',
         'OrthogonalMatchingPursuitImportance', 'RidgeClassifierImportance', 'SVCImportance',

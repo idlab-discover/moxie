@@ -5,7 +5,7 @@ features by their importances. It delegates optimization to the wrapped model.
 The family supplies adapters for the live dense Lasso, ElasticNet, LinearRegression,
 BayesianRidge, Ridge, RidgeClassifier, MultiTaskLasso, MultiTaskElasticNet,
 Lars, LarsCV, LassoLars, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuit,
-OrthogonalMatchingPursuitCV, LinearSVC, linear-kernel SVC,
+OrthogonalMatchingPursuitCV, LinearSVC, LinearSVR, linear-kernel SVC,
 LogisticRegression, LogisticRegressionCV, DecisionTreeClassifier, RandomForest and ExtraTrees classifiers
 and regressors, and IncrementalPCA implementations.
 Both Float32 and Float64 features are supported.
@@ -26,6 +26,37 @@ var selected = selector.transform(X)
 Run the complete example in `examples/feature_selection/from_model.mojo` against the assembled
 `builds/deps` namespace. The adapters delegate fitting to the current
 `moxie.linear_model` implementations.
+
+## LinearSVR
+
+Use `LinearSVRImportance` to expose the native regressor's fitted coefficients
+to SelectFromModel, RFE and RFECV.
+
+```mojo
+from moxie.feature_selection import (
+    DenseSupervisedCV, LinearSVRImportance, RFECV, SelectFromModel, SequentialCV,
+)
+from moxie.svm import LinearSVR
+
+comptime E = LinearSVRImportance[DType.float32]
+var selector = SelectFromModel(E(LinearSVR(random_state=11)))
+var search = RFECV[DenseSupervisedCV[E, E.dtype]](
+    E(LinearSVR(random_state=11)), cv=SequentialCV(3),
+)
+```
+
+The adapter dtype defaults to Float64 and applies to features, the one-dimensional
+target and optional sample weights. Float32 values are widened for native
+LinearSVR operations. Transformed features retain the input dtype. Predictions, scores
+and the coefficients used for selection retain Float64 precision. Both
+`"auto"` and `"coef_"` work. Use `selection_importances()` for an owned Float64
+coefficient vector and `feature_importances()` for an owned input-dtype vector.
+
+Run `python tests/feature_selection/parity_linear_regression_importance.py --linear-svr`
+after assembling `builds/deps`. The check covers exact supports, rankings and
+CV feature counts, and compares coefficients, predictions and scores to the
+pinned scikit-learn reference with absolute and relative tolerances of
+`1e-7` for native and reference solver rounding.
 
 ## Selection and lifecycle
 

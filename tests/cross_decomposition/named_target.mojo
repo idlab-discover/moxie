@@ -1,18 +1,18 @@
 from std.testing import assert_equal, assert_raises, assert_true
 from moxie.compose import ColumnTable
-from moxie.cross_decomposition import CCA, PLSCanonical, PLSRegression, PLSSVD
+from moxie.cross_decomposition import CCA, PLSCanonical, PLSParams, PLSRegression, PLSSVD
 from moxie.cross_decomposition._contracts import PairedScores
-from moxie.cross_decomposition._pls import _PLS
+from moxie.cross_decomposition._pls import _CANONICAL, _CCA, _REGRESSION, _PLS
 from numojo import NDArray, Shape, ones, zeros
 from serialization import encode_values, inputs, same_array, same_scores, targets
 
 comptime F64 = DType.float64
 
 
-def mixed_target(y: NDArray[F64]) raises -> ColumnTable[F64]:
+def mixed_target[dtype: DType](y: NDArray[dtype]) raises -> ColumnTable[dtype]:
     var rows = y.shape[0]
     var first = zeros[DType.int64](Shape(rows))
-    var second = zeros[F64](Shape(rows, 1))
+    var second = zeros[dtype](Shape(rows, 1))
     for row in range(rows):
         first.unsafe_set(row, Int64(y.item(row, 0)))
         second.unsafe_set(row, y.item(row, 1))
@@ -85,11 +85,111 @@ def check_plssvd() raises:
     emit(model.name(), "transform", model.transform(x_table, query), 6, 4)
 
 
+def emit_inplace[dtype: DType](
+    name: String, configured_copy: Bool, mixed: Bool,
+    paired: PairedScores, x: NDArray[dtype], y: ColumnTable[dtype],
+) raises:
+    var layout = "mixed" if mixed else "matrix"
+    var operation = "inplace," + String(dtype) + "," + String(configured_copy) + "," + layout
+    var visible_y = y._numeric_input()
+    print(
+        name + "|" + operation
+        + "|" + encode_values(paired.x_scores) + "|" + encode_values(paired.y_scores)
+        + "|" + encode_values(x.astype[F64]()) + "|" + encode_values(visible_y.astype[F64]())
+    )
+
+
+@no_inline
+def check_pls_inplace[flavor: Int, dtype: DType]() raises:
+    var original_x = inputs[dtype]()
+    var original_y = targets[dtype](False)
+    var feature_names: List[String] = ["x0", "x1", "x2"]
+    var target_names: List[String] = ["zeta", "alpha"]
+
+    for configured_copy in [False, True]:
+        var params = PLSParams(2, True, "nipals", 500, 1e-6, configured_copy)
+        var model = _PLS[flavor, dtype](params=params)
+        for mixed in [False, True]:
+            var x = original_x.copy()
+            var y = mixed_target(original_y) if mixed else ColumnTable(original_y, target_names)
+            var paired = model.fit_transform_inplace(x, y)
+            assert_true(not model.feature_names_in_)
+
+            var x_table = ColumnTable(original_x, feature_names)
+            var y_table = mixed_target(original_y) if mixed else ColumnTable(original_y, target_names)
+            same_scores(model.fit_transform_inplace(x_table, y_table), paired)
+            assert_equal(model.feature_names_in_.value(), feature_names)
+            same_array(x_table.values(), x)
+            same_array(y_table._numeric_input(), y._numeric_input())
+
+            x = original_x.copy()
+            y = mixed_target(original_y) if mixed else ColumnTable(original_y, target_names)
+            same_scores(model.fit_inplace(x, y).transform(x, y), paired)
+
+            x_table = ColumnTable(original_x, feature_names)
+            y_table = mixed_target(original_y) if mixed else ColumnTable(original_y, target_names)
+            same_scores(model.fit_inplace(x_table, y_table).transform(x_table, y_table), paired)
+            assert_equal(model.feature_names_in_.value(), feature_names)
+
+            x = original_x.copy()
+            y = mixed_target(original_y) if mixed else ColumnTable(original_y, target_names)
+            same_array(model.fit_transform_x_inplace(x, y), paired.x_scores)
+
+            x_table = ColumnTable(original_x, feature_names)
+            y_table = mixed_target(original_y) if mixed else ColumnTable(original_y, target_names)
+            same_array(model.fit_transform_x_inplace(x_table, y_table), paired.x_scores)
+
+            emit_inplace(model.name(), configured_copy, mixed, paired, x_table.values(), y_table)
+
+
+@no_inline
+def check_plssvd_inplace[dtype: DType]() raises:
+    var original_x = inputs[dtype]()
+    var original_y = targets[dtype](False)
+    var names: List[String] = ["x0", "x1", "x2"]
+    for configured_copy in [False, True]:
+        var model = PLSSVD[dtype](n_components=2, copy=configured_copy)
+        for mixed in [False, True]:
+            var x = original_x.copy()
+            var y = mixed_target(original_y) if mixed else ColumnTable(original_y, ["zeta", "alpha"])
+            var paired = model.fit_transform_inplace(x, y)
+            var x_table = ColumnTable(original_x, names)
+            var y_table = mixed_target(original_y) if mixed else ColumnTable(original_y, ["zeta", "alpha"])
+            same_scores(model.fit_transform_inplace(x_table, y_table), paired)
+            assert_equal(model.feature_names_in_.value(), names)
+            same_array(x_table.values(), x)
+            same_array(y_table._numeric_input(), y._numeric_input())
+            emit_inplace(model.name(), configured_copy, mixed, paired, x, y)
+
+            x = original_x.copy()
+            y = mixed_target(original_y) if mixed else ColumnTable(original_y, ["zeta", "alpha"])
+            same_scores(model.fit_inplace(x, y).transform(x, y), paired)
+            assert_true(not model.feature_names_in_)
+
+            x_table = ColumnTable(original_x, names)
+            y_table = mixed_target(original_y) if mixed else ColumnTable(original_y, ["zeta", "alpha"])
+            same_scores(model.fit_inplace(x_table, y_table).transform(x_table, y_table), paired)
+
+            x = original_x.copy()
+            y = mixed_target(original_y) if mixed else ColumnTable(original_y, ["zeta", "alpha"])
+            same_array(model.fit_transform_x_inplace(x, y), paired.x_scores)
+
+            x_table = ColumnTable(original_x, names)
+            y_table = mixed_target(original_y) if mixed else ColumnTable(original_y, ["zeta", "alpha"])
+            same_array(model.fit_transform_x_inplace(x_table, y_table), paired.x_scores)
+
+
 def main() raises:
     check_pls(PLSRegression(n_components=2, copy=False))
     check_pls(PLSCanonical(n_components=2, algorithm="svd", copy=False))
     check_pls(CCA(n_components=2, copy=False))
     check_plssvd()
+    check_pls_inplace[_REGRESSION, F64]()
+    check_pls_inplace[_CANONICAL, F64]()
+    check_pls_inplace[_CCA, F64]()
+    check_plssvd_inplace[F64]()
+    check_pls_inplace[_REGRESSION, DType.float32]()
+    check_plssvd_inplace[DType.float32]()
     var model = PLSRegression[DType.float32](n_components=1)
     var x = inputs[DType.float32]()
     var y = targets[DType.float32](True).reshape(Shape(6, 1))

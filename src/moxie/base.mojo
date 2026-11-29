@@ -162,6 +162,21 @@ trait FitTransformer(InputEstimator):
         ...
 
 
+trait LabeledTransformer(InputEstimator):
+    """Optional statically typed labeled output for training and inference."""
+
+    comptime Target: Movable
+    comptime LabeledOutput: Movable
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        ...
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None
+    ) raises -> Self.LabeledOutput:
+        ...
+
+
 trait InverseTransformer(TransformerMixin):
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
         ...

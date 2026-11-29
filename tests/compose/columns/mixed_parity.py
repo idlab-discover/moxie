@@ -6,11 +6,13 @@ One-hot values, names and spans must match exactly. Numeric outputs allow
 from pathlib import Path
 import json
 import sys
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import sklearn.compose  # Load wheel support modules before replacing pinned modules.
 import sklearn.impute
+from sklearn.utils import _array_api
 
 ROOT = Path(__file__).resolve().parents[3]
 BUILD = ROOT / "builds/tests/compose/columns"
@@ -327,6 +329,56 @@ def check_mixed_cluster_names():
     check_composition("mixed_cluster_names", model, train, test, numeric_width=3, extra_sources=reference)
 
 
+def check_mixed_feature_union():
+    pca_source = "sklearn/decomposition/_pca.py"
+    pca_base_source = "sklearn/decomposition/_base.py"
+    base_source = "sklearn/base.py"
+    array_source = "sklearn/utils/_array_api.py"
+    reference = io.verify_reference([pca_source, pca_base_source, base_source, array_source])
+    pinned_array = io.load_pinned(array_source)
+    base_pca = io.load_pinned(pca_base_source)
+    # The support wheel lacks _cov, which the pinned PCA module imports.
+    with patch.object(_array_api, "_cov", pinned_array._cov, create=True), patch.dict(
+        sys.modules, {"sklearn.decomposition._base": base_pca},
+    ):
+        pca = io.load_pinned(pca_source).PCA
+    base = io.load_pinned(base_source)
+    pca.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+    for method, source in [
+        (pca.fit_transform, pca_source),
+        (pca._fit_full, pca_source),
+        (pca.transform, pca_base_source),
+        (pca.get_feature_names_out, base_source),
+        (pipeline.FeatureUnion.fit_transform, PIPELINE),
+        (pipeline.FeatureUnion.get_feature_names_out, PIPELINE),
+        (pipeline.Pipeline.get_feature_names_out, PIPELINE),
+        (compose.ColumnTransformer.get_feature_names_out, COMPOSE),
+    ]:
+        io.pinned_code(method, source)
+
+    train = pd.DataFrame({
+        "age": [10.0, np.nan, 30.0, 40.0, 20.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue"]),
+        "visits": [2.0, 7.0, 4.0, 6.0, np.nan],
+    })
+    test = pd.DataFrame({
+        "color": pd.Categorical(["green", None, "red"]),
+        "visits": [8.0, np.nan, 4.0],
+        "age": [35.0, np.nan, 15.0],
+    })
+    numeric = pipeline.make_pipeline(
+        impute.SimpleImputer(strategy="median"),
+        pipeline.make_union(data.StandardScaler(), pca(n_components=1, svd_solver="full")),
+    )
+    model = compose.ColumnTransformer([
+        ("num", numeric, compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"), ["color"]),
+    ])
+    check_composition(
+        "mixed_feature_union", model, train, test, numeric_width=3, extra_sources=reference, labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -338,3 +390,4 @@ if __name__ == "__main__":
     check_mixed_integer_columns()
     check_mixed_boolean_columns()
     check_mixed_cluster_names()
+    check_mixed_feature_union()

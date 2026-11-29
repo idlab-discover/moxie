@@ -106,6 +106,11 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   `MiniBatchKMeans`, `BisectingKMeans`, `Birch` and `FeatureAgglomeration`
   conform. For example, a `FeatureAgglomeration` entry named `pool` generates
   `pool__featureagglomeration0` for its first pooled output under the default naming.
+- A `FeatureUnion` with copyable branches can run inside a numeric entry.
+  For example, impute numeric columns before running
+  `make_union(StandardScaler(), PCA(1))`, alongside a dense `OneHotEncoder`
+  on categorical columns. Labeled output preserves both entry and branch
+  prefixes, such as `num__standardscaler__age` and `num__pca__pca0`.
 - `make_pipeline(SimpleImputer(), StandardScaler())` returns a
   `TransformerPipeline` that can be used as one entry. Its stages must agree
   on the target type and on the intermediate array type.
@@ -136,6 +141,12 @@ dtypes against the pinned `_column_transformer.py` (outputs, transform,
 feature names, `output_indices_`, `transformers_` and error messages); see
 `tests/compose/columns/parity.py` for the doubles and tolerances. Regenerate the arity
 overloads with `python tools/gen_compose_arity.py`.
+
+The [mixed FeatureUnion contract](../../../tests/compose/columns/mixed_feature_union.mojo)
+checks labeled fit and inference, fitted copies, clone/refit, and recovery
+after a failed fit. The [pinned comparison](../../../tests/compose/columns/mixed_parity.py)
+checks output names, spans, and one-hot values exactly and allows `1e-12`
+absolute and relative error for numeric reductions and PCA.
 
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in

@@ -2,7 +2,10 @@ from numojo import Shape, zeros
 from numojo import NDArrayStrides
 from std.testing import assert_equal, assert_raises, assert_true
 from std.math import abs
+from moxie.compose import ColumnTable
 from moxie.decomposition import IncrementalPCA
+from moxie.decomposition_serialization import IncrementalPCASchema
+from moxie.serialization import dumps, loads
 
 
 def check[dtype: DType]() raises:
@@ -116,8 +119,73 @@ def edges() raises:
     assert_equal(default_rank.n_samples_seen_, 9)
 
 
+def named_inputs[dtype: DType]() raises:
+    comptime Schema = IncrementalPCASchema[dtype]
+    var x = zeros[dtype](Shape(6, 3))
+    for i in range(6):
+        for j in range(3):
+            x.unsafe_set(i * 3 + j, Scalar[dtype](i * i + (i + 2) % (j + 2)))
+    var names: List[String] = ["a", "b", "c"]
+    var reversed_names: List[String] = ["c", "b", "a"]
+    var table = ColumnTable(x, names)
+    var reordered = ColumnTable(x, reversed_names)
+    var model = IncrementalPCA[dtype](2, batch_size=3)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(table)
+    with assert_raises(contains="first batch rows"):
+        _ = model.partial_fit(ColumnTable(zeros[dtype](Shape(1, 3)), names))
+    assert_true(not model.feature_names_in_)
+    _ = model.partial_fit(table)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.get_feature_names_out(names.copy()), ["incrementalpca0", "incrementalpca1"])
+    with assert_raises(contains="input_features is not equal to feature_names_in_"):
+        _ = model.get_feature_names_out(reversed_names.copy())
+    with assert_raises(contains="feature names should match"):
+        _ = model.partial_fit(reordered, check_input=False)
+    assert_equal(model.n_samples_seen_, 6)
+    model = Schema.decode(loads(dumps(Schema.encode(model))))
+    assert_equal(model.feature_names_in_.value(), names)
+    with assert_raises(contains="feature names should match"):
+        _ = model.transform(reordered)
+    with assert_raises(contains="feature names should match"):
+        _ = model.partial_fit(reordered)
+    _ = model.partial_fit(x)
+    _ = model.partial_fit(table, check_input=False)
+    assert_equal(model.n_samples_seen_, 18)
+    assert_equal(model.feature_names_in_.value(), names)
+    var positional = model.transform(x)
+    var named = model.transform(table)
+    for i in range(positional.size):
+        assert_equal(named.unsafe_get(i), positional.unsafe_get(i))
+    var clone = model.__sklearn_clone__()
+    assert_true(not clone.feature_names_in_)
+    _ = model.fit(reordered)
+    assert_equal(model.feature_names_in_.value(), reversed_names)
+    var invalid = table.copy()
+    invalid.add_strings("label", ["a", "a", "a", "a", "a", "a"])
+    with assert_raises(contains="numeric"):
+        _ = model.fit(invalid)
+    assert_equal(model.feature_names_in_.value(), reversed_names)
+    assert_equal(model.n_samples_seen_, 6)
+    _ = model.fit(x)
+    assert_true(not model.feature_names_in_)
+    _ = model.partial_fit(table)
+    assert_true(not model.feature_names_in_)
+    _ = model.transform(reordered)
+
+    _ = model.set_params(copy=False)
+    with assert_raises(contains="copy=False requires fit_inplace"):
+        _ = model.fit(table)
+    with assert_raises(contains="copy=False requires partial_fit_inplace"):
+        _ = model.partial_fit(table)
+    with assert_raises(contains="copy=False requires fit_transform_inplace"):
+        _ = model.fit_transform(table)
+
+
 def main() raises:
     edges()
     check[DType.float32]()
     check[DType.float64]()
+    named_inputs[DType.float32]()
+    named_inputs[DType.float64]()
     print("PASS: IncrementalPCA lifecycle contracts")

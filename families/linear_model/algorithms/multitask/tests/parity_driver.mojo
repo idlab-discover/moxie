@@ -69,6 +69,9 @@ def path[dtype: DType](case_data: Fixture) raises:
     if case_data.has("gram"):
         gram = case_data.array[dtype]("gram")
         cross = case_data.array[dtype]("cross")
+    var weights = Optional[NDArray[dtype]]()
+    if case_data.has("sw"):
+        weights = case_data.array[dtype]("sw")
     var result = enet_path(
         case_data.array[dtype]("X"), case_data.array[dtype]("y"),
         l1_ratio=case_data.number("ratio"),
@@ -78,7 +81,7 @@ def path[dtype: DType](case_data: Fixture) raises:
         max_iter=case_data.integer("max_iter"), tol=1e-5,
         early_stopping=case_data.flag("early_stopping"),
         selection="random" if case_data.flag("random") else "cyclic",
-        random_state=24,
+        random_state=24, sample_weight=weights^,
     )
     var report = ResultLine(case_data.id)
     report.add("alphas", result.alphas)

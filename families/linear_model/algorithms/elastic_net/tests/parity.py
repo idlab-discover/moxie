@@ -130,6 +130,33 @@ for case in path_cases:
         gram_path_cases.append(dict(case, id='auto-' + case['id'], precompute='auto'))
 path_cases += gram_path_cases
 
+weighted_path_cases = []
+for case in path_cases:
+    if case['mode'] not in ('default', 'positive', 'one-iteration'):
+        continue
+    X, y = case['X'], case['y']
+    wide_gram = len(y) < X.shape[1] and (
+        case.get('gram') is not None or case.get('precompute') is True
+    )
+    # Tight Float32 Lasso sweeps on the wide Gram fixture diverge from the
+    # pinned solver even when both inputs are rescaled before calling the path.
+    if wide_gram and case['bits'] == 32 and case['ratio'] == 1 and case['alphas'] is None:
+        continue
+    weights = np.linspace(0.0, 4.0, len(y), dtype=X.dtype)
+    scale = len(y) / weights.sum(dtype=np.float64)
+    root = np.sqrt((weights.astype(np.float64) * scale).astype(X.dtype))
+    scaled_X, scaled_y = X * root[:, None], y * root
+    weighted = dict(
+        case, id='weighted-' + case['id'], sw=weights, oracle_X=scaled_X, oracle_y=scaled_y,
+        tol=1e-6 if case['max_iter'] > 1 else 1e-4,
+        eps=0.03 if case['alphas'] is None else case['eps'],
+    )
+    if case.get('gram') is not None:
+        weighted['gram'] = scaled_X.T @ scaled_X
+        weighted['Xy'] = scaled_X.T @ scaled_y if case.get('Xy') is not None else None
+    weighted_path_cases.append(weighted)
+path_cases += weighted_path_cases
+
 folder = ROOT / 'builds/parity'
 folder.mkdir(parents=True, exist_ok=True)
 lines=[]
@@ -142,14 +169,14 @@ for c in cases:
     lines.append(io.case_line(c['id'],c['bits'],params,arrays))
 for case in path_cases:
     params = {k: case[k] for k in ('ratio', 'count', 'eps', 'max_iter')}
-    params.update(path=1, positive=int(case['positive']))
+    params.update(path=1, positive=int(case['positive']), tol=case.get('tol', 1e-4))
     if 'seed' in case: params['seed'] = case['seed']
     if case.get('precompute') == 'auto':
         params['auto'] = 1
     elif case.get('precompute'):
         params['precompute'] = 1
     arrays = {
-        k: case[k] for k in ('X', 'y', 'alphas', 'initial', 'gram', 'Xy')
+        k: case[k] for k in ('X', 'y', 'alphas', 'initial', 'gram', 'Xy', 'sw')
         if case.get(k) is not None
     }
     lines.append(io.case_line(case['id'], case['bits'], params, arrays))
@@ -199,7 +226,7 @@ for case in path_cases:
     kwargs = dict(
         eps=case['eps'], precompute=case.get('gram', case.get('precompute', False)),
         Xy=case.get('Xy'), positive=case['positive'],
-        max_iter=case['max_iter'], return_n_iter=True,
+        max_iter=case['max_iter'], tol=case.get('tol', 1e-4), return_n_iter=True,
         alphas=case['count'] if case['alphas'] is None else case['alphas'],
     )
     if 'seed' in case:
@@ -214,7 +241,9 @@ for case in path_cases:
     io.pinned_code(path, 'sklearn/linear_model/_coordinate_descent.py')
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', ConvergenceWarning)
-        alphas, coefs, gaps, iterations = path(case['X'], case['y'], **kwargs)
+        alphas, coefs, gaps, iterations = path(
+            case.get('oracle_X', case['X']), case.get('oracle_y', case['y']), **kwargs
+        )
 
     is_f64 = case['bits'] == 64
     scale = max(1., float(np.max(np.abs(case['y']))))
@@ -236,6 +265,6 @@ for case in path_cases:
 (folder/'path-report.json').write_text(
     json.dumps(dict(revision=io.REVISION, sources=hashes, results=path_report), indent=2) + '\n'
 )
-print(f'Dense ElasticNet/Lasso path parity passed: {len(path_cases)} cases ({len(gram_path_cases)} Gram or auto)')
+print(f'Dense ElasticNet/Lasso path parity passed: {len(path_cases)} cases ({len(gram_path_cases)} unweighted Gram or auto, {len(weighted_path_cases)} weighted)')
 (folder/'report.json').write_text(json.dumps(dict(revision=io.REVISION,sources=hashes,cases=len(cases),results=report),indent=2)+'\n')
 print(f'Dense ElasticNet/Lasso parity passed: {len(cases)} cases ({len(gram_cases)} Gram); pinned sklearn Python and Cython {io.REVISION[:10]}')

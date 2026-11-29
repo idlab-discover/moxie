@@ -283,6 +283,53 @@ def path_contracts[dtype: DType]() raises:
         _ = lasso_path(X, y)
 
 
+
+def weighted_path_contracts[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(3, 1))
+    X.unsafe_set(0, 1)
+    X.unsafe_set(1, 2)
+    X.unsafe_set(2, 20)
+    var y = X.reshape(Shape(3))
+    var storage = zeros[dtype](Shape(6))
+    storage.unsafe_set(5, 1)
+    storage.unsafe_set(3, 2)
+    var weights = storage.view_with_layout(Shape(3), NDArrayStrides(-2), 5)
+    var path = lasso_path(X, y, n_alphas=2, sample_weight=weights.view())
+    assert_almost_equal(path.alphas.unsafe_get(0), 3.0, atol=1e-6)
+    var refit = Lasso[dtype](alpha=path.alphas.unsafe_get(1), fit_intercept=False)
+    _ = refit.fit(X, y, sample_weight=weights)
+    assert_almost_equal(
+        Float64(path.coefs.unsafe_get(1)), Float64(refit.coef_.unsafe_get(0)), atol=1e-6,
+    )
+    assert_equal(X.unsafe_get(2), 20)
+    assert_equal(y.unsafe_get(2), 20)
+    assert_equal(storage.unsafe_get(3), 2)
+
+    # A common scale cancels even when the unnormalized Float64 sum would overflow.
+    comptime large = Scalar[dtype](1.6e308 if dtype == DType.float64 else 1e38)
+    storage.unsafe_set(5, large / 2)
+    storage.unsafe_set(3, large)
+    var rescaled = Lasso[dtype].path(X, y, n_alphas=2, sample_weight=weights.view())
+    assert_equal(rescaled.alphas.unsafe_get(0), path.alphas.unsafe_get(0))
+    assert_equal(rescaled.coefs.unsafe_get(1), path.coefs.unsafe_get(1))
+
+    var invalid = zeros[dtype](Shape(3))
+    with assert_raises(contains="positive mass"):
+        _ = lasso_path(X, y, sample_weight=invalid.view())
+    invalid.unsafe_set(0, -1)
+    with assert_raises(contains="invalid sample weight"):
+        _ = enet_path(X, y, sample_weight=invalid.view())
+    invalid.unsafe_set(0, nan[dtype]())
+    with assert_raises(contains="invalid sample weight"):
+        _ = enet_path(X, y, sample_weight=invalid.view())
+    with assert_raises(contains="weights must match samples"):
+        _ = lasso_path(X, y, sample_weight=zeros[dtype](Shape(2)))
+    var raw_gram = zeros[dtype](Shape(1, 1))
+    raw_gram.unsafe_set(0, 405)
+    with assert_raises(contains="gram does not match the prepared design"):
+        _ = lasso_path(X, y, gram=raw_gram^, sample_weight=weights.view())
+
+
 def main() raises:
     contracts[DType.float32]()
     gram_contracts[DType.float32]()
@@ -291,4 +338,6 @@ def main() raises:
     print("ElasticNet/Lasso lifecycle, weights, shapes, strides and explicit unsupported modes passed")
     path_contracts[DType.float32]()
     path_contracts[DType.float64]()
+    weighted_path_contracts[DType.float32]()
+    weighted_path_contracts[DType.float64]()
     print("Dense coordinate path contracts passed in Float32 and Float64")

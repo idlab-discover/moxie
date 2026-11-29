@@ -1,7 +1,7 @@
 # Adapted from sklearn/linear_model/_coordinate_descent.py, scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
 """Dense elastic-net estimators using the family coordinate engine."""
-from numojo import NDArray, Shape, full, logspace, zeros
+from numojo import NDArray, NDArrayStrides, Shape, full, logspace, zeros
 from std.builtin.sort import sort
 from std.math import isfinite, log10
 from moxie._random import RandomStateHandle, check_random_state
@@ -74,6 +74,26 @@ def _random_selection(selection: String, random_state: Optional[Int]) raises -> 
     return selection == "random"
 
 
+def _normalized_coordinate_weights[dtype: DType](
+    sample_weight: NDArray[dtype], n_samples: Int,
+) raises -> NDArray[dtype]:
+    validate_weights(sample_weight, n_samples)
+    var stride = Int(sample_weight.strides[0])
+    var largest = Float64(0)
+    for i in range(n_samples):
+        largest = max(largest, Float64(sample_weight.unsafe_get(i * stride)))
+    # Scale before summation so even finite weights near Float64.max normalize.
+    var total = Float64(0)
+    for i in range(n_samples):
+        total += Float64(sample_weight.unsafe_get(i * stride)) / largest
+    var scale = Float64(n_samples) / total
+    var weights = zeros[dtype](Shape(n_samples))
+    for i in range(n_samples):
+        var relative = Float64(sample_weight.unsafe_get(i * stride)) / largest
+        weights.unsafe_set(i, Scalar[dtype](relative * scale))
+    return weights^
+
+
 def enet_path[dtype: DType](
     X: NDArray[dtype],
     y: NDArray[dtype],
@@ -93,6 +113,7 @@ def enet_path[dtype: DType](
     early_stopping: Bool = True,
     selection: String = "cyclic",
     random_state: Optional[Int] = None,
+    sample_weight: Optional[NDArray[dtype]] = None,
 ) raises -> CoordinatePathResult[dtype]:
     """Fit a warm-started elastic-net path for vector or matrix targets."""
     if not isfinite(l1_ratio) or l1_ratio < 0 or l1_ratio > 1:
@@ -106,11 +127,23 @@ def enet_path[dtype: DType](
 
     var random = _random_selection(selection, random_state)
     validate_xy(X, y)
+    var path_X = X.view_with_layout(X.shape, X.strides, X.offset)
+    var path_y = y.view_with_layout(y.shape, y.strides, y.offset)
+    if sample_weight:
+        var normalized = _normalized_coordinate_weights(sample_weight.value(), X.shape[0])
+        var prepared = preprocess_data(X, y, normalized^, fit_intercept=False)
+        path_X = prepared.X.view()
+        var prepared_y = prepared.y.view()
+        if y.ndim == 1:
+            prepared_y = prepared_y.view_with_layout(
+                Shape(X.shape[0]), NDArrayStrides(1), prepared_y.offset,
+            )
+        path_y = prepared_y^
     if y.ndim == 2:
         if positive:
             raise Error("ValueError: positive=True requires a vector target")
         if gram:
-            _ = _prepare_gram(X, False, gram)
+            _ = _prepare_gram(path_X, False, gram)
         if Xy:
             ref cross = Xy.value()
             if cross.ndim != 2 or cross.shape[0] != X.shape[1] or cross.shape[1] != y.shape[1]:
@@ -118,7 +151,7 @@ def enet_path[dtype: DType](
             check_finite(cross, "Xy", "coordinate_descent")
         var use_cross = Bool(gram) or precompute.or_else(X.shape[0] > X.shape[1])
         return _multitask_path(
-            X, y, l1_ratio, eps, n_alphas, alphas, Xy, use_cross, coef_init,
+            path_X, path_y, l1_ratio, eps, n_alphas, alphas, Xy, use_cross, coef_init,
             return_n_iter, max_iter, tol, early_stopping, random, random_state,
         )
     var n = Float64(X.shape[0])
@@ -145,21 +178,21 @@ def enet_path[dtype: DType](
     var norm = Float64(0)
     var max_correlation = Float64(0)
     if use_gram:
-        check_finite(X, "X", "coordinate_descent")
-        check_finite(y, "y", "coordinate_descent")
-        path_gram = _prepare_gram(X, True, gram)
+        check_finite(path_X, "X", "coordinate_descent")
+        check_finite(path_y, "y", "coordinate_descent")
+        path_gram = _prepare_gram(path_X, True, gram)
         if Xy:
             cross = compact_vector(Xy.value())
         else:
-            cross = transpose_product(X, y)
+            cross = transpose_product(path_X, path_y)
             check_finite(cross, "Xy", "coordinate_descent")
-        norm = _gram_target_norm(y)
+        norm = _gram_target_norm(path_y)
         if not alphas:
             for j in range(p):
                 var value = Float64(cross.unsafe_get(j))
                 max_correlation = max(max_correlation, value if positive else abs(value))
     else:
-        design = _CoordinateDesign(X, y)
+        design = _CoordinateDesign(path_X, path_y)
         if not alphas:
             max_correlation = design.value().max_correlation(positive)
 
@@ -274,6 +307,7 @@ def lasso_path[dtype: DType](
     early_stopping: Bool = True,
     selection: String = "cyclic",
     random_state: Optional[Int] = None,
+    sample_weight: Optional[NDArray[dtype]] = None,
 ) raises -> CoordinatePathResult[dtype]:
     """Fit a warm-started Lasso path for vector or matrix targets."""
     return enet_path(
@@ -281,7 +315,7 @@ def lasso_path[dtype: DType](
         precompute=precompute, gram=gram, Xy=Xy, coef_init=coef_init,
         return_n_iter=return_n_iter, positive=positive,
         max_iter=max_iter, tol=tol, early_stopping=early_stopping,
-        selection=selection, random_state=random_state,
+        selection=selection, random_state=random_state, sample_weight=sample_weight,
     )
 
 
@@ -376,15 +410,7 @@ def _fit_coordinate[dtype: DType](
     if sample_weight:
         if X.ndim != 2:
             raise Error("ValueError: X must be a matrix")
-        ref sw = sample_weight.value()
-        validate_weights(sw, X.shape[0])
-        var total = Float64(0)
-        for i in range(X.shape[0]):
-            total += Float64(sw.unsafe_get(i * Int(sw.strides[0])))
-        var weights = zeros[dtype](Shape(X.shape[0]))
-        for i in range(X.shape[0]):
-            weights.unsafe_set(i, Scalar[dtype](Float64(sw.unsafe_get(i * Int(sw.strides[0]))) * Float64(X.shape[0]) / total))
-        normalized = weights^
+        normalized = _normalized_coordinate_weights(sample_weight.value(), X.shape[0])
     var data = preprocess_data(X, y, normalized, fit_intercept)
     var n = data.X.shape[0]
     var p = data.X.shape[1]

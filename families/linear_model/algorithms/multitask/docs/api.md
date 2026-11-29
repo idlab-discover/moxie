@@ -61,7 +61,10 @@ scikit-learn method. Pass `l1_ratio=1` to either method for a Lasso path.
 Each alpha uses the preceding coefficient matrix as its initial value.
 An optional same-dtype `coef_init` matrix has shape `(n_tasks, n_features)`.
 Paths borrow inputs and preserve the supplied initial coefficients. A target
-matrix with one column retains the task axis in the result.
+matrix with one column retains the task axis in the result. Pass
+`sample_weight=weights.view()` to use the normalized weighted objective.
+With weights, supply Gram or cross products computed from the
+square-root-rescaled design and target.
 
 The automatic grid starts at the largest Euclidean norm of a feature's
 correlations across tasks, divided by `n_samples * l1_ratio`. The path
@@ -86,7 +89,10 @@ its pinned Cython oracle. The generated Cython copy initializes the sparse-only
 `R_sum` argument to `None` so dense calls can pass the Cython initialization
 check. Dense calculations never read its contents. The suite uses absolute and relative tolerances of
 `3e-5` for Float32 and `2e-10` for Float64 to account for
-backend reduction order. Short capped runs and zero-sweep fits also compare
+backend reduction order. Weighted Float32 path gaps add the solver's
+stopping threshold, `tol * sum(Y_scaled**2) / n_samples`, to the absolute
+tolerance because different reduction orders can stop on adjacent sweeps.
+Short capped runs and zero-sweep fits also compare
 iteration counts.
 Path fixtures also compare Float64 alpha arrays, dtype-preserving
 coefficients, and normalized gaps using those tolerances. They cover

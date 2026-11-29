@@ -86,7 +86,13 @@ def main():
         if mode in ("explicit", "capped"):
             arrays["alphas"] = np.array([0.1, 0.8, 0.1, 0.3], dtype=np.float64)
             arrays["initial"] = np.full((y.shape[1], X.shape[1]), 0.1, dtype=X.dtype)
-        if mode == "gram":
+        if mode in ("weighted", "weighted-gram"):
+            weights = np.linspace(0.0, 2.0, len(X), dtype=X.dtype)
+            arrays["sw"] = weights
+            scale = len(X) / weights.sum(dtype=np.float64)
+            root = np.sqrt((weights.astype(np.float64) * scale).astype(X.dtype))
+            X, y = X * root[:, None], y * root[:, None]
+        if mode in ("gram", "weighted-gram"):
             arrays["gram"] = X.T @ X
             arrays["cross"] = X.T @ y
         fixtures.append(case_line(label, bits, params, arrays))
@@ -106,7 +112,8 @@ def main():
                 rejected.add(label)
                 return
         assert result[1].dtype == X.dtype
-        expected_paths[label] = (bits, mode, params["max_iter"], result)
+        gap_scale = float(np.sum(y.astype(np.float64) ** 2) / len(y))
+        expected_paths[label] = (bits, mode, params["max_iter"], gap_scale, result)
 
     for dtype in (np.float32, np.float64):
         bits = np.dtype(dtype).itemsize * 8
@@ -121,6 +128,8 @@ def main():
             weights[0] = 0
             for mode in ("generated", "explicit", "random", "capped", "gram", "forced", "positive"):
                 add_path(bits, X, y, 0.6, mode)
+            add_path(bits, X, y, 0.6, "weighted")
+            add_path(bits, X, y, 1.0, "weighted-gram")
             add_path(bits, X, np.zeros_like(y), 1.0, "generated")
             add_path(bits, X, y, 0.0, "explicit")
             add_path(bits, X, y, 0.0, "generated")
@@ -185,14 +194,18 @@ def main():
     for label in rejected:
         assert results[label].get("error", "").startswith("ValueError"), (label, results[label])
     path_errors = {32: {}, 64: {}}
-    for label, (bits, mode, max_iter, oracle) in expected_paths.items():
+    for label, (bits, mode, max_iter, gap_scale, oracle) in expected_paths.items():
         result = results[label]
         assert "error" not in result, (label, result)
         tolerance = 3e-5 if bits == 32 else 2e-10
         shape = tuple(int(result[key]) for key in ("tasks", "features", "candidates"))
         result["coefs"] = result["coefs"].reshape(shape)
         for key, value in zip(("alphas", "coefs", "gaps"), oracle[:3], strict=True):
-            error = close(result[key], value, tolerance, tolerance, f"{label} {mode} {key}")
+            atol = tolerance
+            if bits == 32 and key == "gaps" and mode in ("weighted", "weighted-gram"):
+                # Different reduction order can stop on adjacent sweeps.
+                atol += 1e-5 * gap_scale
+            error = close(result[key], value, tolerance, atol, f"{label} {mode} {key}")
             path_errors[bits][key] = max(path_errors[bits].get(key, 0), error)
         counts = result["iterations"]
         assert counts.shape == np.shape(oracle[3])

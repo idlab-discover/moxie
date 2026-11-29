@@ -123,8 +123,12 @@ def run_path[dtype: DType](fx: Fixture) raises:
     var cross = Optional[NDArray[dtype]]()
     if fx.has("Xy"):
         cross = fx.array[dtype]("Xy")
+    var weights = Optional[NDArray[dtype]]()
+    if fx.has("sw"):
+        weights = fx.array[dtype]("sw")
     var ratio = fx.number("ratio")
     var count = fx.integer("count")
+    var tol = fx.number("tol")
     var max_iter = fx.integer("max_iter")
     var positive = fx.flag("positive")
     var eps = fx.number("eps")
@@ -134,16 +138,16 @@ def run_path[dtype: DType](fx: Fixture) raises:
         result = Lasso[dtype].path(
             X, y, eps=eps, n_alphas=count, alphas=alphas, coef_init=initial,
             precompute=precompute, gram=gram, Xy=cross,
-            max_iter=max_iter, positive=positive, return_n_iter=True,
-            selection=selection, random_state=random_state(fx),
+            max_iter=max_iter, tol=tol, positive=positive, return_n_iter=True,
+            selection=selection, random_state=random_state(fx), sample_weight=weights,
         )
     else:
         result = ElasticNet[dtype].path(
             X, y, l1_ratio=ratio, eps=eps, n_alphas=count, alphas=alphas,
             precompute=precompute, gram=gram, Xy=cross, coef_init=initial,
-            max_iter=max_iter, positive=positive,
+            max_iter=max_iter, tol=tol, positive=positive,
             return_n_iter=True,
-            selection=selection, random_state=random_state(fx),
+            selection=selection, random_state=random_state(fx), sample_weight=weights,
         )
     var out = ResultLine(fx.id)
     out.add("alphas", result.alphas)

@@ -8,7 +8,7 @@ from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from moxie.impute._base import Imputer
 from moxie.impute._plumbing import FeatureLayout
-from moxie.impute._indicator import MissingIndicator, _indicator_table
+from moxie.impute._indicator import MissingIndicator, _append_indicator_columns, _indicator_table
 from moxie.impute._simple import _dropped_feature_warnings
 
 
@@ -128,7 +128,9 @@ struct StringSimpleParams(Copyable, Movable):
         self.keep_empty_features = keep_empty_features
 
 
-struct _StringSimpleImputer[mixed_output: Bool](Imputer, Copyable, Movable):
+struct _StringSimpleImputer[mixed_output: Bool](
+    Imputer, Copyable, Movable, LabeledTransformer where not mixed_output,
+):
     """Impute strings, with opt-in typed support for numeric zero fills."""
 
     comptime Params = StringSimpleParams
@@ -136,6 +138,7 @@ struct _StringSimpleImputer[mixed_output: Bool](Imputer, Copyable, Movable):
     comptime Target = StringMatrix
     comptime Values = _StringCells[Self.mixed_output]
     comptime Transformed = _StringResult[Self.mixed_output]
+    comptime LabeledOutput = ColumnTable[DType.float64]
     var _params: Self.Params
     var _layout: FeatureLayout
     var statistics_: List[Optional[Self.Values.Cell]]
@@ -316,6 +319,30 @@ struct _StringSimpleImputer[mixed_output: Bool](Imputer, Copyable, Movable):
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput where not Self.mixed_output:
+        """Return retained text features followed by Boolean indicator columns."""
+        var result = self.transform(X)
+        var names = self.get_feature_names_out()
+        var rows = result.values.rows()
+        var width = result.values.columns()
+        var table = Self.LabeledOutput(nm.zeros[DType.float64](nm.Shape(rows, 0)), [])
+        for j in range(width):
+            var column = List[String](capacity=rows)
+            for i in range(rows):
+                var value = result.values.get(i, j)
+                if not value:
+                    raise Error("ValueError: retained string imputation output contains a missing cell")
+                column.append(rebind[String](value.value().copy()))
+            table.add_strings(names[j], column)
+        _append_indicator_columns(table, result.indicators, names, start=width)
+        return table^
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput where not Self.mixed_output:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> StringMatrix:
         self._layout.state.check_features(self.n_features_in_)

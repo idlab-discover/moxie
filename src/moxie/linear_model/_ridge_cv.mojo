@@ -5,7 +5,7 @@ at 4358542a1b (BSD-3-Clause, see the linear_model family license).
 """
 from std.math import isfinite
 from numojo import NDArray, Shape, full, zeros
-from moxie.base import NumericClassifierClasses, Predictor, WeightedSupervisedEstimator
+from moxie.base import DecisionFunction, NumericClassifierClasses, Predictor, WeightedSupervisedEstimator
 from moxie.model_selection._classification_scoring import (
     NamedScorer,
     _regression_metrics,
@@ -575,6 +575,56 @@ def _configure_classifier_alpha[dtype: DType](
     model.alpha = ScalarOrVector(params["alpha"])
 
 
+struct _HeldOutClassifier(Copyable, Predictor, DecisionFunction):
+    """Expose the spectral leave-one-out decisions as classifier responses."""
+
+    comptime Input = NDArray[DType.float64]
+    comptime Prediction = NDArray[DType.int64]
+    comptime Decision = Self.Input
+    comptime Params = NoneType
+
+    def __init__(out self):
+        pass
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return None
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self()
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return True
+
+    def decision_function(self, X: Self.Input) raises -> Self.Decision:
+        return X.view_with_layout(X.shape, X.strides, X.offset)
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        return X.argmax(1).astype[DType.int64]()
+
+
+@fieldwise_init
+struct _RidgeClassifierLOOScorer(RidgeCVScorer, Copyable):
+    var named: NamedScorer[_HeldOutClassifier, DType.float64]
+    var labels: NDArray[DType.int64]
+
+    def score[dtype: DType, E: Predictor](
+        self, estimator: E, X: E.Input, y: NDArray[dtype],
+        sample_weight: Optional[NDArray[dtype]],
+    ) raises -> Float64:
+        comptime if dtype == DType.float64 and E == _HeldOutRegressor:
+            return self.named.score(
+                _HeldOutClassifier(), rebind[NDArray[DType.float64]](X), self.labels,
+                rebind[Optional[NDArray[DType.float64]]](sample_weight),
+            )
+        else:
+            raise Error("ValueError: expected Float64 leave-one-out decisions")
+
+
 @fieldwise_init
 struct _RidgeClassifierFoldScorer[dtype: DType](Copyable, TypedScorer):
     comptime Estimator = RidgeClassifier[Self.dtype]
@@ -772,10 +822,17 @@ struct RidgeClassifierCV[
         if self.cv:
             self._fit_folds(X, y, prepared[0], prepared[2])
             return
+        var scorer: Optional[_RidgeClassifierLOOScorer] = None
         if self.scoring:
-            raise Error("NotImplementedError: RidgeClassifierCV leave-one-out scoring overrides")
-        var regression = RidgeCV[Self.dtype](
+            # _RidgeGCV scores argmax indices of the encoded target and the
+            # held-out decision matrix, even for a one-column binary fit.
+            scorer = _RidgeClassifierLOOScorer(
+                get_scorer[_HeldOutClassifier](self.scoring.value()),
+                prepared[1].argmax(1).astype[DType.int64](),
+            )
+        var regression = RidgeCV[Self.dtype, _RidgeClassifierLOOScorer](
             self.alphas.copy(), fit_intercept=self.fit_intercept, store_cv_results=self.store_cv_results,
+            scorer=scorer^,
         )
         regression._fit(X, prepared[1], Optional(prepared[2].copy()))
 

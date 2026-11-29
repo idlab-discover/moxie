@@ -130,6 +130,17 @@ with balanced or explicit class weights before the leave-one-out solve.
 `score` returns accuracy, or subset accuracy for multilabel targets, with its
 own optional sample weights.
 
+Set `scoring` to a compatible registered name to score the full set of
+held-out decisions once per alpha. This follows the pinned scikit-learn
+leave-one-out classifier. Prediction-based scorers compare the row-wise
+argmax of the encoded targets with the row-wise argmax of the decision
+matrix. With binary labels, both matrices have one column, so
+`scoring="accuracy"` scores every candidate at 1 and selects the first alpha.
+For multilabel labels, the scorer also receives one class index per row.
+Ranking scorers receive the Float64 decision matrix. Leave-one-out always
+passes the combined weight vector, so scorers that reject sample weights
+raise even when fit uses unit weights. Callable classifier scoring remains open.
+
 Features use Float32 or Float64. Labels are integer-valued numeric arrays of
 `label_dtype` (Int64 by default). A rank-one or single-column target produces
 vector predictions with sorted fitted classes. A rank-two multilabel target
@@ -161,15 +172,15 @@ Scorers such as `"adjusted_rand_score"` evaluate without validation weights
 while fitting still uses them. The shared search adapter gathers labels as
 Int64 and slices weights in the feature dtype. Public classes and predictions
 retain `label_dtype`, and public `score()` continues to return accuracy.
-Leave-one-out scoring overrides and callable classifier scoring remain open.
 
 `alpha_` and `best_score_` are Float64 scalars. `coef_` has shape
 `(n_features,)` for binary classification and `(n_targets, n_features)` for
 multiclass and multilabel. `intercept_` is always an array of length
 `n_targets`. With `store_cv_results=True`, the optional `cv_results_` array
-holds squared weighted leave-one-out residuals in candidate order with shape
-`(n_samples, n_targets, n_alphas)`, including a length-one target axis for
-binary classification. Explicit folds require `store_cv_results=False`.
+holds squared weighted leave-one-out residuals by default and raw held-out
+decisions with a named scorer. Both use shape `(n_samples, n_targets, n_alphas)`
+in candidate order, including a length-one target axis for binary
+classification. Explicit folds require `store_cv_results=False`.
 `get_classes()` returns an owned copy of `classes_`.
 
 `get_params()` and `set_params(record)` use `RidgeClassifierCVParams`.
@@ -198,7 +209,9 @@ The classifier parity cases cover binary, column-vector, multiclass and
 multilabel targets, weighted and unweighted fits, and tall, square and wide
 designs. They check selected alphas, class order, predictions and accuracy
 exactly. Coefficients, intercepts, decisions, best scores and stored residuals
-use the same Float64 and Float32 spectral tolerances.
+use the same Float64 and Float32 spectral tolerances. Named leave-one-out
+cases cover encoded binary, multiclass and multilabel targets, stored
+decisions, ranking and label scorers, and combined sample and class weights.
 
 Explicit-fold classifier parity adds stratified counts, a shuffled KFold,
 materialized time-series splits, a multilabel count using ordinary KFold,

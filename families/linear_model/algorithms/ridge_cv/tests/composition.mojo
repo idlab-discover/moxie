@@ -1,5 +1,5 @@
 """Public RidgeCV through the dense StandardScaler pipeline."""
-from std.testing import assert_almost_equal, assert_equal, assert_false
+from std.testing import assert_almost_equal, assert_equal, assert_false, assert_true
 from numojo import Shape, zeros
 
 from moxie.base import clone
@@ -79,6 +79,16 @@ def check_classifier[dtype: DType]() raises:
     assert_equal(predicted.unsafe_get(0), -7)
     assert_equal(predicted.unsafe_get(7), 3)
     assert_equal(pipe.score(x, y), 1.0)
+    var loo = clone(pipe)
+    var loo_params = loo.get_params()
+    loo_params.estimator.scoring = String("accuracy")
+    loo_params.estimator.store_cv_results = True
+    _ = loo.set_params(loo_params).fit(x, y)
+    assert_equal(loo.estimator.alpha_, 0.1)
+    assert_equal(loo.estimator.best_score_, 1.0)
+    assert_equal(loo.estimator.cv_results_.value().shape, Shape(8, 1, 3))
+    assert_true(loo.estimator.cv_results_.value().unsafe_get(0) < 0)
+    assert_equal(loo.score(x, y), 1.0)
     var fresh = clone(pipe)
     assert_false(fresh.__sklearn_is_fitted__())
     var params = fresh.get_params()

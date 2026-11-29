@@ -269,6 +269,25 @@ def main():
             estimator([0, 0, 1], [0, 0, 2], [largest, largest, 1],
                       query=[0, 0.5, 1])
 
+    def rank_zero_kernel_weights():
+        for values, weight, error in (
+            ([4.0], 2.0, None),
+            ([4.0], np.inf, None),
+            ([4.0], np.nan, None),
+            ([4.0], 0.0, "positive"),
+            ([4.0, 1.0], 2.0, "length"),
+        ):
+            y = np.asarray(values, dtype=dtype)
+            w = np.asarray(weight, dtype=dtype)
+            if error is None:
+                expected = reference.isotonic_regression(y, sample_weight=w)
+                assert expected.shape == y.shape and expected.dtype == dtype
+            else:
+                with np.testing.assert_raises_regex(ValueError, error):
+                    reference.isotonic_regression(y, sample_weight=w)
+                expected = error
+            add("scalar_kernel_weight", y, w, expected)
+
     def estimator(x, y, w=None, low=None, high=None, direction=True, mode="clip",
                   query=None, score=False, restored_mode=None, score_data=None):
         score = score or score_data is not None
@@ -496,6 +515,7 @@ def main():
     score_reductions()
     pooling_cancellation()
     nonfinite_pooling()
+    rank_zero_kernel_weights()
     routing_requests()
     serialized_requests()
     estimator_tags()
@@ -570,6 +590,7 @@ def main():
     score_reductions()
     pooling_cancellation()
     nonfinite_pooling()
+    rank_zero_kernel_weights()
     routing_requests()
     serialized_requests()
     estimator_tags()

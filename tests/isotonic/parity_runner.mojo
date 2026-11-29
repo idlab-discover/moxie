@@ -205,6 +205,21 @@ def run_cases[dtype: DType]() raises:
             )
             assert_equal(dense_result.ndim, 1, context)
             compare(dense_result.tolist(), expected, context + " NDArray")
+        elif kind == "scalar_kernel_weight":
+            var y = vector[dtype](String(fields[1]))
+            var values = array(y, [len(y)])
+            var weight = Scalar[dtype](Float64(String(fields[2])))
+            var scalar_weight = array([weight], [1])[0]
+            if fields[3] == "positive":
+                with assert_raises(contains="must be positive"):
+                    _ = isotonic_regression(values, sample_weight=scalar_weight)
+            elif fields[3] == "length":
+                with assert_raises(contains="inconsistent number of sample weights"):
+                    _ = isotonic_regression(values, sample_weight=scalar_weight)
+            else:
+                var result = isotonic_regression(values, sample_weight=scalar_weight)
+                assert_equal(result.ndim, 1, context)
+                compare(result.tolist(), vector[dtype](String(fields[3])), context)
         elif kind == "direction":
             var x = vector[dtype](String(fields[1]))
             var y = vector[dtype](String(fields[2]))

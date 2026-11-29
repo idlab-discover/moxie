@@ -171,8 +171,10 @@ increasing=True)` fits an **already ordered** target sequence. All options
 are keyword-only. The helper follows SciPy's weight check and rejects values
 less than or equal to zero. NaN and positive infinity participate in the
 pooling arithmetic and can produce NaN results. Estimator fit and score
-require finite caller-supplied weights. The helper returns a new vector with
-the same length, dtype and container type as y and preserves input order.
+require finite caller-supplied weights. For a single target in an NDArray,
+the helper also accepts a rank-zero NDArray weight of the same dtype. It
+counts as one weight. The helper returns a new vector with the same length,
+dtype and container type as y and preserves input order.
 
 `check_increasing(x, y)` returns a Bool from Spearman's rank correlation.
 Each dense input may independently have shape `(n,)` or `(n, 1)`. Each List
@@ -254,8 +256,11 @@ var weight_name = requests.fit.requested_name()
 `FitScoreMetadataRequestProvider` from `moxie.metadata_routing`. Generic
 parents can query both requests before or after fit. Fitted copies and
 unfitted clones preserve both requests. Direct `fit` and `score` always use
-their explicit `sample_weight` arguments. Pipeline and model selection still
-require their existing explicit metadata arguments.
+their explicit `sample_weight` arguments. Supervised Pipeline
+[`fit`](../pipeline/sequential.md#fit-sample-weight-requests) and
+[`score`](../pipeline/sequential.md#scoring) resolve named weights from
+their typed `metadata` dictionaries. Model selection takes separate
+`fit_metadata` and `score_metadata` arguments.
 
 ### Estimator tags
 
@@ -298,9 +303,9 @@ training domain.
 
 ## Scope and validation
 
-Python bindings, automatic heterogeneous dtype coercion, scalar sample
-weights, pandas output and automatic metadata forwarding remain open.
-Pass weights in the same dtype and container type as y.
+Python bindings, automatic heterogeneous dtype coercion, pandas output and
+named metadata forwarding in model selection remain open. For estimator fit
+and score, pass a weight vector in the same dtype and container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,
 as the reference does. Sparse inputs
 are unavailable in this typed API; see [dense scope](scope.md). Errors use
@@ -313,7 +318,8 @@ strided arrays, direction, bounds, weighted R², and native persistence.
 `pixi run python tools/isotonic_checks.py parity` compares deterministic
 Float64 and Float32 cases, including cancellation in pooled blocks, Float32
 R² underflow and overflow, extreme interpolation and scalar and multidimensional
-`f_` queries in both dtypes, nonfinite helper weights, overflow in tied weights,
+`f_` queries in both dtypes, nonfinite and rank-zero helper weights,
+overflow in tied weights,
 both public helpers with Lists and NDArrays, default and labeled transform
 output, scaler pipeline predictions, labeled tables and weighted scoring,
 scoring dense column targets with and without weights directly and through a

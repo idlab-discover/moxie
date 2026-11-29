@@ -189,6 +189,13 @@ the categorical column. The pinned comparison checks reordered inference,
 labeled Float64 output, exact feature names and output spans, exact one-hot
 values, and `1e-12` absolute and relative tolerance for the whitened projection.
 
+The [mixed KernelPCA contract](../../../tests/compose/columns/mixed_kernel_pca.mojo)
+combines median imputation of Int64 and Float64 columns with a two-component
+RBF embedding and dense one-hot encoding of a categorical column. The pinned
+comparison checks labeled Float64 output on reordered inference columns,
+exact feature names, spans and one-hot values, and a `1e-12` absolute and
+relative tolerance for the embedding on this fixture.
+
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in
 declaration order. Negative `n_jobs` uses logical CPUs, not joblib affinity/quota

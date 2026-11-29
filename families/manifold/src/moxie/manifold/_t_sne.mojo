@@ -8,8 +8,10 @@ from std.utils import Variant
 from std.sys import num_logical_cores
 from max.algorithm import parallelize
 from numax.core.libm import exp, log
+from moxie._dense import row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._random import check_random_state
+from moxie.decomposition._matrix import machine_epsilon
 from moxie.decomposition._pca import PCA
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._barnes_hut_tsne import _Pair, _merge_neighbor_probabilities, _barnes_hut_objective
@@ -773,6 +775,34 @@ def _row_dot[dtype: DType](
     return dot
 
 
+@fieldwise_init
+struct _ExactCosine[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+
+    def validate_features(self, n_features: Int) raises:
+        pass
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        var similarity = _row_dot(x, i, y, j).cast[Self.dtype]()
+        return Float64(min(Scalar[Self.dtype](2), max(Scalar[Self.dtype](0), 1 - similarity)))
+
+
+def _exact_cosine_rows[dtype: DType](X: NDArray[dtype]) raises -> NDArray[dtype]:
+    var norms = row_squared_norms(X)
+    var normalized = zeros[dtype](X.shape)
+    var threshold = Scalar[dtype](10 * machine_epsilon[dtype]())
+    for i in range(X.shape[0]):
+        var norm = sqrt(norms.unsafe_get(i))
+        var scale = Scalar[dtype](1) if norm < threshold else norm
+        for feature in range(X.shape[1]):
+            normalized.unsafe_set(
+                i * X.shape[1] + feature, at(X, i, feature).cast[dtype]() / scale,
+            )
+    return normalized^
+
+
 def _l2_row_norms[dtype: DType](
     X: NDArray[dtype], cache: Optional[NDArray[DType.float64]],
 ) raises -> List[Float64]:
@@ -977,6 +1007,9 @@ def _squared_distances[dtype: DType](
             return _dense_squared_distances(squared_euclidean, X, name, jobs)
     var kernel = _metric(metric_name, options, squared_euclidean=True)
     kernel.validate_features(X.shape[1])
+    if name == "cosine":
+        var normalized = _exact_cosine_rows(X)
+        return _dense_squared_distances(_ExactCosine[dtype](), normalized, name, jobs)
     if name == "nan_euclidean":
         # TSNE has already checked finite inputs, so a NaN sentinel matches no feature.
         var squared = options.value().squared.or_else(False) if options else False

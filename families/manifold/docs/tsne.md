@@ -47,6 +47,14 @@ conditional distributions. The input is borrowed and remains intact. Precomputed
 distances require random or explicit array initialization. Unsupported metric
 names raise `ValueError`.
 
+With `method="exact"` and `metric="cosine"`, t-SNE normalizes each input row
+once in its input dtype. Rows with L2 norm below ten machine epsilons keep
+their original values, following sklearn's cosine pairwise path. The
+normalized rows are packed in one temporary matrix, including for strided
+input. Norm and dot-product accumulations can round differently from
+sklearn's NumPy and BLAS reductions. Barnes–Hut uses the dense neighbor
+engine's cosine metric.
+
 With `method="exact"` and `metric="l2"`, use
 `TSNEMetricParams[dtype](squared=True)` to compute squared Euclidean distances
 before t-SNE applies its own square. This passes fourth powers of Euclidean
@@ -288,6 +296,9 @@ The tests also exercise sklearn's BallTree rejection on narrow inputs.
 Exact worker checks compare both input dtypes against pinned sklearn's
 pairwise calculation and fitted model, including a bit-for-bit Float32
 Canberra fixture that changes rounding when multiple jobs are requested.
+Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned
+rows around the normalization cutoff, with zero and opposite rows, and
+compare fits in both input dtypes with one or two workers.
 Exact `l2` tests compare squared distance matrices bit for bit for both flag
 values and one or two workers. The cache tests also cover X and Y norms
 independently and exercise asymmetric distances with parallel workers.

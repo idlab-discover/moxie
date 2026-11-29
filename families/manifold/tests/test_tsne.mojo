@@ -689,6 +689,29 @@ def unsquared_nan_euclidean_contract[dtype: DType]() raises:
     assert_equal(at(X, 0, 0), Float64(Scalar[dtype](-8.1)))
 
 
+def exact_cosine_contract[dtype: DType](tiny: Scalar[dtype]) raises:
+    var backing = zeros[dtype](Shape(4, 6))
+    var X = backing.view_with_layout(Shape(4, 3), NDArrayStrides(6, -2), 5)
+    X.unsafe_set(0, tiny)
+    X.unsafe_set(6, 4)
+    X.unsafe_set(12, -2)
+    var packed = zeros[dtype](X.shape)
+    for i in range(X.shape[0]):
+        packed.unsafe_set(i * 3, at(X, i, 0).cast[dtype]())
+    for jobs in [1, 2]:
+        var distances = _squared_distances(X, "cosine", None, n_jobs=jobs)
+        var expected = _squared_distances(packed, "cosine", None, n_jobs=jobs)
+        for i in range(distances.size):
+            assert_equal(distances.unsafe_get(i), expected.unsafe_get(i))
+        assert_equal(distances.unsafe_get(0), Float32(0))
+        var tiny_distance = 1 - tiny
+        assert_equal(distances.unsafe_get(1), Float32(tiny_distance * tiny_distance))
+        assert_equal(distances.unsafe_get(6), Float32(4))
+        assert_equal(distances.unsafe_get(7), Float32(1))
+    assert_equal(at(X, 0, 0), Float64(tiny))
+    assert_equal(at(X, 1, 0), Float64(4))
+
+
 def weighted_boolean_contract[dtype: DType]() raises:
     var X = zeros[dtype](Shape(6, 5))
     for row in range(6):
@@ -774,6 +797,8 @@ def main() raises:
     squared_nan_euclidean_contract[DType.float64]()
     unsquared_nan_euclidean_contract[DType.float32]()
     unsquared_nan_euclidean_contract[DType.float64]()
+    exact_cosine_contract[DType.float32](1e-7)
+    exact_cosine_contract[DType.float64](1e-16)
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

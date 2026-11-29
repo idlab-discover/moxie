@@ -271,6 +271,43 @@ def pairwise_worker_checks(reference):
             np.testing.assert_allclose(got, expected, atol=2e-5, rtol=0)
 
 
+def exact_cosine_checks(reference):
+    rng = np.random.RandomState(86)
+    for dtype in (np.float32, np.float64):
+        eps = np.finfo(dtype).eps
+        # Axis-aligned rows make the distances exact despite BLAS reduction
+        # order, and put vectors on both sides of the normalization cutoff.
+        data = np.zeros((12, 4), dtype=dtype)
+        data[:6, 0] = [1, -4, 9 * eps, 10 * eps, 11 * eps, -eps]
+        data[6:9, 1] = [2, 3 * eps, -16]
+        data[9:11, 2] = [1, -1]
+        initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+        for jobs in (1, 2):
+            expected = (reference.pairwise_distances(data, metric="cosine", n_jobs=jobs) ** 2).astype(np.float32)
+            # Parallel cosine uses cross-queries and can leave a nonzero
+            # diagonal. Both t-SNE perplexity searches skip self distances.
+            np.fill_diagonal(expected, 0)
+            assert expected[0, 2] > 0.99
+            assert expected[0, 3] == expected[0, 4] == 0
+            assert expected[0, 11] == 1
+            got = np.fromstring(native(
+                "parallel_distances", data.dtype, matrix("X", data), "cosine", jobs,
+            ), sep="\n", dtype=np.float32).reshape(expected.shape)
+            np.testing.assert_array_equal(got, expected)
+            model = reference.TSNE(
+                method="exact", metric="cosine", n_jobs=jobs, init=initial.copy(),
+                perplexity=4, max_iter=275, early_exaggeration=1, learning_rate=2,
+                min_grad_norm=0, random_state=0,
+            )
+            coordinates = model.fit_transform(data)
+            iteration, kl, rate, features, got = native_fit(
+                data, initial, metric="cosine", max_iter=275, n_jobs=jobs,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
+            np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
+
+
 def squared_l2_checks(reference):
     rng = np.random.RandomState(73)
     # Exactly representable squared Euclidean distances isolate the alias's
@@ -791,10 +828,12 @@ def main():
     pinned_pairwise = imported("sklearn.metrics._moxie_tsne_pairwise", source("sklearn/metrics/pairwise.py"))
     with patch.object(reference, "pairwise_distances", pinned_pairwise.pairwise_distances):
         pairwise_worker_checks(reference)
+        exact_cosine_checks(reference)
         squared_l2_checks(reference)
         norm_checks = l2_norm_cache_checks(reference)
         nan_euclidean_option_checks(reference)
     print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
+    print("PASS: 4 exact cosine distance matrices and 4 fits with tiny and zero rows")
     print("PASS: 8 exact l2 squared-option distance matrices and 8 fits")
     print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")
     print("PASS: 16 exact nan_euclidean distance matrices and 16 fits, with and without squared distances")

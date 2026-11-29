@@ -497,13 +497,17 @@ def check_grouped_training(output):
         if kind == 'grouped_training':
             method, value = record.split()
             results[method].append(float(value))
-    assert set(results) == {'training', 'inference', 'nested_training', 'nested_inference'}
+    assert set(results) == {
+        'training', 'inference', 'nested_training', 'nested_inference',
+        'terminal_training', 'terminal_inference', 'terminal_fit_inference',
+    }
     with config_context(enable_metadata_routing=True):
         cv = ORACLE['split'].GroupKFold(3).set_split_request(groups=True)
         pipeline = ORACLE['pipeline'].make_pipeline
         direct = pipeline(encoder(cv=cv, smooth=1.0), DA.LinearDiscriminantAnalysis(n_components=1))
         nested = pipeline(direct, DA.LinearDiscriminantAnalysis(n_components=1))
-        for prefix, pipe in (('', direct), ('nested_', nested)):
+        terminal = pipeline('passthrough', direct)
+        for prefix, pipe in (('', direct), ('nested_', nested), ('terminal_', terminal)):
             training = pipe.fit_transform(X, y, groups=groups).ravel()
             inference = pipe.transform(X).ravel()
             assert not np.allclose(training, inference)
@@ -514,7 +518,14 @@ def check_grouped_training(output):
                     sign * np.asarray(results[prefix + method]), expected, rtol=0, atol=1e-10,
                     err_msg=prefix + method,
                 )
-    print('PASS: pinned sklearn direct and nested grouped TargetEncoder–LDA training and inference')
+        terminal.fit(X, y, groups=groups)
+        fit_inference = terminal.transform(X).ravel()
+        sign = -1 if np.dot(results['terminal_fit_inference'], fit_inference) < 0 else 1
+        np.testing.assert_allclose(
+            sign * np.asarray(results['terminal_fit_inference']), fit_inference, rtol=0, atol=1e-10,
+            err_msg='terminal_fit_inference',
+        )
+    print('PASS: pinned sklearn direct, nested-prefix, and nested-final grouped LDA projections')
 
 
 def check_training_metadata(output):

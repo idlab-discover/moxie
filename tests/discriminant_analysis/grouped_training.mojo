@@ -9,7 +9,7 @@ from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.model_selection import GroupKFold, KFold, SplitLabels
-from moxie.pipeline import Pipeline
+from moxie.pipeline import Passthrough, Pipeline
 from moxie.preprocessing import TargetEncoder
 from moxie.preprocessing._label import StringLabels
 from moxie.preprocessing._vocabulary import StringKind
@@ -134,3 +134,35 @@ def main() raises:
     var nested_without_groups = nested.fit_transform(X, y.copy(), groups_metadata=no_metadata)
     same(nested_without_groups, nested.fit_transform(X, y.copy()))
     print("PASS: nested grouped TargetEncoder–LDA fit and training projections")
+
+    var terminal = Pipeline(
+        Passthrough[Encoder.Input, Encoder.Target](),
+        Pipeline(Encoder(cv=GroupKFold(3), smooth=1.0), LDA(n_components=1)),
+    )
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = terminal.fit(X, y, groups_metadata=unexpected)
+    with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
+        _ = terminal.fit_transform(X, y.copy(), groups_metadata=unexpected)
+    assert_false(terminal.estimator.transformer.__sklearn_is_fitted__())
+    assert_false(terminal.estimator.estimator.__sklearn_is_fitted__())
+    with assert_raises(contains="groups are required"):
+        _ = terminal.fit(X, y, groups_metadata=no_metadata)
+
+    _ = terminal.fit(X, y, groups_metadata=metadata)
+    var terminal_fit_inference = terminal.transform(X)
+    same(terminal_fit_inference, inference)
+    var terminal_training = terminal.fit_transform(X, y.copy(), groups_metadata=metadata)
+    same(terminal_training, training)
+    var terminal_inference = terminal.transform(X)
+    same(terminal_inference, inference)
+    emit("terminal_fit_inference", terminal_fit_inference)
+    emit("terminal_training", terminal_training)
+    emit("terminal_inference", terminal_inference)
+
+    var terminal_in_prefix = Pipeline(terminal^, LDA(n_components=1))
+    same(
+        terminal_in_prefix.fit_transform(X, y.copy(), groups_metadata=metadata),
+        expected_training,
+    )
+    same(terminal_in_prefix.transform(X), expected_inference)
+    print("PASS: grouped TargetEncoder–LDA pipeline as final estimator and inside a prefix")

@@ -277,9 +277,12 @@ struct RFE[E: SelectionEstimator](
 
 # RFECV shares the elimination implementation above. Fold generation, slicing,
 # scoring contracts and score storage belong to model_selection.
+from max.algorithm import parallelize
 from std.math import isnan, sqrt
+from std.sys import num_logical_cores
 from moxie._dense import sum_axis2d, row_squared_norms
 from moxie.model_selection._evaluation import TypedScorer
+from moxie.model_selection._indices import IndexSplit
 from moxie.model_selection._results import ScoreTable
 from ._sequential import SequentialAdapter, SequentialCV
 
@@ -293,6 +296,12 @@ struct _RFECVStep(Copyable, Movable):
     var score: Float64
     var support: List[Bool]
     var ranking: List[Int]
+
+
+@fieldwise_init
+struct _RFECVFold(Copyable, Movable):
+    var steps: List[_RFECVStep]
+    var error: Optional[String]
 
 
 @fieldwise_init
@@ -390,6 +399,51 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         self.fit_named(X, y, List[String](), sample_weight=sample_weight.copy())
         return self
 
+    def _fit_fold(
+        self,
+        X: Self.Input,
+        y: Self.Target,
+        split: IndexSplit,
+        scorer: Self.S,
+        minimum: Int,
+        sample_weight: Optional[Self.Input],
+        score_metadata: Optional[Self.Input],
+    ) raises -> List[_RFECVStep]:
+        split.validate(X.shape[0])
+        ref features = rebind[Self.A.Scorer.Input](X)
+        ref target = rebind[Self.A.Scorer.Target](y)
+        var X_train = self.adapter.input_rows(features, split.train, split.train)
+        var X_test = self.adapter.input_rows(features, split.test, split.train)
+        var y_train = self.adapter.target_rows(target, split.train)
+        var y_test = self.adapter.target_rows(target, split.test)
+        var train_meta = self.adapter.metadata_rows(
+            rebind[Self.A.Scorer.Metadata](sample_weight), split.train,
+        )
+        var test_meta = self.adapter.metadata_rows(
+            rebind[Self.A.Scorer.Metadata](score_metadata), split.test,
+        )
+        var observer = _RFECVObserver[Self.E, Self.S](
+            rebind[Self.Input](X_test).copy(),
+            rebind[Self.S.Target](y_test).copy(),
+            rebind[Self.S.Metadata](test_meta).copy(),
+            scorer.copy(),
+            List[_RFECVStep](),
+        )
+        var path = RFE(
+            self.estimator.__sklearn_clone__(),
+            n_features_to_select=FeatureCount(minimum),
+            step=self.step,
+            verbose=self.verbose,
+            importance_getter=self.importance_getter.copy(),
+        )
+        path._fit_with_observer(
+            rebind[Self.Input](X_train),
+            rebind[Self.Target](y_train),
+            observer,
+            sample_weight=rebind[Optional[Self.Input]](train_meta),
+        )
+        return observer.steps.copy()
+
     def fit_named(mut self, X: Self.Input, y: Self.Target, names: List[String], *, sample_weight: Optional[Self.Input] = None, score_metadata: Optional[Self.Input] = None) raises:
         validate_selector_input(X, True)
         var width = X.shape[1]
@@ -400,8 +454,11 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         _ = _resolve_count(self.step, width, True)
         if self.verbose < 0:
             raise Error("ValueError: verbose must be nonnegative")
-        if self.n_jobs and self.n_jobs.value() == 0:
+        var jobs = self.n_jobs.or_else(1)
+        if jobs == 0:
             raise Error("ValueError: n_jobs cannot be zero")
+        if jobs < 0:
+            jobs = max(1, num_logical_cores() + jobs + 1)
         var n = self.adapter.n_samples(rebind[Self.A.Scorer.Input](X), rebind[Self.A.Scorer.Target](y))
         if n != X.shape[0]:
             raise Error("ValueError: adapter sample count differs from X")
@@ -415,31 +472,45 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         name_check.commit(all_features, names)
         var splits = self.cv.splits(n, self.adapter.cv_labels(rebind[Self.A.Scorer.Target](y)), self.adapter.is_classifier())
         var scorer = self._scorer()
-        var paths = List[List[_RFECVStep]]()
+        var minimum = min(width, self.min_features_to_select)
+        var workers = min(jobs, len(splits))
+        var folds = List[_RFECVFold](
+            length=len(splits), fill=_RFECVFold(List[_RFECVStep](), None),
+        )
+        if workers > 1:
+            var slots = folds.unsafe_ptr()
+
+            # Each worker owns one slot. Read the slots only after joining.
+            def run_fold(fold: Int) {self, X, y, splits, scorer, minimum, sample_weight, score_metadata, slots}:
+                try:
+                    slots[unsafe_offset=fold].steps = self._fit_fold(
+                        X, y, splits[fold], scorer, minimum, sample_weight, score_metadata,
+                    )
+                except error:
+                    slots[unsafe_offset=fold].error = String(error)
+
+            parallelize(run_fold, len(splits), workers)
+
         for fold in range(len(splits)):
-            splits[fold].validate(n)
-            var X_train = self.adapter.input_rows(rebind[Self.A.Scorer.Input](X), splits[fold].train, splits[fold].train)
-            var X_test = self.adapter.input_rows(rebind[Self.A.Scorer.Input](X), splits[fold].test, splits[fold].train)
-            var y_train = self.adapter.target_rows(rebind[Self.A.Scorer.Target](y), splits[fold].train)
-            var y_test = self.adapter.target_rows(rebind[Self.A.Scorer.Target](y), splits[fold].test)
-            var train_meta = self.adapter.metadata_rows(rebind[Self.A.Scorer.Metadata](sample_weight), splits[fold].train)
-            var test_meta = self.adapter.metadata_rows(rebind[Self.A.Scorer.Metadata](score_metadata), splits[fold].test)
-            var observer = _RFECVObserver[Self.E, Self.S](rebind[Self.Input](X_test).copy(), rebind[Self.S.Target](y_test).copy(), rebind[Self.S.Metadata](test_meta).copy(), scorer.copy(), List[_RFECVStep]())
-            var path = RFE(self.estimator.__sklearn_clone__(), n_features_to_select=FeatureCount(min(width, self.min_features_to_select)), step=self.step, verbose=self.verbose, importance_getter=self.importance_getter.copy())
-            path._fit_with_observer(rebind[Self.Input](X_train), rebind[Self.Target](y_train), observer, sample_weight=rebind[Optional[Self.Input]](train_meta))
-            paths.append(observer.steps.copy())
-        var count = len(paths[0])
+            if workers == 1:
+                folds[fold].steps = self._fit_fold(
+                    X, y, splits[fold], scorer, minimum, sample_weight, score_metadata,
+                )
+            if folds[fold].error:
+                raise Error(folds[fold].error.value())
+
+        var count = len(folds[0].steps)
         var table = ScoreTable(nm.zeros[DType.float64](nm.Shape(count, len(splits), 1)), None, [String("score")])
         var results = RFECVResults()
         var counts = List[Int]()
         for j in range(count):
-            counts.append(paths[0][count - j - 1].count)
+            counts.append(folds[0].steps[count - j - 1].count)
         for fold in range(len(splits)):
             var scores = nm.zeros[DType.float64](nm.Shape(count))
             var supports = List[List[Bool]]()
             var rankings = List[List[Int]]()
             for j in range(count):
-                ref point = paths[fold][count - j - 1]
+                ref point = folds[fold].steps[count - j - 1]
                 table.test_scores.unsafe_set(j * len(splits) + fold, point.score)
                 scores.unsafe_set(j, point.score)
                 supports.append(point.support.copy())

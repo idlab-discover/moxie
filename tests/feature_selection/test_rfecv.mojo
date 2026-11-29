@@ -95,6 +95,17 @@ def exercise[dtype: DType]() raises:
     assert_equal(s.n_features_(), 1)
     assert_equal(s.feature_names_in_(), names)
     assert_equal(s.cv_results_()["n_features"][List[Int]][0], 1)
+    s.n_jobs = 2
+    s.cv = SequentialCV(3)
+    s.scoring = TestScore[E](7)
+    # KFold starts at rows 0, 14, and 27. Only the first starts with X[0, 0] == 2.
+    with assert_raises(contains="first fold scoring failure"):
+        _ = s.fit(X, y)
+    assert_equal(s.n_features_(), 1)
+    assert_equal(s.feature_names_in_(), names)
+    assert_equal(s.cv_results_()["n_features"][List[Int]], [1, 3, 5])
+    s.n_jobs = None
+    s.cv = SequentialCV()
     s.scoring = TestScore[E](1)
     s.importance_getter = "bad"
     with assert_raises():
@@ -224,6 +235,7 @@ def routing() raises:
     var one_pair = List[IndexSplit]()
     one_pair.append(clean_pairs[0].copy())
     s.cv = SequentialCV(one_pair)
+    s.n_jobs = 2
     trace[].unsafe_set(0, 0)
     s.estimator.fail_call = 0
     _ = s.fit(X, y)

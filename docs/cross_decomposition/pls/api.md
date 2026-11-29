@@ -31,7 +31,7 @@ n_features_in_`, training scores `x_scores_, y_scores_`.
 | `copy` attribute | constructor/`set_params` keyword `copy`; stored as `copy_input` (`copy` clashes with `Copyable.copy()`) |
 | `fit(X, y)` with copy=False mutates X, y | `fit` never mutates; `fit_inplace(mut X, mut y)` honours `copy` (Float64 inputs end as the deflated residuals, Float32 inputs are converted and untouched) |
 | `fit_transform(X, y)` with copy=False | `fit_transform_inplace(mut X, mut y)` honors `copy` during fitting and projects the resulting blocks |
-| `transform(X, y, copy=False)`, `predict(X, copy=False)` | `transform_inplace`, `predict_inplace` |
+| `transform(X, y, copy=False)`, `predict(X, copy=False)` | Explicit `copy=` overloads borrow mutable dense inputs. The `transform_inplace` and `predict_inplace` methods also expose the mutation path. |
 | `transform(X, y)` tuple / `inverse_transform(X, y)` tuple | `PairedScores` record (`x_scores`, `y_scores` fields hold X and y blocks) |
 | `get_params()` dict | `PLSParams` record; keyword `set_params(...)` overload; `algorithm` other than 'nipals' rejected for PLSRegression/CCA |
 | Python warnings | `fit_warnings: List[FitWarning]` records the category and message in fit order. The legacy `diagnostics_` list formats each record as `category: message`. |
@@ -66,18 +66,20 @@ the same request values and return a mutable borrow. Their concrete getters
 `get_transform_request()` and `get_predict_request()` return independent
 snapshots. The requests survive cloning, fitting and native archive round trips.
 A parent can validate the keys, call `route(metadata)` with a
-`Dict[String, Bool]`, and use a resolved `False` to select the explicit
-in-place method when it owns mutable inputs. A resolved `True` or an absent
-value selects the borrowing method.
+`Dict[String, Bool]`, and pass the resulting `Optional[Bool]` directly to
+`transform`, `transform_table` for X-only labeled scores, or `predict`.
 
 ```mojo
 _ = model.set_transform_request(copy=String("projection_copy"))
 var metadata: Dict[String, Bool] = {"projection_copy": False}
 var copy = model.get_transform_request().route(metadata)
-var scores = model.transform(X) if copy.or_else(True) else model.transform_inplace(X)
+var scores = model.transform(X, copy=copy)
 ```
 
-Direct calls select their mutation behavior through the method name.
+The explicit keyword overloads need mutable dense inputs because the flag can
+be resolved at runtime. `False` normalizes X and any supplied Y in place for
+`transform` and centers X in place for `predict`. `True` and `None` leave
+the inputs untouched. Omit the keyword to borrow inputs immutably.
 Automatic discovery and forwarding of copy requests belong to composition
 owners. PLSSVD's transform takes no `copy` argument in scikit-learn.
 

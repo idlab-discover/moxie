@@ -1437,6 +1437,12 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         """Transform X and label the projected columns with component names."""
         return ColumnTable(self.transform(X), self.get_feature_names_out())
 
+    def transform_table(
+        self, mut X: Self.Input, *, copy: Optional[Bool]
+    ) raises -> Self.LabeledOutput:
+        """Return labeled X scores with the requested input copy behavior."""
+        return ColumnTable(self.transform(X, copy=copy), self.get_feature_names_out())
+
     def transform_table(self, X: ColumnTable[Self.dtype]) raises -> ColumnTable[DType.float64]:
         return ColumnTable(self.transform(X), self.get_feature_names_out())
 
@@ -1489,7 +1495,23 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         var yr = self._normalized_y(y)
         return PairedScores(x_scores^, compact_float64(yr) @ self.y_rotations_)
 
-    def transform_inplace(mut self, mut X: Self.Input) raises -> Self.Transformed:
+    def transform(
+        self, mut X: Self.Input, *, copy: Optional[Bool]
+    ) raises -> Self.Transformed:
+        """Project X, normalizing it in place only when copy is False."""
+        if copy.or_else(True):
+            return self.transform(X)
+        return self.transform_inplace(X)
+
+    def transform(
+        self, mut X: Self.Input, mut y: Self.Target, *, copy: Optional[Bool]
+    ) raises -> Self.PairedTransform:
+        """Project both blocks with the requested input copy behavior."""
+        if copy.or_else(True):
+            return self.transform(X, y)
+        return self.transform_inplace(X, y)
+
+    def transform_inplace(self, mut X: Self.Input) raises -> Self.Transformed:
         """transform(X, copy=False): X is normalized in place (input dtype)."""
         self._check_inference_input(X)
         var xr = normalized(X, self._x_mean, self._x_std, True)
@@ -1497,7 +1519,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         return compact_float64(xr) @ self.x_rotations_
 
     def transform_inplace(
-        mut self, mut X: Self.Input, mut y: Self.Target
+        self, mut X: Self.Input, mut y: Self.Target
     ) raises -> Self.PairedTransform:
         """transform(X, y, copy=False): X and y are normalized in place."""
         var x_scores = self.transform_inplace(X)
@@ -1590,7 +1612,15 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         var centered = normalized(X, self._x_mean, self._x_std, False)
         return self._predict_centered(centered)
 
-    def predict_inplace(mut self, mut X: Self.Input) raises -> Self.Prediction:
+    def predict(
+        self, mut X: Self.Input, *, copy: Optional[Bool]
+    ) raises -> Self.Prediction:
+        """Predict, centering X in place only when copy is False."""
+        if copy.or_else(True):
+            return self.predict(X)
+        return self.predict_inplace(X)
+
+    def predict_inplace(self, mut X: Self.Input) raises -> Self.Prediction:
         """predict(X, copy=False): X is centered in place (input dtype)."""
         self._check_inference_input(X)
         var centered = normalized(X, self._x_mean, self._x_std, False)

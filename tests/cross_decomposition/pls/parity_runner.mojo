@@ -89,7 +89,7 @@ def run_case[flavor: Int, dtype: DType](f: List[String]) raises:
     _ = estimator.set_transform_request(copy=String("projection_copy"))
     _ = estimator.set_predict_request(copy=True)
     try:
-        estimator.fit(X, y)
+        _ = estimator.fit(X, y)
     except e:
         print(case_id + "|error|" + String(e))
         return
@@ -137,19 +137,36 @@ def run_case[flavor: Int, dtype: DType](f: List[String]) raises:
                 joined += ","
             joined += names[i]
         print(case_id + "|names|" + joined)
-        # Resolve copy metadata before selecting the mutation path.
+        # Forward the resolved metadata directly to the keyword overloads.
         var Xc = Xt.copy()
         var transform_copy = estimator.get_transform_request().route({"projection_copy": False})
-        if transform_copy.or_else(True):
-            raise Error("Missing copy=False transform metadata")
-        emit(case_id, "transform_inplace", estimator.transform_inplace(Xc))
+        emit(case_id, "transform_inplace", estimator.transform(Xc, copy=transform_copy))
         emit(case_id, "transform_inplace_X", Xc)
+        var Xpair = Xt.copy()
+        var ypair = yt.copy()
+        var projected = estimator.transform(Xpair, ypair, copy=transform_copy)
+        emit(case_id, "transform_pair_copy_false_X_scores", projected.x_scores)
+        emit(case_id, "transform_pair_copy_false_y_scores", projected.y_scores)
+        emit(case_id, "transform_pair_copy_false_X", Xpair)
+        emit(case_id, "transform_pair_copy_false_y", ypair)
+        var Xtable = Xt.copy()
+        var table = estimator.transform_table(Xtable, copy=transform_copy)
+        emit(case_id, "transform_table_copy_false", table.values())
+        emit(case_id, "transform_table_copy_false_X", Xtable)
         var Xp = Xt.copy()
         var predict_copy = estimator.get_predict_request().route({"copy": False})
-        if predict_copy.or_else(True):
-            raise Error("Missing copy=False predict metadata")
-        emit(case_id, "predict_inplace", estimator.predict_inplace(Xp))
+        emit(case_id, "predict_inplace", estimator.predict(Xp, copy=predict_copy))
         emit(case_id, "predict_inplace_X", Xp)
+        var Xkept = Xt.copy()
+        var ykept = yt.copy()
+        var kept = estimator.transform(Xkept, ykept, copy=True)
+        emit(case_id, "transform_pair_copy_true_X_scores", kept.x_scores)
+        emit(case_id, "transform_pair_copy_true_y_scores", kept.y_scores)
+        emit(case_id, "transform_pair_copy_true_X", Xkept)
+        emit(case_id, "transform_pair_copy_true_y", ykept)
+        var default_copy = estimator.get_predict_request().route(Dict[String, Bool]())
+        emit(case_id, "predict_default_copy", estimator.predict(Xkept, copy=default_copy))
+        emit(case_id, "predict_default_copy_X", Xkept)
     except e:
         print(case_id + "|error|" + String(e))
     # Combined fit and projection must preserve the fit's copy semantics.

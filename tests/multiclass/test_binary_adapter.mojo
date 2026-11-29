@@ -15,7 +15,7 @@ from moxie.dummy import DummyClassifier
 from moxie.metadata_routing import PartialFitMetadataRequestProvider
 from moxie.multiclass import BinaryAdapter, OneVsRestClassifier, StringTarget
 from moxie._naive_bayes_dense import ClassDomain
-from moxie.naive_bayes import GaussianNB, IntListDomain, StringDomain
+from moxie.naive_bayes import GaussianNB, IntListDomain, NumericDomain, StringDomain
 from moxie.svm import LinearSVC
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
@@ -251,7 +251,10 @@ def check_gaussian_nb[Domain: ClassDomain]() raises:
     var X = nm.zeros[DType.float64](nm.Shape(4, 1))
     for i in range(4):
         X[nm.Item(i, 0)] = Float64(i) - 1.5
-    var y = nm.full[DType.int64](nm.Shape(4), -1)
+    var target_storage = nm.full[DType.int64](nm.Shape(8), 99)
+    var y = target_storage.view_with_layout(nm.Shape(4), nm.NDArrayStrides(2), 1)
+    y[nm.Item(0)] = -1
+    y[nm.Item(1)] = -1
     y[nm.Item(2)] = 1
     y[nm.Item(3)] = 1
     var storage = nm.full[DType.int64](nm.Shape(3), 99)
@@ -271,16 +274,26 @@ def check_gaussian_nb[Domain: ClassDomain]() raises:
 
     var positive_rows: List[Int] = [2, 3]
     var negative_rows: List[Int] = [0, 1]
-    _ = model.partial_fit(X[positive_rows], y[positive_rows], classes^)
+    var positive_labels = target_storage.view_with_layout(nm.Shape(2), nm.NDArrayStrides(2), 5)
+    var negative_labels = target_storage.view_with_layout(nm.Shape(2), nm.NDArrayStrides(2), 1)
+    _ = model.partial_fit(X[positive_rows], positive_labels, classes^)
     check_class_codes(model, -1)
     comptime if Domain == StringDomain:
         var native_classes = rebind_var[StringTarget](model.estimator.get_classes())
         assert_equal(native_classes.values(), ["-1", "1"])
-    else:
+    elif Domain == IntListDomain:
         var native_classes = rebind_var[List[Int]](model.estimator.get_classes())
         assert_equal(native_classes, [-1, 1])
+    else:
+        var native_classes = model.estimator.get_classes()
+        comptime label_dtype = DType.float32 if Domain == NumericDomain[DType.float32] else DType.float64
+        comptime assert Domain.Target == nm.NDArray[label_dtype]
+        ref values = rebind[nm.NDArray[label_dtype]](native_classes)
+        assert_equal(values.shape, nm.Shape(2))
+        assert_equal(values[nm.Item(0)], Scalar[label_dtype](-1))
+        assert_equal(values[nm.Item(1)], Scalar[label_dtype](1))
     var fitted_copy = model.copy()
-    _ = model.partial_fit(X[negative_rows], y[negative_rows])
+    _ = model.partial_fit(X[negative_rows], negative_labels)
     assert_equal(fitted_copy.estimator.class_count_.item(0), 0.0)
     assert_equal(model.estimator.class_count_.item(0), 2.0)
     assert_false(clone(model).__sklearn_is_fitted__())
@@ -293,6 +306,10 @@ def check_gaussian_nb[Domain: ClassDomain]() raises:
         assert_equal(proba.item(i), native_proba.item(i))
 
     y[nm.Item(0)] = 0
+    with assert_raises(contains="binary codes"):
+        _ = model.fit(X, y)
+    check_class_codes(model, -1)
+    assert_equal(model.predict(X).item(0), -1)
     y[nm.Item(1)] = 0
     with assert_raises(contains="previously unseen label"):
         _ = model.partial_fit(X, y)
@@ -395,4 +412,6 @@ def main() raises:
     check_qda[DType.float64]()
     check_gaussian_nb[IntListDomain]()
     check_gaussian_nb[StringDomain]()
+    check_gaussian_nb[NumericDomain[DType.float32]]()
+    check_gaussian_nb[NumericDomain[DType.float64]]()
     check_dummy()

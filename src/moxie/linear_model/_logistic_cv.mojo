@@ -14,6 +14,7 @@ from moxie._random import check_random_state
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
 from moxie.metrics._log_loss import log_loss
+from moxie.metrics._ranking import roc_auc_score
 from moxie.model_selection._indices import IndexArray, IndexSplit
 from moxie.model_selection._split import select_rows
 
@@ -76,7 +77,10 @@ struct LogisticRegressionCVParams(Copyable, Movable):
     def _scoring_name(self) raises -> String:
         if self.scoring:
             ref name = self.scoring.value()
-            if name in ("accuracy", "balanced_accuracy", "matthews_corrcoef", "neg_log_loss"):
+            if name in (
+                "accuracy", "balanced_accuracy", "matthews_corrcoef", "neg_log_loss",
+                "roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo", "roc_auc_ovo_weighted",
+            ):
                 return name.copy()
             if name != "warn":
                 raise Error(t"ValueError: unsupported LogisticRegressionCV scorer '{name}'")
@@ -211,7 +215,7 @@ def _fold_path[dtype: DType, label_dtype: DType](
     encoding: LabelEncoding[label_dtype], split: IndexSplit, grid: NDArray[DType.float64],
     ratios: NDArray[DType.float64], params: LogisticRegressionCVParams,
     seeds: List[Int], fold: Int, max_squared_norm: Optional[Float64],
-    scoring: String,
+    scoring: String, weighted: Bool,
 ) raises -> _Fold[dtype]:
     split.validate(X.shape[0])
     if split.train.size == 0 or split.test.size == 0:
@@ -221,7 +225,10 @@ def _fold_path[dtype: DType, label_dtype: DType](
     var y_test = select_rows(y, split.test)
     var codes_train = select_rows(codes, split.train)
     var train_weights = select_rows(weights, split.train)
-    var test_weights = Optional(select_rows(weights, split.test))
+    var ranking = scoring.startswith("roc_auc")
+    var test_weights = Optional[NDArray[DType.float64]](None)
+    if weighted or not ranking:
+        test_weights = select_rows(weights, split.test)
     var score_labels = Optional[List[Int]](None)
     var score_targets = List[Int]()
     if scoring == "neg_log_loss":
@@ -230,6 +237,10 @@ def _fold_path[dtype: DType, label_dtype: DType](
         for label in range(encoding.n_classes()):
             labels.append(label)
         score_labels = labels^
+    elif ranking:
+        score_targets = _score_labels(y_test)
+        if encoding.n_classes() > 2:
+            score_labels = encoding.classes.copy()
     var features = X.shape[1]
     var width = features + Int(params.fit_intercept)
     var outputs = 1 if encoding.n_classes() == 2 else encoding.n_classes()
@@ -257,6 +268,11 @@ def _fold_path[dtype: DType, label_dtype: DType](
                 score = -log_loss(
                     score_targets, model.predict_proba(X_test), sample_weight=test_weights,
                     labels=score_labels,
+                )
+            elif ranking:
+                score = _roc_score(
+                    scoring, score_targets, model._decision_matrix(X_test),
+                    test_weights, score_labels,
                 )
             else:
                 score = _label_score(scoring, y_test, model.predict(X_test), test_weights)
@@ -506,7 +522,7 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             max_squared_norm = logistic_sag_norm(X)
         var folds = self._paths(
             X, y, codes, weights, encoding, splits, grid, ratios, min(jobs, n_folds),
-            max_squared_norm, scoring,
+            max_squared_norm, scoring, Bool(sample_weight) or Bool(params.class_weight),
         )
         var paths = zeros[Self.dtype](Shape(n_folds, ratios.size, grid.size, outputs, width))
         var scores = zeros[Self.dtype](Shape(n_folds, ratios.size, grid.size))
@@ -596,7 +612,7 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         self, X: Self.Input, y: Self.Target, codes: IndexArray, weights: NDArray[DType.float64],
         encoding: LabelEncoding[Self.label_dtype], splits: List[IndexSplit],
         grid: NDArray[DType.float64], ratios: NDArray[DType.float64], workers: Int,
-        max_squared_norm: Optional[Float64], scoring: String,
+        max_squared_norm: Optional[Float64], scoring: String, weighted: Bool,
     ) raises -> List[_Fold[Self.dtype]]:
         var results = List[_Fold[Self.dtype]](capacity=len(splits))
         ref params = self._params
@@ -614,7 +630,7 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             for i in range(len(splits)):
                 results.append(_fold_path(
                     X, y, codes, weights, encoding, splits[i], grid, ratios, params, seeds, i,
-                    max_squared_norm, scoring,
+                    max_squared_norm, scoring, weighted,
                 ))
             return results^
 
@@ -623,11 +639,11 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             slots.append(_FoldSlot[Self.dtype](None, None))
         var output = slots.unsafe_ptr()
 
-        def work(fold: Int) {X, y, codes, weights, encoding, splits, grid, ratios, params, seeds, output, max_squared_norm, scoring}:
+        def work(fold: Int) {X, y, codes, weights, encoding, splits, grid, ratios, params, seeds, output, max_squared_norm, scoring, weighted}:
             try:
                 output[unsafe_offset=fold].result = _fold_path(
                     X, y, codes, weights, encoding, splits[fold], grid, ratios, params, seeds, fold,
-                    max_squared_norm, scoring,
+                    max_squared_norm, scoring, weighted,
                 )
             except error:
                 output[unsafe_offset=fold].error = String(error)
@@ -683,7 +699,31 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             weights = converted^
         if scoring == "neg_log_loss":
             return -log_loss(_score_labels(y), self.predict_proba(X), sample_weight=weights)
+        if scoring.startswith("roc_auc"):
+            return _roc_score(scoring, _score_labels(y), self._decision_matrix(X), weights)
         return _label_score(scoring, y, self.predict(X), weights)
+
+
+def _roc_score[dtype: DType](
+    scoring: String, y: List[Int], var decision: NDArray[dtype],
+    weights: Optional[NDArray[DType.float64]], labels: Optional[List[Int]] = None,
+) raises -> Float64:
+    var binary = decision.shape[1] == 1
+    if scoring == "roc_auc":
+        if not binary:
+            raise Error("ValueError: multiclass LogisticRegressionCV requires a named OVR or OVO ROC AUC scorer")
+        return roc_auc_score(y, decision, sample_weight=weights)
+
+    var probabilities = _probabilities(decision^)
+    if binary:
+        var positive = probabilities[Slice(0, probabilities.shape[0]), 1]
+        return roc_auc_score(y, positive, sample_weight=weights)
+    var multi_class = "ovr" if scoring.startswith("roc_auc_ovr") else "ovo"
+    var average = "weighted" if scoring.endswith("_weighted") else "macro"
+    return roc_auc_score(
+        y, probabilities, sample_weight=weights, multi_class=multi_class,
+        average=average, labels=labels,
+    )
 
 
 def _label_score[label_dtype: DType](

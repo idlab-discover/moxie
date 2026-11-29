@@ -59,11 +59,11 @@ ratio axis and the ratio reported after refit. Explicit `"elasticnet"`
 requires a nonempty grid of ratios in [0, 1]. Moxie accepts these string
 options without Python deprecation warnings.
 
-The supported named scorers are `"accuracy"`, `"balanced_accuracy"`,
+The label and loss scorers are `"accuracy"`, `"balanced_accuracy"`,
 `"matthews_corrcoef"`, and `"neg_log_loss"`. Balanced accuracy averages
 class recall over classes with validation support. Matthews correlation uses
 the classification confusion counts for binary and multinomial targets.
-All four accept sample weights. The confusion-based scorers reject an
+These scorers accept sample weights. The confusion-based scorers reject an
 all-zero weight vector under the native metrics contract. Balanced accuracy
 uses the supported class recalls without a warning for predicted-only classes.
 Omitting `scoring`, passing `None`, or using the pinned reference's `"warn"`
@@ -76,6 +76,23 @@ class. The public `score(X, y, sample_weight=...)` uses the configured
 scorer and scores the supplied data using only the weights passed to it.
 With negative log loss, its target must contain all classes, as required by
 the pinned scorer when it infers labels from `y`.
+
+Use `"roc_auc"` to rank binary decision margins. The probability-based
+scorers `"roc_auc_ovr"`, `"roc_auc_ovr_weighted"`, `"roc_auc_ovo"`, and
+`"roc_auc_ovo_weighted"` rank the second sorted class probability for
+binary fits. On multiclass fits they use one-vs-rest or one-vs-one averaging.
+The weighted variants average by class support or pair prevalence. Sample
+weights are supported for binary and one-vs-rest scores. On multiclass fits
+one-vs-one scoring raises if fit receives sample or class weights, or if
+public `score` receives sample weights. Binary ROC AUC rejects an all-zero
+weight vector under the native ranking contract.
+
+ROC AUC validation uses the global class order. A multiclass one-vs-one fold
+uses the pairs present in that fold. Weighted one-vs-rest skips classes
+with zero support. An undefined AUC can return NaN in public `score`.
+During fit, Moxie raises for nonfinite fold scores to keep candidate
+selection defined. Public multiclass `score` requires the full set of
+classes so the metric can infer the probability column order.
 
 The default `refit=True` selects the first
 maximum of summed fold scores. Warm-start solvers average that candidate's
@@ -151,10 +168,13 @@ paths, scores, and one-iteration counts against `use_legacy_attributes=True`.
 They cover binary and multinomial layouts with omitted, singleton, and mixed
 ratio grids. Path and score comparisons share the solver tolerances below.
 
-Scoring comparisons load the pinned classification metrics, scorer, and
-response handling. They cover all four scorer names, the legacy default spelling,
+Scoring comparisons load the pinned classification and ranking metrics, scorer,
+and response handling. They cover the supported scorer names, the legacy default spelling,
 weighted single-class validation folds, and cases where the chosen scorer
-changes the selected C. Negative log-loss comparisons use absolute tolerances
+changes the selected C. ROC AUC cases cover binary and multiclass targets,
+refit and fold averaging, zero-weight samples, and folds missing one fitted
+class. They compare scores to absolute tolerances of 3e-7 for Float32 and
+3e-12 for Float64. Negative log-loss comparisons use absolute tolerances
 of 2e-6 for Float32 and 2e-8 for Float64 to allow for differences in the
 probabilities and loss accumulation. The Float32 scorer fixtures use
 `tol=1e-5` for the pinned Newton-Cholesky line search. Those fixtures allow

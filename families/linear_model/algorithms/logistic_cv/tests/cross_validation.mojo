@@ -1,4 +1,4 @@
-from std.math import inf, nan
+from std.math import inf, isnan, nan
 from std.sys import argv
 from std.testing import assert_almost_equal, assert_equal, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
@@ -224,6 +224,50 @@ def scoring_contract[dtype: DType]() raises:
         _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12, 1)))
     with assert_raises(contains="sample_weight must contain a nonzero value"):
         _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12)))
+
+    params.scoring = "roc_auc"
+    _ = model.set_params(params)
+    assert_almost_equal(model.score(X, y), 1.0)
+    assert_true(isnan(model.score(X, zeros[DType.int32](Shape(12)))))
+
+    # Extreme margins still give an ordering after probabilities saturate.
+    var extreme = zeros[dtype](Shape(2, 2))
+    extreme.unsafe_set(0, 1000)
+    extreme.unsafe_set(2, 2000)
+    var pair = zeros[DType.int32](Shape(2))
+    pair.unsafe_set(0, -3)
+    pair.unsafe_set(1, 8)
+    assert_equal(model.score(extreme, pair), 1.0)
+    params.scoring = "roc_auc_ovr"
+    _ = model.set_params(params)
+    assert_equal(model.score(extreme, pair), 0.5)
+
+    # ROC AUC on a single-class validation fold is undefined. Fit must
+    # preserve its previous state when a candidate score is nonfinite.
+    var train = zeros[DType.int64](Shape(8))
+    var test = zeros[DType.int64](Shape(4))
+    for i in range(8):
+        train.unsafe_set(i, Int64(i))
+    for i in range(4):
+        test.unsafe_set(i, Int64(i + 8))
+    params.cv = LinearCV([IndexSplit(train^, test^)])
+    params.scoring = "roc_auc"
+    _ = model.set_params(params)
+    with assert_raises(contains="requires finite validation scores"):
+        _ = model.fit(X, y)
+    assert_equal(model.C_, strength)
+    assert_almost_equal(model.score(X, y), 1.0)
+
+    for i in range(12):
+        y.unsafe_set(i, Int32(i % 3))
+    var multiclass = LogisticRegressionCV[dtype, DType.int32](
+        Cs=[0.1, 1.0], cv=3, scoring="roc_auc_ovo", n_jobs=2,
+    )
+    _ = multiclass.fit(X, y)
+    with assert_raises(contains="sample_weight is unsupported for one-vs-one ROC AUC"):
+        _ = multiclass.score(X, y, sample_weight=full[dtype](Shape(12), 1))
+    with assert_raises(contains="one column per class"):
+        _ = multiclass.score(X, zeros[DType.int32](Shape(12)))
 
 
 def add_legacy_array[dtype: DType](

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Experimental native persistence for calibration with built-in dense classifier adapters."""
 
-from numojo import Item, Shape
+from numojo import Item, NDArray, Shape
 from std.math import isfinite
 from std.memory import ArcPointer
 from std.utils import Variant
@@ -9,6 +9,7 @@ from ._calibration_adapter import adapt_classifier
 from ._calibration_algorithms import Array, _IsotonicCalibration, _SigmoidCalibration
 from ._calibration_cv import (
     CalibratedClassifierCV,
+    CalibratedNumericClassifierCV,
     CalibratedStringClassifierCV,
     _CalibratedClassifier,
 )
@@ -37,6 +38,7 @@ from .naive_bayes import (
     GaussianNB,
     IntListDomain,
     MultinomialNB,
+    NumericDomain,
     StringDomain,
 )
 from .naive_bayes_serialization import (
@@ -342,6 +344,9 @@ def _check_nb_adapter[D: ClassDomain, E: ClassifierClasses & Deinitable](
     else:
         if adapter._builtin_reader:
             return
+        comptime if E.Target == ClassifierCalibrationAdapter[E]._array_target:
+            if not adapter._read_classes:
+                return
     raise Error("ModelSchemaError: calibration requires the built-in " + name + " adapter")
 
 
@@ -1237,3 +1242,184 @@ comptime CalibratedFrozenStringCategoricalNBSchema[dtype: DType = DType.float64]
         FrozenEstimator[CategoricalNB[StringDomain, dtype]], _FrozenCategoricalNBCodec[StringDomain, dtype]
     ]
 )
+
+struct _NumericCalibrationSchema[
+    E: ClassifierClasses & Deinitable, label_dtype: DType, Codec: _AdapterCodec
+](ModelSchema):
+    """Store native labels alongside the engine's consecutive class IDs."""
+
+    comptime Model = CalibratedNumericClassifierCV[Self.E, Self.label_dtype]
+    comptime _EngineSchema = _CalibrationSchema[Self.Codec]
+    comptime TypeId: StaticString = (
+        "moxie.calibration.CalibratedNumericClassifierCV/"
+        + Self.Codec.TypeId
+    )
+    comptime StateVersion = 1
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        ref classes = model.classes_
+        if classes.ndim != 1:
+            raise Error("ModelSchemaError: numeric calibration classes must be a vector")
+        Self._check_codes(classes.size, model._model.classes_)
+        var values = List[Scalar[Self.label_dtype]](capacity=classes.size)
+        for i in range(classes.size):
+            values.append(classes[Item(i)])
+        Self._check_label_order(values)
+        if model.n_features_in_ != model._model.n_features_in_:
+            raise Error("ModelSchemaError: numeric calibration feature count mismatch")
+        for pair in model._model.calibrated_classifiers_:
+            if not pair.estimator._numeric_encoding:
+                raise Error("ModelSchemaError: missing numeric calibration fold class mapping")
+            ref labels = pair.estimator._numeric_encoding.value()[].classes
+            if labels.ndim != 1 or labels.size != classes.size:
+                raise Error("ModelSchemaError: numeric calibration fold class shape mismatch")
+            for i in range(classes.size):
+                if rebind[Self.Model.Target](labels)[Item(i)] != values[i]:
+                    raise Error("ModelSchemaError: numeric calibration fold class order mismatch")
+
+        var archive = ModelArchive(Self.TypeId, Self.StateVersion)
+        var shape: List[Int] = [len(values)]
+        archive.add_array[Self.label_dtype]("classes_", shape, values)
+        var writer = BinaryWriter()
+        _write_child(
+            writer, archive, "calibration/",
+            Self._EngineSchema.encode(rebind[Self._EngineSchema.Model](model._model)),
+        )
+        archive.manifest = writer^.finish()
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.expect(Self.TypeId, Self.StateVersion)
+        archive.validate()
+        if len(archive.payloads) == 0:
+            raise Error("ModelSchemaError: missing numeric calibration classes")
+        ref payload = archive.payloads[0]
+        if payload.name != "classes_" or len(payload.shape) != 1:
+            raise Error("ModelSchemaError: numeric calibration classes must be a vector")
+        var values = payload.values[Self.label_dtype]()
+        Self._check_label_order(values)
+        var classes = NDArray[Self.label_dtype](Shape(len(values)))
+        for i in range(len(values)):
+            classes[Item(i)] = values[i]
+
+        var reader = BinaryReader(Span(archive.manifest))
+        var array_index = 1
+        var child = _read_child(reader, archive, "calibration/", array_index)
+        reader.finish()
+        if array_index != len(archive.payloads):
+            raise Error("ModelSchemaError: unexpected numeric calibration arrays")
+
+        var encoding = ArcPointer(encode_column(
+            rebind[Self.Model._Adapter._array_target](classes)
+        ))
+
+        # Prefer the restored native domain over the child's legacy Float64 reader.
+        def bind_labels(mut adapter: Self.Codec.Adapter) {imm encoding}:
+            ref typed = rebind[Self.Model._Adapter](adapter)
+            typed._read_classes = None
+            typed._builtin_reader = False
+            typed._numeric_encoding = encoding.copy()
+
+        comptime Engine = CalibratedClassifierCV[Self.Model._Adapter]
+        var engine = rebind_var[Engine](Self._EngineSchema._decode(child, bind_labels))
+        Self._check_codes(classes.size, engine.classes_)
+        engine.estimator._read_classes = None
+        engine.estimator._builtin_reader = False
+        return Self.Model(_engine=engine^, _classes=classes^)
+
+    @staticmethod
+    def _check_codes(count: Int, codes: Array) raises:
+        if codes.ndim != 1 or codes.size != count:
+            raise Error("ModelSchemaError: numeric calibration class shape mismatch")
+        for i in range(count):
+            if codes.item(i) != Float64(i):
+                raise Error("ModelSchemaError: invalid numeric calibration class code")
+
+    @staticmethod
+    def _check_label_order(values: List[Scalar[Self.label_dtype]]) raises:
+        for i in range(1, len(values)):
+            if not (values[i - 1] < values[i]):
+                raise Error("ModelSchemaError: invalid numeric calibration class order")
+
+
+comptime CalibratedNumericGaussianNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    GaussianNB[NumericDomain[label_dtype], dtype],
+    label_dtype,
+    _GaussianNBCodec[NumericDomain[label_dtype], dtype],
+]
+
+comptime CalibratedFrozenNumericGaussianNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    FrozenEstimator[GaussianNB[NumericDomain[label_dtype], dtype]],
+    label_dtype,
+    _FrozenGaussianNBCodec[NumericDomain[label_dtype], dtype],
+]
+
+comptime CalibratedNumericMultinomialNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    MultinomialNB[NumericDomain[label_dtype], dtype],
+    label_dtype,
+    _MultinomialNBCodec[NumericDomain[label_dtype], dtype],
+]
+
+comptime CalibratedFrozenNumericMultinomialNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    FrozenEstimator[MultinomialNB[NumericDomain[label_dtype], dtype]],
+    label_dtype,
+    _FrozenMultinomialNBCodec[NumericDomain[label_dtype], dtype],
+]
+
+comptime CalibratedNumericComplementNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    ComplementNB[NumericDomain[label_dtype], dtype],
+    label_dtype,
+    _ComplementNBCodec[NumericDomain[label_dtype], dtype],
+]
+
+comptime CalibratedFrozenNumericComplementNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    FrozenEstimator[ComplementNB[NumericDomain[label_dtype], dtype]],
+    label_dtype,
+    _FrozenComplementNBCodec[NumericDomain[label_dtype], dtype],
+]
+
+comptime CalibratedNumericBernoulliNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    BernoulliNB[NumericDomain[label_dtype], dtype],
+    label_dtype,
+    _BernoulliNBCodec[NumericDomain[label_dtype], dtype],
+]
+
+comptime CalibratedFrozenNumericBernoulliNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    FrozenEstimator[BernoulliNB[NumericDomain[label_dtype], dtype]],
+    label_dtype,
+    _FrozenBernoulliNBCodec[NumericDomain[label_dtype], dtype],
+]
+
+comptime CalibratedNumericCategoricalNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    CategoricalNB[NumericDomain[label_dtype], dtype],
+    label_dtype,
+    _CategoricalNBCodec[NumericDomain[label_dtype], dtype],
+]
+
+comptime CalibratedFrozenNumericCategoricalNBSchema[
+    label_dtype: DType = DType.int64, dtype: DType = DType.float64,
+] = _NumericCalibrationSchema[
+    FrozenEstimator[CategoricalNB[NumericDomain[label_dtype], dtype]],
+    label_dtype,
+    _FrozenCategoricalNBCodec[NumericDomain[label_dtype], dtype],
+]

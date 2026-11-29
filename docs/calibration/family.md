@@ -527,6 +527,26 @@ var restored = load_model[CalibratedClassifierCVSchema]("calibrated.moxie")
 var probabilities = restored.predict_proba(X)
 ```
 
+For `CalibratedNumericClassifierCV`, choose a schema with the same label and
+feature dtypes as the base estimator. The schemas default to Int64 labels and
+Float64 features. Label dtypes also include Float32 and Float64, and feature
+dtypes also include Float32. For example,
+`CalibratedNumericGaussianNBSchema[DType.float32, DType.float32]` matches
+`GaussianNB[NumericDomain[DType.float32], DType.float32]`.
+
+| Base estimator | Ordinary schema | Frozen schema |
+| --- | --- | --- |
+| GaussianNB | `CalibratedNumericGaussianNBSchema` | `CalibratedFrozenNumericGaussianNBSchema` |
+| MultinomialNB | `CalibratedNumericMultinomialNBSchema` | `CalibratedFrozenNumericMultinomialNBSchema` |
+| ComplementNB | `CalibratedNumericComplementNBSchema` | `CalibratedFrozenNumericComplementNBSchema` |
+| BernoulliNB | `CalibratedNumericBernoulliNBSchema` | `CalibratedFrozenNumericBernoulliNBSchema` |
+| CategoricalNB | `CalibratedNumericCategoricalNBSchema` | `CalibratedFrozenNumericCategoricalNBSchema` |
+
+The file retains the native class values, including adjacent Int64 labels
+above `2**53`, and loading rebuilds each fold's mapping to those classes.
+For default dtypes, pass `CalibratedNumericGaussianNBSchema[]` to
+`save_model` and `load_model`.
+
 The experimental schema stores current constructor settings, learned class
 order and feature count, and every fitted estimator and calibrator for the
 sigmoid, isotonic and temperature methods. Loading reconstructs independent

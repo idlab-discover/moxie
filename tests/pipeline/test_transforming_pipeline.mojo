@@ -3,7 +3,8 @@ from moxie.base import InverseTransformer, UnsupervisedEstimator, clone
 from moxie.frozen import FrozenEstimator
 from moxie.impute import SimpleImputer
 from moxie.metadata_routing import (
-    InverseTransformCopyRequestProvider, MetadataRequest, TransformCopyRequestProvider,
+    InverseTransformCopyRequestProvider, MetadataRequest,
+    MutableTransformCopyRequestProvider, TransformCopyRequestProvider,
 )
 from moxie.pipeline import Passthrough, TransformerPipeline, make_pipeline
 from moxie.preprocessing import MinMaxScaler, StandardScaler
@@ -17,8 +18,10 @@ def inverse[T: InverseTransformer](pipe: T, X: T.Transformed) raises -> T.Input:
 
 
 @fieldwise_init
-struct CopyProbe(
-    UnsupervisedEstimator, InverseTransformCopyRequestProvider, TransformCopyRequestProvider,
+struct CopyProbe[mutable_copy: Bool = False](
+    UnsupervisedEstimator, InverseTransformCopyRequestProvider,
+    TransformCopyRequestProvider where not mutable_copy,
+    MutableTransformCopyRequestProvider where mutable_copy,
 ):
     comptime Input = Int
     comptime Target = Int
@@ -55,8 +58,14 @@ struct CopyProbe(
     def get_transform_request(self) -> Self.Params:
         return self.request.copy()
 
-    def transform(self, X: Int, copy: Optional[Bool]) raises -> Int:
+    def transform(self, X: Int, copy: Optional[Bool]) raises -> Int where not Self.mutable_copy:
         return X * 10 + (2 if copy.value() else 3)
+
+    def transform(self, mut X: Int, *, copy: Optional[Bool]) raises -> Int where Self.mutable_copy:
+        if copy.value():
+            return X * 10 + 2
+        X = X * 10 + 3
+        return X
 
     def get_inverse_transform_request(self) -> Self.Params:
         return self.request.copy()
@@ -97,8 +106,15 @@ def check_forward_copy_arguments() raises:
     with assert_raises(contains="unexpected metadata keys"):
         _ = pipe.transform(-1, metadata={"inner_copy": False, "extra": True})
 
-    var terminal = make_pipeline(Passthrough[Int](), CopyProbe(outer^))
+    var terminal = make_pipeline(Passthrough[Int](), CopyProbe(outer.copy()))
     assert_equal(terminal.transform(0, metadata={"outer_copy": False}), 3)
+
+    var mutable_terminal = make_pipeline(Passthrough[Int](), CopyProbe[True](outer^))
+    var x = 4
+    assert_equal(mutable_terminal.transform(x, metadata={}), 41)
+    assert_equal(mutable_terminal.transform(x, metadata={"outer_copy": True}), 42)
+    assert_equal(mutable_terminal.transform(x, metadata={"outer_copy": False}), 43)
+    assert_equal(x, 4)
 
 
 def add_forward_copy_cases[dtype: DType](

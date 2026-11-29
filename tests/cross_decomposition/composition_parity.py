@@ -11,11 +11,14 @@ from pathlib import Path
 
 import numpy as np
 import sklearn
+from sklearn import config_context
 from sklearn.compose import make_column_transformer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import compose_parity_io as io
 from named_input_parity import load_reference_with_output
 from pls.parity import REFERENCE, REVISION, load_reference, verify_reference
 
@@ -77,6 +80,42 @@ def check_labeled_projections(records):
     print(f"PASS pinned labeled projection parity with {REVISION} (twelve projections and named column selection)")
 
 
+def check_routed_projections(records):
+    pipeline_path = "sklearn/pipeline.py"
+    scaler_path = "sklearn/preprocessing/_data.py"
+    io.verify_reference([pipeline_path, scaler_path])
+    pipeline = io.load_pinned(pipeline_path)
+    scaler = io.load_pinned(scaler_path).StandardScaler
+    io.pinned_code(pipeline.Pipeline.transform, pipeline_path)
+    pls = load_reference().PLSRegression
+
+    with config_context(enable_metadata_routing=True):
+        for dtype, tolerance in ((np.float32, 2e-6), (np.float64, 1e-10)):
+            x, y = fixture(dtype, 0)
+            last = pls(2).set_transform_request(copy="pls_copy")
+            tail = pipeline.make_pipeline(scaler(), last)
+            reference = pipeline.make_pipeline(scaler(), tail).fit(x, y)
+            for copy in (False, True):
+                query = x.copy()
+                projected = reference.transform(query, pls_copy=copy)
+                key = f"RoutedPLS_{x.dtype}_{copy}"
+                np.testing.assert_allclose(
+                    records[key], projected.ravel(), rtol=tolerance, atol=tolerance, err_msg=key,
+                )
+                np.testing.assert_array_equal(query, x)
+
+        x, y = fixture(np.float64, 0)
+        last = load_reference_with_output().PLSRegression(2)
+        last.set_output(transform="pandas").set_transform_request(copy="pls_copy")
+        reference = pipeline.make_pipeline(scaler(), last).fit(x, y)
+        table = reference.transform(x, pls_copy=False)
+        assert table.columns.tolist() == ["plsregression0", "plsregression1"]
+        np.testing.assert_allclose(
+            records["RoutedPLSTable"], table.to_numpy().ravel(), rtol=1e-10, atol=1e-10,
+        )
+    print(f"PASS pinned routed PLS projection parity with {REVISION} (five projections)")
+
+
 def main(runner):
     assert sklearn.__version__ == "1.9.1"
     verify_reference()
@@ -125,6 +164,7 @@ def main(runner):
 
     print(f"PASS pinned PLS search parity with {REVISION} (two fixtures, 30 fold scores)")
     check_labeled_projections(labeled)
+    check_routed_projections(labeled)
 
 
 if __name__ == "__main__":

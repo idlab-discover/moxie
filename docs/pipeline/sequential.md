@@ -683,8 +683,13 @@ var labeled_query = pipe.transform_table(X_query, metadata={"scaler_copy": False
 var predictions_with_metadata = pipe.predict(X_query, metadata={"scaler_copy": False})
 ```
 
-For `transform`, either step can be a nested pipeline, and a final estimator
-that implements `TransformCopyRequestProvider` can request its own copy flag.
+For `transform`, either step can be a nested pipeline. In both `Pipeline` and
+`TransformerPipeline`, a final step can request its own copy flag through
+`TransformCopyRequestProvider` or `MutableTransformCopyRequestProvider`.
+For example, a final PLS regressor or its `TableProjection` can use
+`copy=False` on the intermediate array produced by StandardScaler, leaving
+the original array unchanged. If a custom prefix returns a shared view,
+mutating that intermediate can also change the shared data.
 For `transform_table`, the final step can itself be a supervised projection
 pipeline, with requests on its prefixes. Pass all copy keys to the outermost
 call. Distinct aliases allow different flags, and a shared key reaches every
@@ -692,6 +697,10 @@ step that requests it. The pipeline validates all keys before applying any
 transform. `transform_output` routes through both nested transformer prefixes
 and prefixes of nested supervised pipelines, then returns the configured array
 or table from the terminal estimator.
+
+The [PLS composition parity check](../../tests/cross_decomposition/composition_parity.py)
+covers both copy flags in nested supervised pipelines with Float32 and Float64
+inputs and labeled output from a transformer-only pipeline.
 
 ```mojo
 var nested = make_pipeline(
@@ -756,9 +765,10 @@ parameter records, clone semantics and feature-name forwarding. The fitted
 query follows the final step. `fit` fits that step and `fit_transform`
 also returns its result.
 
-Use `transform(X, metadata=...)` to route a `Dict[String, Bool]` to forward
-transforms that implement `TransformCopyRequestProvider`. Requests can come
-from either step, including steps inside nested pipelines.
+Use `transform(X, metadata=...)` to route a `Dict[String, Bool]` to steps
+that implement `TransformCopyRequestProvider`, including steps inside nested
+pipelines. A final step that implements `MutableTransformCopyRequestProvider`
+can also request a copy flag for the intermediate value.
 
 ```mojo
 _ = numeric.estimator.set_transform_request(copy="scale_copy")

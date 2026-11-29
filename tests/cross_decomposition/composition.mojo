@@ -145,6 +145,56 @@ def canonical_regressors() raises:
     )
 
 
+def routed_projection_copy[dtype: DType]() raises:
+    var x = data[dtype](53, 4)
+    var y = targets(x, 0)
+    var pipe = make_pipeline(
+        StandardScaler[dtype](), StandardScaler[dtype](), PLSRegression[dtype](2),
+    )
+    _ = pipe.estimator.estimator.set_transform_request(copy=String("pls_copy"))
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform(x, metadata={"pls_copy": False})
+    _ = pipe.fit(x, y)
+    var original = x.copy()
+    var expected = pipe.transform(x)
+    same(pipe.transform(x, metadata={}), expected)
+    for copy in [False, True]:
+        var routed = pipe.transform(x, metadata={"pls_copy": copy})
+        same(routed, expected)
+        for i in range(routed.size):
+            print("projection", "RoutedPLS_" + String(dtype) + "_" + String(copy), routed.unsafe_get(i))
+
+    # Validate the whole chain before applying any transform to a malformed input.
+    var bad = zeros[dtype](Shape(53, 3))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform(bad, metadata={"pls_copy": False, "unknown": True})
+    _ = pipe.transformer.set_transform_request(copy=True)
+    _ = pipe.estimator.transformer.set_transform_request(copy=True)
+    _ = pipe.estimator.estimator.set_transform_request(copy=True)
+    same(pipe.transform(x, metadata={"copy": False}), expected)
+    _ = pipe.estimator.estimator.set_transform_request(copy=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform(bad, metadata={"copy": False})
+    for i in range(x.size):
+        assert_equal(x.unsafe_get(i), original.unsafe_get(i))
+
+
+def routed_table_projection_copy() raises:
+    var x = data[DType.float64](53, 4)
+    var y = targets(x, 0)
+    var pls = PLS(2)
+    _ = pls.set_transform_request(copy=String("pls_copy"))
+    var pipe = make_pipeline(StandardScaler(), (pls^).as_table_transformer())
+    _ = pipe.fit(x, Optional(y^))
+    var original = x.copy()
+    var table = pipe.transform(x, metadata={"pls_copy": False})
+    assert_equal(table.schema().names[0], "plsregression0")
+    same(table.values(), pipe.transform(x).values())
+    same(x, original)
+    for i in range(table.values().size):
+        print("projection", "RoutedPLSTable", table.values().unsafe_get(i))
+
+
 def aliased_pipeline_names() raises:
     var distinct = make_pipeline(PLSRegression(1), CCA(1))
     assert_equal(distinct.transformer_name, "plsregression")
@@ -426,6 +476,9 @@ def main() raises:
     scaled_pls[DType.float32](0)
     scaled_pls[DType.float32](2)
     canonical_regressors()
+    routed_projection_copy[DType.float32]()
+    routed_projection_copy[DType.float64]()
+    routed_table_projection_copy()
     aliased_pipeline_names()
     labeled_pipeline(PLS(2).as_table_transformer(), "PLSRegression", 0)
     labeled_pipeline(PLSCanonical(2, algorithm="svd").as_table_transformer(), "PLSCanonical", 2)

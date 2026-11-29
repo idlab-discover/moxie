@@ -98,12 +98,12 @@ def direct_svc_contract() raises:
 
     var disabled = SVCAdapter(SVC[String](probability=False))
     var without_probabilities = SelfTrainingClassifier[type_of(disabled)](disabled^)
-    with assert_raises(contains="predict_proba requires probability=True"):
+    with assert_raises(contains="fitted estimator does not expose predict_proba"):
         _ = without_probabilities.fit(X, labels)
     assert_false(without_probabilities.__sklearn_is_fitted__())
     _ = without_probabilities.set_params(max_iter=Optional[Optional[Int]](Optional(0))).fit(X, labels)
     assert_equal(without_probabilities.predict(X), model.predict(X))
-    with assert_raises(contains="predict_proba requires probability=True"):
+    with assert_raises(contains="fitted estimator does not expose predict_proba"):
         _ = without_probabilities.predict_proba(X)
 
     var pairwise = SVCAdapter(SVC[String](kernel="precomputed", probability=True))

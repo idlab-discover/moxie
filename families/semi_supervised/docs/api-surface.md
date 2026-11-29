@@ -154,6 +154,11 @@ score request. Capability-specific methods require the corresponding adapter
 trait at compile time. Prediction follows the base estimator's prediction rule.
 Self-training checks probability rows and columns and uses the supplied values
 directly. Training probabilities must be finite and in `[0,1]`.
+Before calling `predict_proba`, self-training checks availability on the fitted
+adapter. A base can expose probabilities only after fitting. If the fitted
+adapter reports that probabilities are unavailable, pseudo-labeling and
+`predict_proba` raise a Mojo `Error`. Fit can still succeed without probabilities
+when it runs zero pseudo-labeling iterations.
 
 `GaussianNBAdapter[dtype]` selects the feature and GaussianNB state dtype. It
 supports prediction, probabilities, log probabilities, and scoring.

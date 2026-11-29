@@ -112,6 +112,37 @@ def check_positional_output() raises:
         _ = model.transform(X, metadata={"copy": False})
 
 
+def check_pipeline_branch_copy() raises:
+    var X = zeros[DType.float32](Shape(2, 2))
+    var left_request = MetadataRequest["copy"]()
+    left_request.set("left_copy")
+    var right_request = MetadataRequest["copy"]()
+    right_request.set("right_copy")
+    var columns = ColumnTransformer(
+        ColumnEntry[CopyProbe, DType.float32]("left", CopyProbe(left_request^), [0]),
+        remainder=CopyProbe(right_request^),
+        n_jobs=2,
+    )
+    var table = ColumnTable(X.copy(), ["left", "right"])
+    var positional = make_pipeline(
+        columns.copy(), StandardScaler[DType.float32](with_mean=False, with_std=False),
+    )
+    _ = positional.fit(X)
+    var named = make_pipeline(
+        (columns^).as_table_transformer(), StandardScaler[DType.float32](with_mean=False, with_std=False),
+    )
+    _ = named.fit(table)
+    for left in [True, False]:
+        var metadata = {"left_copy": left, "right_copy": not left}
+        var positional_output = positional.transform(X, metadata=metadata)
+        var named_output = named.transform(table, metadata=metadata)
+        var expected = Float32(10.0) if left else Float32(-10.0)
+        assert_equal(positional_output.item(1, 0), expected)
+        assert_equal(positional_output.item(1, 1), -expected)
+        assert_equal(named_output.item(1, 0), expected)
+        assert_equal(named_output.item(1, 1), -expected)
+
+
 def table(
     counts: List[Int64], ages: List[Float64], colors: List[Optional[String]],
     count_first: Bool,
@@ -133,6 +164,7 @@ def table(
 
 def main() raises:
     check_positional_output()
+    check_pipeline_branch_copy()
     var train = table(
         [-4, 0, 7, 0, 13], [10.0, nan[DType.float64](), 30.0, 40.0, 20.0],
         ["red", "blue", "red", "amber", "blue"], True,

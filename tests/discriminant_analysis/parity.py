@@ -439,6 +439,45 @@ def check_union_lda_projection(output, pls, frozen):
     print('PASS: pinned sklearn FeatureUnion → LDA, two copy-routing projection comparisons')
 
 
+def check_column_lda_projection(output):
+    """Compare routed projections with overlapping numeric column selections."""
+    path = 'sklearn/compose/_column_transformer.py'
+    assert not subprocess.check_output(
+        ['git', '-C', str(ROOT / '../scikit-learn'), 'status', '--porcelain', '--', path],
+        text=True,
+    )
+    compose = _module('sklearn.compose._da_pinned_columns', path)
+    projections = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('column_lda_projection '):
+            _, kind, copy, value = line.split()
+            projections[kind, int(copy)].append(float(value))
+    assert set(projections) == {(kind, copy) for kind in ('array', 'table') for copy in (0, 1)}
+
+    X = composition_features(52)
+    train, query = X[:45], X[45:].copy()
+    with config_context(enable_metadata_routing=True):
+        scaler = ORACLE['data'].StandardScaler().set_transform_request(copy='scale_copy')
+        columns = compose.ColumnTransformer([
+            ('scaled', scaler, [0, 1]),
+            ('raw', 'passthrough', [1, 2, 3]),
+        ])
+        lda = DA.LinearDiscriminantAnalysis(n_components=1).set_output(transform='pandas')
+        pipe = ORACLE['pipeline'].make_pipeline(columns, lda).fit(train, np.arange(45) % 3)
+        for copy in (False, True):
+            routed = pipe.transform(query, scale_copy=copy)
+            assert routed.columns.tolist() == ['lineardiscriminantanalysis0']
+            np.testing.assert_array_equal(query, X[45:])
+            expected = routed.to_numpy().ravel()
+            for kind in ('array', 'table'):
+                actual = np.asarray(projections[kind, int(copy)])
+                if np.dot(actual, expected) < 0:
+                    actual = -actual
+                np.testing.assert_allclose(actual, expected, rtol=TOLERANCE[np.float64],
+                                           atol=TOLERANCE[np.float64], err_msg=f'{kind} copy={copy}')
+    print('PASS: pinned sklearn ColumnTransformer → LDA, four copy-routing projection comparisons')
+
+
 def check_pipeline_routed_inference(output, *, nested=False):
     prefix = 'nested_routed_inference' if nested else 'routed_inference'
     records = defaultdict(list)
@@ -772,6 +811,8 @@ def main():
     check_pipeline_routed_fit(output)
     mutable_output = ROOT / 'builds/tests/discriminant_analysis/mutable_output'
     check_mutable_prefix_output(subprocess.check_output([str(mutable_output)], text=True))
+    column_output = ROOT / 'builds/tests/discriminant_analysis/column_output'
+    check_column_lda_projection(subprocess.check_output([str(column_output)], text=True))
     check_pipeline_routed_inference(output)
     check_pipeline_routed_inference(output, nested=True)
     check_pipeline_routed_scores(output)

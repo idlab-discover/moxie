@@ -1,15 +1,17 @@
-"""Native files for independent regressors, with a real component schema."""
+"""Native files for independent wrappers, with real component schemas."""
 
 import numojo as nm
 from numojo import Item, Shape
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
 from moxie.compose import ColumnTable
-from moxie.dummy import DummyRegressor
-from moxie.dummy_serialization import DummyRegressorSchema
-from moxie.multioutput import MultiOutputRegressor
-from moxie.multioutput_serialization import MultiOutputRegressorSchema
-from moxie.serialization import load_model, save_model
+from moxie.dummy import DummyClassifier, DummyRegressor, Label
+from moxie.dummy_serialization import DummyClassifierSchema, DummyRegressorSchema
+from moxie.multioutput import MultiOutputClassifier, MultiOutputRegressor
+from moxie.multioutput_serialization import (
+    MultiOutputClassifierSchema, MultiOutputRegressorSchema,
+)
+from moxie.serialization import BinaryReader, load_model, save_model
 
 
 def round_trip[dtype: DType]() raises:
@@ -116,7 +118,154 @@ def round_trip[dtype: DType]() raises:
     assert_equal(restored.predict(x).item(0, 0), Scalar[dtype](15))
 
 
+def classifier_round_trip[dtype: DType, label: DType]() raises:
+    comptime Component = DummyClassifier[False, dtype]
+    comptime Model = MultiOutputClassifier[Component, dtype, label]
+    comptime Schema = MultiOutputClassifierSchema[
+        Component, DummyClassifierSchema[False, dtype], dtype, label,
+    ]
+    var path = "builds/tests/multioutput/classifier-" + String(label) + ".moxie"
+    var x = nm.zeros[dtype](Shape(4, 1))
+    var y = nm.zeros[label](Shape(4, 2))
+    var weights = nm.ones[DType.float64](Shape(4))
+    weights[Item(2)] = 2.0
+    weights[Item(3)] = 4.0
+    for row in range(4):
+        x[Item(row, 0)] = Scalar[dtype](row)
+        y[Item(row, 0)] = Scalar[label](-3 if row < 2 else 11)
+        y[Item(row, 1)] = Scalar[label](20 + row % 3)
+
+    var model = Model(Component(), n_jobs=2)
+    save_model[Schema](model, path)
+    var fresh = load_model[Schema](path)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.n_jobs.or_else(0), 2)
+    assert_equal(len(fresh.classes_), 0)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.predict_proba(x)
+
+    var table = ColumnTable(x, ["time"])
+    _ = fresh.fit(table, y, sample_weight=weights)
+    fresh.estimator = Component(strategy="most_frequent")
+    _ = fresh.set_params(n_jobs=Optional[Int](-1))
+    save_model[Schema](fresh, path)
+    var restored = load_model[Schema](path)
+    assert_true(restored.__sklearn_is_fitted__())
+    assert_equal(restored.n_features_in_.or_else(0), 1)
+    assert_equal(restored.feature_names_in_.value()[0], "time")
+    assert_equal(restored.n_jobs.or_else(0), -1)
+    assert_equal(restored.estimator.strategy, "most_frequent")
+    assert_equal(restored.estimators_[0].strategy, "prior")
+    assert_equal(restored.estimators_[1].strategy, "prior")
+    var actual = restored.predict(table)
+    var predictions = fresh.predict(table)
+    var probabilities = restored.predict_proba(table)
+    var expected_probabilities = fresh.predict_proba(table)
+    assert_equal(actual.ndim, 2)
+    assert_equal(actual.shape[0], 4)
+    assert_equal(actual.shape[1], 2)
+    assert_equal(len(restored.classes_), 2)
+    assert_equal(len(probabilities), 2)
+    for output in range(2):
+        assert_equal(restored.classes_[output].ndim, 1)
+        assert_equal(restored.classes_[output].shape[0], output + 2)
+        assert_equal(probabilities[output].shape[0], 4)
+        assert_equal(probabilities[output].shape[1], output + 2)
+        for col in range(output + 2):
+            assert_equal(restored.classes_[output].item(col), fresh.classes_[output].item(col))
+        for row in range(4):
+            assert_equal(actual.item(row, output), predictions.item(row, output))
+            for col in range(output + 2):
+                assert_equal(
+                    probabilities[output].item(row, col),
+                    expected_probabilities[output].item(row, col),
+                )
+    assert_equal(restored.score(table, y), fresh.score(table, y))
+    var renamed = ColumnTable(x, ["other"])
+    with assert_raises():
+        _ = restored.predict(renamed)
+    var cloned = clone(restored)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(cloned.estimator.strategy, "most_frequent")
+    assert_equal(cloned.n_jobs.or_else(0), -1)
+
+    print(
+        "PARITY", "classifier-" + String(label),
+        actual.item(0, 0), actual.item(0, 1), restored.score(table, y),
+        restored.classes_[0].item(0), restored.classes_[0].item(1),
+        restored.classes_[1].item(0), restored.classes_[1].item(1), restored.classes_[1].item(2),
+        probabilities[0].item(0, 0), probabilities[0].item(0, 1),
+        probabilities[1].item(0, 0), probabilities[1].item(0, 1), probabilities[1].item(0, 2),
+    )
+
+    var archive = Schema.encode(restored)
+    var wrong_type = archive.copy()
+    wrong_type.type_id = "moxie.multioutput.MultiOutputRegressor"
+    with assert_raises():
+        _ = Schema.decode(wrong_type)
+    var wrong_array = archive.copy()
+    wrong_array.payloads[0].name = "9/class_prior_/0"
+    with assert_raises(contains="unexpected multioutput component array"):
+        _ = Schema.decode(wrong_array)
+
+    var duplicate_classes = archive.copy()
+    var first_class = classifier_class_offset(duplicate_classes.manifest)
+    for i in range(8):
+        duplicate_classes.manifest[first_class + 8 + i] = duplicate_classes.manifest[first_class + i]
+    with assert_raises(contains="sorted and unique"):
+        _ = Schema.decode(duplicate_classes)
+    var invalid_count = archive.copy()
+    invalid_count.manifest[first_class - 1] = 255
+    with assert_raises(contains="size limit exceeded"):
+        _ = Schema.decode(invalid_count)
+
+    restored.classes_.clear()
+    with assert_raises(contains="expected one class vector per output"):
+        _ = Schema.encode(restored)
+    _ = restored.fit(x, y)
+    assert_false(Bool(restored.feature_names_in_))
+    assert_equal(restored.estimators_[0].strategy, "most_frequent")
+
+
+def classifier_class_offset(manifest: List[UInt8]) raises -> Int:
+    var reader = BinaryReader(Span(manifest))
+    _ = reader.string()  # feature dtype
+    _ = reader.string()  # label dtype
+    assert_true(reader.boolean())
+    _ = reader.integer()  # n_jobs
+    assert_equal(reader.integer(), 1)
+    assert_true(reader.boolean())
+    assert_equal(reader.string(), "time")
+    assert_equal(reader.uint(), 2)
+    _ = reader.string()  # configured component type
+    _ = reader.integer()  # configured component version
+    _ = reader.bytes(reader.remaining())
+    assert_equal(reader.uint(), 0)  # no arrays in the unfitted component
+    assert_equal(reader.uint(), 2)  # class count of first fitted component
+    return reader.position
+
+
+def wide_classifier_labels() raises:
+    comptime Schema = MultiOutputClassifierSchema[DummyClassifier[], DummyClassifierSchema[]]
+    var model = MultiOutputClassifier(DummyClassifier(
+        strategy="constant", constant=Label(9007199254740993),
+    ))
+    var x = nm.zeros[DType.float64](Shape(2, 1))
+    var y = nm.zeros[DType.int64](Shape(2, 1))
+    y[Item(0, 0)] = 9007199254740992
+    y[Item(1, 0)] = 9007199254740993
+    _ = model.fit(x, y)
+    var restored = Schema.decode(Schema.encode(model))
+    assert_equal(restored.classes_[0].item(0), 9007199254740992)
+    assert_equal(restored.classes_[0].item(1), 9007199254740993)
+    assert_equal(restored.predict(x).item(0, 0), 9007199254740993)
+
+
 def main() raises:
     round_trip[DType.float64]()
     round_trip[DType.float32]()
     print("PASS: multioutput regressor fitted and unfitted model files")
+    classifier_round_trip[DType.float64, DType.int64]()
+    classifier_round_trip[DType.float32, DType.float32]()
+    wide_classifier_labels()
+    print("PASS: multioutput classifier fitted and unfitted model files")

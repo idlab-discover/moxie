@@ -59,12 +59,25 @@ def oracle(named=False, persistence=False):
     labels = np.column_stack([np.arange(4)%2, (np.arange(4)//2)%2])
     query = np.array([[0.4], [1.7], [2.6]])
     if persistence:
+        from sklearn.dummy import DummyClassifier
+
         expected = {}
         for dtype in (np.float64, np.float32):
             model = module.MultiOutputRegressor(DummyRegressor(), n_jobs=2)
             model.fit(X.astype(dtype), y.astype(dtype), sample_weight=np.arange(1, 5))
             model.set_params(estimator__strategy='median', n_jobs=-1)
             expected[np.dtype(dtype).name] = model.predict(query.astype(dtype)).ravel().tolist()
+        for dtype, label_dtype in ((np.float64, np.int64), (np.float32, np.float32)):
+            targets = np.array([[-3, 20], [-3, 21], [11, 22], [11, 20]], dtype=label_dtype)
+            features = X.astype(dtype)
+            model = module.MultiOutputClassifier(DummyClassifier(), n_jobs=2)
+            model.fit(features, targets, sample_weight=[1.0, 1.0, 2.0, 4.0])
+            model.set_params(estimator__strategy='most_frequent', n_jobs=-1)
+            expected[f'classifier-{np.dtype(label_dtype).name}'] = [
+                *model.predict(features)[0].tolist(), model.score(features, targets),
+                *(label for classes in model.classes_ for label in classes.tolist()),
+                *(value for proba in model.predict_proba(features) for value in proba[0].tolist()),
+            ]
         print(json.dumps(expected))
         return
     expected = {}
@@ -542,7 +555,8 @@ if __name__ == '__main__':
                     _, dtype, *values = line.split()
                     actual[dtype] = [float(value) for value in values]
             assert actual == reference, (actual, reference)
-            print('PASS: persisted Float32 and Float64 regressor predictions match sklearn exactly')
+            print('PASS: persisted regressor predictions and classifier predictions, classes, scores, '
+                  'and probabilities match sklearn exactly')
             sys.exit(0)
         if '--named' in sys.argv:
             command.append('--named')

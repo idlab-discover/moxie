@@ -78,9 +78,12 @@ and the multioutput fit methods require a target matrix.
 ## Model files
 
 Use the experimental [native model file API](../serialization.md) with a
-`MultiOutputRegressorSchema` from `moxie.multioutput_serialization`. Supply
-the component type and its schema at compile time. Specify the wrapper's
-feature and target dtypes when they differ from the defaults.
+`MultiOutputRegressorSchema` or `MultiOutputClassifierSchema` from
+`moxie.multioutput_serialization`. Supply the component type and its schema at
+compile time. Specify the wrapper's feature and target dtypes when they differ
+from the defaults. For example, use
+`MultiOutputClassifierSchema[DummyClassifier[], DummyClassifierSchema[]]`
+for a Float64-input `DummyClassifier` with Int64 targets.
 
 ```mojo
 from moxie.dummy import DummyRegressor
@@ -93,17 +96,20 @@ save_model[Schema](model, "regressor.moxie")
 var restored = load_model[Schema]("regressor.moxie")
 ```
 
-The schema preserves the configured estimator and `n_jobs` separately from
+Each schema preserves the configured estimator and `n_jobs` separately from
 the fitted components and feature names. Loading reconstructs both fitted and
-unfitted models without fitting. The component schema owns validation of its
-internal state. The wrapper validates fitted-state consistency, feature-name
-count and uniqueness, component order in the archive, and component fitted
-status. All component arrays count toward the shared archive limits.
+unfitted models without fitting. The classifier also restores one ordered
+`classes_` vector per output in the original label dtype. The component
+schema validates its own state. The wrapper validates fitted-state consistency,
+feature names, component order and fitted status, and the classifier's class
+vector count, shape, and labels. All component arrays count toward the shared
+archive limits.
 
 After building `tests/multioutput/test_serialization.mojo`, run
 `python tests/multioutput/parity.py --persistence` to compare the restored
-Float32 and Float64 weighted DummyRegressor predictions exactly with the
-pinned scikit-learn fixture.
+weighted DummyRegressor predictions and weighted DummyClassifier predictions,
+classes, scores, and probabilities with the pinned scikit-learn fixture.
+Both fixtures exercise Float32 and Float64 features.
 
 ## Capability contracts
 

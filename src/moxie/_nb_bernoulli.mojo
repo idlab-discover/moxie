@@ -12,7 +12,7 @@ from moxie._naive_bayes_common import (
     NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names,
 )
 from moxie._naive_bayes_common import _scalar_weights
-from moxie.base import WeightedIncrementalClassifier, WeightedSupervisedEstimator
+from moxie.base import ClassifierClasses, WeightedIncrementalClassifier, WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie._naive_bayes_common import (
     NaiveBayesClassifier, _Matrix, _alpha, _exp, _log,
@@ -94,7 +94,7 @@ struct BernoulliCounts(CountUpdater):
 
 struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
-    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
 ):
     """Dense BernoulliNB with weighted counts and incremental fitting."""
 
@@ -255,7 +255,9 @@ struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64]
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
 
-    def _labels(self) raises -> Self.Target:
+    def get_classes(self) raises -> Self.Target:
+        """Return an owned copy of the fitted labels in probability-column order."""
+        check_is_fitted(self)
         return self.classes_.copy()
 
     def fit[

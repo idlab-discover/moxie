@@ -1,7 +1,7 @@
 """Native count-model kernels; formulas adapted from sklearn (BSD-3-Clause)."""
 import numojo as nm
 from moxie.compose._table import ColumnTable
-from moxie.base import WeightedIncrementalClassifier
+from moxie.base import ClassifierClasses, WeightedIncrementalClassifier
 from moxie.warnings import FitWarning
 from moxie._naive_bayes_dense import ClassDomain, _prepare
 from moxie._dense import sum_axis2d
@@ -110,7 +110,7 @@ struct MultinomialNBParams(Copyable, Movable):
 
 struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
-    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
 ):
     """Dense MultinomialNB with weighted counts and incremental fitting."""
 
@@ -262,7 +262,9 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
 
-    def _labels(self) raises -> Self.Target:
+    def get_classes(self) raises -> Self.Target:
+        """Return an owned copy of the fitted labels in probability-column order."""
+        check_is_fitted(self)
         return self.classes_.copy()
 
     def fit[
@@ -640,7 +642,7 @@ struct ComplementNBParams(Copyable, Movable):
 
 struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
-    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
 ):
     """Dense ComplementNB with weighted counts and incremental fitting."""
 
@@ -803,7 +805,9 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
 
-    def _labels(self) raises -> Self.Target:
+    def get_classes(self) raises -> Self.Target:
+        """Return an owned copy of the fitted labels in probability-column order."""
+        check_is_fitted(self)
         return self.classes_.copy()
 
     def fit[

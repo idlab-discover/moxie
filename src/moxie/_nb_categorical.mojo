@@ -12,7 +12,7 @@ from moxie._naive_bayes_common import (
     NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names,
 )
 from moxie._naive_bayes_common import _alpha_fit_warnings, _scalar_weights
-from moxie.base import WeightedIncrementalClassifier, WeightedSupervisedEstimator
+from moxie.base import ClassifierClasses, WeightedIncrementalClassifier, WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie._naive_bayes_common import NaiveBayesClassifier, _Matrix, _alpha, _log, _check_prior, _log_priors
 from moxie._naive_bayes_dense import (
@@ -63,7 +63,7 @@ def _validate_categories[dtype: DType](X: NDArray[dtype], expected: Int = 0) rai
 
 struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
-    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
 ):
     """Dense CategoricalNB with weighted counts and incremental fitting."""
 
@@ -225,6 +225,11 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
+
+    def get_classes(self) raises -> Self.Target:
+        """Return an owned copy of the fitted labels in probability-column order."""
+        check_is_fitted(self)
+        return self.classes_.copy()
 
     def fit[
         origin: MutOrigin,

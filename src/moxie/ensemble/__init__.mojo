@@ -15,10 +15,11 @@ from ._forest_engine import BaseEnsemble
 # Public scikit-learn API scaffold.
 from ._api import (
     BaggingClassifier,
-    BaggingRegressor,
     IsolationForest,
     RandomTreesEmbedding,
 )
+
+from ._bagging import BaggingRegressor, BaggingRegressorParams
 
 from ._adaboost_classifier import AdaBoostClassifier, AdaBoostClassifierParams
 from ._adaboost_regressor import AdaBoostRegressor, AdaBoostRegressorParams

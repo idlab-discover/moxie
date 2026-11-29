@@ -250,6 +250,23 @@ def main():
             kernel(targets, increasing=increasing)
             estimator(x, targets, direction=increasing, query=[0, 2.5, 5])
 
+    def nonfinite_pooling():
+        with np.errstate(over="ignore", invalid="ignore"):
+            for weight in (np.nan, np.inf):
+                for direction in (True, False):
+                    ordered = [1, 2] if direction else [2, 1]
+                    kernel(ordered, [weight, 1], increasing=direction)
+                    kernel(ordered[::-1], [weight, 1], increasing=direction)
+                    kernel(ordered[::-1], [weight, 1], low=0., high=3.,
+                           increasing=direction)
+
+            # Both input weights are finite, but their sum for the tie overflows.
+            largest = np.finfo(dtype).max
+            if dtype == np.float64:
+                kernel([2, -2], [largest, largest], low=-1., high=1.)
+            estimator([0, 0, 1], [0, 0, 2], [largest, largest, 1],
+                      query=[0, 0.5, 1])
+
     def estimator(x, y, w=None, low=None, high=None, direction=True, mode="clip",
                   query=None, score=False, restored_mode=None, score_data=None):
         score = score or score_data is not None
@@ -469,6 +486,7 @@ def main():
     score_warnings()
     score_reductions()
     pooling_cancellation()
+    nonfinite_pooling()
     routing_requests()
     serialized_requests()
     estimator_tags()
@@ -542,6 +560,7 @@ def main():
     score_warnings()
     score_reductions()
     pooling_cancellation()
+    nonfinite_pooling()
     routing_requests()
     serialized_requests()
     estimator_tags()

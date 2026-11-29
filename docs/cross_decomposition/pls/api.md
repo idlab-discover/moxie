@@ -68,8 +68,12 @@ snapshots. The requests survive cloning, fitting and native archive round trips.
 A parent can validate the keys, call `route(metadata)` with a
 `Dict[String, Bool]`, and pass the resulting `Optional[Bool]` directly to
 `transform`, `transform_table` for X-only or paired labeled scores, or `predict`.
-The estimators implement [`PredictCopyRequestProvider`](../../interfaces.md#predict-copy-requests),
-which gives typed callers the same prediction capability through `FrozenEstimator`.
+For X-only projections, typed callers can use
+[`MutableTransformCopyRequestProvider`](../../interfaces.md#transform-copy-requests)
+with either the estimator or its `as_table_transformer()` wrapper. The wrapper's
+`transform(X, copy=...)` returns a `ColumnTable` with the fitted component names.
+Typed callers can also use [`PredictCopyRequestProvider`](../../interfaces.md#predict-copy-requests),
+including through `FrozenEstimator`.
 
 ```mojo
 _ = model.set_transform_request(copy=String("projection_copy"))

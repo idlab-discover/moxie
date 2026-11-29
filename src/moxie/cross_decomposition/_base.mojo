@@ -4,6 +4,7 @@ from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFe
 from moxie.base import RegressorMixin, SupervisedEstimator, TransformerMixin, UnsupervisedEstimator, clone
 from moxie.compose._table import ColumnTable
 from moxie.cross_decomposition._contracts import Matrix, PairedScores
+from moxie.metadata_routing import MetadataRequest, MutableTransformCopyRequestProvider
 
 
 @fieldwise_init
@@ -51,6 +52,7 @@ struct TableProjection[
 ](
     Copyable, TransformerMixin, UnsupervisedEstimator,
     EstimatorClassName, FeatureNamesOut, InputFeatureCount,
+    MutableTransformCopyRequestProvider where conforms_to(E, MutableTransformCopyRequestProvider),
 ):
     """Expose the labeled X projection as a typed pipeline step."""
 
@@ -93,6 +95,20 @@ struct TableProjection[
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         comptime assert Self.E.Transformed == Matrix, "TableProjection requires Float64 matrix scores"
         var scores = rebind_var[Matrix](self.estimator.transform(X))
+        return ColumnTable(scores, self.get_feature_names_out())
+
+    def get_transform_request(self) -> MetadataRequest["copy"] where conforms_to(
+        Self.E, MutableTransformCopyRequestProvider
+    ):
+        """Return the wrapped estimator's transform copy request."""
+        return self.estimator.get_transform_request()
+
+    def transform(
+        self, mut X: Self.Input, *, copy: Optional[Bool]
+    ) raises -> Self.Transformed where conforms_to(Self.E, MutableTransformCopyRequestProvider):
+        """Label the scores after applying the wrapped estimator's copy argument."""
+        comptime assert Self.E.Transformed == Matrix, "TableProjection requires Float64 matrix scores"
+        var scores = rebind_var[Matrix](self.estimator.transform(X, copy=copy))
         return ColumnTable(scores, self.get_feature_names_out())
 
     def get_n_features_in(self) raises -> Int:

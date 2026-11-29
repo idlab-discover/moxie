@@ -142,6 +142,20 @@ trait TransformCopyRequestProvider(TransformerMixin):
         ...
 
 
+trait MutableTransformCopyRequestProvider(TransformerMixin):
+    """Expose transform copy metadata for a transform that may mutate its input."""
+
+    def get_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the transform request."""
+        ...
+
+    def transform(
+        self, mut X: Self.Input, *, copy: Optional[Bool]
+    ) raises -> Self.Transformed:
+        """Transform with the resolved copy argument, which may allow mutation of X."""
+        ...
+
+
 trait PredictCopyRequestProvider(Predictor):
     """Expose and accept a predict copy request for typed callers."""
 

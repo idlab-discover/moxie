@@ -721,17 +721,22 @@ struct IsotonicRegression[dtype: DType = DType.float64](
                 file=stderr,
             )
             return Float64("nan")
-        var mean = total / total_weight
-        var numerator: Float64 = 0
-        var denominator: Float64 = 0
+        var mean = Scalar[Self.dtype](total / total_weight)
+        var residual_sum: Float64 = 0
+        var variance_sum: Float64 = 0
         for i in range(len(y)):
-            numerator += Float64(weights[i]) * Float64(y[i] - predicted[i]) ** 2
-            denominator += Float64(weights[i]) * (Float64(y[i]) - mean) ** 2
+            var residual = y[i] - predicted[i]
+            var centered = y[i] - mean
+            # Round the terms before summing, as sklearn does in the prediction dtype.
+            residual_sum += Float64(weights[i] * (residual * residual))
+            variance_sum += Float64(weights[i] * (centered * centered))
+        var numerator = Scalar[Self.dtype](residual_sum)
+        var denominator = Scalar[Self.dtype](variance_sum)
         if numerator == 0:
             return 1.0
         if denominator == 0:
             return 0.0
-        return 1.0 - numerator / denominator
+        return Float64(Scalar[Self.dtype](1.0) - numerator / denominator)
 
     def score(
         self,

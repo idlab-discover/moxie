@@ -219,7 +219,8 @@ def main():
         add("kernel", y, w, low, high, increasing, expected)
 
     def estimator(x, y, w=None, low=None, high=None, direction=True, mode="clip",
-                  query=None, score=False, restored_mode=None):
+                  query=None, score=False, restored_mode=None, score_data=None):
+        score = score or score_data is not None
         x, y = np.asarray(x, dtype=dtype), np.asarray(y, dtype=dtype)
         w = None if w is None else np.asarray(w, dtype=dtype)
         model = reference.IsotonicRegression(
@@ -248,9 +249,15 @@ def main():
                   mode, model.X_thresholds_, model.y_thresholds_, query, expected,
                   model.increasing_, [model.X_min_, model.X_max_]]
         if score:
-            target = rng.normal(size=len(query)).astype(dtype)
-            sw = rng.uniform(0.01, 2, size=len(query)).astype(dtype)
-            fields += [target, sw, [model.score(query, target, sample_weight=sw)]]
+            if score_data is None:
+                target = rng.normal(size=len(query)).astype(dtype)
+                sw = rng.uniform(0.01, 2, size=len(query)).astype(dtype)
+            else:
+                values, weights = score_data
+                target = np.asarray(values, dtype=dtype)
+                sw = None if weights is None else np.asarray(weights, dtype=dtype)
+            expected_score = regression.r2_score(target, model.predict(query), sample_weight=sw)
+            fields += [target, sw, [expected_score]]
         if restored_mode is not None:
             fields.append(restored_mode)
         add(*fields)
@@ -269,7 +276,10 @@ def main():
         ).fit(x[:, None], y)
         expected = model.predict(query[:, None])
         assert expected.dtype == dtype
-        add("pipeline", x, y, query, expected)
+        target = np.asarray([12, 4, 0, 4, 8, 1], dtype=dtype)
+        weights = np.asarray([1, 0, 2, 3, 1, 2], dtype=dtype)
+        score = regression.r2_score(target, expected, sample_weight=weights)
+        add("pipeline", x, y, query, expected, target, weights, score)
 
     def default_output():
         x = np.asarray([0, 1, 2], dtype=dtype)
@@ -475,6 +485,19 @@ def main():
             # knot the Float32 reference uses the interval to its left.
             estimator([-3e38, 1e38, 3e38], [1, 3, 5],
                       query=[-3e38, -2e38, 0, 1e38, 2e38, 3e38])
+            # Squaring underflows in Float32 for the first score and
+            # overflows for the second. Both differ from a widened reduction.
+            estimator([0, 1], [0, 0], query=[0, 1],
+                      score_data=([-2e-30, 2e-30], None))
+            estimator([0, 1], [0, 0], query=[0, 1],
+                      score_data=([-2e20, 2e20], [1, 2]))
+            # Each square is finite here, but the reduction overflows.
+            estimator([0, 1], [0, 0], query=[0, 0.25, 0.75, 1],
+                      score_data=([-1e19, -1e19, 1e19, 1e19], None))
+        # Summing ten copies of 0.1 sequentially in Float32 can round the
+        # mean away from the target and make the constant target appear to vary.
+        estimator([0, 1], [0, 0], query=np.linspace(0, 1, 10),
+                  score_data=([0.1] * 10, None))
         for direction in (True, False, "auto"):
             estimator([0, 1e-7, 1e-6, 2e-6, 1], [0, 2, 3, 1, 4], direction=direction)
         for mode in ("nan", "clip", "raise"):

@@ -335,9 +335,19 @@ def run_cases[dtype: DType]() raises:
                 IsotonicRegression[dtype](out_of_bounds="clip"),
             )
             _ = pipe.fit(array(x, [len(x), 1]), array(y, [len(y)]))
-            var predictions = pipe.predict(array(query, [len(query), 1]))
+            var queries = array(query, [len(query), 1])
+            var predictions = pipe.predict(queries)
             assert_equal(predictions.ndim, 1)
             compare(predictions.tolist(), vector[dtype](String(fields[4])), context)
+            var target = vector[dtype](String(fields[5]))
+            var weights = vector[dtype](String(fields[6]))
+            var score = pipe.score(
+                queries, array(target, [len(target)]),
+                sample_weight=array(weights, [len(weights)]),
+            )
+            var expected_score = vector[DType.float64](String(fields[7]))
+            var tolerance = 2e-6 if dtype == DType.float32 else 2e-12
+            compare([score], expected_score, context + " R2", tolerance)
         else:
             var X = vector[dtype](String(fields[1]))
             var y = vector[dtype](String(fields[2]))
@@ -403,13 +413,21 @@ def run_cases[dtype: DType]() raises:
             )
             if kind == "score":
                 var score_target = vector[dtype](String(fields[14]))
-                var score_weights = vector[dtype](String(fields[15]))
+                var score_weights = optional_vector[dtype](String(fields[15]))
+                var dense_weights: Optional[NDArray[dtype]] = None
+                if score_weights:
+                    ref values = score_weights.value()
+                    dense_weights = array(values, [len(values)])
                 var score = model.score(
                     query_array,
                     array(score_target, [len(score_target)]),
-                    array(score_weights, [len(score_weights)]),
+                    dense_weights,
                 )
-                compare([score], vector[DType.float64](String(fields[16])), context + " R2", 2e-6 if dtype == DType.float32 else 2e-12)
+                var expected_score = vector[DType.float64](String(fields[16]))
+                var tolerance = 2e-6 if dtype == DType.float32 else 2e-12
+                compare([score], expected_score, context + " NDArray R2", tolerance)
+                var list_score = model.score(query, score_target, score_weights)
+                compare([list_score], expected_score, context + " List R2", tolerance)
         count += 1
     print("Reference parity checks passed:", count, "cases; dtype", dtype)
 

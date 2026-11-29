@@ -124,6 +124,25 @@ def main(executable):
                 model, model.predict_proba(X)[:, 1], model.predict(X) == "zebra"
             )
 
+        binary_y = np.where(y == "ant", 1, 7)
+        for name in ("precision", "recall", "f1", "jaccard"):
+            scorer = get_scorer(name).set_score_request(sample_weight="score_weights")
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UndefinedMetricWarning)
+                model = TunedThresholdClassifierCV(
+                    GaussianNB(), scoring=scorer, cv=StratifiedKFold(3), thresholds=grid,
+                    store_cv_results=True,
+                ).fit(X, binary_y, score_weights=score_weights)
+            cases["named_" + name] = (
+                model, model.predict_proba(X)[:, 0], model.predict(X) == 1
+            )
+
+        for invalid_y in (y, np.where(y == "ant", 2, 7)):
+            with np.testing.assert_raises_regex(ValueError, "pos_label"):
+                TunedThresholdClassifierCV(
+                    GaussianNB(), scoring="f1", cv=StratifiedKFold(3), thresholds=grid,
+                ).fit(X, invalid_y)
+
         unweighted_names = (
             "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
             "adjusted_mutual_info_score", "adjusted_rand_score", "completeness_score",

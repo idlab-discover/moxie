@@ -388,8 +388,9 @@ def add_optional_ratios(mut result: ResultLine, name: String, ratios: List[Optio
 
 def run[
     dtype: DType, S: LogisticRegressionCVScorer = LogisticRegressionCV[].Scorer,
+    label_dtype: DType = DType.int64,
 ](fx: Fixture, var scorer: Optional[S] = None) raises:
-    var model = LogisticRegressionCV[dtype, DType.int64, S]()
+    var model = LogisticRegressionCV[dtype, label_dtype, S]()
     if fx.has("Cs"):
         var grid = fx.array[DType.float64]("Cs")
         var values = List[Float64](capacity=grid.size)
@@ -439,7 +440,7 @@ def run[
             ratios.append(grid.unsafe_get(i))
         _ = model.set_params(l1_ratios=ratios^)
     var X = fx.array[dtype]("X")
-    var y = fx.array[DType.int64]("y")
+    var y = fx.array[label_dtype]("y")
     var sw = Optional[NDArray[dtype]](None)
     if fx.has("sw"):
         sw = fx.array[dtype]("sw")
@@ -475,21 +476,54 @@ def run[
     result.emit()
 
 
+def boolean_label_contract[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(12, 1))
+    var y = zeros[DType.bool](Shape(12))
+    for i in range(12):
+        X.unsafe_set(i, Scalar[dtype](i) - 5.5)
+        y.unsafe_set(i, Scalar[DType.bool](i >= 6))
+    var model = LogisticRegressionCV[dtype, DType.bool](Cs=[1.0], cv=3)
+    assert_equal(model.get_params().solver, "lbfgs")
+    var prediction: NDArray[DType.bool] = model.fit(X, y).predict(X)
+    assert_equal(prediction.shape, Shape(12))
+    assert_true(not Bool(model.classes_.unsafe_get(0)))
+    assert_true(Bool(model.classes_.unsafe_get(1)))
+    var legacy = model.legacy_attributes()
+    assert_equal(len(legacy.coefs_paths_), 1)
+    assert_true(Scalar[DType.bool](True) in legacy.coefs_paths_)
+    var fresh = clone(model)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.predict(X)
+    with assert_raises(contains="at least two classes"):
+        _ = model.fit(X, zeros[DType.bool](Shape(12)))
+    assert_equal(model.score(X, y), 1.0)
+    _ = model.set_params(scoring="neg_mean_squared_error").fit(X, y)
+    assert_equal(model.score(X, y), 0.0)
+
+
 def main() raises:
     comptime bits = get_defined_int["MOXIE_LOGISTIC_CV_TEST_BITS", 64]()
     comptime dtype = DType.float32 if bits == 32 else DType.float64
+    comptime boolean_labels = get_defined_int["MOXIE_LOGISTIC_CV_BOOLEAN_LABELS", 0]() == 1
     if len(argv()) == 1:
-        for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear", "sag", "saga"]:
-            contract[dtype](solver)
-        for solver in ["sag", "saga"]:
-            missing_class_contract[dtype](solver)
-        penalty_contract[dtype]()
-        scoring_contract[dtype]()
-        print("PASS: LogisticRegressionCV contracts for Float", bits, sep="")
+        comptime if boolean_labels:
+            boolean_label_contract[dtype]()
+            print("PASS: Boolean LogisticRegressionCV contracts for Float", bits, sep="")
+        else:
+            for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear", "sag", "saga"]:
+                contract[dtype](solver)
+            for solver in ["sag", "saga"]:
+                missing_class_contract[dtype](solver)
+            penalty_contract[dtype]()
+            scoring_contract[dtype]()
+            print("PASS: LogisticRegressionCV contracts for Float", bits, sep="")
         return
     for line in fixture_lines():
         var fx = Fixture(line)
         try:
-            run[dtype](fx)
+            comptime if boolean_labels:
+                run[dtype, label_dtype=DType.bool](fx)
+            else:
+                run[dtype](fx)
         except error:
             report_error(fx.id, error)

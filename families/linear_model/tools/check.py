@@ -39,6 +39,12 @@ def algorithm_check(algorithm, action):
                 (entry, build / f'{entry}_{bits}', [f'-DMOXIE_LOGISTIC_CV_TEST_BITS={bits}'])
                 for entry in (program, 'custom_scoring') for bits in (32, 64)
             ]
+            programs += [
+                (program, build / f'boolean_labels_{bits}', [
+                    f'-DMOXIE_LOGISTIC_CV_TEST_BITS={bits}', '-DMOXIE_LOGISTIC_CV_BOOLEAN_LABELS=1',
+                ])
+                for bits in (32, 64)
+            ]
         if not action.endswith('-only'):
             for entry, output, defines in programs:
                 child_run(ROOT, 'mojo', 'build', *FLAGS, *defines, '-I', ROOT/'builds/deps',

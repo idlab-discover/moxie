@@ -125,6 +125,11 @@ def fixtures():
                 if scenario == "warm":
                     params["refit_C"] = 1.8
                 yield f"{bits}-{classes}-{scenario}", bits, params, arrays
+                if classes == 2 and scenario in {"default", "balanced"}:
+                    yield (
+                        f"{bits}-boolean-{scenario}", bits, params | {"boolean": 1},
+                        arrays | {"y": y == labels[1]},
+                    )
                 yield f"{bits}-{classes}-newton-{scenario}", bits, params | {"solver": "newton-cholesky"}, arrays
                 yield f"{bits}-{classes}-cg-{scenario}", bits, params | {"solver": "newton-cg"}, arrays
 

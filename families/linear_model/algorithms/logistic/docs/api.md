@@ -26,12 +26,14 @@ var probabilities = model.fit(X, y).predict_proba(X)
 - `LogisticRegression[dtype, label_dtype]` defaults to Float64 features and
   Int64 labels. Features and array sample weights use the same Float32 or
   Float64 dtype. A Float64 scalar fit weight expands to that dtype.
-- `X` has shape `(n_samples, n_features)`. Numeric integer-valued `y` has
-  shape `(n_samples,)` or `(n_samples, 1)`. Labels must fit the signed Int
-  domain used by the family's label encoding and `ClassWeight`. Prediction
-  preserves the label dtype and returns a vector. Training requires at least
-  two classes. Class weights multiply sample weights. Balanced class weights
-  use the sample-weighted class frequencies.
+- `X` has shape `(n_samples, n_features)`. Boolean or integer-valued numeric
+  `y` has shape `(n_samples,)` or `(n_samples, 1)`. For Boolean targets,
+  use `LogisticRegression[DType.float64, DType.bool]` or the Float32
+  specialization. Classes sort false before true. Numeric labels must fit
+  the family's signed Int key domain. Explicit `ClassWeight` uses 0 for
+  false and 1 for true. Prediction preserves the label dtype and returns a vector.
+  Training requires at least two classes. Class weights multiply sample
+  weights. Balanced class weights use the sample-weighted class frequencies.
 - `classes_` contains the sorted labels. Binary `coef_` has shape
   `(1, n_features)`, `intercept_` has one entry and `decision_function`
   returns a vector for the second class. The multinomial equivalents have one

@@ -1,7 +1,7 @@
 from std.math import abs, inf, nan
 from std.testing import assert_equal, assert_raises, assert_true
 from moxie.base import clone
-from moxie.linear_model import LogisticRegression
+from moxie.linear_model import ClassWeight, LogisticRegression
 from moxie.linear_model._linear_loss import LogisticLoss
 from numojo import NDArray, Shape, Strides, zeros
 
@@ -196,6 +196,29 @@ def numeric_label_contract() raises:
         _ = model.fit(X, y)
 
 
+def boolean_label_contract[dtype: DType]() raises:
+    var inputs = data[dtype]()
+    ref X = inputs[0]
+    var backing = zeros[DType.bool](Shape(12))
+    for i in range(6):
+        backing.unsafe_set(2 * i + 1, Scalar[DType.bool](i >= 3))
+    var y = backing.view_with_layout(Shape(6, 1), Strides(2, 1), 1)
+    var weights: Dict[Int, Float64] = {0: 1.5}
+    var model = LogisticRegression[dtype, DType.bool](class_weight=ClassWeight.explicit(weights^))
+    assert_equal(model.get_params().solver, "lbfgs")
+    var prediction: NDArray[DType.bool] = model.fit(X, y).predict(X)
+    assert_equal(prediction.shape, Shape(6))
+    assert_true(not Bool(model.classes_.unsafe_get(0)))
+    assert_true(Bool(model.classes_.unsafe_get(1)))
+    assert_equal(model.score(X, y), 1.0)
+    var fresh = clone(model)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.predict(X)
+    with assert_raises(contains="at least two classes"):
+        _ = model.fit(X, zeros[DType.bool](Shape(6)))
+    assert_equal(model.score(X, y), 1.0)
+
+
 def liblinear_contract[dtype: DType]() raises:
     var inputs = data[dtype]()
     ref X = inputs[0]
@@ -298,6 +321,8 @@ def main() raises:
     hessian_product_contract[DType.float64](3, False)
     hessian_product_contract[DType.float64](3, True)
     numeric_label_contract()
+    boolean_label_contract[DType.float32]()
+    boolean_label_contract[DType.float64]()
     liblinear_contract[DType.float32]()
     liblinear_contract[DType.float64]()
     stochastic_contract[DType.float32]("sag")

@@ -18,6 +18,7 @@ from moxie.metrics import (
     accuracy_score,
     average_precision_score,
     balanced_accuracy_score,
+    class_likelihood_ratios,
     d2_log_loss_score,
     f1_score,
     jaccard_score,
@@ -66,6 +67,7 @@ def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
     if scoring in (
         "loss", "accuracy", "balanced_accuracy", "matthews_corrcoef",
         "neg_log_loss", "neg_brier_score", "d2_log_loss_score", "d2_brier_score",
+        "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
     ):
         return (scoring.copy(), "")
     if scoring in ("roc_auc", "average_precision", "top_k_accuracy"):
@@ -1113,6 +1115,13 @@ struct HistGradientBoostingClassifier[
             return matthews_corrcoef(
                 sample.targets, prediction, sample_weight=sample.weights
             )
+        if scoring in ("positive_likelihood_ratio", "neg_negative_likelihood_ratio"):
+            if sample.weights:
+                raise Error(t"TypeError: scorer '{scoring}' does not accept sample_weight")
+            var positive_ratio, negative_ratio = class_likelihood_ratios(
+                sample.targets, prediction, replace_undefined_by=(Float64(1), Float64(1)),
+            )
+            return positive_ratio if scoring == "positive_likelihood_ratio" else -negative_ratio
 
         # A missing positive label stays outside the encoded class range.
         var positive = Self._positive_one(classes) if average == "binary" else Int64(-1)

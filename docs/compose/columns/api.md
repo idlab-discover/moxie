@@ -186,14 +186,18 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   converted values during training. The final estimator receives the original
   target. The table adapter retains the function when cloned or when its column
   parameters change. See the [grouped LDA example](../../discriminant_analysis/api.md#grouped-mixed-table-training).
-- When the table adapter is the final step of a transformer-only pipeline,
-  pass the same `groups_metadata` dictionary to the outer `fit_transform`,
-  `fit_transform_table`, or `fit_transform_output`. Earlier steps must
-  produce a `ColumnTable` whose rows still align with the groups and target.
-  The explicit table method returns a native `ColumnTable` with feature
-  names. The configurable method returns a dense array by default and a
-  native table after `set_output(transform="table")`. These methods return
-  the cross-fitted training values. Subsequent inference uses the encodings
+- In a transformer-only pipeline, pass the same `groups_metadata` dictionary
+  to the outer `fit_transform`, `fit_transform_table`, or
+  `fit_transform_output` when the table adapter is a prefix or a final step.
+  Earlier steps must produce a `ColumnTable` whose rows still align with the
+  groups and target. A later step such as `StandardScaler` trains on the
+  adapter's dense cross-fitted values. Its labeled result uses positional
+  names such as `x0` for that dense input. The pipeline's
+  `get_feature_names_out()` still forwards the original column names
+  through the steps. When the table adapter is final, labeled results use
+  the column transformer's feature names. The configurable method returns a
+  dense array by default and a native table after
+  `set_output(transform="table")`. Subsequent inference uses the encodings
   learned from all training rows.
   [Mixed-table projection comparison](../../../tests/compose/columns/column_group_projection_pipeline_parity.py)
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or

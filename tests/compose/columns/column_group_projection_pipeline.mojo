@@ -81,4 +81,27 @@ def main() raises:
     var cloned = fresh.fit_transform_output(train, target, groups_metadata=metadata)
     assert_equal(cloned[Table].schema().names, names)
     result.add("clone", cloned[Table].values())
+
+    var prefix_pipe = make_pipeline(clone(pipe), StandardScaler())
+    with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
+        _ = prefix_pipe.fit_transform(train, target, groups_metadata=unexpected)
+    assert_false(prefix_pipe.__sklearn_is_fitted__())
+    result.add("prefix_dense", prefix_pipe.fit_transform(train, target, groups_metadata=metadata))
+    result.add("prefix_inference", prefix_pipe.transform(test))
+    assert_equal(prefix_pipe.get_feature_names_out(), names)
+    var prefix_labeled = prefix_pipe.fit_transform_table(train, target, groups_metadata=metadata)
+    var positional_names: List[String] = ["x0", "x1", "x2", "x3", "x4", "x5"]
+    assert_equal(prefix_labeled.schema().names, positional_names)
+    result.add("prefix_labeled", prefix_labeled.values())
+    result.add(
+        "prefix_default",
+        prefix_pipe.fit_transform_output(train, target, groups_metadata=metadata)[Dense],
+    )
+    _ = prefix_pipe.set_output(transform="table")
+    var prefix_selected = prefix_pipe.fit_transform_output(train, target, groups_metadata=metadata)
+    assert_equal(prefix_selected[Table].schema().names, positional_names)
+    result.add("prefix_configured", prefix_selected[Table].values())
+    with assert_raises(contains="expected a rank-one array of matching length"):
+        _ = prefix_pipe.fit_transform_table(train, target, groups_metadata=invalid)
+    result.add("prefix_after_invalid", prefix_pipe.transform(test))
     result.emit()

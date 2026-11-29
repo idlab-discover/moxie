@@ -130,8 +130,11 @@ _ = pipeline.fit(X, y,
 Here the scaler requests `scaler_weight` and the calibrator requests
 `calibration_weight` through `set_fit_request`. The base estimator may also
 request its own weight key. A shared key can supply the same weights to
-several consumers. The combined overload supports nested final pipelines
-with prefixes that expose at most one of the two routing capabilities.
+several consumers. The combined overload also traverses nested Pipeline
+prefixes. A grouped TargetEncoder inside a prefix uses the routed group IDs
+for out-of-fold training encodings. A scaler downstream can use its requested
+weights on those encodings before the calibrator uses the groups for its own
+folds.
 
 `cv` also accepts `List[CalibrationSplit]`, where each split owns `train` and
 `test` index lists. Use this representation for externally generated folds.

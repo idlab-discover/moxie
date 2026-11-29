@@ -34,6 +34,13 @@ def weight_params[dtype: DType](
     return TSNEMetricParams[dtype](w=row.reshape(Shape(row.size)), centered=centered)
 
 
+def norm_cache(path: String) raises -> Optional[NDArray[DType.float64]]:
+    if path == "-":
+        return None
+    var row = read_matrix[DType.float64](path)
+    return row.reshape(Shape(row.size))
+
+
 def write_array[dtype: DType](array: NDArray[dtype]):
     for i in range(array.size):
         print(Float64(array.unsafe_get(i)))
@@ -53,7 +60,13 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
         method = String(args[15])
         angle = Float64(String(args[16]))
     var params = callback_params[input_dtype](metric)
-    if len(args) > 19 and (args[19] == "squared" or args[19] == "unsquared"):
+    if len(args) > 19 and args[19] == "norms":
+        params = TSNEMetricParams[input_dtype](
+            squared=args[22] == "squared",
+            X_norm_squared=norm_cache(String(args[20])),
+            Y_norm_squared=norm_cache(String(args[21])),
+        )
+    elif len(args) > 19 and (args[19] == "squared" or args[19] == "unsquared"):
         var missing_values: Optional[Float64] = None
         if len(args) > 20:
             missing_values = Float64(String(args[20]))
@@ -96,7 +109,14 @@ def pairwise[input_dtype: DType]() raises:
     var metric = String(args[4])
     var params = callback_params[input_dtype](metric)
     var n_jobs: Optional[Int] = None
-    if args[1] == "parallel_distances" or args[1] == "squared_distances":
+    if args[1] == "norm_distances":
+        n_jobs = Int(String(args[5]))
+        params = TSNEMetricParams[input_dtype](
+            X_norm_squared=norm_cache(String(args[6])),
+            Y_norm_squared=norm_cache(String(args[7])),
+            squared=args[8] == "squared",
+        )
+    elif args[1] == "parallel_distances" or args[1] == "squared_distances":
         n_jobs = Int(String(args[5]))
         if args[1] == "squared_distances":
             var missing_values: Optional[Float64] = None
@@ -166,7 +186,7 @@ def main() raises:
     var args = argv()
     if args[1] == "descent":
         descent()
-    elif args[1] == "distances" or args[1] == "parallel_distances" or args[1] == "squared_distances":
+    elif args[1] in ["distances", "parallel_distances", "squared_distances", "norm_distances"]:
         if args[2] == "float32":
             pairwise[DType.float32]()
         else:

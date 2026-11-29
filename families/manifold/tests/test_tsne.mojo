@@ -560,6 +560,56 @@ def uncentered_correlation_contract[dtype: DType]() raises:
         assert_equal(model.kl_divergence_, fitted_kl)
 
 
+def l2_norm_cache_contract[dtype: DType]() raises:
+    var X = points[dtype]()
+    var backing = zeros[DType.float64](Shape(12))
+    var left = backing.view_with_layout(Shape(6), NDArrayStrides(-2), 10)
+    var right = zeros[DType.float64](Shape(6))
+    for i in range(6):
+        var norm: Float64 = 0
+        for j in range(X.shape[1]):
+            var value = at(X, i, j)
+            norm += value * value
+        left.unsafe_set(-2 * i, norm + 2)
+        right.unsafe_set(i, norm + 4)
+
+    var options = TSNEMetricParams[dtype](X_norm_squared=left.view(), Y_norm_squared=right.view(), squared=True)
+    left.unsafe_set(0, nan[DType.float64]())
+    var serial = _squared_distances(X, "l2", Optional(options.copy()))
+    var parallel = _squared_distances(X, "l2", Optional(options.copy()), n_jobs=2)
+    assert_equal(serial.unsafe_get(1), Float32(49))
+    assert_equal(parallel.unsafe_get(1), Float32(81))
+    assert_equal(parallel.unsafe_get(0), Float32(0))
+
+    var model = TSNE[dtype](method="exact", metric="l2", metric_params=options.copy(),
+                           init="random", perplexity=2, random_state=17, max_iter=260, n_jobs=2)
+    _ = model.fit(X)
+    var fitted_kl = model.kl_divergence_
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    _ = fresh.fit(X)
+    assert_equal(fresh.kl_divergence_, fitted_kl)
+    var params = model.get_params()
+    params.metric = "euclidean"
+    params.metric_params = TSNEMetricParams[dtype](X_norm_squared=right.view())
+    with assert_raises(contains="squared row norms require"):
+        _ = model.set_params(params).fit(X)
+    params.metric = "l2"
+    params.method = "barnes_hut"
+    with assert_raises(contains="squared row norms require"):
+        _ = model.set_params(params).fit(X)
+    params.method = "exact"
+    params.n_jobs = 1
+    params.metric_params = TSNEMetricParams[dtype](Y_norm_squared=zeros[DType.float64](Shape(6, 1)))
+    with assert_raises(contains="must be a vector"):
+        _ = model.set_params(params).fit(X)
+    right.unsafe_set(0, -1)
+    params.metric_params = TSNEMetricParams[dtype](Y_norm_squared=right.view())
+    with assert_raises(contains="finite and nonnegative"):
+        _ = model.set_params(params).fit(X)
+    assert_equal(model.kl_divergence_, fitted_kl)
+
+
 def squared_l2_contract[dtype: DType]() raises:
     var X = points[dtype]()
     var options = Optional(TSNEMetricParams[dtype](squared=True))
@@ -699,6 +749,8 @@ def main() raises:
     weighted_correlation_contract[DType.float64]()
     uncentered_correlation_contract[DType.float32]()
     uncentered_correlation_contract[DType.float64]()
+    l2_norm_cache_contract[DType.float32]()
+    l2_norm_cache_contract[DType.float64]()
     squared_l2_contract[DType.float32]()
     squared_l2_contract[DType.float64]()
     squared_nan_euclidean_contract[DType.float32]()

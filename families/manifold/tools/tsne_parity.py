@@ -106,18 +106,20 @@ def native(*args):
 def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", max_iter=300,
                exaggeration=1, lr=2, min_grad=0, patience=300, seed=0, perplexity=4,
                method="exact", angle=0.5, feature_weights=None, n_jobs=None, centered=None,
-               squared=None, missing_values=None):
+               squared=None, missing_values=None, norm_cache=None):
     path = matrix("X", X)
     dtype = init.dtype if isinstance(init, np.ndarray) else np.dtype("float32")
     init = matrix("init", init) if isinstance(init, np.ndarray) else init
     options = [] if feature_weights is None else [matrix("weights", feature_weights[None, :])]
-    if n_jobs is not None or centered is not None or squared is not None:
+    if n_jobs is not None or centered is not None or squared is not None or norm_cache is not None:
         if not options:
             options.append("-")
         options.append(1 if n_jobs is None else n_jobs)
     if centered is not None:
         options.append("centered" if centered else "uncentered")
-    if squared is not None:
+    if norm_cache is not None:
+        options.extend(["norms", *norm_cache, "squared" if squared else "unsquared"])
+    elif squared is not None:
         options.append("squared" if squared else "unsquared")
         if missing_values is not None:
             options.append(missing_values)
@@ -298,6 +300,54 @@ def squared_l2_checks(reference):
                 assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
                 np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
                 np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
+
+
+def l2_norm_cache_checks(reference):
+    rng = np.random.RandomState(93)
+    X = rng.randint(-12, 13, size=(17, 5)) / 8
+    initial = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    true_norms = np.sum(X**2, axis=1)
+    # Offsets distinguish cached from recomputed norms, including orientation.
+    x_norms = true_norms + np.arange(len(X)) / 32
+    y_norms = true_norms + np.arange(len(X))[::-1] / 16
+    x_path = matrix("x_norms", x_norms[None, :])
+    y_path = matrix("y_norms", y_norms[None, :])
+    count = 0
+    for dtype in (np.float32, np.float64):
+        data = X.astype(dtype)
+        for jobs in (1, 2):
+            for squared in (False, True):
+                for use_x, use_y in ((True, False), (False, True), (True, True)):
+                    params = {"squared": squared}
+                    if use_x:
+                        params["X_norm_squared"] = x_norms
+                    if use_y:
+                        params["Y_norm_squared"] = y_norms
+                    paths = (x_path if use_x else "-", y_path if use_y else "-")
+                    distances = reference.pairwise_distances(data, metric="l2", n_jobs=jobs, **params)
+                    expected = (distances ** 2).astype(np.float32)
+                    if jobs == 2 and use_x:
+                        assert np.any(expected != expected.T)
+                    got = np.fromstring(native(
+                        "norm_distances", data.dtype, matrix("X", data), "l2", jobs, *paths,
+                        "squared" if squared else "unsquared",
+                    ), sep="\n", dtype=np.float32).reshape(expected.shape)
+                    np.testing.assert_array_equal(got, expected)
+                    model = reference.TSNE(
+                        method="exact", metric="l2", metric_params=params, n_jobs=jobs,
+                        init=initial.copy(), perplexity=4, max_iter=275, early_exaggeration=1,
+                        learning_rate=2, min_grad_norm=0, random_state=0,
+                    )
+                    coordinates = model.fit_transform(data)
+                    iteration, kl, rate, features, got = native_fit(
+                        data, initial, metric="l2", max_iter=275, n_jobs=jobs,
+                        squared=squared, norm_cache=paths,
+                    )
+                    assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                    np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
+                    np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
+                    count += 1
+    return count
 
 
 def squared_nan_euclidean_checks(reference):
@@ -742,9 +792,11 @@ def main():
     with patch.object(reference, "pairwise_distances", pinned_pairwise.pairwise_distances):
         pairwise_worker_checks(reference)
         squared_l2_checks(reference)
+        norm_checks = l2_norm_cache_checks(reference)
         squared_nan_euclidean_checks(reference)
     print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
     print("PASS: 8 exact l2 squared-option distance matrices and 8 fits")
+    print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")
     print("PASS: 8 exact nan_euclidean squared-option distance matrices and 8 fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)

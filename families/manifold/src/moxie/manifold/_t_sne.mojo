@@ -159,6 +159,8 @@ struct TSNEMetricParams[dtype: DType](Copyable, Movable):
     var distance: Optional[_DistanceCallback[Self.dtype]]
     var centered: Optional[Bool]
     var squared: Optional[Bool]
+    var X_norm_squared: Optional[NDArray[DType.float64]]
+    var Y_norm_squared: Optional[NDArray[DType.float64]]
 
     def __init__(out self, *, p: Optional[Float64] = None,
                  w: Optional[NDArray[Self.dtype]] = None,
@@ -167,7 +169,9 @@ struct TSNEMetricParams[dtype: DType](Copyable, Movable):
                  missing_values: Optional[Float64] = None,
                  distance: Optional[_DistanceCallback[Self.dtype]] = None,
                  centered: Optional[Bool] = None,
-                 squared: Optional[Bool] = None):
+                 squared: Optional[Bool] = None,
+                 X_norm_squared: Optional[NDArray[DType.float64]] = None,
+                 Y_norm_squared: Optional[NDArray[DType.float64]] = None):
         self.p = p
         self.w = w.copy()
         self.V = V.copy()
@@ -176,6 +180,11 @@ struct TSNEMetricParams[dtype: DType](Copyable, Movable):
         self.distance = distance
         self.centered = centered
         self.squared = squared
+        self.X_norm_squared = X_norm_squared.copy()
+        self.Y_norm_squared = Y_norm_squared.copy()
+
+    def _has_l2_norms(self) -> Bool:
+        return Bool(self.X_norm_squared) or Bool(self.Y_norm_squared)
 
 
 @fieldwise_init
@@ -753,6 +762,56 @@ struct _ExactSquaredNanEuclidean[input_dtype: DType](DenseMetric):
         )
 
 
+def _row_dot[dtype: DType](
+    x: NDArray[dtype], i: Int, y: NDArray[dtype], j: Int,
+) raises -> Float64:
+    var dot: Float64 = 0
+    for feature in range(x.shape[1]):
+        dot += at(x, i, feature) * at(y, j, feature)
+    return dot
+
+
+def _l2_row_norms[dtype: DType](
+    X: NDArray[dtype], cache: Optional[NDArray[DType.float64]],
+) raises -> List[Float64]:
+    var norms = List[Float64](capacity=X.shape[0])
+    if cache:
+        ref values = cache.value()
+        if values.ndim != 1 or values.shape[0] != X.shape[0]:
+            raise Error("ValueError: squared row norms must be a vector matching the sample count")
+        for i in range(X.shape[0]):
+            var norm = values.unsafe_get(i * Int(values.strides[0]))
+            if not isfinite(norm) or norm < 0:
+                raise Error("ValueError: squared row norms must be finite and nonnegative")
+            norms.append(norm)
+    else:
+        for i in range(X.shape[0]):
+            norms.append(_row_dot(X, i, X, i))
+    return norms^
+
+
+@fieldwise_init
+struct _ExactL2WithNorms[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+    var left_norms: List[Float64]
+    var right_norms: Optional[List[Float64]]
+    var squared: Bool
+
+    def validate_features(self, n_features: Int) raises:
+        if n_features <= 0:
+            raise Error("ValueError: empty feature space")
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        var right = self.right_norms.value()[j] if self.right_norms else self.left_norms[j]
+        var distance = (-2 * _row_dot(x, i, y, j) + self.left_norms[i]) + right
+        if not isfinite(distance):
+            raise Error("ValueError: pairwise distance overflow")
+        var rounded = max(Float64(0), distance).cast[Self.dtype]()
+        return Float64(rounded if self.squared else sqrt(rounded))
+
+
 def _metric[dtype: DType](
     name: String, options: Optional[TSNEMetricParams[dtype]], *, squared_euclidean: Bool = False,
 ) raises -> Metric[dtype]:
@@ -825,6 +884,9 @@ comptime _SQUARED_OPTION_ERROR = (
 )
 
 
+comptime _NORM_OPTION_ERROR = "ValueError: squared row norms require method='exact' and metric='l2'"
+
+
 def _squared_distances[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     *, n_jobs: Optional[Int] = None,
@@ -832,21 +894,39 @@ def _squared_distances[dtype: DType](
     if options and Bool(options.value().squared) and name not in ["l2", "euclidean", "nan_euclidean"]:
         raise Error(_SQUARED_OPTION_ERROR)
     var jobs = 1 if name in ["euclidean", "precomputed"] else _distance_jobs(n_jobs)
+    if options:
+        ref params = options.value()
+        if params._has_l2_norms():
+            if name != "l2":
+                raise Error(_NORM_OPTION_ERROR)
+            if params.p or params.w or params.V or params.VI or params.missing_values or params.distance or params.centered:
+                raise Error("ValueError: metric_params do not match the selected metric")
+            var left = _l2_row_norms(X, params.X_norm_squared)
+            var right: Optional[List[Float64]] = None
+            # The serial self-query uses the left norms on both sides.
+            # Validate any supplied right norms even when the oracle ignores them.
+            if jobs > 1 or Bool(params.Y_norm_squared):
+                right = _l2_row_norms(X, params.Y_norm_squared)
+            if jobs == 1:
+                var kernel = _ExactL2WithNorms[dtype](left^, None, params.squared.or_else(False))
+                return _dense_squared_distances(kernel, X, name, jobs)
+            var kernel = _ExactL2WithNorms[dtype](left^, right^, params.squared.or_else(False))
+            return _dense_squared_distances[symmetric=False](kernel, X, name, jobs)
     var callback = _metric_callback(name, options)
     if callback:
-        return _symmetric_squared_distances(
+        return _dense_squared_distances(
             _CallableDistance[dtype](callback.value()), X, name, jobs,
         )
     var correlation = _weighted_correlation(name, options)
     if correlation:
         ref kernel = correlation.value()
         kernel.validate_features(X.shape[1])
-        return _symmetric_squared_distances(kernel, X, name, jobs)
+        return _dense_squared_distances(kernel, X, name, jobs)
     var boolean_distance = _weighted_boolean_distance(name, options)
     if boolean_distance:
         ref kernel = boolean_distance.value()
         kernel.validate_features(X.shape[1])
-        return _symmetric_squared_distances(kernel, X, name, jobs)
+        return _dense_squared_distances(kernel, X, name, jobs)
     var n = X.shape[0]
     if name == "precomputed":
         var squared = zeros[DType.float32](Shape(n, n))
@@ -871,7 +951,7 @@ def _squared_distances[dtype: DType](
         else:
             ratio = _ExactRatioDistance[dtype](name, None)
         ratio.validate_features(X.shape[1])
-        return _symmetric_squared_distances(ratio, X, name, jobs)
+        return _dense_squared_distances(ratio, X, name, jobs)
 
     # SciPy's exact pairwise path accepts "matching" as an alias for Hamming.
     # NearestNeighbors does not accept the alias in the Barnes–Hut path.
@@ -880,7 +960,7 @@ def _squared_distances[dtype: DType](
     if hamming:
         ref kernel = hamming.value()
         kernel.validate_features(X.shape[1])
-        return _symmetric_squared_distances(kernel, X, name, jobs)
+        return _dense_squared_distances(kernel, X, name, jobs)
     if (name == "chebyshev" or name == "sqeuclidean") and options:
         ref params = options.value()
         if params.w:
@@ -889,21 +969,21 @@ def _squared_distances[dtype: DType](
             if name == "chebyshev":
                 var chebyshev = Metric[dtype]("minkowski", p=inf[DType.float64](), w=params.w)
                 chebyshev.validate_features(X.shape[1])
-                return _symmetric_squared_distances(chebyshev, X, name, jobs)
+                return _dense_squared_distances(chebyshev, X, name, jobs)
             var squared_euclidean = _WeightedSquaredEuclidean[dtype](_feature_weights(params.w.value()))
             squared_euclidean.validate_features(X.shape[1])
-            return _symmetric_squared_distances(squared_euclidean, X, name, jobs)
+            return _dense_squared_distances(squared_euclidean, X, name, jobs)
     var kernel = _metric(metric_name, options, squared_euclidean=True)
     kernel.validate_features(X.shape[1])
     if name == "nan_euclidean" and options and options.value().squared.or_else(False):
         # TSNE has already checked finite inputs, so a NaN sentinel matches no feature.
         var squared_kernel = _ExactSquaredNanEuclidean[dtype](Float64(kernel.missing_values.cast[dtype]()))
-        return _symmetric_squared_distances(squared_kernel, X, name, jobs)
+        return _dense_squared_distances(squared_kernel, X, name, jobs)
     kernel = kernel.self_query_metric(X)
-    return _symmetric_squared_distances(kernel, X, name, jobs)
+    return _dense_squared_distances(kernel, X, name, jobs)
 
 
-def _squared_distance_rows[M: DenseMetric](
+def _squared_distance_rows[M: DenseMetric, symmetric: Bool](
     kernel: M, X: NDArray[M.dtype], name: String,
     output: MutPointer[Float32, _], first: Int, step: Int,
     round_before_squaring: Bool,
@@ -911,7 +991,10 @@ def _squared_distance_rows[M: DenseMetric](
     var n = X.shape[0]
     var include_diagonal = name == "callable"
     for i in range(first, n, step):
-        for j in range(i if include_diagonal else i + 1, n):
+        var start = (i if include_diagonal else i + 1) if symmetric else 0
+        for j in range(start, n):
+            if not symmetric and i == j:
+                continue
             var distance = kernel.distance(X, i, X, j)
             var value = Float32(distance)
             if round_before_squaring:
@@ -922,10 +1005,11 @@ def _squared_distance_rows[M: DenseMetric](
             if not isfinite(value) or distance < 0:
                 raise Error("ValueError: TSNE requires finite nonnegative squared distances")
             output[unsafe_offset=i * n + j] = value
-            output[unsafe_offset=j * n + i] = value
+            comptime if symmetric:
+                output[unsafe_offset=j * n + i] = value
 
 
-def _symmetric_squared_distances[M: DenseMetric](
+def _dense_squared_distances[M: DenseMetric, //, symmetric: Bool = True](
     kernel: M, X: NDArray[M.dtype], name: String, jobs: Int,
 ) raises -> NDArray[DType.float32]:
     var n = X.shape[0]
@@ -940,16 +1024,16 @@ def _symmetric_squared_distances[M: DenseMetric](
         ]
     var workers = min(n, jobs)
     if workers <= 1:
-        _squared_distance_rows(kernel, X, name, output, 0, 1, round_before_squaring)
+        _squared_distance_rows[symmetric=symmetric](kernel, X, name, output, 0, 1, round_before_squaring)
         return squared^
 
     var errors = List[Optional[String]](length=workers, fill=None)
     var error_slots = errors.unsafe_ptr()
-    # The smaller row index owns both cells of each pair. Interleaving
-    # rows balances the triangle without locks or per-worker matrices.
+    # Interleaving rows balances the triangle for symmetric metrics. Each
+    # worker owns its output slots without locks or per-worker matrices.
     def work(worker: Int) {kernel, X, name, output, workers, round_before_squaring, error_slots}:
         try:
-            _squared_distance_rows(
+            _squared_distance_rows[symmetric=symmetric](
                 kernel, X, name, output, worker, workers, round_before_squaring,
             )
         except error:
@@ -1012,6 +1096,8 @@ def _neighbor_probabilities[dtype: DType](
 ) raises -> List[_Pair]:
     if options and Bool(options.value().squared):
         raise Error(_SQUARED_OPTION_ERROR)
+    if options and options.value()._has_l2_norms():
+        raise Error(_NORM_OPTION_ERROR)
     var jobs = _distance_jobs(n_jobs)
     var workers = 1 if name == "precomputed" else jobs
     var callback = _metric_callback(name, options)

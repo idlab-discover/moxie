@@ -45,6 +45,8 @@ def _pairwise[dtype: DType](
         raise Error("ValueError: MDS does not support the centered metric parameter")
     if options and Bool(options.value().squared):
         raise Error("ValueError: MDS does not support the squared metric parameter")
+    if options and options.value()._has_l2_norms():
+        raise Error("ValueError: MDS does not support cached squared row norms")
     if name == "precomputed":
         _validate_dissimilarities(X)
         return X.copy()

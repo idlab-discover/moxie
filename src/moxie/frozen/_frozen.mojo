@@ -34,6 +34,7 @@ from moxie._pipeline_contracts import PipelineSlice, PipelineSteps, _SliceBound
 from moxie.compose._base import NamedColumnTransformers
 from moxie.metadata_routing import (
     ClassesRequest,
+    FitMetadataRequestProvider,
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
     MetadataRequest,
@@ -135,6 +136,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     DensityMixin where conforms_to(E, DensityMixin),
     EstimatorTagsProvider where conforms_to(E, EstimatorTagsProvider),
     FeatureNamesOut where conforms_to(E, FeatureNamesOut),
+    FitMetadataRequestProvider where conforms_to(E, FitMetadataRequestProvider),
     FitScoreMetadataRequestProvider where conforms_to(
         E, FitScoreMetadataRequestProvider
     ),
@@ -304,6 +306,12 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         var tags = get_tags(self._estimator[])
         tags._skip_test = True
         return tags
+
+    def get_metadata_routing(self) -> SampleWeightRequest where conforms_to(
+        Self.E, FitMetadataRequestProvider
+    ):
+        """Return the child's fit-only sample-weight request."""
+        return self._estimator[].get_metadata_routing()
 
     def get_metadata_routing(self) -> FitScoreMetadataRequest where conforms_to(
         Self.E, FitScoreMetadataRequestProvider

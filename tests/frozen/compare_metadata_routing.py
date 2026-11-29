@@ -35,6 +35,10 @@ def main():
                     "--", *files], check=True)
     Frozen = load("sklearn._moxie_metadata_frozen", source / files[0]).FrozenEstimator
     Isotonic = load("sklearn._moxie_metadata_isotonic", source / files[1]).IsotonicRegression
+    FitOnlyScaler = load(
+        "sklearn.preprocessing._moxie_metadata_scaler",
+        source / "sklearn/preprocessing/_data.py",
+    ).StandardScaler
     GaussianNB = load(
         "sklearn._moxie_metadata_naive_bayes", source / "sklearn/naive_bayes.py"
     ).GaussianNB
@@ -74,6 +78,16 @@ def main():
             "prediction": str(nested.predict(X)[1]),
             "weighted_score": str(nested.score(X, changed, **routed.frozenestimator.score)),
         }
+
+        scaler = FitOnlyScaler().set_fit_request(sample_weight="scaler_fit_weights")
+        nested_scaler = Frozen(clone(Frozen(scaler)))
+        fit_only_alias = nested_scaler.get_metadata_routing().fit.requests["sample_weight"]
+        pipeline = make_pipeline(nested_scaler, LinearDiscriminantAnalysis())
+        routed = process_routing(pipeline, "fit", **{fit_only_alias: [1.0, 2.0]})
+        expected["fit_only_alias"] = fit_only_alias
+        expected["fit_only_weights"] = " ".join(
+            str(value) for value in routed.frozenestimator.fit["sample_weight"]
+        )
 
         features = np.array([[-3.0], [-2.0], [-1.0], [1.0], [2.0], [3.0]])
         labels = [0, 0, 0, 1, 1, 1]
@@ -144,7 +158,7 @@ def main():
         )
     for key in ("prediction", "weighted_score"):
         actual[key] = str(float(actual[key]))
-    for key in ("partial_fit_first_counts", "partial_fit_second_counts"):
+    for key in ("fit_only_weights", "partial_fit_first_counts", "partial_fit_second_counts"):
         actual[key] = " ".join(str(float(value)) for value in actual[key].split())
     assert actual == expected, (actual, expected)
     print(f"Passed {len(expected)} exact routing comparisons and "

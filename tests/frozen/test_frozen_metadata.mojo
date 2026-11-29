@@ -8,6 +8,7 @@ from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
 from moxie.isotonic import IsotonicRegression
 from moxie.metadata_routing import (
+    FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
@@ -24,6 +25,46 @@ def consume_requests[M: FitScoreMetadataRequestProvider](model: M):
     var requests = model.get_metadata_routing()
     print("fit_alias", requests.fit.requested_name().or_else(""))
     print("score_alias", requests.score.requested_name().or_else(""))
+
+
+def resolve_fit_only_request[M: FitMetadataRequestProvider](
+    model: M, metadata: Dict[String, NDArray[DType.float64]],
+) raises -> Optional[NDArray[DType.float64]]:
+    return model.get_metadata_routing().route(metadata)
+
+
+def check_fit_only_request() raises:
+    comptime assert not conforms_to(
+        FrozenEstimator[IsotonicRegression[]], FitMetadataRequestProvider
+    )
+    var frozen = FrozenEstimator(StandardScaler())
+    var metadata = Dict[String, NDArray[DType.float64]]()
+    metadata["sample_weight"] = array[DType.float64]([1.0, 2.0], [2])
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = resolve_fit_only_request(frozen, metadata)
+
+    var configured = StandardScaler()
+    _ = configured.set_fit_request(sample_weight="scaler_fit_weights")
+    _ = frozen.set_params(estimator=configured^)
+    var nested = FrozenEstimator(clone(frozen))
+    assert_false(nested.__sklearn_is_fitted__())
+    assert_false(Bool(resolve_fit_only_request(nested, metadata)))
+    var snapshot = nested.get_metadata_routing()
+    var alias_name = snapshot.requested_name().or_else("")
+    assert_equal(alias_name, "scaler_fit_weights")
+    snapshot.set(False)
+    metadata[alias_name] = array[DType.float64]([1.0, 2.0], [2])
+
+    var replacement = StandardScaler()
+    _ = replacement.set_fit_request(sample_weight=False)
+    _ = frozen.set_params(estimator=replacement^)
+    assert_false(Bool(resolve_fit_only_request(frozen, metadata)))
+    var weights = resolve_fit_only_request(nested, metadata)
+    assert_true(Bool(weights))
+    var values = weights.value().tolist()
+    assert_equal(values, [1.0, 2.0])
+    print("fit_only_alias", alias_name)
+    print("fit_only_weights", values[0], values[1])
 
 
 def check_transform_request() raises:
@@ -175,6 +216,7 @@ def check_partial_fit_requests() raises:
 
 
 def main() raises:
+    check_fit_only_request()
     check_transform_request()
     check_predict_request()
     check_partial_fit_requests()

@@ -8,6 +8,7 @@ loadings is the sign-flipped rotation. Noise variances, the log-likelihood
 trace, covariance, precision and scores are sign-invariant and compared directly.
 Both implementations run EM in Float64 (the reference casts Float32 input).
 """
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -18,7 +19,8 @@ from oracle import ROOT, REVISION, load_pinned, run_native, assert_close, align_
 
 module = load_pinned("sklearn/decomposition/_factor_analysis.py")
 Reference = module.FactorAnalysis
-DRIVER = ROOT / "builds/factor_analysis_driver"
+Reference.fit_transform = load_pinned("sklearn/base.py").TransformerMixin.fit_transform
+DRIVER = Path(os.environ.get("MOXIE_FA_DRIVER", ROOT / "builds/factor_analysis_driver"))
 # EM compounds the rounding of two different SVD kernels over many sweeps; the
 # fixed point is well conditioned, so a 1e-7 relative/absolute bound (scaled by
 # the data magnitude for data-unit quantities) still detects any formula change.
@@ -26,19 +28,30 @@ TOL = 1e-7
 count = 0
 
 
-def compare(x, k, method="randomized", rotation=None, max_iter=1000, tol=1e-2, power=3, seed=0, psi=None):
+def compare(x, k, method="randomized", rotation=None, max_iter=1000, tol=1e-2, power=3, seed=0, psi=None,
+            *, copy=True, inplace=False):
     global count
-    reference = Reference(k, svd_method=method, rotation=rotation, max_iter=max_iter, tol=tol,
+    reference = Reference(k, copy=copy, svd_method=method, rotation=rotation, max_iter=max_iter, tol=tol,
                           iterated_power=power, random_state=seed, noise_variance_init=psi)
+    work = x.copy()
     with warnings.catch_warnings(record=True) as fit_warnings:
         warnings.simplefilter("always")
-        expected_z = reference.fit_transform(x)
+        expected_z = reference.fit_transform(work)
     psi_matrix = np.ones((1, x.shape[1])) if psi is None else np.asarray(psi, dtype=np.float64)[None, :]
     # A separate batch with values distinct from the training rows.
     held_out = (x[:3] * 0.75 + 0.5).astype(x.dtype)
     got = run_native(DRIVER, x.dtype, [x, psi_matrix, held_out], -1 if k is None else k, method, rotation or "none",
-                     max_iter, tol, power, seed, int(psi is not None))
-    label = f"{x.dtype} {x.shape} {k=} {method} {rotation} {max_iter=} {tol=} {power=}"
+                     max_iter, tol, power, seed, int(psi is not None), int(copy), int(inplace))
+    label = f"{x.dtype} {x.shape} {k=} {method} {rotation} {max_iter=} {tol=} {power=} {copy=} {inplace=}"
+    # Float64 copy=False leaves the caller's buffer centered. The two mean
+    # reductions can round differently, so compare at the rounding scale.
+    if inplace and not copy and x.dtype == np.float64:
+        assert not np.array_equal(work, x)
+        assert not np.allclose(expected_z, reference.transform(x))
+        np.testing.assert_allclose(got["input"].reshape(x.shape), work, rtol=0, atol=2e-14, err_msg=label)
+    else:
+        np.testing.assert_array_equal(work, x, err_msg=label)
+        np.testing.assert_array_equal(got["input"].reshape(x.shape), work, err_msg=label)
     assert int(got["n_iter"][0]) == reference.n_iter_, (label, got["n_iter"], reference.n_iter_)
     expected_warning_count = sum(w.category.__name__ == "ConvergenceWarning" for w in fit_warnings)
     assert int(got["fit_warning_count"][0]) == expected_warning_count, (label, got["fit_warning_count"], fit_warnings)
@@ -92,4 +105,9 @@ for dtype in (np.float64, np.float32):
     compare((rng.normal(size=(30, 5)) * 1e3).astype(dtype), 2, "lapack")
     compare(x, 2, "lapack", max_iter=1)
     compare(x, 2, "lapack", max_iter=2, tol=1e6)
+    # Nonzero means make projecting the centered vs original input observable.
+    shifted = x + np.array([2, 3, 4, 5], dtype=dtype)
+    compare(shifted, 1, "lapack", copy=False, inplace=True)
+    compare(shifted, 2, "randomized", copy=False, inplace=True)
+    compare(shifted, 2, "randomized", copy=True, inplace=True)
 print(f"PASS: {count} dense FactorAnalysis cases against local sklearn {REVISION}")

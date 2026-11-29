@@ -1,5 +1,6 @@
 """Drive public dense spectral clustering and verify native lifecycle contracts."""
 
+from std.math import abs
 from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
@@ -28,6 +29,22 @@ def _wrong_shape(
     x: NDArray[DType.float64], params: Optional[KernelParameters],
 ) raises -> NDArray[DType.float64]:
     return x.copy()
+
+
+def _row_affinity(
+    x: NDArray[DType.float64], i: Int, j: Int, params: Optional[KernelParameters],
+) raises -> Float64:
+    var scale = params.value()["scale"][Float64]
+    var distance = Float64(0)
+    for column in range(x.shape[1]):
+        distance += abs(x.item(i, column) - x.item(j, column))
+    return 1 / (1 + scale * distance) + 0.01 * (x.item(i, 0) - x.item(j, 0))
+
+
+def _nonfinite_affinity(
+    x: NDArray[DType.float64], i: Int, j: Int, params: Optional[KernelParameters],
+) raises -> Float64:
+    return Float64("nan")
 
 
 def _kernel_params(scale: Float64) -> KernelParameters:
@@ -138,6 +155,33 @@ def _contracts[dtype: DType]() raises:
     _ = callback_clone.set_params(callback_params).fit(x)
     assert_true(callback_clone.affinity_matrix_.value().item(0, 5) > weight)
 
+    var row_model = SpectralClustering[dtype](
+        2, eigen_solver="dense", affinity="callable", affinity_kernel=_row_affinity,
+        kernel_params=_kernel_params(2), assign_labels="cluster_qr",
+    )
+    var row_clone = clone(row_model)
+    assert_false(row_clone.__sklearn_is_fitted__())
+    _ = row_clone.fit(x)
+    var row_weight = row_clone.affinity_matrix_.value().item(0, 5)
+    assert_equal(row_clone.affinity_matrix_.value().item(5, 0), row_weight)
+    assert_equal(row_clone.affinity_matrix_.value().item(5, 5), 1)
+    assert_equal(row_clone.get_n_features_in(), 1)
+    var previous_label = row_clone.labels_.unsafe_get(5)
+    assert_true(previous_label != row_clone.labels_.unsafe_get(0))
+    _ = row_clone.set_params(affinity_function=_scaled_affinity)
+    with assert_raises(contains="requires exactly one"):
+        _ = row_clone.fit(x)
+    _ = row_clone.set_params(affinity_function=None, affinity_kernel=_nonfinite_affinity)
+    with assert_raises(contains="nonfinite callable result"):
+        _ = row_clone.fit(x)
+    assert_equal(row_clone.affinity_matrix_.value().item(0, 5), row_weight)
+    assert_equal(row_clone.labels_.unsafe_get(5), previous_label)
+    _ = row_clone.set_params(affinity_kernel=None)
+    with assert_raises(contains="requires exactly one"):
+        _ = row_clone.fit(x)
+    _ = row_clone.set_params(affinity="rbf").fit(x)
+    assert_true(row_clone.affinity_matrix_.value().item(0, 5) < row_weight)
+
 
 def _compare[dtype: DType]() raises:
     var args = argv()
@@ -183,13 +227,16 @@ def _compare[dtype: DType]() raises:
         return
 
     var model = SpectralClustering[dtype](
-        clusters, affinity=affinity, n_components=components, eigen_solver=solver,
+        clusters, affinity="callable" if affinity == "row_callable" else affinity,
+        n_components=components, eigen_solver=solver,
         random_state=seed, n_init=n_init, assign_labels=assignment, gamma=gamma,
         degree=degree, coef0=coef0,
         kernel_params=_kernel_params(gamma),
     )
     if affinity == "callable":
         _ = model.set_params(affinity_function=_scaled_affinity)
+    elif affinity == "row_callable":
+        _ = model.set_params(affinity_kernel=_row_affinity)
     var labels = model.fit_predict(x)
     print(model.get_n_features_in(), len(model.fit_warnings))
     for warning in model.fit_warnings:

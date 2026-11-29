@@ -46,15 +46,24 @@ scale. Its Laplacian diagonal is zero with `"dense"` and one with the default
 or `"arpack"`. Negative degrees raise `ValueError`,
 including those produced by additive chi-squared on distinct valid rows.
 
-For a custom graph, pass `affinity="callable", affinity_function=build_graph`.
-The native function signature is
-`def(NDArray[DType.float64], Optional[KernelParameters]) thin raises -> NDArray[DType.float64]`.
-It receives the full promoted feature matrix once per fit in row order,
-together with `kernel_params`. Its result must be a finite square matrix with
-one row and column per input sample. The estimator takes a contiguous snapshot
-and applies the same symmetry and degree rules as for a precomputed graph.
-To clear the callback when switching to a named kernel,
-set `affinity_function=None` in the parameter record.
+For `affinity="callable"`, configure exactly one callback.
+
+- `affinity_kernel` implements scikit-learn's pairwise callable convention
+  through the native signature
+  `def(NDArray[DType.float64], Int, Int, Optional[KernelParameters]) thin raises -> Float64`.
+  The integers identify two rows in the borrowed, promoted feature matrix.
+  The estimator evaluates each upper-triangle pair once, mirrors its weight,
+  and then evaluates every diagonal entry. Each returned weight must be finite.
+- `affinity_function` builds the whole graph in one call. Its signature is
+  `def(NDArray[DType.float64], Optional[KernelParameters]) thin raises -> NDArray[DType.float64]`.
+  Its result must be a finite square matrix with one row and column per
+  input sample. The estimator takes a contiguous snapshot and applies the
+  same symmetry and degree rules as for a precomputed graph.
+
+Both callbacks receive `kernel_params`. Clear a callback with a named update
+such as `model.set_params(affinity="rbf", affinity_kernel=None)`. The pairwise
+path reuses kernel ridge's `RowKernel` and `pairwise_callable`, which avoid
+allocating individual row arrays.
 
 The embedding retains the first mode and applies sklearn's eigenvector sign
 rule. `n_components=None` selects `n_clusters`. The dense solver returns up to
@@ -108,9 +117,13 @@ two RNG streams start assignment at the same point. Precomputed
 affinities compare exactly. Named and callable kernel affinities use relative
 tolerance `2e-13` and absolute tolerance `2e-15` for differences in Float64
 norm/dot reduction and transcendental evaluation. The named and callable
-kernel fixtures use the same independent dense factorization as noisy moons.
+kernel fixtures for the dense solver use the same independent dense factorization as noisy moons.
 They exercise both input dtypes, negative-stride views, all three assignment
-methods, and nondefault `gamma`, `degree` and `coef0`.
+methods, and nondefault `gamma`, `degree` and `coef0`. The row callback
+fixture uses the default eigensolver and compares directly against scikit-learn.
+Its order-dependent weight tests upper-triangle evaluation and mirroring.
+The native contracts also check callback switching, unfitted clones, and
+preservation of fitted state when a callback returns NaN.
 Signed fixtures cover linear and cosine kernels, a precomputed graph with
 zero degree from cancellation, and rejection when normalization would
 take the square root of a negative degree.

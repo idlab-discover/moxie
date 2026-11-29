@@ -6,8 +6,8 @@ from std.math import isfinite
 
 from numojo import NDArray, Shape, empty
 from moxie._feature_metadata import InputFeatureCount
-from moxie._kernel_ridge._api import KernelParameters
-from moxie._kernel_ridge._kernels import pairwise, validate_kernel
+from moxie._kernel_ridge._api import KernelParameters, ParameterUpdate
+from moxie._kernel_ridge._kernels import RowKernel, pairwise, pairwise_callable, validate_kernel
 from moxie._kernel_ridge._validation import dense_cast
 from moxie._multiclass_contracts import PairwiseInput
 from moxie._random import RandomState, check_random_state
@@ -22,6 +22,31 @@ from moxie.warnings import FitWarning
 comptime _AffinityFunction = def(
     NDArray[DType.float64], Optional[KernelParameters],
 ) thin raises -> NDArray[DType.float64]
+
+comptime _AffinityKernel = def(
+    NDArray[DType.float64], Int, Int, Optional[KernelParameters],
+) thin raises -> Float64
+
+
+@fieldwise_init
+struct _SpectralRowKernel(RowKernel):
+    """Bridge the pairwise engine's same-data path to a single-matrix callback."""
+
+    var function: _AffinityKernel
+
+    def evaluate[dtype: DType](
+        self, X: NDArray[dtype], i: Int, Y: NDArray[dtype], j: Int,
+    ) raises -> Scalar[dtype]:
+        return self.evaluate_with_params(X, i, Y, j, None)
+
+    def evaluate_with_params[dtype: DType](
+        self, X: NDArray[dtype], i: Int, Y: NDArray[dtype], j: Int,
+        params: Optional[KernelParameters],
+    ) raises -> Scalar[dtype]:
+        comptime if dtype == DType.float64:
+            return self.function(rebind[NDArray[DType.float64]](X), i, j, params).cast[dtype]()
+        else:
+            raise Error("TypeError: spectral affinity kernels require Float64 features")
 
 
 struct SpectralClusteringParams(Copyable, Movable):
@@ -43,6 +68,7 @@ struct SpectralClusteringParams(Copyable, Movable):
     var n_jobs: Optional[Int]
     var verbose: Bool
     var affinity_function: Optional[_AffinityFunction]
+    var affinity_kernel: Optional[_AffinityKernel]
 
     def __init__(
         out self, n_clusters: Int, var eigen_solver: Optional[String],
@@ -52,6 +78,7 @@ struct SpectralClusteringParams(Copyable, Movable):
         coef0: Float64, var kernel_params: Optional[KernelParameters],
         n_jobs: Optional[Int], verbose: Bool,
         affinity_function: Optional[_AffinityFunction] = None,
+        affinity_kernel: Optional[_AffinityKernel] = None,
     ):
         self.n_clusters = n_clusters
         self.eigen_solver = eigen_solver^
@@ -69,6 +96,7 @@ struct SpectralClusteringParams(Copyable, Movable):
         self.n_jobs = n_jobs
         self.verbose = verbose
         self.affinity_function = affinity_function
+        self.affinity_kernel = affinity_kernel
 
     def _validate(self) raises -> Bool:
         if self.n_clusters < 1 or self.n_components.or_else(1) < 1:
@@ -86,11 +114,14 @@ struct SpectralClusteringParams(Copyable, Movable):
                 "NotImplementedError: spectral nearest-neighbor affinity requires sparse graphs"
             )
         if self.affinity == "callable":
-            if not self.affinity_function:
-                raise Error("ValueError: affinity='callable' requires affinity_function")
+            if Bool(self.affinity_function) == Bool(self.affinity_kernel):
+                raise Error(
+                    "ValueError: affinity='callable' requires exactly one of "
+                    "affinity_function and affinity_kernel"
+                )
         else:
-            if self.affinity_function:
-                raise Error("ValueError: affinity_function requires affinity='callable'")
+            if self.affinity_function or self.affinity_kernel:
+                raise Error("ValueError: affinity callbacks require affinity='callable'")
             validate_kernel(self.affinity)
         return _validate_solver(self.eigen_solver, self.eigen_tol, self.random_state)
 
@@ -120,12 +151,14 @@ struct SpectralClustering[dtype: DType = DType.float64](
         kernel_params: Optional[KernelParameters] = None,
         n_jobs: Optional[Int] = None, verbose: Bool = False,
         affinity_function: Optional[_AffinityFunction] = None,
+        affinity_kernel: Optional[_AffinityKernel] = None,
     ) raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
         self.params = Self.Params(
             n_clusters, eigen_solver.copy(), n_components, random_state, n_init,
             gamma, affinity.copy(), n_neighbors, eigen_tol, assign_labels.copy(),
             degree, coef0, kernel_params.copy(), n_jobs, verbose, affinity_function,
+            affinity_kernel,
         )
         self.labels_ = empty[DType.int64](Shape(0))
         self.affinity_matrix_ = None
@@ -153,7 +186,8 @@ struct SpectralClustering[dtype: DType = DType.float64](
         coef0: Optional[Float64] = None,
         kernel_params: Optional[Optional[KernelParameters]] = None,
         n_jobs: Optional[Optional[Int]] = None, verbose: Optional[Bool] = None,
-        affinity_function: Optional[_AffinityFunction] = None,
+        affinity_function: ParameterUpdate[_AffinityFunction] = ParameterUpdate[_AffinityFunction](),
+        affinity_kernel: ParameterUpdate[_AffinityKernel] = ParameterUpdate[_AffinityKernel](),
     ) raises -> ref[self] Self:
         self.params.n_clusters = n_clusters.or_else(self.params.n_clusters)
         self.params.n_init = n_init.or_else(self.params.n_init)
@@ -178,8 +212,10 @@ struct SpectralClustering[dtype: DType = DType.float64](
             self.params.kernel_params = kernel_params.value().copy()
         if n_jobs:
             self.params.n_jobs = n_jobs.value()
-        if affinity_function:
-            self.params.affinity_function = affinity_function
+        if affinity_function.supplied:
+            self.params.affinity_function = affinity_function.value
+        if affinity_kernel.supplied:
+            self.params.affinity_kernel = affinity_kernel.value
         return self
 
     def __sklearn_clone__(self) raises -> Self:
@@ -241,7 +277,12 @@ struct SpectralClustering[dtype: DType = DType.float64](
                     "UserWarning",
                     "The spectral clustering API has changed. ``fit``now constructs an affinity matrix from data. To use a custom affinity matrix, set ``affinity=precomputed``.",
                 ))
-            if params.affinity_function:
+            if params.affinity_kernel:
+                affinity = pairwise_callable(
+                    input, input, _SpectralRowKernel(params.affinity_kernel.value()),
+                    same_data=True, params=params.kernel_params,
+                )
+            elif params.affinity_function:
                 var callback = params.affinity_function.value()
                 var graph = callback(input, params.kernel_params)
                 if (

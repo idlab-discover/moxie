@@ -39,6 +39,9 @@ values, allowing rounding in the exponential and division.
 On the locked toolchain, 129 Float32 logits from -8 through 8 in increments
 of one eighth compare exactly. The grid includes negative logits that round
 differently when the reciprocal is evaluated using a sign split.
+All 2,001 Float64 logits from `-1000 / 127` through `1000 / 127`, spaced by
+`1 / 127`, also compare exactly on the locked toolchain. The previous
+Numax Float64 exponential differed from the oracle at 73 of those logits.
 
 The Float64 tanh activation uses the CPU libm operation exposed by
 [`llvm.tanh`](https://llvm.org/docs/LangRef.html#llvm-tanh-intrinsic).

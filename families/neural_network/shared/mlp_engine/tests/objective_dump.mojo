@@ -165,6 +165,14 @@ def dump_logistic_tails[dtype: DType]() raises:
     for i in range(probabilities.size):
         print(Float64(probabilities.unsafe_get(i)))
 
+def dump_logistic_grid[dtype: DType](radius: Int, divisor: Int) raises:
+    var logits = zeros[dtype](Shape(2 * radius + 1, 1))
+    for i in range(logits.size):
+        logits.unsafe_set(i, Scalar[dtype](i - radius) / Scalar[dtype](divisor))
+    _activate(logits, "logistic")
+    for i in range(logits.size):
+        print(Float64(logits.unsafe_get(i)))
+
 
 def dump_hidden_activation_edges[dtype: DType]() raises:
     var activated = zeros[dtype](Shape(1, 1))
@@ -462,12 +470,8 @@ def main() raises:
             check[DType.float64](hidden, kind)
     dump_logistic_tails[DType.float32]()
     dump_logistic_tails[DType.float64]()
-    var logits = zeros[DType.float32](Shape(129, 1))
-    for i in range(logits.size):
-        logits.unsafe_set(i, Float32(i - 64) / 8)
-    _activate(logits, "logistic")
-    for i in range(logits.size):
-        print(Float64(logits.unsafe_get(i)))
+    dump_logistic_grid[DType.float32](64, 8)
+    dump_logistic_grid[DType.float64](1000, 127)
     dump_hidden_activation_edges[DType.float32]()
     dump_hidden_activation_edges[DType.float64]()
     dump_float64_tanh()

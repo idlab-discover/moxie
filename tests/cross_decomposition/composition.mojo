@@ -12,8 +12,9 @@ default 5-fold cross_val_score and GridSearchCV with the estimator's own R^2
 """
 from numojo import Item, NDArray, Shape, zeros
 from std.math import abs, cos, sin
+from std.utils import Variant
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFeatureCount
 from moxie.compose import ColumnEntry, ColumnTable, make_column_transformer
 from moxie.cross_decomposition import CrossDecompositionTransformer, PLSRegression, PLSCanonical, CCA, PLSSVD, TableProjection
@@ -89,8 +90,11 @@ def scaled_pls[dtype: DType](q: Int) raises:
     same(pipe.predict(x), pls.predict(zt))
     var labeled = pipe.fit_transform_table(x, y.copy())
     same(labeled.values(), pls.transform(zt))
+    comptime Table = ColumnTable[DType.float64]
     var configured = pipe.estimator.transform_output(zt)
-    same(configured[ColumnTable[DType.float64]].values(), labeled.values())
+    same(configured[Table].values(), labeled.values())
+    var configured_training = pipe.set_output(transform="table").fit_transform_output(x, y.copy())
+    same(configured_training[Table].values(), labeled.values())
     same(labeled.values(), pipe.transform_table(x).values())
     assert_equal(labeled.schema().names[0], "plsregression0")
     same(pipe.predict(x), pls.predict(zt))
@@ -262,6 +266,71 @@ def labeled_step[E: LabeledTransformer & Deinitable](
         print("projection", name + "Direct", values.unsafe_get(i))
 
 
+def configured_pipeline[
+    P: ConfigurableTransformOutput & Copyable & Deinitable,
+](var pipe: P, name: String, outputs: Int) raises where P.Input == Dense and P.Target == Dense:
+    comptime Table = ColumnTable[DType.float64]
+    comptime Output = Variant[Dense, Table]
+    var x = data[DType.float64](53, 4)
+    var target = Optional(targets(x, outputs))
+    var no_target = Optional[Dense]()
+    ref input = rebind[P.Input](x)
+    ref training_target = rebind[Optional[P.Target]](target)
+    with assert_raises(contains="NotFittedError"):
+        _ = rebind_var[Output](pipe.transform_output(input))
+    with assert_raises(contains="requires y"):
+        _ = rebind_var[Output](pipe.fit_transform_output(input, rebind[Optional[P.Target]](no_target)))
+    assert_false(pipe.__sklearn_is_fitted__())
+
+    var dense = rebind_var[Output](pipe.fit_transform_output(input, training_target))
+    assert_true(dense.isa[Dense]())
+    _ = pipe.set_output(transform="table").set_output()
+    var table = rebind_var[Output](pipe.transform_output(input))
+    assert_true(table.isa[Table]())
+    same(table[Table].values(), dense[Dense])
+
+    var fresh = clone(pipe)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var training = rebind_var[Output](fresh.fit_transform_output(input, training_target))
+    assert_true(training.isa[Table]())
+    same(training[Table].values(), table[Table].values())
+    var names: List[String] = [name.lower() + "0", name.lower() + "1"]
+    assert_equal(training[Table].schema().names, names)
+    assert_equal(table[Table].schema().names, names)
+    ref values = training[Table].values()
+    for i in range(values.size):
+        print("projection", name + "Configured", values.unsafe_get(i))
+
+    _ = fresh.set_output(transform="default")
+    var reset = rebind_var[Output](fresh.transform_output(input))
+    assert_true(reset.isa[Dense]())
+    same(reset[Dense], dense[Dense])
+
+
+def configured_plssvd() raises:
+    comptime Table = ColumnTable[DType.float64]
+    var x = data[DType.float64](53, 4)
+    var y = targets(x, 2)
+    # Use the same standardized fixture as the terminal Pipeline estimators.
+    var scaler = StandardScaler()
+    var scaled = scaler.fit_transform(x)
+    var target = Optional(y^)
+    var model = PLSSVD(2)
+    with assert_raises(contains="requires y"):
+        _ = model.fit_transform_output(scaled)
+    var dense = model.fit_transform_output(scaled, target)
+    assert_true(dense.isa[Dense]())
+    same(dense[Dense], model.transform(scaled))
+    _ = model.set_output(transform="table")
+    var training = model.fit_transform_output(scaled, target)
+    assert_true(training.isa[Table]())
+    assert_equal(training[Table].schema().names, ["plssvd0", "plssvd1"])
+    ref values = training[Table].values()
+    same(values, dense[Dense])
+    for i in range(values.size):
+        print("projection", "PLSSVDConfigured", values.unsafe_get(i))
+
+
 def forward_labeled_projection() raises:
     var x = data[DType.float64](53, 4)
     var y = targets(x, 0)
@@ -366,6 +435,12 @@ def main() raises:
     labeled_step(PLSCanonical(2, algorithm="svd"), "PLSCanonical", 2)
     labeled_step(CCA(2), "CCA", 2)
     labeled_step(PLSSVD(2), "PLSSVD", 2)
+    configured_pipeline(make_pipeline(StandardScaler(), PLS(2)), "PLSRegression", 0)
+    configured_pipeline(
+        make_pipeline(StandardScaler(), PLSCanonical(2, algorithm="svd")), "PLSCanonical", 2,
+    )
+    configured_pipeline(make_pipeline(StandardScaler(), CCA(2)), "CCA", 2)
+    configured_plssvd()
     forward_labeled_projection()
     unfitted_and_plssvd()
     cloned_pipeline()

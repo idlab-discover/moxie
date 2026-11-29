@@ -1,6 +1,7 @@
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from moxie._labels import StringTarget
+from moxie._random import RandomState
 from moxie.base import clone
 from moxie.metrics._classification import accuracy_score
 from moxie.model_selection import FixedThresholdClassifier, IndexSplit, ThresholdCVResults, TunedThresholdClassifierCV
@@ -31,6 +32,17 @@ def emit(name: String, results: ThresholdCVResults, cutoff: Float64, score: Floa
     for point in range(results.thresholds.size):
         print(name, results.thresholds[Item(point)], results.scores[Item(point)])
     print(name + "_best", cutoff, score)
+
+def emit_fractional(
+    name: String, model: TunedThresholdClassifierCV[GaussianNB[StringDomain]],
+    X: NDArray[DType.float64],
+) raises:
+    emit(name, model.cv_results_(), model.best_threshold_(), model.best_score_())
+    var response = model.predict_proba(X)
+    var labels = model.predict(X)
+    for row in range(X.shape[0]):
+        print(name + "_refit", response[Item(row, 1)])
+        print(name + "_predict", Int(labels.get(row) == "zebra"))
 
 
 def probability_cases(folds: List[IndexSplit]) raises:
@@ -79,6 +91,8 @@ def probability_cases(folds: List[IndexSplit]) raises:
         print("explicit_refit", train_response[Item(row, 0)])
         print("explicit_predict", Int(reversed_predictions.get(row) == "zebra"))
 
+    fractional_cases(X, y, fit_weights, score_weights)
+
     var defaults = TunedThresholdClassifierCV(GaussianNB[StringDomain](), store_cv_results=True)
     _ = defaults.fit(X, y, sample_weight=fit_weights)
     emit("default", defaults.cv_results_(), defaults.best_threshold_(), defaults.best_score_())
@@ -117,6 +131,57 @@ def probability_cases(folds: List[IndexSplit]) raises:
     with assert_raises(contains="sample index out of bounds"):
         single[0].test[Item(0)] = 12
         _ = model._fit_tuned_threshold[DType.float64, True](X, y, single, string_accuracy)
+
+
+def fractional_cases(
+    X: NDArray[DType.float64], y: StringTarget,
+    fit_weights: List[Float64], score_weights: NDArray[DType.float64],
+) raises:
+    var tuner = TunedThresholdClassifierCV(
+        GaussianNB[StringDomain](), cv=0.4, random_state=42,
+        refit=False, thresholds=9, scoring=string_accuracy, store_cv_results=True,
+    )
+    var fresh = clone(tuner)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var params = fresh.get_params()
+    assert_equal(params.random_state.or_else(-1), 42)
+    assert_equal(params.cv.fraction.or_else(-1), 0.4)
+    for name in ["fractional_train", "fractional_full"]:
+        _ = tuner.set_params(params).fit(
+            X, y, fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
+        )
+        emit_fractional(name, tuner, X)
+        params.refit = True
+
+    var rng = RandomState(42)
+    with assert_raises(contains="either the configured seed or an application-owned RNG"):
+        _ = tuner.fit(X, y, rng)
+    params.random_state = None
+    params.refit = False
+    _ = fresh.set_params(params)
+    with assert_raises(contains="fractional CV requires a seed"):
+        _ = fresh.fit(X, y)
+    for name in ["fractional_stream_first", "fractional_stream_second"]:
+        _ = fresh.set_params(params).fit(
+            X, y, rng, fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
+        )
+        emit_fractional(name, fresh, X)
+        params.refit = True
+
+    var threshold = fresh.best_threshold_()
+    params.random_state = 42
+    for fraction in [0.0, 1.0, -0.3]:
+        params.cv = fraction
+        _ = fresh.set_params(params)
+        with assert_raises(contains="size fraction must be in (0, 1)"):
+            _ = fresh.fit(X, y)
+    params.cv = 0.01
+    with assert_raises(contains="train and test size must cover every class"):
+        _ = fresh.set_params(params).fit(X, y)
+    assert_equal(fresh.best_threshold_(), threshold)
+    params.cv = 5
+    with assert_raises(contains="application-owned RNG requires fractional CV"):
+        _ = fresh.set_params(params).fit(X, y, rng)
 
 
 def decision_case(folds: List[IndexSplit]) raises:

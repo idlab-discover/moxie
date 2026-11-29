@@ -2,6 +2,8 @@ import numojo as nm
 from std.math import isnan, abs
 from std.testing import assert_equal, assert_false, assert_true, assert_raises
 from moxie import clone
+from moxie.base import LabeledTransformer
+from moxie.compose import ColumnTable
 from moxie.impute import KNNImputer
 from moxie.impute._plumbing import MissingValue
 from moxie.neighbors._contracts import DenseMetric
@@ -146,10 +148,66 @@ def check_integer_promotion() raises:
     print("PASS: KNN integer input promotes to Float64")
 
 
+def fit_labeled[E: LabeledTransformer](
+    mut model: E, X: E.Input,
+) raises -> E.LabeledOutput where conforms_to(E.Target, Deinitable):
+    return model.fit_transform_table(X)
+
+
+def check_labeled[dtype: DType]() raises:
+    var nan = Float64("nan").cast[dtype]()
+    var X = nm.array[dtype]([1, nan, 3, nan], [2, 2])
+    var names: List[String] = ["height", "empty"]
+    var table = ColumnTable(X, names)
+    var model = KNNImputer[dtype](keep_empty_features=True, add_indicator=True, copy=False)
+    with assert_raises():
+        _ = model.transform_table(X)
+
+    var fitted = model.fit_transform_table(table)
+    assert_equal(fitted.schema().names, ["height", "empty", "missingindicator_empty"])
+    for storage in fitted.schema().dtypes:
+        assert_equal(storage, String(dtype))
+    assert_equal(model.get_feature_names_out(), ["height", "missingindicator_empty"])
+    assert_equal(fitted.values().unsafe_get(1), 0)
+    assert_equal(fitted.values().unsafe_get(2), 1)
+    assert_true(isnan(table.values().unsafe_get(1)))
+    fitted.values().unsafe_set(0, 99)
+    assert_equal(model.transform_table(X).values().unsafe_get(0), 1)
+
+    var reordered = ColumnTable(X, [String("empty"), String("height")])
+    with assert_raises():
+        _ = model.transform_table(reordered)
+    var mixed = ColumnTable(X, names)
+    mixed.add_strings("label", [String("left"), String("right")])
+    with assert_raises():
+        _ = model.fit_transform_table(mixed)
+    assert_equal(model.get_feature_names_out(), ["height", "missingindicator_empty"])
+
+    var collision = ColumnTable(X, [String("missingindicator_empty"), String("empty")])
+    with assert_raises():
+        _ = model.fit_transform_table(collision)
+    assert_equal(fit_labeled(model, X).schema().names, ["x0", "x1", "missingindicator_x1"])
+    assert_false(Bool(model.feature_names_in_))
+    assert_equal(model.transform_table(table).schema().names, ["x0", "x1", "missingindicator_x1"])
+
+    var empty = nm.full[dtype](nm.Shape(2, 1), nan)
+    var drop = KNNImputer[dtype]()
+    var zero_columns = drop.fit_transform_table(empty)
+    assert_equal(zero_columns.rows(), 2)
+    assert_equal(len(zero_columns.schema().names), 0)
+
+
 def main() raises:
     check_integer_promotion()
     check[DType.float32]()
     check[DType.float64]()
+    check_labeled[DType.float32]()
+    check_labeled[DType.float64]()
+    var integer = nm.array[DType.int32]([1, -1, 3, 4], [2, 2])
+    var labeled_integer = KNNImputer(missing_values=MissingValue[DType.float64](-1))
+    var promoted: ColumnTable[DType.float64] = labeled_integer.fit_transform_table(integer)
+    assert_equal(promoted.values().unsafe_get(1), Float64(4))
+    assert_equal(labeled_integer.transform_table(integer).schema().names, ["x0", "x1"])
     # Reciprocal overflow must use sklearn's exact-match weighting convention.
     var tiny = nm.zeros[DType.float32](nm.Shape(2, 2))
     tiny.unsafe_set(0, 2)
@@ -183,4 +241,4 @@ def main() raises:
     var metric = KNNImputer[DType.float64, L1](metric="callable", metric_callback=L1(), n_neighbors=3)
     _ = metric.fit(X)
     assert_equal(metric.transform(query).unsafe_get(0), Float64(14)/3)
-    print("PASS: KNN donors, ownership, lifecycle, callbacks, names and empty features")
+    print("PASS: KNN donors, ownership, lifecycle, callbacks, names, empty features and labeled output")

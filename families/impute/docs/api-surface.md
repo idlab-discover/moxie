@@ -14,7 +14,8 @@ indicators. Standalone string indicators return Boolean NDArrays. The family
 
 `KNNImputer` resolves to `algorithms/knn/src/moxie/impute/_knn.mojo`, using
 the integrated neighbors query engine. See its [API](../algorithms/knn/docs/api.md)
-for supported inputs, callbacks, numerical tolerances and native adaptations.
+for supported inputs, labeled output, callbacks, numerical tolerances and
+native adaptations.
 
 [`IterativeImputer`](../algorithms/iterative/docs/api.md) implements dense
 Float32 and Float64 round-robin imputation and replay with configurable native

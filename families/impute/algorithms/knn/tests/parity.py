@@ -8,6 +8,7 @@ import subprocess
 import sys
 import warnings
 import numpy as np
+import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT.parents[2]/'scikit-learn'
@@ -34,6 +35,7 @@ sys.path.insert(0, str(ROOT/'tools'))
 from check import compile_source, run
 
 lines = ['''import numojo as nm
+from moxie.compose import ColumnTable
 from moxie.impute import KNNImputer
 from moxie.impute._plumbing import MissingValue
 from moxie.neighbors._contracts import DenseMetric
@@ -52,6 +54,16 @@ def exercise[dtype: DType](name: String, X: nm.NDArray[dtype], T: nm.NDArray[dty
     var model = KNNImputer[dtype](missing_values=MissingValue[dtype](marker), n_neighbors=k, weights=weights, keep_empty_features=keep, add_indicator=indicator)
     model.fit(X)
     emit(name, model.transform(T), model.get_feature_names_out())
+
+def exercise_labeled[dtype: DType](
+    name: String, X: nm.NDArray[dtype], T: nm.NDArray[dtype], keep: Bool,
+) raises:
+    var names: List[String] = ["age", "empty", "count"]
+    var model = KNNImputer[dtype](n_neighbors=2, add_indicator=True, keep_empty_features=keep)
+    var fitted = model.fit_transform_table(ColumnTable(X, names))
+    emit(name + "_fit", fitted.values(), fitted.schema().names)
+    var transformed = model.transform_table(ColumnTable(T, names))
+    emit(name + "_transform", transformed.values(), transformed.schema().names)
 
 struct Ones(NeighborWeights):
     def __init__(out self):
@@ -120,10 +132,44 @@ def add(X, T, dtype, *, k=5, weights='uniform', keep=False, indicator=False, mar
     lines.append(f'    exercise("{name}", X, T, {k}, "{weights}", {keep}, {indicator}, {scalar(marker)}.cast[DType.{dtype}]())')
     cases += 1
 
+def add_labeled(dtype, keep):
+    global cases
+    names = ["age", "empty", "count"]
+    X = np.array([[1, np.nan, np.nan], [3, np.nan, 4], [5, np.nan, 6]], dtype=dtype)
+    T = np.array([[np.nan, 9, 2], [7, np.nan, np.nan]], dtype=dtype)
+    frames = [pd.DataFrame(values, columns=names) for values in (X, T)]
+    model = oracle.KNNImputer(n_neighbors=2, add_indicator=True, keep_empty_features=keep)
+    name = f'c{cases}'
+    if keep:
+        # pandas output cannot assign the shorter names returned by the pinned model.
+        with np.testing.assert_raises_regex(ValueError, "Length mismatch"):
+            model.set_output(transform="pandas").fit_transform(frames[0])
+        model.set_output(transform="default")
+        labeled_names = names + ["missingindicator_empty", "missingindicator_count"]
+        fit = model.fit_transform(frames[0])
+        replay = model.transform(frames[1])
+    else:
+        model.set_output(transform="pandas")
+        fit = model.fit_transform(frames[0])
+        replay = model.transform(frames[1])
+        labeled_names = fit.columns.tolist()
+        assert replay.columns.tolist() == labeled_names
+    for stage, output in (("fit", fit), ("transform", replay)):
+        values = np.asarray(output)
+        assert values.dtype == np.dtype(dtype)
+        expected[f"{name}_{stage}"] = (values, labeled_names, dtype)
+    lines.extend(['@no_inline', f'def case{cases}() raises:'])
+    array('X', X, dtype)
+    array('T', T, dtype)
+    lines.append(f'    exercise_labeled("{name}", X, T, {keep})')
+    cases += 1
+
 rng = np.random.default_rng(417)
 with warnings.catch_warnings():
     warnings.simplefilter('ignore')
     for dtype in ('float32', 'float64'):
+        for keep in (False, True):
+            add_labeled(dtype, keep)
         for weights in ('uniform', 'distance'):
             for k in (1, 2, 5, 20):
                 for marker in (np.nan, -1.0):
@@ -255,4 +301,4 @@ for line in output:
 assert seen==set(expected)
 evidence=ROOT/'algorithms/knn/docs/private/knn';evidence.mkdir(parents=True,exist_ok=True)
 (evidence/'parity.json').write_text(json.dumps(dict(cases=cases,seed=417,sklearn_revision=REVISION,files={f:hashlib.sha256((SOURCE/f).read_bytes()).hexdigest() for f in files},float32_promoted_tolerance=3e-6,float32_reference_rounding_cases=rounding_cases,float64_tolerance=3e-12),indent=2)+'\n')
-print(f'PASS: {cases} KNNImputer differential cases, including feature names and callbacks')
+print(f'PASS: {cases} KNNImputer differential cases ({len(seen)} outputs), including labeled tables, feature names and callbacks')

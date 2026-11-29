@@ -62,8 +62,10 @@ struct ProbeAdapter(SequentialAdapter):
     comptime dtype = DType.float64
     comptime Scorer = ProbeScore
     var classification: Bool
+    var fail_slicing: Bool
     def __init__(out self):
         self.classification = False
+        self.fail_slicing = False
     def is_classifier(self) -> Bool:
         return self.classification
     def default_scorer(self) -> ProbeScore:
@@ -81,6 +83,8 @@ struct ProbeAdapter(SequentialAdapter):
             raise Error("ValueError: target length mismatch")
         return X.shape[0]
     def input_rows(self, X: Dense, rows: IndexArray, train: IndexArray) raises -> Dense:
+        if self.fail_slicing:
+            raise Error("intentional slicing failure at row " + String(train.unsafe_get(0)))
         return _rows(X, rows)
     def target_rows(self, y: Optional[Dense], rows: IndexArray) raises -> Optional[Dense]:
         if y:

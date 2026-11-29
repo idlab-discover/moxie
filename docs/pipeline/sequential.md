@@ -809,6 +809,11 @@ weights from the same call. The pipeline checks the three sets of keys before
 training. A dense transform that receives `copy=False` works on owned storage
 when the pipeline borrows its input.
 
+Transformer-only `fit` accepts the same three dictionaries when a mixed-table
+adapter is the direct prefix and only that prefix supports group routing.
+Weights can also reach a final estimator that requests them. For example,
+`StandardScaler` can weight the cross-fitted columns using its own alias.
+
 When a prefix implements `TransformCopyRequestProvider`, the pipeline can route
 its `copy` request through `metadata: Dict[String, Bool]`. With LDA as the final
 estimator, `transform`, `transform_table`, and `transform_output` accept this

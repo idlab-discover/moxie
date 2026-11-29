@@ -4,7 +4,11 @@ from numojo import NDArray, Shape, Item
 import numojo as nm
 from moxie._multiclass_labels import MulticlassLabels, NumericLabels
 from std.math import isfinite, inf
-from moxie.base import ClassifierMixin, DecisionFunction, Predictor, ProbabilityPredictor, RegressorMixin, SupervisedEstimator, clone
+from moxie.base import (
+    ClassifierMixin, DecisionFunction, Predictor, ProbabilityPredictor,
+    RegressorMixin, SupervisedEstimator, WeightedSupervisedEstimator, clone,
+)
+from moxie.metadata_routing import FitScoreMetadataRequestProvider
 from moxie._random import RandomState, check_random_state
 from moxie._multiclass_binary import BinaryTarget, predict_binary, fit_components, n_workers
 from moxie._multiclass_contracts import MulticlassClassifier
@@ -45,6 +49,9 @@ struct OutputCodeClassifier[
     comptime Target = Self.kind.Target
     comptime Prediction = Self.kind.Target
     comptime SampleWeight = NDArray[DType.float64]
+    comptime _FitWeight = Self.E.SampleWeight if conforms_to(
+        Self.E, WeightedSupervisedEstimator
+    ) else NoneType
 
     var estimator: Self.E
     var code_size: Float64
@@ -116,7 +123,7 @@ struct OutputCodeClassifier[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         """Replace learned state only after every code column fits successfully."""
-        self._fit(X, y)
+        self._fit(X, y, Self._fit_component)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
@@ -124,8 +131,61 @@ struct OutputCodeClassifier[
         *, mut random_state: RandomState,
     ) raises -> ref[self] Self:
         """Advance a caller-owned stream while generating this fit's codebook."""
-        self._fit(X, y, stream=Optional(Pointer(to=random_state)))
+        self._fit(X, y, Self._fit_component, stream=Optional(Pointer(to=random_state)))
         return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
+        and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        """Route the requested sample weight to every nonconstant code column."""
+        self._fit_with_metadata(X, y, metadata)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self._FitWeight], mut random_state: RandomState,
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
+        and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        """Route sample weights while borrowing the caller's random stream."""
+        self._fit_with_metadata(X, y, metadata, stream=Optional(Pointer(to=random_state)))
+        return self
+
+    @staticmethod
+    def _fit_component(mut component: Self.E, X: Self.Input, codes: BinaryTarget) raises:
+        _ = component.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](codes))
+
+    def _fit_with_metadata[rng_origin: MutOrigin = MutUntrackedOrigin](
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self._FitWeight],
+        *, stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
+    ) raises where (
+        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
+        and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        if len(metadata) == 0:
+            self._fit(X, y, Self._fit_component, stream=stream)
+            return
+        if len(metadata) != 1:
+            raise Error("TypeError: OutputCodeClassifier.fit got unexpected metadata keys")
+        var requests = self.estimator.get_metadata_routing()
+        var weights = requests.fit.route(metadata)
+        if not weights:
+            raise Error("TypeError: OutputCodeClassifier.fit got unexpected metadata keys")
+
+        def fit_weighted(
+            mut component: Self.E, X: Self.Input, codes: BinaryTarget,
+        ) raises {imm weights}:
+            _ = component.fit(
+                rebind[Self.E.Input](X), rebind[Self.E.Target](codes),
+                sample_weight=rebind[Self.E.SampleWeight](weights.value()),
+            )
+
+        self._fit(X, y, fit_weighted, stream=stream)
 
     @staticmethod
     def _fill_book(mut rng: RandomState, mut book: NDArray[DType.float64]) raises:
@@ -136,8 +196,11 @@ struct OutputCodeClassifier[
             for k in range(book.shape[1]):
                 book[Item(c, k)] = 1.0 if rng.uniform() > 0.5 else negative
 
-    def _fit[rng_origin: MutOrigin = MutUntrackedOrigin](
-        mut self, X: Self.Input, y: Self.Target,
+    def _fit[
+        F: def(mut Self.E, Self.Input, BinaryTarget) raises -> None,
+        rng_origin: MutOrigin = MutUntrackedOrigin,
+    ](
+        mut self, X: Self.Input, y: Self.Target, fit_component: F,
         *, stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
     ) raises:
         if not isfinite(self.code_size) or self.code_size <= 0:
@@ -172,7 +235,10 @@ struct OutputCodeClassifier[
         var codes = Self.kind.codes(encoding)
         ref template = self.estimator
 
-        def fit_column(k: Int) raises {imm template, imm codes, imm book, imm X, n_samples, n_classes, n_features} -> BinaryComponent[Self.E]:
+        def fit_column(k: Int) raises {
+            imm template, imm codes, imm book, imm X,
+            fit_component, n_samples, n_classes, n_features,
+        } -> BinaryComponent[Self.E]:
             var first = book[Item(0, k)]
             var constant = True
             for c in range(1, n_classes):
@@ -185,7 +251,7 @@ struct OutputCodeClassifier[
             for i in range(n_samples):
                 binary[Item(i)] = Int64(book[Item(Int(codes[Item(i)]), k)])
             var component = clone(template)
-            component.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](binary))
+            fit_component(component, X, binary)
             return BinaryComponent[Self.E](component^)
 
         var components = fit_components[BinaryComponent[Self.E]](fit_column, n_columns, workers)

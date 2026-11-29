@@ -313,6 +313,15 @@ regression, pass its fit alias to `fit_transform`, `fit_transform_table`, or
 dictionary. These methods return an NDArray, a native labeled table, or the
 selected output variant, respectively.
 
+An isotonic step can also request weights when used as an intermediate
+supervised transformer. Set its fit request and pass that key in the
+Pipeline's `metadata` dictionary. The Pipeline passes the training target to
+the isotonic step, which fits with the resolved weights and forwards its
+rank-one array of transformed training values. The next step must accept a
+rank-one array. For example, two isotonic steps can request different aliases
+and receive separate weight arrays. The prefix implements the shared
+`FitTransformWeightRouter` contract.
+
 For `cross_val_score` and single-scorer `cross_validate`, pass the named weight
 dictionary as `metadata=`, the typed counterpart of scikit-learn's `params`.
 Its values use the adapter's input dtype and container. Fit and score can

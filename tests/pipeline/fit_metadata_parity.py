@@ -98,6 +98,36 @@ def check_selected_output(X, y, Pipeline, StandardScaler, IsotonicRegression):
     return expected
 
 
+def check_isotonic_prefix(X, y, prefix_weights, final_weights, Pipeline, IsotonicRegression):
+    prefix = IsotonicRegression()
+    terminal = IsotonicRegression().set_fit_request(sample_weight=True)
+    pipe = Pipeline([("prefix", prefix), ("terminal", terminal)])
+    with np.testing.assert_raises(UnsetMetadataPassedError):
+        pipe.fit(X, y, sample_weight=final_weights)
+
+    prefix.set_fit_request(sample_weight="prefix_weights")
+    prefix.set_score_request(sample_weight="unused_score_weights")
+    metadata = dict(prefix_weights=prefix_weights, sample_weight=final_weights)
+    with np.testing.assert_raises(TypeError):
+        pipe.fit(X, y, **metadata, unused_score_weights=prefix_weights)
+    expected = {
+        "isotonic_prefix_predict": pipe.fit(X, y, **metadata).predict(X),
+        "isotonic_prefix_training": prefix.transform(X),
+        "isotonic_prefix_fit_transform": pipe.fit_transform(X, y, **metadata),
+    }
+    expected["isotonic_prefix_fit_transform_output"] = expected["isotonic_prefix_fit_transform"]
+    terminal.set_output(transform="pandas")
+    table = pipe.fit_transform(X, y, **metadata)
+    assert table.columns.tolist() == ["isotonicregression0"]
+    assert table.dtypes.iloc[0] == X.dtype
+    expected["isotonic_prefix_fit_transform_table"] = table.to_numpy()
+
+    prefix.set_fit_request(sample_weight=False)
+    pipe.fit(X, y, sample_weight=final_weights)
+    expected["isotonic_prefix_declined"] = prefix.transform(X)
+    return expected
+
+
 def main():
     pipeline_source = "sklearn/pipeline.py"
     scaler_source = "sklearn/preprocessing/_data.py"
@@ -184,6 +214,9 @@ def main():
                        pinned_output._wrap_data_with_container):
                 expected.update(check_nested(
                     X, y, scale_weights, model_weights, Pipeline, StandardScaler, IsotonicRegression
+                ))
+                expected.update(check_isotonic_prefix(
+                    X, y, model_weights, scale_weights, Pipeline, IsotonicRegression
                 ))
         # The supporting wheel installs the wrappers when the estimators are defined.
         with patch("sklearn.utils._set_output._wrap_data_with_container",

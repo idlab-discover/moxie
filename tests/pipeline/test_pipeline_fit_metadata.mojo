@@ -108,7 +108,54 @@ def check[dtype: DType]() raises:
     assert_equal(model_weights.item(2), Scalar[dtype](3))
     check_nested(X, y, scale_weights, model_weights, result)
     check_selected_output(X, y, result)
+    check_isotonic_prefix(X, y, model_weights, scale_weights, result)
     result.emit()
+
+
+def check_isotonic_prefix[dtype: DType](
+    X: NDArray[dtype], y: NDArray[dtype], prefix_weights: NDArray[dtype],
+    final_weights: NDArray[dtype], mut result: ResultLine,
+) raises:
+    comptime Dense = NDArray[dtype]
+    var pipe = make_pipeline(IsotonicRegression[dtype](), IsotonicRegression[dtype]())
+    _ = pipe.estimator.set_fit_request(sample_weight=True)
+    var final_only = {"sample_weight": final_weights.copy()}
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit(X, y, metadata=final_only)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+
+    var metadata = {
+        "prefix_weights": prefix_weights.copy(), "sample_weight": final_weights.copy(),
+    }
+
+    _ = pipe.transformer.set_fit_request(sample_weight="prefix_weights")
+    _ = pipe.transformer.set_score_request(sample_weight="unused_score_weights")
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform(X, metadata=metadata)
+    var invalid = metadata.copy()
+    invalid["unused_score_weights"] = prefix_weights.copy()
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit(X, y, metadata=invalid)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+
+    result.add("isotonic_prefix_predict", pipe.fit(X, y, metadata=metadata).predict(X))
+    var training = pipe.transformer.transform(X)
+    assert_equal(training.shape.tolist(), [4])
+    assert_equal(training.item(1), Scalar[dtype](2.5))
+    result.add("isotonic_prefix_training", training)
+    result.add("isotonic_prefix_fit_transform", pipe.fit_transform(X, y.copy(), metadata=metadata))
+    var table = pipe.fit_transform_table(X, y.copy(), metadata=metadata)
+    assert_equal(table.schema().names, ["isotonicregression0"])
+    result.add("isotonic_prefix_fit_transform_table", table.values())
+    var selected = pipe.fit_transform_output(X, y.copy(), metadata=metadata)
+    assert_true(selected.isa[Dense]())
+    result.add("isotonic_prefix_fit_transform_output", selected[Dense])
+
+    _ = pipe.transformer.set_fit_request(sample_weight=False)
+    _ = pipe.fit(X, y, metadata=final_only)
+    var unweighted = pipe.transformer.transform(X)
+    assert_equal(unweighted.item(1), Scalar[dtype](3))
+    result.add("isotonic_prefix_declined", unweighted)
 
 
 def check_selected_output[dtype: DType](

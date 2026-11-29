@@ -946,9 +946,11 @@ transformer implementing `UnsupervisedFitWeightRouter`, such as IterativeImputer
 with a routing-capable regressor, can receive multiple requested aliases in
 the same call. This also works when the terminal transformer is inside a
 nested TransformerPipeline.
-The labeled and selected training methods route the same aliases to a terminal
-IterativeImputer through `FitTransformProjectionWeightRouter`. Both return the
-weighted training result, including when the imputer samples from a posterior.
+The labeled and selected training methods route weight aliases to terminal
+estimators that implement `FitTransformProjectionWeightRouter`. This includes
+IterativeImputer with a routing-capable regressor and column transformers with
+requesting branches. Both methods return the weighted training result, including
+when the imputer samples from a posterior.
 `fit_transform_table` returns an owned native table. `fit_transform_output`
 uses the configured output mode. Steps that only support weighted terminal fit
 still use weighted `fit` followed by the corresponding projection.
@@ -968,17 +970,19 @@ input, including strided views.
 
 Optional-target `fit_transform_table` and `fit_transform_output` accept
 the same Boolean dictionary for training prefixes, including prefixes
-inside a nested final pipeline. The final transformer uses its ordinary
-labeled or configured training method. An empty Boolean dictionary uses
-the ordinary training path. For example,
+inside a nested final pipeline. A final column transformer also routes
+these flags to its branches. An empty Boolean dictionary uses the
+ordinary training path. For example,
 `pipe.fit_transform_table(X, metadata={"scale_copy": False})` routes the
 frozen scaler's alias and returns the final transformer's labeled data.
 Both methods also accept weights and copy flags together, for example
 `pipe.fit_transform_output(X, metadata=weight_requests, copy_metadata=copy_flags)`.
 The pipeline validates both typed dictionaries before training. Weights reach
 requesting training steps and copy flags reach requesting prefix transforms,
-including inside a nested final pipeline. When either dictionary is empty,
-the pipeline uses the overload for the other dictionary.
+including inside a nested final pipeline. When a column transformer is the
+final step, both dictionaries also reach its requesting branches in the same
+training pass. When either dictionary is empty, the pipeline uses the overload
+for the other dictionary.
 
 The labeled and selected projection methods also accept
 `metadata: Dict[String, Bool]` when the pipeline has a compatible copy

@@ -120,6 +120,11 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   [Pipeline](../../pipeline/sequential.md#fit-sample-weight-requests), pass the
   aliases to the pipeline's training call. The pipeline validates the combined
   requests from the column branches and the other pipeline steps.
+  With either transformer as the final step of an optional-target pipeline,
+  pass the same weight aliases to `fit_transform_table` or
+  `fit_transform_output`. These methods label or wrap the output of the
+  weighted training pass. Pass a separate `copy_metadata` dictionary to
+  apply Boolean training requests in that same pass.
 - Pass `copy_metadata=Dict[String, Bool]` to `fit`, `fit_transform`,
   `fit_transform_table`, or `fit_transform_output` for training copy requests.
   The `copy_metadata` keyword gives Boolean requests their own type and keeps

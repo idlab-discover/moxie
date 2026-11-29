@@ -28,6 +28,7 @@ from moxie._pipeline_sequential import (
     _LabeledTrainingCopyRouter,
     _OutputProjectionCopyRoutingPipeline,
     _OutputTrainingCopyRouter,
+    _TrainingProjectionCopyWeightRouter,
     _OptionalStepFitWeight,
     _append_optional_step_weight_requests,
     _RoutesOptionalFitWeight,
@@ -1345,7 +1346,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     LabeledTransformer, NamedColumnTransformers, ConfigurableTransformOutput,
     _ProjectionCopyRoutingPipeline, _TrainingCopyWeightRouter,
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
-    _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter,
+    _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter, _TrainingProjectionCopyWeightRouter,
 ):
     """Applies transformers to columns of a dense array and concatenates the results.
 
@@ -1918,12 +1919,51 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     def fit_transform_with_routed_weights[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
     ) raises -> Self.Transformed:
+        return self._fit_transform_routed[False](X, y, metadata, _CopyRequests())
+
+    def fit_transform_table_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.LabeledOutput:
+        return self._fit_transform_routed[True](X, y, metadata, _CopyRequests())
+
+    def fit_transform_output_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.TransformOutput:
+        return self._fit_transform_output_routed(X, y, metadata, _CopyRequests())
+
+    def _fit_transform_table_with_copy_and_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.LabeledOutput:
+        var branches = self._training_copy_branches(copy_requests, copy_index)
+        return self._fit_transform_routed[True](X, y, metadata, branches^)
+
+    def _fit_transform_output_with_copy_and_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.TransformOutput:
+        var branches = self._training_copy_branches(copy_requests, copy_index)
+        return self._fit_transform_output_routed(X, y, metadata, branches^)
+
+    def _fit_transform_output_routed[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        var branches: _CopyRequests,
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self._fit_transform_routed[True](X, y, metadata, branches^))
+        return Self.TransformOutput(self._fit_transform_routed[False](X, y, metadata, branches^))
+
+    def _fit_transform_routed[labeled: Bool, W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        var branches: _CopyRequests,
+    ) raises -> (Self.LabeledOutput if labeled else Self.Transformed):
         comptime assert W == Self.FitMetadataWeight, "ColumnTransformer requires matching sample-weight types"
         self._validate_params()
         self._check_input(X)
-        return self._fit_transform(
+        return self._fit_transform[labeled](
             _ColumnSource(Pointer(to=X)), X.shape[1], y,
-            metadata=rebind[Dict[String, Self.FitMetadataWeight]](metadata), parent_validated=True,
+            metadata=rebind[Dict[String, Self.FitMetadataWeight]](metadata),
+            parent_validated=True, copy_requests=branches^,
         )
 
     def _collect_training_copy(
@@ -1993,14 +2033,8 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         metadata: Dict[String, W],
         copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises -> Self.Transformed:
-        comptime assert W == Self.FitMetadataWeight, "ColumnTransformer requires matching sample-weight types"
-        self._check_input(X)
         var branches = self._training_copy_branches(copy_requests, copy_index)
-        return self._fit_transform(
-            _ColumnSource(Pointer(to=X)), X.shape[1], y,
-            metadata=rebind[Dict[String, Self.FitMetadataWeight]](metadata),
-            parent_validated=True, copy_requests=branches^,
-        )
+        return self._fit_transform_routed[False](X, y, metadata, branches^)
 
     def _fit_transform[labeled: Bool = False](
         mut self, X: _ColumnSource[Self.dtype, _], n_features: Int,
@@ -2594,7 +2628,7 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     NativeFeatureNamesOut, InputFeatureCount, EstimatorClassName, ConfigurableTransformOutput,
     _ProjectionCopyRoutingPipeline, _TrainingCopyWeightRouter,
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
-    _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter,
+    _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter, _TrainingProjectionCopyWeightRouter,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2711,14 +2745,8 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
         metadata: Dict[String, W],
         copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises -> Self.Transformed:
-        comptime assert W == Self.FitMetadataWeight, "ColumnTransformer requires matching sample-weight types"
-        var schema = X.schema()
         var branches = self.columns._training_copy_branches(copy_requests, copy_index)
-        return self.columns._fit_transform(
-            _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^,
-            metadata=rebind[Dict[String, Self.FitMetadataWeight]](metadata),
-            parent_validated=True, copy_requests=branches^,
-        )
+        return self._fit_transform_routed[False](X, y, metadata, branches^)
 
     def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
         return self.columns.get_fit_weight_requests()
@@ -2726,12 +2754,51 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     def fit_transform_with_routed_weights[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
     ) raises -> Self.Transformed:
+        return self._fit_transform_routed[False](X, y, metadata, _CopyRequests())
+
+    def fit_transform_table_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.LabeledOutput:
+        return self._fit_transform_routed[True](X, y, metadata, _CopyRequests())
+
+    def fit_transform_output_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.TransformOutput:
+        return self._fit_transform_output_routed(X, y, metadata, _CopyRequests())
+
+    def _fit_transform_table_with_copy_and_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.LabeledOutput:
+        var branches = self.columns._training_copy_branches(copy_requests, copy_index)
+        return self._fit_transform_routed[True](X, y, metadata, branches^)
+
+    def _fit_transform_output_with_copy_and_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.TransformOutput:
+        var branches = self.columns._training_copy_branches(copy_requests, copy_index)
+        return self._fit_transform_output_routed(X, y, metadata, branches^)
+
+    def _fit_transform_output_routed[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        var branches: _CopyRequests,
+    ) raises -> Self.TransformOutput:
+        if self.columns._table_output:
+            return Self.TransformOutput(self._fit_transform_routed[True](X, y, metadata, branches^))
+        return Self.TransformOutput(self._fit_transform_routed[False](X, y, metadata, branches^))
+
+    def _fit_transform_routed[labeled: Bool, W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        var branches: _CopyRequests,
+    ) raises -> (Self.LabeledOutput if labeled else Self.Transformed):
         comptime assert W == Self.FitMetadataWeight, "ColumnTransformer requires matching sample-weight types"
-        var schema = X.schema()
         self.columns._validate_params()
-        return self.columns._fit_transform(
+        var schema = X.schema()
+        return self.columns._fit_transform[labeled](
             _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^,
-            metadata=rebind[Dict[String, Self.FitMetadataWeight]](metadata), parent_validated=True,
+            metadata=rebind[Dict[String, Self.FitMetadataWeight]](metadata),
+            parent_validated=True, copy_requests=branches^,
         )
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:

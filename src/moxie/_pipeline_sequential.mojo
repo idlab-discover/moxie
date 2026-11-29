@@ -230,6 +230,18 @@ trait _OutputTrainingCopyRouter(ConfigurableTransformOutput, _TrainingProjection
     ) raises -> Self.TransformOutput: ...
 
 
+trait _TrainingProjectionCopyWeightRouter(FitTransformProjectionWeightRouter):
+    def _fit_transform_table_with_copy_and_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.LabeledOutput: ...
+
+    def _fit_transform_output_with_copy_and_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.TransformOutput: ...
+
+
 comptime _RoutesLabeledTrainingCopy[P: BaseEstimator, E: BaseEstimator] = (
     conforms_to(E, LabeledTransformer)
     and (_RoutesTrainingCopy[P] or conforms_to(E, _LabeledTrainingCopyRouter))
@@ -3514,6 +3526,12 @@ struct TransformerPipeline[
                 comptime if conforms_to(Self.E, FitTransformProjectionWeightRouter):
                     comptime if W == Self.E.FitMetadataWeight:
                         if keys[index]:
+                            comptime if conforms_to(Self.E, _TrainingProjectionCopyWeightRouter):
+                                if len(copy_requests) > 0:
+                                    return self.estimator._fit_transform_output_with_copy_and_weights(
+                                        final_input, rebind[Optional[Self.E.Target]](y), metadata,
+                                        copy_requests, copy_index,
+                                    )
                             return self.estimator.fit_transform_output_with_routed_weights(
                                 final_input, rebind[Optional[Self.E.Target]](y), metadata,
                             )
@@ -3704,6 +3722,12 @@ struct TransformerPipeline[
                 comptime if conforms_to(Self.E, FitTransformProjectionWeightRouter):
                     comptime if W == Self.E.FitMetadataWeight:
                         if keys[index]:
+                            comptime if conforms_to(Self.E, _TrainingProjectionCopyWeightRouter):
+                                if len(copy_requests) > 0:
+                                    return self.estimator._fit_transform_table_with_copy_and_weights(
+                                        final_input, rebind[Optional[Self.E.Target]](y), metadata,
+                                        copy_requests, copy_index,
+                                    )
                             return self.estimator.fit_transform_table_with_routed_weights(
                                 final_input, rebind[Optional[Self.E.Target]](y), metadata,
                             )

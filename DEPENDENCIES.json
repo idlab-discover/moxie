@@ -77,6 +77,9 @@
         "moxie.metrics._report": {
           "file": "src/moxie/metrics/_report.mojo"
         },
+        "moxie.metrics._roc_display": {
+          "file": "src/moxie/metrics/_roc_display.mojo"
+        },
         "moxie.metrics._silhouette": {
           "file": "src/moxie/metrics/_silhouette.mojo"
         },
@@ -803,6 +806,8 @@
             "DetCurve": "moxie.metrics._ranking",
             "PrecisionRecallCurve": "moxie.metrics._ranking",
             "RocCurve": "moxie.metrics._ranking",
+            "RocCurveDisplay": "moxie.metrics._roc_display",
+            "RocCurveFigure": "moxie.metrics._roc_display",
             "ThresholdConfusionMatrix": "moxie.metrics._ranking",
             "ThresholdMetric": "moxie.metrics._ranking",
             "accuracy_score": "moxie.metrics._classification",

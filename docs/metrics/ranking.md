@@ -45,6 +45,50 @@ construction requires at least one nonzero sample weight. Tied scores are groupe
 before calculating rates, and the sort preserves input order within ties.
 Inputs are read through their NuMojo strides.
 
+## ROC curve display
+
+`RocCurveDisplay` renders a binary ROC curve to SVG. The prediction factory
+uses the same thresholds and trapezoidal area as `roc_curve` and `auc`.
+It accepts optional Float64 sample weights and `drop_intermediate`.
+Pass a typed `pos_label` for string labels or numeric labels outside the
+usual binary domains.
+
+```mojo
+from moxie.metrics import RocCurveDisplay
+
+var display = RocCurveDisplay.from_predictions(y_test, y_score, plot_chance_level=True)
+display.figure_.value().savefig("roc.svg")
+```
+
+`from_estimator(estimator, X, y)` reads the fitted class order through
+`ClassifierClasses` and uses the second class by default. `response_method="auto"`
+prefers an available `predict_proba`, then uses `decision_function`.
+Selecting the first class takes the first probability column or negates
+the binary decision scores. Responses use Float32 or Float64 NuMojo arrays.
+The default legend name comes from the estimator's Mojo type.
+
+For precomputed rates, construct `RocCurveDisplay(fpr=..., tpr=..., roc_auc=...)`
+with Float64 arrays and optional area, name, and display label. Each display
+owns one pair of rate arrays. The public `pos_label` is the printable label
+shown on both axes. Call `plot` to replace the optional `figure_` snapshot.
+It takes `name`, `plot_chance_level`, and `despine`. The figure exposes
+`to_svg()` and `savefig("path.svg")`. A missing class retains the ranking
+metric's NaN rates and warning, and nonfinite coordinates are omitted from
+the SVG path.
+
+After [assembling dependencies](#validation), build the display probe with the
+locked toolchain. Run parity in the pinned scikit-learn environment with
+Matplotlib installed. SVG coordinates and AUC agree within `1e-12` absolute
+on the fixtures to account for floating-point arithmetic and SVG conversion.
+
+```bash
+mkdir -p builds/metrics/roc-curve-display
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+    tests/metrics/roc_curve_display.mojo -o builds/metrics/roc-curve-display/display
+python tests/metrics/roc_curve_display_parity.py \
+    builds/metrics/roc-curve-display/display builds/metrics/roc-curve-display/svg
+```
+
 ## Confusion counts at thresholds
 
 `confusion_matrix_at_thresholds` returns a named record whose five vectors

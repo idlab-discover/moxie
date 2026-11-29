@@ -94,11 +94,46 @@ defaults to Int64. Float32 and Float64 are also available. The optional fit
 target is ignored. Its type `Y` defaults to the matching TF-IDF output array
 type and can be set to the target type required by a typed pipeline.
 
-With `input="content"` strings are documents. With `input="filename"` they
-are paths read by Mojo. Use `decode(Span(bytes))` to decode byte sequences
-before passing them as content. UTF-8, `utf8` and ASCII byte decoding support
-`decode_error="strict"`, `"ignore"` or `"replace"`. Open file objects and other
-codecs are outside the current API.
+With `input="content"` strings are documents. Both vectorizers also accept
+encoded content in `fit`, `fit_transform` and `transform`. Pass a
+`List[List[UInt8]]`, which converts implicitly to `Span[List[UInt8], _]`.
+Each inner list is one document. The vectorizer borrows the bytes and decodes
+each document before preprocessing or invoking a custom analyzer.
+`build_analyzer()` also accepts a single `Span[UInt8, _]`.
+Use separate typed batches for strings and encoded content.
+
+With `input="filename"` strings are paths read by Mojo.
+With `input="file"`, pass a `Span[FileHandle, _]` to
+the concrete vectorizer's `fit`, `fit_transform` or `transform`. A
+`List[FileHandle]` converts to a span implicitly. Import `FileHandle` from
+`std.io`.
+Both `decode(file)` and `build_analyzer()(file)` also accept a single handle.
+Each call reads from the current position to EOF. The caller owns the handles
+and can reposition or replace them for another pass. A failed read or decode
+can advance the position. Use filename mode to open one document at a time.
+The typed composition input remains `List[String]` for content or paths.
+
+Encoded content and file modes support UTF-8 (`"utf-8"` or `"utf8"`),
+UTF-8 with a signature (`"utf-8-sig"`), UTF-16 (`"utf-16"` or `"utf16"`),
+explicit little-endian UTF-16 (`"utf-16-le"` or `"utf-16le"`),
+explicit big-endian UTF-16 (`"utf-16-be"` or `"utf-16be"`),
+UTF-32 (`"utf-32"` or `"utf32"`),
+explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
+explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
+ASCII (`"ascii"` or `"us-ascii"`), Latin-1
+(`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`), and
+Windows-1252 (`"cp1252"`, `"windows-1252"` or `"1252"`).
+These names are case-insensitive and accept underscores in place of hyphens.
+UTF-8-SIG strips one leading byte-order mark per document. UTF-16 and UTF-32
+use and strip one leading byte-order mark if present. They use native byte
+order otherwise. With an explicit byte order, a leading U+FEFF is kept as text.
+The error modes are `"strict"`, `"ignore"` and `"replace"`. Every byte is valid
+in Latin-1. Windows-1252 follows the Microsoft mapping, version 2.01.
+For each undefined byte (0x81, 0x8D, 0x8F, 0x90 or 0x9D), `"strict"` raises
+at its byte offset, `"ignore"` skips it, and `"replace"` emits U+FFFD.
+[Microsoft Windows-1252 mapping](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/CP1252.TXT)
+Use `decode(Span(bytes))` to decode a single byte sequence. String content
+is already decoded and passes through unchanged.
 
 The default word analyzer uses Unicode 16.0.0 alphanumeric characters and
 underscore with at least two code points per token. Lowercasing follows the
@@ -112,8 +147,47 @@ are declared `raises` and have no captured state. Preprocessors return
 receives the decoded document and replaces all other analysis steps.
 `build_preprocessor()`, `build_tokenizer()` and `build_analyzer()` return
 callable configuration snapshots. `get_stop_words()` returns a set, empty
-by default. Custom regex patterns and built-in accent stripping raise.
-`strip_tags(String)` is available independently.
+by default.
+
+Both vectorizers accept word `token_pattern` expressions whose body is `\\w`,
+`\\w+`, `\\w?`, `\\w*`, `\\w\\w+`, or `\\w` with `{n}`, `{n,}`,
+`{n,m}`, `{,m}`, or `{,}`. You can wrap the body in one capturing group.
+A word boundary (`\\b` in a Mojo string literal) can appear on either side
+of the body or group. For example, with
+`"\\b(\\w{2,4})"`, the tokenizer extracts `"abcd"` from `"abcdef"`. A
+trailing boundary alone selects `"cdef"`. With both boundaries an oversized
+word is skipped when the minimum is positive. Matches are greedy by default
+and never overlap. With a zero minimum, empty matches become
+empty-string tokens, including after a nonempty match when the boundaries
+permit it. For example, `"\\w*"` produces `["abc", ""]` on `"abc"`.
+Repetition bounds are nonnegative decimal integers up to 4,294,967,294.
+Lengths count code points. Omitting the flag or using `(?u)` uses the Unicode
+word table. `(?a)` uses ASCII alphanumerics and underscore for word characters
+and boundaries. The flag only affects tokenization. Preprocessing still applies
+Unicode lowercasing and any configured accent handling.
+
+Add `?` to a quantifier to make it lazy. The tokenizer tries the shortest
+allowed match at each position and extends it if needed to reach a trailing
+boundary. For example, `"\\w{2,4}?"` extracts `["ab", "cd", "ef"]` from
+`"abcdef"`. After an empty match, it can still return a nonempty match starting
+at the same position. `"\\w*?"` produces `["", "a", "", "b", ""]` on `"ab"`.
+
+Other regex syntax raises when a word tokenizer is built. Use a typed
+tokenizer for other matching rules. A custom tokenizer takes precedence
+over `token_pattern`. Character analyzers and custom analyzers bypass both.
+
+`strip_accents="ascii"` keeps the ASCII characters after Unicode 16.0 NFKD
+decomposition. `strip_accents="unicode"` keeps characters whose canonical
+combining class is zero after decomposition. Both modes run after lowercasing
+and before tokenization. Both vectorizers also accept
+`strip_accents=my_function`, where `my_function` is a capture-free
+`def(String) raises -> String`. The callback receives the lowercased
+document when `lowercase=True`. Custom preprocessors and custom analyzers
+replace the built-in preprocessing, including accent handling.
+The `strip_accents` field in the parameter record uses `TextAccentHandling`
+and accepts direct assignment of a mode string, typed function or `None`.
+The functions `strip_accents_ascii(String)`, `strip_accents_unicode(String)`,
+and `strip_tags(String)` are available independently.
 
 `min_df` and `max_df` take `Int` document counts or `Float64` document
 proportions. `max_features` enforces the feature limit after document-frequency
@@ -152,14 +226,20 @@ python families/feature_extraction/algorithms/text/tests/count_parity.py
 
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
 bodies and compares dense counts, feature names, analyzer output and inverse
-transforms exactly. The family contract test `tests/test_count_vectorizer.mojo`
-checks refits, typed callbacks, invalid parameters, byte decoding, a strided
-inverse transform and native TF-IDF composition.
+transforms exactly, including Unicode and ASCII word patterns with greedy and
+lazy repetitions, zero-length matches, stop words and n-grams. It checks both
+accent helpers across all Unicode scalar values and mixed combining sequences.
+It also checks all 256 Latin-1 and Windows-1252 byte values, including all
+three error modes for Windows-1252.
+The family contract test `tests/test_count_vectorizer.mojo` checks
+refits, typed callbacks, invalid parameters, byte decoding, a strided inverse
+transform and native TF-IDF composition.
 
 The generated Unicode tables can be rebuilt with the locked Python from
 `algorithms/text/tools/generate_unicode.py`. They derive from [Unicode
 16.0.0](https://www.unicode.org/versions/Unicode16.0.0/) as exposed by CPython
-3.14.7 and carry the accompanying Unicode license.
+3.14.7 and carry the accompanying Unicode license. Hangul syllables use the
+arithmetic decomposition in the [Unicode 16.0 core specification §3.12.2](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/#G24646).
 
 ## TF-IDF from documents
 

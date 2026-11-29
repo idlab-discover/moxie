@@ -18,6 +18,7 @@ from moxie._feature_metadata import (
 from moxie.compose._table import ColumnTable
 from moxie.cross_decomposition._base import (
     CrossDecompositionTransformer,
+    TableProjection,
     PairedTableScores,
     _as_table_scores,
 )
@@ -230,6 +231,10 @@ struct PLSSVD[dtype: DType = DType.float64](
     def _check_named_input(self, X: ColumnTable[Self.dtype]) raises:
         _ = self.get_n_features_in()
         check_named_input(X, self.feature_names_in_)
+
+    def as_table_transformer(var self) -> TableProjection[Self]:
+        """Move this estimator into a pipeline step with labeled X output."""
+        return TableProjection(self^)
 
     def transform_table(self, X: Self.Input) raises -> ColumnTable[DType.float64]:
         """Transform X and label the projected columns with component names."""

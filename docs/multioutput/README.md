@@ -23,6 +23,10 @@ probabilities match exactly. The SVC chain uses the SVM family's decision
 tolerances of `rtol=3e-5` and `atol=3e-6`.
 Float64 scores and Ridge outputs use 1e-12 and Float32 Ridge outputs 2e-5. Logistic
 probabilities use a 2e-6 absolute tolerance for differences in L-BFGS iterates.
+`ClassifierChain.predict_log_proba` uses Numax Float64 `log`. Parity checks
+fractional probabilities from Float32-input tree and Float64-input dummy
+chains with an absolute tolerance of 2e-15 for rounding and serialization.
+Probabilities of zero and one map exactly to negative infinity and zero.
 Weighted GaussianNB uses 1e-12 for differences in accumulation order and
 log-probability normalization. The same bound covers incremental GaussianNB
 and GaussianNB chain CV with native List labels. Parallel parity covers weighted
@@ -42,6 +46,9 @@ mismatch errors, incremental updates, weights and CV. With pandas available in t
 oracle's Python environment, run `python tests/multioutput/parity.py --named`
 after building the family test binaries. This also checks the four scikit-learn
 wrappers with named DataFrame inputs, including rejection of renamed columns.
+Mixed numeric tables use Float32, Float64, Int64 and Boolean columns. The
+named oracle compares all four wrappers' predictions and both classifiers'
+probabilities exactly on that fixture.
 Side-by-side notebooks for the gallery examples live in `notebooks/multioutput/`.
 The classifier-chain notebook uses dense logistic regression for independent
 fits and the ten-chain probability ensemble, with seeded synthetic count data

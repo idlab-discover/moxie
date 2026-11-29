@@ -4,9 +4,11 @@ from std.utils import Variant
 from moxie._categorical import CategoricalColumn, StringCategories, categorical_column
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut
 from moxie.base import UnsupervisedEstimator, TransformerMixin, FitTransformer
+from moxie.warnings import FitWarning
 from moxie.impute._base import Imputer
 from moxie.impute._plumbing import FeatureLayout
 from moxie.impute._indicator import MissingIndicator
+from moxie.impute._simple import _dropped_feature_warnings
 
 
 struct StringMatrix(Copyable, Movable):
@@ -110,6 +112,7 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
     var indicator_: Optional[MissingIndicator[DType.float64]]
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
+    var fit_warnings: List[FitWarning]
 
     def __init__(out self, *, missing_values: Optional[String] = None, strategy: String = "mean", fill_value: Optional[String] = None, copy: Bool = True, add_indicator: Bool = False, keep_empty_features: Bool = False):
         self._params = Self.Params(missing_values=missing_values, strategy=strategy, fill_value=fill_value, copy=copy, add_indicator=add_indicator, keep_empty_features=keep_empty_features)
@@ -118,6 +121,7 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
         self.indicator_ = None
         self.n_features_in_ = 0
         self.feature_names_in_ = None
+        self.fit_warnings = []
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self._params.copy()
@@ -186,7 +190,10 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
         self._fit(X, y)
         return self
 
-    def _fit(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises:
+    def _fit(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        names: Optional[List[String]] = None,
+    ) raises:
         if self._params.strategy != "most_frequent" and self._params.strategy != "constant":
             raise Error("ValueError: StringSimpleImputer supports only most_frequent and constant; select strategy explicitly")
         var mask = X.missing_mask(self._params.missing_values)
@@ -223,17 +230,20 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
             var next_indicator = MissingIndicator[DType.float64](error_on_new=False)
             next_indicator.fit_mask(mask)
             indicator = next_indicator^
+        var warnings = _dropped_feature_warnings(
+            layout.retained_features, X.columns(), names, self._params.strategy,
+        )
         self.statistics_ = statistics^
         self.indicator_ = indicator^
         self._layout = layout^
         self.n_features_in_ = X.columns()
-        self.feature_names_in_ = None
+        self.feature_names_in_ = names.copy()
+        self.fit_warnings = warnings^
 
     def fit_named(mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None) raises:
         if len(feature_names) != X.columns():
             raise Error("ValueError: feature_names length mismatch")
-        _ = self.fit(X, y)
-        self.feature_names_in_ = feature_names.copy()
+        self._fit(X, y, Optional(feature_names.copy()))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._layout.state.check_features(X.columns())
@@ -317,6 +327,10 @@ struct CategoricalStringImputer(Imputer, FeatureNamesOut, EstimatorClassName, Co
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._imputer.__sklearn_is_fitted__()
+
+    def get_fit_warnings(self) -> List[FitWarning]:
+        """Return an owned copy of the fitted string imputer's warnings."""
+        return self._imputer.fit_warnings.copy()
 
     @staticmethod
     def _matrix(X: Self.Input) raises -> StringMatrix:

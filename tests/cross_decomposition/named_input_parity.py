@@ -35,9 +35,11 @@ def main(runner):
     for line in completed.stdout.splitlines():
         if not line.startswith("named|"):
             continue
-        _, name, names, components, x_scores, y_scores = line.split("|")
-        assert name not in seen, name
-        seen.add(name)
+        _, name, target_rows, names, components, x_scores, y_scores = line.split("|")
+        target_rows = int(target_rows)
+        case = name, target_rows
+        assert case not in seen, case
+        seen.add(case)
         dtype = np.float32 if name in {"PLSRegression", "PLSSVD"} else np.float64
         i = np.arange(18)
         columns = ["mass", "âge", "taux"]
@@ -64,6 +66,10 @@ def main(runner):
         np.testing.assert_array_equal(fit_y_scores, projected_y)
         assert projected_x.columns.tolist() == components.split(","), name
         assert all(projected_x.dtypes == np.float64), name
+        if target_rows != len(y):
+            projected_x, projected_y = model.transform(x, y[:target_rows])
+        assert projected_x.shape == (6, 2), case
+        assert projected_y.shape == (target_rows, 2), case
         # The Float32 native table materializes in its configured dtype. Pandas
         # promotes these mixed columns to Float64, so PLS inference may round
         # standardization differently before multiplication.
@@ -71,7 +77,7 @@ def main(runner):
         for values, expected in zip((x_scores, y_scores), (projected_x, projected_y), strict=True):
             np.testing.assert_allclose(
                 np.fromstring(values, sep=",").reshape(expected.shape),
-                expected, atol=tol, rtol=tol, err_msg=name,
+                expected, atol=tol, rtol=tol, err_msg=str(case),
             )
         try:
             model.transform(x[columns[::-1]])
@@ -89,8 +95,15 @@ def main(runner):
             raise AssertionError(f"{name} accepted reordered input_features")
         model.fit(x.to_numpy(), y)
         assert not hasattr(model, "feature_names_in_"), name
-    assert seen == {"PLSRegression", "PLSCanonical", "CCA", "PLSSVD"}, seen
-    print("PASS: named input and paired table output parity for all four estimators")
+    assert seen == {
+        (name, rows)
+        for name in ("PLSRegression", "PLSCanonical", "CCA", "PLSSVD")
+        for rows in (3, 6)
+    }, seen
+    print(
+        "PASS: named input and paired table output parity for all four estimators "
+        "with equal and unequal block lengths"
+    )
 
 
 if __name__ == "__main__":

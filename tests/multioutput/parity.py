@@ -59,6 +59,24 @@ def oracle(named=False):
         from pandas import DataFrame
         train_features = DataFrame(X, columns=['time'])
         query_features = DataFrame(query, columns=['time'])
+    mixed_train = {
+        'count': np.array([0, 0, 8, 8], dtype=np.int64),
+        'time': X[:, 0],
+        'offset': np.full(4, 0.5, dtype=np.float32),
+        'flag': np.array([False, True, False, True]),
+    }
+    mixed_query = {
+        'count': np.array([8, 0, 0], dtype=np.int64),
+        'time': query[:, 0],
+        'offset': np.full(3, 0.5, dtype=np.float32),
+        'flag': np.array([False, True, True]),
+    }
+    if named:
+        mixed_X = DataFrame(mixed_train)
+        mixed_test = DataFrame(mixed_query)
+    else:
+        mixed_X = np.column_stack(list(mixed_train.values()))
+        mixed_test = np.column_stack(list(mixed_query.values()))
     for name, base, target in [
         ('MultiOutputRegressor', KNeighborsRegressor(n_neighbors=1), y),
         ('RegressorChain', KNeighborsRegressor(n_neighbors=1), y),
@@ -97,6 +115,14 @@ def oracle(named=False):
         if name.endswith('Chain'):
             model = getattr(module, name)(base, order=[1, 0], cv=KFold(n_splits=2)).fit(X, target)
             expected[name + 'CV'] = model.predict(query).ravel().tolist()
+        mixed = getattr(module, name)(base, **options).fit(mixed_X, target)
+        if named:
+            assert mixed.feature_names_in_.tolist() == list(mixed_train), name
+        expected[name + 'Mixed'] = mixed.predict(mixed_test).ravel().tolist()
+        if name == 'MultiOutputClassifier':
+            expected[name + 'MixedProba'] = mixed.predict_proba(mixed_test)[1].ravel().tolist()
+        if name == 'ClassifierChain':
+            expected[name + 'MixedProba'] = mixed.predict_proba(mixed_test).ravel().tolist()
     probability_chain = module.ClassifierChain(KNeighborsClassifier(n_neighbors=1), chain_method='predict_proba').fit(X, labels)
     expected['ClassifierChainProbabilityResponse'] = probability_chain.predict(query).ravel().tolist()
     expected['ClassifierChainProbabilityResponseProba'] = probability_chain.predict_proba(query).ravel().tolist()
@@ -115,7 +141,7 @@ def oracle(named=False):
             expected[name + 'RoutedFit'] = model.predict(query).ravel().tolist()
     expected.update(chain_streams(module, np, X, train_features))
     expected.update(components(module, np))
-    expected.update(classifier_components(module, np))
+    expected.update(classifier_components(module, np, named=named))
     print(json.dumps(expected))
 
 
@@ -295,7 +321,7 @@ def components(module, np):
     return out
 
 
-def classifier_components(module, np):
+def classifier_components(module, np, *, named=False):
     """Single-target probability, weight and List-label interoperability."""
     import warnings
 
@@ -344,6 +370,18 @@ def classifier_components(module, np):
     incremental = module.MultiOutputClassifier(GaussianNB(), n_jobs=2)
     incremental.partial_fit(X[:6], integer_targets[:6], classes=list_bayes.classes_)
     incremental.partial_fit(X[6:], integer_targets[6:])
+    weighted = module.MultiOutputClassifier(GaussianNB(), n_jobs=2)
+    weighted_X = X
+    if named:
+        from pandas import DataFrame
+        weighted_X = DataFrame(X, columns=['time'])
+    weighted.partial_fit(
+        weighted_X[:6], integer_targets[:6], classes=list_bayes.classes_, sample_weight=weights[:6],
+    )
+    if named:
+        assert weighted.feature_names_in_.tolist() == ['time']
+    weighted.partial_fit(weighted_X[6:], integer_targets[6:], sample_weight=[3, 0, 2, 2, 1, 1])
+    weighted_probabilities = weighted.predict_proba(weighted_X)
     list_chain = module.ClassifierChain(GaussianNB(), chain_method='predict_proba', cv=3).fit(
         X, binary.astype(np.int64)
     )
@@ -368,6 +406,7 @@ def classifier_components(module, np):
         'ComponentsDummy32WeightedProba': dummy32.predict_proba(X32)[1].ravel().tolist(),
         'ComponentsDummyChainCVLabels': dummy_chain.predict(X).ravel().tolist(),
         'ComponentsDummyChainCVProba': dummy_chain.predict_proba(X).ravel().tolist(),
+        'ComponentsDummyChainCVLogProba': dummy_chain.predict_log_proba(X).ravel().tolist(),
         'ComponentsSVCLabels': svc.predict(X).ravel().tolist(),
         'ComponentsSVCChainCVLabels': svc_chain.predict(X).ravel().tolist(),
         'ComponentsSVCChainCVDecision': svc_chain.decision_function(X).ravel().tolist(),
@@ -378,6 +417,9 @@ def classifier_components(module, np):
         'ComponentsGaussianNBChainRoutedCVProba': routed_chain.predict_proba(X).ravel().tolist(),
         'ComponentsGaussianNBListIncrementalLabels': incremental.predict(X).ravel().tolist(),
         'ComponentsGaussianNBListIncrementalProba': incremental.predict_proba(X)[1].ravel().tolist(),
+        'ComponentsGaussianNBWeightedIncrementalLabels': weighted.predict(weighted_X).ravel().tolist(),
+        'ComponentsGaussianNBWeightedIncrementalFirstProba': weighted_probabilities[0].ravel().tolist(),
+        'ComponentsGaussianNBWeightedIncrementalSecondProba': weighted_probabilities[1].ravel().tolist(),
         'ComponentsGaussianNBListChainCVLabels': list_chain.predict(X).ravel().tolist(),
         'ComponentsGaussianNBListChainCVProba': list_chain.predict_proba(X).ravel().tolist(),
         'ComponentsLDAListLabels': lda.predict(X).ravel().tolist(),
@@ -388,6 +430,7 @@ def classifier_components(module, np):
         'ComponentsTreeChainCVLabels': tree_chain.predict(X32).ravel().tolist(),
         'ComponentsTreeChainMissingClassProba': rare_chain.predict_proba(X32).ravel().tolist(),
         'ComponentsTreeChainLogResponseProba': log_chain.predict_proba(constant).ravel().tolist(),
+        'ComponentsTreeChainLogProba': log_chain.predict_log_proba(constant).ravel().tolist(),
         'ComponentsKNNLabels': knn.predict(X).ravel().tolist(),
         'ComponentsKNNProba': knn.predict_proba(X)[1].ravel().tolist(),
         'ComponentsGaussianNBLabels': bayes.predict(X).ravel().tolist(),
@@ -443,6 +486,11 @@ if __name__ == '__main__':
             elif name == 'ComponentsSVCChainCVDecision':
                 # Match the standalone SVM solver tolerance.
                 matches = all(math.isclose(a, b, rel_tol=3e-5, abs_tol=3e-6)
+                              for a, b in zip(actual[name], reference[name]))
+            elif name in ('ComponentsDummyChainCVLogProba', 'ComponentsTreeChainLogProba'):
+                # The component probabilities match exactly. Allow Float64
+                # rounding in the logarithm and native text serialization.
+                matches = all(math.isclose(a, b, rel_tol=0.0, abs_tol=2e-15)
                               for a, b in zip(actual[name], reference[name]))
             elif name.startswith(('ComponentsTree', 'ComponentsKNN', 'ComponentsDummy')):
                 matches = actual[name] == reference[name]

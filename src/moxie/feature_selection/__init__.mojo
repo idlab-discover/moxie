@@ -6,7 +6,7 @@ from moxie.feature_selection._rfe import RFECV, RFECVParams, RFECVResults, RFECV
 from moxie.feature_selection._univariate_selection import GenericUnivariateSelect, SelectFdr, SelectFpr, SelectFwe, SelectKBest, SelectPercentile, chi2, f_classif, f_oneway, f_regression, r_regression, BuiltinScorer, ConfiguredScorer, SelectionParameter, SelectorParams
 from moxie.feature_selection._variance_threshold import VarianceThreshold
 from ._from_model import SelectFromModel, SelectFromModelParams, ModelThreshold, MaxFeatures, FeatureLimitPolicy
-from ._model_importance import SelectionEstimator, IncrementalSelectionEstimator, SelectionClassLabels
+from ._model_importance import DenseFeatureImportance, SelectionEstimator, IncrementalSelectionEstimator, SelectionClassLabels
 from ._linear_model_importance import BayesianRidgeImportance, LassoImportance, ElasticNetImportance, LinearRegressionImportance
 from ._ridge_importance import RidgeImportance
 from ._selector_mixin import SelectorMixin

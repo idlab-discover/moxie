@@ -8,9 +8,12 @@ for classification and `1.0` for regression. These are static specializations of
 
 ## Inputs and results
 
-The native boundary accepts NuMojo Float32 feature matrices and Float64 sample
-weights. Features may have strides and offsets, including negative strides.
-Regressors accept Float64 targets. Classifiers preserve their declared target
+The four estimators accept NuMojo feature matrices with their compile-time
+`feature_dtype` (Float32 by default, or Float64). Numerical Float64 features
+convert to Float32 before split search and traversal, like sklearn. NaNs are
+retained and a value that becomes infinite is rejected. Features may have
+strides and offsets, including negative strides. Sample weights and regression
+targets use Float64. Classifiers preserve their declared target
 type in predictions and `classes_`:
 
 - `DecisionTreeClassifier()` / `ExtraTreeClassifier()`: Float64 (compatible default).
@@ -20,11 +23,59 @@ type in predictions and `classes_`:
 - `DecisionTreeClassifier[string_labels=True]()` (also ExtraTreeClassifier):
   `moxie._labels.StringTarget` targets/predictions and string lists in `classes_`.
 
-These compile-time options are a Mojo adaptation, not sklearn constructor
-parameters; one estimator specialization has one target type across refits.
-For type annotations or `conforms_to`, spell the default classifier type as
-`DecisionTreeClassifier[]` / `ExtraTreeClassifier[]`; ordinary constructor
-calls remain unchanged.
+The feature and label types are compile-time parameters. A specialization
+uses the same types for each fit. For type annotations or `conforms_to`, add
+`[]` to any default tree type, for example `DecisionTreeRegressor[]`.
+A Float64 specialization can follow the default scaler.
+
+```mojo
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from moxie.tree import DecisionTreeClassifier
+
+var pipeline = make_pipeline(
+    StandardScaler(),
+    DecisionTreeClassifier[feature_dtype=DType.float64](),
+)
+```
+
+The same specialization works as the estimator in `GridSearchCV` with a
+`DenseSupervisedAdapter`. For a depth grid, pass a parameter callback to the
+adapter that updates `TreeParams.max_depth`. The fitted search can follow
+`StandardScaler()` as a pipeline step. Pass a second `DenseSupervisedAdapter`
+for the search itself to use it with `cross_val_score`. When the inner search
+uses its default CV, it derives its stratified folds from each outer training
+subset. See [the composition test](../../tests/tree/test_composition.mojo).
+Use an Int64-label tree and leave refitting enabled to pass the search directly
+to `OneVsRestClassifier`, `OneVsOneClassifier` or `OutputCodeClassifier`. Each
+nonconstant binary component clones the search, derives its own stratified
+folds, and uses its own best refitted tree for prediction. A constant
+output-code column uses its code bit directly. See
+[the multiclass search test](../../tests/tree/test_multiclass_search.mojo).
+
+Use [`DenseFeatureImportance`](../feature_selection/from_model.md#typed-extensions)
+to fit any dense tree through `SelectFromModel` or to select columns from an
+already fitted tree. Supply the tree's feature dtype and use `allow_nan=True`
+to preserve missing values in selected columns.
+
+To run the focused selector comparison after assembling `builds/deps`, put
+the locked Mojo toolchain on `PATH` and run:
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/tree \
+  tests/tree/feature_importance_selection_driver.mojo \
+  -o builds/tree/feature_importance_selection_driver
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 builds/tree/oracle-env/bin/python \
+  tests/tree/feature_importance_selection_parity.py
+```
+
+The comparison uses the pinned sklearn oracle for both input dtypes. Masks,
+shapes and transformed data (including NaNs) are exact. A relative and
+absolute tolerance of 2e-12 accommodates Float64 arithmetic in importances and
+the mean threshold. Four additional Float32-input regression cases exercise
+thresholding and top-k ranking when two distinct importances round to the same
+Float32 value.
+
 Other numeric dtypes, mixed/object/null labels and Python string dtype widths are
 not supported. Numeric labels must be finite integral values. Labels are sorted
 using Moxie's shared label encoder; strings compare lexicographically without
@@ -102,12 +153,12 @@ NumPy singleton is not exposed. `fit_with_random_state(X,y,rng,weights)` accepts
 an explicit mutable shared context to preserve stream consumption across trees.
 Each tree draws exactly one seed before using its tree-local xorshift stream.
 
-`monotonic_cst` is `Optional[List[Int]]`, with signs -1, 0, or 1. Only single-output
-regression and binary classification are supported, as in the reference. Moxie
-rejects missing (NaN) inputs with nonzero constraints; the pinned reference accepts
-them, so this is a deferral.
-Best and random splitters propagate bounds and clip values in both depth-first
-and best-first construction. Categorical columns must have zero monotonic signs.
+`monotonic_cst` is `Optional[List[Int]]`, with signs -1, 0, or 1. Constraints
+require a single output and support up to two classes in classification. Best
+and random splitters check child values after assigning NaN samples to a
+candidate branch. Depth-first and best-first construction propagate the
+resulting bounds and clip node values. Prediction follows the learned missing
+direction. Categorical columns must have zero monotonic signs.
 
 `categorical_features` accepts `None`/`NoneType()`, `List[Int]` indices, `List[Bool]`
 masks, `List[String]` column names, or `"from_dtype"`. The earlier
@@ -121,9 +172,10 @@ optional metadata lists. Without a mask, shared string categorical columns are
 categorical by dtype and Float32 columns are numerical. An explicit dtype mask
 can also mark numeric columns as categorical. The mask describes input dtypes;
 selection is still controlled by `categorical_features`, whose default is None.
-String columns must be selected to fit. Numeric feature identities still use
-Float32; convert only when that preserves the identities you need. This native
-table is a Mojo adaptation of dataframe metadata, not a pandas binding.
+String columns must be selected to fit. Numeric columns in a `TreeTable` use
+Float32. A Float64 matrix preserves the full precision of categorical
+identities through lookup, then represents category codes in Float32. This
+native table is a Mojo adaptation of dataframe metadata.
 
 ```mojo
 from moxie._labels import StringTarget
@@ -154,8 +206,8 @@ regression and binary classification. Random search uses sklearn's hash-seed dra
 and retry protocol, accepts up to 2**24 categories, and supports multiclass and
 multioutput targets. Categories with zero sample weight remain in the fitted
 dictionary. Both searches reject nonzero monotonic signs on categorical columns.
-Absolute-error categorical fitting is unsupported. The existing native exclusion
-of missing values with `monotonic_cst` also applies to unknown categories.
+Absolute-error categorical fitting is unsupported. Missing and unknown
+categories follow the same route when a constraint applies to another feature.
 
 ## Mixed string/numeric tables
 
@@ -218,8 +270,11 @@ and SVG sections below for graphical exports.
 ## Inspection and pruning
 
 Learned state includes `tree_`, `n_features_in_`, `n_outputs_`, `max_features_`,
-`classes_`, `n_classes_`, and normalized `feature_importances_`. `tree_` is the
-shared `TreeData` record. Node metadata is in `tree_.nodes`, and values are in
+`classes_`, `n_classes_`, and normalized `feature_importances_`. All four tree
+estimators implement `moxie.base.FeatureImportancesProvider`.
+`get_feature_importances()` raises before fit and returns an independent
+Float64 vector of length `n_features_in_`, regardless of input dtype.
+`tree_` is the shared `TreeData` record. Node metadata is in `tree_.nodes`, and values are in
 the owned Float64 `(node_count,n_outputs,max_n_classes)` array. Use the
 following methods to inspect the metadata as parallel arrays:
 
@@ -264,7 +319,7 @@ var params = tree.get_params()
 params.random_state = seed
 tree.set_params(params)
 tree.fit_prepared(prepared, sample_weight=counts)  # e.g. bootstrap counts
-var encoded = prepared.encoder.encode(X_test, monotonic=False)  # once per predict
+var encoded = prepared.encoder.encode(X_test)  # once per predict
 var prediction = tree.predict_encoded(encoded)
 ```
 
@@ -272,7 +327,8 @@ var prediction = tree.predict_encoded(encoded)
 averages three bootstrapped members this way.
 
 - `prepare_fit(X, y, sample_weight=None)` accepts a matrix or `TreeTable` and
-  returns `PreparedTreeInput`: encoded `X` (a shared view of numeric input),
+  returns `PreparedTreeInput`: encoded Float32 `X` (a shared view for
+  numerical Float32 matrix input and an owned conversion for Float64 input),
   Float64 targets or class codes, validated caller weights, expanded class-weight
   factors, the missing-value mask, category counts, monotonic signs, `classes`
   and the fitted `TreeInputEncoder`. Preparation never mutates caller data.
@@ -287,9 +343,9 @@ averages three bootstrapped members this way.
   thresholds, `ccp_alpha`). A different `criterion`, `splitter`,
   `monotonic_cst`, `categorical_features` or `class_weight` raises.
 - Every member built from one prepared input shares its encoder.
-  `TreeInputEncoder.encode(X, monotonic)` performs predict-time
-  validation and category lookup. Pass `monotonic=True` when the estimator
-  uses `monotonic_cst`. The former `reject_missing` argument has been removed.
+  `TreeInputEncoder.encode(X)` performs predict-time validation and category
+  lookup. Call it with the feature input alone, including for constrained fits
+  with NaNs.
   `apply_encoded`, `predict_encoded` and `predict_proba_encoded` then only check fitted state and
   shape, like sklearn `check_input=False`. Passing unencoded categorical input to
   them is a caller error. `input_encoder()` returns a fitted tree's encoder.

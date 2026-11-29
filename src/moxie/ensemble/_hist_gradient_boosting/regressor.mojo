@@ -8,6 +8,7 @@ from numojo import NDArray, Shape, full
 
 from moxie._random import RandomState
 from moxie.base import WeightedSupervisedEstimator
+from moxie.compose._table import ColumnTable
 from moxie.tree._classes import DecisionTreeRegressor
 
 from .._base import EnsembleRegressor, StagedPredictor
@@ -17,7 +18,7 @@ from .common import (
     HistGradientBoostingCategoricalFeatures, _CategoryEncoder, _categorical_mask,
     _EarlyStopping, _FitRandomState, _Interactions, _ValidationSize, _Values,
     _check_settings, _check_warm_start, _resume_history,
-    _history, _interaction_groups, _should_stop, _take_rows, _uses_early_stopping,
+    _history, _interaction_groups, _named_values, _should_stop, _take_rows, _uses_early_stopping,
 )
 from .grower import grow_tree
 from .losses import _RegressionLoss
@@ -163,6 +164,7 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
     var _params: Self.Params
     var _model: Optional[_FittedRegressor]
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
     var n_iter_: Int
     var n_trees_per_iteration_: Int
     var do_early_stopping_: Bool
@@ -210,6 +212,7 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
         self._params = params^
         self._model = None
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
         self.n_iter_ = 0
         self.n_trees_per_iteration_ = 0
         self.do_early_stopping_ = False
@@ -250,6 +253,43 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
         var sample_weight_val: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
         _BinMapper._check_matrix(X)
+        var categorical = _categorical_mask(self._params.categorical_features, X.shape[1])
+        self._fit_input(X, y, sample_weight, X_val^, y_val^, sample_weight_val^, categorical, None)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self,
+        ref[x_origin] X: ColumnTable[Self.feature_dtype],
+        ref[y_origin] y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+        *,
+        X_val: Optional[ColumnTable[Self.feature_dtype]] = None,
+        var y_val: Optional[Self.Target] = None,
+        var sample_weight_val: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        var schema = X.schema()
+        var width = len(schema.names)
+        var names = Optional[List[String]](schema.names.copy())
+        var categorical = _categorical_mask(
+            self._params.categorical_features, width, schema^,
+        )
+        var values = X._numeric_input()
+        _BinMapper._check_matrix(values)
+        var validation: Optional[Self.Input] = None
+        if X_val:
+            validation = _named_values(X_val.value(), names, True in categorical)
+        self._fit_input(
+            values, y, sample_weight, validation^, y_val^, sample_weight_val^, categorical, names^,
+        )
+        return self
+
+    def _fit_input(
+        mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        var X_val: Optional[Self.Input], var y_val: Optional[Self.Target],
+        var sample_weight_val: Optional[Self.SampleWeight],
+        categorical: List[Bool],
+        var names: Optional[List[String]],
+    ) raises:
         ref params = self._params
         _check_settings(
             params.max_iter, params.max_depth, params.max_leaf_nodes, params.learning_rate,
@@ -281,7 +321,6 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
                 X_val.take(), y_val.take(), sample_weight_val^
             )
 
-        var categorical = _categorical_mask(params.categorical_features, X.shape[1])
         var encoder = _CategoryEncoder(X, categorical, params.max_bins)
         var resume = params.warm_start and Bool(self._model)
         var random: _FitRandomState
@@ -316,7 +355,7 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
             )
         else:
             self._fit(X, y, sample_weight, validation, loss^, early, random^, resume, encoder^)
-        return self
+        self.feature_names_in_ = names^
 
     def _fit(
         mut self, X_input: Self.Input, y: Self.Target, weights: Optional[_Values],
@@ -447,3 +486,20 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
         var scorer = DecisionTreeRegressor()
         scorer.n_outputs_ = 1
         return scorer._score(prediction, y, sample_weight)
+
+    def _named_input(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Input:
+        if not self._model:
+            raise Error("NotFittedError: HistGradientBoostingRegressor must be fitted")
+        return _named_values(X, self.feature_names_in_, Bool(self.is_categorical_))
+
+    def predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Prediction:
+        return self.predict(self._named_input(X))
+
+    def staged_predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Stages:
+        return self.staged_predict(self._named_input(X))
+
+    def score(
+        self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return self.score(self._named_input(X), y, sample_weight)

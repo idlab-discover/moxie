@@ -102,10 +102,15 @@ def ownership_case[dtype: DType](name: String, mut X: nm.NDArray[dtype]) raises:
     assert_equal(fitted.unsafe_get(1), 2)
 
 @no_inline
-def inverse_edge_case[dtype: DType](name: String, X: nm.NDArray[dtype], query: nm.NDArray[dtype]) raises:
+def inverse_edge_case[dtype: DType](
+    name: String, X: nm.NDArray[dtype], query: nm.NDArray[dtype], warning: String,
+) raises:
     var model = SimpleImputer[dtype](add_indicator=True)
     _ = model.fit(X)
     var output = model.transform(query)
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.fit_warnings[0].category, "UserWarning")
+    assert_equal(model.fit_warnings[0].message, warning)
     emit(name, output)
     with assert_raises(contains="ValueError: inverse indicator layout exhausts original features"):
         _ = model.inverse_transform(output)
@@ -234,7 +239,8 @@ for dtype in ('float32', 'float64'):
     lines.extend(['@no_inline', f'def case{cases}() raises:'])
     array('X', X, dtype)
     array('query', query, dtype)
-    lines.append(f'    inverse_edge_case("{name}", X, query)')
+    warning = json.dumps(str(caught[0].message))
+    lines.append(f'    inverse_edge_case("{name}", X, query, {warning})')
     cases += 1
 
 lines.append('def main() raises:')

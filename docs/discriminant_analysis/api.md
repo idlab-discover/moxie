@@ -75,9 +75,9 @@ shared `InputFeatureCount` contract and LDA the shared `FeatureNamesOut` contrac
 `set_params`, and `cross_val_score`). QDA has no
 `transform`; calling it is a compile error.
 
-`LinearDiscriminantAnalysis.copy()` preserves fitted state in an independent
-copy. Use `clone` to copy constructor configuration into an unfitted
-estimator. With the default `List[Int]` labels, both estimators implement
+`copy()` preserves fitted state in an independent copy of either estimator.
+Use `clone` to copy constructor configuration into an unfitted estimator.
+With the default `List[Int]` labels, both estimators implement
 `NumericClassifierClasses`. Pipeline and FrozenEstimator forward that
 capability for [calibration](../calibration/family.md).
 The default label type also works with the multiclass
@@ -130,6 +130,9 @@ When an SVD projection has fewer directions than the configured component
 count, the table names only the columns present. A zero-width projection
 retains all rows and has an empty column schema. `get_feature_names_out()`
 reports the fitted component limit.
+
+The same methods work on a [supervised Pipeline](../pipeline/sequential.md#supervised-predictors-with-transforms)
+with LDA as its final estimator. The final LDA supplies the table schema.
 
 ## Score sample-weight requests
 

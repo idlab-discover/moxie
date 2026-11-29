@@ -32,6 +32,7 @@ struct ForestImportance[
     """Adapt a single-output classifier or a regressor to dense selectors."""
 
     comptime dtype = Self.dt
+    comptime selection_importance_dtype = DType.float64
     comptime Model = Forest[
         Self.classifier, Self.extra, False, Self.label_dtype, Self.string_labels, Self.dt
     ]
@@ -130,12 +131,17 @@ struct ForestImportance[
             raise Error("NotFittedError: underlying forest is not fitted")
         return self.model.n_features_in_
 
+    def selection_importances(self, getter: String = "auto") raises -> nm.NDArray[DType.float64]:
+        if getter != "auto" and getter != "feature_importances_":
+            raise Error("ValueError: unsupported importance_getter; use a typed estimator adapter")
+        return self.model.get_feature_importances()
+
     def feature_importances(self) raises -> Self.Input:
-        _ = self.n_features()
+        var importances = self.selection_importances()
         comptime if Self.dtype == DType.float64:
-            return rebind[Self.Input](self.model.feature_importances_).copy()
+            return rebind_var[Self.Input](importances^)
         else:
-            return self.model.feature_importances_.astype[Self.dtype]()
+            return importances.astype[Self.dtype]()
 
     def uses_l1_threshold(self) -> Bool:
         return False

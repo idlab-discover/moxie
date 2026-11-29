@@ -25,19 +25,25 @@ Use explicit type parameters `[Component, dtype, label]` for other numeric
 feature/target dtypes. Regression targets default to the feature dtype;
 classification targets default to Int64.
 
-All four wrappers accept a same-dtype
-[`ColumnTable`](../compose/named-columns.md) backed by one numeric matrix.
-Pass it to `fit` and to prediction, score, and response methods. The two
-independent wrappers also accept it for `partial_fit` when their components
-support incremental updates.
+All four wrappers accept a [`ColumnTable`](../compose/named-columns.md)
+whose matrix dtype matches the wrapper's input dtype. Pass it to `fit`
+and to prediction, score, and response methods. The two independent
+wrappers also accept it for `partial_fit` when their components support
+incremental updates. Columns added with `add_numeric` may use Float32,
+Float64, Int64 or Bool. Mixed numeric tables are gathered in schema order
+into the wrapper's floating-point dtype. Boolean values become zero or
+one, and integer or Float64 values can round when converted. Text and
+categorical storage raise an error.
 
 ```mojo
 from moxie.compose import ColumnTable
 
 var train = ColumnTable(X, List[String](["height", "width"]))
+train.add_numeric("count", counts)
 _ = model.fit(train, Y)
-var names = model.feature_names_in_.value().copy()
-var predictions = model.predict(ColumnTable(X_test, names))
+var test = ColumnTable(X_test, List[String](["height", "width"]))
+test.add_numeric("count", test_counts)
+var predictions = model.predict(test)
 ```
 
 `feature_names_in_` is an owned `Optional[List[String]]`. An ordinary fit
@@ -81,6 +87,18 @@ A successful first incremental fit publishes all components together.
 Subsequent calls update components in place, so a failing call can leave
 some components updated. When multiple parallel tasks fail, the wrapper
 reports the error from the lowest target-column index.
+
+`MultiOutputClassifier.partial_fit(X, Y, classes=classes, sample_weight=weights)`
+is available when the component implements `WeightedIncrementalClassifier`,
+as `GaussianNB` does. Pass a rank-one Float64 NDArray with one finite weight
+per sample. The wrapper shares those weights across outputs and converts the
+vector once per batch for components expecting a Float32 NDArray or
+`List[Float64]`. The component validates its own weight domain. Named
+`ColumnTable` input follows the same feature-name rules as unweighted updates.
+When the first batch is named, the wrapper retains its names across later updates.
+Later calls can omit either keyword. The direct weight keyword forwards weights
+without consulting metadata requests.
+
 `fit(X, Y, sample_weight=weights)` requires a component with weighted-fit support.
 
 All four wrappers also accept `fit(X, Y, metadata=weights_by_name)` with a

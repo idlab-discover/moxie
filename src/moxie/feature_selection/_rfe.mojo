@@ -147,7 +147,7 @@ struct RFE[E: SelectionEstimator](
             var fitted = self.estimator.__sklearn_clone__()
             fitted.fit_selection(selected.transform(X), y.copy(), sample_weight)
             observer.observe(rebind[Observer.Estimator](fitted), selected, ranking)
-            var raw = fitted.importances(self.importance_getter)
+            var raw = fitted.selection_importances(self.importance_getter)
             if raw.ndim != 1 and raw.ndim != 2:
                 raise Error("ValueError: importances must have rank one or two")
             var rows = 1 if raw.ndim == 1 else raw.shape[0]

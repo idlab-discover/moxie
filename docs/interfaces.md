@@ -28,11 +28,14 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Prediction | `Predictor` | `predict(X)` preserves row order |
 | Pairwise input | `moxie.multiclass.PairwiseInput` | Query the current configuration to determine whether CV must slice both axes |
 | Classification | `ClassifierMixin` | `score(X, y, sample_weight=None)` is accuracy |
-| Ordered numeric classes | `NumericClassifierClasses` | `get_classes()` returns the fitted class order as an owned value in the estimator's target representation. `ClassLabelDType` specifies the scalar type used to select a label. |
+| Ordered classes | `ClassifierClasses` | `get_classes()` returns the fitted class order as an owned value in the estimator's target representation. |
+| Numeric label selection | `NumericClassifierClasses` | Extends `ClassifierClasses` with `ClassLabelDType`, the scalar type used to select a label. |
 | Regression | `RegressorMixin` | Default score semantics are R2 |
 | Probability | `ProbabilityPredictor`, `LogProbabilityPredictor` | Columns follow `classes_`; rows normalize |
 | Decision values | `DecisionFunction` | Shape/sign follow the individual estimator |
+| Feature importances | `FeatureImportancesProvider` | `get_feature_importances()` returns an owned copy of the fitted importances in input feature order and raises before fit. The estimator declares the result type. |
 | Transformation | `TransformerMixin`, `FitTransformer`, `InverseTransformer` | Independently opt into each capability |
+| Labeled transformation | `LabeledTransformer` | Return the estimator's statically typed labeled result from `transform_table` and `fit_transform_table` |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
 | Clustering | `ClusterMixin` | `fit_predict`; unseen-data prediction is separate |
 | Unsupervised scoring | `UnsupervisedScorer` | `score(X, y=None)` applies the estimator's aggregation |
@@ -40,6 +43,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Outliers | `OutlierMixin` | +1 inliers, -1 outliers; zero decision boundary |
 | Weighted fit | `WeightedSupervisedEstimator` | Explicit opt-in overload |
 | Incremental learning | `IncrementalClassifier`, `IncrementalRegressor`, `IncrementalTransformer` | Preserve state according to estimator rules |
+| Weighted classifier updates | `WeightedIncrementalClassifier` | Explicit `partial_fit(X, y, classes, sample_weight=...)` overload |
 
 Input, target, prediction, probability, and other result types are associated
 Mojo types. They may represent dense or sparse arrays, multiple outputs,
@@ -103,8 +107,11 @@ process-wide warning filters and emission.
   additionally enforce configuration-dependent availability (SVC probability,
   LOF novelty, solver-dependent transforms, etc.).
 - The weighted-fit trait requires an explicit `sample_weight` value on its
-  overload. Score accepts optional weights. Incremental weight support and
-  estimator-specific extra fit arguments are added by the concrete algorithm.
+  overload. Score accepts optional weights. The incremental classifier weight
+  trait independently specifies its `PartialFitWeight` type. Concrete
+  algorithms define the accepted weights and any extra fit arguments.
+  Trait-generic callers can forward an explicit `Optional[E.Classes]` for
+  later batches when using the locked compiler.
 - Python reflection, rich repr, pandas output, automatic metadata forwarding,
   full sklearn tags, and Python bindings are outside this scaffold. They must
   be designed and tested before claiming compatibility with those facilities.
@@ -126,6 +133,12 @@ An estimator can opt into `FitScoreMetadataRequestProvider` from
 and can be called before fit. Isotonic regression implements this trait for
 both dtypes. A parent also needs the corresponding weighted fit or score
 capability to forward a resolved value.
+
+Estimators with a fit-only request can opt into `FitMetadataRequestProvider`
+from the same module. Its `get_metadata_routing()` returns an independently
+owned `SampleWeightRequest` before or after fit. OneClassSVM implements this
+trait, and a parent can resolve weights with `route(metadata)` for its
+weighted fit overload.
 
 ## Estimator tags
 
@@ -278,7 +291,7 @@ LARS coding remain unfinished. The standalone checkout is not a build dependency
 
 [Clustering](../families/cluster/README.md) is owned by Moxie, including the documented
 dense affinity, centroid, density, linkage and Birch implementations. Spectral
-clustering, biclustering, HDBSCAN and sparse inputs remain deferred.
+clustering, biclustering and sparse inputs remain deferred.
 
 [SVM estimators](../families/svm/README.md) are owned by Moxie, including all seven
 dense estimators, l1_min_c and both native engines. LinearSVC and LinearSVR
@@ -300,7 +313,7 @@ trustworthiness and dense exchange helpers. Other manifold algorithms remain
 explicit unsupported declarations. The standalone checkout is not a build dependency.
 
 [Feature extraction](../families/feature_extraction/README.md) is owned by Moxie,
-including dense dictionary and count vectorization, TF-IDF weighting, image
-patches and dense graphs. TF-IDF vectorization, hashing, accent stripping and
-complex or extended dictionary dtypes remain unfinished. Sparse output is
+including dense dictionary and text vectorization, TF-IDF weighting, Unicode
+accent stripping, image patches and dense graphs. Hashing and complex or
+extended dictionary dtypes remain unfinished. Sparse output is
 deferred. The standalone checkout is not a build dependency.

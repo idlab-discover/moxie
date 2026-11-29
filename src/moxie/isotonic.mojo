@@ -629,7 +629,14 @@ struct IsotonicRegression[dtype: DType = DType.float64](
             if x == x_right:
                 return y_right
             var slope = (y_right - y_left) / (x_right - x_left)
-            return y_left + slope * (x - x_left)
+            var estimate = y_left + slope * (x - x_left)
+            if isnan(estimate):
+                # SciPy delegates Float64 interpolation to NumPy. Retry from
+                # the right when a zero slope meets an overflowing distance.
+                estimate = y_right + slope * (x - x_right)
+                if isnan(estimate) and y_left == y_right:
+                    return y_left
+            return estimate
 
     def f_(self, T: Self.Vector) raises -> Self.Vector:
         """Evaluate the fitted interpolator directly, without input clipping."""
@@ -714,17 +721,22 @@ struct IsotonicRegression[dtype: DType = DType.float64](
                 file=stderr,
             )
             return Float64("nan")
-        var mean = total / total_weight
-        var numerator: Float64 = 0
-        var denominator: Float64 = 0
+        var mean = Scalar[Self.dtype](total / total_weight)
+        var residual_sum: Float64 = 0
+        var variance_sum: Float64 = 0
         for i in range(len(y)):
-            numerator += Float64(weights[i]) * Float64(y[i] - predicted[i]) ** 2
-            denominator += Float64(weights[i]) * (Float64(y[i]) - mean) ** 2
+            var residual = y[i] - predicted[i]
+            var centered = y[i] - mean
+            # Round the terms before summing, as sklearn does in the prediction dtype.
+            residual_sum += Float64(weights[i] * (residual * residual))
+            variance_sum += Float64(weights[i] * (centered * centered))
+        var numerator = Scalar[Self.dtype](residual_sum)
+        var denominator = Scalar[Self.dtype](variance_sum)
         if numerator == 0:
             return 1.0
         if denominator == 0:
             return 0.0
-        return 1.0 - numerator / denominator
+        return Float64(Scalar[Self.dtype](1.0) - numerator / denominator)
 
     def score(
         self,

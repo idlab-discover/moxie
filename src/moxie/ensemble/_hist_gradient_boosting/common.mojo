@@ -10,6 +10,7 @@ from numojo import NDArray, Shape
 
 from moxie._categorical import NumericCategories
 from moxie._random import check_random_state
+from moxie.compose._table import ColumnSchema, ColumnTable
 
 from .binning import _Categories
 
@@ -21,12 +22,13 @@ comptime _EarlyStopping = Variant[Bool, String]
 comptime _ValidationSize = Variant[Int, Float64]
 comptime _Interactions = Variant[String, List[List[Int]]]
 comptime HistGradientBoostingCategoricalFeatures = Variant[
-    NoneType, type_of(None), String, List[Bool], List[Int]
+    NoneType, type_of(None), String, List[Bool], List[Int], List[String]
 ]
 
 
 def _categorical_mask(
-    selection: HistGradientBoostingCategoricalFeatures, n_features: Int
+    selection: HistGradientBoostingCategoricalFeatures, n_features: Int,
+    schema: Optional[ColumnSchema] = None,
 ) raises -> List[Bool]:
     if selection.isa[List[Bool]]():
         ref mask = selection[List[Bool]]
@@ -41,9 +43,31 @@ def _categorical_mask(
             if not (0 <= feature < n_features):
                 raise Error("ValueError: categorical feature index out of range")
             mask[feature] = True
+    elif selection.isa[List[String]]():
+        for name in selection[List[String]]:
+            if not schema:
+                raise Error("ValueError: categorical feature names require named training data")
+            mask[schema.value().index(name)] = True
     elif selection.isa[String]() and selection[String] != "from_dtype":
         raise Error("ValueError: categorical_features string must be from_dtype")
     return mask^
+
+
+def _named_values[dtype: DType](
+    X: ColumnTable[dtype], fitted_names: Optional[List[String]], categorical: Bool,
+) raises -> NDArray[dtype]:
+    if fitted_names:
+        var schema = X.schema()
+        ref names = fitted_names.value()
+        if schema.names != names:
+            if not categorical:
+                raise Error("ValueError: feature names must match the names and order used during fit")
+            # Categorical preprocessing selects every fitted column by name.
+            var indices = List[Int](capacity=len(names))
+            for name in names:
+                indices.append(schema.index(name))
+            return X._select_numeric(indices, False)
+    return X._numeric_input()
 
 
 struct _CategoryEncoder(Copyable, Movable):

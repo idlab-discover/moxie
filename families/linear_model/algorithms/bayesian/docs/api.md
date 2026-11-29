@@ -49,6 +49,7 @@ feed same-dtype array attributes; `alpha_` and `lambda_` are Float64 scalars.
 The length-one intercept array follows the family interface adaptation.
 The final evidence value retains the pinned reference's use of the last loop
 coefficient norm with the final recomputed residual.
+Evidence logarithms use Numax's scalar Float64 implementation.
 
 `predict(X)` returns the mean array. `predict(X, return_std=flag)` returns a
 `PredictionResult` Variant containing the mean array when false, or a
@@ -75,9 +76,10 @@ supported. ARDRegression remains unimplemented.
 
 # Validation
 
-Run `pixi run build`, `pixi run test` and `pixi run parity` at the family root.
-The family gates include this estimator's native contracts and differential
-checks. The oracle executes `_bayes.py` and `_base.py` from the pinned local
+From the repository root with the locked toolchain active, run
+`python families/linear_model/algorithms/bayesian/tools/check.py test`
+and repeat with `parity-only` for the differential checks.
+The oracle executes `_bayes.py` and `_base.py` from the pinned local
 scikit-learn revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
 Generated inputs, native output and comparison metadata live in
 `algorithms/bayesian/builds/parity/`.
@@ -89,7 +91,9 @@ precisions, covariance, evidence history and predictive means/deviations.
 Native contracts cover both dtypes, ownership, strides, cloning, repeat fits,
 parameter changes, fluent calls and invalid-input state preservation.
 
-Float64 comparisons use `rtol=atol=1e-7` for Jacobi versus LAPACK rounding.
+Float64 comparisons generally use `rtol=atol=1e-7` for Jacobi versus LAPACK
+rounding. A zero-design fixture isolates evidence arithmetic from SVD rounding
+and checks both evidence values with `rtol=0, atol=2e-14`.
 Float32 array comparisons use `3e-4` because the native intermediate arithmetic
 is Float64, while sklearn uses Float32 reductions and factorizations. Learned
 Float32 precisions use `rtol=3e-3`: strong shrinkage in the wide fixture amplifies

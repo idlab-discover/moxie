@@ -1,3 +1,3 @@
-from moxie.cluster import HDBSCAN
+from moxie.cluster import SpectralBiclustering
 def main():
     pass

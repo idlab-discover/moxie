@@ -4,6 +4,7 @@ from std.math import log, max, min, isfinite
 from moxie._dense import row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
+from moxie.base import UnsupervisedScorer
 from moxie.utils.validation import FittedState
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer
 from moxie.cluster._contracts import Labels, CentroidResult, validate_matrix
@@ -233,7 +234,7 @@ def _single[dtype: DType](x: nm.NDArray[dtype], weights: nm.NDArray[dtype], var 
 
 
 struct KMeans[dtype: DType = DType.float64](
-    PredictiveClusterer, ClusterDistanceTransformer, FeatureNamesOut, Copyable, Movable,
+    PredictiveClusterer, ClusterDistanceTransformer, UnsupervisedScorer, FeatureNamesOut, Copyable, Movable,
 ):
     comptime Params = KMeansParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
@@ -405,7 +406,10 @@ struct KMeans[dtype: DType = DType.float64](
         self._check(X)
         return distances(X, self.cluster_centers_, False)
 
-    def score(self, X: Self.Input, y: Optional[Self.Target] = None, *, sample_weight: Optional[Self.Input] = None) raises -> Float64:
+    def score(self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Float64:
+        return self.score(X, y, sample_weight=None)
+
+    def score(self, X: Self.Input, y: Optional[Self.Target] = None, *, sample_weight: Optional[Self.Input]) raises -> Float64:
         self._check(X)
         var weights = _sample_weights(X, sample_weight)
         var result = assign(X, self.cluster_centers_, weights)

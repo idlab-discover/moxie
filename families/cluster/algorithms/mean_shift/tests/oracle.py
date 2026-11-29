@@ -22,7 +22,7 @@ class Neighbors:
     def radius_neighbors(self, x, radius=None, return_distance=False):
         return [np.flatnonzero(row <= (self.radius if radius is None else radius)) for row in cdist(x, self.x)]
     def kneighbors(self, x, return_distance=True):
-        distances = cdist(x, self.x).astype(self.x.dtype)
+        distances = cdist(x, self.x)
         indices = np.argsort(distances, axis=1, kind='stable')[:, :self.n_neighbors]
         return np.take_along_axis(distances, indices, axis=1), indices
 

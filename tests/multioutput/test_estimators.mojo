@@ -3,7 +3,7 @@ import numojo as nm
 from numojo import NDArray, Shape
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer, WeightedSupervisedEstimator, IncrementalClassifier, IncrementalRegressor, clone
+from moxie.base import SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer, WeightedSupervisedEstimator, IncrementalClassifier, IncrementalRegressor, WeightedIncrementalClassifier, clone
 from moxie._multioutput import ChainResponses
 from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.compose import ColumnTable
@@ -14,22 +14,25 @@ from moxie.multioutput import MultiOutputRegressor, MultiOutputClassifier, Regre
 struct Params(Copyable, Movable):
     var dummy: Int
 
-struct Nearest[label: DType, dtype: DType = DType.float64](Copyable, SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer, IncrementalClassifier where label == DType.int64, IncrementalRegressor where label == DType.float64):
+struct Nearest[label: DType, dtype: DType = DType.float64](Copyable, SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer, IncrementalClassifier where label == DType.int64, WeightedIncrementalClassifier where label == DType.int64, IncrementalRegressor where label == DType.float64):
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.label]
     comptime Prediction = Self.Target
     comptime Probabilities = NDArray[Self.dtype]
     comptime Classes = Self.Target
     comptime SampleWeight = NDArray[Self.dtype]
+    comptime PartialFitWeight = Self.SampleWeight
     comptime Params = Params
     var x: Self.Input
     var y: Self.Target
     var fitted: Bool
+    var weights: List[Scalar[Self.dtype]]
 
     def __init__(out self) raises:
         self.x = nm.zeros[Self.dtype](Shape(0, 0))
         self.y = nm.zeros[Self.label](Shape(0))
         self.fitted = False
+        self.weights = []
 
     def get_params(self, deep: Bool = True) -> Self.Params:
         return Self.Params(0)
@@ -101,6 +104,40 @@ struct Nearest[label: DType, dtype: DType = DType.float64](Copyable, SupervisedE
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, classes: Optional[Self.Classes] = None) raises -> ref[self] Self:
         _ = self.partial_fit(X, y)
         return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self:
+        _ = self.partial_fit(X, y, classes)
+        self.weights = sample_weight.tolist()
+        return self
+
+
+def check_incremental_weight_conversion[dtype: DType](
+    X: NDArray[DType.float64], labels: NDArray[DType.int64],
+) raises:
+    var model = MultiOutputClassifier[Nearest[DType.int64, dtype], dtype](
+        Nearest[DType.int64, dtype](), n_jobs=2,
+    )
+    var features = X.astype[dtype]()
+    _ = model.fit(features, labels)
+    var weights = nm.full[DType.float64](Shape(8), Float64("nan"))
+    for i in range(4):
+        weights.unsafe_set(2 * i + 1, Float64(4 - i))
+    var reversed_weights = weights.view_with_layout(Shape(4), nm.NDArrayStrides(-2), 7)
+    _ = model.partial_fit(features, labels, sample_weight=reversed_weights)
+    for component in model.estimators_:
+        assert_equal(len(component.weights), 4)
+        for i in range(4):
+            assert_equal(component.weights[i], Scalar[dtype](i + 1))
+    comptime if dtype == DType.float32:
+        weights.unsafe_set(1, 1e100)
+        with assert_raises(contains="finite in the component dtype"):
+            _ = model.partial_fit(features, labels, sample_weight=reversed_weights)
 
 @fieldwise_init
 struct TwoFold[label: DType](ChainResponses):
@@ -256,6 +293,70 @@ def check_chain_random_streams(X: NDArray[DType.float64], table: ColumnTable[DTy
     assert_equal(global_rng[].next_uint32(), global_control.next_uint32())
 
 
+def check_mixed_tables(
+    X: NDArray[DType.float64], query: NDArray[DType.float64],
+    y: NDArray[DType.float64], labels: NDArray[DType.int64],
+) raises:
+    var train = ColumnTable(X, List[String](["time"]))
+    train.add_numeric("count", nm.array[DType.int64]([0, 0, 8, 8], [4]), position=0)
+    train.add_numeric("offset", nm.array[DType.float32]([0.5, 0.5, 0.5, 0.5], [4]))
+    train.add_numeric("flag", nm.array[DType.bool]([False, True, False, True], [4]))
+    var test = ColumnTable(query, List[String](["time"]))
+    test.add_numeric("count", nm.array[DType.int64]([8, 0, 0], [3]), position=0)
+    test.add_numeric("offset", nm.array[DType.float32]([0.5, 0.5, 0.5], [3]))
+    test.add_numeric("flag", nm.array[DType.bool]([False, True, True], [3]))
+
+    var reg = MultiOutputRegressor(Nearest[DType.float64]())
+    var clf = MultiOutputClassifier(Nearest[DType.int64]())
+    var rc = RegressorChain(Nearest[DType.float64](), order=List[Int]([1, 0]))
+    var cc = ClassifierChain(Nearest[DType.int64](), order=List[Int]([1, 0]))
+    _ = reg.fit(train, y)
+    _ = clf.fit(train, labels)
+    _ = rc.fit(train, y)
+    _ = cc.fit(train, labels)
+    assert_equal(reg.n_features_in_.value(), 4)
+    assert_equal(reg.feature_names_in_.value(), List[String](["count", "time", "offset", "flag"]))
+    ref fitted = reg.estimators_[0].x
+    assert_equal(fitted.item(3, 0), 8.0)
+    assert_equal(fitted.item(3, 1), 3.0)
+    assert_equal(fitted.item(3, 2), 0.5)
+    assert_equal(fitted.item(3, 3), 1.0)
+    assert_equal(reg.score(train, y), 1.0)
+    assert_equal(clf.score(train, labels), 1.0)
+    assert_equal(rc.score(train, y), 1.0)
+    assert_equal(cc.score(train, labels), 1.0)
+    parity_matrix("MultiOutputRegressorMixed", reg.predict(test))
+    parity_matrix("MultiOutputClassifierMixed", clf.predict(test))
+    parity_matrix("RegressorChainMixed", rc.predict(test))
+    parity_matrix("ClassifierChainMixed", cc.predict(test))
+    parity_matrix("MultiOutputClassifierMixedProba", clf.predict_proba(test)[1])
+    parity_matrix("ClassifierChainMixedProba", cc.predict_proba(test))
+
+    var invalid = train.copy()
+    invalid.add_strings("text", List[String](["a", "b", "c", "d"]))
+    with assert_raises(contains="column 'text' requires numeric storage"):
+        _ = reg.fit(invalid, y)
+    assert_equal(reg.n_features_in_.value(), 4)
+    assert_equal(reg.score(train, y), 1.0)
+    var reordered = ColumnTable(query, List[String](["time"]))
+    reordered.add_numeric("count", nm.array[DType.int64]([8, 0, 0], [3]))
+    reordered.add_numeric("offset", nm.array[DType.float32]([0.5, 0.5, 0.5], [3]))
+    reordered.add_numeric("flag", nm.array[DType.bool]([False, True, True], [3]))
+    with assert_raises(contains="feature names must match"):
+        _ = cc.predict(reordered)
+
+    var inc_reg = clone(reg)
+    var inc_clf = clone(clf)
+    _ = inc_reg.partial_fit(train, y)
+    _ = inc_clf.partial_fit(train, labels, clf.classes_.copy())
+    _ = inc_reg.partial_fit(train, y)
+    _ = inc_clf.partial_fit(train, labels)
+    assert_equal(inc_reg.estimators_[0].x.shape, Shape(8, 4))
+    assert_equal(inc_clf.estimators_[0].x.shape, Shape(8, 4))
+    assert_equal(inc_reg.score(train, y), 1.0)
+    assert_equal(inc_clf.score(train, labels), 1.0)
+
+
 def main() raises:
     var X = nm.zeros[DType.float64](Shape(4, 1))
     var y = nm.zeros[DType.float64](Shape(4, 2))
@@ -332,6 +433,9 @@ def main() raises:
     query.unsafe_set(0, 0.4)
     query.unsafe_set(1, 1.7)
     query.unsafe_set(2, 2.6)
+    check_mixed_tables(X, query, y, labels)
+    check_incremental_weight_conversion[DType.float32](X, labels)
+    check_incremental_weight_conversion[DType.float64](X, labels)
     var named_query = ColumnTable(query, List[String](["time"]))
     var a = reg.predict(named_query)
     var b = rc.predict(named_query)

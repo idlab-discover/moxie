@@ -70,3 +70,29 @@ From the Moxie root, run `python families/neural_network/tools/integration.py rb
 with the locked toolchain. The command compiles the RBM contracts, examples and
 Pipeline and FeatureUnion tests, then compares RBM kernels, fit and incremental
 lifecycle sequences against pinned scikit-learn.
+
+
+## Native persistence
+
+Use the experimental native archive with the schema for the model's dtype.
+The schema defaults to Float64, as does the estimator.
+
+```mojo
+from moxie.neural_network.rbm_serialization import BernoulliRBMSchema
+from moxie.serialization import save_model, load_model
+
+save_model[BernoulliRBMSchema[DType.float32]](model, "rbm.moxie")
+var restored = load_model[BernoulliRBMSchema[DType.float32]]("rbm.moxie")
+```
+
+A round trip preserves valid constructor settings, including updates made
+after fitting, separately from the learned arrays and feature count. Loaded
+arrays are independent and use C layout. The saved RNG state includes the
+advancing stream owned by Gibbs and incremental fitting, including any cached
+Gaussian draw. When you pass an application-owned `RandomState`, keep that
+context and pass it again to continue its stream after loading. The file
+contains only estimator-owned state. Load restores fitted results without
+calling fit and preserves the unfitted behavior of an unfitted model.
+
+See the [archive contract](../../../../../docs/serialization.md) for format
+and load limits.

@@ -79,6 +79,57 @@ Other getter strings fail clearly. An adapter
 for an estimator exposing both attributes must prefer `coef_` for `"auto"`.
 Custom getter logic belongs in a typed adapter's `importances` method; Python
 attribute paths and dynamic callable objects are not interpreted.
+An adapter with importances in a different dtype from its inputs can declare
+`selection_importance_dtype` and override `selection_importances(getter)` for
+`SelectFromModel`, `RFE`, and `RFECV`. The recursive selectors square and rank
+importances in that dtype.
+
+`DenseFeatureImportance[Estimator, dtype](model)` adapts supervised dense
+estimators implementing [`FeatureImportancesProvider`](../interfaces.md#shared-contract).
+All four dense trees work with this adapter, with their native target types and
+either supported feature dtype.
+
+```mojo
+from moxie.feature_selection import DenseFeatureImportance, SelectFromModel
+from moxie.tree import ExtraTreeRegressor
+
+comptime Tree = ExtraTreeRegressor[DType.float64]
+var selector = SelectFromModel(
+    DenseFeatureImportance[Tree, DType.float64, allow_nan=True](Tree(random_state=0)),
+)
+```
+
+Use the model's feature dtype for `dtype`. The adapter reads an owned rank-one
+importance vector through `"auto"` or `"feature_importances_"`.
+`SelectFromModel` computes thresholds and ranks features in the model's
+importance dtype, including Float64 importances for Float32 input. Transformed
+features keep the input dtype. The adapter's `feature_importances()` accessor
+returns the input dtype and `selection_importances()` returns the native
+importance dtype. The fitted model is available through `selector.estimator_().model`.
+Optional weights use the selector's dtype and are forwarded to models with
+a matching or Float64 weighted-fit overload. Set the `allow_nan=True` type
+parameter for a model configuration that supports missing inputs. The flag
+controls selector transformation and the model still validates fitting inputs.
+A fitted copy supports `prefit=True`.
+
+RandomForest and ExtraTrees classifiers and regressors also support
+`DenseFeatureImportance` with `SelectFromModel`. For example, pass
+`DenseFeatureImportance[RandomForestClassifier, DType.float32, allow_nan=True](model)`
+for a default RandomForest classifier. Use `ForestImportance` when a selector
+also needs prediction, scoring or class labels.
+
+`DecisionTreeClassifierImportance` supports single-output classification.
+Its `feature_importances()` returns the selector's declared dtype.
+`selection_importances()` returns the owned Float64 vector used by
+`SelectFromModel` for thresholds and top-k ranking and by recursive selectors
+for elimination.
+With this adapter, fit accepts dense NaN features and transform preserves NaNs
+in the selected columns, in input feature order.
+For a Float64 tree, use
+`DecisionTreeClassifierImportance[model_feature_dtype=DType.float64](model)`.
+This passes Float64 features to the tree so it can encode categories before
+narrowing numerical features. Existing adapters around Float32 trees convert
+Float64 input before fitting or prediction.
 
 ```mojo
 from moxie.feature_selection import LinearRegressionImportance, SelectFromModel
@@ -113,10 +164,11 @@ keep its typed labels and probability column order. The adapter uses the
 forest's feature dtype, which defaults to Float32. All four public forests
 can select Float64 at compile time with `feature_dtype=DType.float64`. Optional
 weights use the selector's feature dtype and are widened to Float64 for the
-forest. The selector reads owned importances in that same feature dtype through
-`"auto"` or `"feature_importances_"`. The underlying Float64 importances remain
-available via `.model.feature_importances_`. The adapter preserves fitted state
-when copied for `prefit=True` and starts unfitted when cloned.
+forest. The adapter's `feature_importances()` returns the feature dtype.
+All three selectors read the owned Float64 vector through
+`selection_importances()` with `"auto"` or `"feature_importances_"`.
+The adapter preserves fitted state when copied for `prefit=True` and starts
+unfitted when cloned.
 
 The focused forest parity driver checks selection, predictions, class order,
 weighted fitting, and three-fold RFECV with the source-built oracle. From the
@@ -226,3 +278,6 @@ they do not certify degenerate bases or extreme conditioning.
 dense Float32/Float64 features and native string/Int64 targets. See
 [classifier selection](classifier-selection.md) for the supported single-output
 contract, dependency provenance and parity checks.
+
+The [focused tree and forest selector comparison](../tree/estimators.md) checks
+generic-adapter masks and transformed values against pinned scikit-learn.

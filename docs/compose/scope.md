@@ -26,8 +26,9 @@ as KBinsDiscretizer with `encode="onehot-dense"` or OneHotEncoder with
 requests dense output.
 
 ColumnTransformer routes typed copy metadata on `transform`,
-`transform_table`, and `transform_output` and typed sample weights on
-`fit`, `fit_transform`, `fit_transform_table` and `fit_transform_output`.
+`transform_table`, and `transform_output`. Its training methods accept
+typed sample weights or copy requests. An enclosing pipeline can pass copy
+requests to the column branches that produce its training features.
 TransformedTargetRegressor routes typed fit sample weights to requesting
 regressors and regressor pipelines.
 Other compose metadata routes, regex selectors,

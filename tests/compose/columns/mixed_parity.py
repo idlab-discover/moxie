@@ -205,6 +205,27 @@ def check_mixed_float_columns():
     )
 
 
+class CopyProbe(BaseEstimator):
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X, copy=None):
+        output = X.copy()
+        if copy is not None:
+            value = 10 if copy else -10
+            if isinstance(output, pd.DataFrame):
+                output.iat[divmod(1, output.shape[1])] = value
+            else:
+                output.flat[1] = value
+        return output
+
+    def get_feature_names_out(self, input_features=None):
+        return np.asarray(input_features, dtype=object)
+
+    def set_output(self, *, transform=None):
+        return self
+
+
 def check_mixed_integer_columns():
     train = pd.DataFrame({
         "count": np.array([-4, 0, 7, 0, 13], dtype=np.int64),
@@ -222,13 +243,14 @@ def check_mixed_integer_columns():
     assert compose.make_column_selector(dtype_include="unsignedinteger")(train) == []
     assert compose.make_column_selector(dtype_include="number", dtype_exclude="integer")(train) == ["age"]
     with config_context(enable_metadata_routing=True):
+        probe = CopyProbe().set_transform_request(copy="train_copy")
         scaler = (data.StandardScaler()
                   .set_transform_request(copy="scale_copy")
                   .set_fit_request(sample_weight="scale_weight"))
         remainder = (data.StandardScaler().set_transform_request(copy="remainder_copy")
                      .set_fit_request(sample_weight=False))
     model = compose.ColumnTransformer([
-        ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"), scaler),
+        ("num", pipeline.make_pipeline(probe, impute.SimpleImputer(strategy="median"), scaler),
          compose.make_column_selector(dtype_include="number")),
         ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
          compose.make_column_selector(dtype_include="category")),
@@ -257,6 +279,18 @@ def check_mixed_integer_columns():
         with np.testing.assert_raises(ValueError):
             wrapped.fit_transform(train, terminal_weight=weights[:2])
         reference_outputs["terminal_only_pipeline_fit"] = wrapped.fit_transform(train, terminal_weight=weights)
+        copy_true = wrapped.fit_transform(train, train_copy=True)
+        copy_false = wrapped.fit_transform(train, train_copy=False)
+        assert not np.allclose(copy_true[:, :2], copy_false[:, :2])
+        wrapped.fit(train, train_copy=True)
+        reference_outputs.update({
+            "copy_pipeline_fit_true": copy_true,
+            "copy_pipeline_fit_false": copy_false,
+            "copy_pipeline_after_fit": wrapped.transform(test),
+        })
+        with np.testing.assert_raises(TypeError):
+            wrapped.fit(train, train_copy=False, extra=True)
+        reference_outputs["copy_pipeline_after_failed_refit"] = wrapped.transform(test)
     check_composition(
         "mixed_integer_columns", model, train, test,
         ("after_fit", "after_dtype_change", "typed_array", "adapted", "reset"),
@@ -276,16 +310,6 @@ def check_mixed_integer_columns():
 
 
 def check_column_training_copy():
-    class CopyProbe(BaseEstimator):
-        def fit(self, X, y=None):
-            return self
-
-        def transform(self, X, copy=None):
-            output = np.array(X, copy=True)
-            if copy is not None:
-                output[1, 0] = 10 if copy else -10
-            return output
-
     output = io.run(ROOT, BUILD / "mixed_integer_columns", capture=True).stdout
     outputs = io.parse_results(output)
     for bits, dtype in ((32, np.float32), (64, np.float64)):
@@ -301,8 +325,14 @@ def check_column_training_copy():
             model = compose.ColumnTransformer(
                 [("left", pipeline.make_pipeline(left, scale), [0])], remainder=right,
             )
+            terminal = CopyProbe().set_transform_request(copy="final_copy")
+            # The pinned Pipeline omits the final fit/transform pair from its
+            # fit_transform routing map. Compose supplies that pair.
+            wrapped = pipeline.make_pipeline(model, compose.ColumnTransformer([], remainder=terminal))
             with np.testing.assert_raises(TypeError):
                 model.fit(X, extra=True)
+            with np.testing.assert_raises(TypeError):
+                wrapped.fit_transform(X, extra=False)
             for left_copy in (True, False):
                 flags = {"left_copy": left_copy, "right_copy": not left_copy}
                 suffix = "_true" if left_copy else "_false"
@@ -315,6 +345,17 @@ def check_column_training_copy():
                     np.testing.assert_array_equal(actual[label + suffix], table)
                 model.fit(named, **flags)
                 np.testing.assert_array_equal(actual["adapter_after_fit" + suffix], model.transform(named))
+                terminal_flags = {**flags, "final_copy": left_copy}
+                np.testing.assert_array_equal(
+                    actual["pipeline_positional" + suffix], wrapped.fit_transform(X, **terminal_flags),
+                )
+                np.testing.assert_array_equal(
+                    actual["pipeline_named" + suffix], wrapped.fit_transform(named, **terminal_flags),
+                )
+                wrapped.fit(named, **flags)
+                np.testing.assert_array_equal(
+                    actual["pipeline_named_after_fit" + suffix], wrapped.transform(named),
+                )
             one_column = X[:, :1]
             expected = model.fit_transform(one_column, right_copy=False)
             np.testing.assert_array_equal(actual["empty_remainder"], expected)
@@ -325,7 +366,7 @@ def check_column_training_copy():
             with np.testing.assert_raises(TypeError):
                 direct.fit_transform(X, unused_copy=False)
         np.testing.assert_array_equal(X, np.zeros_like(X))
-        print(f"column_training_copy Float{bits}: 17 outputs match exactly")
+        print(f"column_training_copy Float{bits}: 23 outputs match exactly")
 
 
 def check_mixed_boolean_columns():

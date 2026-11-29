@@ -594,6 +594,19 @@ comptime _CopyRequests = Dict[String, List[Optional[Bool]]]
 comptime _FitWeightKeys = Dict[String, List[Optional[String]]]
 
 
+def _record_training_copy[E: ColumnComponent](
+    estimator: Optional[E], name: String, metadata: Dict[String, Bool],
+    mut accepted: Set[String], mut requests: _CopyRequests,
+) raises -> Bool:
+    if not estimator:
+        return False
+    var branch = List[Optional[Bool]]()
+    var unset = _resolve_training_step_copy(estimator.value(), metadata, accepted, branch)
+    if len(branch) > 0:
+        requests[name] = branch^
+    return unset
+
+
 def _transform_impl[dtype: DType, E: ColumnComponent, A: Deinitable](
     estimator: E, X: A, requests: List[Optional[Bool]],
 ) raises -> NDArray[dtype] where conforms_to(E.Input, Deinitable) and conforms_to(E.Transformed, Deinitable):
@@ -834,13 +847,7 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: _CopyRequests,
     ) raises -> Bool:
-        if not self.transformer.estimator:
-            return False
-        var branch = List[Optional[Bool]]()
-        var unset = _resolve_training_step_copy(self.transformer.estimator.value(), metadata, accepted, branch)
-        if len(branch) > 0:
-            requests[self.name] = branch^
-        return unset
+        return _record_training_copy(self.transformer.estimator, self.name, metadata, accepted, requests)
 
     # -- fitted use ---------------------------------------------------------
 
@@ -1326,7 +1333,7 @@ comptime _CONSTRUCTOR_PARAMS: List[String] = [
 struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dtype]](
     ColumnComposer, Copyable, NativeFeatureNamesOut, InputFeatureCount,
     LabeledTransformer, NamedColumnTransformers, ConfigurableTransformOutput,
-    _ProjectionCopyRoutingPipeline, FitTransformWeightRouter,
+    _ProjectionCopyRoutingPipeline, _TrainingCopyRouter, FitTransformWeightRouter,
 ):
     """Applies transformers to columns of a dense array and concatenates the results.
 
@@ -1901,6 +1908,44 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
             metadata=rebind[Dict[String, Self.FitMetadataWeight]](metadata), parent_validated=True,
         )
 
+    def _collect_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut branches: _CopyRequests,
+    ) raises -> Bool:
+        var entries_unset = self.transformers.resolve_training_copy(metadata, accepted, branches)
+        var remainder_unset = _record_training_copy(
+            self.remainder.estimator, "remainder", metadata, accepted, branches,
+        )
+        return entries_unset or remainder_unset
+
+    def _resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        self._validate_params()
+        self._validate_transformers()
+        var branches = _CopyRequests()
+        var unset = self._collect_training_copy(metadata, accepted, branches)
+        self._append_copy_plan(self.transformers, branches, requests)
+        return unset
+
+    def _training_copy_branches(
+        self, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> _CopyRequests:
+        var branches = _CopyRequests()
+        var accepted = Set[String]()
+        _ = self._collect_training_copy(Dict[String, Bool](), accepted, branches)
+        self._fill_copy_plan(self.transformers, branches, requests, index)
+        return branches^
+
+    def _fit_transform_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed:
+        self._check_input(X)
+        var branches = self._training_copy_branches(requests, index)
+        return self._fit_transform(_ColumnSource(Pointer(to=X)), X.shape[1], y, copy_requests=branches^)
+
     def _fit_transform[labeled: Bool = False](
         mut self, X: _ColumnSource[Self.dtype, _], n_features: Int,
         y: Optional[Self.Target], schema: Optional[ColumnSchema] = None,
@@ -1908,6 +1953,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         parent_validated: Bool = False,
         copy_metadata: Dict[String, Bool] = Dict[String, Bool](),
         copy_method: String = "fit_transform",
+        var copy_requests: _CopyRequests = _CopyRequests(),
     ) raises -> (Self.LabeledOutput if labeled else Self.Transformed):
         """Fit all transformers and return the horizontally stacked outputs.
 
@@ -1952,13 +1998,11 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
                 raise Error("TypeError: ColumnTransformer.fit_transform got unexpected metadata keys")
             if entries_unset or remainder_unset:
                 raise Error("UnsetMetadataPassedError: sample_weight was not requested")
-        var copy_requests = _CopyRequests()
         if len(copy_metadata) > 0:
             var accepted = Set[String]()
-            var entries_unset = self.transformers.resolve_training_copy(copy_metadata, accepted, copy_requests)
-            var remainder_unset = remainder.resolve_training_copy(copy_metadata, accepted, copy_requests)
+            var unset = self._collect_training_copy(copy_metadata, accepted, copy_requests)
             _validate_copy_metadata(
-                copy_method, len(copy_metadata), len(accepted), entries_unset or remainder_unset,
+                copy_method, len(copy_metadata), len(accepted), unset,
                 owner="ColumnTransformer",
             )
         var context = FitContext[Self.dtype, origin_of(metadata)](
@@ -2225,11 +2269,29 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         _validate_copy_metadata("transform", len(metadata), len(accepted), unset, owner="ColumnTransformer")
         return requests^
 
-    def _copy_branch_names(self) -> List[String]:
+    def _copy_branch_names(self, entries: Self.L) -> List[String]:
         var names = List[String](capacity=Self.L.size + 1)
-        self._fitted_transformers.value().append_names(names)
+        entries.append_names(names)
         names.append("remainder")
         return names^
+
+    def _append_copy_plan(
+        self, entries: Self.L, branches: _CopyRequests, mut requests: List[Optional[Bool]],
+    ) raises:
+        for name in self._copy_branch_names(entries):
+            if name in branches:
+                for copy in branches[name]:
+                    requests.append(copy)
+
+    def _fill_copy_plan(
+        self, entries: Self.L, mut branches: _CopyRequests,
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises:
+        for name in self._copy_branch_names(entries):
+            if name in branches:
+                for i in range(len(branches[name])):
+                    branches[name][i] = requests[index]
+                    index += 1
 
     def _resolve_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -2240,10 +2302,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
             return False
         var branches = _CopyRequests()
         var unset = self._collect_transform_copy(metadata, accepted, branches)
-        for name in self._copy_branch_names():
-            if name in branches:
-                for copy in branches[name]:
-                    requests.append(copy)
+        self._append_copy_plan(self._fitted_transformers.value(), branches, requests)
         return unset
 
     def _projection_copy_branches(
@@ -2254,11 +2313,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         var branches = _CopyRequests()
         var accepted = Set[String]()
         _ = self._collect_transform_copy(Dict[String, Bool](), accepted, branches)
-        for name in self._copy_branch_names():
-            if name in branches:
-                for i in range(len(branches[name])):
-                    branches[name][i] = requests[index]
-                    index += 1
+        self._fill_copy_plan(self._fitted_transformers.value(), branches, requests, index)
         return branches^
 
     def _project_with_copy(
@@ -2444,7 +2499,7 @@ def _check_unique(names: List[String]) raises:
 struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     TransformerMixin, FitTransformer, LabeledTransformer, UnsupervisedEstimator, Copyable,
     NativeFeatureNamesOut, InputFeatureCount, EstimatorClassName, ConfigurableTransformOutput,
-    _ProjectionCopyRoutingPipeline, FitTransformWeightRouter,
+    _ProjectionCopyRoutingPipeline, _TrainingCopyRouter, FitTransformWeightRouter,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2513,6 +2568,22 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     ) raises -> ref[self] Self:
         _ = self.columns.fit(X, y, copy_metadata=copy_metadata)
         return self
+
+    def _resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self.columns._resolve_training_copy(metadata, accepted, requests)
+
+    def _fit_transform_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed:
+        var schema = X.schema()
+        var branches = self.columns._training_copy_branches(requests, index)
+        return self.columns._fit_transform(
+            _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^, copy_requests=branches^,
+        )
 
     def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
         return self.columns.get_fit_weight_requests()

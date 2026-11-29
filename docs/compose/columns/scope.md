@@ -15,7 +15,8 @@ categorical columns that share one domain, or scalar raw text columns as
 metadata to components and nested transformer pipelines. `fit`,
 `fit_transform`, `fit_transform_table` and `fit_transform_output` route typed
 sample weights or typed copy requests to compatible components and nested
-transformer pipelines.
+transformer pipelines. An enclosing pipeline can route training copy requests
+through both the positional and named-table column transformers.
 
 Not provided: sparse inputs, sparse component outputs and `sparse_threshold`
 density decisions (`_hstack` sparse branch), regex patterns and HTML display. Pandas/polars

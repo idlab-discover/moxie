@@ -213,6 +213,11 @@ def check_training_copy[dtype: DType]() raises:
     with assert_raises(contains="unexpected metadata keys"):
         _ = model.fit(X, copy_metadata={"extra": True})
     assert_false(model.__sklearn_is_fitted__())
+    var final_request = MetadataRequest["copy"]()
+    final_request.set("final_copy")
+    var final = CopyProbe[dtype](final_request^)
+    var positional_pipeline = make_pipeline(clone(model), final.copy())
+    var table_pipeline = make_pipeline(clone(model).as_table_transformer(), final^)
     var result = ResultLine("column_training_copy_32" if dtype == DType.float32 else "column_training_copy_64")
     var input_before = backing.copy()
     for left in [True, False]:
@@ -235,8 +240,15 @@ def check_training_copy[dtype: DType]() raises:
         selected = adapter.set_output(transform="table").fit_transform_output(named, copy_metadata=flags)
         assert_equal(selected[Table].schema().names, ["left__left", "remainder__right"])
         result.add("adapter_selected" + suffix, selected[Table].values())
+        flags["final_copy"] = left
+        result.add("pipeline_positional" + suffix, positional_pipeline.fit_transform(X, metadata=flags))
+        result.add("pipeline_named" + suffix, table_pipeline.fit_transform(named, metadata=flags))
+        _ = table_pipeline.fit(named, metadata={"left_copy": left, "right_copy": not left})
+        result.add("pipeline_named_after_fit" + suffix, table_pipeline.transform(named))
     assert_equal(backing.unsafe_get(4), input_before.unsafe_get(4))
     assert_equal(backing.unsafe_get(6), input_before.unsafe_get(6))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = positional_pipeline.fit_transform(X, metadata={"extra": False})
     var too_narrow = zeros[dtype](Shape(2, 1))
     result.add("empty_remainder", model.fit_transform(too_narrow, copy_metadata={"right_copy": False}))
     with assert_raises(contains="TypeError"):
@@ -314,8 +326,14 @@ def main() raises:
     _ = scaler.set_transform_request(copy="scale_copy").set_fit_request(sample_weight="scale_weight")
     var remainder = StandardScaler()
     _ = remainder.set_transform_request(copy="remainder_copy").set_fit_request(sample_weight=False)
+    var training_copy = MetadataRequest["copy"]()
+    training_copy.set("train_copy")
     var model = ColumnTransformer(
-        ColumnEntry("num", make_pipeline(SimpleImputer(strategy="median"), scaler^), number^),
+        ColumnEntry(
+            "num",
+            make_pipeline(CopyProbe[DType.float64](training_copy^), SimpleImputer(strategy="median"), scaler^),
+            number^,
+        ),
         ColumnEntry("cat", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), category^),
         remainder=remainder^,
     )
@@ -481,6 +499,14 @@ def main() raises:
         _ = pipeline.fit_transform(train, metadata={"terminal_weight": zeros[DType.float64](Shape(2))})
     var terminal_only = {"terminal_weight": sample_weight.copy()}
     result.add("terminal_only_pipeline_fit", pipeline.fit_transform(train, metadata=terminal_only))
+
+    result.add("copy_pipeline_fit_true", pipeline.fit_transform(train, metadata={"train_copy": True}))
+    result.add("copy_pipeline_fit_false", pipeline.fit_transform(train, metadata={"train_copy": False}))
+    _ = pipeline.fit(train, metadata={"train_copy": True})
+    result.add("copy_pipeline_after_fit", pipeline.transform(test))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipeline.fit(train, metadata={"train_copy": False, "extra": True})
+    result.add("copy_pipeline_after_failed_refit", pipeline.transform(test))
 
     result.emit()
     for name in model.get_feature_names_out():

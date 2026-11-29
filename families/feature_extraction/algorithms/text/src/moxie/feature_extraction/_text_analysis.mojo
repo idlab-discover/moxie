@@ -457,6 +457,7 @@ struct _TokenStep(Copyable, Movable):
     comptime GROUP_REPEAT = 11
     comptime POSITIVE_LOOKAROUND = 12
     comptime NEGATIVE_LOOKAROUND = 13
+    comptime ATOMIC_GROUP = 14
 
     var kind: Int
     var characters: _BracketClass
@@ -740,6 +741,7 @@ def _parse_token_group(
             var group_flags = flags
             var lookaround = -1
             var lookbehind = False
+            var atomic = False
             if capture:
                 if has_capture:
                     raise Error("ValueError: More than 1 capturing group in token pattern")
@@ -758,6 +760,9 @@ def _parse_token_group(
                         else _TokenStep.NEGATIVE_LOOKAROUND
                     )
                     i += 3 if lookbehind else 2
+                elif prefix == ord(">"):
+                    atomic = True
+                    i += 2
                 else:
                     group_flags = _take_scoped_flags(bytes, i, flags)
             var parsed = _parse_token_group(
@@ -777,6 +782,10 @@ def _parse_token_group(
                 ))
                 group_consumes = False
                 group_width = 0
+            elif atomic:
+                steps.append(_TokenStep(
+                    _TokenStep.ATOMIC_GROUP, _BracketClass(False), branch_offsets=[group_start],
+                ))
             var bounds = _take_quantifier(pattern, i, verbose)
             var minimum, maximum, lazy = bounds
             branch_consumes |= minimum > 0 and group_consumes
@@ -897,6 +906,12 @@ def _empty_matches(end: Int) -> List[_TokenChoices]:
     return matches^
 
 
+def _prepend_capture(body: _TokenMatch, mut suffix: _TokenMatch):
+    if body.capture_start >= 0 and suffix.end >= 0 and suffix.capture_start < 0:
+        suffix.capture_start = body.capture_start
+        suffix.capture_end = body.capture_end
+
+
 def _repeat_matches(
     step: _TokenStep, codepoints: List[Int],
     suffix: List[_TokenChoices], mut current: List[_TokenChoices], mut reachable: List[Int],
@@ -960,13 +975,31 @@ def _match_token_steps(
                 var match_result = asserted[i - width].first if i >= width else _TokenMatch()
                 if (match_result.end >= 0) != positive:
                     suffix[i] = _TokenChoices()
-                elif match_result.capture_start >= 0:
-                    if suffix[i].first.end >= 0 and suffix[i].first.capture_start < 0:
-                        suffix[i].first.capture_start = match_result.capture_start
-                        suffix[i].first.capture_end = match_result.capture_end
-                    if suffix[i].nonempty.end >= 0 and suffix[i].nonempty.capture_start < 0:
-                        suffix[i].nonempty.capture_start = match_result.capture_start
-                        suffix[i].nonempty.capture_end = match_result.capture_end
+                else:
+                    _prepend_capture(match_result, suffix[i].first)
+                    _prepend_capture(match_result, suffix[i].nonempty)
+            k = group_start
+            continue
+        if step.kind == _TokenStep.ATOMIC_GROUP:
+            var group_start = step.branch_offsets[0]
+            var committed = _empty_matches(end)
+            _match_token_steps(
+                steps, group_start, k, codepoints, boundaries,
+                committed, current, reachable,
+            )
+            # Each start position commits to the body's first match before
+            # considering the outer suffix, even on a same-position retry.
+            for i in range(end + 1):
+                var body = committed[i].first
+                if body.end < 0:
+                    current[i] = _TokenChoices()
+                    continue
+                var tail = suffix[body.end]
+                var nonempty = tail.first if body.end > i else tail.nonempty
+                _prepend_capture(body, tail.first)
+                _prepend_capture(body, nonempty)
+                current[i] = _TokenChoices(tail.first, nonempty)
+            swap(suffix, current)
             k = group_start
             continue
         if step.kind == _TokenStep.GROUP_REPEAT:

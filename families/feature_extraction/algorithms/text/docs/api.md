@@ -242,6 +242,12 @@ raises when building the tokenizer. A positive lookbehind can supply the
 single capture. For example, `(?<=(.))` yields `["é", "😀"]`
 on `"é😀"`.
 
+Use `(?>...)` to commit to the first match inside an atomic group. If the
+rest of the pattern fails, the tokenizer can try alternatives outside the
+group. For example, `(?>ab|a)b` matches `"abb"` and skips `"ab"` because
+the group commits to `"ab"`. An atomic group can contain the single capture
+and can itself take a supported group quantifier.
+
 Use `?`, `{0,1}`, or `{,1}` on a capturing or noncapturing group to make
 it optional. A greedy optional group tries its body before skipping it.
 Append `?` to try skipping it first. For example, `"(ab)?b"` extracts
@@ -267,13 +273,13 @@ zero or contains exactly three octal digits. Inside a class, `\b` matches a
 backspace. For example, the Mojo string `"[\\u00E9-\\u00EB]+"` matches runs
 of é, ê, and ë. Named Unicode escapes and backreferences raise.
 The default tokenizer scans code points directly. Custom patterns use
-scratch storage proportional to the document's code-point count for each
-level of nested alternation, lookaround or quantified grouping. Group
-repetition reuses that storage for successive passes over the body and stops
-early if another pass would leave all matches unchanged. Variable ranges have
-at most one pass per document code point. Each pass evaluates the body over
-the document, so even a simple group can take quadratic time with a long run of
-repetitions.
+scratch storage proportional to the document's code-point count at each
+level of nesting in alternations, lookarounds, atomic groups, or quantified
+groups. Group repetition reuses that storage for successive passes over the
+body and stops early if another pass would leave all matches unchanged.
+Variable ranges have at most one pass per document code point. Each pass
+evaluates the body over the document, so even a simple group can take quadratic
+time with a long run of repetitions.
 
 A bracket class can contain ranges and take a quantifier, as in
 `[A-Za-zé]+`, `[β-δ]{2,4}` or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending

@@ -614,6 +614,35 @@ def lookahead_count_cases(reference, start):
 LOOKBEHIND_DOCS = LOOKAHEAD_DOCS + [
     "aaab éébb Ééaa", "😀😀𐐀a", "ab: or éé: a\nb",
 ]
+ATOMIC_GROUP_DOCS = LOOKBEHIND_DOCS + [
+    "ab abb aéb aab", "b a !!!", "abbb aaaa", "ééa éa aé éé", "babb bba",
+]
+
+
+def atomic_group_count_cases(reference, start):
+    patterns = (
+        r"(?>ab|a)b", r"(?>a|ab)b", r"(?>a+)a|!", r"(?>a+?)a",
+        r"(?>a??)a", r"(?>|a)b?", r"(?>|a)b??", r"(?>a*?)|a",
+        r"(?>)", r"(?>(a|é)+)b", r"((?>a|é)+)b", r"(?>((?:a|é)+))b",
+        r"(?>(?:(a)|é)){2,3}", r"(?>ab|a)?b", r"(?>(?>ab|a)b|a)b",
+        r"(?>(?:aa|ab|a){2})", r"(?>(?=(a)))a?", r"(?>(?<=([a-z]{2})))",
+        r"(?<=(?>ab|éé))\w", r"(?x)(?> (?a:\w) | é ) +",
+    )
+    for pattern in (r"(?>ab", r"(?>(a))(b)", r"(?<=(?>ab|a))b"):
+        try:
+            reference(token_pattern=pattern).build_tokenizer()
+        except (re.PatternError, ValueError):
+            pass
+        else:
+            raise AssertionError(f"Reference accepted invalid atomic pattern {pattern!r}")
+    return [
+        mojo_case(start + i, reference, ATOMIC_GROUP_DOCS, ATOMIC_GROUP_DOCS[::-1],
+                  inspect=ATOMIC_GROUP_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(patterns)
+    ]
+
+
 INVALID_LOOKBEHIND_PATTERNS = (
     r"(?<=a+", r"(?<!a", r"(?<a)", r"(?<=(a))(b)",
     r"(?<=a+)", r"(?<!a|bc)", r"(?<=(?:ab)?c)d",
@@ -855,6 +884,7 @@ def main():
     cases.extend(unbounded_group_count_cases(reference, len(cases)))
     cases.extend(lookahead_count_cases(reference, len(cases)))
     cases.extend(lookbehind_count_cases(reference, len(cases)))
+    cases.extend(atomic_group_count_cases(reference, len(cases)))
     cases.extend(verbose_count_cases(reference, len(cases)))
     cases.extend(scoped_flag_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]

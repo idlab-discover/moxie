@@ -86,20 +86,20 @@ def _weights(
     else:
         for _ in range(n):
             result.append(1.0)
+    var has_nonzero_weight = False
     for value in result:
-        if not isfinite(value) or value < 0:
-            raise Error("ValueError: weights must be finite and nonnegative")
-    if not isfinite(_sum(result)) or _sum(result) <= 0:
-        raise Error(
-            "ValueError: total sample weight must be positive and finite"
-        )
+        if not isfinite(value):
+            raise Error("ValueError: sample weights must be finite")
+        has_nonzero_weight = has_nonzero_weight or value != 0
+    if not has_nonzero_weight:
+        raise Error("ValueError: sample weights must contain a nonzero value")
     return result^
 
 
 def _scalar_weights(n: Int, sample_weight: Float64) raises -> List[Float64]:
-    """Broadcast a scalar; the existing batch validator checks the total."""
-    if not isfinite(sample_weight) or sample_weight <= 0:
-        raise Error("ValueError: scalar sample weight must be positive and finite")
+    """Broadcast a finite, nonzero sample weight."""
+    if not isfinite(sample_weight) or sample_weight == 0:
+        raise Error("ValueError: scalar sample weight must be finite and nonzero")
     return List[Float64](length=n, fill=sample_weight)
 
 

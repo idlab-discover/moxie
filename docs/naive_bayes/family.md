@@ -240,7 +240,7 @@ model.partial_fit(X_next, y_next, sample_weight=0.5)
 ```
 
 This broadcasts one weight per row through the existing validated weight path.
-Scalar weights must be positive and finite, and the batch total must be finite.
+Scalar weights must be finite and nonzero.
 Invalid weights leave learned state unchanged. As elsewhere in the native API,
 convert numeric variables of other types explicitly with `Float64(weight)`.
 `score` still takes optional List weights, matching the reference metric's
@@ -333,9 +333,12 @@ column positions and emits no Python warning. Tables with individually added
 columns raise at the native numeric-matrix boundary.
 
 Named fitted models use native state version 3 with sample-weight requests
-followed by the ordered feature names. Unnamed models continue to use version
-1 with unset requests or version 2 with configured requests. The schemas
-validate name count and uniqueness on save and load.
+followed by the ordered feature names. Unnamed models use version 1 with
+unset requests or version 2 with configured requests. Models fitted with
+negative weights use version 4, which stores the requests and optional
+feature names and allows signed or nonfinite learned statistics. Ordinary fit
+starts a new weight history. The schemas validate name count and uniqueness on
+save and load.
 
 After assembling the current dependencies, build the discrete named-input
 contract and use the pinned scikit-learn Python environment with pandas:
@@ -409,9 +412,15 @@ All five classifiers support numeric NDArray and string target domains, and
 boolean, integer and Float32/Float64 dense feature arrays.
 See [named dense inputs](#named-dense-inputs) for the `ColumnTable` API.
 
-Weights must be finite, nonnegative, and have positive finite total weight in
-each batch. Negative weights raise even where sklearn accepts them. All-zero
-rejection matches the pinned reference. Explicit priors must be finite.
+Fit and incremental fit accept finite signed weights, including batches that
+sum to zero. They reject all-zero batches. Signed weights can produce negative
+counts or variances and nonfinite probabilities. GaussianNB skips the moment
+update for a weighted class batch whose absolute mass is at most `1e-8`, while
+still adding that mass to the class count. Float32 GaussianNB validates that
+weights remain finite and at least one remains nonzero after conversion.
+Weighted accuracy uses the signed sum of correct weights divided by the sum of
+all weights. A zero denominator raises a Mojo `Error` with a
+`ZeroDivisionError` prefix. Explicit priors must be finite.
 Gaussian priors must be nonnegative and sum to one. Discrete classifiers log
 each prior as supplied, producing a NaN for a negative entry without emitting
 NumPy's runtime warning. A native archive preserves the learned NaN even if
@@ -524,7 +533,7 @@ A retained deviation is not strict reference parity.
 
 | Behavior | Classification | Regression evidence |
 | --- | --- | --- |
-| Negative sample weights | Retained native deviation: reject even when sklearn accepts positive class totals; protects nonnegative sufficient statistics | `tests/naive_bayes/check_sklearn.py` checks sklearn acceptance and native fit/update rejection with preserved counts and predictions |
+| Negative sample weights | Reference-compatible signed fit, incremental fit and weighted accuracy | `tests/naive_bayes/check_sklearn.py` covers signed class counts, zero totals, scalar weights, learned statistics and probabilities. `tests/naive_bayes/test_serialization.mojo` covers signed archive round trips and continued training |
 | All-zero-weight batches | Reference-compatible rejection for all five estimators; the pinned `_check_sample_weight` rejects them | Same differential rejection cases; `tests/naive_bayes/test_input_compat.mojo` covers scalar zero and rollback |
 | Categorical fractional features | Reference-compatible truncation toward zero in fit, partial_fit and prediction, including values between -1 and 0 | Differential fractional List/Float32/Float64 cases and `test_categorical_arrays.mojo` |
 | Singleton `min_categories_values` | Reference-compatible broadcasting | Differential weighted/category-growth cases and native categorical contracts |

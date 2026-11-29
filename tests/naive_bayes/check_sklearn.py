@@ -195,7 +195,7 @@ def compare(expr, value, *, labels=False, array_dtype=None):
         lines.append(f"    close({expr}, {literal(value)})")
 
 
-def case(name, params, X, y, Q, *, weights=None, chunks=None, classes=None, dtype=None, label=None):
+def case(name, params, X, y, Q, *, weights=None, chunks=None, classes=None, dtype=None, label=None, signed_score=False):
     if cli.round_trip and name != cli.round_trip:
         return
     scalar_weight = weights is not None and np.isscalar(weights)
@@ -286,10 +286,20 @@ def case(name, params, X, y, Q, *, weights=None, chunks=None, classes=None, dtyp
         # Accuracy includes labels outside the fitted classes; they count as wrong.
         score_target = np.resize(y, len(Q))
         score_weights = np.arange(1, len(Q) + 1, dtype=float)
+        if signed_score:
+            score_weights *= -1
+            score_weights[0] = 1
         target("target", score_target)
         lines.append(f"    var score_weights: List[Float64] = {literal(score_weights)}")
         compare("model.score(Q, target)", model.score(query, score_target))
         compare("model.score(Q, target, sample_weight=score_weights.copy())", model.score(query, score_target, sample_weight=score_weights))
+        if signed_score:
+            zero_total = np.zeros(len(Q))
+            zero_total[:2] = [-1, 1]
+            with np.testing.assert_raises(ZeroDivisionError):
+                model.score(query, score_target, sample_weight=zero_total)
+            lines.extend(["    with assert_raises(contains=\"sample weights sum to zero\"):",
+                          f"        _ = model.score(Q, target, sample_weight=List[Float64]({literal(zero_total)}))"])
 
     if chunks is None:
         matrix("X", X)
@@ -559,47 +569,30 @@ if cli.round_trip:
     run_cases()
     raise SystemExit(0)
 
-# Retained deviations are checked against the unmodified reference separately.
-# Negative weights with positive class totals succeed in sklearn; native rejects
-# them transactionally. All-zero batches are rejected by the pinned reference.
+# Signed weights with positive class totals, followed by all-zero rejection
+# with state preservation. Keep these cases at their original indices.
 for name in configs:
     X = np.array([[0., 1.], [1., 0.], [1., 1.], [0., 0.]])
     y = np.array([0, 0, 1, 1])
-    for weights in (np.array([-1., 2., 1., 1.]), np.zeros(4)):
-        reference = getattr(nb, name)()
-        with np.errstate(all="ignore"):
-            try:
-                reference.fit(X, y, sample_weight=weights)
-            except ValueError as error:
-                assert not weights.any() and "non-zero" in str(error)
-            else:
-                assert weights.any(), "reference must reject an all-zero batch"
-                np.testing.assert_array_equal(reference.class_count_,
-                                              [weights[:2].sum(), weights[2:].sum()])
-        # Exercise the reference incremental path independently as well.
-        reference = getattr(nb, name)().fit(X, y)
-        with np.errstate(all="ignore"):
-            try:
-                reference.partial_fit(X, y, sample_weight=weights)
-            except ValueError as error:
-                assert not weights.any() and "non-zero" in str(error)
-            else:
-                assert weights.any(), "reference must reject an all-zero update"
-                np.testing.assert_array_equal(reference.class_count_,
-                                              [2 + weights[:2].sum(), 2 + weights[2:].sum()])
-        ident = f"case_{len(case_names)}"
-        case_names.append(ident)
-        lines.extend([f"\n@no_inline\ndef {ident}() raises:",
-                      f"    var model = {name}()",
-                      f"    var X = dense_from_lists({literal(X)})",
-                      "    var y: List[Int] = [0, 0, 1, 1]",
-                      "    model.fit(X, y)"])
-        baseline = getattr(nb, name)().fit(X, y)
-        for method in ("fit", "partial_fit"):
-            lines.extend(["    with assert_raises():",
-                          f"        model.{method}(X, y, sample_weight=List[Float64]({literal(weights)}))"])
-            compare("model.class_count_", baseline.class_count_)
-            compare("model.predict(X)", baseline.predict(X), labels=True)
+    with np.errstate(all="ignore"):
+        case(name, {}, X, y, X, weights=np.array([-1., 2., 1., 1.]),
+             dtype="float64", signed_score=True)
+    weights = np.zeros(len(y))
+    baseline = getattr(nb, name)().fit(X, y)
+    ident = f"case_{len(case_names)}"
+    case_names.append(ident)
+    lines.extend([f"\n@no_inline\ndef {ident}() raises:",
+                  f"    var model = {name}()",
+                  f"    var X = dense_from_lists({literal(X)})",
+                  "    var y: List[Int] = [0, 0, 1, 1]",
+                  "    model.fit(X, y)"])
+    for method in ("fit", "partial_fit"):
+        with np.testing.assert_raises_regex(ValueError, "non-zero"):
+            getattr(baseline, method)(X, y, sample_weight=weights)
+        lines.extend(["    with assert_raises():",
+                      f"        model.{method}(X, y, sample_weight=List[Float64]({literal(weights)}))"])
+        compare("model.class_count_", baseline.class_count_)
+        compare("model.predict(X)", baseline.predict(X), labels=True)
 
 # Pin the Bernoulli bug itself: square dimensions silently mis-broadcast,
 # rectangular dimensions raise. Native featurewise expectations above come
@@ -653,6 +646,18 @@ lines.extend(["    var fresh = clone(pipe)",
 pipeline.fit(X, -y)
 compare("pipe.estimator.classes_", pipeline.classes_, labels=True)
 compare("pipe.predict_proba(Q)", pipeline.predict_proba(Q))
+
+# Forward signed fit and score weights through the native composition.
+pipeline_fit_weights = [1., -0.25, 1., 1., 1., 1.]
+pipeline_score_weights = [-2., 0., 1.]
+pipeline.fit(X, y, gaussiannb__sample_weight=pipeline_fit_weights)
+lines.extend([f"    var fit_weights: List[Float64] = {literal(pipeline_fit_weights)}",
+              f"    var score_weights: List[Float64] = {literal(pipeline_score_weights)}",
+              "    _ = pipe.fit(X, y, sample_weight=fit_weights)"])
+compare("pipe.estimator.class_count_", pipeline.named_steps.gaussiannb.class_count_)
+compare("pipe.predict_proba(Q)", pipeline.predict_proba(Q))
+compare("pipe.score(Q, [-2, -2, 7], sample_weight=score_weights^)",
+        pipeline.score(Q, [-2, -2, 7], sample_weight=pipeline_score_weights))
 
 # Narrow features keep Float32 scaling and use Float64 discrete-model outputs.
 # CategoricalNB truncates scaled features to categories 0 and 1 on these rows.
@@ -776,5 +781,19 @@ for name in ("MultinomialNB", "ComplementNB", "BernoulliNB", "CategoricalNB"):
     data = np.array([[5, 6], [0, 1], [1, 2], [1, 0]])
     case(name, {}, data, np.array([5, 6, 7, -2]), data, classes=np.array([-2, 0, 2]),
          chunks=[slice(0, 3), slice(3, 4)], dtype="float64")
+
+# Negative class mass, exact batch cancellation, and incremental recovery.
+signed_X = np.array([[0., 1.], [2., 1.], [1., 0.], [1., 2.]])
+signed_y = np.array([0, 0, 1, 1])
+with np.errstate(all="ignore"):
+    for name in configs:
+        for weights in (-2.0, np.array([-2., 1., 1., 0.]), np.array([-1., 1., 2., 2.])):
+            case(name, {}, signed_X, signed_y, signed_X, weights=weights, dtype="float64")
+        case(name, {}, np.tile(signed_X, (3, 1)), np.tile(signed_y, 3), signed_X,
+             weights=np.array([-2., 3., 1., 1., -1., 0., 1., -1., 2., 0., 0., 1.]),
+             chunks=[slice(0, 4), slice(4, 8), slice(8, 12)], dtype="float64")
+    case("GaussianNB", {}, signed_X, signed_y, signed_X,
+         weights=np.array([-1., 1. - 1e-9, 1., 1.]), dtype="float64")
+
 
 run_cases()

@@ -79,6 +79,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     var min_categories_values: Optional[List[Int]]
     var classes_: Self.Target
     var _domain: Optional[Self.D]
+    var _signed_weights: Bool
     var _metadata: _NaiveBayesMetadata
     var class_count_: DenseMatrix
     var class_log_prior_: DenseMatrix
@@ -107,6 +108,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         self.min_categories_values = min_categories_values^
         self.classes_ = Self.D.empty_target()
         self._domain = None
+        self._signed_weights = False
         self._metadata = _NaiveBayesMetadata()
         self.class_count_ = nm.zeros[DType.float64](Shape(0))
         self.fit_warnings = []
@@ -379,6 +381,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
             X, y, self._domain, classes, sample_weight, self.n_features_in_, False
         )
         ref batch = prepared.batch
+        self._signed_weights = self._signed_weights or batch.has_negative_weights()
         var alpha = _alpha(self.alpha, self.force_alpha)
         _check_prior(self.class_prior, batch.n_classes)
         var minimum = CategoryMinimum(0, self.min_categories_values.copy())

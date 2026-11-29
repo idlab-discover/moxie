@@ -43,7 +43,7 @@ def check_dtype[dtype: DType]() raises:
     var gaussian_incremental = GaussianNB()
     _ = gaussian_incremental.partial_fit(strided, y, classes=y.copy(), sample_weight=2.5)
     assert_equal(gaussian_incremental.class_count_.item(0), 5.0)
-    for invalid in List[Float64]([0.0, -1.0, Float64("nan"), Float64("inf"), 1e308]):
+    for invalid in List[Float64]([0.0, Float64("nan"), Float64("inf")]):
         with assert_raises():
             _ = gaussian.fit(strided, y, sample_weight=invalid)
         with assert_raises():
@@ -71,7 +71,7 @@ def check_dtype[dtype: DType]() raises:
     var multinomial_incremental = MultinomialNB()
     _ = multinomial_incremental.partial_fit(strided, y, classes=y.copy(), sample_weight=2.5)
     assert_equal(multinomial_incremental.class_count_.item(0), 5.0)
-    for invalid in List[Float64]([0.0, -1.0, Float64("nan"), Float64("inf"), 1e308]):
+    for invalid in List[Float64]([0.0, Float64("nan"), Float64("inf")]):
         with assert_raises():
             _ = multinomial.fit(strided, y, sample_weight=invalid)
         with assert_raises():
@@ -99,7 +99,7 @@ def check_dtype[dtype: DType]() raises:
     var complement_incremental = ComplementNB()
     _ = complement_incremental.partial_fit(strided, y, classes=y.copy(), sample_weight=2.5)
     assert_equal(complement_incremental.class_count_.item(0), 5.0)
-    for invalid in List[Float64]([0.0, -1.0, Float64("nan"), Float64("inf"), 1e308]):
+    for invalid in List[Float64]([0.0, Float64("nan"), Float64("inf")]):
         with assert_raises():
             _ = complement.fit(strided, y, sample_weight=invalid)
         with assert_raises():
@@ -127,7 +127,7 @@ def check_dtype[dtype: DType]() raises:
     var bernoulli_incremental = BernoulliNB()
     _ = bernoulli_incremental.partial_fit(strided, y, classes=y.copy(), sample_weight=2.5)
     assert_equal(bernoulli_incremental.class_count_.item(0), 5.0)
-    for invalid in List[Float64]([0.0, -1.0, Float64("nan"), Float64("inf"), 1e308]):
+    for invalid in List[Float64]([0.0, Float64("nan"), Float64("inf")]):
         with assert_raises():
             _ = bernoulli.fit(strided, y, sample_weight=invalid)
         with assert_raises():
@@ -155,7 +155,7 @@ def check_dtype[dtype: DType]() raises:
     var categorical_incremental = CategoricalNB()
     _ = categorical_incremental.partial_fit(strided, y, classes=y.copy(), sample_weight=2.5)
     assert_equal(categorical_incremental.class_count_.item(0), 5.0)
-    for invalid in List[Float64]([0.0, -1.0, Float64("nan"), Float64("inf"), 1e308]):
+    for invalid in List[Float64]([0.0, Float64("nan"), Float64("inf")]):
         with assert_raises():
             _ = categorical.fit(strided, y, sample_weight=invalid)
         with assert_raises():

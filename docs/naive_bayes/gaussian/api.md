@@ -69,9 +69,10 @@ outputs retain the Float64 List interface, representing the computed values.
 Clone preserves the selected dtype; parameter records contain only constructor
 values, so `set_params` cannot change dtype. These language-driven differences
 are covered by contract tests. The implementation borrows arrays and retains no input aliases; List inputs materialize an NDArray.
-Weights must be finite, nonnegative and have positive total in each batch.
-Priors must be finite, nonnegative and sum to one. These stricter validation
-rules are inherited native differences, not sparse deferrals.
+Weights must be finite, and each batch must contain a nonzero weight.
+Signed weights may produce negative variances or nonfinite probabilities.
+Float32 weight conversion must preserve finiteness and a nonzero batch entry.
+Priors must be finite, nonnegative and sum to one.
 
 Weighted two-pass population moments use the Chan merge. Smoothing follows
 the pinned sklearn implementation: unweighted variance of the current batch

@@ -383,7 +383,9 @@ def test_frozen_counts(X: Dense, y: Dense) raises:
         categories[nm.Item(i, 1)] = Float64(i % 2)
 
     var multinomial = MultinomialNB(alpha=0.25)
-    _ = multinomial.fit(X, labels)
+    var signed_weights = List[Float64](length=y.size, fill=1.0)
+    signed_weights[0] = -0.25
+    _ = multinomial.fit(X, labels, sample_weight=signed_weights^)
     check_frozen_count[CalibratedFrozenMultinomialNBClassifierCVSchema](
         adapt_classifier(FrozenEstimator(MultinomialNB())),
         adapt_classifier(FrozenEstimator(multinomial^)),

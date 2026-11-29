@@ -374,6 +374,54 @@ def check_gaussian_nb[Domain: ClassDomain, label_dtype: DType = DType.float64]()
     assert_equal(fresh.estimator.class_count_.item(1), 12.0)
 
 
+def check_gaussian_nb_bool() raises:
+    comptime Model = GaussianNB[NumericDomain[DType.bool]]
+    var X = nm.zeros[DType.float64](nm.Shape(4, 1))
+    for i in range(4):
+        X[nm.Item(i, 0)] = Float64(i) - 1.5
+    var storage = nm.full[DType.int64](nm.Shape(8), 99)
+    var y = storage.view_with_layout(nm.Shape(4), nm.NDArrayStrides(-2), 7)
+    for i in range(4):
+        y[nm.Item(i)] = Int64(i >= 2)
+    var model = BinaryAdapter(Model())
+    assert_equal(model.fit(X, y).score(X, y), 1.0)
+    check_class_codes(model, 0)
+    var native_classes = model.estimator.get_classes()
+    assert_equal(native_classes.shape, nm.Shape(2))
+    assert_false(native_classes[nm.Item(0)])
+    assert_true(native_classes[nm.Item(1)])
+    var prediction = model.predict(X)
+    for i in range(y.size):
+        assert_equal(prediction[nm.Item(i)], y[nm.Item(i)])
+
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var class_storage = nm.full[DType.int64](nm.Shape(3), 99)
+    class_storage[nm.Item(2)] = 1
+    class_storage[nm.Item(0)] = 0
+    var classes = class_storage.view_with_layout(nm.Shape(2), nm.NDArrayStrides(-2), 2)
+    var weights: List[Float64] = [1.0, 2.0, 4.0, 8.0]
+    _ = fresh.partial_fit(X, y, classes^, sample_weight=weights)
+    check_class_codes(fresh, 0)
+    assert_equal(fresh.estimator.class_count_.item(0), 3.0)
+    assert_equal(fresh.estimator.class_count_.item(1), 12.0)
+
+    y[nm.Item(0)] = -1
+    y[nm.Item(1)] = -1
+    with assert_raises(contains="Boolean component targets require binary codes 0/1"):
+        _ = model.fit(X, y)
+    with assert_raises(contains="Boolean component targets require binary codes 0/1"):
+        _ = fresh.partial_fit(X, y, sample_weight=weights)
+    assert_equal(model.predict(X).item(0), 0)
+    assert_equal(fresh.estimator.class_count_.item(0), 3.0)
+    assert_equal(fresh.estimator.class_count_.item(1), 12.0)
+
+    for i in range(4):
+        y[nm.Item(i)] = Int64(i < 2)
+    assert_equal(model.fit(X, y).predict(X).item(0), 1)
+    assert_equal(fresh.predict(X).item(0), 0)
+
+
 def check_dummy() raises:
     var X = nm.zeros[DType.float64](nm.Shape(4, 1))
     var storage = nm.full[DType.int64](nm.Shape(8), 99)
@@ -453,4 +501,5 @@ def main() raises:
     check_gaussian_nb[NumericDomain[DType.int64], DType.int64]()
     check_gaussian_nb[NumericDomain[DType.float32], DType.float32]()
     check_gaussian_nb[NumericDomain[DType.float64]]()
+    check_gaussian_nb_bool()
     check_dummy()

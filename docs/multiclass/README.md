@@ -61,7 +61,7 @@ Int64 binary codes to the component's native target type.
 default `Int` labels and Float32 or Float64 features.
 `moxie.naive_bayes.GaussianNB` works through the adapter in both feature dtypes,
 including incremental OvR and OvO with the default List labels, `StringDomain`
-labels, and arrays of signed integers, Float32 or Float64.
+labels, and arrays of Boolean, signed integer, Float32 or Float64 values.
 `MultinomialNB`, `ComplementNB`, `BernoulliNB` and `CategoricalNB` work directly
 with a [native Int64 array target domain](family.md#discrete-naive-bayes-components).
 Single-output `moxie.dummy.DummyClassifier` works through the adapter with
@@ -80,7 +80,7 @@ OutputCode requires a decision or probability method, as in sklearn.
 compositions against pinned sklearn. Pass `--group logistic`,
 `--group logistic-int32-labels`, `--group tree`,
 `--group svc`, `--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
-`--group gaussian-nb-string`, `--group gaussian-nb-int8-labels`,
+`--group gaussian-nb-string`, `--group gaussian-nb-bool-labels`, `--group gaussian-nb-int8-labels`,
 `--group gaussian-nb-int16-labels`, `--group gaussian-nb-int64-labels`,
 `--group gaussian-nb-float32-labels`,
 `--group gaussian-nb-float64-labels`,
@@ -93,7 +93,7 @@ The KernelRidge group covers linear and precomputed kernels in OvR and OvO,
 including OvO's retained pairwise training indices.
 The QDA group checks the default SVD solver and the eigen solver with fixed
 shrinkage, including the signed decision margins used by OutputCode.
-The GaussianNB groups exercise native list, `StringTarget`, and Int8, Int16,
+The GaussianNB groups exercise native list, `StringTarget`, and Boolean, Int8, Int16,
 Int64, Float32 and Float64 array component labels. They check the reference's
 string OvO incremental error, then compare Moxie's string predictions and decisions
 against sklearn with labels encoded as sorted integers.

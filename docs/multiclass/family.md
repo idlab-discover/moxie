@@ -35,10 +35,12 @@ Moxie uses an explicit adapter where sklearn accepts a classifier's numeric
 targets directly. `BinaryAdapter` infers the component's `List[Int]`,
 `List[Int32]`, `List[Int64]`, `List[Float32]`, `List[Float64]`,
 `List[String]`, `List[moxie.dummy.Label]`, rank-one `StringTarget`, or
-`NDArray` with Int8, Int16, Int32, Int64, Float32 or Float64 elements.
+`NDArray` with Boolean, Int8, Int16, Int32, Int64, Float32 or Float64 elements.
 It converts each rank-one Int64 component target to an owned native target and
 converts the component's predictions back to a rank-one Int64 array. It
 accepts 0/1 codes for class indicators and -1/+1 codes for signed output codes.
+Boolean targets represent 0/1 as `False`/`True`. Passing a signed code to a
+Boolean target raises before fitting or updating the component.
 The outer wrapper encodes and restores arbitrary supported labels, including
 strings. Any class weights configured on the underlying estimator refer to
 the binary codes.
@@ -118,8 +120,10 @@ For a native string target component, use `BinaryAdapter(GaussianNB[StringDomain
 with `StringDomain` imported from `moxie.naive_bayes`. The adapter represents
 binary labels and incremental class declarations as rank-one `StringTarget`
 values, preserving the probability column order. The wrapper's outer target
-domain is independent of this choice. OvR and OvO can fit incrementally with
-either label representation. For weighted updates, set the
+domain is independent of this choice. Use
+`BinaryAdapter(GaussianNB[NumericDomain[DType.bool]]())` to train the component
+with a native Boolean array. OvR and OvO can fit incrementally with these
+label representations. For weighted updates, set the
 request on the underlying GaussianNB with
 `set_partial_fit_request(sample_weight=String("batch_weight"))` and pass the
 batch's `List[Float64]` as `metadata["batch_weight"]` to the wrapper's

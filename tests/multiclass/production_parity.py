@@ -13,8 +13,9 @@ wraps real Moxie estimators and their sklearn counterparts:
   `moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
   `QuadraticDiscriminantAnalysis`, and
   `moxie.naive_bayes.GaussianNB` through `BinaryAdapter` for the native List
-  targets, `StringTarget`, or floating-point array targets. GaussianNB also
-  exercises unweighted and weighted incremental OvR and OvO updates.
+  targets, `StringTarget`, or Boolean, signed integer and floating-point
+  array targets. GaussianNB also exercises unweighted and weighted incremental
+  OvR and OvO updates.
 - Dense MultinomialNB, ComplementNB, BernoulliNB and CategoricalNB with
   their native Int64 array target domain, including incremental OvR and OvO.
 - `moxie.kernel_ridge.KernelRidge` with native floating targets in OvR and OvO.
@@ -131,6 +132,7 @@ DISCRETE_NB_TYPE = {
 GAUSSIAN_NB_DOMAIN = {
     "gaussian-nb": "IntListDomain",
     "gaussian-nb-string": "StringDomain",
+    "gaussian-nb-bool-labels": "NumericDomain[DType.bool]",
     "gaussian-nb-int8-labels": "NumericDomain[DType.int8]",
     "gaussian-nb-int16-labels": "NumericDomain[DType.int16]",
     "gaussian-nb-int64-labels": "NumericDomain[DType.int64]",

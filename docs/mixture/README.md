@@ -127,6 +127,16 @@ negative BIC on the selected estimator. Use `score_metric("likelihood", ...)`
 to evaluate that same estimator's mean log likelihood. The notebook uses a
 grid where the two metrics select different candidates to check named refitting.
 
+Set `refit=False` to evaluate candidates without fitting a final mixture on
+all rows. A single-metric search still reports `best_index_()`,
+`best_score_()` and `best_params_()`. The notebook uses those parameters to fit
+a separate Gaussian mixture and checks its held-out predictions and BIC. A
+multi-metric search with refitting disabled reports per-metric scores and
+ranks in `cv_results_()` and leaves the choice of candidate to the caller.
+Moxie raises when callers request an unavailable best result or call an
+inference method that requires a fitted winner. Scikit-learn hides the
+unavailable attributes and prediction methods and raises on `score(...)`.
+
 To evaluate a fixed number of configurations, pass the same typed grid as a
 `ParameterGrid[GridValue]` to `RandomizedSearchCV`. The notebook reuses the
 negative-BIC scorer and its adapter with `n_iter=6` and `random_state=42`.

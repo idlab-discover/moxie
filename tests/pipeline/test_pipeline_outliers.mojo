@@ -29,6 +29,8 @@ def test_lof[dtype: DType](case_name: String) raises:
     assert_true(pipe.__sklearn_is_fitted__())
     with assert_raises(contains="novelty=True"):
         _ = pipe.predict(X)
+    with assert_raises(contains="novelty=True"):
+        _ = pipe.decision_function(X, metadata={})
 
     var fresh = clone(pipe)
     assert_false(fresh.__sklearn_is_fitted__())
@@ -87,7 +89,39 @@ def test_one_class_svm() raises:
         assert_equal(keyword.unsafe_get(i), positional.unsafe_get(i))
 
 
+def test_lof_decision[dtype: DType](name: String) raises:
+    var X = training_data[dtype]()
+    var query = query_data[dtype]()
+    var scaler = StandardScaler[dtype]()
+    _ = scaler.set_transform_request(copy=String("inner_copy"))
+    var direct = make_pipeline(scaler^, LocalOutlierFactor[dtype](n_neighbors=2, novelty=True))
+    var metadata = {"inner_copy": False}
+    with assert_raises(contains="NotFittedError"):
+        _ = direct.decision_function(query, metadata=metadata)
+    _ = direct.fit(X)
+    var nested = make_pipeline(StandardScaler[dtype](), clone(direct))
+    _ = nested.fit(X)
+
+    var direct_scores = direct.decision_function(query, metadata=metadata)
+    comptime assert type_of(direct_scores) == NDArray[dtype]
+    assert_equal(direct_scores.ndim, 1)
+    assert_equal(direct_scores.shape[0], query.shape[0])
+    var line = ResultLine(name)
+    line.add("direct", direct_scores)
+    line.add("nested", nested.decision_function(query, metadata=metadata))
+    line.add("empty_metadata", nested.decision_function(query, metadata={}))
+    line.add("query_after", query)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.decision_function(zeros[dtype](Shape(3, 1)), metadata={"unknown": False})
+    _ = nested.estimator.transformer.set_transform_request(copy=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = nested.decision_function(query, metadata={"copy": False})
+    line.emit()
+
+
 def main() raises:
     test_lof[DType.float32]("lof32")
     test_lof[DType.float64]("lof64")
     test_one_class_svm()
+    test_lof_decision[DType.float32]("lof_decision32")
+    test_lof_decision[DType.float64]("lof_decision64")

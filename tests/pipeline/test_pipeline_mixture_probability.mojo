@@ -26,13 +26,15 @@ def check_mixture[dtype: DType](name: String) raises:
     var means = zeros[dtype](Shape(2, 2))
     means.itemset([0, 0], -0.7)
     means.itemset([1, 0], 0.7)
-    var pipe = make_pipeline(Scaler(), Mixture(
+    var scaler = Scaler()
+    _ = scaler.set_transform_request(copy=String("inner_copy"))
+    var pipe = make_pipeline(scaler^, Mixture(
         n_components=2, covariance_type="diag", reg_covar=0.15, tol=1e-6,
         random_state=0, weights_init=weights^, means_init=means^,
         precisions_init=ones[dtype](Shape(2, 2)),
     ))
     with assert_raises(contains="NotFittedError"):
-        _ = pipe.predict_proba(query)
+        _ = pipe.predict_proba(query, metadata={"inner_copy": False})
     _ = pipe.fit(X)
     var probabilities = through_trait(pipe, query)
     comptime assert type_of(probabilities) == NDArray[dtype]
@@ -43,9 +45,21 @@ def check_mixture[dtype: DType](name: String) raises:
 
     var line = ResultLine(name)
     line.add("fitted", probabilities)
+    line.add("routed", pipe.predict_proba(query, metadata={"inner_copy": False}))
+    line.add("empty_metadata", pipe.predict_proba(query, metadata={}))
     var nested = make_pipeline(Scaler(), clone(pipe))
+    _ = nested.transformer.set_transform_request(copy=True)
     _ = nested.fit(X)
     line.add("nested", through_trait(nested, query))
+    line.add("nested_routed", nested.predict_proba(
+        query, metadata={"copy": True, "inner_copy": False},
+    ))
+    line.add("query_after", query)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.predict_proba(zeros[dtype](Shape(3, 1)), metadata={"unknown": False})
+    _ = nested.transformer.set_transform_request(copy=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = nested.predict_proba(query, metadata={"copy": False})
 
     var fresh = clone(pipe)
     with assert_raises(contains="NotFittedError"):

@@ -45,6 +45,9 @@ in-place fit, `Error` prefixes, stderr ConvergenceWarning):
   stick-breaking a, b) or one array (Dirichlet distribution).
 - Tied `degrees_of_freedom_` has shape (1,) (sklearn: a scalar).
 - Float32 storage throughout; the reference's Float32 path is mixed precision
-  (np.cov priors and full/tied covariances in Float64).
+  (np.cov priors and full/tied covariances in Float64). With Float32 inputs,
+  Moxie returns Float32 arrays from `predict_proba` and `score_samples`.
+  The pinned reference returns Float64 for these arrays in the scaled
+  pipeline cases.
 digamma is `moxie._mixture_linalg.special_gamma.digamma`; gammaln wraps stdlib `lgamma`;
 betaln is gammaln-based (SciPy's extreme-ratio asymptotic branch is absent).

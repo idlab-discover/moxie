@@ -108,8 +108,12 @@ and held-out scores after refitting.
 
 The notebook compares `make_pipeline(StandardScaler(), mixture)` with the
 equivalent pinned scikit-learn pipelines for both Gaussian and Bayesian
-mixtures. It checks held-out labels, component probabilities and log likelihoods
-through `predict`, `predict_proba`, `score_samples` and `score`. Use
+mixtures in Float32 and Float64. It checks held-out labels, component
+probabilities and log likelihoods through `predict`, `predict_proba`,
+`score_samples` and `score`. With Float32 inputs, Moxie's Bayesian mixture
+returns Float32 probabilities and per-sample log likelihoods. The pinned
+reference returns Float64 for those arrays. Both Moxie mixtures return a
+Float64 mean log likelihood from `score`. Use
 `clone(pipe)` for an unfitted copy and update the nested estimator record
 through `pipe.get_params()` and `pipe.set_params(params)`. Both mixtures expose
 their training labels through the shared `FitPredictor` trait, so

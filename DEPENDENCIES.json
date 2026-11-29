@@ -3454,6 +3454,9 @@
         "moxie.feature_extraction._unicode_data": {
           "file": "algorithms/text/src/moxie/feature_extraction/_unicode_data.mojo"
         },
+        "moxie.feature_extraction._unicode_names": {
+          "file": "algorithms/text/src/moxie/feature_extraction/_unicode_names.mojo"
+        },
         "moxie.feature_extraction._validation": {
           "file": "src/moxie/feature_extraction/_validation.mojo"
         },

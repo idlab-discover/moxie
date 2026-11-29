@@ -920,13 +920,17 @@ def self_training_score_routing_cases(training, configurations):
             assert unweighted != weighted
 
         name = f'self_training_score_routing_{name}_{dtype}'
+        request_owner = 'pipe.estimator.estimator.value()'
+        shape_error = 'weights must match samples'
+        if adapter != 'LogisticRegressionAdapter':
+            request_owner += '.estimator'
+            shape_error = 'sample_weight'
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
         lines += array('buffer', [[-99., weight] for weight in weights], dtype)
         lines += [
             '    var weights = buffer.view_with_layout(Shape(6), NDArrayStrides(2), 1)',
             f'    var classifier = {base}',
-            '    _ = classifier.set_fit_request(sample_weight=True)' if strings else
-            '    _ = classifier.set_score_request()',
+            *(['    _ = classifier.set_fit_request(sample_weight=True)'] if strings else []),
             f'    var model = SelfTrainingClassifier({adapter}(classifier^), threshold=.9)',
             f'    var pipe = make_pipeline(StandardScaler[DType.{dtype}](), model^)',
             f'    var y{targets}',
@@ -943,17 +947,17 @@ def self_training_score_routing_cases(training, configurations):
             '        _ = pipe.estimator.score(transformed, truth, metadata=metadata)',
             '    with assert_raises(contains="UnsetMetadataPassedError"):',
             '        _ = pipe.score(X, truth, metadata=metadata)',
-            '    _ = pipe.estimator.estimator.value().estimator.set_score_request(sample_weight=True)',
+            f'    _ = {request_owner}.set_score_request(sample_weight=True)',
             f'    assert_equal(pipe.score(X, truth, metadata=metadata), {literal(weighted)})',
-            '    with assert_raises(contains="sample_weight"):',
+            f'    with assert_raises(contains="{shape_error}"):',
             '        _ = pipe.estimator.score(transformed, truth, sample_weight=buffer.view())',
             f'    var short_weights = zeros[DType.{dtype}](Shape(1))',
-            '    with assert_raises(contains="sample_weight"):',
+            f'    with assert_raises(contains="{shape_error}"):',
             '        _ = pipe.estimator.score(transformed, truth, sample_weight=short_weights^)',
-            '    _ = pipe.estimator.estimator.value().estimator.set_score_request(sample_weight="validation_weights")',
+            f'    _ = {request_owner}.set_score_request(sample_weight="validation_weights")',
             '    var cloned = pipe.__sklearn_clone__()',
             '    assert_true(not cloned.estimator.__sklearn_is_fitted__())',
-            '    _ = pipe.estimator.estimator.value().estimator.set_score_request(sample_weight=False)',
+            f'    _ = {request_owner}.set_score_request(sample_weight=False)',
             '    with assert_raises(contains="unexpected metadata keys"):',
             '        _ = pipe.score(X, truth, metadata=aliased)',
             f'    assert_equal(pipe.score(X, truth, sample_weight=weights.view()), {literal(weighted)})',
@@ -1233,6 +1237,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         for name, classifier, native, domain, adapter in (
             ('gaussian', nb.GaussianNB, 'GaussianNB', 'IntListDomain, ', 'GaussianNBAdapter'),
             ('graph', graph.LabelSpreading, 'LabelSpreading', '', 'GraphClassifierAdapter'),
+            ('logistic', logistic, 'LogisticRegression', '', 'LogisticRegressionAdapter'),
         )
     ]
     for name, code in self_training_score_routing_cases(training, dedicated_routing_cases):

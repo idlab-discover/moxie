@@ -700,17 +700,16 @@ outermost pipeline borrows its input immutably, so the first transform must
 implement `TransformCopyRequestProvider` to accept a routed copy flag for
 that input. If a custom prefix returns a shared view, mutating that
 intermediate can also change the shared data.
-For `transform_table`, the final step can itself be a supervised projection
-pipeline, with requests on its prefixes. Pass all copy keys to the outermost
-call. Distinct aliases allow different flags, and a shared key reaches every
-step that requests it. The pipeline validates all keys before applying any
-transform. `transform_output` routes through both nested transformer prefixes
-and prefixes of nested supervised pipelines, then returns the configured array
-or table from the terminal estimator. A prefix that implements
-`MutableTransformCopyRequestProvider`, such as a frozen PLSRegression, can
-receive its copy request when a preceding transform supplies the intermediate.
-A first step receives the borrowed query and needs the borrowed copy provider
-to accept a routed flag. The method also routes the terminal copy request
+Both `transform_table` and `transform_output` route copy flags through nested
+transformer prefixes and prefixes of nested supervised pipelines. A nested
+step that receives an intermediate supports the mutable copy provider. For
+example, in `make_pipeline(scaler, FrozenEstimator(fitted_pls), final_pls)`,
+set a transform request on the PLS model before freezing it and pass its
+alias to either projection method. Pass all copy keys to the outermost call.
+Distinct aliases allow different flags, and a shared key reaches every step
+that requests it. The pipeline validates all keys before applying any
+transform. `transform_output` returns the configured array or table from the
+terminal estimator and also routes the terminal copy request
 when the estimator implements `MutableTransformOutputCopyRequestProvider`.
 For example, set `pipe.estimator.set_transform_request(copy=String("pls_copy"))`
 on a pipeline ending in PLSRegression, then call
@@ -719,7 +718,8 @@ step may normalize the mutable intermediate in place.
 
 The [PLS composition parity check](../../tests/cross_decomposition/composition_parity.py)
 covers both copy flags in nested supervised pipelines with Float32 and Float64
-inputs and labeled output from a transformer-only pipeline.
+inputs, a mutable PLS prefix in a nested tail, and labeled output from a
+transformer-only pipeline.
 
 ```mojo
 var nested = make_pipeline(

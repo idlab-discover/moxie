@@ -173,8 +173,10 @@ type annotations. Label domains are constructor type parameters, not fit-time
 dtype inference. This native interface difference is checked by contract tests.
 Targets must be single-output and match the feature row count; continuous,
 nonfinite and rank-two targets raise. Strings sort lexicographically without
-Unicode normalization. First-call classes may contain absent labels; unknown
-training labels raise, while unknown score labels count as incorrect.
+Unicode normalization. First-call classes may contain absent labels. GaussianNB
+rejects training labels outside the supplied or fitted classes. The discrete
+classifiers use scikit-learn's incremental encoding described below. Unknown
+score labels count as incorrect for all five classifiers.
 Inputs and class domains are not retained as mutable caller aliases. Copying a
 fitted estimator copies its domain and numerical state; cloning is unfitted.
 
@@ -205,7 +207,8 @@ log-sum-exp normalization to avoid exponentiating large joint likelihoods.
 
 The first `partial_fit` requires the complete class set, including classes
 absent from that batch. Later calls preserve it; supplied class lists must
-match after sorting and deduplication. Unknown target labels raise.
+match after sorting and deduplication. GaussianNB rejects unknown target labels.
+The discrete classifiers follow the [incremental encoding rules](#supported-scope-and-numerical-behavior).
 
 ```mojo
 var model = GaussianNB()
@@ -410,8 +413,7 @@ rejection matches the pinned reference. Explicit priors must be finite.
 Gaussian priors must be nonnegative and sum to one. Discrete classifiers log
 each prior as supplied, producing a NaN for a negative entry without emitting
 NumPy's runtime warning. A native archive preserves the learned NaN even if
-the configured prior has since changed. Unknown incremental labels raise
-consistently for every model.
+the configured prior has since changed.
 
 `force_alpha=False` floors each scalar or vector alpha entry to `1e-10`.
 All four discrete classifiers record one `moxie.warnings.FitWarning` in
@@ -526,8 +528,12 @@ A retained deviation is not strict reference parity.
 | Singleton `min_categories_values` | Reference-compatible broadcasting | Differential weighted/category-growth cases and native categorical contracts |
 | Bernoulli vector alpha | Retained native deviation: smooth each feature with its own alpha; do not reproduce the pinned denominator broadcasting bug | Differential square/rectangular bug probes and independent scalar-sklearn fits, checked after each update |
 | Negative finite discrete `class_prior` entries | Reference-compatible learned log priors and predictions, with no NumPy runtime warning in Mojo | `tests/naive_bayes/check_sklearn.py` and `tests/naive_bayes/test_serialization.mojo` |
-| Unknown labels in a later `partial_fit` (discrete models) | Retained native deviation: raise and keep state; the pinned `label_binarize` silently drops such rows from the counts (GaussianNB raises in both) | `tests/naive_bayes/test_reference_edges.mojo` |
+| Unknown labels in discrete `partial_fit` | Reference-compatible on the first and subsequent calls. For one fitted class, these rows count toward that class. For two fitted classes and at most two distinct labels in the batch, they count toward the first sorted class. Otherwise they contribute no counts. CategoricalNB still uses their features to determine category dimensions. GaussianNB rejects unseen training labels. | `tests/naive_bayes/check_sklearn.py` and `tests/naive_bayes/test_reference_edges.mojo` |
 | Gaussian Float32 input with default estimator | Retained native deviation: a fixed compile-time state/output dtype defaults to Float64 across calls; choose `GaussianNB[dtype=DType.float32]` for Float32 reference behavior | `tests/naive_bayes/gaussian/contracts.mojo` distinguishes the two variances on large-offset input; typed differential fixtures check both arithmetic dtypes; default-estimator Float32 fixtures use a Float64 sklearn oracle after preserving input rounding |
+
+A first discrete batch whose rows all contribute zero counts still initializes
+the model. Native archives preserve that fitted state and allow training to
+resume after loading.
 
 Run `pixi run build`, `pixi run test`, then
 `builds/naive-bayes-reference-env/bin/python tests/naive_bayes/check_sklearn.py` and

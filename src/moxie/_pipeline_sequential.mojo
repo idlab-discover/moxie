@@ -30,6 +30,58 @@ struct PipelineParams[P: Copyable & Deinitable, E: Copyable & Deinitable](Copyab
     var estimator: Self.E
 
 
+trait _PassthroughStep:
+    pass
+
+
+struct Passthrough[Data: Copyable & Deinitable, Y: Movable & Deinitable = Data](
+    Copyable, UnsupervisedEstimator, FitTransformer, InverseTransformer,
+    UnionFeatureNames, _PassthroughStep,
+):
+    """A stateless pipeline step that returns a copy of its input."""
+
+    comptime Input = Self.Data
+    comptime Transformed = Self.Data
+    comptime Target = Self.Y
+    comptime Params = NoneType
+
+    def __init__(out self):
+        pass
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return None
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self()
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return True
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        return self
+
+    def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
+        return X.copy()
+
+    def transform(self, X: Self.Input) raises -> Self.Transformed:
+        return X.copy()
+
+    def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
+        return X.copy()
+
+    def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
+        if not input_features:
+            raise Error("ValueError: passthrough needs explicit input feature names")
+        return input_features.value().copy()
+
+
 def _fit_transform[P: TransformerMixin, T: Copyable & Deinitable](
     mut step: P, X: P.Input, y: T,
 ) raises -> P.Transformed:
@@ -82,7 +134,12 @@ def _pipeline_feature_names[P: TransformerMixin, E: BaseEstimator](
     first: P, last: E, first_name: String, last_name: String,
     input_features: Optional[List[String]],
 ) raises -> List[String]:
-    comptime if conforms_to(P, UnionFeatureNames):
+    comptime if conforms_to(P, _PassthroughStep):
+        comptime if conforms_to(E, UnionFeatureNames):
+            return last.get_feature_names_out(input_features)
+        else:
+            raise Error("AttributeError: Estimator " + last_name + " does not provide get_feature_names_out")
+    elif conforms_to(P, UnionFeatureNames):
         var names = first.get_feature_names_out(input_features)
         comptime if conforms_to(E, UnionFeatureNames):
             return last.get_feature_names_out(Optional[List[String]](names^))
@@ -903,7 +960,10 @@ struct TransformerPipeline[
                     transformer_name=self.transformer_name, estimator_name=self.estimator_name)
 
     def __sklearn_is_fitted__(self) -> Bool:
-        return self.estimator.__sklearn_is_fitted__()
+        comptime if conforms_to(Self.E, _PassthroughStep):
+            return self.transformer.__sklearn_is_fitted__()
+        else:
+            return self.estimator.__sklearn_is_fitted__()
 
     def n_features_in_(self) raises -> Int:
         """Delegate to the first step without duplicating its learned state."""
@@ -946,7 +1006,9 @@ struct TransformerPipeline[
         self._validate_names()
         comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
             var transformed = _fit_optional_step(self.transformer, X, y)
-            comptime if conforms_to(Self.E, TransformerMixin):
+            comptime if conforms_to(Self.E, _PassthroughStep):
+                return rebind_var[Self.Transformed](transformed^)
+            elif conforms_to(Self.E, TransformerMixin):
                 return rebind_var[Self.Transformed](_fit_optional_transform(
                     self.estimator, rebind[Self.E.Input](transformed), y,
                 ))
@@ -965,7 +1027,10 @@ struct TransformerPipeline[
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
             var transformed = self.transformer.transform(X)
-            return rebind_var[Self.Transformed](self.estimator.transform(rebind[Self.E.Input](transformed)))
+            comptime if conforms_to(Self.E, _PassthroughStep):
+                return rebind_var[Self.Transformed](transformed^)
+            else:
+                return rebind_var[Self.Transformed](self.estimator.transform(rebind[Self.E.Input](transformed)))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 

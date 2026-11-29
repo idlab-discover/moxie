@@ -100,7 +100,7 @@ def test(run, executable):
 
 def parity(run):
     for name in ('parity.py', 'union_parity.py', 'compose_parity.py',
-                 'supervised_training_transform_parity.py', 'steps_parity.py',
+                 'supervised_training_transform_parity.py', 'steps_parity.py', 'passthrough_parity.py',
                  'transforming_parity.py', 'embedding_parity.py', 'mixture_probability_parity.py',
                  'weighted_fit_parity.py',
                  'select_k_best_cv_parity.py'):

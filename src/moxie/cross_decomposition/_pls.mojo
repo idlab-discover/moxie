@@ -778,24 +778,27 @@ def _check_score_shape[dtype: DType](values: NDArray[dtype]) raises:
         )
 
 
-def _check_score_lengths(
-    n: Optional[Int], prediction: Matrix, sample_weight: Optional[Matrix]
+def _check_score_lengths[weight_dtype: DType, weight_origin: ImmOrigin](
+    n: Optional[Int],
+    prediction: Matrix,
+    sample_weight: Optional[Pointer[NDArray[weight_dtype], weight_origin]],
 ) raises:
-    if not n or (sample_weight and sample_weight.value().ndim == 0):
+    if not n or (sample_weight and sample_weight.value()[].ndim == 0):
         raise Error(
             "TypeError: Input should have at least 1 dimension i.e. satisfy "
             "`len(x.shape) > 0`."
         )
     var n_weights = Optional[Int]()
     if sample_weight:
-        n_weights = sample_weight.value().shape[0]
+        n_weights = sample_weight.value()[].shape[0]
     check_consistent_length(n.value(), prediction.shape[0], n_weights)
 
 
-def r2_score[dtype: DType](
-    target: NDArray[dtype], prediction: Matrix, sample_weight: Optional[Matrix]
+def _r2_score[dtype: DType, weight_dtype: DType, weight_origin: ImmOrigin](
+    target: NDArray[dtype],
+    prediction: Matrix,
+    sample_weight: Optional[Pointer[NDArray[weight_dtype], weight_origin]],
 ) raises -> Float64:
-    """Uniform-average R^2 after a fitted prediction."""
     var n = Optional[Int]()
     if target.ndim > 0:
         n = target.shape[0]
@@ -803,16 +806,36 @@ def r2_score[dtype: DType](
     return _r2_score_arrays(target, prediction, sample_weight)
 
 
-def r2_score[dtype: DType](
-    target: ColumnTable[dtype], prediction: Matrix, sample_weight: Optional[Matrix]
+def _r2_score[dtype: DType, weight_dtype: DType, weight_origin: ImmOrigin](
+    target: ColumnTable[dtype],
+    prediction: Matrix,
+    sample_weight: Optional[Pointer[NDArray[weight_dtype], weight_origin]],
 ) raises -> Float64:
     """Check sample counts before accessing the table's columns."""
     _check_score_lengths(Optional(target.rows()), prediction, sample_weight)
     return _r2_score_arrays(target._numeric_input(), prediction, sample_weight)
 
 
-def _r2_score_arrays[dtype: DType](
+def r2_score[dtype: DType](
     target: NDArray[dtype], prediction: Matrix, sample_weight: Optional[Matrix]
+) raises -> Float64:
+    if sample_weight:
+        return _r2_score(target, prediction, Optional(Pointer(to=sample_weight.value())))
+    return _r2_score(target, prediction, Optional[Pointer[Matrix, ImmutAnyOrigin]]())
+
+
+def r2_score[dtype: DType](
+    target: ColumnTable[dtype], prediction: Matrix, sample_weight: Optional[Matrix]
+) raises -> Float64:
+    if sample_weight:
+        return _r2_score(target, prediction, Optional(Pointer(to=sample_weight.value())))
+    return _r2_score(target, prediction, Optional[Pointer[Matrix, ImmutAnyOrigin]]())
+
+
+def _r2_score_arrays[dtype: DType, weight_dtype: DType, weight_origin: ImmOrigin](
+    target: NDArray[dtype],
+    prediction: Matrix,
+    sample_weight: Optional[Pointer[NDArray[weight_dtype], weight_origin]],
 ) raises -> Float64:
     """Compute R^2 with force_finite=True after checking sample counts."""
     var n = target.shape[0]
@@ -824,8 +847,9 @@ def _r2_score_arrays[dtype: DType](
     var weights = nm.ones[DType.float64](Shape(n))
     var weight_sum = Float64(n)
     if sample_weight:
-        var w = sample_weight.value().copy()
-        _check_score_shape(w)
+        ref input_weights = sample_weight.value()[]
+        _check_score_shape(input_weights)
+        var w = compact_float64(input_weights)
         check_finite(w, "sample_weight")
         if w.ndim != 1:
             raise Error(
@@ -2389,6 +2413,38 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     ) raises -> Float64:
         """Score against targets in table order."""
         return r2_score(y, self.predict(X), sample_weight)
+
+    def score[y_dtype: DType](
+        self,
+        X: Self.Input,
+        y: NDArray[y_dtype],
+        sample_weight: NDArray[DType.float32],
+    ) raises -> Float64:
+        return _r2_score(y, self.predict(X), Optional(Pointer(to=sample_weight)))
+
+    def score[y_dtype: DType](
+        self,
+        X: Self.Input,
+        y: ColumnTable[y_dtype],
+        sample_weight: NDArray[DType.float32],
+    ) raises -> Float64:
+        return _r2_score(y, self.predict(X), Optional(Pointer(to=sample_weight)))
+
+    def score[y_dtype: DType](
+        self,
+        X: ColumnTable[Self.dtype],
+        y: NDArray[y_dtype],
+        sample_weight: NDArray[DType.float32],
+    ) raises -> Float64:
+        return _r2_score(y, self.predict(X), Optional(Pointer(to=sample_weight)))
+
+    def score[y_dtype: DType](
+        self,
+        X: ColumnTable[Self.dtype],
+        y: ColumnTable[y_dtype],
+        sample_weight: NDArray[DType.float32],
+    ) raises -> Float64:
+        return _r2_score(y, self.predict(X), Optional(Pointer(to=sample_weight)))
 
     def get_n_features_in(self) raises -> Int:
         """scikit-learn's `n_features_in_` (InputFeatureCount); raises before fit."""

@@ -104,9 +104,10 @@ dtype. The target of `fit`, `fit_inplace`, paired `fit_transform` and paired
 `transform` can independently be Float32 or Float64. This includes the paired
 table and runtime-selected output methods. Direct `score` on PLSRegression,
 PLSCanonical and CCA also accepts either target dtype, with arrays or numeric
-tables for either input. Score arithmetic and optional sample weights use
-Float64. Generic composition traits and named fit and projection overloads
-use the estimator's declared target dtype.
+tables for either input. Direct score weights can be Float32 or Float64.
+Score arithmetic and generic composition score weights use Float64. Generic
+composition traits and named fit and projection overloads use the estimator's
+declared target dtype.
 
 ```mojo
 # X is NDArray[DType.float32] and y is NDArray[DType.float64].

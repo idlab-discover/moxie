@@ -36,11 +36,16 @@ def check_mixed_score(estimator, name, records):
         features = pd.DataFrame(X, columns=["x"])
         targets = pd.DataFrame(y.copy(), columns=["one", "two"])
         weights = np.arange(1.0, 5.0)
+        weights32 = np.array([0.1, 0.2, 0.3, 0.4], dtype=np.float32)
         for case, query, target, weight in (
             ("array", X, y, None),
             ("tables", features, targets, weights),
             ("target_table", X, targets, None),
             ("feature_table", features, y, weights),
+            ("array_f32_weights", X, y, weights32),
+            ("tables_f32_weights", features, targets, weights32),
+            ("target_table_f32_weights", X, targets, weights32),
+            ("feature_table_f32_weights", features, y, weights32),
         ):
             actual = float(records.pop((name, f"{x_dtype.__name__}_{case}")))
             expected = model.score(query, target, sample_weight=weight)
@@ -103,6 +108,12 @@ def main(runner):
         ("single_zero", X[1:2], y[1:2], [0.0]),
         ("single", X[1:2], y[1:2], None),
         ("overflow", np.array([[1e308]]), y[1:2], None),
+        ("f32_scalar", X, y, np.array(0.0, dtype=np.float32)),
+        ("f32_short", X, y, np.array([-1.0, 0.0], dtype=np.float32)),
+        ("f32_column", X, y, np.array([[-1.0], [0.0], [1.0]], dtype=np.float32)),
+        ("f32_nonfinite", X, y, np.array([-1.0, np.inf, 1.0], dtype=np.float32)),
+        ("f32_all_zero", X, y, np.zeros(3, dtype=np.float32)),
+        ("f32_cancelling", X, y, np.array([-1.0, 0.0, 1.0], dtype=np.float32)),
     ]
     named_cases = [
         ("renamed_features_text_target", named_x.rename(columns={"x": "other"}), text, None),
@@ -154,7 +165,7 @@ def main(runner):
                                 name, case, actual
                             )
                             continue
-                        if case in {"scalar_target", "scalar_weights"}:
+                        if case in {"scalar_target", "scalar_weights", "f32_scalar"}:
                             prefix, suffix = expected_error.split(", got scalar ", 1)
                             assert suffix.endswith("instead.")
                             expected_error = prefix + "."

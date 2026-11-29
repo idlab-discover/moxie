@@ -880,6 +880,26 @@ struct _EuclideanFromNorms[input_dtype: DType](DenseMetric):
         return Float64(rounded if self.squared else sqrt(rounded))
 
 
+@fieldwise_init
+struct _L2NeighborSquared[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+
+    def validate_features(self, n_features: Int) raises:
+        pass
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        # Generic ArgKmin subtracts and rounds the reduced distance in the input dtype.
+        var squared: Float64 = 0
+        for feature in range(x.shape[1]):
+            var left = at(x, i, feature).cast[Self.dtype]()
+            var right = at(y, j, feature).cast[Self.dtype]()
+            var delta = Float64(left - right)
+            squared += delta * delta
+        return Float64(squared.cast[Self.dtype]())
+
+
 def _metric[dtype: DType](
     name: String, options: Optional[TSNEMetricParams[dtype]],
 ) raises -> Metric[dtype]:
@@ -1229,6 +1249,11 @@ def _neighbor_probabilities[dtype: DType](
     )
     var squared_euclidean = name == "sqeuclidean"
     var use_norms = squared_euclidean or (name == "euclidean" and not tree_euclidean)
+    if name == "l2" and not tree_euclidean:
+        return _metric_neighbor_probabilities(
+            _L2NeighborSquared[dtype](), X, False, perplexity, verbose, workers,
+            euclidean_from_squared=True, round_squared_to_float32=dtype == DType.float32,
+        )
     comptime if dtype == DType.float32:
         # The reference keeps returned neighbor distances in Float64.
         if use_norms or tree_euclidean:
@@ -1304,10 +1329,11 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
             var distance = distances.unsafe_get(offset)
             var value: Float32
             if euclidean_from_squared:
-                # Rank in Float64 first, then reproduce the reference conversion.
-                var root = sqrt(Float64(distance))
-                if round_squared_to_float32:
-                    root = Float64(sqrt(Float32(distance)))
+                # Convert the selected reduced distance to a Euclidean distance.
+                var root = (
+                    Float64(sqrt(Float32(distance)))
+                    if round_squared_to_float32 else sqrt(Float64(distance))
+                )
                 value = Float32(root * root)
             else:
                 value = Float32(distance * distance)

@@ -268,6 +268,7 @@ trait _ScoreCopyRoutingPipeline(SupervisedScorer):
 
 
 trait _ProjectionCopyRoutingPipeline(TransformerMixin):
+    # Both passes visit request-bearing steps in forward order, including nested children.
     def _resolve_projection_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
@@ -275,7 +276,7 @@ trait _ProjectionCopyRoutingPipeline(TransformerMixin):
         ...
 
     def _project_with_copy(
-        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.Transformed:
         ...
 
@@ -316,6 +317,34 @@ def _resolve_copy_request(
     return False
 
 
+def _resolve_projection_step[Step: TransformerMixin](
+    step: Step, metadata: Dict[String, Bool], mut accepted: Set[String],
+    mut requests: List[Optional[Bool]],
+) raises -> Bool:
+    comptime if conforms_to(Step, _ProjectionCopyRoutingPipeline):
+        return step._resolve_projection_copy(metadata, accepted, requests)
+    elif conforms_to(Step, TransformCopyRequestProvider):
+        return _resolve_copy_request(
+            step.get_transform_request(), metadata, accepted, requests,
+        )
+    else:
+        return False
+
+
+def _project_step_with_copy[Step: TransformerMixin](
+    step: Step, X: Step.Input, requests: List[Optional[Bool]], mut index: Int,
+) raises -> Step.Transformed:
+    comptime if conforms_to(Step, _ProjectionCopyRoutingPipeline):
+        check_is_fitted(step)
+        return step._project_with_copy(X, requests, index)
+    elif conforms_to(Step, TransformCopyRequestProvider):
+        var copy = requests[index]
+        index += 1
+        if copy:
+            return step.transform(X, copy=copy)
+    return step.transform(X)
+
+
 struct Pipeline[
     P: TransformerMixin & Deinitable,
     E: SupervisedEstimator & Predictor & Deinitable,
@@ -325,10 +354,8 @@ struct Pipeline[
   TransformerMixin where conforms_to(E, TransformerMixin),
   TransformingPipeline where conforms_to(E, TransformerMixin),
   _ProjectionCopyRoutingPipeline where conforms_to(E, TransformerMixin) and (
-      conforms_to(E, _ProjectionCopyRoutingPipeline) or (
-          conforms_to(P, TransformCopyRequestProvider) and
-          not conforms_to(E, TransformCopyRequestProvider)
-      )
+      conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
+      or conforms_to(E, TransformCopyRequestProvider) or conforms_to(E, _ProjectionCopyRoutingPipeline)
   ),
   FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
   LabeledTransformer where conforms_to(E, LabeledTransformer),
@@ -827,33 +854,25 @@ struct Pipeline[
         var requests = List[Optional[Bool]]()
         var unset = self._resolve_projection_copy(metadata, accepted, requests)
         _validate_copy_metadata("transform", len(metadata), len(accepted), unset)
-        return self._project_with_copy(X, requests, 0)
+        var index = 0
+        return self._project_with_copy(X, requests, index)
 
     def _resolve_projection_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _ProjectionCopyRoutingPipeline):
-        var unset = self._resolve_prefix_copy(metadata, accepted, requests)
-        comptime if conforms_to(Self.E, _ProjectionCopyRoutingPipeline):
-            var nested_unset = self.estimator._resolve_projection_copy(metadata, accepted, requests)
-            return unset or nested_unset
-        return unset
+        var prefix_unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        var final_unset = _resolve_projection_step(self.estimator, metadata, accepted, requests)
+        return prefix_unset or final_unset
 
     def _project_with_copy(
-        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.Transformed where conforms_to(Self, _ProjectionCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._apply_prefix_copy(X, requests[step])
-            comptime if conforms_to(Self.E, _ProjectionCopyRoutingPipeline):
-                return rebind_var[Self.Transformed](
-                    self.estimator._project_with_copy(
-                        rebind[Self.E.Input](transformed), requests, step + 1,
-                    )
-                )
-            else:
-                return rebind_var[Self.Transformed](
-                    self.estimator.transform(rebind[Self.E.Input](transformed))
-                )
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
+            return rebind_var[Self.Transformed](_project_step_with_copy(
+                self.estimator, rebind[Self.E.Input](transformed), requests, index,
+            ))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
@@ -1386,6 +1405,10 @@ struct TransformerPipeline[
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     TransformerMixin where conforms_to(E, TransformerMixin),
     TransformingPipeline where conforms_to(E, TransformerMixin),
+    _ProjectionCopyRoutingPipeline where conforms_to(E, TransformerMixin) and (
+        conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
+        or conforms_to(E, TransformCopyRequestProvider) or conforms_to(E, _ProjectionCopyRoutingPipeline)
+    ),
     FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
     FitPredictor where conforms_to(E, FitPredictor),
     ClusterIdentity where conforms_to(E, ClusterIdentity),
@@ -1641,6 +1664,42 @@ struct TransformerPipeline[
         comptime if conforms_to(Self.P.Transformed, Deinitable):
             var transformed = self.transformer.transform(X)
             return self.estimator.score(rebind[Self.E.Input](transformed), y)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def transform(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed where conforms_to(Self, _ProjectionCopyRoutingPipeline):
+        """Route copy metadata through the forward transforms."""
+        if len(metadata) == 0:
+            return self.transform(X)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_projection_copy(metadata, accepted, requests)
+        _validate_copy_metadata("transform", len(metadata), len(accepted), unset)
+        var index = 0
+        return self._project_with_copy(X, requests, index)
+
+    def _resolve_projection_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self, _ProjectionCopyRoutingPipeline):
+        var prefix_unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        var final_unset = _resolve_projection_step(self.estimator, metadata, accepted, requests)
+        return prefix_unset or final_unset
+
+    def _project_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed where conforms_to(Self, _ProjectionCopyRoutingPipeline):
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
+            comptime if conforms_to(Self.E, _PassthroughStep):
+                return rebind_var[Self.Transformed](transformed^)
+            else:
+                return rebind_var[Self.Transformed](_project_step_with_copy(
+                    self.estimator, rebind[Self.E.Input](transformed), requests, index,
+                ))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 

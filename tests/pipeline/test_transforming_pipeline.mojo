@@ -1,9 +1,11 @@
-"""Inverse transforms and input feature counts on transformer-only pipelines."""
+"""Copy routing and input feature counts on transformer-only pipelines."""
 from moxie.base import InverseTransformer, UnsupervisedEstimator, clone
 from moxie.frozen import FrozenEstimator
 from moxie.impute import SimpleImputer
-from moxie.metadata_routing import InverseTransformCopyRequestProvider, MetadataRequest
-from moxie.pipeline import TransformerPipeline, make_pipeline
+from moxie.metadata_routing import (
+    InverseTransformCopyRequestProvider, MetadataRequest, TransformCopyRequestProvider,
+)
+from moxie.pipeline import Passthrough, TransformerPipeline, make_pipeline
 from moxie.preprocessing import MinMaxScaler, StandardScaler
 from numojo import NDArray, Shape, zeros
 from parity_io import ResultLine
@@ -15,7 +17,9 @@ def inverse[T: InverseTransformer](pipe: T, X: T.Transformed) raises -> T.Input:
 
 
 @fieldwise_init
-struct InverseCopyProbe(UnsupervisedEstimator, InverseTransformCopyRequestProvider):
+struct CopyProbe(
+    UnsupervisedEstimator, InverseTransformCopyRequestProvider, TransformCopyRequestProvider,
+):
     comptime Input = Int
     comptime Target = Int
     comptime Transformed = Int
@@ -44,7 +48,15 @@ struct InverseCopyProbe(UnsupervisedEstimator, InverseTransformCopyRequestProvid
         return self
 
     def transform(self, X: Int) raises -> Int:
-        return X
+        if X < 0:
+            raise Error("negative input")
+        return X * 10 + 1
+
+    def get_transform_request(self) -> Self.Params:
+        return self.request.copy()
+
+    def transform(self, X: Int, copy: Optional[Bool]) raises -> Int:
+        return X * 10 + (2 if copy.value() else 3)
 
     def get_inverse_transform_request(self) -> Self.Params:
         return self.request.copy()
@@ -61,14 +73,62 @@ def check_inverse_copy_arguments() raises:
     outer.set("outer_copy")
     var inner = MetadataRequest["copy"]()
     inner.set("inner_copy")
-    var prefix = FrozenEstimator(InverseCopyProbe(outer^))
-    var final = FrozenEstimator(InverseCopyProbe(inner.copy()))
-    var left = make_pipeline(prefix^, InverseCopyProbe(inner.copy()))
-    var right = make_pipeline(InverseCopyProbe(inner^), FrozenEstimator(final^))
+    var prefix = FrozenEstimator(CopyProbe(outer^))
+    var final = FrozenEstimator(CopyProbe(inner.copy()))
+    var left = make_pipeline(prefix^, CopyProbe(inner.copy()))
+    var right = make_pipeline(CopyProbe(inner^), FrozenEstimator(final^))
     var pipe = make_pipeline(left^, right^)
     assert_equal(pipe.inverse_transform(0, metadata={}), 1111)
     assert_equal(pipe.inverse_transform(0, metadata={"outer_copy": False, "inner_copy": True}), 2223)
     assert_equal(pipe.inverse_transform(0, metadata={"inner_copy": False}), 3331)
+
+
+def check_forward_copy_arguments() raises:
+    var outer = MetadataRequest["copy"]()
+    outer.set("outer_copy")
+    var inner = MetadataRequest["copy"]()
+    inner.set("inner_copy")
+    var left = make_pipeline(CopyProbe(outer.copy()), CopyProbe(inner.copy()))
+    var right = make_pipeline(CopyProbe(inner^), Passthrough[Int]())
+    var pipe = make_pipeline(left^, right^)
+    assert_equal(pipe.transform(0, metadata={}), 111)
+    assert_equal(pipe.transform(0, metadata={"outer_copy": False, "inner_copy": True}), 322)
+    assert_equal(pipe.transform(0, metadata={"inner_copy": False}), 133)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform(-1, metadata={"inner_copy": False, "extra": True})
+
+    var terminal = make_pipeline(Passthrough[Int](), CopyProbe(outer^))
+    assert_equal(terminal.transform(0, metadata={"outer_copy": False}), 3)
+
+
+def add_forward_copy_cases[dtype: DType](
+    X: NDArray[dtype], mut line: ResultLine,
+) raises:
+    var prefix = make_pipeline(StandardScaler[dtype](), MinMaxScaler[dtype]())
+    var pipe = make_pipeline(prefix^, StandardScaler[dtype]())
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform(X, metadata={"copy": False})
+
+    _ = pipe.fit(X)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform(X, metadata={"copy": False})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform(X, metadata={"copy": False, "extra": True})
+    _ = pipe.transformer.transformer.set_transform_request(copy=False)
+    _ = pipe.estimator.set_transform_request(copy=False)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform(X, metadata={"copy": False})
+
+    _ = pipe.transformer.transformer.set_transform_request(copy="first_copy")
+    _ = pipe.estimator.set_transform_request(copy="last_copy")
+    line.add("forward_aliases", pipe.transform(
+        X, metadata={"first_copy": False, "last_copy": True},
+    ))
+    line.add("forward_terminal_only", pipe.transform(X, metadata={"last_copy": False}))
+    _ = pipe.transformer.transformer.set_transform_request(copy=True)
+    _ = pipe.estimator.set_transform_request(copy=True)
+    line.add("forward_shared", pipe.transform(X, metadata={"copy": False}))
+    line.add("forward_input_after", X)
 
 
 def add_inverse_copy_cases[dtype: DType](
@@ -139,6 +199,7 @@ def check_scalers[dtype: DType]() raises:
     _ = fresh.fit(zeros[dtype](Shape(3, 4)))
     line.integer("refit_width", fresh.n_features_in_())
     line.integer("original_width", pipe.n_features_in_())
+    add_forward_copy_cases(X, line)
     add_inverse_copy_cases(X, line)
     line.emit()
 
@@ -151,5 +212,6 @@ def main() raises:
         TransformerPipeline[StandardScaler[], SimpleImputer[]], InverseTransformer
     )
     check_inverse_copy_arguments()
+    check_forward_copy_arguments()
     check_scalers[DType.float32]()
     check_scalers[DType.float64]()

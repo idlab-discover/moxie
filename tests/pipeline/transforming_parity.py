@@ -1,4 +1,4 @@
-"""Compare inverse transforms and input feature counts with pinned sklearn."""
+"""Compare routed transforms, inverse transforms and feature counts with pinned sklearn."""
 import json
 from pathlib import Path
 import sys
@@ -17,8 +17,10 @@ hashes = io.verify_reference([PIPELINE, PREPROCESSING])
 pipeline = io.load_pinned(PIPELINE)
 scalers = io.load_pinned(PREPROCESSING)
 io.pinned_code(pipeline.Pipeline.inverse_transform, PIPELINE)
+io.pinned_code(pipeline.Pipeline.transform, PIPELINE)
 io.pinned_code(pipeline.Pipeline.n_features_in_.fget, PIPELINE)
 io.pinned_code(scalers.StandardScaler.inverse_transform, PREPROCESSING)
+io.pinned_code(scalers.StandardScaler.transform, PREPROCESSING)
 io.pinned_code(scalers.MinMaxScaler.inverse_transform, PREPROCESSING)
 
 output = io.run(ROOT, BUILD / "test_transforming_pipeline", capture=True).stdout
@@ -45,6 +47,18 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
         "original": pipe.inverse_transform(transformed),
     }
     with config_context(enable_metadata_routing=True):
+        first = scalers.StandardScaler().set_transform_request(copy="first_copy")
+        last = scalers.StandardScaler().set_transform_request(copy="last_copy")
+        forward = pipeline.make_pipeline(
+            pipeline.make_pipeline(first, scalers.MinMaxScaler()), last,
+        ).fit(X)
+        expected["forward_aliases"] = forward.transform(X.copy(), first_copy=False, last_copy=True)
+        expected["forward_terminal_only"] = forward.transform(X.copy(), last_copy=False)
+        first.set_transform_request(copy=True)
+        last.set_transform_request(copy=True)
+        expected["forward_shared"] = forward.transform(X.copy(), copy=False)
+        expected["forward_input_after"] = X
+
         outer = scalers.StandardScaler().set_inverse_transform_request(copy="outer_copy")
         inner = scalers.StandardScaler().set_inverse_transform_request(copy="inner_copy")
         nested = pipeline.make_pipeline(
@@ -82,4 +96,4 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     "source_sha256": hashes,
     "max_abs_errors": errors,
 }, indent=2) + "\n")
-print("PASS: pinned sklearn inverse transforms and exact input feature counts, Float32 and Float64")
+print("PASS: pinned sklearn forward and inverse transforms and exact input feature counts, Float32 and Float64")

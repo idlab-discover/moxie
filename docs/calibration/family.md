@@ -1145,6 +1145,7 @@ matching schema below. Each schema restores `classes_`, `get_classes()` and
 | QuadraticDiscriminantAnalysis | `CalibratedListQDASchema[dtype]` | `CalibratedFrozenListQDASchema[dtype]` |
 | LinearSVC | `CalibratedNumericLinearSVCSchema[Label]` | `CalibratedFrozenNumericLinearSVCSchema[Label]` |
 | SVC | `CalibratedNumericSVCSchema[Label]` | `CalibratedFrozenNumericSVCSchema[Label]` |
+| NuSVC | `CalibratedNumericNuSVCSchema[Label]` | `CalibratedFrozenNumericNuSVCSchema[Label]` |
 
 Naive Bayes, LDA and QDA List schemas use `List[Int]` and accept Float32 or
 Float64 features. Their feature dtype defaults to Float64.
@@ -1166,6 +1167,13 @@ For an SVC archive, use the schema's `Model` alias to construct the exact
 calibrator type expected by the locked compiler. The schema derives the label
 dtype from `Label`. Use a built-in feature kernel and one-vs-rest scores for
 multiclass calibration.
+
+The NuSVC schemas use the same `Model` construction with `NuSVC[Label]()`
+or a frozen fitted NuSVC. The label type defaults to `Float64` and can also be
+`Float32`, `Int`, `Int32`, `Int64` or `Scalar[DType.bool]`. The
+[NuSVC comparison](../../tests/calibration/check_nu_svc_adapter.py)
+checks restored multiclass and frozen binary calibrators, including adjacent
+Int64 labels above `2**53`.
 
 ```mojo
 from moxie.calibration_serialization import CalibratedNumericSVCSchema
@@ -1190,7 +1198,7 @@ representation in the file. The LDA and QDA schemas require
 `covariance_estimator=None`. For CategoricalNB, use `min_categories` for a
 scalar minimum and `min_categories_values=List[Int]([4, 3, 5])` for
 scikit-learn's per-feature minimum. Both settings are preserved in the
-archive. The frozen LinearSVC, SVC, Naive Bayes, LDA and QDA schemas preserve the current
+archive. The frozen LinearSVC, SVC, NuSVC, Naive Bayes, LDA and QDA schemas preserve the current
 base snapshot and each fitted calibrator's snapshot, including when the base
 was replaced after calibration. On load the snapshots are independent. Clone
 still retains the restored frozen base and discards the calibration state.

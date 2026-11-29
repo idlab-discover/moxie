@@ -23,6 +23,7 @@ from ._affinity import RBFAffinity
 from ._contracts import (
     ClassEncoding,
     DenseAffinity,
+    DirectScoreWeightEstimatorAdapter,
     ProbabilisticEstimatorAdapter,
     ScoreWeightEstimatorAdapter,
     ScoringEstimatorAdapter,
@@ -398,13 +399,13 @@ struct SelfTrainingClassifier[
         self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self._DenseInput],
     ) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
         ref fitted = self.estimator_.value()
-        comptime if conforms_to(Self.E, ScoreWeightEstimatorAdapter):
+        comptime if conforms_to(Self.E, DirectScoreWeightEstimatorAdapter):
             return fitted.score_with_weights(
                 X, y, rebind[Optional[Self.Input]](sample_weight)
             )
         else:
             if sample_weight:
-                raise Error("ValueError: self-training score does not route sample_weight")
+                raise Error("ValueError: self-training score does not support sample_weight")
             return fitted.score(X, y)
 
     def score(

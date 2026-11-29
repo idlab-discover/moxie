@@ -128,6 +128,13 @@ steps. Its `step` and `named_step` accessors work within the selected range.
 Nonempty slices forward `transform`, `predict`, `predict_proba`,
 `predict_log_proba`, `decision_function`, `score_samples` and
 `get_feature_names_out` when the selected estimator supports them.
+Use `view.has_predict_proba()` to query whether `predict_proba` is enabled.
+This is the Mojo equivalent of `hasattr(view, "predict_proba")` in sklearn.
+It reads the selected final step's current configuration, including changes
+made through the source pipeline. Empty slices and slices ending in a step
+without probability prediction return `False`. The query takes no rows and
+can run before fit. A `True` result describes the configuration. Inference
+still requires fitted state and any probability parameters learned during fit.
 The log-probability, decision and per-sample score methods take only `X`
 and return the selected estimator's result with its original type and shape.
 Use `view.classes_()` or `view.get_classes()` when the last selected step

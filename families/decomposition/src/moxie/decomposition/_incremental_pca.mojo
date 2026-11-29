@@ -16,7 +16,12 @@ struct IncrementalPCAParams(Copyable, Movable):
     var batch_size: Optional[Int]
 
 
-struct IncrementalPCA[dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend](InvertibleDecomposition, IncrementalDecomposition, FeatureNamesOut, InputFeatureCount):
+struct IncrementalPCA[
+    dtype: DType = DType.float64, Backend: PCABackend = RuntimePCABackend,
+](
+    InvertibleDecomposition, IncrementalDecomposition, FeatureNamesOut,
+    InputFeatureCount, Copyable,
+):
     comptime Params = IncrementalPCAParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = Self.Input
@@ -24,7 +29,7 @@ struct IncrementalPCA[dtype: DType = DType.float64, Backend: PCABackend = Runtim
 
     var n_components: Optional[Int]
     var whiten: Bool
-    var copy: Bool
+    var copy_input: Bool
     var batch_size: Optional[Int]
     var components_: Optional[Self.Input]
     var singular_values_: Optional[Self.Input]
@@ -43,7 +48,7 @@ struct IncrementalPCA[dtype: DType = DType.float64, Backend: PCABackend = Runtim
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
         self.n_components = n_components
         self.whiten = whiten
-        self.copy = copy
+        self.copy_input = copy
         self.batch_size = batch_size
         self.components_ = None
         self.singular_values_ = None
@@ -59,24 +64,24 @@ struct IncrementalPCA[dtype: DType = DType.float64, Backend: PCABackend = Runtim
         self.feature_names_in_ = None
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
-        return Self.Params(self.n_components, self.whiten, self.copy, self.batch_size)
+        return Self.Params(self.n_components, self.whiten, self.copy_input, self.batch_size)
 
     def set_params[origin: MutOrigin, params_origin: ImmOrigin](ref[origin] self, ref[params_origin] params: Self.Params) raises -> ref[self] Self:
         self.n_components = params.n_components
         self.whiten = params.whiten
-        self.copy = params.copy_input
+        self.copy_input = params.copy_input
         self.batch_size = params.batch_size
         return self
 
     def set_params[origin: MutOrigin](ref[origin] self, *, n_components: Optional[Optional[Int]] = None, whiten: Optional[Bool] = None, copy: Optional[Bool] = None, batch_size: Optional[Optional[Int]] = None) raises -> ref[self] Self:
         if n_components: self.n_components = n_components.value()
         if whiten: self.whiten = whiten.value()
-        if copy: self.copy = copy.value()
+        if copy: self.copy_input = copy.value()
         if batch_size: self.batch_size = batch_size.value()
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.n_components, whiten=self.whiten, copy=self.copy, batch_size=self.batch_size)
+        return Self(self.n_components, whiten=self.whiten, copy=self.copy_input, batch_size=self.batch_size)
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.components_)
@@ -91,7 +96,7 @@ struct IncrementalPCA[dtype: DType = DType.float64, Backend: PCABackend = Runtim
             raise Error("ValueError: batch_size must be positive")
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
-        if not self.copy: raise Error("ValueError: copy=False requires partial_fit_inplace")
+        if not self.copy_input: raise Error("ValueError: copy=False requires partial_fit_inplace")
         # Only a batch is copied, never the entire fit input.
         validate_matrix(X)
         var batch = zeros[Self.dtype](Shape(X.shape[0], X.shape[1]))
@@ -173,7 +178,7 @@ struct IncrementalPCA[dtype: DType = DType.float64, Backend: PCABackend = Runtim
             for c in range(k, rank):
                 noise += Float64(s.unsafe_get(c) * s.unsafe_get(c) / Scalar[Self.dtype](total - 1))
             noise /= Float64(rank - k)
-        if not self.copy:
+        if not self.copy_input:
             var view = X.view()
             for i in range(n):
                 for j in range(p): _set(view, i, j, _get(X, i, j) - batch_means.unsafe_get(j))
@@ -189,7 +194,7 @@ struct IncrementalPCA[dtype: DType = DType.float64, Backend: PCABackend = Runtim
         self.noise_variance_ = noise
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
-        if not self.copy: raise Error("ValueError: copy=False requires fit_inplace")
+        if not self.copy_input: raise Error("ValueError: copy=False requires fit_inplace")
         self._fit_batches(X)
         return self
 
@@ -213,7 +218,7 @@ struct IncrementalPCA[dtype: DType = DType.float64, Backend: PCABackend = Runtim
     def fit_inplace(mut self, mut X: Self.Input, y: Optional[Self.Target] = None) raises:
         # Fit a fresh model first; reproduce per-batch centering only on success.
         self._fit_batches(X)
-        if not self.copy:
+        if not self.copy_input:
             var start = 0
             var view = X.view()
             while start < X.shape[0]:

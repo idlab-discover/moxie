@@ -22,22 +22,6 @@ struct IncrementalPCAImportance[dt: DType = DType.float64](IncrementalSelectionE
     def __init__(out self, var model: IncrementalPCA[Self.dtype]):
         self.model = model^
 
-    def __init__(out self, *, copy: Self):
-        # IncrementalPCA is Movable. Reconstruct its owned state without refitting.
-        self.model = IncrementalPCA[Self.dtype](copy.model.n_components, whiten=copy.model.whiten, copy=copy.model.copy, batch_size=copy.model.batch_size)
-        self.model.components_ = copy.model.components_.copy()
-        self.model.singular_values_ = copy.model.singular_values_.copy()
-        self.model.explained_variance_ = copy.model.explained_variance_.copy()
-        self.model.explained_variance_ratio_ = copy.model.explained_variance_ratio_.copy()
-        self.model.mean_ = copy.model.mean_.copy()
-        self.model.var_ = copy.model.var_.copy()
-        self.model.n_samples_seen_ = copy.model.n_samples_seen_
-        self.model.n_features_in_ = copy.model.n_features_in_
-        self.model.n_components_ = copy.model.n_components_
-        self.model.batch_size_ = copy.model.batch_size_
-        self.model.noise_variance_ = copy.model.noise_variance_
-        self.model.feature_names_in_ = copy.model.feature_names_in_.copy()
-
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self.model.get_params(deep)
 

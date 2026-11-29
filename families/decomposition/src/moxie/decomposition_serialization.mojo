@@ -331,7 +331,7 @@ struct IncrementalPCASchema[dtype: DType = DType.float64](ModelSchema):
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         _write_optional_int(writer, model.n_components)
         writer.boolean(model.whiten)
-        writer.boolean(model.copy)
+        writer.boolean(model.copy_input)
         _write_optional_int(writer, model.batch_size)
         var state = _ProjectionState(
             model.__sklearn_is_fitted__(), model.n_samples_seen_, model.n_features_in_,

@@ -107,6 +107,18 @@ def oracle(named=False, persistence=False, string_labels=False):
                 *(label for classes in model.classes_ for label in classes.tolist()),
                 *(value for proba in model.predict_proba(features) for value in proba[0].tolist()),
             ]
+        targets = np.array([['zzz', 'écru'], ['a\0z', 'bleu'], ['zzz', 'vert'], ['a\0z', 'écru']], dtype=object)
+        model = module.MultiOutputClassifier(DummyClassifier(), n_jobs=2)
+        model.fit(X, targets, sample_weight=[1.0, 1.0, 2.0, 4.0])
+        model.set_params(estimator__strategy='most_frequent', n_jobs=-1)
+        expected['classifier-string-labels'] = [
+            *model.predict(X)[0].tolist(),
+            *(label for classes in model.classes_ for label in classes.tolist()),
+        ]
+        expected['classifier-string-metrics'] = [
+            model.score(X, targets),
+            *(value for proba in model.predict_proba(X) for value in proba[0].tolist()),
+        ]
         features = X.astype(np.float32)
         chain = module.RegressorChain(
             DummyRegressor(), order=[1, 0], random_state=17,
@@ -655,6 +667,9 @@ if __name__ == '__main__':
                 if line.startswith('PARITY '):
                     _, dtype, *values = line.split()
                     actual[dtype] = [float(value) for value in values]
+                elif line.startswith('PARITY_TEXT '):
+                    _, fixture, *values = line.split()
+                    actual[fixture] = values
             assert actual == reference, (actual, reference)
             print('PASS: persisted multioutput predictions, classifier classes and probabilities, '
                   'chain order, and scores match sklearn exactly')

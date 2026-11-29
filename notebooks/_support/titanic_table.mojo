@@ -13,6 +13,9 @@ def load_table(split: String, named: Bool) raises -> ColumnTable[]:
         var name = additional[i]
         var position = i if split == "train" else i + 2
         var key = split + "_" + name
+        if name == "sex":
+            table.add_strings(name, load_strings(key), position=position)
+            continue
         if name == "pclass" and not named:
             table.add_numeric(name, load[DType.int64](key + "_integer"), position=position)
             continue

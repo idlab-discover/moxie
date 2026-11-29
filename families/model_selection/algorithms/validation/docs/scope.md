@@ -98,7 +98,12 @@ short form `cross_val_predict[A](estimator, X, y, adapter)`. This uses
 `adapter.default_cv(X, y)` on the original target before class-response encoding.
 For sklearn's default policy, supply five unshuffled stratified folds for binary
 or multiclass classification and five unshuffled KFold splits otherwise.
-Use `cv=` to override fold generation and `fit_metadata=` for explicit metadata.
+Use `cv=` to override fold generation with a materialized list or a splitter,
+and `fit_metadata=` for explicit metadata. With a splitter, for example
+`cv=GroupKFold(3), groups=group_ids.copy()`, every prediction-adapter capability
+accepts the same sample-count, group and split-target conventions described
+above for scoring. An explicit splitter works with any prediction adapter.
+Its test indices must partition the input rows exactly once.
 Omitting metadata requires a default-constructible associated metadata type.
 With `DenseSupervisedAdapter`, ordinary `predict` uses the estimator's native
 return type. It supports rank-one or rank-two Float32, Float64 and Int64

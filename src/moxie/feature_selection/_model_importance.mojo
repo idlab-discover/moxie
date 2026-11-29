@@ -1,9 +1,13 @@
 # Adapted from scikit-learn; SPDX-License-Identifier: BSD-3-Clause
 """Typed model access and shared feature-importance aggregation."""
 import numojo as nm
+from std.iter import downcast
 from std.math import isfinite, isnan, inf, floor, sqrt
 from moxie.base import (
-    BaseEstimator, FeatureImportancesProvider, SupervisedEstimator, WeightedSupervisedEstimator,
+    BaseEstimator, ClassifierClasses, ClassifierMixin, DecisionFunction,
+    FeatureImportancesProvider, LogProbabilityPredictor, Predictor,
+    ProbabilityPredictor, RegressorMixin, SupervisedEstimator, SupervisedScorer,
+    WeightedSupervisedEstimator,
 )
 from moxie._dense import sum_axis2d
 from ._contracts import ImportanceProvider
@@ -37,13 +41,30 @@ struct DenseFeatureImportance[
     E: FeatureImportancesProvider & SupervisedEstimator & Copyable & Deinitable,
     dt: DType,
     allow_nan: Bool = False,
-](SelectionEstimator) where conforms_to(E.Target, Copyable & Deinitable):
+](
+    SelectionEstimator,
+    SupervisedEstimator,
+    WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+    SupervisedScorer where conforms_to(E, SupervisedScorer),
+    Predictor where conforms_to(E, Predictor),
+    ClassifierMixin where conforms_to(E, ClassifierMixin),
+    SelectionClassLabels where conforms_to(E, ClassifierClasses),
+    RegressorMixin where conforms_to(E, RegressorMixin),
+    ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
+    LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
+    DecisionFunction where conforms_to(E, DecisionFunction),
+) where conforms_to(E.Target, Copyable & Deinitable):
     """Adapt a supervised dense estimator with a fitted importance vector."""
 
     comptime dtype = Self.dt
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target: Copyable & Deinitable = Self.E.Target
     comptime Params = Self.E.Params
+    comptime SampleWeight = Self.Input
+    comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
+    comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
+    comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
+    comptime Classes where conforms_to(Self.E, ClassifierClasses) = Self.Target
     comptime _Float64Vector = nm.NDArray[DType.float64]
     comptime selection_importance_dtype = Self.dtype if Self.E.FeatureImportances == Self.Input else DType.float64
 
@@ -79,23 +100,74 @@ struct DenseFeatureImportance[
         if not y:
             raise Error("ValueError: supervised feature importance requires y")
         ref target = y.value()
-        ref features = rebind[Self.E.Input](X)
         if sample_weight:
-            ref weights = sample_weight.value()
             comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
-                comptime if Self.E.SampleWeight == Self.Input:
-                    _ = self.model.fit(
-                        features, target, sample_weight=rebind[Self.E.SampleWeight](weights),
-                    )
-                    return
-                elif Self.E.SampleWeight == Self._Float64Vector:
-                    var wide = Self._cast[DType.float64](weights)
-                    _ = self.model.fit(
-                        features, target, sample_weight=rebind[Self.E.SampleWeight](wide),
-                    )
-                    return
+                _ = self.fit(X, target, sample_weight=sample_weight.value())
+                return
             raise Error("ValueError: model does not support dense selector sample weights")
-        _ = self.model.fit(features, target)
+        _ = self.fit(X, target)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        _ = self.model.fit(rebind[Self.E.Input](X), y)
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+        weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedSupervisedEstimator):
+        ref features = rebind[Self.E.Input](X)
+        comptime if Self.E.SampleWeight == Self.Input:
+            _ = self.model.fit(
+                features, y, sample_weight=rebind[Self.E.SampleWeight](sample_weight),
+            )
+        elif Self.E.SampleWeight == Self._Float64Vector:
+            var wide = Self._cast[DType.float64](sample_weight)
+            _ = self.model.fit(
+                features, y, sample_weight=rebind[Self.E.SampleWeight](wide),
+            )
+        else:
+            raise Error("ValueError: model does not support dense selector sample weights")
+        return self
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
+        return self.model.predict(rebind[Self.E.Input](X))
+
+    def score(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64 where conforms_to(Self.E, SupervisedScorer):
+        ref features = rebind[Self.E.Input](X)
+        comptime if Self.E.SampleWeight == Self.Input:
+            return self.model.score(features, y, rebind[Optional[Self.E.SampleWeight]](sample_weight))
+        elif Self.E.SampleWeight == Self._Float64Vector:
+            var wide: Optional[Self._Float64Vector] = None
+            if sample_weight:
+                wide = Self._cast[DType.float64](sample_weight.value())
+            return self.model.score(features, y, rebind[Optional[Self.E.SampleWeight]](wide))
+        elif conforms_to(Self.E.SampleWeight, Deinitable):
+            if sample_weight:
+                raise Error("ValueError: model does not support dense selector score weights")
+            comptime Weight = downcast[Self.E.SampleWeight, Deinitable]
+            var empty: Optional[Weight] = None
+            return self.model.score(features, y, rebind[Optional[Self.E.SampleWeight]](empty))
+        else:
+            raise Error("ValueError: model score weights require a deinitializable type")
+
+    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
+        return self.model.predict_proba(rebind[Self.E.Input](X))
+
+    def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityPredictor):
+        return self.model.predict_log_proba(rebind[Self.E.Input](X))
+
+    def decision_function(self, X: Self.Input) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
+        return self.model.decision_function(rebind[Self.E.Input](X))
+
+    def classes_(self) raises -> Self.Classes where conforms_to(Self.E, ClassifierClasses):
+        return self.model.get_classes()
 
     @staticmethod
     def _cast[source: DType, //, target: DType](values: nm.NDArray[source]) raises -> nm.NDArray[target]:

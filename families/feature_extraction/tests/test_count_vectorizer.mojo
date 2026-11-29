@@ -290,6 +290,34 @@ def test_wildcard_and_line_modes() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
+def test_literal_pattern_escapes() raises:
+    var bytes: List[UInt8] = [0, 7, 8, 11, 12, 65]
+    var document = CountVectorizer().decode(Span(bytes))
+    var controls = CountVectorizer(token_pattern="(\\0\\a[\\b]\\v\\f\\x41)").build_tokenizer()
+    assert_equal(controls(document), [document])
+    var model = CountVectorizer(token_pattern="([\\u00E9-\\u00eb]+)")
+    var docs: List[String] = ["éé ë êé", "none"]
+    _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["éé", "êé", "ë"])
+    var params = model.get_params()
+    params.token_pattern = String("\\xG0")
+    _ = model.set_params(params)
+    with assert_raises(contains="incomplete hexadecimal escape"):
+        _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["éé", "êé", "ë"])
+    for pattern in ["\\xG0", "[\\x0]", "\\u012", "\\U0000123"]:
+        with assert_raises(contains="incomplete hexadecimal escape"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+    for pattern in ["\\400", "[\\777]"]:
+        with assert_raises(contains="octal escape out of range"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+    with assert_raises(contains="Unicode escape out of range"):
+        _ = CountVectorizer(token_pattern="\\U00110000").build_tokenizer()
+    for pattern in ["a\\", "(a)\\1", "[\\8]", "\\N{EM DASH}"]:
+        with assert_raises(contains="unsupported word token_pattern escape"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_bracket_class_snapshots_and_validation() raises:
     var model = CountVectorizer(token_pattern="\\b[A-Za-zÉé]+\\b")
     var docs: List[String] = ["ÉLAN abc A12 123"]
@@ -424,6 +452,7 @@ def main() raises:
     test_token_sequence_validation_and_snapshots()
     test_position_assertions()
     test_wildcard_and_line_modes()
+    test_literal_pattern_escapes()
     test_byte_documents()
     test_utf8_signature()
     test_lexical_ties()

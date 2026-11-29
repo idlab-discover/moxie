@@ -11,6 +11,7 @@ import numpy as np
 from count_parity import (
     ACCENT_CALLBACK,
     FILE_HELPER,
+    LITERAL_ESCAPE_DOCS,
     ORDINAL_PATTERN,
     ORDINAL_QUERY,
     ORDINAL_TRAIN,
@@ -114,6 +115,16 @@ def wildcard_vectorizer_cases(reference, start):
         mojo_case(start + i, reference, WILDCARD_DOCS, WILDCARD_DOCS[::-1],
                   token_pattern=pattern, dtype=np.float32, sublinear_tf=True)
         for i, pattern in enumerate((r"(?m)^(.+?)$", r"(?us)\A(.+)\z", r"(?asm)(\w.+?)$"))
+    ]
+
+
+def literal_escape_vectorizer_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, LITERAL_ESCAPE_DOCS, LITERAL_ESCAPE_DOCS[::-1],
+                  token_pattern=pattern, dtype=np.float32, sublinear_tf=True)
+        for i, pattern in enumerate((
+            r"[\u00e9-\u00eb]+", r"(?:\t|\x23)(\w+)", r"(\U0001f600+)",
+        ))
     ]
 
 
@@ -224,6 +235,7 @@ def main():
     ))
     cases.extend(windows1251_vectorizer_cases(reference, len(cases)))
     cases.extend(wildcard_vectorizer_cases(reference, len(cases)))
+    cases.extend(literal_escape_vectorizer_cases(reference, len(cases)))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"
     output = BUILD / "tfidf_vectorizer_parity"

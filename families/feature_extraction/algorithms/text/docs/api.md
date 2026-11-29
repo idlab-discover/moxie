@@ -199,7 +199,15 @@ var pattern = "[0-9]{1,3}(?:st|nd|rd|th)\\s\\b(\\w{2,})\\b"
 ```
 
 Use a backslash in the regex to quote a metacharacter such as a period or
-parenthesis. Quantified groups, top-level alternation, and nonliteral
+parenthesis. Literal escapes also include `\a`, `\f`, `\n`, `\r`, `\t`,
+`\v`, and hexadecimal escapes `\xhh`, `\uhhhh`, and `\Uhhhhhhhh`.
+They work as atoms, in literal alternatives, and in bracket classes,
+including as range endpoints. Octal escapes take up to three digits and
+represent values through `\377`. Outside a class, an octal escape starts with
+zero or contains exactly three octal digits. Inside a class, `\b` matches a
+backspace. For example, the Mojo string `"[\\u00E9-\\u00EB]+"` matches runs
+of é, ê, and ë. Named Unicode escapes and backreferences raise.
+Quantified groups, top-level alternation, and nonliteral
 alternatives raise when the tokenizer is built. The default tokenizer scans
 code points directly. Custom patterns use scratch storage proportional to the
 document's code-point count.

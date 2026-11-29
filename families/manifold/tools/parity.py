@@ -1,4 +1,5 @@
 """Compare native diagnostics to the recorded local sklearn implementation."""
+import argparse
 import importlib.util
 import json
 from pathlib import Path
@@ -149,6 +150,21 @@ def classical_edges(binary, folder):
         np.testing.assert_allclose(np.abs(eigenvalues[4:]), 0, atol=1e-4 if dtype == np.float32 else 1e-12)
         np.testing.assert_allclose(coordinates.reshape(wanted.shape)[:, :4], wanted[:, :4], rtol=tol, atol=tol)
         results.append(dict(dtype=np.dtype(dtype).name, edge='components above samples', shape=[13, 13]))
+        # A triangle-inequality violation gives a significant negative
+        # eigenvalue. Keep it in the spectrum and propagate NaN to its axis.
+        non_euclidean = np.array([[0, 1, 3], [1, 0, 1], [3, 1, 0]], dtype=dtype)
+        model = classical.ClassicalMDS(3, metric='precomputed')
+        with np.errstate(invalid='ignore'):
+            wanted = model.fit_transform(non_euclidean)
+        coordinates, eigenvalues, _ = run_classical(binary, folder, non_euclidean, dtype, 3, 'precomputed')
+        np.testing.assert_allclose(eigenvalues, model.eigenvalues_, rtol=tol, atol=tol)
+        got = coordinates.reshape(wanted.shape)
+        # The two largest magnitudes tie in exact arithmetic. Roundoff can
+        # change which entry sets the sign, so compare the axis outer product.
+        np.testing.assert_allclose(np.outer(got[:, 0], got[:, 0]),
+                                   np.outer(wanted[:, 0], wanted[:, 0]), rtol=tol, atol=tol)
+        assert eigenvalues[-1] < -0.5 and np.isnan(got[:, -1]).all() and np.isnan(wanted[:, -1]).all()
+        results.append(dict(dtype=np.dtype(dtype).name, edge='negative eigenvalue'))
         # The reference rejects asymmetric precomputed input; Moxie must also fail.
         asymmetric = pairwise_distances(x).astype(dtype)
         asymmetric[0, 1] += 1e-3
@@ -167,4 +183,10 @@ def classical_edges(binary, folder):
 
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('scope', choices=('all', 'classical_mds'), nargs='?', default='all')
+    if parser.parse_args().scope == 'classical_mds':
+        assemble(ROOT)
+        classical_parity()
+    else:
+        main()

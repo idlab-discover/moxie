@@ -12,8 +12,8 @@ from moxie.manifold._smacof import (
     NormalizedStress, _copy_initial, _initial_warning,
     _row_major_cast, _smacof, _smacof_options, _validate_dissimilarities,
 )
-from moxie.manifold._t_sne import TSNEMetricParams, _scipy_bray_curtis
-from moxie.neighbors._distance import Metric, at
+from moxie.manifold._t_sne import TSNEMetricParams, _ExactRatioDistance
+from moxie.neighbors._distance import Metric
 from moxie.warnings import FitWarning
 
 
@@ -63,11 +63,16 @@ def _pairwise[dtype: DType](
         kernel = kernel.self_query_metric(_row_major_cast[dtype](X))
     else:
         kernel = kernel.self_query_metric(X)
+    var bray_curtis = _ExactRatioDistance[dtype]("braycurtis", None)
     var n = X.shape[0]
     var dissimilarities = zeros[dtype](Shape(n, n))
     for i in range(n):
         for j in range(i):
-            var distance = _scipy_bray_curtis(X, i, j) if name == "braycurtis" else kernel.distance(X, i, X, j)
+            var distance = (
+                bray_curtis.distance(X, i, X, j)
+                if name == "braycurtis"
+                else kernel.distance(X, i, X, j)
+            )
             var value = distance.cast[dtype]()
             if not isfinite(value):
                 raise Error("ValueError: MDS requires finite pairwise distances")

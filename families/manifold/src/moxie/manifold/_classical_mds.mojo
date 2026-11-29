@@ -1,13 +1,13 @@
 # Adapted from scikit-learn; authors: scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
-"""Classical scaling through the decomposition owner's dense eigensolver."""
+"""Classical scaling through the shared dense symmetric eigensolver."""
 from numojo import NDArray, zeros, Shape
 from std.math import sqrt, abs, isfinite, isinf, isnan
 from moxie.manifold._base import EmbeddingEstimator
 from moxie.manifold._plumbing import validate_matrix, validate_pairwise
 from moxie.manifold._t_sne import _distance
-from moxie.decomposition._svd_engine import symmetric_eigh
 from moxie._dense import pow_float64, sum_axis2d
+from moxie._symmetric_eigh import leading_symmetric_eigenpairs
 
 
 @fieldwise_init
@@ -131,23 +131,25 @@ struct ClassicalMDS[dtype: DType = DType.float64](EmbeddingEstimator):
         for i in range(n):
             for j in range(n):
                 gram.unsafe_set(i * n + j, -0.5 * (gram.unsafe_get(i * n + j) - sums.unsafe_get(i) / Float64(n)))
-        # SciPy eigh reads the lower triangle, including centering roundoff.
-        for i in range(n):
-            for j in range(i):
-                var value = gram.unsafe_get(i * n + j)
-                gram.unsafe_set(i * n + j, value)
-                gram.unsafe_set(j * n + i, value)
-        var eigen = symmetric_eigh(gram)
+        # Both the native solver and SciPy read the lower triangle.
         var count = min(n, self.n_components)
-        var values = zeros[DType.float64](Shape(count))
+        var eigen = leading_symmetric_eigenpairs(gram, count)
         var coordinates = zeros[DType.float64](Shape(n, count))
         for j in range(count):
-            var value = eigen.eigenvalues.unsafe_get(j)
-            values.unsafe_set(j, value)
+            # Match sklearn's svd_flip using the first largest absolute entry.
+            var pivot = eigen.vectors.unsafe_get(j)
             for i in range(n):
-                coordinates.unsafe_set(i * count + j, sqrt(value) * eigen.eigenvectors.unsafe_get(i * n + j))
+                var value = eigen.vectors.unsafe_get(i * count + j)
+                if abs(value) > abs(pivot):
+                    pivot = value
+            var scale = sqrt(eigen.values.unsafe_get(j))
+            if pivot < 0:
+                scale = -scale
+            for i in range(n):
+                var index = i * count + j
+                coordinates.unsafe_set(index, scale * eigen.vectors.unsafe_get(index))
         self.n_features_in_ = X.shape[1]
         self.dissimilarity_matrix_ = distances^
-        self.eigenvalues_ = values^
+        self.eigenvalues_ = eigen.values.copy()
         self.embedding_ = coordinates.copy()
         return coordinates^

@@ -1242,6 +1242,8 @@
             "MultiTaskLassoParams": "moxie.linear_model._multitask",
             "ElasticNetCV": "moxie.linear_model._coordinate_cv",
             "LassoCV": "moxie.linear_model._coordinate_cv",
+            "MultiTaskLassoCV": "moxie.linear_model._coordinate_cv",
+            "MultiTaskElasticNetCV": "moxie.linear_model._coordinate_cv",
             "CoordinateCVParams": "moxie.linear_model._coordinate_cv",
             "ElasticNet": "moxie.linear_model._coordinate_descent",
             "ElasticNetParams": "moxie.linear_model._coordinate_descent",

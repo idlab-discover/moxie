@@ -1,10 +1,10 @@
 # Adapted from sklearn/linear_model/_coordinate_descent.py, scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
-"""Cross-validated dense single-target coordinate regression."""
+"""Cross-validated dense coordinate regression."""
 
 from max.algorithm import parallelize
 from numojo import NDArray, Shape, zeros
-from std.math import inf, isfinite
+from std.math import hypot, inf, isfinite
 from std.sys import num_logical_cores, stderr
 from std.utils import Variant
 
@@ -24,6 +24,7 @@ from ._linear_base import (
     linear_decision, preprocess_data, public_prediction, r2_score, transpose_product,
 )
 from ._linear_cv import LinearCV
+from ._multitask import MultiTaskElasticNet
 
 comptime _AlphaGrid = Variant[Int, List[Float64]]
 comptime _Ratios = Variant[Float64, List[Float64]]
@@ -31,7 +32,7 @@ comptime _Ratios = Variant[Float64, List[Float64]]
 
 @fieldwise_init
 struct CoordinateCVParams[dtype: DType](Copyable, Movable):
-    """Configuration shared by LassoCV and ElasticNetCV."""
+    """Configuration shared by dense coordinate CV estimators."""
 
     var alphas: _AlphaGrid
     var l1_ratio: _Ratios
@@ -58,7 +59,7 @@ def _one_target[dtype: DType](y: NDArray[dtype]) raises -> NDArray[dtype]:
     return y.view_with_layout(Shape(y.shape[0]), y.strides.pop(1), y.offset)
 
 
-def _fold_mse[dtype: DType](
+def _fold_mse[dtype: DType, //, multitask: Bool](
     X: NDArray[dtype], y: NDArray[dtype], weights: Optional[NDArray[dtype]],
     split: IndexSplit, grid: NDArray[DType.float64], ratio: Float64,
     config: CoordinateCVParams[dtype],
@@ -77,38 +78,59 @@ def _fold_mse[dtype: DType](
         config.fit_intercept, owner="coordinate CV",
     )
     var gram = Optional[NDArray[dtype]]()
-    var use_gram = config.precompute.or_else(split.train.size > X.shape[1])
-    if config.gram:
-        gram = _prepare_gram(data.X, False, config.gram, data.X_offset.view())
-        use_gram = Bool(gram)
+    var use_gram = False
+    comptime if not multitask:
+        use_gram = config.precompute.or_else(split.train.size > X.shape[1])
+        if config.gram:
+            gram = _prepare_gram(data.X, False, config.gram, data.X_offset.view())
+            use_gram = Bool(gram)
+    var train_y = data.y.view() if multitask else _one_target(data.y)
     var path = enet_path(
-        data.X, _one_target(data.y), l1_ratio=ratio, alphas=grid.copy(),
+        data.X, train_y, l1_ratio=ratio, alphas=grid.copy(),
         precompute=use_gram, gram=gram^, positive=config.positive,
         max_iter=config.max_iter, tol=config.tol, selection=config.selection,
         random_state=config.random_state,
     )
     var test_y = select_rows(y, split.test)
-    var predictions = select_rows(X, split.test) @ path.coefs
-    var intercepts = transpose_product(path.coefs, data.X_offset)
+    var test_X = select_rows(X, split.test)
     var count = grid.shape[0]
-    var y_offset = data.y_offset.unsafe_get(0)
-    for column in range(count):
-        intercepts.unsafe_set(column, y_offset - intercepts.unsafe_get(column))
+    var tasks = y.shape[1] if multitask else 1
     var mse = zeros[DType.float64](Shape(count))
-    var mass = Float64(0)
-    for row in range(split.test.size):
-        var weight = Float64(1)
-        if test_weights:
-            weight = Float64(test_weights.value().unsafe_get(row))
-        mass += weight
-        var target = test_y.unsafe_get(row)
-        for column in range(count):
-            var residual = Float64(
-                predictions.unsafe_get(row * count + column) - target + intercepts.unsafe_get(column),
+    var mass = Float64(split.test.size)
+    if test_weights:
+        mass = 0
+        for row in range(split.test.size):
+            mass += Float64(test_weights.value().unsafe_get(row))
+    # Keep held-out prediction storage to one task at a time.
+    for task in range(tasks):
+        var coefs: NDArray[dtype]
+        comptime if multitask:
+            coefs = path.coefs.view_with_layout(
+                Shape(X.shape[1], count), path.coefs.strides.pop(0),
+                path.coefs.offset + task * Int(path.coefs.strides[0]),
             )
-            mse.unsafe_set(column, mse.unsafe_get(column) + weight * residual * residual)
+        else:
+            coefs = path.coefs.view()
+        var predictions = test_X @ coefs
+        var intercepts = transpose_product(coefs, data.X_offset)
+        var y_offset = data.y_offset.unsafe_get(task)
+        for column in range(count):
+            intercepts.unsafe_set(column, y_offset - intercepts.unsafe_get(column))
+        for row in range(split.test.size):
+            var weight = Float64(1)
+            if test_weights:
+                weight = Float64(test_weights.value().unsafe_get(row))
+            var target = test_y.unsafe_get(row * tasks + task)
+            for column in range(count):
+                var residual = Float64(
+                    predictions.unsafe_get(row * count + column) - target
+                    + intercepts.unsafe_get(column),
+                )
+                mse.unsafe_set(
+                    column, mse.unsafe_get(column) + weight * residual * residual,
+                )
     for column in range(count):
-        mse.unsafe_set(column, mse.unsafe_get(column) / mass)
+        mse.unsafe_set(column, mse.unsafe_get(column) / mass / Float64(tasks))
     return mse^
 
 
@@ -118,7 +140,7 @@ struct _FoldResult(Movable):
     var error: Optional[String]
 
 
-def _fold_errors[dtype: DType](
+def _fold_errors[dtype: DType, //, multitask: Bool](
     X: NDArray[dtype], y: NDArray[dtype], weights: Optional[NDArray[dtype]],
     splits: List[IndexSplit], grid: NDArray[DType.float64], ratio: Float64,
     config: CoordinateCVParams[dtype], workers: Int,
@@ -126,7 +148,7 @@ def _fold_errors[dtype: DType](
     var results = List[NDArray[DType.float64]](capacity=len(splits))
     if workers == 1:
         for i in range(len(splits)):
-            results.append(_fold_mse(X, y, weights, splits[i], grid, ratio, config))
+            results.append(_fold_mse[multitask](X, y, weights, splits[i], grid, ratio, config))
         return results^
     var slots = List[_FoldResult](capacity=len(splits))
     for _ in range(len(splits)):
@@ -135,7 +157,7 @@ def _fold_errors[dtype: DType](
 
     def work(fold: Int) {X, y, weights, splits, grid, ratio, config, output}:
         try:
-            output[unsafe_offset=fold].mse = _fold_mse(
+            output[unsafe_offset=fold].mse = _fold_mse[multitask](
                 X, y, weights, splits[fold], grid, ratio, config,
             )
         except error:
@@ -149,7 +171,7 @@ def _fold_errors[dtype: DType](
     return results^
 
 
-struct _CoordinateCV[lasso: Bool, dtype: DType](
+struct _CoordinateCV[lasso: Bool, dtype: DType, multitask: Bool = False](
     Copyable, LinearRegressor, WeightedSupervisedEstimator,
 ):
     comptime Input = NDArray[Self.dtype]
@@ -157,7 +179,9 @@ struct _CoordinateCV[lasso: Bool, dtype: DType](
     comptime Prediction = NDArray[Self.dtype]
     comptime SampleWeight = NDArray[Self.dtype]
     comptime Params = CoordinateCVParams[Self.dtype]
-    comptime _name = "LassoCV" if Self.lasso else "ElasticNetCV"
+    comptime _gap_dtype = DType.float64 if Self.multitask else Self.dtype
+    comptime _base_name = "LassoCV" if Self.lasso else "ElasticNetCV"
+    comptime _name = ("MultiTask" + Self._base_name) if Self.multitask else Self._base_name
 
     var _params: Self.Params
     var alphas_: NDArray[DType.float64]
@@ -166,7 +190,7 @@ struct _CoordinateCV[lasso: Bool, dtype: DType](
     var l1_ratio_: Float64
     var coef_: NDArray[Self.dtype]
     var intercept_: NDArray[Self.dtype]
-    var dual_gap_: Scalar[Self.dtype]
+    var dual_gap_: Scalar[Self._gap_dtype]
     var n_iter_: Int
     var converged_: Bool
     var n_features_in_: Int
@@ -214,7 +238,7 @@ struct _CoordinateCV[lasso: Bool, dtype: DType](
         random_state: Optional[Int] = None, var sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> CoordinatePathResult[Self.dtype]:
         if Self.lasso and l1_ratio != 1:
-            raise Error("ValueError: LassoCV fixes l1_ratio at 1")
+            raise Error(String("ValueError: ", Self._name, " fixes l1_ratio at 1"))
         return enet_path(
             X, y, l1_ratio=l1_ratio, eps=eps, n_alphas=n_alphas, alphas=alphas^,
             precompute=precompute, gram=gram^, Xy=Xy^, coef_init=coef_init^,
@@ -308,12 +332,21 @@ struct _CoordinateCV[lasso: Bool, dtype: DType](
         mut self, X: Self.Input, input_y: Self.Target, weights: Optional[Self.SampleWeight],
     ) raises:
         validate_xy(X, input_y)
-        var y = _one_target(input_y)
+        var y: Self.Target
+        comptime if Self.multitask:
+            if input_y.ndim != 2:
+                raise Error(String("ValueError: ", Self._name, " requires a matrix target"))
+            y = input_y.view_with_layout(input_y.shape, input_y.strides, input_y.offset)
+        else:
+            y = _one_target(input_y)
         check_finite(X, "X", Self._name)
         check_finite(y, "y", Self._name)
         if weights:
             validate_weights(weights.value(), X.shape[0])
         ref config = self._params
+        comptime if Self.multitask:
+            if config.precompute.or_else(False) or config.gram or config.positive:
+                raise Error("ValueError: multi-task CV does not support Gram or positive fitting")
         if not isfinite(config.eps) or config.eps <= 0:
             raise Error("ValueError: eps must be finite and positive")
         if config.max_iter < 1 or not isfinite(config.tol) or config.tol < 0:
@@ -340,7 +373,7 @@ struct _CoordinateCV[lasso: Bool, dtype: DType](
             if not isfinite(ratio) or ratio < 0 or ratio > 1:
                 raise Error("ValueError: l1_ratio must be in [0, 1]")
             if Self.lasso and (ratio != 1 or len(ratios) != 1):
-                raise Error("ValueError: LassoCV fixes l1_ratio at 1")
+                raise Error(String("ValueError: ", Self._name, " fixes l1_ratio at 1"))
             if automatic and ratio == 0:
                 raise Error("ValueError: automatic alpha grids require l1_ratio > 0")
 
@@ -354,11 +387,18 @@ struct _CoordinateCV[lasso: Bool, dtype: DType](
             if weights:
                 normalized = _normalized_coordinate_weights(weights.value(), X.shape[0])
             var data = preprocess_data(X, y, normalized, config.fit_intercept, owner=Self._name)
-            var cross = transpose_product(data.X, _one_target(data.y))
+            var prepared_y = data.y.view() if Self.multitask else _one_target(data.y)
+            var cross = transpose_product(data.X, prepared_y)
             check_finite(cross, "X.T @ y", Self._name)
             for j in range(X.shape[1]):
-                var value = Float64(cross.unsafe_get(j))
-                correlation = max(correlation, value if config.positive else abs(value))
+                comptime if Self.multitask:
+                    var norm = Float64(0)
+                    for task in range(y.shape[1]):
+                        norm = hypot(norm, Float64(cross.unsafe_get(j * y.shape[1] + task)))
+                    correlation = max(correlation, norm)
+                else:
+                    var value = Float64(cross.unsafe_get(j))
+                    correlation = max(correlation, value if config.positive else abs(value))
         else:
             var values = zeros[DType.float64](Shape(count))
             for i in range(count):
@@ -390,7 +430,7 @@ struct _CoordinateCV[lasso: Bool, dtype: DType](
                     grids.unsafe_set(r * count + i, grid.unsafe_get(i))
             if config.verbose > 0:
                 print(Self._name, "evaluating ratio", ratio, "over", fold_count, "folds", file=stderr)
-            var errors = _fold_errors(
+            var errors = _fold_errors[Self.multitask](
                 X, y, weights, splits, grid, ratio, config, min(workers, fold_count),
             )
             for i in range(count):
@@ -410,32 +450,52 @@ struct _CoordinateCV[lasso: Bool, dtype: DType](
             raise Error("ValueError: coordinate CV did not obtain a finite mean fold error")
         if config.verbose > 0:
             print(Self._name, "refitting alpha", best_alpha, "with ratio", best_ratio, file=stderr)
-        var fitted = _fit_coordinate(
-            X, y, weights, None, best_alpha, best_ratio, config.fit_intercept,
-            config.precompute.or_else(False), config.max_iter, config.tol, config.positive,
-            config.random_state, config.selection, config.gram,
-        )
         if grid_rows == 1:
             grids.squeeze(0)
         for axis in range(2, -1, -1):
             if mse.shape[axis] == 1:
                 mse.squeeze(axis)
-        var coef = fitted.coef.view()
-        var intercept = fitted.intercept.view()
+        comptime if Self.multitask:
+            var fitted = MultiTaskElasticNet[Self.dtype](
+                alpha=best_alpha, l1_ratio=best_ratio, fit_intercept=config.fit_intercept,
+                copy_X=config.copy_X, max_iter=config.max_iter, tol=config.tol,
+                random_state=config.random_state, selection=config.selection.copy(),
+            )
+            if weights:
+                _ = fitted.fit(X, y, sample_weight=weights.value())
+            else:
+                _ = fitted.fit(X, y)
+            var coef = fitted.coef_.view()
+            var intercept = fitted.intercept_.view()
+            self.coef_ = coef^
+            self.intercept_ = intercept^
+            self.dual_gap_ = fitted.dual_gap_.cast[Self._gap_dtype]()
+            self.n_iter_ = fitted.n_iter_
+            self.converged_ = fitted.converged_
+        else:
+            var fitted = _fit_coordinate(
+                X, y, weights, None, best_alpha, best_ratio, config.fit_intercept,
+                config.precompute.or_else(False), config.max_iter, config.tol, config.positive,
+                config.random_state, config.selection, config.gram,
+            )
+            var coef = fitted.coef.view()
+            var intercept = fitted.intercept.view()
+            self.coef_ = coef^
+            self.intercept_ = intercept^
+            self.dual_gap_ = fitted.gaps.unsafe_get(0).cast[Self._gap_dtype]()
+            self.n_iter_ = fitted.iterations[0]
+            self.converged_ = fitted.converged[0]
         self.alphas_ = grids^
         self.mse_path_ = mse^
         self.alpha_ = best_alpha
         self.l1_ratio_ = best_ratio
-        self.dual_gap_ = fitted.gaps.unsafe_get(0)
-        self.n_iter_ = fitted.iterations[0]
-        self.converged_ = fitted.converged[0]
-        self.coef_ = coef^
-        self.intercept_ = intercept^
         self.n_features_in_ = X.shape[1]
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         check_is_fitted(self)
         check_predict_input(X, self.n_features_in_, Self._name)
+        comptime if Self.multitask:
+            return linear_decision(X, self.coef_, self.intercept_)
         return public_prediction(
             linear_decision(X, canonical_coef(self.coef_), self.intercept_), True,
         )
@@ -448,3 +508,5 @@ struct _CoordinateCV[lasso: Bool, dtype: DType](
 
 comptime LassoCV[dtype: DType = DType.float64] = _CoordinateCV[True, dtype]
 comptime ElasticNetCV[dtype: DType = DType.float64] = _CoordinateCV[False, dtype]
+comptime MultiTaskLassoCV[dtype: DType = DType.float64] = _CoordinateCV[True, dtype, True]
+comptime MultiTaskElasticNetCV[dtype: DType = DType.float64] = _CoordinateCV[False, dtype, True]

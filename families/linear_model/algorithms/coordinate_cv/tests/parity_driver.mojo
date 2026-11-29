@@ -25,7 +25,7 @@ def add_table(
     out.add(name, flat)
 
 
-def run[dtype: DType, lasso: Bool](fx: Fixture) raises:
+def run[dtype: DType, lasso: Bool, multitask: Bool](fx: Fixture) raises:
     var alphas: Variant[Int, List[Float64]] = fx.integer("count")
     if fx.has("alphas"):
         alphas = values(fx, "alphas")
@@ -48,7 +48,7 @@ def run[dtype: DType, lasso: Bool](fx: Fixture) raises:
     var seed = Optional[Int]()
     if fx.has("seed"):
         seed = fx.integer("seed")
-    var model = _CoordinateCV[lasso, dtype](
+    var model = _CoordinateCV[lasso, dtype, multitask](
         l1_ratio=ratios^, alphas=alphas^, cv=cv, eps=fx.number("eps"),
         fit_intercept=fx.flag("intercept"), positive=fx.flag("positive"),
         max_iter=fx.integer("max_iter"), tol=fx.number("tol"),
@@ -78,10 +78,15 @@ def run[dtype: DType, lasso: Bool](fx: Fixture) raises:
 
 
 def dispatch[dtype: DType](fx: Fixture) raises:
-    if fx.flag("lasso"):
-        run[dtype, True](fx)
+    if fx.has("multitask"):
+        if fx.flag("lasso"):
+            run[dtype, True, True](fx)
+        else:
+            run[dtype, False, True](fx)
+    elif fx.flag("lasso"):
+        run[dtype, True, False](fx)
     else:
-        run[dtype, False](fx)
+        run[dtype, False, False](fx)
 
 
 def main() raises:

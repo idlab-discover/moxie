@@ -44,6 +44,10 @@ from moxie._pipeline import (
     _InverseCopyRoutingPipeline,
     _LabeledProjectionCopyPipeline, _OutputProjectionCopyPipeline,
 )
+from moxie._pipeline_sequential import (
+    _OptionalScoreCopyRoutingPipeline, _ScoreCopyRoutingPipeline,
+    _ScoreRoutingPipeline, _resolve_score_weight,
+)
 from moxie._pipeline_contracts import PipelineSlice, PipelineSteps, _SliceBound
 from moxie.compose._base import NamedColumnTransformers
 from moxie.metadata_routing import (
@@ -192,6 +196,9 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     _LogProbabilityCopyRoutingPipeline where conforms_to(E, _LogProbabilityCopyRoutingPipeline),
     _DecisionCopyRoutingPipeline where conforms_to(E, _DecisionCopyRoutingPipeline),
     _InverseCopyRoutingPipeline where conforms_to(E, _InverseCopyRoutingPipeline),
+    _ScoreRoutingPipeline where conforms_to(E, _ScoreRoutingPipeline),
+    _ScoreCopyRoutingPipeline where conforms_to(E, _ScoreCopyRoutingPipeline),
+    _OptionalScoreCopyRoutingPipeline where conforms_to(E, _OptionalScoreCopyRoutingPipeline),
     _ProjectionCopyPipeline where conforms_to(E, _ProjectionCopyPipeline),
     _LabeledProjectionCopyPipeline where conforms_to(E, _LabeledProjectionCopyPipeline),
     _OutputProjectionCopyPipeline where conforms_to(E, _OutputProjectionCopyPipeline),
@@ -605,6 +612,129 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         return self._estimator[].score(
             X, rebind[Optional[Self.E.Target]](y),
             sample_weight=rebind[Optional[Self.E.ScoreWeight]](sample_weight),
+        )
+
+    def _score_weight_request(self) -> SampleWeightRequest where conforms_to(
+        Self.E, _ScoreRoutingPipeline
+    ):
+        return self._estimator[]._score_weight_request()
+
+    def score(
+        self, X: Self.Input, y: Self.Target,
+        *, metadata: Dict[String, Self.SampleWeight],
+    ) raises -> Float64 where conforms_to(Self.E, _ScoreRoutingPipeline)
+        and conforms_to(Self.SampleWeight, Copyable & Deinitable):
+        check_is_fitted(self)
+        var weights = _resolve_score_weight(self._score_weight_request(), metadata)
+        return self.score(X, y, sample_weight=weights^)
+
+    def score(
+        self, X: Self.Input, y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Float64 where conforms_to(Self.E, _ScoreCopyRoutingPipeline):
+        return self._estimator[].score(
+            X, rebind[Self.E.Target](y),
+            rebind[Optional[Self.E.SampleWeight]](sample_weight),
+            copy_metadata=copy_metadata,
+        )
+
+    def score(
+        self, X: Self.Input, y: Self.Target,
+        *, metadata: Dict[String, Self.SampleWeight], copy_metadata: Dict[String, Bool],
+    ) raises -> Float64 where conforms_to(Self.E, _ScoreRoutingPipeline & _ScoreCopyRoutingPipeline)
+        and conforms_to(Self.SampleWeight, Copyable & Deinitable):
+        check_is_fitted(self)
+        var weights = _resolve_score_weight(self._score_weight_request(), metadata)
+        return self.score(X, y, sample_weight=weights^, copy_metadata=copy_metadata)
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.ScoreWeight],
+    ) raises -> Float64 where conforms_to(Self.E, WeightedUnsupervisedScorer & ScoreMetadataRequestProvider)
+        and conforms_to(Self.ScoreWeight, Copyable & Deinitable):
+        check_is_fitted(self)
+        var weights = _resolve_score_weight(self.get_score_request(), metadata)
+        return self.score(X, y, sample_weight=weights^)
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, copy_metadata: Dict[String, Bool],
+    ) raises -> Float64 where conforms_to(Self.E, _OptionalScoreCopyRoutingPipeline)
+        and conforms_to(Self.ScoreWeight, Deinitable):
+        if len(copy_metadata) == 0:
+            return self.score(X, y)
+        return self._score_with_copy(X, y, None, copy_metadata)
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Optional[Self.ScoreWeight], copy_metadata: Dict[String, Bool],
+    ) raises -> Float64 where conforms_to(Self.E, WeightedUnsupervisedScorer & _OptionalScoreCopyRoutingPipeline):
+        if len(copy_metadata) == 0:
+            return self.score(X, y, sample_weight=sample_weight)
+        return self._score_with_copy(X, y, sample_weight, copy_metadata)
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.ScoreWeight], copy_metadata: Dict[String, Bool],
+    ) raises -> Float64 where conforms_to(
+        Self.E, WeightedUnsupervisedScorer & ScoreMetadataRequestProvider & _OptionalScoreCopyRoutingPipeline
+    ) and conforms_to(Self.ScoreWeight, Copyable & Deinitable):
+        check_is_fitted(self)
+        var weights = _resolve_score_weight(self.get_score_request(), metadata)
+        return self.score(X, y, sample_weight=weights^, copy_metadata=copy_metadata)
+
+    def _resolve_score_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(
+        Self.E, _ScoreCopyRoutingPipeline
+    ) or conforms_to(Self.E, _OptionalScoreCopyRoutingPipeline):
+        comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
+            return self._estimator[]._resolve_score_copy[mutable_input](
+                metadata, accepted, requests,
+            )
+        elif conforms_to(Self.E, _OptionalScoreCopyRoutingPipeline):
+            return self._estimator[]._resolve_score_copy[mutable_input](
+                metadata, accepted, requests,
+            )
+        else:
+            comptime assert False, "pipeline must support score copy routing"
+
+    def _score_with_copy(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        requests: List[Optional[Bool]], step: Int,
+    ) raises -> Float64 where conforms_to(Self.E, _ScoreCopyRoutingPipeline):
+        return self._estimator[]._score_with_copy(
+            X, rebind[Self.E.Target](y),
+            rebind[Optional[Self.E.SampleWeight]](sample_weight), requests, step,
+        )
+
+    def _score_mutable_with_copy(
+        self, mut X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        requests: List[Optional[Bool]], step: Int,
+    ) raises -> Float64 where conforms_to(Self.E, _ScoreCopyRoutingPipeline):
+        return self._estimator[]._score_mutable_with_copy(
+            X, rebind[Self.E.Target](y),
+            rebind[Optional[Self.E.SampleWeight]](sample_weight), requests, step,
+        )
+
+    def _score_with_copy(
+        self, X: Self.Input, y: Optional[Self.Target],
+        sample_weight: Optional[Self.ScoreWeight], copy_metadata: Dict[String, Bool],
+    ) raises -> Float64 where conforms_to(Self.E, _OptionalScoreCopyRoutingPipeline):
+        return self._estimator[]._score_with_copy(
+            X, rebind[Optional[Self.E.Target]](y),
+            rebind[Optional[Self.E.ScoreWeight]](sample_weight), copy_metadata,
+        )
+
+    def _score_mutable_with_copy(
+        self, mut X: Self.Input, y: Optional[Self.Target],
+        sample_weight: Optional[Self.ScoreWeight], requests: List[Optional[Bool]], index: Int,
+    ) raises -> Float64 where conforms_to(Self.E, _OptionalScoreCopyRoutingPipeline):
+        return self._estimator[]._score_mutable_with_copy(
+            X, rebind[Optional[Self.E.Target]](y),
+            rebind[Optional[Self.E.ScoreWeight]](sample_weight), requests, index,
         )
 
     def has_predict_proba(self) raises -> Bool where conforms_to(

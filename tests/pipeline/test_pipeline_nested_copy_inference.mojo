@@ -3,6 +3,7 @@ from std.testing import assert_equal, assert_raises
 
 from moxie.base import clone
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.frozen import FrozenEstimator
 from moxie.pipeline import Pipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import array
@@ -53,6 +54,34 @@ def check_inference[dtype: DType](name: String) raises:
     result.scalar("weighted_score", pipe.score(
         query, targets, sample_weight=weights.copy(), copy_metadata=metadata,
     ))
+    _ = pipe.estimator.estimator.set_score_request(sample_weight="validation_weight")
+    var frozen = FrozenEstimator(FrozenEstimator(pipe.copy()))
+    var score_metadata = {"validation_weight": weights.copy()}
+    var expected = pipe.score(query, targets, sample_weight=weights.copy(), copy_metadata=metadata)
+    assert_equal(frozen.score(query, targets, metadata=score_metadata), expected)
+    assert_equal(frozen.score(query, targets, copy_metadata=metadata), pipe.score(query, targets))
+    assert_equal(frozen.score(query, targets, copy_metadata={}), pipe.score(query, targets))
+    result.scalar("frozen_score", frozen.score(
+        query, targets, metadata=score_metadata, copy_metadata=metadata,
+    ))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = frozen.score(query, targets, metadata={"sample_weight": weights.copy()})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = frozen.score(query, targets, metadata=score_metadata, copy_metadata=invalid)
+
+    var parent = Pipeline(StandardScaler[dtype](with_mean=False, with_std=False), clone(frozen))
+    _ = parent.transformer.set_transform_request(copy="outer_copy")
+    _ = parent.fit(X, y)
+    var combined = metadata.copy()
+    combined["outer_copy"] = False
+    result.scalar("frozen_nested_score", parent.score(
+        query, targets, metadata=score_metadata, copy_metadata=combined,
+    ))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = parent.score(query, targets, metadata=score_metadata, copy_metadata=invalid)
+    var unfitted = FrozenEstimator(clone(pipe))
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.score(query, targets, metadata=score_metadata, copy_metadata=metadata)
     var projection = pipe.transform_table(query, metadata=metadata)
     assert_equal(projection.schema().names, ["lineardiscriminantanalysis0"])
     result.add("projection", projection.values())

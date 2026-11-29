@@ -281,6 +281,19 @@ pipeline gives it an independent copy of the borrowed input if the caller
 supplies its requested flag. The caller's array is preserved even with
 `copy=False`.
 
+A frozen pipeline exposes the same scoring overloads as its wrapped
+pipeline. Supply Boolean transform flags through `copy_metadata` and score
+weight aliases through `metadata`. With transform flags alone, callers can
+also pass explicit `sample_weight` when the final estimator supports weights.
+A parent pipeline can route both dictionaries through a frozen final
+pipeline, including through multiple frozen wrappers. It validates the
+requested aliases before running the transforms. The pinned sklearn parent
+rejects aliases for stages inside a frozen child pipeline. The parity tests
+compare Moxie's combined call with separately routed reference stages.
+The [supervised scoring comparison](../../tests/pipeline/nested_copy_inference_parity.py)
+and [optional-target scoring comparison](../../tests/pipeline/cluster_score_parity.py)
+exercise both Float32 and Float64.
+
 A dense `FeatureUnion` can route transform copy aliases to frozen branches
 through `fit_transform(X, metadata=...)` and `transform(X, metadata=...)`.
 Each mutable-only branch that receives a flag gets its own workspace, so

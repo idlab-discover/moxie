@@ -82,6 +82,26 @@ def main(binary):
                         0, atol, "frozen KMeans routed score",
                     ),
                 )
+                frozen_pipeline = FrozenEstimator(FrozenEstimator(pipe))
+                identity = StandardScaler(with_mean=False, with_std=False).set_transform_request(
+                    copy="outer_copy"
+                )
+                parent = make_pipeline(identity, frozen_pipeline).fit(X)
+                with np.testing.assert_raises_regex(TypeError, "unexpected argument"):
+                    process_routing(parent, "score", scale_copy=False, outer_copy=True)
+                reference = {"validation_weight": weights, "scale_copy": False}
+                error = max(
+                    error,
+                    io.close(
+                        result["whole_pipeline"], score_with_metadata(pipe, query.copy(), **reference),
+                        0, atol, "whole frozen KMeans pipeline score",
+                    ),
+                    io.close(
+                        result["nested_pipeline"],
+                        score_with_metadata(pipe, identity.transform(query, copy=True), **reference),
+                        0, atol, "nested frozen KMeans pipeline score",
+                    ),
+                )
             print(f"PASS: frozen KMeans {suffix} pipeline scores, maximum error {error:.3g}")
             cases = {
                 "kmeans": make_pipeline(

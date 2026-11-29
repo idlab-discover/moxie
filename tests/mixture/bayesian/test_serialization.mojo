@@ -70,6 +70,13 @@ def unfitted_configuration() raises:
     with assert_raises(contains="invalid BayesianGaussianMixture parameters"):
         _ = restored.fit(x)
 
+    model.covariance_prior_ = zeros[DType.float64](Shape(0, 0))
+    with assert_raises(contains="unfitted BayesianGaussianMixture has learned state"):
+        save_model[Schema](model, path)
+    assert_equal(
+        dumps(Schema.encode(load_model[Schema](path))), dumps(Schema.encode(restored)),
+    )
+
 
 def fitted_round_trips[dtype: DType]() raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]

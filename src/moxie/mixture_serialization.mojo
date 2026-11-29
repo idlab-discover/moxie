@@ -83,14 +83,22 @@ def _check_finite[dtype: DType](array: NDArray[dtype], name: String) raises:
             raise Error("ModelSchemaError: non-finite mixture " + name)
 
 
+def _is_unfitted_array[dtype: DType](array: NDArray[dtype]) -> Bool:
+    # Unfitted archives omit learned arrays. Decode recreates the constructors'
+    # rank-one empty arrays, so a different shape cannot round-trip.
+    return array.ndim == 1 and array.size == 0
+
+
 def _check_gaussian_state[dtype: DType](model: GaussianMixture[dtype]) raises:
     if not model.__sklearn_is_fitted__():
         if (
             model.n_features_in_ != 0 or model._fitted_covariance_type != ""
-            or model.weights_.size != 0 or model.means_.size != 0
-            or model.covariances_.size != 0 or model.precisions_.size != 0
-            or model.precisions_cholesky_.size != 0 or model.n_iter_ != 0
-            or model.converged_ or model.lower_bound_ != 0
+            or not _is_unfitted_array(model.weights_)
+            or not _is_unfitted_array(model.means_)
+            or not _is_unfitted_array(model.covariances_)
+            or not _is_unfitted_array(model.precisions_)
+            or not _is_unfitted_array(model.precisions_cholesky_)
+            or model.n_iter_ != 0 or model.converged_ or model.lower_bound_ != 0
             or len(model.lower_bounds_) != 0 or model.convergence_warning_ != ""
         ):
             raise Error("ModelSchemaError: unfitted GaussianMixture has learned state")
@@ -316,15 +324,19 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
     if not model.__sklearn_is_fitted__():
         if (
             model.n_features_in_ != 0 or model._fitted_covariance_type != ""
-            or model.weights_.size != 0 or model.means_.size != 0
-            or model.covariances_.size != 0 or model.precisions_.size != 0
-            or model.precisions_cholesky_.size != 0 or model.n_iter_ != 0
-            or model.converged_ or model.lower_bound_ != 0
+            or not _is_unfitted_array(model.weights_)
+            or not _is_unfitted_array(model.means_)
+            or not _is_unfitted_array(model.covariances_)
+            or not _is_unfitted_array(model.precisions_)
+            or not _is_unfitted_array(model.precisions_cholesky_)
+            or model.n_iter_ != 0 or model.converged_ or model.lower_bound_ != 0
             or len(model.lower_bounds_) != 0 or model.convergence_warning_ != ""
             or model.weight_concentration_prior_ != 0 or len(model.weight_concentration_) != 0
-            or model.mean_precision_prior_ != 0 or model.mean_precision_.size != 0
-            or model.mean_prior_.size != 0 or model.degrees_of_freedom_prior_ != 0
-            or model.degrees_of_freedom_.size != 0 or model.covariance_prior_.size != 0
+            or model.mean_precision_prior_ != 0 or model.degrees_of_freedom_prior_ != 0
+            or not _is_unfitted_array(model.mean_precision_)
+            or not _is_unfitted_array(model.mean_prior_)
+            or not _is_unfitted_array(model.degrees_of_freedom_)
+            or not _is_unfitted_array(model.covariance_prior_)
         ):
             raise Error("ModelSchemaError: unfitted BayesianGaussianMixture has learned state")
         return

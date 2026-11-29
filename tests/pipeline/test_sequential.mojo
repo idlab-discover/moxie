@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import (
-    DecisionFunction, FitTransformer, LabeledTransformer, LogProbabilityPredictor,
+    ConfigurableTransformOutput, DecisionFunction, FitTransformer, LabeledTransformer, LogProbabilityPredictor,
     Predictor, SupervisedEstimator, SupervisedScorer, TransformerMixin,
     UnsupervisedEstimator, clone,
 )
@@ -12,13 +12,14 @@ from moxie.metadata_routing import (
 
 
 struct Shift(
-    SupervisedEstimator, Predictor, TransformerMixin, LabeledTransformer,
+    SupervisedEstimator, Predictor, TransformerMixin, LabeledTransformer, ConfigurableTransformOutput,
     SupervisedScorer, LogProbabilityPredictor, DecisionFunction, Copyable,
 ):
     comptime Input = Int
     comptime Target = Int
     comptime Transformed = Int
     comptime LabeledOutput = Int
+    comptime TransformOutput = Int
     comptime Probabilities = Int
     comptime Decision = Int
     comptime Prediction = Int
@@ -94,6 +95,18 @@ struct Shift(
     def fit_transform_table(mut self, X: Int, y: Optional[Int] = None) raises -> Int:
         _ = self.fit(X, y.value())
         return self.transform_table(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        return self
+
+    def transform_output(self, X: Int) raises -> Int:
+        return self.transform(X)
+
+    def fit_transform_output(mut self, X: Int, y: Optional[Int] = None) raises -> Int:
+        _ = self.fit(X, y.value())
+        return self.transform_output(X)
 
     def score(self, X: Int, y: Int, sample_weight: Optional[Int] = None) raises -> Float64:
         return Float64(self.transform(X) + y * sample_weight.or_else(1))
@@ -460,6 +473,31 @@ def check_copy_in_transformer_prefix() raises:
     assert_equal(pipe.predict(5, metadata={"first_copy": False}), 622)
 
 
+def check_mutable_output_projection() raises:
+    var middle = Unsupervised[True]()
+    middle.copy_request.set(String("middle_copy"))
+    var pipe = Pipeline(Unsupervised(), Pipeline(FrozenEstimator(middle^), Shift()))
+    pipe.transformer.copy_request.set(String("first_copy"))
+    _ = pipe.fit(5, 7)
+    var query = 5
+    assert_equal(pipe.transform_output(query), 22)
+    assert_equal(pipe.transform_output(query, metadata={"middle_copy": True}), 32)
+    assert_equal(pipe.transform_output(query, metadata={"middle_copy": False}), 222)
+    assert_equal(pipe.transform_output(
+        query, metadata={"first_copy": True, "middle_copy": False},
+    ), 422)
+    assert_equal(query, 5)
+    with assert_raises(contains="TypeError: Pipeline.transform_output"):
+        _ = pipe.transform_output(-1, metadata={"middle_copy": False, "unknown": True})
+    with assert_raises(contains="TypeError: Pipeline.transform_output"):
+        _ = pipe.estimator.transform_output(query, metadata={"middle_copy": False})
+
+    var unset = Pipeline(Shift(), Pipeline(Unsupervised[True](), Shift()))
+    _ = unset.fit(5, 7)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset.transform_output(-5, metadata={"copy": False})
+
+
 def main() raises:
     check_final_transformers()
     check_training_only_final()
@@ -468,6 +506,7 @@ def main() raises:
     check_copy_in_transformer_prefix()
     check_nested_projection_copy()
     check_nested_labeled_projection_copy()
+    check_mutable_output_projection()
     var routed = Pipeline(Unsupervised(), Shift())
     with assert_raises(contains="NotFittedError"):
         _ = routed.score(5, 7, copy_metadata={"copy": False})

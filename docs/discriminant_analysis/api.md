@@ -165,6 +165,14 @@ pipelines. Set the request on each scaler and pass its key to the outermost
 call. Distinct aliases allow a different value for each scaler. Both labeled
 output paths use the final LDA's column names and preserve the projection dtype.
 
+`transform_output` also routes copy to mutable transformers that consume
+a pipeline intermediate. For example, with a fitted StandardScaler, a frozen
+PLSRegression, and LDA, pass the frozen projection's requested alias to the
+outermost pipeline. With `copy=False`, PLSRegression can modify the scaler's
+intermediate in place while the query array remains intact. PLSRegression
+produces Float64 features in this composition, so the LDA output is Float64
+for both Float32 and Float64 queries.
+
 With LDA or QDA as the final estimator, `predict`, `predict_proba`,
 `predict_log_proba`, and `decision_function` accept the same Boolean metadata
 dictionary for scaler prefixes, including nested supervised pipelines.

@@ -738,6 +738,52 @@ def weighted_distance_checks(reference, metrics):
                     model.set_params(method="barnes_hut").fit(data)
 
 
+def unweighted_correlation_checks(reference):
+    rng = np.random.RandomState(432)
+    X = rng.normal(size=(24, 5)) + np.arange(24)[:, None] * 1024
+    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    for dtype in (np.float32, np.float64):
+        data = X.astype(dtype)
+        for jobs in (1, 2):
+            expected = reference.pairwise_distances(data, metric="correlation", n_jobs=jobs) ** 2
+            # SciPy's parallel cdist may leave tiny self-distances. The
+            # perplexity search skips the diagonal.
+            np.fill_diagonal(expected, 0)
+            values = native("parallel_distances", data.dtype, matrix("X", data), "correlation", jobs)
+            squared = np.fromstring(values, sep="\n", dtype=np.float32).reshape(expected.shape)
+            np.testing.assert_array_equal(squared, expected.astype(np.float32))
+            for method in ("exact", "barnes_hut"):
+                model = reference.TSNE(
+                    method=method, metric="correlation", init=init.copy(), perplexity=4,
+                    max_iter=275, early_exaggeration=1, learning_rate=0.5, min_grad_norm=0,
+                    random_state=0, angle=0, n_jobs=jobs,
+                )
+                expected_embedding = model.fit_transform(data)
+                iteration, kl, rate, features, got = native_fit(
+                    data, init, metric="correlation", method=method, max_iter=275,
+                    lr=0.5, angle=0, n_jobs=jobs,
+                )
+                assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+                np.testing.assert_allclose(got, expected_embedding, atol=2e-5, rtol=0)
+
+        constant = np.arange(30, dtype=dtype).reshape(6, 5)
+        constant[0] = 1.7
+        expected = reference.pairwise_distances(constant, metric="correlation")
+        assert np.isnan(expected[0, 1:]).all()
+        for method in ("exact", "barnes_hut"):
+            model = reference.TSNE(
+                method=method, metric="correlation", init="random", random_state=7,
+                perplexity=2, max_iter=250,
+            )
+            with np.testing.assert_raises(ValueError if method == "exact" else AssertionError):
+                model.fit(constant)
+            with np.testing.assert_raises(subprocess.CalledProcessError) as failure:
+                native_fit(constant, "random", metric="correlation", method=method,
+                           max_iter=250, perplexity=2, seed=7)
+            assert "nonconstant rows" in failure.exception.output
+
+
 def weighted_correlation_checks(reference, centered=None):
     rng = np.random.RandomState(64)
     X = rng.normal(size=(36, 5))
@@ -990,8 +1036,10 @@ def main():
     print("PASS: 4 weighted Chebyshev/squared Euclidean distance matrices and 4 exact fits")
     print("PASS: sklearn Barnes–Hut rejects Chebyshev weights and warns before ignoring squared Euclidean weights")
     with patch.object(reference, "pairwise_distances", pinned_pairwise.pairwise_distances):
+        unweighted_correlation_checks(reference)
         for centered in (None, True, False):
             weighted_correlation_checks(reference, centered)
+    print("PASS: 4 unweighted correlation distance matrices, 8 fits and 4 constant-row rejections")
     print("PASS: 6 weighted correlation distance matrices and 12 exact/Barnes–Hut fits for default, centered and uncentered options")
     weighted_boolean_checks(reference)
     print("PASS: 12 weighted boolean distance matrices, 12 Barnes–Hut probability comparisons, "

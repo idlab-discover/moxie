@@ -594,6 +594,10 @@ def check_grouped_column_training(output):
             train, y, groups=groups, training_weight=weights, signal_weight=signal_weights,
         ).ravel()
         weighted_mean = scaler.mean_
+        weighted_labeled = weighted.set_output(transform='pandas').fit_transform(
+            train, y, groups=groups, training_weight=weights, signal_weight=signal_weights,
+        )
+        assert weighted_labeled.columns.tolist() == labeled.columns.tolist()
 
     expected = {
         'training': training, 'train_inference': train_inference,
@@ -601,6 +605,9 @@ def check_grouped_column_training(output):
         'labeled': labeled_values, 'selected_dense': training, 'selected_table': labeled_values,
         'weighted_fit_query': weighted_fit_query, 'weighted_training': weighted_training,
         'weighted_mean': weighted_mean,
+        'weighted_labeled': weighted_labeled.to_numpy().ravel(),
+        'weighted_selected_dense': weighted_training,
+        'weighted_selected_table': weighted_labeled.to_numpy().ravel(),
     }
     assert results.keys() == expected.keys()
     sign = -1 if np.dot(results['training'], training) < 0 else 1

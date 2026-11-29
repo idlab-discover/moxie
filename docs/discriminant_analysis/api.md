@@ -405,7 +405,9 @@ To fit a weighted scaler after the grouped column transformer, nest
 `Pipeline(scaler, lda)` as the final step. Set
 `scaler.set_fit_request(sample_weight="training_weight")` before constructing
 the pipeline. Pass both `groups_metadata={"groups": SplitLabels(groups)}` and
-`metadata={"training_weight": weights}` to `fit` or dense `fit_transform`.
+`metadata={"training_weight": weights}` to `fit`, `fit_transform`,
+`fit_transform_table`, or `fit_transform_output`. These typed dictionaries
+carry the metadata scikit-learn passes as individual keyword arguments.
 The scaler learns from the cross-fitted features with the supplied weights.
 LDA receives the scaled training features and the original class labels.
 If a numeric column branch also requests fit weights, include its alias and

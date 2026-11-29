@@ -48,9 +48,20 @@ def check[dtype: DType](fixture: Fixture) raises:
     assert_false(fresh.estimator.estimator.__sklearn_is_fitted__())
     var live_prefix = fresh.flat_slice[stop=-1]()
     assert_false(live_prefix.__sklearn_is_fitted__())
-    var params = fresh.get_params()
-    params.estimator.transformer.n_components = ComponentCount(1)
-    _ = fresh.set_params(params).fit(X, y)
+    var params = fresh.get_flat_step_params[PCA[dtype]]("pca", deep=False)
+    params.n_components = ComponentCount(1)
+    for name in ["tail", "missing"]:
+        with assert_raises(contains="KeyError: no pipeline step named"):
+            _ = fresh.get_flat_step_params[PCA[dtype]](name)
+        with assert_raises(contains="KeyError: no pipeline step named"):
+            _ = fresh.set_flat_step_params[PCA[dtype]](name, params)
+    with assert_raises(contains="TypeError: pipeline step 'pca' has a different type"):
+        _ = fresh.get_flat_step_params[StandardScaler[dtype]]("pca")
+    with assert_raises(contains="TypeError: pipeline step 'standardscaler' has a different type"):
+        _ = fresh.set_flat_step_params[PCA[dtype]]("standardscaler", params)
+    with assert_raises(contains="TypeError: pipeline step 'linearregression' has a different type"):
+        _ = fresh.set_flat_step_params[PCA[dtype]]("linearregression", params)
+    _ = fresh.set_flat_step_params[PCA[dtype]]("pca", params).fit(X, y)
     assert_true(live_prefix.__sklearn_is_fitted__())
     assert_equal(live_prefix.transform(query).shape, Shape(query.shape[0], 1))
     assert_equal(fresh.estimator.transformer.components_.value().shape, Shape(1, X.shape[1]))
@@ -99,6 +110,17 @@ def check[dtype: DType](fixture: Fixture) raises:
     duplicate.transformer_name = "scale"
     assert_equal(duplicate_steps.names()[0], "scale")
     assert_true(Pointer(to=duplicate_steps.named_step[StandardScaler[dtype]]("scale")) == Pointer(to=duplicate.transformer))
+    var scaler_params = duplicate.get_flat_step_params[StandardScaler[dtype]]("scale")
+    scaler_params.with_mean = False
+    _ = duplicate.set_flat_step_params[StandardScaler[dtype]]("scale", scaler_params)
+    assert_false(duplicate.transformer.with_mean)
+    assert_true(duplicate.estimator.transformer.with_mean)
+    duplicate.transformer_name = "standardscaler-2"
+    assert_true(duplicate.get_flat_step_params[StandardScaler[dtype]]("standardscaler-2").with_mean)
+    scaler_params.with_std = False
+    _ = duplicate.set_flat_step_params[StandardScaler[dtype]]("standardscaler-2", scaler_params)
+    assert_true(duplicate.transformer.with_std)
+    assert_false(duplicate.estimator.transformer.with_std)
 
     var reducer = make_pipeline(
         StandardScaler[dtype](with_std=False), StandardScaler[dtype](with_mean=False),
@@ -124,9 +146,9 @@ def check[dtype: DType](fixture: Fixture) raises:
     assert_false(reducer_clone.transformer.__sklearn_is_fitted__())
     assert_false(reducer_clone.estimator.transformer.__sklearn_is_fitted__())
     assert_false(reducer_clone.estimator.estimator.__sklearn_is_fitted__())
-    var reducer_params = reducer_clone.get_params()
-    reducer_params.estimator.estimator.n_components = ComponentCount(1)
-    _ = reducer_clone.set_params(reducer_params).fit(X, None)
+    var reducer_params = reducer_clone.get_flat_step_params[PCA[dtype]]("pca")
+    reducer_params.n_components = ComponentCount(1)
+    _ = reducer_clone.set_flat_step_params[PCA[dtype]]("pca", reducer_params).fit(X, None)
 
     result.add("reducer_training", training)
     result.add("reducer_transform", projected)

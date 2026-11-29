@@ -15,7 +15,8 @@ from moxie.base import (
 from moxie._pipeline import validate_names
 from moxie._pipeline_contracts import (
     FlatPipelineSlice, FlatPipelineSteps, PipelineEstimator, PipelineSteps,
-    PredictivePipeline, SliceablePipeline, TransformingPipeline, _PassthroughStep,
+    PredictivePipeline, SliceablePipeline, TransformingPipeline,
+    _ConfigurablePipelineSteps, _PassthroughStep, _set_flat_step_params, _set_named_step_params,
 )
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
@@ -317,7 +318,8 @@ def _resolve_copy_request(
 struct Pipeline[
     P: TransformerMixin & Deinitable,
     E: SupervisedEstimator & Predictor & Deinitable,
-](SupervisedEstimator, PredictivePipeline, SliceablePipeline, UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
+](SupervisedEstimator, PredictivePipeline, SliceablePipeline, _ConfigurablePipelineSteps,
+  UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
   Copyable where conforms_to(P, Copyable) and conforms_to(E, Copyable),
   TransformerMixin where conforms_to(E, TransformerMixin),
   TransformingPipeline where conforms_to(E, TransformerMixin),
@@ -466,6 +468,27 @@ struct Pipeline[
             Pointer(to=self._prefix_step()), Pointer(to=self._final_step()),
             Pointer(to=self.transformer_name).unsafe_origin_cast[origin](),
         )
+
+    def _set_named_step_params[Step: BaseEstimator](
+        mut self, name: StringSpan, params: Step.Params,
+    ) raises:
+        var index = self._step_index(name)
+        _set_named_step_params[Step](self.transformer, self.estimator, index, name, params)
+
+    def get_flat_step_params[Step: BaseEstimator](
+        self, name: StringSpan, deep: Bool = True,
+    ) raises -> Step.Params where conforms_to(Self.E, PipelineSteps):
+        """Return the named step's owned parameter record."""
+        return self.flat_steps().named_step[Step](name).get_params(deep)
+
+    def set_flat_step_params[origin: MutOrigin, //, Step: BaseEstimator](
+        ref[origin] self, name: StringSpan, params: Step.Params,
+    ) raises -> ref[self] Self where conforms_to(Self.E, _ConfigurablePipelineSteps):
+        """Set one named step's configuration and return the pipeline."""
+        _set_flat_step_params[Step](
+            self.transformer, self.estimator, self.transformer_name, name, params,
+        )
+        return self
 
     def flat_slice[origin: ImmOrigin, //, start: Int = 0, stop: Int = 3, stride: Int = 1](
         ref[origin] self,
@@ -1313,6 +1336,7 @@ struct TransformerPipeline[
 ](
     PipelineEstimator,
     SliceablePipeline,
+    _ConfigurablePipelineSteps,
     UnsupervisedEstimator,
     Copyable where conforms_to(P, Copyable) and conforms_to(E, Copyable),
     UnionFeatureNames,
@@ -1383,6 +1407,27 @@ struct TransformerPipeline[
             Pointer(to=self._prefix_step()), Pointer(to=self._final_step()),
             Pointer(to=self.transformer_name).unsafe_origin_cast[origin](),
         )
+
+    def _set_named_step_params[Step: BaseEstimator](
+        mut self, name: StringSpan, params: Step.Params,
+    ) raises:
+        var index = self._step_index(name)
+        _set_named_step_params[Step](self.transformer, self.estimator, index, name, params)
+
+    def get_flat_step_params[Step: BaseEstimator](
+        self, name: StringSpan, deep: Bool = True,
+    ) raises -> Step.Params where conforms_to(Self.E, PipelineSteps):
+        """Return the named step's owned parameter record."""
+        return self.flat_steps().named_step[Step](name).get_params(deep)
+
+    def set_flat_step_params[origin: MutOrigin, //, Step: BaseEstimator](
+        ref[origin] self, name: StringSpan, params: Step.Params,
+    ) raises -> ref[self] Self where conforms_to(Self.E, _ConfigurablePipelineSteps):
+        """Set one named step's configuration and return the pipeline."""
+        _set_flat_step_params[Step](
+            self.transformer, self.estimator, self.transformer_name, name, params,
+        )
+        return self
 
     def flat_slice[origin: ImmOrigin, //, start: Int = 0, stop: Int = 3, stride: Int = 1](
         ref[origin] self,

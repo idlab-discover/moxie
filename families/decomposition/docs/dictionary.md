@@ -62,7 +62,8 @@ error history. Iterations stop on scikit-learn's relative objective criterion.
 Both `method="lars"` (default) and `method="cd"` support `positive_dict`.
 `positive_code` requires `method="cd"`. Coding is serial and follows the
 [dense sparse coding contract](sparse_coding.md). With zero CD solver steps
-(`method_max_iter=0`), the dictionary update uses the current code.
+(`method_max_iter=0`), the solver may screen the warm-start coefficients
+before the dictionary update.
 An integer `random_state` uses the shared MT19937 stream to select replacement
 samples and add Gaussian noise to unused atoms. `None` seeds a fresh native stream with entropy.
 `verbose` prints native iteration summaries.

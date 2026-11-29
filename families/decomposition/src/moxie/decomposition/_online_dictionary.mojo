@@ -57,24 +57,6 @@ def _accumulate[dtype: DType](
         stats.unsafe_set(i, discounted + step_stats.unsafe_get(i) / rows)
 
 
-def _encode[dtype: DType](
-    X: NDArray[dtype], dictionary: NDArray[dtype], algorithm: String, alpha: Float64,
-    n_jobs: Optional[Int], max_iter: Int, positive: Bool, n_nonzero_coefs: Optional[Int] = None,
-) raises -> NDArray[dtype]:
-    if algorithm == "lasso_cd" and max_iter == 0:
-        # Online CD starts each batch or transform with a zero code.
-        validate_coding_options(algorithm, alpha, n_nonzero_coefs, max_iter, n_jobs)
-        validate_matrix(X)
-        validate_matrix(dictionary)
-        if X.shape[1] != dictionary.shape[1]:
-            raise Error("ValueError: dictionary and X have different feature counts")
-        return zeros[dtype](Shape(X.shape[0], dictionary.shape[0]))
-    return sparse_encode(
-        X, dictionary, algorithm=algorithm, alpha=alpha, n_jobs=n_jobs,
-        max_iter=max_iter, positive=positive, n_nonzero_coefs=n_nonzero_coefs,
-    )
-
-
 struct _OnlineDictionaryStats[dtype: DType](Movable):
     var gram: NDArray[Self.dtype]
     # Code.T @ X stores the transpose of sklearn's B, one row per atom.
@@ -96,7 +78,10 @@ struct _OnlineDictionaryStats[dtype: DType](Movable):
         if dictionary.shape != self.cross.shape:
             raise Error("ValueError: dictionary shape does not match the online statistics")
         var rows = X.shape[0]
-        var code = _encode(X, dictionary, self.algorithm, alpha, n_jobs, max_iter, positive_code)
+        var code = sparse_encode(
+            X, dictionary, algorithm=self.algorithm, alpha=alpha, n_jobs=n_jobs,
+            max_iter=max_iter, positive=positive_code,
+        )
         var cost = _objective(X, code, dictionary, alpha) / Float64(rows)
         var samples = Float64(rows)
         var theta = Float64(step + 1)
@@ -502,9 +487,11 @@ struct MiniBatchDictionaryLearning[dtype: DType = DType.float64](
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         _ = self.get_n_features_in()
-        var code = _encode(
-            X, self.components_, self.transform_algorithm, self.transform_alpha.or_else(self.alpha),
-            self.n_jobs, self.transform_max_iter, self.positive_code, self.transform_n_nonzero_coefs,
+        var code = sparse_encode(
+            X, self.components_, algorithm=self.transform_algorithm,
+            alpha=self.transform_alpha.or_else(self.alpha), n_jobs=self.n_jobs,
+            max_iter=self.transform_max_iter, positive=self.positive_code,
+            n_nonzero_coefs=self.transform_n_nonzero_coefs,
         )
         return split_signed_code(code) if self.split_sign else code^
 

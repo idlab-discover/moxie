@@ -55,7 +55,8 @@ for dtype in (np.float32, np.float64):
         if fixture == 'orthogonal':
             d = np.eye(k, dtype=dtype)
         for positive in (False, True):
-            for mode in ('defaults', 'gram', 'warm-one-step', 'large-alpha', 'rank-deficient', 'unpenalized'):
+            for mode in ('defaults', 'gram', 'warm-one-step', 'large-alpha', 'rank-deficient',
+                         'unpenalized', 'cold-zero-steps', 'warm-zero-steps'):
                 if mode == 'unpenalized' and fixture != 'orthogonal':
                     continue
                 dictionary = d.copy()
@@ -63,16 +64,18 @@ for dtype in (np.float32, np.float64):
                     dictionary[-1].fill(0)
                 if mode == 'warm-one-step':
                     initial = rng.uniform(0, .3, size=(n, k)).astype(dtype)
+                elif mode == 'warm-zero-steps':
+                    initial = np.full((n, k), -.25, dtype=dtype)
                 else:
                     initial = None
                 alpha = {'defaults': None, 'large-alpha': 10., 'unpenalized': 0.}.get(mode, .35)
-                max_iter = 1 if mode == 'warm-one-step' else 1000
+                max_iter = {'warm-one-step': 1, 'cold-zero-steps': 0, 'warm-zero-steps': 0}.get(mode, 1000)
                 gram = dictionary @ dictionary.T
                 # Perturb the supplied system in a bounded one-sweep case to verify
                 # that it drives the updates. The reference calls Lasso with check_input=False.
                 if mode == 'warm-one-step':
                     gram *= dtype(1.25)
-                use_gram = mode in ('gram', 'warm-one-step')
+                use_gram = mode in ('gram', 'warm-one-step', 'warm-zero-steps')
                 # The reference Lasso computes its own correlations for this algorithm.
                 cov = np.full((k, n), 50, dtype=dtype)
                 split = dtype == np.float64 and mode == 'gram' and n > 1
@@ -99,7 +102,7 @@ for dtype in (np.float32, np.float64):
                     'lasso_cd', -1 if alpha is None else alpha, int(positive),
                     int(split), max_iter, 1, int(use_gram), int(initial is not None),
                 )
-                tol = 2e-5 if dtype == np.float32 else 3e-8
+                tol = 0 if max_iter == 0 else (2e-5 if dtype == np.float32 else 3e-8)
                 for key, value in dict(functional=expected, code=z, inverse=reconstruction,
                                        fit=fit, restored_fit=fit).items():
                     assert_close(got[key], value, tol, f'{dtype} {fixture=} {positive=} {mode=} {key}')

@@ -36,8 +36,10 @@ or omit it to compute `dictionary @ dictionary.T`. The solver computes
 correlations from the dictionary and input, even when `cov` is supplied.
 `init` provides warm-start coefficients in (samples, atoms) order, or a
 vector of length `atoms` for one sample. The solver borrows `gram` and `init`
-and works on owned buffers. `max_iter` must be positive. At the iteration limit
-the call returns the last code without a convergence warning. The pinned
+and works on owned buffers. With `max_iter=0`, the call returns zeros without
+`init`. With `init`, the solver checks the initial dual gap and can screen
+out coefficients before returning, as scikit-learn does. At the iteration
+limit the call returns the last code without a convergence warning. The pinned
 serial Lasso branch can return a rank-1 coefficient vector in the single-sample
 case.
 
@@ -97,6 +99,7 @@ codes, stateless transforms, fit_transform and reconstructions, including transf
 fitted and unfitted serialization. Threshold tolerances are
 2e-12 in Float64 and 2e-6 in Float32. Lasso CD tolerances are 3e-8 in Float64
 and 2e-5 in Float32, allowing for solver stopping and BLAS reduction order.
+Zero-sweep Lasso CD checks require exact agreement with cold and warm starts.
 OMP compares shapes, singleton cases, dependent dictionaries, correlation
 ties and supplied statistics. Its tolerances are 2e-12 in Float64 and
 2e-5 in Float32 for BLAS and triangular solve rounding. Near the dependence

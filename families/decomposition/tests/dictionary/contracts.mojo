@@ -100,6 +100,12 @@ def estimator_contracts[dtype: DType]() raises:
     var omp = model.transform(x)
     assert_equal(Float64(omp.unsafe_get(0)), 1)
     assert_equal(Float64(omp.unsafe_get(3)), -2)
+    _ = model.set_params(transform_algorithm="lasso_cd", transform_max_iter=0)
+    var cold = model.transform(x)
+    assert_equal(cold.shape, Shape(3, 2))
+    for i in range(cold.size):
+        assert_equal(cold.unsafe_get(i), 0)
+    _ = model.set_params(transform_max_iter=1000)
 
     var params: DictionaryLearningParams[dtype] = model.get_params()
     params.dict_init.value().unsafe_set(0, 31)

@@ -21,22 +21,25 @@ def _lasso_cd_code[dtype: DType](
 ) raises -> NDArray[dtype]:
     var n_samples = X.shape[0]
     var n_atoms = dictionary.shape[0]
-    if max_iter < 1:
-        raise Error("ValueError: lasso_cd requires max_iter >= 1")
+    var code_shape = Shape(n_samples, n_atoms)
     if init:
         ref initial = init.value()
         var single_vector = n_samples == 1 and initial.shape == Shape(n_atoms)
-        if initial.shape != Shape(n_samples, n_atoms) and not single_vector:
+        if initial.shape != code_shape and not single_vector:
             raise Error("ValueError: init must have shape (samples, atoms)")
-    var transposed = dictionary.T()
-    var system: NDArray[dtype]
     if gram:
         ref supplied = gram.value()
         if supplied.shape != Shape(n_atoms, n_atoms):
             raise Error("ValueError: gram must have shape (atoms, atoms)")
-        system = contiguous(supplied)
-    else:
-        system = dictionary @ transposed
+
+    if max_iter == 0 and not init:
+        if gram:
+            validate_matrix(gram.value())
+        return zeros[dtype](code_shape)
+
+    # A warm start still goes through the initial gap check and screening at zero sweeps.
+    var transposed = dictionary.T()
+    var system = contiguous(gram.value()) if gram else dictionary @ transposed
     validate_matrix(system)
 
     # Each row starts as X @ dictionary.T and is replaced by its solved code.

@@ -104,6 +104,7 @@ def main():
         ("pad-init", dict(count=5, alpha=50, shuffle=True)),
         ("zero-epochs", dict(epochs=0)),
         ("zero-solver-steps", dict(mode="function", method="cd", solver_iter=0)),
+        ("zero-solver-steps-transform", dict(method="cd", transform="lasso_cd", solver_iter=0)),
         ("batch-exceeds-row-count", dict(batch=100)),
         ("tol", dict(epochs=10, tol=10)),
         ("no-improvement", dict(alpha=50, epochs=9, patience=2)),

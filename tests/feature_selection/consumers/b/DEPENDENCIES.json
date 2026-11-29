@@ -167,6 +167,7 @@
             "OrthogonalMatchingPursuitImportance": "moxie.feature_selection._omp_importance",
             "MultiTaskElasticNetImportance": "moxie.feature_selection._multitask_importance",
             "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",
+            "NuSVCImportance": "moxie.feature_selection._svc_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",
             "DenseFeatureImportance": "moxie.feature_selection._model_importance",
             "DenseSupervisedCV": "moxie.feature_selection._sequential_adapter",

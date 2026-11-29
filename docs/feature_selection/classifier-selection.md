@@ -223,6 +223,31 @@ selectors in the Float64 fixture. Both runs exercise runtime probability
 availability, including a configuration change followed by cloning and refitting
 RFE and RFECV.
 
+## Linear-kernel NuSVC
+
+`NuSVCImportance[Label]` specializes `DenseFeatureImportance` for dense
+Float64 features. Pass a configured `NuSVC[Label]` to use it with
+`SelectFromModel`, `RFE`, or `RFECV`.
+
+```mojo
+from moxie.feature_selection import NuSVCImportance, RFE
+from moxie.svm import NuSVC
+
+var selector = RFE(NuSVCImportance[String](NuSVC[String](kernel="linear", nu=0.3)))
+```
+
+The typed adapter resolves `"auto"` and `"coef_"` to the fitted model's
+Float64 coefficients. A nonlinear kernel raises when the selector queries
+coefficients. RFE and RFECV preserve the model's ordered labels, decision
+values and runtime probability setting. Fit and score weights use Float64.
+
+After live assembly, run
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python tests/feature_selection/parity_svc.py --nu-svc`.
+The fixtures compare binary Int64 labels above 2**53 and multiclass strings
+with pinned scikit-learn and LIBSVM. Masks, ranks, class order and predictions
+match exactly. Continuous comparisons use the SVM owner's tolerances of
+`atol=3e-6` and `rtol=3e-5` for solver and calibration outputs.
+
 ## Decision trees
 
 `DecisionTreeClassifierImportance` adapts the sibling family's production

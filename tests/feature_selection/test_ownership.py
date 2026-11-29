@@ -14,7 +14,7 @@ for consumer in [ROOT, *(ROOT / 'tests/feature_selection/consumers' / name for n
         'LassoLarsICImportance', 'LassoLarsImportance', 'LinearRegressionImportance',
         'LinearSVCImportance', 'LinearSVRImportance', 'LogisticRegressionCVImportance',
         'LogisticRegressionImportance', 'MultiTaskElasticNetImportance',
-        'MultiTaskLassoImportance', 'OrthogonalMatchingPursuitCVImportance',
+        'MultiTaskLassoImportance', 'NuSVCImportance', 'OrthogonalMatchingPursuitCVImportance',
         'OrthogonalMatchingPursuitImportance', 'RidgeClassifierImportance', 'SVCImportance',
     }
     assert PUBLIC | adapters <= owner['exports']['packages']['moxie.feature_selection'].keys()

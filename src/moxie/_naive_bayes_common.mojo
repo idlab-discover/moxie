@@ -4,7 +4,8 @@ import numojo as nm
 from numax.core.libm import exp as _libm_exp, log as _libm_log
 from moxie.base import IncrementalClassifier, LogProbabilityPredictor
 from moxie.metadata_routing import (
-    FitScoreMetadataRequest, FitScoreMetadataRequestProvider, SampleWeightRequest,
+    FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
+    PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
 from moxie.warnings import FitWarning
 
@@ -17,11 +18,12 @@ trait NaiveBayesClassifier(IncrementalClassifier, LogProbabilityPredictor):
     pass
 
 
-trait NaiveBayesMetadataRequestProvider(FitScoreMetadataRequestProvider):
-    """Expose the incremental sample-weight request to a typed parent."""
+trait NaiveBayesMetadataRequestProvider(
+    FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider,
+):
+    """Expose fit, score, and incremental sample-weight requests."""
 
-    def get_partial_fit_request(self) -> SampleWeightRequest:
-        ...
+    pass
 
 
 struct _NaiveBayesMetadata(Copyable, Movable):

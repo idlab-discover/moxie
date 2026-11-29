@@ -180,13 +180,26 @@ rank one, and probabilities have two columns. Later indicator batches update
 only the retained component. A new ordinary `fit` restores the full component
 set. Prefer consistently shaped indicator batches when training a multilabel problem.
 
-Incremental regressors and routing metadata to `partial_fit` remain unsupported.
+Incremental regressors remain unsupported.
 
 Updates run on copies of learned components and install results only after all
 updates succeed. As with ordinary fit, this differs from sklearn's possible
 partial state after an error. Components must provide independent fitted copies
 for this guarantee; copies with explicitly shared mutable storage cannot be
 rolled back. Component validation governs feature-count consistency.
+
+## Incremental fit metadata
+
+Use `partial_fit(X, y, classes=all_classes.copy(), metadata=metadata)` with
+a component that implements `WeightedIncrementalClassifier` and
+`PartialFitMetadataRequestProvider`. The dictionary has type
+`Dict[String, E.PartialFitWeight]`. For the MultinomialNB component above,
+call `component.set_partial_fit_request(sample_weight=String("training"))`
+before constructing the wrapper and pass the batch's `List[Float64]` under
+`"training"`. An empty dictionary uses the unweighted update. The same key
+validation applies as for batch fit, and each method uses its own request.
+When starting from an unfitted wrapper, supply `classes` on the first update.
+Each component receives the current batch's weights and the binary classes `[0, 1]`.
 
 ## Parallel fitting
 
@@ -247,8 +260,9 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps tests/multiclass/test_discr
 builds/reference-env/bin/python tests/multiclass/ovr_metadata_parity.py builds/ovr_nb
 ```
 
-The parity runner checks sorted classes, predictions and weighted class counts
-exactly. The probability tolerance is `rtol=1e-12`, `atol=1e-14` for Float64
+The parity runner checks batch fits and incremental checkpoints for single-label
+and dense multilabel targets. It compares sorted classes, predictions and fitted
+class counts exactly. The probability tolerance is `rtol=1e-12`, `atol=1e-14` for Float64
 accumulation and normalization in both feature dtypes.
 
 `tests/multiclass/test_parallel.mojo` checks joblib's `n_jobs` resolution, that parallel

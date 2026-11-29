@@ -1,6 +1,7 @@
 """Native count-model kernels; formulas adapted from sklearn (BSD-3-Clause)."""
 import numojo as nm
 from moxie.compose._table import ColumnTable
+from moxie.base import WeightedIncrementalClassifier
 from moxie.warnings import FitWarning
 from moxie._naive_bayes_dense import ClassDomain, _prepare
 from moxie._dense import sum_axis2d
@@ -105,7 +106,8 @@ struct MultinomialNBParams(Copyable, Movable):
 
 
 struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
-    Copyable, WeightedSupervisedEstimator, NaiveBayesClassifier, NaiveBayesMetadataRequestProvider
+    Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
 ):
     """Dense MultinomialNB with weighted counts and incremental fitting."""
 
@@ -115,6 +117,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     comptime Prediction = Self.Target
     comptime Probabilities = DenseMatrix
     comptime SampleWeight = List[Float64]
+    comptime PartialFitWeight = Self.SampleWeight
     comptime Classes = Self.Target
 
     var alpha: Float64
@@ -555,6 +558,17 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     ) raises -> ref[self] Self:
         _ = self.partial_fit[input_dtype=Self.dtype](X, y, classes, sample_weight=Optional[List[Float64]](None))
         return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self:
+        return self.partial_fit[input_dtype=Self.dtype](
+            X, y, classes, sample_weight=Optional[List[Float64]](sample_weight.copy()),
+        )
 
     def predict(self, X: Self.Input) raises -> Self.Target:
         return self.predict[input_dtype=Self.dtype](X)

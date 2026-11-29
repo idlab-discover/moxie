@@ -107,6 +107,7 @@ each tuned strategy against scikit-learn.
 
 OutputCode accepts a caller-owned native random stream through a
 [fit overload](output_code.md#configuration-and-learned-state).
-OvR supports [routing sample weights into batch fit](one_vs_rest.md#batch-fit-metadata).
+OvR supports routing sample weights into [batch fit](one_vs_rest.md#batch-fit-metadata)
+and [incremental fit](one_vs_rest.md#incremental-fit-metadata).
 Sparse inputs, other metadata routing, bindings and serialization remain outside
 the supported scope.

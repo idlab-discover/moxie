@@ -128,6 +128,71 @@ def check_metadata[dtype: DType]() raises:
     print(dtype, "multilabel")
     print_result(fresh, X)
 
+    # Incremental routing uses its own request, independent of ordinary fit.
+    var online = clone(fresh)
+    var classes = nm.zeros[DType.int64](Shape(3))
+    for k in range(3):
+        classes[Item(k)] = y.item(2 - k)
+    var X_first = nm.zeros[dtype](Shape(2, 3))
+    var y_first = nm.zeros[DType.int64](Shape(2))
+    var X_next = nm.zeros[dtype](Shape(4, 3))
+    var y_next = nm.zeros[DType.int64](Shape(4))
+    for i in range(6):
+        if i < 2:
+            y_first[Item(i)] = y.item(i)
+            for f in range(3):
+                X_first[Item(i, f)] = X.item(i, f)
+        else:
+            y_next[Item(i - 2)] = y.item(i)
+            for f in range(3):
+                X_next[Item(i - 2, f)] = X.item(i, f)
+
+    var first_weights = Dict[String, List[Float64]]()
+    first_weights["sample_weight"] = [1.0, 2.0]
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = online.partial_fit(X_first, y_first, classes.copy(), metadata=first_weights)
+    assert_false(online.__sklearn_is_fitted__())
+    _ = online.estimator.set_partial_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = online.partial_fit(X_first, y_first, classes.copy(), metadata=first_weights)
+    _ = online.estimator.set_partial_fit_request(sample_weight=True)
+    online = clone(online)
+    _ = online.partial_fit(X_first, y_first, classes.copy(), metadata=first_weights)
+    print(dtype, "incremental-first")
+    print_result(online, X)
+
+    var before = online.predict_proba(X)
+    bad = Dict[String, List[Float64]]()
+    bad["sample_weight"] = [1.0]
+    with assert_raises(contains="sample_weight"):
+        _ = online.partial_fit(X_next, y_next, metadata=bad)
+    assert_equal(online.predict_proba(X).item(0, 0), before.item(0, 0))
+    assert_equal(online.estimators_[0].estimator().class_count_.item(1), 1.0)
+    assert_equal(online.estimators_[2].estimator().class_count_.item(1), 0.0)
+
+    _ = online.estimator.set_partial_fit_request(sample_weight=String("batch"))
+    var next_weights = Dict[String, List[Float64]]()
+    next_weights["batch"] = [4.0, 3.0, 5.0, 8.0]
+    with assert_raises(contains="unexpected metadata"):
+        _ = online.partial_fit(X_next, y_next, metadata=first_weights)
+    _ = online.partial_fit(X_next, y_next, metadata=next_weights)
+    print(dtype, "incremental-next")
+    print_result(online, X)
+
+    _ = online.partial_fit(X_next, y_next, metadata=empty)
+    print(dtype, "incremental-unweighted")
+    print_result(online, X)
+
+    for i in range(6):
+        indicators[Item(i, 2)] = Int64(i % 3 == 2)
+    _ = online.fit(X, indicators)
+    var indicator_weights = Dict[String, List[Float64]]()
+    indicator_weights["batch"] = aliased_weights["training"].copy()
+    _ = online.partial_fit(X, indicators, metadata=indicator_weights)
+    assert_true(online.multilabel_())
+    print(dtype, "incremental-multilabel")
+    print_result(online, X)
+
 
 def print_result[dtype: DType](
     model: OneVsRestClassifier[MultinomialNB[NumericDomain[DType.int64], dtype], dtype],

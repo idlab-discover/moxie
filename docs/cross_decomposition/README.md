@@ -52,9 +52,9 @@ All four retain feature names from [named dense inputs](#named-dense-inputs).
 Supervised Pipeline and FrozenEstimator can route prediction copy requests.
 Direct calls and supervised Pipelines ending in PLSRegression, PLSCanonical,
 or CCA can [select a native projection container at runtime](#runtime-output-selection).
-Pipeline routes terminal transform copy requests for `transform` when the
-prefix supplies the mutable intermediate. Routing that terminal request
-through `transform_output` and selecting pandas output require shared support.
+Pipeline routes terminal transform copy requests for `transform` and
+`transform_output` when the prefix supplies the mutable intermediate.
+Pandas output requires shared support.
 The native estimators accept dense inputs and use
 the native model container for persistence.
 

@@ -23,6 +23,7 @@ from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider, FitWeightRouter, MetadataRequest,
     InverseTransformCopyRequestProvider, MutableTransformCopyRequestProvider,
+    MutableTransformOutputCopyRequestProvider,
     PredictCopyRequestProvider,
     SampleWeightRequest, TransformCopyRequestProvider,
 )
@@ -424,6 +425,7 @@ struct Pipeline[
   _OutputProjectionCopyRoutingPipeline where conforms_to(E, ConfigurableTransformOutput) and (
       conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
       or conforms_to(E, _OutputProjectionCopyRoutingPipeline)
+      or conforms_to(E, MutableTransformOutputCopyRequestProvider)
   ),
   _LabeledProjectionCopyRoutingPipeline where conforms_to(E, LabeledTransformer) and (
       conforms_to(E, _LabeledProjectionCopyRoutingPipeline) or (
@@ -1103,7 +1105,7 @@ struct Pipeline[
     def transform_output(
         self, X: Self.Input, *, metadata: Dict[String, Bool],
     ) raises -> Self.TransformOutput where conforms_to(Self, _OutputProjectionCopyRoutingPipeline):
-        """Route prefix copy requests and return the selected final output."""
+        """Route copy requests and return the selected final output."""
         if len(metadata) == 0:
             return self.transform_output(X)
         check_is_fitted(self)
@@ -1118,11 +1120,15 @@ struct Pipeline[
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _OutputProjectionCopyRoutingPipeline):
-        var unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        var prefix_unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        var final_unset = False
         comptime if conforms_to(Self.E, _OutputProjectionCopyRoutingPipeline):
-            var final_unset = self.estimator._resolve_output_projection_copy(metadata, accepted, requests)
-            return unset or final_unset
-        return unset
+            final_unset = self.estimator._resolve_output_projection_copy(metadata, accepted, requests)
+        elif conforms_to(Self.E, MutableTransformOutputCopyRequestProvider):
+            final_unset = _resolve_copy_request(
+                self.estimator.get_transform_request(), metadata, accepted, requests,
+            )
+        return prefix_unset or final_unset
 
     def _project_output_with_copy(
         self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
@@ -1133,8 +1139,12 @@ struct Pipeline[
             comptime if conforms_to(Self.E, _OutputProjectionCopyRoutingPipeline):
                 check_is_fitted(self.estimator)
                 return self.estimator._project_output_with_copy(final_input, requests, index)
-            else:
-                return self.estimator.transform_output(final_input)
+            elif conforms_to(Self.E, MutableTransformOutputCopyRequestProvider):
+                var copy = requests[index]
+                index += 1
+                if copy:
+                    return self.estimator.transform_output(final_input, copy=copy)
+            return self.estimator.transform_output(final_input)
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 

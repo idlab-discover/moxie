@@ -104,6 +104,19 @@ def check_routed_projections(records):
                 )
                 np.testing.assert_array_equal(query, x)
 
+            last = load_reference_with_output().PLSRegression(2)
+            last.set_output(transform="pandas").set_transform_request(copy="pls_copy")
+            inner = scaler().set_transform_request(copy="inner_copy")
+            reference = pipeline.make_pipeline(scaler(), pipeline.make_pipeline(inner, last)).fit(x, y)
+            query = x.copy()
+            table = reference.transform(query, inner_copy=True, pls_copy=False)
+            assert table.columns.tolist() == ["plsregression0", "plsregression1"]
+            np.testing.assert_allclose(
+                records[f"RoutedPLSOutput_{x.dtype}"], table.to_numpy().ravel(),
+                rtol=tolerance, atol=tolerance,
+            )
+            np.testing.assert_array_equal(query, x)
+
         x, y = fixture(np.float64, 0)
         last = load_reference_with_output().PLSRegression(2)
         last.set_output(transform="pandas").set_transform_request(copy="pls_copy")
@@ -113,7 +126,7 @@ def check_routed_projections(records):
         np.testing.assert_allclose(
             records["RoutedPLSTable"], table.to_numpy().ravel(), rtol=1e-10, atol=1e-10,
         )
-    print(f"PASS pinned routed PLS projection parity with {REVISION} (five projections)")
+    print(f"PASS pinned routed PLS projection parity with {REVISION} (seven projections)")
 
 
 def main(runner):

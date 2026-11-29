@@ -14,7 +14,7 @@ from std.math import sqrt, isfinite, isnan
 import numojo as nm
 from numojo import NDArray, Shape
 from mojo_linalg import svd, SVDFactor
-from moxie.base import ConfigurableTransformOutput, LabeledTransformer
+from moxie.base import LabeledTransformer
 from moxie._feature_metadata import (
     EstimatorClassName,
     FeatureNamesOut,
@@ -25,7 +25,7 @@ from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider,
     MetadataRequest,
     MetadataRequestUpdate,
-    MutableTransformCopyRequestProvider,
+    MutableTransformOutputCopyRequestProvider,
     PredictCopyRequestProvider,
     SampleWeightRequest,
     SampleWeightUpdate,
@@ -1020,7 +1020,6 @@ def fit_two_block(
 
 
 struct _PLS[flavor: Int, dtype: DType = DType.float64](
-    ConfigurableTransformOutput,
     Copyable,
     CrossDecompositionTransformer,
     EstimatorClassName,
@@ -1029,7 +1028,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     InputFeatureCount,
     LabeledTransformer,
     Movable,
-    MutableTransformCopyRequestProvider,
+    MutableTransformOutputCopyRequestProvider,
     PLSPredictor,
     PredictCopyRequestProvider,
 ):

@@ -216,8 +216,14 @@ def run_cases[dtype: DType]() raises:
         elif kind == "dense_direction":
             var x = vector[dtype](String(fields[1]))
             var y = vector[dtype](String(fields[2]))
-            var features = array(x, [len(x)])
-            var target = array(y, [len(y)])
+            var x_shape: List[Int] = [len(x)]
+            var y_shape: List[Int] = [len(y)]
+            if fields[4] == "true":
+                x_shape.append(1)
+            if fields[5] == "true":
+                y_shape.append(1)
+            var features = array(x, x_shape)
+            var target = array(y, y_shape)
             if fields[3] == "error":
                 with assert_raises(contains="inconsistent numbers of samples"):
                     _ = check_increasing(features, target)

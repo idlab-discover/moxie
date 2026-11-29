@@ -99,6 +99,23 @@ Float64 comparisons use absolute and relative tolerances of 1e-12 for
 reduction and platform math rounding. Native contracts cover typed and
 strided inputs, unfitted prediction, cloning, parameter changes, and refits.
 
+The [regression gallery notebook](../../../notebooks/ensemble/plot_hgbt_regression.ipynb)
+uses synthetic electricity data to compare stage budgets, early stopping,
+missing values, quantile predictions, and chronological cross-validation.
+The [monotonic constraints notebook](../../../notebooks/ensemble/plot_monotonic_constraints.ipynb)
+checks prediction directions and named-table inputs with positional constraints.
+Both notebooks include plots and parity tables. To rerun them with the exact
+reference, build the family oracle with `pixi run ensemble-prepare-oracle` and
+put its site-packages first on the notebook kernel's import path.
+
+```sh
+oracle_site="$(families/ensemble/builds/oracle-env/bin/python -c \
+  'import sysconfig; print(sysconfig.get_path("purelib"))')"
+PYTHONPATH="$oracle_site" OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  pixi run -e notebooks notebooks notebooks/ensemble/plot_hgbt_regression.ipynb \
+  notebooks/ensemble/plot_monotonic_constraints.ipynb
+```
+
 The fit reuses the private bin mapper, grower and loss components. It updates
 the training raw predictions using the grower's leaf partitions and scores
 the holdout using binned traversal. Prediction traverses the fitted raw

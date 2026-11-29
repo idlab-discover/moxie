@@ -97,6 +97,37 @@ requests unset.
 Archives with runtime table output use version 5 for PLS and CCA and
 version 3 for PLSSVD. Earlier versions restore the default dense output.
 
+## Mixed dense array dtypes
+
+For direct calls with dense arrays, the estimator's dtype parameter is the X
+dtype. The target of `fit`, `fit_inplace`, paired `fit_transform` and paired
+`transform` can independently be Float32 or Float64. This includes the paired
+table and runtime-selected output methods. Generic composition traits and
+named-input overloads use the estimator's declared target dtype.
+
+```mojo
+# X is NDArray[DType.float32] and y is NDArray[DType.float64].
+var model = PLSRegression[DType.float32](n_components=2, copy=False)
+var scores = model.fit_inplace(X, y).transform(X, y)
+```
+
+With `copy=False`, in-place fitting writes the Float64 workspace back to
+each Float64 block independently. Float32 blocks retain their original values
+because fitting converts them to Float64. Ordinary `fit` borrows both
+inputs. All projections return Float64 scores. PLSRegression, PLSCanonical
+and CCA normalize each block in its input dtype during inference and
+write both normalized blocks back with `transform(X, y, copy=False)`.
+PLSSVD projects in Float64 and borrows both inputs during inference.
+
+The mixed-dtype parity check covers both dtype orders, rank-one and rank-two
+targets, copy settings, output modes and failed fit preservation. The oracle
+uses scikit-learn's copying fit for Mojo's borrowing fit path.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/mixed_dtypes.mojo -o builds/cross_decomposition_mixed_dtypes
+python tests/cross_decomposition/mixed_dtypes_parity.py builds/cross_decomposition_mixed_dtypes
+```
+
 ## Named dense inputs
 
 ```mojo

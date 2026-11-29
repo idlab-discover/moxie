@@ -428,7 +428,9 @@ def _fit_native_component[
                 var native_weights = sample_weight.tolist()
                 _ = model.fit(X, target, sample_weight=rebind[E.SampleWeight](native_weights))
             elif E.SampleWeight == NDArray[DType.float32]:
-                var narrow = sample_weight.astype[DType.float32]()
+                if sample_weight.ndim != 1 or sample_weight.shape[0] != rows:
+                    raise Error("ValueError: sample weights must be a vector with one value per sample")
+                var narrow = _narrow_weights(sample_weight)
                 _ = model.fit(X, target, sample_weight=rebind[E.SampleWeight](narrow))
             else:
                 comptime assert E.SampleWeight == NDArray[DType.float64], (
@@ -450,7 +452,7 @@ def _validate_incremental_weights(weights: NDArray[DType.float64], rows: Int) ra
             raise Error("ValueError: sample weights must be finite")
 
 
-def _narrow_incremental_weights(weights: NDArray[DType.float64]) raises -> NDArray[DType.float32]:
+def _narrow_weights(weights: NDArray[DType.float64]) raises -> NDArray[DType.float32]:
     # NuMojo's vectorized astype reads consecutive physical elements.
     var narrow = (
         weights.astype[DType.float32]()
@@ -1074,7 +1076,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         _features(X, self.n_features_in_)
         _validate_incremental_weights(sample_weight, X.shape[0])
         comptime if Self.E.PartialFitWeight == NDArray[DType.float32]:
-            var weights = _narrow_incremental_weights(sample_weight)
+            var weights = _narrow_weights(sample_weight)
             self._partial_fit[weighted=True](X, y, weights)
         else:
             comptime assert Self.E.PartialFitWeight == Self.PartialFitWeight, (
@@ -1739,7 +1741,7 @@ struct MultiOutputClassifier[
             var weights = sample_weight.tolist()
             self._partial_fit[weighted=True](X, y, classes, weights)
         elif Self.E.PartialFitWeight == NDArray[DType.float32]:
-            var weights = _narrow_incremental_weights(sample_weight)
+            var weights = _narrow_weights(sample_weight)
             self._partial_fit[weighted=True](X, y, classes, weights)
         else:
             comptime assert Self.E.PartialFitWeight == Self.PartialFitWeight, (

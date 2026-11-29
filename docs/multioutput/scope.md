@@ -88,7 +88,10 @@ original sample order.
   Float64. Its ordinary fit instead follows NumPy promotion of the feature
   and target dtypes. Mojo components use one static feature dtype.
   Wrapper sample weights are Float64 and are narrowed for Float32-weight
-  components. Classifier wrappers also accept components with List[Float64]
+  components. Narrowing preserves logical sample order for strided weight
+  vectors in fit and partial fit. Noncontiguous vectors are materialized
+  before conversion, and values must be finite in the component dtype.
+  Classifier wrappers also accept components with List[Float64]
   weights, validating the wrapper weights as a vector before conversion.
   Independent classifiers honor the fitted probability-column order of
   components implementing `ClassifierClasses`. Other components must use sorted

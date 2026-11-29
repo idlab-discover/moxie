@@ -31,6 +31,11 @@ Run `python tests/multioutput/parity.py --strided-responses` after building
 `test_responses` to compare skipped and reversed Float32 probability and
 decision views with Float64 wrapper outputs, including the out-of-fold
 decisions used to train the next chain link. These fixture values match exactly.
+Run `python tests/multioutput/parity.py --strided-fit-weights` after building
+`test_strided_fit_weights`. It checks all four wrappers with Float32 Ridge
+components and stepped or reversed Float64 sample weights. Labels match
+exactly. Predictions and decisions use `rtol=2e-5` and `atol=2e-6` for
+Float32 arithmetic and differences in chain augmentation dtype.
 Weighted GaussianNB uses 1e-12 for differences in accumulation order and
 log-probability normalization. The same bound covers incremental GaussianNB
 and GaussianNB chain CV with native List labels. Parallel parity covers weighted

@@ -13,11 +13,12 @@ REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
 def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
            nested_fit_metadata=False, fit_params=False, partial_fit_params=False,
-           probability_availability=False, boolean_targets=False, strided_responses=False):
+           probability_availability=False, boolean_targets=False, strided_responses=False,
+           strided_fit_weights=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
-    from sklearn.linear_model import _logistic
+    from sklearn.linear_model import _logistic, _ridge
     from sklearn.model_selection import _split, _validation
     from sklearn.model_selection import KFold, StratifiedKFold
     from sklearn.pipeline import make_pipeline, __file__ as pipeline_source
@@ -36,6 +37,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         ('sklearn/multioutput.py', path),
         ('sklearn/pipeline.py', Path(pipeline_source)),
         ('sklearn/linear_model/_logistic.py', Path(_logistic.__file__)),
+        ('sklearn/linear_model/_ridge.py', Path(_ridge.__file__)),
         ('sklearn/model_selection/_split.py', Path(_split.__file__)),
         ('sklearn/model_selection/_validation.py', Path(_validation.__file__)),
         ('sklearn/naive_bayes.py', Path(naive_bayes_source)),
@@ -58,6 +60,32 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     spec = importlib.util.spec_from_file_location('sklearn.multioutput', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if strided_fit_weights:
+        from sklearn.linear_model import Ridge, RidgeClassifier
+
+        X = np.arange(6, dtype=np.float32).reshape(-1, 1)
+        y = np.array([[0, 0], [2, 1], [1, 0], [3, 3], [4, 2], [3, 6]], dtype=np.float32)
+        labels = np.array([[0, 0], [0, 1], [1, 0], [1, 1], [0, 1], [1, 1]])
+        storage = np.zeros(20)
+        stepped = storage[3:15:2]
+        reversed_weights = storage[12:0:-2]
+        stepped[:] = reversed_weights[:] = [1, 4, 2, 8, 3, 6]
+        regression = module.MultiOutputRegressor(Ridge(alpha=0.5))
+        regression_chain = module.RegressorChain(Ridge(alpha=0.5), order=[1, 0])
+        classifier = module.MultiOutputClassifier(RidgeClassifier(alpha=0.5))
+        with config_context(enable_metadata_routing=True):
+            classification_chain = module.ClassifierChain(
+                RidgeClassifier(alpha=0.5).set_fit_request(sample_weight=True),
+                order=[1, 0], chain_method='decision_function',
+            )
+            classification_chain.fit(X, labels, sample_weight=reversed_weights)
+        print(json.dumps({
+            'independent_regression': regression.fit(X, y, sample_weight=stepped).predict(X).ravel().tolist(),
+            'chain_regression': regression_chain.fit(X, y, sample_weight=reversed_weights).predict(X).ravel().tolist(),
+            'independent_labels': classifier.fit(X, labels, sample_weight=stepped).predict(X).ravel().tolist(),
+            'chain_decisions': classification_chain.decision_function(X).ravel().tolist(),
+        }))
+        return
     if strided_responses:
         from sklearn.base import BaseEstimator, ClassifierMixin
 
@@ -1206,6 +1234,7 @@ if __name__ == '__main__':
             probability_availability='--probability-availability' in sys.argv,
             boolean_targets='--boolean-targets' in sys.argv,
             strided_responses='--strided-responses' in sys.argv,
+            strided_fit_weights='--strided-fit-weights' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
@@ -1232,6 +1261,7 @@ if __name__ == '__main__':
             ('--partial-fit-params', 'test_partial_fit_params', 'partial_fit parameters'),
             ('--probability-availability', 'test_probability_availability', 'probability availability'),
             ('--boolean-targets', 'test_boolean_targets', 'Boolean targets'),
+            ('--strided-fit-weights', 'test_strided_fit_weights', 'strided fit weights'),
         ]:
             if flag not in sys.argv:
                 continue
@@ -1245,7 +1275,7 @@ if __name__ == '__main__':
             for line in output.splitlines():
                 key, value = line.split()
                 actual.setdefault(key, []).append(float(value))
-            if flag in ('--boolean-targets', '--probability-availability'):
+            if flag in ('--boolean-targets', '--probability-availability', '--strided-fit-weights'):
                 assert actual.keys() == reference.keys(), (actual.keys(), reference.keys())
                 for key, expected in reference.items():
                     tolerance = None
@@ -1255,6 +1285,9 @@ if __name__ == '__main__':
                         # StandardScaler moments, SVC responses and logarithms
                         # can differ in their floating-point operation order.
                         tolerance = (1e-10, 1e-12)
+                    if flag == '--strided-fit-weights' and key != 'independent_labels':
+                        # Float32 Ridge arithmetic and the chains' static augmentation dtype.
+                        tolerance = (2e-5, 2e-6)
                     if tolerance is not None:
                         relative, absolute = tolerance
                         assert len(actual[key]) == len(expected), key

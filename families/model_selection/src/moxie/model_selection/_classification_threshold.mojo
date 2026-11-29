@@ -14,6 +14,7 @@ from moxie.base import (
     ProbabilityAvailability, ProbabilityPredictor, WeightedSupervisedEstimator, clone,
 )
 from moxie.metrics._classification import accuracy_score
+from moxie.metrics._ranking import average_precision_score, roc_auc_score
 from moxie.model_selection._base import CrossValidator
 from moxie.model_selection._classification_scoring import _score_labels, _score_partition
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
@@ -938,6 +939,51 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
 
 
     @staticmethod
+    def _score_ranking_at_cutoff[average_precision: Bool](
+        y: Self.Target, predicted: Self.Prediction,
+        weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        # Preserve prediction order and ties before converting to floating-point scores.
+        comptime if Self._UsesList:
+            ref labels = rebind[List[Self._ListLabel]](predicted)
+            var scores = NDArray[DType.float64](Shape(len(labels)))
+            var pivot = labels[0].copy()
+            for row in range(len(labels)):
+                scores[Item(row)] = Float64(Int(labels[row] > pivot) - Int(labels[row] < pivot))
+            comptime if Self._ListLabel == Int:
+                return Self._rank_cutoff[average_precision](rebind[List[Int]](y), scores, weights)
+            else:
+                comptime dtype = Self.ClassLabelDType
+                var actual = _list_label_vector(rebind[List[Scalar[dtype]]](y))
+                return Self._rank_cutoff[average_precision](actual, scores, weights)
+        else:
+            ref labels = rebind[Self._Labels](predicted)
+            var scores = NDArray[DType.float64](labels.shape)
+            var pivot = labels[Item(0)]
+            for row in range(labels.size):
+                var label = labels[Item(row)]
+                scores[Item(row)] = Float64(Int(label > pivot) - Int(label < pivot))
+            return Self._rank_cutoff[average_precision](rebind[Self._Labels](y), scores, weights)
+
+    @staticmethod
+    def _rank_cutoff[average_precision: Bool, dtype: DType](
+        y: NDArray[dtype], scores: NDArray[DType.float64], weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        comptime if average_precision:
+            return average_precision_score(y, scores, sample_weight=weights)
+        else:
+            return roc_auc_score(y, scores, sample_weight=weights)
+
+    @staticmethod
+    def _rank_cutoff[average_precision: Bool](
+        y: List[Int], scores: NDArray[DType.float64], weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        comptime if average_precision:
+            return average_precision_score(y, scores, sample_weight=weights)
+        else:
+            return roc_auc_score(y, scores, sample_weight=weights)
+
+    @staticmethod
     def _score_partition_at_cutoff[metric: StaticString](
         y: Self.Target, predicted: Self.Prediction,
         weights: Optional[NDArray[DType.float64]],
@@ -1230,21 +1276,38 @@ struct TunedThresholdClassifierCV[
             if name == metric:
                 return Self._Fixed._score_partition_at_cutoff[metric], self._pos_label.copy()
 
+        if (
+            name == "roc_auc" or name == "roc_auc_ovr" or name == "roc_auc_ovo"
+            or name == "roc_auc_ovr_weighted" or name == "roc_auc_ovo_weighted"
+        ):
+            comptime if conforms_to(Self.E, NumericClassifierClasses):
+                return Self._Fixed._score_ranking_at_cutoff[False], self._pos_label.copy()
+            else:
+                raise Error(t"ValueError: scorer '{name}' requires numeric predicted labels")
+        if name == "average_precision":
+            comptime if conforms_to(Self.E, NumericClassifierClasses):
+                return Self._Fixed._score_ranking_at_cutoff[True], self._named_positive_label(name)
+            else:
+                raise Error(t"ValueError: scorer '{name}' requires numeric positive label 1")
+
         comptime metrics: InlineArray[StaticString, 4] = ["precision", "recall", "f1", "jaccard"]
         comptime averages: InlineArray[StaticString, 3] = ["macro", "micro", "weighted"]
         comptime for metric in metrics:
             if name == metric:
-                comptime if conforms_to(Self.E, NumericClassifierClasses):
-                    var positive = rebind[Self._Label](Scalar[Self.ClassLabelDType](1))
-                    if self._pos_label and self._pos_label.value() != positive:
-                        raise Error(t"ValueError: scorer '{name}' requires pos_label=1")
-                    return Self._Fixed._score_labels_at_cutoff[metric, "binary"], Optional(positive)
-                else:
-                    raise Error(t"ValueError: scorer '{name}' requires numeric positive label 1")
+                return Self._Fixed._score_labels_at_cutoff[metric, "binary"], self._named_positive_label(name)
             comptime for average in averages:
                 if name == metric + "_" + average:
                     return Self._Fixed._score_labels_at_cutoff[metric, average], self._pos_label.copy()
         raise Error(t"ValueError: unsupported threshold scorer '{name}'")
+
+    def _named_positive_label(self, name: String) raises -> Optional[Self._Label]:
+        comptime if conforms_to(Self.E, NumericClassifierClasses):
+            var positive = rebind[Self._Label](Scalar[Self.ClassLabelDType](1))
+            if self._pos_label and self._pos_label.value() != positive:
+                raise Error(t"ValueError: scorer '{name}' requires pos_label=1")
+            return Optional(positive)
+        else:
+            raise Error(t"ValueError: scorer '{name}' requires numeric positive label 1")
 
     def _folds(self, X: Self.Input, y: Self.Target, count: Int) raises -> List[IndexSplit]:
         var samples = rebind[NDArray[Self._Fixed._InputDType]](X).shape[0]

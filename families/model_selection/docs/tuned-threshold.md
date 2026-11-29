@@ -66,6 +66,12 @@ Use the unsuffixed names `"precision"`, `"recall"`, `"f1"` and `"jaccard"` for
 binary averaging with positive label `1` (or `True` for Boolean targets).
 These names accept `score_weights` and require the positive label to be a
 fitted class. Use a typed callback to score a different positive class.
+For numeric labels, `"roc_auc"` and the `roc_auc_ovr`, `roc_auc_ovo`,
+`roc_auc_ovr_weighted` and `roc_auc_ovo_weighted` aliases share the
+binary ROC AUC objective. `"average_precision"` uses positive label `1`
+and requires that label among the fitted classes. These objectives accept
+`score_weights` and rank the hard predictions at each cutoff by numeric label
+order, matching scikit-learn's threshold scorer.
 The unweighted names are `positive_likelihood_ratio`,
 `neg_negative_likelihood_ratio`, `adjusted_mutual_info_score`,
 `adjusted_rand_score`, `completeness_score`, `fowlkes_mallows_score`,

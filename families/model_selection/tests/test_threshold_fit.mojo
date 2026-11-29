@@ -192,17 +192,23 @@ def named_scoring_cases(
         assert_equal(model.best_score_(), fitted_score)
 
     var cutoff = model.best_threshold_()
-    var invalid_names: List[String] = ["not_a_scorer", "roc_auc"]
-    for invalid in invalid_names:
-        params.scoring = invalid.copy()
-        _ = model.set_params(params)
-        with assert_raises(contains="unsupported threshold scorer"):
-            _ = model.fit(X, y)
-        assert_equal(model.best_threshold_(), cutoff)
+    params.scoring = "not_a_scorer"
+    _ = model.set_params(params)
+    with assert_raises(contains="unsupported threshold scorer"):
+        _ = model.fit(X, y)
+    assert_equal(model.best_threshold_(), cutoff)
 
     params.scoring = "f1"
     with assert_raises(contains="requires numeric positive label 1"):
         _ = model.set_params(params).fit(X, y)
+
+    params.scoring = "average_precision"
+    with assert_raises(contains="requires numeric positive label 1"):
+        _ = model.set_params(params).fit(X, y)
+    params.scoring = "roc_auc"
+    with assert_raises(contains="requires numeric predicted labels"):
+        _ = model.set_params(params).fit(X, y)
+    assert_equal(model.best_threshold_(), cutoff)
 
 
 def binary_scoring_cases(
@@ -225,6 +231,22 @@ def binary_scoring_cases(
         var labels = model.predict(X)
         for row in range(y.size):
             print(key + "_refit", response[Item(row, 0)])
+            print(key + "_predict", Int(labels[Item(row)] == 1))
+
+    var ranking_names: List[String] = [
+        "roc_auc", "roc_auc_ovr", "roc_auc_ovo", "roc_auc_ovr_weighted",
+        "roc_auc_ovo_weighted", "average_precision",
+    ]
+    for name in ranking_names:
+        params.scoring = name.copy()
+        _ = model.set_params(params).fit(X, y, score_weights=weights.copy())
+        var key = "named_" + name
+        emit(key, model.cv_results_(), model.best_threshold_(), model.best_score_())
+        var response = model.predict_proba(X)
+        var labels = model.predict(X)
+        var column = 0 if name == "average_precision" else 1
+        for row in range(y.size):
+            print(key + "_refit", response[Item(row, column)])
             print(key + "_predict", Int(labels[Item(row)] == 1))
 
     var predictions = model.predict(X)
@@ -444,6 +466,16 @@ def decision_case(folds: List[IndexSplit]) raises:
     for row in range(len(x)):
         print("pairwise_f1_refit", averaged_response[Item(row)])
         print("pairwise_f1_predict", Int(averaged_predictions[row] == 7))
+
+    var params_averaged = averaged.get_params()
+    params_averaged.scoring = "roc_auc"
+    _ = averaged.set_params(params_averaged).fit(gram, labels)
+    emit("pairwise_auc", averaged.cv_results_(), averaged.best_threshold_(), averaged.best_score_())
+    var ranked_response = averaged.decision_function(gram)
+    var ranked_predictions = averaged.predict(gram)
+    for row in range(len(x)):
+        print("pairwise_auc_refit", ranked_response[Item(row)])
+        print("pairwise_auc_predict", Int(ranked_predictions[row] == 7))
 
 
 def mixed_dtype_case() raises:

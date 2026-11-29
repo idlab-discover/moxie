@@ -96,12 +96,14 @@ def ints(values):
 
 
 UNSCORED_CLASSIFIER_FIXTURE = '''
-from moxie.base import ProbabilityPredictor, SupervisedEstimator, SupervisedScorer
+from moxie.base import Predictor, ProbabilityPredictor, SupervisedEstimator, SupervisedScorer
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 
 @fieldwise_init
-struct UnscoredClassifier(SupervisedEstimator, ProbabilityPredictor, Copyable):
+struct UnscoredClassifier[can_predict: Bool = True](
+    SupervisedEstimator, ProbabilityPredictor where can_predict, Copyable,
+):
     comptime Model = LabelPropagation[DType.float64]
     comptime Input = Self.Model.Input
     comptime Target = Self.Model.Target
@@ -131,26 +133,34 @@ struct UnscoredClassifier(SupervisedEstimator, ProbabilityPredictor, Copyable):
         _ = self.model.fit(X, y)
         return self
 
-    def predict(self, X: Self.Input) raises -> Self.Prediction:
+    def predict(self, X: Self.Input) raises -> Self.Prediction where Self.can_predict:
         return self.model.predict(X)
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         return self.model.predict_proba(X)
 
-def unscored_classes(base: UnscoredClassifier) raises -> UnscoredClassifier.Target:
+def unscored_classes(base: UnscoredClassifier[]) raises -> UnscoredClassifier[].Target:
     return base.model.get_classes()
 
-comptime UnscoredSelfTraining = SelfTrainingClassifier[NumericClassifierAdapter[UnscoredClassifier]]
+comptime UnscoredSelfTraining = SelfTrainingClassifier[NumericClassifierAdapter[UnscoredClassifier[]]]
 
 def unscored_training_classes(base: UnscoredSelfTraining) raises -> UnscoredSelfTraining.Target:
     return base.get_classes()
+
+comptime ProbabilityOnlyClassifier = UnscoredClassifier[False]
+
+def probability_only_classes(base: ProbabilityOnlyClassifier) raises -> ProbabilityOnlyClassifier.Target:
+    return base.model.get_classes()
+
+def probability_only_proba(base: ProbabilityOnlyClassifier, X: ProbabilityOnlyClassifier.Input) raises -> ProbabilityOnlyClassifier.Probabilities:
+    return base.predict_proba(X)
 '''
 
 
 def unscored_classifier_cases(training, graph):
     from sklearn.base import BaseEstimator
 
-    class UnscoredClassifier(BaseEstimator):
+    class ProbabilityOnlyClassifier(BaseEstimator):
         def __init__(self, gamma=2.0):
             self.gamma = gamma
 
@@ -159,11 +169,12 @@ def unscored_classifier_cases(training, graph):
             self.classes_ = self.model_.classes_
             return self
 
-        def predict(self, X):
-            return self.model_.predict(X)
-
         def predict_proba(self, X):
             return self.model_.predict_proba(X)
+
+    class UnscoredClassifier(ProbabilityOnlyClassifier):
+        def predict(self, X):
+            return self.model_.predict(X)
 
     X = np.array([[-2.], [-1.9], [-1.8], [1.8], [1.9], [2.]])
     query = np.array([[-1.5], [-0.2], [0.2], [1.5]])
@@ -208,6 +219,42 @@ def unscored_classifier_cases(training, graph):
     ]
     yield name, '\n'.join(lines)
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
+    yield probability_only_classifier_case(training, ProbabilityOnlyClassifier, X, query, targets)
+
+
+def probability_only_classifier_case(training, base, X, query, targets):
+    fitted = training.SelfTrainingClassifier(base()).fit(X, targets)
+    assert not hasattr(fitted, 'predict')
+    assert not hasattr(fitted, 'score')
+    assert fitted.termination_condition_ == 'all_labeled'
+    name = 'self_training_with_probability_only_classifier'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    lines += [
+        '    var estimator = ProbabilityOnlyClassifier(LabelPropagation(gamma=2.0))',
+        '    var base = NumericClassifierAdapter(estimator^, probability_only_classes, probability_only_proba)',
+        '    var model = SelfTrainingClassifier[type_of(base)](base^)',
+        '    comptime assert not conforms_to(type_of(model), Predictor)',
+        '    comptime assert not conforms_to(type_of(model), SupervisedScorer)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = model.predict_proba(query)',
+        f'    _ = model.fit(X, {ints(targets)})',
+        f'    assert_equal(model.get_classes(), {ints(fitted.classes_)})',
+        f'    assert_equal(model.n_iter_, {fitted.n_iter_})',
+        f'    assert_equal(model.labeled_iter_, {ints(fitted.labeled_iter_)})',
+        f'    assert_equal(model.termination_condition_, "{fitted.termination_condition_}")',
+        f'    var expected_labels = {ints(fitted.transduction_)}',
+        '    for i in range(len(expected_labels)):',
+        '        assert_equal(model.transduction_[i].value(), expected_labels[i])',
+    ]
+    lines += check_array('model.predict_proba(query)', fitted.predict_proba(query), 2e-9)
+    lines += [
+        '    var cloned = model.__sklearn_clone__()',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = cloned.predict_proba(query)',
+        f'    _ = cloned.fit(X, {ints(targets)})',
+    ]
+    lines += check_array('cloned.predict_proba(query)', fitted.predict_proba(query), 2e-9)
+    return name, '\n'.join(lines)
 
 
 def nested_unscored_classifier_case(training, base, X, query, targets):
@@ -1929,7 +1976,7 @@ if __name__ == '__main__':
     scope.add_argument('--integral-labels', action='store_true',
                        help='compare only typed integral-label self-training pipelines')
     scope.add_argument('--unscored-classifier', action='store_true',
-                       help='compare direct and nested self-training pipelines without scoring')
+                       help='compare self-training models with unscored and probability-only bases')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')

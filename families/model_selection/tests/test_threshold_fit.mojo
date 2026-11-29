@@ -21,13 +21,6 @@ def string_accuracy(y: StringTarget, predicted: StringTarget, weights: Weights) 
     return accuracy_score(y, predicted, sample_weight=weights)
 
 
-def numeric_accuracy(y: List[Float64], predicted: List[Float64], weights: Weights) raises -> Float64:
-    return accuracy_score(
-        array[DType.float64](y, [len(y)]),
-        array[DType.float64](predicted, [len(predicted)]), sample_weight=weights,
-    )
-
-
 def constant_objective(y: StringTarget, predicted: StringTarget, weights: Weights) raises -> Float64:
     return 1.0
 
@@ -79,6 +72,7 @@ def probability_cases(folds: List[IndexSplit]) raises:
     var single = List[IndexSplit]()
     single.append(folds[0].copy())
     var grid = array[DType.float32]([0.0, 0.27, 0.5, 0.5, 0.72, 1.0], [6])
+    named_scoring_cases(X, y, score_weights, grid)
     var explicit = TunedThresholdClassifierCV(
         GaussianNB[StringDomain](), cv=single, thresholds=grid.copy(), refit=False,
         scoring=string_accuracy, store_cv_results=True, pos_label=String("ant"),
@@ -137,6 +131,39 @@ def probability_cases(folds: List[IndexSplit]) raises:
     with assert_raises(contains="sample index out of bounds"):
         single[0].test[Item(0)] = 12
         _ = model._fit_tuned_threshold[DType.float64, True](X, y, single, string_accuracy)
+
+
+def named_scoring_cases(
+    X: NDArray[DType.float64], y: StringTarget, weights: NDArray[DType.float64],
+    grid: NDArray[DType.float32],
+) raises:
+    var model = TunedThresholdClassifierCV(
+        GaussianNB[StringDomain](), cv=StratifiedKFold(3), scoring="accuracy",
+        thresholds=grid.copy(), store_cv_results=True,
+    )
+    _ = model.fit(X, y, fit_weights=None, score_weights=weights.copy())
+    emit_predictions("named_accuracy", model, X)
+
+    var params = model.get_params()
+    params.scoring = "matthews_corrcoef"
+    _ = model.set_params(params)
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    _ = fresh.fit(X, y, fit_weights=None, score_weights=weights.copy())
+    emit_predictions("named_matthews_corrcoef", fresh, X)
+
+    params.scoring = "balanced_accuracy"
+    _ = model.set_params(params).fit(X, y, fit_weights=None, score_weights=weights.copy())
+    emit_predictions("named_balanced_accuracy", model, X)
+
+    var cutoff = model.best_threshold_()
+    var invalid_names: List[String] = ["not_a_scorer", "roc_auc"]
+    for invalid in invalid_names:
+        params.scoring = invalid.copy()
+        _ = model.set_params(params)
+        with assert_raises(contains="unsupported threshold scorer"):
+            _ = model.fit(X, y)
+        assert_equal(model.best_threshold_(), cutoff)
 
 
 def splitter_cases(
@@ -296,7 +323,7 @@ def decision_case(folds: List[IndexSplit]) raises:
     var y: List[Float64] = [-3, -3, 7, -3, 7, 7, -3, 7, -3, 7, -3, 7]
     var model = TunedThresholdClassifierCV(
         SVC(kernel="precomputed"), response_method="decision_function",
-        cv=folds, thresholds=11, scoring=numeric_accuracy, store_cv_results=True,
+        cv=folds, thresholds=11, scoring="accuracy", store_cv_results=True,
     )
     _ = model.fit(gram, y)
     emit("pairwise", model.cv_results_(), model.best_threshold_(), model.best_score_())

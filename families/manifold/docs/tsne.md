@@ -223,10 +223,13 @@ with its `matching` alias. The vector uses the input dtype and must have one
 finite, nonnegative weight per feature and a finite positive sum. Both methods
 normalize the weights once and sum the weights of unequal values in Float64.
 Exact t-SNE squares the distances before casting to Float32. Barnes–Hut
-stores selected distances in the input dtype before squaring, following the
-native dense neighbor query contract. Sklearn accepts Hamming weights when
-its auto search selects brute force. Its BallTree path raises `TypeError`
-for weights. Native Barnes–Hut uses brute force at every input width.
+also ranks and squares Hamming distances in Float64, except when the
+reference uses the parallel brute-force path. In that case the native
+query rounds each distance to the input dtype before ranking and squaring.
+This applies to unweighted and weighted Hamming. Unweighted Hamming
+uses Float64 when sklearn's auto policy selects BallTree. Sklearn's
+BallTree rejects feature weights, and Moxie supports them through its
+brute-force path at every input width.
 
 Both methods accept `metric="braycurtis"`. Exact t-SNE follows SciPy and
 divides the sum of absolute differences by `sum(abs(x + y))`. An undefined
@@ -303,12 +306,16 @@ zero distances for Jaccard and Yule and raise for the other four.
 The native kernel accumulates weighted boolean counts in Float64 in one pass
 with constant scratch space per pair. Numax's `stats.histograms.histogram2d`
 requires statically sized inputs and supplies unweighted bins.
-Barnes–Hut uses the same weighted formulas as exact t-SNE, then stores the
-selected neighbor distances in the input dtype before squaring. This matches
-sklearn's brute-force metric formulas across input widths. Sklearn always
-uses brute force for Yule and can select BallTree for the other five metrics
+Barnes–Hut uses the same weighted formulas as exact t-SNE. For weighted
+and unweighted boolean metrics it ranks and squares distances in Float64
+with any worker count, matching sklearn's BallTree and SciPy fallback
+precision. The SciPy fallback converts input rows to booleans before the
+parallel distance calculation, whose output is Float64. Sklearn always uses
+brute force for Yule and can select BallTree for the other five metrics
 on narrow inputs. BallTree rejects their weights. Native Barnes–Hut uses
-the dense brute-force query at every input width.
+the dense brute-force query at every input width. Hamming and the boolean
+metrics apply the same precision to packed and strided rows, and break
+cutoff ties by sample index.
 
 Both methods accept a native metric through
 `metric="callable", metric_params=TSNEMetricParams[dtype](distance=my_distance)`.

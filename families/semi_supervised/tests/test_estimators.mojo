@@ -1,7 +1,15 @@
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from numojo import zeros, Shape, NDArray, NDArrayStrides
+from numojo import Item, zeros, Shape, NDArray, NDArrayStrides
+from moxie.base import (
+    ClassifierMixin, DecisionFunction, LogProbabilityPredictor, Predictor,
+    ProbabilityPredictor, SupervisedEstimator, SupervisedScorer,
+)
 from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter
+from moxie.semi_supervised import NumericClassifierAdapter, SVCAdapter
+from moxie.linear_model import LogisticRegression
+from moxie.semi_supervised._numeric_adapter import _label_list
+from moxie.svm import SVC
 from moxie.semi_supervised._label_propagation import GraphClassifier
 from moxie.semi_supervised._affinity import RBFAffinity
 from moxie.semi_supervised._probability import RowNormalizer
@@ -63,7 +71,111 @@ def graph[dtype: DType, spreading: Bool]() raises:
     assert_equal(model.n_features_in_, 1)
     _ = model.predict_proba(view)
 
+def direct_svc_contract() raises:
+    var X = zeros[DType.float64](Shape(6, 1))
+    var features: List[Float64] = [-3.0, -2.8, -2.9, 3.0, 2.8, 2.9]
+    for i in range(len(features)):
+        X.unsafe_set(i, features[i])
+
+    var base = SVCAdapter(SVC[String](probability=True, random_state=42))
+    var model = SelfTrainingClassifier[type_of(base)](base^, threshold=0.0)
+    comptime assert conforms_to(type_of(model), ClassifierMixin & LogProbabilityPredictor & DecisionFunction)
+    var labels: List[Optional[String]] = [
+        String("z"), String("z"), None, String("-1"), String("-1"), None,
+    ]
+    _ = model.fit(X, labels)
+    assert_equal(model.classes_, List[String](["-1", "z"]))
+    assert_equal(model.predict(X), List[String](["z", "z", "z", "-1", "-1", "-1"]))
+    var truth = model.predict(X)
+    var tagged_truth = List[Optional[String]]()
+    for label in truth:
+        tagged_truth.append(label)
+    assert_equal(model.score(X, truth), 1.0)
+    assert_equal(model.score(X, tagged_truth), 1.0)
+    with assert_raises(contains="requires a label for every row"):
+        _ = model.score(X, labels)
+    assert_equal(model.labeled_iter_, List[Int]([0, 0, 1, 0, 0, 1]))
+
+    var disabled = SVCAdapter(SVC[String](probability=False))
+    var without_probabilities = SelfTrainingClassifier[type_of(disabled)](disabled^)
+    with assert_raises(contains="predict_proba requires probability=True"):
+        _ = without_probabilities.fit(X, labels)
+    assert_false(without_probabilities.__sklearn_is_fitted__())
+    _ = without_probabilities.set_params(max_iter=Optional[Optional[Int]](Optional(0))).fit(X, labels)
+    assert_equal(without_probabilities.predict(X), model.predict(X))
+    with assert_raises(contains="predict_proba requires probability=True"):
+        _ = without_probabilities.predict_proba(X)
+
+    var pairwise = SVCAdapter(SVC[String](kernel="precomputed", probability=True))
+    var precomputed = SelfTrainingClassifier[type_of(pairwise)](pairwise^)
+    with assert_raises(contains="requires a feature kernel"):
+        _ = precomputed.fit(zeros[DType.float64](Shape(6, 6)), labels)
+
+
+def strided_classifier_responses() raises:
+    var labels = zeros[DType.int64](Shape(4))
+    labels.unsafe_set(3, 9007199254740993)
+    labels.unsafe_set(1, -7)
+    var label_view = labels.view_with_layout(Shape(2), NDArrayStrides(-2), 3)
+    assert_equal(_label_list(label_view), List[Int]([9007199254740993, -7]))
+
+    var buffer = zeros[DType.float32](Shape(2, 4))
+    buffer.unsafe_set(1, 0.25)
+    buffer.unsafe_set(3, 0.75)
+    buffer.unsafe_set(5, 0.875)
+    buffer.unsafe_set(7, 0.125)
+    var view = buffer.view_with_layout(Shape(2, 2), NDArrayStrides(4, 2), 1)
+    var response = NumericClassifierAdapter[LogisticRegression[DType.float32]]._response(view^)
+    assert_equal(response[Item(0, 0)], 0.25)
+    assert_equal(response[Item(0, 1)], 0.75)
+    assert_equal(response[Item(1, 0)], 0.875)
+    assert_equal(response[Item(1, 1)], 0.125)
+
+
+def fit_warning_lifecycle() raises:
+    var X = zeros[DType.float64](Shape(4, 1))
+    X.unsafe_set(1, 1)
+    var partial_labels: List[Int] = [0, 1, -1, -1]
+    var full_labels: List[Int] = [0, 1, 0, 0]
+    var graph = LabelSpreading(max_iter=1)
+    assert_equal(len(graph.fit_warnings), 0)
+    _ = graph.fit(X, partial_labels)
+    assert_equal(len(graph.fit_warnings), 1)
+    assert_false(graph.converged_)
+    assert_equal(len(graph.__sklearn_clone__().fit_warnings), 0)
+    var graph_copy = graph.copy()
+    graph_copy.fit_warnings[0].message = "changed"
+    with assert_raises():
+        _ = graph.fit(X, List[Int]([0]))
+    assert_equal(graph.fit_warnings[0].message, "max_iter=1 was reached without convergence.")
+    _ = graph.set_params(max_iter=100).fit(X, partial_labels)
+    assert_true(graph.converged_)
+    assert_equal(len(graph.fit_warnings), 0)
+
+    var base = GraphClassifierAdapter[True](LabelSpreading(max_iter=1))
+    var model = SelfTrainingClassifier(base^, criterion="k_best")
+    assert_equal(len(model.fit_warnings), 0)
+    _ = model.fit(X, full_labels)
+    assert_equal(len(model.fit_warnings), 2)
+    assert_equal(model.fit_warnings[0].message, "y contains no unlabeled samples")
+    assert_equal(len(model.estimator_.value().estimator.fit_warnings), 1)
+    assert_equal(len(model.__sklearn_clone__().fit_warnings), 0)
+    var model_copy = model.copy()
+    model_copy.fit_warnings[0].message = "changed"
+    X.unsafe_set(0, Float64("nan"))
+    with assert_raises():
+        _ = model.fit(X, partial_labels)
+    assert_equal(len(model.fit_warnings), 2)
+    assert_equal(model.fit_warnings[0].message, "y contains no unlabeled samples")
+    X.unsafe_set(0, 0)
+    _ = model.set_params(k_best=2).fit(X, partial_labels)
+    assert_equal(len(model.fit_warnings), 0)
+
+
 def main() raises:
+    fit_warning_lifecycle()
+    strided_classifier_responses()
+    direct_svc_contract()
     graph[DType.float64, False]()
     graph[DType.float64, True]()
     graph[DType.float32, False]()
@@ -90,6 +202,9 @@ def main() raises:
     assert_equal(string_model.predict(X), List[String](["z", "a", "a", "z"]))
     var base = GraphClassifierAdapter(LabelPropagation(gamma=2))
     var model = SelfTrainingClassifier[type_of(base)](base.copy(), threshold=0.5)
+    comptime assert conforms_to(type_of(model), ClassifierMixin & ProbabilityPredictor)
+    comptime assert not conforms_to(type_of(model), LogProbabilityPredictor)
+    comptime assert not conforms_to(type_of(model), DecisionFunction)
     with assert_raises():
         _ = model.predict_proba(X)
     model.fit(X, List[Int]([0, 1, -1, -1]))
@@ -98,6 +213,8 @@ def main() raises:
     assert_equal(model.labeled_iter_, List[Int]([0, 0, 1, 1]))
     assert_equal(model.predict(X), List[Int]([0, 1, 1, 0]))
     assert_equal(model.score(X, [0, 1, 1, 0]), 1.0)
+    with assert_raises(contains="does not route sample_weight"):
+        _ = model.score(X, [0, 1, 1, 0], zeros[DType.float64](Shape(4)))
     assert_false(base.estimator.__sklearn_is_fitted__())
     var cloned = model.__sklearn_clone__()
     assert_false(cloned.__sklearn_is_fitted__())
@@ -128,6 +245,9 @@ def main() raises:
     assert_equal(tied.labeled_iter_, List[Int]([0, 0, 1, -1]))
     assert_equal(tied.transduction_[2].value(), 0)
     var missing = SelfTrainingClassifier()
+    comptime assert conforms_to(type_of(missing), SupervisedEstimator)
+    comptime assert not conforms_to(type_of(missing), Predictor)
+    comptime assert not conforms_to(type_of(missing), SupervisedScorer)
     with assert_raises():
         missing.fit(X, List[Int]([0, 1, -1, -1]))
     var weights = List[Float64]([1.0, 2.0, 3.0, 4.0])

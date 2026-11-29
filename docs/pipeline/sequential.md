@@ -804,6 +804,27 @@ parameter records, clone semantics and feature-name forwarding. The fitted
 query follows the final step. `fit` fits that step and `fit_transform`
 also returns its result.
 
+If the final step implements `LabeledTransformer`, use `transform_table`
+and `fit_transform_table` to get its statically typed labeled result.
+If it implements `ConfigurableTransformOutput`, use `set_output` with one of
+its supported modes, then call `transform_output` or `fit_transform_output`.
+These capabilities also forward through a nested final pipeline.
+
+```mojo
+from moxie.preprocessing import PolynomialFeatures
+
+var poly = make_pipeline(StandardScaler(), PolynomialFeatures())
+var training = poly.fit_transform_table(X)
+_ = poly.set_output(transform="table")
+var selected = poly.transform_output(X_query)
+```
+
+scikit-learn's `Pipeline.set_output` configures every step. In Moxie the
+setting selects the terminal projection container, and intermediate types
+follow the contracts of the ordinary `transform` and `fit_transform` methods.
+For PolynomialFeatures, `"table"` selects a native `ColumnTable` and
+`"default"` selects the dense array.
+
 Use `transform(X, metadata=...)` to route a `Dict[String, Bool]` to steps
 that implement `TransformCopyRequestProvider`, including steps inside nested
 pipelines. A step that implements `MutableTransformCopyRequestProvider` can

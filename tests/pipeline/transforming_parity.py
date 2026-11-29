@@ -1,4 +1,4 @@
-"""Compare routed transforms, inverse transforms and feature counts with pinned sklearn."""
+"""Compare dense and labeled pipeline projections with pinned sklearn."""
 import json
 from pathlib import Path
 import sys
@@ -13,15 +13,42 @@ import compose_parity_io as io
 
 PIPELINE = "sklearn/pipeline.py"
 PREPROCESSING = "sklearn/preprocessing/_data.py"
-hashes = io.verify_reference([PIPELINE, PREPROCESSING])
+POLYNOMIAL = "sklearn/preprocessing/_polynomial.py"
+hashes = io.verify_reference([PIPELINE, PREPROCESSING, POLYNOMIAL])
 pipeline = io.load_pinned(PIPELINE)
 scalers = io.load_pinned(PREPROCESSING)
+polynomial = io.load_pinned(POLYNOMIAL)
 io.pinned_code(pipeline.Pipeline.inverse_transform, PIPELINE)
 io.pinned_code(pipeline.Pipeline.transform, PIPELINE)
+io.pinned_code(pipeline.Pipeline.fit_transform, PIPELINE)
 io.pinned_code(pipeline.Pipeline.n_features_in_.fget, PIPELINE)
 io.pinned_code(scalers.StandardScaler.inverse_transform, PREPROCESSING)
 io.pinned_code(scalers.StandardScaler.transform, PREPROCESSING)
 io.pinned_code(scalers.MinMaxScaler.inverse_transform, PREPROCESSING)
+io.pinned_code(polynomial.PolynomialFeatures.transform, POLYNOMIAL)
+io.pinned_code(polynomial.PolynomialFeatures.get_feature_names_out, POLYNOMIAL)
+
+
+def selected_projection_cases(X):
+    features = polynomial.PolynomialFeatures()
+    tail = pipeline.make_pipeline(scalers.MinMaxScaler(), features)
+    pipe = pipeline.make_pipeline(scalers.StandardScaler(), tail)
+    query = np.array([[0, 5], [7, 0]], dtype=X.dtype)
+    training = pipe.fit_transform(X)
+    projected = pipe.transform(query)
+    assert training.dtype == projected.dtype == X.dtype
+    assert list(features.get_feature_names_out()) == ["1", "x0", "x1", "x0^2", "x0 x1", "x1^2"]
+    return {
+        "selected_default_training": training,
+        "labeled_training": training,
+        "labeled_query": projected,
+        "selected_table_training": pipeline.clone(pipe).fit_transform(X, X.copy()),
+        "selected_table_query": projected,
+        "ordinary_transform": projected,
+        "selected_default_query": projected,
+        "selected_refit_training": pipe.fit_transform(query),
+    }
+
 
 output = io.run(ROOT, BUILD / "test_transforming_pipeline", capture=True).stdout
 actual = io.parse_results(output)
@@ -46,6 +73,7 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
         "refit": fresh.inverse_transform(transformed),
         "original": pipe.inverse_transform(transformed),
     }
+    expected.update(selected_projection_cases(X))
     with config_context(enable_metadata_routing=True):
         first = scalers.StandardScaler().set_transform_request(copy="first_copy")
         last = scalers.StandardScaler().set_transform_request(copy="last_copy")
@@ -96,4 +124,4 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     "source_sha256": hashes,
     "max_abs_errors": errors,
 }, indent=2) + "\n")
-print("PASS: pinned sklearn forward and inverse transforms and exact input feature counts, Float32 and Float64")
+print("PASS: pinned sklearn forward, inverse and selected projections and exact input feature counts, Float32 and Float64")

@@ -1757,6 +1757,8 @@ struct TransformerPipeline[
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     TransformerMixin where conforms_to(E, TransformerMixin),
     TransformingPipeline where conforms_to(E, TransformerMixin),
+    LabeledTransformer where conforms_to(E, LabeledTransformer),
+    ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
     _ProjectionCopyRoutingPipeline where conforms_to(E, TransformerMixin) and (
         conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
         or conforms_to(E, TransformCopyRequestProvider) or conforms_to(E, _ProjectionCopyRoutingPipeline)
@@ -1789,6 +1791,10 @@ struct TransformerPipeline[
         Self.E.Transformed if conforms_to(Self.E, FitTransformer) else NoneType
     )
     comptime Labels where conforms_to(Self.E, FitPredictor) = Self.E.Labels
+    comptime LabeledOutput where conforms_to(Self.E, LabeledTransformer) = Self.E.LabeledOutput
+    comptime TransformOutput where conforms_to(
+        Self.E, ConfigurableTransformOutput
+    ) = Self.E.TransformOutput
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime SampleScores where conforms_to(Self.E, SampleScorer) = Self.E.SampleScores
@@ -1944,6 +1950,61 @@ struct TransformerPipeline[
                 ))
             else:
                 comptime assert False, "pipeline final step must support fit_transform or transform"
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self where conforms_to(Self.E, ConfigurableTransformOutput):
+        """Select the terminal estimator's public projection container."""
+        _ = self.estimator.set_output(transform=transform)
+        return self
+
+    def transform_output(
+        self, X: Self.Input,
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, ConfigurableTransformOutput):
+        """Transform the prefix and return the selected final output."""
+        check_is_fitted(self)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self.transformer.transform(X)
+            return self.estimator.transform_output(rebind[Self.E.Input](transformed))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, ConfigurableTransformOutput):
+        """Fit the prefix and return the selected final training output."""
+        self._validate_names()
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = _fit_optional_step(self.transformer, X, y)
+            return self.estimator.fit_transform_output(
+                rebind[Self.E.Input](transformed), rebind[Optional[Self.E.Target]](y),
+            )
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def transform_table(
+        self, X: Self.Input,
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransformer):
+        """Transform the prefix and let the final step label its output."""
+        check_is_fitted(self)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self.transformer.transform(X)
+            return self.estimator.transform_table(rebind[Self.E.Input](transformed))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransformer):
+        """Fit the prefix and let the final step label its training output."""
+        self._validate_names()
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = _fit_optional_step(self.transformer, X, y)
+            return self.estimator.fit_transform_table(
+                rebind[Self.E.Input](transformed), rebind[Optional[Self.E.Target]](y),
+            )
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 

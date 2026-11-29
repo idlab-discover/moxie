@@ -1,5 +1,8 @@
-"""Copy routing and input feature counts on transformer-only pipelines."""
-from moxie.base import InverseTransformer, UnsupervisedEstimator, clone
+"""Projection, copy routing and feature counts on transformer-only pipelines."""
+from moxie.base import (
+    ConfigurableTransformOutput, InverseTransformer, LabeledTransformer, UnsupervisedEstimator, clone,
+)
+from moxie.compose import ColumnTable
 from moxie.frozen import FrozenEstimator
 from moxie.impute import SimpleImputer
 from moxie.metadata_routing import (
@@ -7,10 +10,10 @@ from moxie.metadata_routing import (
     MutableTransformCopyRequestProvider, TransformCopyRequestProvider,
 )
 from moxie.pipeline import Passthrough, TransformerPipeline, make_pipeline
-from moxie.preprocessing import MinMaxScaler, StandardScaler
+from moxie.preprocessing import MinMaxScaler, PolynomialFeatures, StandardScaler
 from numojo import NDArray, Shape, zeros
 from parity_io import ResultLine
-from std.testing import assert_equal, assert_false, assert_raises
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 
 def inverse[T: InverseTransformer](pipe: T, X: T.Transformed) raises -> T.Input:
@@ -194,6 +197,60 @@ def add_inverse_copy_cases[dtype: DType](
     line.add("inverse_input_after", transformed)
 
 
+def add_selected_projection_cases[dtype: DType](
+    X: NDArray[dtype], mut line: ResultLine,
+) raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var tail = make_pipeline(MinMaxScaler[dtype](), PolynomialFeatures[dtype]())
+    var pipe = make_pipeline(StandardScaler[dtype](), tail^)
+    comptime assert conforms_to(type_of(pipe), LabeledTransformer)
+    comptime assert conforms_to(type_of(pipe), ConfigurableTransformOutput)
+    var names: List[String] = ["1", "x0", "x1", "x0^2", "x0 x1", "x1^2"]
+    var query = zeros[dtype](Shape(2, 2))
+    query.unsafe_set(1, Scalar[dtype](5))
+    query.unsafe_set(2, Scalar[dtype](7))
+
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_table(query)
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_output(query)
+    with assert_raises(contains="PolynomialFeatures output must be"):
+        _ = pipe.set_output(transform="invalid")
+
+    var dense = pipe.fit_transform_output(X)
+    assert_true(dense.isa[Dense]())
+    line.add("selected_default_training", dense[Dense])
+    var labeled = pipe.fit_transform_table(X)
+    assert_equal(labeled.schema().names, names)
+    line.add("labeled_training", labeled.values())
+    var projected = pipe.transform_table(query)
+    assert_equal(projected.schema().names, names)
+    line.add("labeled_query", projected.values())
+
+    _ = pipe.set_output(transform="table")
+    var fresh = clone(pipe)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.transform_output(query)
+    var training = fresh.fit_transform_output(X, Optional(X.copy()))
+    assert_true(training.isa[Table]())
+    assert_equal(training[Table].schema().names, names)
+    line.add("selected_table_training", training[Table].values())
+    var selected = pipe.transform_output(query)
+    assert_true(selected.isa[Table]())
+    assert_true(pipe.transformer.transform_output(query).isa[Dense]())
+    assert_equal(selected[Table].schema().names, names)
+    line.add("selected_table_query", selected[Table].values())
+    line.add("ordinary_transform", pipe.transform(query))
+
+    var reset = pipe.set_output(transform="default").transform_output(query)
+    assert_true(reset.isa[Dense]())
+    line.add("selected_default_query", reset[Dense])
+    var refitted = fresh.fit_transform_output(query)
+    assert_true(refitted.isa[Table]())
+    line.add("selected_refit_training", refitted[Table].values())
+
+
 def check_scalers[dtype: DType]() raises:
     var X = zeros[dtype](Shape(3, 2))
     var values: List[Int] = [2, 3, 4, 9, 6, 3]
@@ -232,10 +289,17 @@ def check_scalers[dtype: DType]() raises:
     line.integer("original_width", pipe.n_features_in_())
     add_forward_copy_cases(X, line)
     add_inverse_copy_cases(X, line)
+    add_selected_projection_cases(X, line)
     line.emit()
 
 
 def main() raises:
+    comptime assert not conforms_to(
+        TransformerPipeline[StandardScaler[], Passthrough[NDArray[DType.float64]]], LabeledTransformer
+    )
+    comptime assert not conforms_to(
+        TransformerPipeline[StandardScaler[], Passthrough[NDArray[DType.float64]]], ConfigurableTransformOutput
+    )
     comptime assert not conforms_to(
         TransformerPipeline[SimpleImputer[], StandardScaler[]], InverseTransformer
     )

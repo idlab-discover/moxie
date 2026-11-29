@@ -12,7 +12,7 @@ from moxie.base import (
 from moxie._pipeline import validate_names
 from moxie._pipeline_contracts import PipelineEstimator, PredictivePipeline, SliceablePipeline, TransformingPipeline
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
-from moxie.metadata_routing import FitScoreMetadataRequestProvider
+from moxie.metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
 from moxie.utils.validation import check_is_fitted
 
 
@@ -81,6 +81,11 @@ trait _NamedWeightedPipeline(WeightedSupervisedEstimator):
         ...
 
 
+trait _ScoreRoutingPipeline(SupervisedScorer):
+    def _score_weight_request(self) -> SampleWeightRequest:
+        ...
+
+
 struct Pipeline[
     P: TransformerMixin & Deinitable,
     E: SupervisedEstimator & Predictor & Deinitable,
@@ -90,6 +95,9 @@ struct Pipeline[
   FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
   LabeledTransformer where conforms_to(E, LabeledTransformer),
   SupervisedScorer where conforms_to(E, SupervisedScorer),
+  _ScoreRoutingPipeline where conforms_to(E, SupervisedScorer) and (
+      conforms_to(E, FitScoreMetadataRequestProvider) or conforms_to(E, _ScoreRoutingPipeline)
+  ),
   ClassifierMixin where conforms_to(E, ClassifierMixin),
   ClassifierClasses where conforms_to(E, ClassifierClasses),
   NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
@@ -374,19 +382,30 @@ struct Pipeline[
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
+    def _score_weight_request(self) -> SampleWeightRequest where conforms_to(
+        Self.E, SupervisedScorer
+    ) and (
+        conforms_to(Self.E, FitScoreMetadataRequestProvider) or conforms_to(Self.E, _ScoreRoutingPipeline)
+    ):
+        comptime if conforms_to(Self.E, _ScoreRoutingPipeline):
+            return self.estimator._score_weight_request()
+        elif conforms_to(Self.E, FitScoreMetadataRequestProvider):
+            return self.estimator.get_metadata_routing().score.copy()
+        else:
+            comptime assert False, "terminal scorer must expose a score-weight request"
+
     def score(
         self, X: Self.Input, y: Self.Target,
         *, metadata: Dict[String, Self.SampleWeight],
-    ) raises -> Float64 where conforms_to(Self.E, SupervisedScorer & FitScoreMetadataRequestProvider) and conforms_to(
-        Self.SampleWeight, Copyable & Deinitable
+    ) raises -> Float64 where conforms_to(Self, _ScoreRoutingPipeline) and conforms_to(
+        Self.SampleWeight, Copyable & Deinitable,
     ):
-        """Route weights requested by the final estimator before transforming X."""
+        """Route weights to the terminal scorer before transforming X."""
         if len(metadata) == 0:
             return self.score(X, y)
         check_is_fitted(self)
         if len(metadata) == 1:
-            var requests = self.estimator.get_metadata_routing()
-            var weights = requests.score.route(metadata)
+            var weights = self._score_weight_request().route(metadata)
             if weights:
                 return self.score(X, y, sample_weight=weights^)
         raise Error("TypeError: Pipeline.score got unexpected metadata keys")

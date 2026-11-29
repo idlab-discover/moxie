@@ -245,6 +245,57 @@ def routed_scores[dtype: DType](emit: Bool) raises:
         print("routed_score", String(dtype), "qda", qda_routed)
 
 
+def nested_routed_scores[dtype: DType](emit: Bool) raises:
+    var pipe = make_pipeline(
+        StandardScaler[dtype](),
+        make_pipeline(StandardScaler[dtype](), LinearDiscriminantAnalysis[dtype]()),
+    )
+    var x = blobs[dtype](45, 4)
+    var y = labels(45)
+    var weights = score_weights[dtype](45)
+    var standard = {"sample_weight": weights.copy()}
+    var aliased = {"validation_weight": weights.copy()}
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.score(x, y, metadata=standard)
+
+    _ = pipe.fit(x, y)
+    y[0] = 1
+    var plain = pipe.score(x, y)
+    var weighted = pipe.score(x, y, sample_weight=weights.copy())
+    assert_true(plain != weighted)
+    assert_equal(pipe.score(x, y, metadata=Dict[String, NDArray[dtype]]()), plain)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.score(x, y, metadata=standard)
+
+    _ = pipe.estimator.estimator.set_score_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.score(x, y, metadata=standard)
+    _ = pipe.estimator.estimator.set_score_request(sample_weight=True)
+    assert_equal(pipe.score(x, y, metadata=standard), weighted)
+    _ = pipe.estimator.estimator.set_score_request(sample_weight=String("validation_weight"))
+    var routed = pipe.score(x, y, metadata=aliased)
+    assert_equal(routed, weighted)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.score(x, y, metadata=standard)
+
+    var qda = make_pipeline(
+        StandardScaler[dtype](),
+        make_pipeline(StandardScaler[dtype](), QuadraticDiscriminantAnalysis[dtype]()),
+    )
+    _ = qda.estimator.estimator.set_score_request(sample_weight=String("validation_weight"))
+    _ = qda.fit(x, labels(45))
+    var qda_routed = qda.score(x, y, metadata=aliased)
+    assert_equal(qda_routed, qda.score(x, y, sample_weight=weights.copy()))
+    assert_true(qda_routed != qda.score(x, y))
+
+    aliased["unexpected"] = weights.copy()
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.score(x, y, metadata=aliased)
+    if emit:
+        print("routed_score", String(dtype), "nested_lda", routed)
+        print("routed_score", String(dtype), "nested_qda", qda_routed)
+
+
 def cloned_pipeline() raises:
     var x = blobs[DType.float64](45, 4)
     var y = labels(45)
@@ -359,6 +410,8 @@ def main() raises:
     lda_then_qda[DType.float32]()
     routed_scores[DType.float64](emit)
     routed_scores[DType.float32](emit)
+    nested_routed_scores[DType.float64](emit)
+    nested_routed_scores[DType.float32](emit)
     cloned_pipeline()
     cross_validation_and_search[DType.float64](emit)
     cross_validation_and_search[DType.float32](emit)

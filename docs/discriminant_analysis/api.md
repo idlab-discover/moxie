@@ -151,6 +151,8 @@ neither estimator accepts fit weights. With either estimator as the final step
 of a two-stage supervised [Pipeline](../pipeline/sequential.md#scoring), call
 `pipe.score(X, y, metadata={"validation_weight": weights.copy()})` after
 setting the alias on `pipe.estimator`.
+For nested supervised pipelines, set the alias on the innermost LDA or QDA
+and pass the metadata dictionary to the outermost pipeline.
 
 ## Native model persistence
 

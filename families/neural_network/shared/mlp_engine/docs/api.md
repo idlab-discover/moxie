@@ -54,12 +54,13 @@ pairwise order and compacts non-unit-stride weight views. A zero or nonfinite
 total in the weight dtype raises a Mojo `Error` with a `ValueError` prefix.
 Regularization accumulates squared coefficients by layer, sums the layer
 totals in forward order, and adds the scaled penalty to the data loss in the
-working dtype. Each layer uses a scalar accumulation in logical row-major
-order, which can round differently from the reference BLAS dot product.
+working dtype. Float64 layer norms traverse logical row-major coefficients
+in blocks of sixteen fused lanes, fold the lanes in the pinned OpenBLAS
+Haswell/Zen order, then add the scalar tail. Strided views use the same
+order without copying the matrix. Float32 uses a scalar accumulation in
+the gradient traversal. Other BLAS implementations can round differently.
 NuMojo vector `dot` returns elementwise products, and the Numax tensor
-`dot` requires a statically sized vector and reassociates the sum. The
-scalar accumulation reuses the coefficient reads from backpropagation and
-stores one norm per layer.
+`dot` requires a statically sized vector and reassociates the sum.
 Softmax sums each contiguous row of exponentials in NumPy's pairwise order
 in the working dtype. It reuses the output buffer without allocating scratch.
 Activations, residuals and gradient tensors retain the input dtype. Float64

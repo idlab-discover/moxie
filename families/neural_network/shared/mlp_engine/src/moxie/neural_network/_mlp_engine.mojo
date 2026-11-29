@@ -4,7 +4,7 @@ Adapted from scikit-learn (BSD-3-Clause; see LICENSES).
 """
 from numax.core.libm import exp as precise_exp
 from numojo import NDArray, Shape, empty, transpose, zeros
-from std.math import clamp, isfinite, isnan, sqrt, tanh
+from std.math import clamp, fma, isfinite, isnan, sqrt, tanh
 from std.sys import llvm_intrinsic
 from moxie._dense import sum_axis2d
 from moxie._random import RandomState
@@ -343,6 +343,51 @@ def _sum_contiguous[dtype: DType](
     return total
 
 
+def _float64_coefficient_norm[dtype: DType, //](
+    coefs: NDArray[dtype],
+) raises -> Scalar[dtype]:
+    # Follow the pinned oracle's OpenBLAS Float64 dot order (see notices).
+    # Visit full blocks in sixteen fused lanes, then add the scalar tail.
+    comptime assert dtype == DType.float64
+    comptime block_size = 16
+    var contiguous = coefs.is_c_contiguous()
+    var cols = coefs.shape[1]
+    var row_stride = Int(coefs.strides[0])
+    var col_stride = Int(coefs.strides[1])
+
+    def coefficient(index: Int) {
+        imm coefs, imm contiguous, imm cols, imm row_stride, imm col_stride,
+    } -> Scalar[dtype]:
+        if contiguous:
+            return coefs.unsafe_get(index)
+        return coefs.unsafe_get(index // cols * row_stride + index % cols * col_stride)
+
+    var lanes = SIMD[dtype, block_size](0)
+    var tail = coefs.size - coefs.size % block_size
+    for start in range(0, tail, block_size):
+        var values: SIMD[dtype, block_size]
+        if contiguous:
+            values = coefs.unsafe_load[width=block_size](start)
+        else:
+            values = 0
+            for lane in range(block_size):
+                values[lane] = coefficient(start + lane)
+        lanes = fma(values, values, lanes)
+    var total = Scalar[dtype](0)
+    if tail > 0:
+        var even = ((lanes[0] + lanes[2]) + (lanes[4] + lanes[6])) + (
+            (lanes[8] + lanes[10]) + (lanes[12] + lanes[14])
+        )
+        var odd = ((lanes[1] + lanes[3]) + (lanes[5] + lanes[7])) + (
+            (lanes[9] + lanes[11]) + (lanes[13] + lanes[15])
+        )
+        total = even + odd
+    for index in range(tail, coefs.size):
+        var value = coefficient(index)
+        total += value * value
+    return total
+
+
 def loss_gradient[dtype: DType, x_origin: ImmOrigin](
     ref[x_origin] X: NDArray[dtype], y: NDArray[dtype],
     params: LayerTensors[dtype], hidden_activation: String,
@@ -413,10 +458,13 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         var input_transposed = transpose(X) if layer == 0 else transpose(activations[layer - 1])
         var grad = input_transposed @ delta
         var layer_norm: Scalar[dtype] = 0
+        comptime if dtype == DType.float64:
+            layer_norm = _float64_coefficient_norm(coefs)
         for i in range(coefs.shape[0]):
             for j in range(coefs.shape[1]):
                 var value = coefs.unsafe_get(i * Int(coefs.strides[0]) + j * Int(coefs.strides[1]))
-                layer_norm += value * value
+                comptime if dtype != DType.float64:
+                    layer_norm += value * value
                 var index = i * coefs.shape[1] + j
                 var numerator = grad.unsafe_get(index) + alpha.cast[dtype]() * value
                 grad.unsafe_set(index, (Float64(numerator) / normalizer).cast[dtype]())

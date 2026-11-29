@@ -113,7 +113,8 @@ same steps give by hand.
   [owned labeled tables](api/scalers.md#labeled-scaler-output) with
   `fit_transform_table` and `transform_table`. PolynomialFeatures and
   SplineTransformer expose the same [labeled methods](api/polynomial.md#labeled-output)
-  with expanded feature names.
+  with expanded feature names. QuantileTransformer and PowerTransformer also
+  provide [labeled output](api/quantiles.md#labeled-output).
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline

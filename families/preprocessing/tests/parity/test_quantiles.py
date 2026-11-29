@@ -17,6 +17,11 @@ import warnings
 
 import numpy as np
 
+try:
+    import pandas as pd
+except ImportError:
+    pd = None  # The standalone preprocessing environment has no pandas dependency.
+
 from harness import Driver, oracle
 
 oracle()
@@ -40,6 +45,7 @@ def expect(case, name, value, tol, dtype=None):
 
 d.prelude('''
 from moxie._random import RandomState
+from moxie.compose import ColumnTable
 
 def fortran[d: DType](x: NDArray[d]) raises -> NDArray[d]:
     """Column-major copy of x, exposed with x's logical shape (strides (1, n))."""
@@ -350,6 +356,64 @@ sk_errors = {
 }
 for name, (code, _) in errors.items():
     d.case(f'err_{name}', code.format(**inputs))
+
+for dt in (np.float32, np.float64):
+    X = np.array([[-2, 1e-18], [0, 1e-18], [2, 1e-18], [5, 1e-18]], dtype=dt)
+    test = np.array([[1, 1e-18], [np.nan, 1e-18]], dtype=dt)
+    names = ['mass', 'height']
+    for tag_prefix, ref, constructor, tol in (
+        ('quantile', P.QuantileTransformer(n_quantiles=4, output_distribution='normal'),
+         f'QuantileTransformer[{MOJO[dt]}](n_quantiles=4, output_distribution="normal")',
+         QTOL[dt]),
+        ('power', P.PowerTransformer(standardize=False),
+         f'PowerTransformer[{MOJO[dt]}](standardize=False)', PTOL[dt]),
+    ):
+        tag = f'{tag_prefix}_labeled_{dt.__name__}'
+        if pd is not None:
+            ref.set_output(transform='pandas')
+        dense_fit = ref.fit_transform(X)
+        dense_test = ref.transform(test)
+        dense_names = list(ref.get_feature_names_out())
+        if pd is not None:
+            named_fit = ref.fit_transform(pd.DataFrame(X, columns=names, index=[9, 3, 5, 1]))
+            named_test = ref.transform(pd.DataFrame(test, columns=names, index=[7, 2]))
+            dense_names, named_names = list(dense_test.columns), list(named_test.columns)
+        else:
+            named_fit, named_test = dense_fit, dense_test
+            named_names = list(ref.get_feature_names_out(names))
+        for key, result, columns in (
+            ('dense_fit', dense_fit, dense_names), ('dense_test', dense_test, dense_names),
+            ('named_fit', named_fit, named_names), ('named_test', named_test, named_names),
+        ):
+            expect(tag, key, np.asarray(result), tol, dt)
+            expect(tag, key + '_names', columns, 'names')
+        if tag_prefix == 'power':
+            # The force-transform fit path preserves constant features exactly.
+            expect(tag, 'constant', np.asarray(named_fit)[:, 1], EXACT, dt)
+        constant_echo = f'''
+var constant = zeros[{MOJO[dt]}](Shape(X.shape[0]))
+for i in range(X.shape[0]):
+    constant.unsafe_set(i, named_fit.values().item(i, 1))
+emit("constant", constant)
+''' if tag_prefix == 'power' else ''
+        d.case(tag, f"""
+var X = {d.input(X)}
+var test = {d.input(test)}
+var model = {constructor}
+var dense_fit = model.fit_transform_table(X)
+var dense_test = model.transform_table(test)
+var named_fit = model.fit_transform_table(ColumnTable(X, ["mass", "height"]))
+var named_test = model.transform_table(ColumnTable(test, ["mass", "height"]))
+emit("dense_fit", dense_fit.values())
+emit("dense_test", dense_test.values())
+emit("named_fit", named_fit.values())
+emit("named_test", named_test.values())
+emit_names("dense_fit_names", dense_fit.schema().names)
+emit_names("dense_test_names", dense_test.schema().names)
+emit_names("named_fit_names", named_fit.schema().names)
+emit_names("named_test_names", named_test.schema().names)
+{constant_echo}
+""")
 
 out = d.run(imports='from moxie.preprocessing import QuantileTransformer, PowerTransformer, quantile_transform, power_transform')
 

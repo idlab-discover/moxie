@@ -98,7 +98,7 @@ observed before relocation; new exceptional cases fail the parity command.
 Side-by-side notebooks replay `plot_gmm_init`, `plot_concentration_prior` and
 `plot_gmm_selection` against the pinned reference. Run the search notebook with
 `pixi run -e notebooks notebooks notebooks/mixture/plot_gmm_selection.ipynb`.
-Both searches use a `Variant[Int, String]` grid and call `fit(X, None)`.
+The searches use a `Variant[Int, String]` grid and call `fit(X, None)`.
 `DenseUnsupervisedSearchAdapter` supplies five unshuffled folds and uses
 the estimator's mean log-likelihood score. The negative-BIC adapter delegates
 input validation, fold generation, row selection, fitting and parameter
@@ -107,6 +107,12 @@ application to the same shared adapter. It supplies a typed
 and held-out scores after refitting. To use an explicit splitter for one fit,
 pass `cv=KFold(n_splits=4)` to `search.fit(X, None, ...)`. The notebook checks
 that refitting with this splitter replaces the five-fold BIC results.
+
+To evaluate mean log likelihood and negative BIC in the same search, pass both
+scorers with their `metric_names`. With `refit="negative_bic"`, `score` returns
+negative BIC on the selected estimator. Use `score_metric("likelihood", ...)`
+to evaluate that same estimator's mean log likelihood. The notebook uses a
+grid where the two metrics select different candidates to check named refitting.
 
 The notebook compares `make_pipeline(StandardScaler(), mixture)` with the
 equivalent pinned scikit-learn pipelines for both Gaussian and Bayesian

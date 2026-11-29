@@ -193,6 +193,21 @@ def main():
             actual[offset:offset + 4], ((estimates - targets) * weights[:, None]).ravel(),
         )
         offset += 4
+    for dtype in (np.float32, np.float64):
+        for rows in (7, 8, 127, 128, 129, 173):
+            row = np.arange(rows)
+            targets = np.zeros((rows, 1), dtype=dtype)
+            estimates = np.full_like(targets, np.finfo(dtype).eps)
+            estimates[::8] = 0.5
+            weights = (1 + row % 2).astype(dtype)
+            expected = [
+                reference["binary_log_loss"](targets, estimates, sample_weight)
+                for sample_weight in (None, weights)
+            ]
+            np.testing.assert_array_equal(
+                actual[offset:offset + 2], expected, err_msg=f"binary loss, {dtype=}, {rows=}",
+            )
+            offset += 2
     for rows in (7, 8, 127, 128, 129, 173):
         expected = expected_bias_gradients(reference, rows)
         end = offset + len(expected)
@@ -206,6 +221,7 @@ def main():
     print("PASS Float32 and Float64 hidden logistic and ReLU edges against pinned sklearn")
     print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")
+    print("PASS 24 single-output binary loss reduction cases against pinned sklearn")
     print("PASS 12 single-output Float64 bias gradient reduction cases against pinned sklearn")
 
 

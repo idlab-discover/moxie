@@ -164,8 +164,15 @@ Targets are read in table column order, and their names serve as labels for
 the caller. Only X contributes to `feature_names_in_`. A one-column target
 table is a two-dimensional target, so PLS predictions keep the column
 dimension. Paired scores are Float64 arrays, with one row per row of the
-respective input block. Use a NuMojo target array for in-place operations
-and for the explicit X-only or output-container overloads.
+respective input block.
+
+`fit_inplace(X, y)`, paired `fit_transform_inplace(X, y)`, and X-only
+`fit_transform_x_inplace(X, y)` also accept a mutable target table with
+either feature input. With `copy=False` and Float64 input, a matrix-backed
+target table receives the fit workspace. Tables with added columns are
+gathered for fitting and preserve their original columns and storage dtypes.
+Float32 target tables and targets fitted with `copy=True` retain their values.
+The training projections read the caller-visible inputs after fitting.
 
 ## X-only training projections
 

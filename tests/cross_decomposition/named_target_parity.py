@@ -1,4 +1,4 @@
-"""Check dense named target fits, paired projections and scores against sklearn."""
+"""Check named target fits, projections, scores, and workspaces against sklearn."""
 
 from pathlib import Path
 import subprocess
@@ -11,12 +11,36 @@ sys.dont_write_bytecode = True
 from pls.parity import load_reference, verify_reference
 
 
-def check_values(encoded, expected):
-    assert expected.dtype == np.float64
+def check_values(encoded, expected, tolerance=1e-10, case=""):
     np.testing.assert_allclose(
         np.fromstring(encoded, sep=",").reshape(expected.shape),
-        expected, rtol=1e-10, atol=1e-10,
+        expected, rtol=tolerance, atol=tolerance, err_msg=case,
     )
+
+
+def check_inplace(records, reference, x, y):
+    comparisons = 0
+    for name in ("PLSRegression", "PLSCanonical", "CCA", "PLSSVD"):
+        dtypes = ("float64", "float32") if name in {"PLSRegression", "PLSSVD"} else ("float64",)
+        for dtype in dtypes:
+            for copy in (False, True):
+                for layout in ("matrix", "mixed"):
+                    case = f"inplace,{dtype},{copy},{layout}"
+                    visible_x = x.astype(dtype)
+                    visible_y = y.astype(dtype)
+                    # A matrix-backed table exposes a writable array. Mixed
+                    # columns are materialized for fit and retain their values.
+                    workspace_y = visible_y.copy() if layout == "mixed" else visible_y
+                    model = getattr(reference, name)(n_components=2, copy=copy)
+                    model.fit(visible_x, workspace_y)
+                    scores = model.transform(visible_x, visible_y)
+                    # Float32 PLS projection normalizes in the input dtype.
+                    tolerance = 1e-7 if dtype == "float32" else 1e-10
+                    expected = (*scores, visible_x, visible_y)
+                    for encoded, block in zip(records.pop((name, case)), expected, strict=True):
+                        check_values(encoded, block, tolerance, f"{name},{case}")
+                    comparisons += 1
+    return comparisons
 
 
 def main(runner):
@@ -59,6 +83,8 @@ def main(runner):
             )
             comparisons += 1
 
+    comparisons += check_inplace(records, reference, x, y)
+
     i = np.arange(6)
     single = pd.DataFrame({"single": ((i * i + 2 * i) % 13 - 6).astype(np.float32)})
     x = x.astype(np.float32)
@@ -66,8 +92,9 @@ def main(runner):
     assert reference_prediction.shape == (6, 1)
     encoded, = records.pop(("PLSRegression", "single_target"))
     check_values(encoded, reference_prediction)
+    comparisons += 1
     assert not records, records
-    print(f"PASS: {comparisons + 1} pinned sklearn comparisons and native named-target contracts")
+    print(f"PASS: {comparisons} pinned sklearn comparisons and native named-target contracts")
 
 
 if __name__ == "__main__":

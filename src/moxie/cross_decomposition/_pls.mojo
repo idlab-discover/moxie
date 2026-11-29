@@ -1446,6 +1446,20 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self.feature_names_in_ = names^
         return self
 
+    def fit_inplace[origin: MutOrigin](
+        ref[origin] self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
+    ) raises -> ref[self] Self:
+        """Fit with a writable matrix-backed target or a gathered target workspace."""
+        var target = _mutable_table_workspace(y)
+        return self.fit_inplace(X, target)
+
+    def fit_inplace[origin: MutOrigin](
+        ref[origin] self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
+    ) raises -> ref[self] Self:
+        """Fit with a writable matrix-backed target or a gathered target workspace."""
+        var target = _mutable_table_workspace(y)
+        return self.fit_inplace(X, target)
+
     def _validate_fit_inputs(self, X: Self.Input, y: Self.Target) raises:
         self._validate_params()
         check_consistent_length(X.shape[0], y.shape[0])
@@ -1801,6 +1815,18 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         return self.fit_transform(X, y._numeric_input())
 
     def fit_transform_x_inplace(
+        mut self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.Transformed:
+        _ = self.fit_inplace(X, y)
+        return self.transform(X)
+
+    def fit_transform_x_inplace(
+        mut self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.Transformed:
+        _ = self.fit_inplace(X, y)
+        return self.transform(X)
+
+    def fit_transform_x_inplace(
         mut self, mut X: Self.Input, mut y: Self.Target,
     ) raises -> Self.Transformed:
         """Honor the fit copy setting and project X after fitting both blocks."""
@@ -1841,6 +1867,18 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         """Fit in place and return X scores in the selected output container."""
         var scores = self.fit_transform_x_inplace(X, y)
         return _selected_output(self, self._table_output, scores^)
+
+    def fit_transform_inplace(
+        mut self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        _ = self.fit_inplace(X, y)
+        return self.transform(X, y)
+
+    def fit_transform_inplace(
+        mut self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        _ = self.fit_inplace(X, y)
+        return self.transform(X, y)
 
     def fit_transform_inplace(
         mut self, mut X: Self.Input, mut y: Self.Target

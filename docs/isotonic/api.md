@@ -101,14 +101,16 @@ return `(n,)` in both fitted cases.
 ### Labeled transforms
 
 Use `transform_table(X)` or `fit_transform_table(X, y, sample_weight=weights)`
-to return an owned [`ColumnTable`](../compose/named-columns.md). The methods
-accept the standard dense NDArray shapes. Each result has shape `(n, 1)`,
+to return an owned [`ColumnTable`](../compose/named-columns.md). Pass a dense
+NDArray, a flat List, or a one-column nested List. When fitting with Lists, pass
+flat Lists for the required y and optional sample weights. If weights are
+stored in a bare List, pass `weights.copy()` to retain it or `weights^` to
+transfer it into the optional argument. Each result has shape `(n, 1)`,
 preserves the estimator dtype and input row order, and names the column
-`isotonicregression0`. The training weights are optional. The explicit table
-methods give the labeled result a static Mojo type. Rows are indexed by
-position.
+`isotonicregression0`. The explicit table methods give the labeled result a
+static Mojo type. Rows are indexed by position.
 
-For runtime selection on dense NDArrays, call
+For runtime selection with any of those input forms, call
 `model.set_output(transform="table").fit_transform_output(X, y,
 sample_weight=weights)` and `model.transform_output(X)`. These methods return
 `IsotonicRegression[dtype].TransformOutput`, a Mojo variant containing
@@ -230,7 +232,7 @@ direct-call diagnostics in place of Python warning filters.
 - Configure `model.set_output(transform="table")` before constructing either
   search. After refit, `search.transform_output(X)` accepts the adapter's input
   type and returns the winner's selected array-or-table variant. The List
-  adapters materialize a temporary dense query for this method. The standard
+  adapters call the corresponding List overload on the winner. The standard
   `search.transform(X)` returns a rank-one array.
 - `cross_val_predict[IsotonicCVAdapter[]](model, X, y, IsotonicCVAdapter())`
   returns one held-out prediction per sample in the original row order.

@@ -923,15 +923,53 @@ struct IsotonicRegression[dtype: DType = DType.float64](
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Return an owned, one-column table of transformed values in input order."""
+        check_is_fitted(self)
+        return self.transform_table(_feature(X))
+
+    def transform_table(self, X: Self.Vector) raises -> Self.LabeledOutput:
         var names = self.get_feature_names_out()
-        var values = self.predict(_feature(X))
+        var values = self.transform(X)
         return Self.LabeledOutput(array(values, [len(values), 1]), names)
+
+    def transform_table(self, X: List[Self.Vector]) raises -> Self.LabeledOutput:
+        check_is_fitted(self)
+        return self.transform_table(_column(X))
 
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
         """Transform dense samples using the container selected by set_output."""
+        check_is_fitted(self)
+        return self.transform_output(_feature(X))
+
+    def transform_output(self, X: Self.Vector) raises -> Self.TransformOutput:
+        """Return a rank-one array or one-column table for a flat List."""
         if self._table_output:
             return Self.TransformOutput(self.transform_table(X))
-        return Self.TransformOutput(self.transform(X))
+        var values = self.transform(X)
+        return Self.TransformOutput(array(values, [len(values)]))
+
+    def transform_output(self, X: List[Self.Vector]) raises -> Self.TransformOutput:
+        check_is_fitted(self)
+        return self.transform_output(_column(X))
+
+    def fit_transform_output(
+        mut self,
+        X: Self.Vector,
+        y: Self.Vector,
+        *,
+        sample_weight: Optional[Self.Vector] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit flat Lists with optional weights and return the selected container."""
+        self._fit(X, y, sample_weight)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self,
+        X: List[Self.Vector],
+        y: Self.Vector,
+        *,
+        sample_weight: Optional[Self.Vector] = None,
+    ) raises -> Self.TransformOutput:
+        return self.fit_transform_output(_column(X), y, sample_weight=sample_weight)
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -998,6 +1036,26 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         """Fit from dense samples and return their transformed values as a table."""
         _ = self.fit(X, y, sample_weight=sample_weight)
         return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self,
+        X: Self.Vector,
+        y: Self.Vector,
+        *,
+        sample_weight: Optional[Self.Vector] = None,
+    ) raises -> Self.LabeledOutput:
+        """Fit flat Lists with optional weights and return an owned labeled table."""
+        self._fit(X, y, sample_weight)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self,
+        X: List[Self.Vector],
+        y: Self.Vector,
+        *,
+        sample_weight: Optional[Self.Vector] = None,
+    ) raises -> Self.LabeledOutput:
+        return self.fit_transform_table(_column(X), y, sample_weight=sample_weight)
 
     def score(
         self, X: Self.Input, y: Self.Target,

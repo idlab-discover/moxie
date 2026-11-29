@@ -51,12 +51,22 @@ regression with `make_pipeline(StandardScaler(), PCA(n_components=2), LinearRegr
 The [three-argument factory](../../../docs/pipeline/sequential.md#factories)
 stores PCA and LinearRegression in a typed tail pipeline.
 
+For a three-step unsupervised pipeline ending in PCA, pass the pipeline
+directly to `cross_val_score(pipeline, X)` to score the PCA on the transformed
+test folds. Use the pipeline type as the estimator parameter of
+`DenseUnsupervisedSearchAdapter` for grid search. Its parameter function can
+map `pca__n_components` to the flat step named `pca` using
+`get_flat_step_params` and `set_flat_step_params`. See the
+[targetless CV driver](../tests/unsupervised_cv/driver.mojo) for the typed
+parameter function and the `GridSearchCV` call.
+
 From the repository root, run
 `pixi run python families/decomposition/tools/family.py unsupervised-cv-check`
-to compile the composition contracts and compare targetless CV and PCA grid
-search against pinned scikit-learn. The checks cover default, integer and
-explicit folds, candidate order and ranking, fitted-state isolation and
-refitting the best PCA rank on all rows. Score and transform comparisons
+to compile the composition contracts and compare targetless CV and grid
+search for standalone PCA and the three-step PCA pipeline against pinned
+scikit-learn. The checks cover default, integer and explicit folds,
+candidate order and ranking, fitted-state isolation and refitting the best
+PCA rank on all rows. Score and transform comparisons
 allow relative and absolute differences of `3e-4` for Float32 and `2e-8`
 for Float64 because the SVD and reductions use different kernels.
 

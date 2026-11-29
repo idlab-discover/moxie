@@ -8,6 +8,8 @@ from moxie.model_selection import (
     GridSearchCV, IndexSplit, cross_val_score, cross_validate,
 )
 from moxie.neighbors import KernelDensity
+from moxie.pipeline import UnsupervisedPipeline, make_pipeline
+from moxie.preprocessing import StandardScaler
 from numojo import NDArray, Shape, zeros
 from decomposition_testing import emit, emit_scalar, read_matrix
 
@@ -63,6 +65,58 @@ def evaluate_search[dtype: DType](X: NDArray[dtype]) raises:
         _ = invalid_search.fit(X, None)
 
 
+comptime ReductionPipeline[dtype: DType] = UnsupervisedPipeline[
+    StandardScaler[dtype], UnsupervisedPipeline[StandardScaler[dtype], PCA[dtype]],
+]
+
+
+def apply_pipeline_rank[dtype: DType](
+    mut model: ReductionPipeline[dtype], params: Dict[String, Int],
+) raises:
+    for name in params.keys():
+        if name != "pca__n_components":
+            raise Error("ValueError: Invalid pipeline parameter " + name)
+        var config = model.get_flat_step_params[PCA[dtype]]("pca")
+        config.n_components = ComponentCount(params[name])
+        _ = model.set_flat_step_params[PCA[dtype]]("pca", config)
+
+
+def evaluate_pipeline_search[dtype: DType](X: NDArray[dtype]) raises:
+    comptime Adapter = DenseUnsupervisedSearchAdapter[ReductionPipeline[dtype], dtype, Int]
+    var model = make_pipeline(
+        StandardScaler[dtype](with_std=False), StandardScaler[dtype](with_mean=False),
+        PCA[dtype](2, svd_solver="full"),
+    )
+    emit("pipeline_cv", cross_val_score(model, X))
+    var grid = Dict[String, List[Int]]()
+    grid["pca__n_components"] = [3, 1, 2]
+    var search = GridSearchCV[Adapter](
+        model, grid, Adapter(apply_pipeline_rank[dtype]), error_score=ErrorPolicy(True, 0),
+    )
+    _ = search.fit(X, None)
+    assert_false(model.__sklearn_is_fitted__())
+    var original = model.get_flat_step_params[PCA[dtype]]("pca")
+    assert_equal(original.n_components[Int], 2)
+    var results = search.cv_results_()
+    assert_equal(results.scores.test_scores.shape, Shape(3, 5, 1))
+    for candidate in results.params:
+        emit_scalar("pipeline_grid_candidates", Float64(candidate["pca__n_components"]))
+    emit("pipeline_grid_fold_scores", results.scores.test_scores)
+    emit("pipeline_grid_mean_scores", results.mean_test_score)
+    emit("pipeline_grid_ranks", results.rank_test_score)
+    emit_scalar("pipeline_grid_best_index", Float64(search.best_index_()))
+    var best_count = search.best_params_()["pca__n_components"]
+    emit_scalar("pipeline_grid_best_count", Float64(best_count))
+    ref refitted = search.best_estimator_()
+    ref fitted_pca = refitted.flat_steps().named_step[PCA[dtype]]("pca")
+    assert_equal(fitted_pca.n_samples_, X.shape[0])
+    assert_equal(fitted_pca.n_components_, best_count)
+    emit_scalar("pipeline_grid_refit_score", refitted.score(X))
+    var projected = search.transform(X)
+    assert_equal(projected.shape, Shape(X.shape[0], best_count))
+    emit("pipeline_grid_transform", projected)
+
+
 def evaluate[dtype: DType](X: NDArray[dtype]) raises:
     var model = PCA[dtype](2, svd_solver="full")
     var default_scores = cross_val_score(model, X)
@@ -108,6 +162,7 @@ def evaluate[dtype: DType](X: NDArray[dtype]) raises:
             PCA[dtype](X.shape[1] + 1, svd_solver="full"), X, error_score=ErrorPolicy(True, 0),
         )
     evaluate_search(X)
+    evaluate_pipeline_search(X)
 
 
 def main() raises:

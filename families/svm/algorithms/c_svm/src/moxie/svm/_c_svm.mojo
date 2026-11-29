@@ -921,10 +921,7 @@ struct SVR(
         _check_feature_names_width(X, feature_names)
         var names = feature_names.copy()
         comptime if dtype == DType.float64:
-            comptime if target_dtype == DType.float64:
-                _ = self.fit(rebind[Dense](X), rebind[Dense](y), sample_weight)
-            else:
-                _ = self.fit(rebind[Dense](X), _kernel_float64(y), sample_weight)
+            _ = self.fit(rebind[Dense](X), y, sample_weight)
         else:
             comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
             _ = self.fit(rebind[nm.NDArray[DType.float32]](X), y, sample_weight)
@@ -1038,19 +1035,10 @@ struct SVR(
         self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype], *, feature_names: List[String],
         sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        comptime if target_dtype != DType.float64:
-            return self.score(
-                X, _kernel_float64(y), feature_names=feature_names, sample_weight=sample_weight
-            )
-        else:
-            _check_feature_names(
-                X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
-            )
-            comptime if dtype == DType.float64:
-                return self.score(rebind[Dense](X), rebind[Dense](y), sample_weight)
-            else:
-                comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
-                return self.score(_kernel_float64(X), rebind[Dense](y), sample_weight)
+        _check_feature_names(
+            X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
+        )
+        return self.score(X, y, sample_weight)
 
     def decision_function(self, X: Dense) raises -> Dense:
         var result = self._raw_decisions(X)
@@ -1124,6 +1112,19 @@ struct SVR(
     def score(self, X: nm.NDArray[DType.float32], y: Self.Target, sample_weight: Optional[Dense] = None) raises -> Float64:
         return self.score(_kernel_float64(X), y, sample_weight)
 
+    def score[dtype: DType, target_dtype: DType](
+        self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
+        sample_weight: Optional[Dense] = None,
+    ) raises -> Float64:
+        comptime if target_dtype == DType.float64:
+            comptime if dtype == DType.float64:
+                return self.score(rebind[Dense](X), rebind[Dense](y), sample_weight)
+            else:
+                comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
+                return self.score(_kernel_float64(X), rebind[Dense](y), sample_weight)
+        else:
+            return self.score(X, _kernel_float64(y), sample_weight)
+
     def fit_with_kernel[Provider: KernelProvider, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: Self.Target, provider: Provider, sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
         if self.kernel != "callable":
             raise Error("ValueError: fit_with_kernel requires kernel=callable")
@@ -1179,9 +1180,24 @@ struct SVR(
     def decision_function(self, X: nm.NDArray[DType.float32]) raises -> Dense:
         return self.decision_function(_kernel_float64(X))
 
-    def fit[dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32], ref[y_origin] y: nm.NDArray[dtype], sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
-        _ = self.fit(_kernel_float64(X), _kernel_float64(y), sample_weight)
-        return self
+    def fit[
+        dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: nm.NDArray[dtype],
+        sample_weight: Optional[Dense] = None,
+    ) raises -> ref[self] Self:
+        comptime if dtype == DType.float64:
+            return self.fit(X, rebind[Dense](y), sample_weight)
+        else:
+            return self.fit(X, _kernel_float64(y), sample_weight)
+
+    def fit[
+        dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32],
+        ref[y_origin] y: nm.NDArray[dtype], sample_weight: Optional[Dense] = None,
+    ) raises -> ref[self] Self:
+        return self.fit(_kernel_float64(X), y, sample_weight)
 
     def fit_with_kernel[Provider: KernelProvider, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32], ref[y_origin] y: Self.Target, provider: Provider, sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
         _ = self.fit_with_kernel(_kernel_float64(X), y, provider, sample_weight)

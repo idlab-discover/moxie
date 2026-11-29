@@ -10,6 +10,7 @@ from moxie.dummy_serialization import DummyClassifierSchema, DummyRegressorSchem
 from moxie.model_selection import KFold, StratifiedKFold
 from moxie.multioutput import (
     ChainCV, ChainFolds, ChainSplitter, ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
+    StringTarget,
 )
 from moxie.multioutput_serialization import (
     ClassifierChainSchema, MultiOutputClassifierSchema, MultiOutputRegressorSchema, RegressorChainSchema,
@@ -246,6 +247,103 @@ def classifier_class_offset(manifest: List[UInt8]) raises -> Int:
     assert_equal(reader.uint(), 0)  # no arrays in the unfitted component
     assert_equal(reader.uint(), 2)  # class count of first fitted component
     return reader.position
+
+
+def string_classifier_round_trip() raises:
+    comptime Component = DummyClassifier[]
+    comptime NumericSchema = MultiOutputClassifierSchema[Component, DummyClassifierSchema[]]
+    comptime Schema = MultiOutputClassifierSchema[
+        Component, DummyClassifierSchema[], string_labels=True,
+    ]
+    comptime Model = MultiOutputClassifier[Component, string_labels=True]
+    var path = "builds/tests/multioutput/classifier-string.moxie"
+    var x = nm.zeros[DType.float64](Shape(4, 1))
+    var y = StringTarget(
+        ["zzz", "écru", "a\0z", "bleu", "zzz", "vert", "a\0z", "écru"], 4, 2,
+    )
+    var weights = nm.array[DType.float64](List[Float64]([1.0, 1.0, 2.0, 4.0]), [4])
+    var table = ColumnTable(x, ["time"])
+    var model = Model(Component(), n_jobs=2)
+
+    save_model[Schema](model, path)
+    var fresh = load_model[Schema](path)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.get_params().n_jobs.value(), 2)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.predict(table)
+    with assert_raises(contains="dtype mismatch"):
+        _ = NumericSchema.decode(Schema.encode(fresh))
+    with assert_raises(contains="dtype mismatch"):
+        _ = Schema.decode(NumericSchema.encode(NumericSchema.Model(Component())))
+
+    _ = fresh.fit(table, y, sample_weight=weights)
+    fresh.estimator = Component(strategy="most_frequent")
+    _ = fresh.set_params(n_jobs=Optional[Int](-1))
+    save_model[Schema](fresh, path)
+    var restored = load_model[Schema](path)
+    assert_true(restored.__sklearn_is_fitted__())
+    assert_equal(restored.n_features_in_.value(), 1)
+    assert_equal(restored.feature_names_in_.value()[0], "time")
+    assert_equal(restored.get_params().n_jobs.value(), -1)
+    assert_equal(restored.estimator.strategy, "most_frequent")
+    assert_equal(restored.estimators_[0].strategy, "prior")
+    assert_equal(restored.estimators_[1].strategy, "prior")
+    assert_equal(restored.classes_[0], List[String](["a\0z", "zzz"]))
+    assert_equal(restored.classes_[1], List[String](["bleu", "vert", "écru"]))
+    var predicted = restored.predict(table)
+    assert_equal(predicted.rows(), 4)
+    assert_equal(predicted.columns(), 2)
+    var probabilities = restored.predict_proba(table)
+    assert_equal(probabilities[0].shape, Shape(4, 2))
+    assert_equal(probabilities[1].shape, Shape(4, 3))
+    var expected = fresh.predict(table)
+    var expected_probabilities = fresh.predict_proba(table)
+    for row in range(4):
+        for output in range(2):
+            assert_equal(predicted.get(row, output), expected.get(row, output))
+            for column in range(probabilities[output].shape[1]):
+                assert_equal(
+                    probabilities[output].item(row, column),
+                    expected_probabilities[output].item(row, column),
+                )
+    print(
+        "PARITY_TEXT classifier-string-labels",
+        predicted.get(0, 0), predicted.get(0, 1),
+        restored.classes_[0][0], restored.classes_[0][1],
+        restored.classes_[1][0], restored.classes_[1][1], restored.classes_[1][2],
+    )
+    print(
+        "PARITY classifier-string-metrics", restored.score(table, y),
+        probabilities[0].item(0, 0), probabilities[0].item(0, 1),
+        probabilities[1].item(0, 0), probabilities[1].item(0, 1), probabilities[1].item(0, 2),
+    )
+    var renamed = ColumnTable(x, ["other"])
+    with assert_raises():
+        _ = restored.predict(renamed)
+    var cloned = clone(restored)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(cloned.estimator.strategy, "most_frequent")
+
+    var archive = Schema.encode(restored)
+    var first_class = classifier_class_offset(archive.manifest)
+    var invalid_length = archive.copy()
+    invalid_length.manifest[first_class + 7] = 255
+    with assert_raises(contains="size limit exceeded"):
+        _ = Schema.decode(invalid_length)
+    var duplicate_classes = archive.copy()
+    # Replace the second three-byte label with the first.
+    var first_label = first_class + 8
+    var second_label = first_label + 3 + 8
+    for i in range(3):
+        duplicate_classes.manifest[second_label + i] = archive.manifest[first_label + i]
+    with assert_raises(contains="sorted and unique"):
+        _ = Schema.decode(duplicate_classes)
+    restored.classes_[0].clear()
+    with assert_raises(contains="nonempty vector"):
+        _ = Schema.encode(restored)
+    _ = restored.fit(x, y)
+    assert_false(Bool(restored.feature_names_in_))
+    assert_equal(restored.estimators_[0].strategy, "most_frequent")
 
 
 def wide_classifier_labels() raises:
@@ -683,6 +781,7 @@ def main() raises:
     classifier_round_trip[DType.float64, DType.int64]()
     classifier_round_trip[DType.float32, DType.float32]()
     wide_classifier_labels()
+    string_classifier_round_trip()
     print("PASS: multioutput classifier fitted and unfitted model files")
     regressor_chain_round_trip()
     print("PASS: regressor chain fitted and unfitted model files")

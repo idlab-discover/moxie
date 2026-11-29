@@ -88,7 +88,7 @@ struct _Layout(Movable):
     var outputs: Int
 
 
-def _write_layout[dtype: DType, label: DType](
+def _write_layout[dtype: DType, label: DType, string_labels: Bool = False](
     mut writer: BinaryWriter, jobs: Optional[Int], feature_count: Optional[Int],
     names: Optional[List[String]], outputs: Int,
 ) raises:
@@ -97,7 +97,8 @@ def _write_layout[dtype: DType, label: DType](
         raise Error("ModelSchemaError: invalid multioutput feature count")
     _validate_layout(features, names, outputs)
     writer.string(String(dtype))
-    writer.string(String(label))
+    # A distinct label tag lets readers reject the wrong mode before reading state.
+    writer.string("string" if string_labels else String(label))
     writer.boolean(Bool(jobs))
     if jobs:
         writer.integer(jobs.value())
@@ -109,10 +110,11 @@ def _write_layout[dtype: DType, label: DType](
     writer.uint(UInt64(outputs))
 
 
-def _read_layout[dtype: DType, label: DType](
+def _read_layout[dtype: DType, label: DType, string_labels: Bool = False](
     mut reader: BinaryReader[_],
 ) raises -> _Layout:
-    if reader.string() != String(dtype) or reader.string() != String(label):
+    var label_kind = "string" if string_labels else String(label)
+    if reader.string() != String(dtype) or reader.string() != label_kind:
         raise Error("ModelSchemaError: multioutput dtype mismatch")
     var jobs = Optional[Int]()
     if reader.boolean():
@@ -188,6 +190,30 @@ def _read_classes[label: DType](
             if Int(value) != stored:
                 raise Error("ModelSchemaError: class is not representable in label dtype")
             classes.unsafe_set(i, value)
+    _validate_classes(classes)
+    return classes^
+
+
+def _validate_classes(classes: List[String]) raises:
+    if not classes:
+        raise Error("ModelSchemaError: classes must be a nonempty vector")
+    for i in range(1, len(classes)):
+        if not classes[i - 1] < classes[i]:
+            raise Error("ModelSchemaError: classes must be sorted and unique")
+
+
+def _write_classes(mut writer: BinaryWriter, classes: List[String]) raises:
+    _validate_classes(classes)
+    writer.uint(UInt64(len(classes)))
+    for value in classes:
+        writer.string(value)
+
+
+def _read_string_classes(mut reader: BinaryReader[_]) raises -> List[String]:
+    var count = reader.count(reader.remaining() // 8)
+    var classes = List[String](capacity=count)
+    for _ in range(count):
+        classes.append(reader.string(reader.remaining()))
     _validate_classes(classes)
     return classes^
 
@@ -436,10 +462,13 @@ struct MultiOutputClassifierSchema[
     Component: ModelSchema,
     dtype: DType = DType.float64,
     label: DType = DType.int64,
+    string_labels: Bool = False,
 ](ModelSchema) where Component.Model == E:
     """Persist a dense classifier and the fitted components and classes in output order."""
 
-    comptime Model = MultiOutputClassifier[Self.E, Self.dtype, Self.label]
+    comptime Model = MultiOutputClassifier[
+        Self.E, Self.dtype, Self.label, string_labels=Self.string_labels,
+    ]
     comptime _type_id = "moxie.multioutput.MultiOutputClassifier"
 
     @staticmethod
@@ -449,7 +478,7 @@ struct MultiOutputClassifierSchema[
             raise Error("ModelSchemaError: expected one class vector per output")
         var archive = ModelArchive(Self._type_id, 1)
         var writer = BinaryWriter()
-        _write_layout[Self.dtype, Self.label](
+        _write_layout[Self.dtype, Self.label, Self.string_labels](
             writer, model.n_jobs, model.n_features_in_, model.feature_names_in_, outputs,
         )
         _write_component(
@@ -459,7 +488,10 @@ struct MultiOutputClassifierSchema[
             ref component = model.estimators_[i]
             if not component.__sklearn_is_fitted__():
                 raise Error("ModelSchemaError: unfitted multioutput component")
-            _write_classes(writer, model.classes_[i])
+            comptime if Self.string_labels:
+                _write_classes(writer, rebind[List[String]](model.classes_[i]))
+            else:
+                _write_classes(writer, rebind[NDArray[Self.label]](model.classes_[i]))
             _write_component(
                 writer, archive, i + 1, Self.Component.encode(rebind[Self.Component.Model](component)),
             )
@@ -472,12 +504,16 @@ struct MultiOutputClassifierSchema[
         archive.validate()
         archive.expect(Self._type_id, 1)
         var reader = BinaryReader(Span(archive.manifest))
-        var layout = _read_layout[Self.dtype, Self.label](reader)
+        var layout = _read_layout[Self.dtype, Self.label, Self.string_labels](reader)
         var array_index = 0
         var estimator = Self.Component.decode(_read_component(reader, archive, 0, array_index))
         var model = Self.Model(rebind_var[Self.E](estimator^), n_jobs=layout.jobs)
         for i in range(layout.outputs):
-            var classes = _read_classes[Self.label](reader)
+            var classes: Self.Model.ClassVector
+            comptime if Self.string_labels:
+                classes = rebind_var[Self.Model.ClassVector](_read_string_classes(reader))
+            else:
+                classes = rebind_var[Self.Model.ClassVector](_read_classes[Self.label](reader))
             var state = _read_component(reader, archive, i + 1, array_index)
             var component = rebind_var[Self.E](Self.Component.decode(state))
             if not component.__sklearn_is_fitted__():

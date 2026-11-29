@@ -85,7 +85,7 @@ Use the experimental [native model file API](../serialization.md) with a
 `RegressorChainSchema` or `ClassifierChainSchema` from
 `moxie.multioutput_serialization`. Supply the component type and its schema at
 compile time. Specify the wrapper's feature and target dtypes when they differ
-from the defaults. Classifier archives use numeric class vectors. For example, use
+from the defaults. For example, use
 `MultiOutputClassifierSchema[DummyClassifier[], DummyClassifierSchema[]]`
 for a Float64-input `DummyClassifier` with Int64 targets.
 
@@ -100,10 +100,29 @@ save_model[Schema](model, "regressor.moxie")
 var restored = load_model[Schema]("regressor.moxie")
 ```
 
+For `MultiOutputClassifier[E, string_labels=True]`, also select
+`string_labels=True` on its model schema. For example, a string-label wrapper
+around `DummyClassifier[]` uses:
+
+```mojo
+from moxie.dummy import DummyClassifier
+from moxie.dummy_serialization import DummyClassifierSchema
+from moxie.multioutput_serialization import MultiOutputClassifierSchema
+from moxie.serialization import load_model, save_model
+
+comptime Schema = MultiOutputClassifierSchema[
+    DummyClassifier[], DummyClassifierSchema[], string_labels=True,
+]
+save_model[Schema](model, "classifier.moxie")
+var restored = load_model[Schema]("classifier.moxie")
+```
+
 Each schema preserves the configured estimator and `n_jobs` separately from
 the fitted components and feature names. Loading reconstructs both fitted and
 unfitted models without fitting. Each classifier also restores one ordered
-`classes_` vector per output in the original label dtype. The component
+`classes_` vector per output in the original label dtype or as a `List[String]`.
+String archives store length-prefixed UTF-8 class labels in the manifest and
+require the matching string-label schema when loading. The component
 schema validates its own state. The wrapper validates fitted-state consistency,
 feature names, component order and fitted status, and the classifier's class
 vector count, shape, and labels. All component arrays count toward the shared
@@ -141,7 +160,8 @@ effects are saved in the links and order.
 After building `tests/multioutput/test_serialization.mojo`, run
 `python tests/multioutput/parity.py --persistence` to compare the restored
 weighted DummyRegressor predictions and weighted DummyClassifier predictions,
-classes, scores, and probabilities with the pinned scikit-learn fixture.
+classes, scores, and probabilities with the pinned scikit-learn fixtures,
+including UTF-8 classes for the independent classifier.
 The independent estimators exercise Float32 and Float64 features. The
 chain fixtures check exact predictions, scores and learned orders with Float32
 input and Float64 augmentation. The regressor uses seeded KFold. The classifier

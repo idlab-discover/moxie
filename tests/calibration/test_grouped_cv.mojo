@@ -2,6 +2,7 @@
 """Grouped calibration and native configuration round trips."""
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
+from moxie._categorical import categorical_column
 from moxie._labels import StringTarget
 from moxie.base import clone
 from moxie.calibration import (
@@ -14,10 +15,11 @@ from moxie.calibration_serialization import (
     CalibratedStringGaussianNBSchema,
 )
 from moxie.compose import ColumnTable
+from moxie.cross_decomposition import PLSRegression
 from moxie.model_selection import GroupKFold, SplitLabels, StratifiedGroupKFold
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
-from moxie.pipeline import Pipeline
-from moxie.preprocessing import StandardScaler
+from moxie.pipeline import Passthrough, Pipeline
+from moxie.preprocessing import StandardScaler, TargetEncoder
 from moxie.serialization import dumps, loads
 
 comptime Array = nm.NDArray[DType.float64]
@@ -28,6 +30,75 @@ comptime Wide = Int64(9007199254740992)
 def emit(name: String, probabilities: Array) raises:
     for i in range(probabilities.shape[0]):
         print(name, probabilities.item(i, 0), probabilities.item(i, 1))
+
+
+def check_grouped_weighted_prefix(
+    y: Array, groups: IntArray, weight: Array, train_weight: Array,
+) raises:
+    var first = List[Optional[String]]()
+    var second = List[Optional[String]]()
+    for i in range(y.shape[0]):
+        first.append(String((i + i // 5) % 3))
+        second.append(String((i * i + i // 4) % 5))
+    var X: TargetEncoder[].Input = [categorical_column(first), categorical_column(second)]
+    var prefix = Pipeline(
+        TargetEncoder(cv=GroupKFold(3), smooth=1.0),
+        Pipeline(StandardScaler(), PLSRegression(n_components=1, scale=False)),
+    )
+    _ = prefix.estimator.transformer.set_fit_request(sample_weight="scaler_weight")
+    var base = GaussianNB[NumericDomain[DType.float64]]()
+    _ = base.set_fit_request(sample_weight="training_weight")
+    var calibration = CalibratedClassifierCV(
+        adapt_classifier(base^), cv=GroupKFold(3, shuffle=True, random_state=17),
+    )
+    _ = calibration.set_fit_request(sample_weight="calibration_weight")
+    var pipe = Pipeline(
+        Pipeline(Passthrough[TargetEncoder[].Input, Array](), prefix^),
+        calibration^,
+    )
+    var grouped = {"groups": SplitLabels(groups)}
+    var weights: Dict[String, Array] = {
+        "scaler_weight": weight.copy(),
+        "calibration_weight": weight.copy(),
+        "training_weight": train_weight.copy(),
+    }
+    var unexpected = weights.copy()
+    unexpected["unused"] = weight.copy()
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = pipe.fit(X, y, groups_metadata=grouped, metadata=unexpected)
+    var unexpected_groups = grouped.copy()
+    unexpected_groups["unused"] = SplitLabels(groups)
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = pipe.fit(X, y, groups_metadata=unexpected_groups, metadata=weights)
+    assert_false(pipe.transformer.estimator.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.transformer.estimator.estimator.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.__sklearn_is_fitted__())
+    var unset = clone(pipe)
+    _ = unset.transformer.estimator.estimator.transformer.set_fit_request(sample_weight=None)
+    var standard_weight: Dict[String, Array] = {"sample_weight": weight.copy()}
+    with assert_raises(contains="sample_weight was not requested"):
+        _ = unset.fit(X, y, groups_metadata=grouped, metadata=standard_weight)
+    assert_false(unset.transformer.estimator.transformer.__sklearn_is_fitted__())
+
+    var encoder = clone(pipe.transformer.estimator.transformer)
+    var scaler = clone(pipe.transformer.estimator.estimator.transformer)
+    var pls = clone(pipe.transformer.estimator.estimator.estimator)
+    var expected = clone(pipe.estimator)
+    var encoded = encoder.fit_transform(X, y, groups=grouped["groups"])
+    var scaled = scaler.fit_transform(encoded, sample_weight=weight)
+    var projected = pls.fit_transform(scaled, Optional[Array](y.copy()))
+    _ = expected.fit(
+        projected, y, groups=SplitLabels(groups),
+        metadata={"sample_weight": weight.copy(), "training_weight": train_weight.copy()},
+    )
+    var query = pls.transform(scaler.transform(encoder.transform(X)))
+    var expected_probabilities = expected.predict_proba(query)
+    _ = pipe.fit(X, y, groups_metadata=grouped, metadata=weights)
+    var probabilities = pipe.predict_proba(X)
+    assert_equal(probabilities.tolist(), expected_probabilities.tolist())
+    _ = pipe.fit(X, y, groups_metadata=grouped, metadata=weights)
+    assert_equal(pipe.predict_proba(X).tolist(), probabilities.tolist())
+    emit("grouped_weighted_prefix", probabilities)
 
 
 def main() raises:
@@ -207,3 +278,4 @@ def main() raises:
     )
     assert_equal(string_pipeline.estimator.get_classes().get(0), "ant")
     emit("weighted_pipeline_string", string_pipeline.predict_proba(X))
+    check_grouped_weighted_prefix(y.reshape(nm.Shape(24)), groups, weight, train_weight)

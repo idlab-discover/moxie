@@ -37,6 +37,11 @@ subset (NMF omits `verbose`; MiniBatchNMF covers `n_components`, `init`,
 accepted. sklearn's `fit(X, W=..., H=...)` keyword form is
 `fit_transform(X, W, H)` here. As in sklearn, the first `partial_fit` does not
 reject zeros under `beta_loss <= 0`; `fit` does.
+For both estimators, `inverse_transform` accepts a dense coefficient matrix
+with zero rows and `n_components_` columns and returns shape
+`(0, n_features_in_)` in the estimator dtype. The native inverse requires a
+finite rank-2 matrix. Empty reconstruction bypasses the runtime NuMojo
+matrix-product kernel, which would launch row-parallel work with zero rows.
 `non_negative_factorization` returns the factors and iteration count as
 `NMFResult.W`, `H` and `n_iter`. It supports `update_H=False`.
 
@@ -77,7 +82,9 @@ Coverage: tall/wide/square shapes with exact zeros, all inits, cd with
 shuffle and L1/L2 mixes, truncated `max_iter`, MU with Frobenius, KL,
 IS, beta 0.5/1.5/3, custom W/H, `update_H=False` for both solvers,
 MiniBatchNMF with several batch sizes, KL/IS, fresh restarts, regularization
-and partial_fit, in Float64 and Float32. W, H, transforms and errors are
+and partial_fit, in Float64 and Float32. The inverse checks compare reconstructed
+values and exact zero-row output shapes, including after a model round trip
+through serialization. W, H, transforms, reconstructions and errors are
 compared directly with tolerance 1e-7 (Float64) and 3e-3 (Float32), scaled by
 the data magnitude; Float64 iteration/step counts must match exactly, Float32
 may differ by up to 10 (rounding-level stopping decisions). Warning categories,

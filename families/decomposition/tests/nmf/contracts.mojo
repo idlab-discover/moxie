@@ -39,7 +39,13 @@ def check[dtype: DType]() raises:
     assert_equal(model.components_.value().unsafe_get(0), first)
     x = counts[dtype](12, 5)
     var projected = model.transform(x)
-    assert_equal(model.inverse_transform(projected).shape[1], 5)
+    assert_equal(model.inverse_transform(projected).shape, x.shape)
+    var empty = zeros[dtype](Shape(0, 2))
+    assert_equal(model.inverse_transform(empty).shape, Shape(0, 5))
+    with assert_raises(contains="inverse_transform expects 2 columns"):
+        _ = model.inverse_transform(zeros[dtype](Shape(0, 3)))
+    with assert_raises(contains="insufficient samples"):
+        _ = model.transform(zeros[dtype](Shape(0, 5)))
     var copy = clone(model)
     assert_false(copy.__sklearn_is_fitted__())
     copy.set_params(solver="mu", beta_loss=BetaLoss(String("kullback-leibler")))
@@ -70,6 +76,11 @@ def check[dtype: DType]() raises:
     var wb = mb.fit_transform(x)
     assert_equal(wb.shape[1], 2)
     assert_true(mb.n_steps_ >= 1)
+    assert_equal(mb.inverse_transform(empty).shape, Shape(0, 5))
+    with assert_raises(contains="inverse_transform expects 2 columns"):
+        _ = mb.inverse_transform(zeros[dtype](Shape(0, 3)))
+    with assert_raises(contains="insufficient samples"):
+        _ = mb.transform(zeros[dtype](Shape(0, 5)))
     var online = MiniBatchNMF[dtype](2, batch_size=5, random_state=0)
     online.partial_fit(x)
     online.partial_fit(x)

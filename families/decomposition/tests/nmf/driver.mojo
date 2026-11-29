@@ -1,7 +1,8 @@
 """Driver: f32|f64 X W0 H0 estimator(nmf|minibatch|function|partial) k(-1 auto,-2 None) init(none|...) solver beta
 tol max_iter seed alpha_W alpha_H(-1 same) l1_ratio shuffle batch_size forget fresh update_H give_W give_H."""
 from std.sys import argv
-from numojo import NDArray
+from std.testing import assert_equal
+from numojo import NDArray, Shape, zeros
 from moxie.decomposition import NMF, MiniBatchNMF, non_negative_factorization
 from moxie.decomposition._nmf import NMFComponents, BetaLoss, AlphaH
 from moxie.decomposition_serialization import NMFSchema, MiniBatchNMFSchema
@@ -23,6 +24,15 @@ def emit_warnings(label: String, warnings: List[FitWarning]) raises:
             emit_scalar(label + "_category_" + key, Float64(byte))
         for byte in warnings[i].message.as_bytes():
             emit_scalar(label + "_message_" + key, Float64(byte))
+
+
+def emit_inverse[dtype: DType](
+    reconstruction: NDArray[dtype], empty: NDArray[dtype], expected_shape: Shape,
+) raises:
+    assert_equal(reconstruction.shape, expected_shape)
+    emit("inverse", reconstruction)
+    emit_scalar("empty_inverse_shape", Float64(empty.shape[0]))
+    emit_scalar("empty_inverse_shape", Float64(empty.shape[1]))
 
 
 def evaluate[dtype: DType]() raises:
@@ -72,7 +82,13 @@ def evaluate[dtype: DType]() raises:
         emit("H", model.components_.value())
         emit_scalar("n_iter", Float64(model.n_iter_))
         emit_scalar("err", model.reconstruction_err_)
-        emit("transform", model.transform(x))
+        var projected = model.transform(x)
+        emit("transform", projected)
+        emit_inverse(
+            model.inverse_transform(projected),
+            model.inverse_transform(zeros[dtype](Shape(0, model.n_components_))),
+            x.shape,
+        )
         emit_warnings("warning", model.fit_warnings)
     else:
         var model = MiniBatchNMF[dtype](k, init=init, batch_size=batch, beta_loss=beta, tol=tol, max_iter=max_iter,
@@ -93,7 +109,13 @@ def evaluate[dtype: DType]() raises:
             emit_scalar("n_iter", Float64(model.n_iter_))
             emit_scalar("n_steps", Float64(model.n_steps_))
             emit_scalar("err", model.reconstruction_err_)
-        emit("transform", model.transform(x))
+        var projected = model.transform(x)
+        emit("transform", projected)
+        emit_inverse(
+            model.inverse_transform(projected),
+            model.inverse_transform(zeros[dtype](Shape(0, model.n_components_))),
+            x.shape,
+        )
         emit_warnings("warning", model.fit_warnings)
 
 

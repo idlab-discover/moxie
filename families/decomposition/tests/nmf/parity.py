@@ -71,6 +71,11 @@ def compare(x, kind="nmf", k="auto", init=None, solver="cd", beta="frobenius", t
                 W = ref.fit_transform(x, W=Wr, H=Hr)
                 expected = dict(W=W, H=ref.components_, n_iter=ref.n_iter_, n_steps=ref.n_steps_,
                                 err=ref.reconstruction_err_, transform=transform(ref, x))
+    if kind != "function":
+        expected["inverse"] = ref.inverse_transform(expected["transform"])
+        empty = ref.inverse_transform(np.empty((0, ref.n_components_), dtype=x.dtype))
+        assert empty.dtype == x.dtype
+        expected["empty_inverse_shape"] = empty.shape
     W0 = np.ones((1, 1)) if W0 is None else W0
     H0 = np.ones((1, 1)) if H0 is None else H0
     got = run_native(DRIVER, x.dtype, [x, W0, H0], kind, code(k), init or "none", solver, beta, tol, max_iter, seed,
@@ -88,6 +93,9 @@ def compare(x, kind="nmf", k="auto", init=None, solver="cd", beta="frobenius", t
     scale = max(1.0, float(np.abs(x).max()))
     for key, value in expected.items():
         if key in ("n_iter", "n_steps"): continue
+        if key == "empty_inverse_shape":
+            np.testing.assert_array_equal(got[key], value, err_msg=label)
+            continue
         assert_close(got.get(key), value, t, f"{label}: {key}", atol=t * scale)
     count += 1
 

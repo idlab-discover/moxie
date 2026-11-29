@@ -29,7 +29,7 @@ from ._plumbing import validate_incremental
 
 def _validate_labels[dtype: DType](y: NDArray[dtype], rows: Int) raises:
     if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
-        raise Error("ValueError: expected a vector or one column of integer labels")
+        raise Error("ValueError: expected a vector or one column of integer or Boolean labels")
     if y.shape[0] != rows or rows == 0:
         raise Error("ValueError: expected one label per sample")
 
@@ -155,7 +155,9 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
 
     def __init__(out self, params: Self.Params) raises:
         comptime assert Self.dtype in (DType.float32, DType.float64)
-        comptime assert Self.label_dtype.is_integral(), "MLPClassifier requires integer labels"
+        comptime assert Self.label_dtype.is_integral() or Self.label_dtype == DType.bool, (
+            "MLPClassifier requires integer or Boolean labels"
+        )
         self._params = params.copy()
         self._metadata = FitScoreMetadataRequest(SampleWeightRequest(), SampleWeightRequest())
         self._partial_fit_request = SampleWeightRequest()

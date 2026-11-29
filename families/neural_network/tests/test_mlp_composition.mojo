@@ -10,8 +10,12 @@ from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 
 
-def pipelines(X: NDArray[DType.float32], y: NDArray[DType.int64]) raises:
-    var model = MLPClassifier[DType.float32]([4], solver="lbfgs", random_state=1, max_iter=4)
+def pipelines[label_dtype: DType](
+    X: NDArray[DType.float32], y: NDArray[label_dtype],
+) raises:
+    var model = MLPClassifier[DType.float32, label_dtype](
+        [4], solver="lbfgs", random_state=1, max_iter=4,
+    )
     var pipe = make_pipeline(StandardScaler[DType.float32](), clone(model))
     assert_equal(pipe.transformer_name, "standardscaler")
     assert_equal(pipe.estimator_name, "mlpclassifier")
@@ -29,6 +33,11 @@ def pipelines(X: NDArray[DType.float32], y: NDArray[DType.int64]) raises:
     for i in range(log_probabilities.size):
         assert_equal(log_probabilities.unsafe_get(i), expected_logs.unsafe_get(i))
     assert_equal(pipe.predict(X).shape, y.shape)
+    var actual_classes: NDArray[label_dtype] = pipe.classes_()
+    var expected_classes = model.classes_()
+    assert_equal(actual_classes.shape, expected_classes.shape)
+    for i in range(actual_classes.size):
+        assert_equal(actual_classes.unsafe_get(i), expected_classes.unsafe_get(i))
     assert_equal(pipe.score(X, y), model.score(X_scaled, y))
     assert_equal(pipe.n_features_in_(), 2)
     var fresh = clone(pipe)
@@ -118,13 +127,16 @@ def routed_weights(X: NDArray[DType.float64], labels: NDArray[DType.int64]) rais
 def main() raises:
     var X = arange[DType.float32](24).reshape(Shape(12, 2))
     var labels = zeros[DType.int64](Shape(12))
+    var boolean_labels = zeros[DType.bool](Shape(12))
     var indicators = zeros[DType.int64](Shape(12, 2))
     for row in range(12):
         labels.unsafe_set(row, Int64(row % 3))
+        boolean_labels.unsafe_set(row, row % 2 == 0)
         indicators.unsafe_set(2 * row, Int64(row % 2 == 0))
         indicators.unsafe_set(2 * row + 1, Int64(row % 3 == 0))
     pipelines(X, labels)
     pipelines(X, indicators)
+    pipelines(X, boolean_labels)
     cross_validation()
     routed_weights(X.astype[DType.float64](), labels)
     print("PASS StandardScaler MLP pipeline, clone and weighted MLP cross-validation")

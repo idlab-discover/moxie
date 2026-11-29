@@ -19,7 +19,8 @@ constant, invscaling and adaptive learning rates. The regressor accepts
 for Poisson, whose objective is undefined for negative targets. It returns
 a vector for one output and a matrix for multiple outputs. Its score is R²
 with uniform output averaging and Float64 reductions. The classifier supports
-one or more distinct integer classes in a vector or single-column matrix.
+one or more distinct integer or Boolean classes in a vector or single-column
+matrix. Use `MLPClassifier[DType.float64, DType.bool]` for Boolean targets.
 It orders `classes_()` in ascending order, predicts the original label dtype,
 and scores weighted or unweighted accuracy. Its binary probability result has
 two columns, including the one-class case supported by scikit-learn.
@@ -29,7 +30,7 @@ The classifier implements `ClassifierClasses`. Both `get_classes()` and
 before fit. Use `pipe.classes_()` to read the same labels through a fitted
 pipeline ending in the classifier.
 
-For multilabel classification, pass a dense integer matrix of zeros and ones
+For multilabel classification, pass a dense integer or Boolean indicator matrix
 with at least two columns. Each column represents a label, and `classes_()`
 returns the column indices in order. All columns remain part of the class
 domain even when a batch has no positive entries for a label. Each column
@@ -38,10 +39,13 @@ class probabilities, and `predict_log_proba` returns their logs. `predict`
 returns an indicator matrix in `label_dtype`, using a strict threshold of 0.5.
 `score` uses subset accuracy, so a row counts as correct only when every
 indicator agrees. A single-column target uses the single-label contract.
-The native interface uses integer indicators of the declared label dtype,
-including for predictions and column indices. Choose a label dtype wide
-enough to represent those indices. Binary and multilabel classifiers keep
-encoded indicators in the feature dtype for native backpropagation. When
+The native interface uses the declared label dtype for both indicator
+predictions and column indices. A Boolean specialization therefore supports
+two indicator columns and returns Boolean predictions and indices
+`[False, True]`. scikit-learn returns integer arrays for both in this case.
+Use an integer specialization and a zero-one integer matrix for wider targets.
+Binary and multilabel classifiers keep encoded indicators in the feature
+dtype for native backpropagation. When
 training in Float32, they reproduce scikit-learn's Boolean-target loss,
 which combines Float32 positive-label terms with Float64 complement terms
 and reduces the weighted loss in Float64. Gradients still use Float32.

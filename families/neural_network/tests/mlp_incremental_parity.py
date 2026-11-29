@@ -97,6 +97,38 @@ def routed_snapshots(reference):
                     yield fitted, X, y[:, column], weights, True, True, [], None
 
 
+def boolean_snapshots(reference):
+    from sklearn.base import clone
+
+    for solver in ("lbfgs", "sgd", "adam"):
+        for dtype in (np.float32, np.float64):
+            model = reference.MLPClassifier(
+                hidden_layer_sizes=(3,), solver=solver, batch_size=3, max_iter=2, random_state=42,
+            )
+            for step in range(3 if solver == "lbfgs" else 5):
+                rows = np.arange(2 if step == 2 else 6)
+                X = np.column_stack([(rows + step - 3) / 4, ((rows**2 + step) % 7 - 3) / 4]).astype(dtype)
+                weights = ((rows % 3 + 1) / 2).astype(dtype)
+                y = (step in (0, 3)) | (rows % 2 == 0)
+                if step == 2:
+                    y = np.column_stack([rows == 0, rows == 1])
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    if step < 3:
+                        model.fit(X, y, sample_weight=weights)
+                    elif step == 3:
+                        model = clone(model)
+                        model.partial_fit(X, y, classes=[True, False], sample_weight=weights)
+                    else:
+                        model.partial_fit(X, y, sample_weight=weights)
+                if y.ndim == 1:
+                    assert model.classes_.dtype == model.predict(X).dtype == np.bool_
+                else:
+                    assert np.issubdtype(model.classes_.dtype, np.integer)
+                    assert np.issubdtype(model.predict(X).dtype, np.integer)
+                yield model, X, y, weights, True, True, caught, None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=FAMILY / "builds/mlp_incremental_dump")
@@ -106,8 +138,11 @@ def main():
     count, worst = compare(actual, snapshots(reference), expect_end=False)
     print(f"PASS {count} public MLP incremental sequence snapshots against pinned sklearn")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
-    count, worst = compare(actual, routed_snapshots(reference))
+    count, worst = compare(actual, routed_snapshots(reference), expect_end=False)
     print(f"PASS {count} routed MultiOutputClassifier MLP snapshots against pinned sklearn")
+    print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
+    count, worst = compare(actual, boolean_snapshots(reference))
+    print(f"PASS {count} MLP Boolean target snapshots against pinned sklearn")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
 
 

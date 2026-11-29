@@ -1,8 +1,8 @@
 # Gallery scenario adapted from scikit-learn; SPDX-License-Identifier: BSD-3-Clause
 from moxie.model_selection import (
-    DenseSupervisedAdapter, GridSearchCV, IndexArray, IndexSplit, KFold,
-    ParameterGrid, RandomizedSearchCV, SearchAdapter, SearchResults,
-    cross_val_score, select_rows,
+    DenseSupervisedAdapter, GridSearchCV, IndexSplit, KFold,
+    ParameterGrid, RandomizedSearchCV, SearchResults,
+    cross_val_score,
 )
 from moxie.svm import Gamma, SVC
 from numojo import Item, NDArray, Shape
@@ -26,48 +26,20 @@ def folds(n: Int, seed: Int) raises -> List[IndexSplit]:
         splits.append(pair.take())
 
 
-@fieldwise_init
-struct ShuffledSVC(SearchAdapter):
-    comptime Scorer = DenseSVC.Scorer
-    comptime Value = Float64
-
-    var seed: Int
-
-    def n_samples(self, X: Dense, y: Labels) raises -> Int:
-        return DenseSVC().n_samples(X, y)
-
-    def input_rows(self, X: Dense, rows: IndexArray, train: IndexArray) raises -> Dense:
-        return select_rows(X, rows)
-
-    def target_rows(self, y: Labels, rows: IndexArray) raises -> Labels:
-        return select_rows(y, rows)
-
-    def metadata_rows(self, metadata: Optional[Dense], rows: IndexArray) raises -> Optional[Dense]:
-        return DenseSVC().metadata_rows(metadata, rows)
-
-    def fit(self, mut model: Classifier, X: Dense, y: Labels, metadata: Optional[Dense]) raises:
-        DenseSVC().fit(model, X, y, metadata)
-
-    def configure(self, mut model: Classifier, params: Dict[String, Float64]) raises:
-        var config = model.get_params()
-        for key in params.keys():
-            if key == "C":
-                config.C = params[key]
-            elif key == "gamma":
-                config.gamma = Gamma(params[key])
-            else:
-                raise Error("ValueError: unknown SVC parameter " + key)
-        _ = model.set_params(config)
-
-    def default_scorer(self) raises -> Self.Scorer:
-        return DenseSVC().default_scorer()
-
-    def default_cv(self, X: Dense, y: Labels) raises -> List[IndexSplit]:
-        return folds(self.n_samples(X, y), self.seed)
+def configure(mut model: Classifier, params: Dict[String, Float64]) raises:
+    var config = model.get_params()
+    for key in params.keys():
+        if key == "C":
+            config.C = params[key]
+        elif key == "gamma":
+            config.gamma = Gamma(params[key])
+        else:
+            raise Error("ValueError: unknown SVC parameter " + key)
+    _ = model.set_params(config)
 
 
-comptime Grid = GridSearchCV[ShuffledSVC]
-comptime Random = RandomizedSearchCV[ShuffledSVC]
+comptime Grid = GridSearchCV[DenseSVC, CV=KFold]
+comptime Random = RandomizedSearchCV[DenseSVC, CV=KFold]
 comptime OuterCV = DenseSupervisedAdapter[Grid, Labels]
 
 
@@ -127,9 +99,11 @@ def main() raises:
     grid["C"] = [1.0, 10.0, 100.0]
     grid["gamma"] = [0.01, 0.1]
     var model = Classifier(kernel="rbf")
+    var adapter = DenseSVC(configure)
     for trial in range(30):
+        var cv = KFold(4, shuffle=True, random_state=trial)
         var search = Grid(
-            model, grid, ShuffledSVC(trial), cv=folds(len(y), trial), return_train_score=True,
+            model, grid, adapter, cv=cv.copy(), return_train_score=True,
         )
         _ = search.fit(X, y)
         emit_results(search.cv_results_(), search.best_index_(), search.best_score_(),
@@ -137,14 +111,14 @@ def main() raises:
         if trial == 0:
             emit_refit(search.predict(X), search.decision_function(X),
                        search.best_estimator_().support_, "grid")
-        var nested = Grid(model, grid, ShuffledSVC(trial))
+        var nested = Grid(model, grid, adapter, cv=cv^)
         var scores = cross_val_score[OuterCV](nested, X, y, OuterCV(), cv=folds(len(y), trial))
         assert_false(nested.__sklearn_is_fitted__())
         for i in range(scores.size):
             print("grid", trial, "nested", scores[Item(i)])
     var random = Random(
-        model, ParameterGrid[Float64](grid), ShuffledSVC(0),
-        n_iter=4, random_state=0, cv=folds(len(y), 0), return_train_score=True,
+        model, ParameterGrid[Float64](grid), adapter, n_iter=4, random_state=0,
+        cv=KFold(4, shuffle=True, random_state=0), return_train_score=True,
     )
     _ = random.fit(X, y)
     emit_results(random.cv_results_(), random.best_index_(), random.best_score_(),

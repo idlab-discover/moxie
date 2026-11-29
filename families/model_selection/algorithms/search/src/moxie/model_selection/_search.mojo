@@ -468,6 +468,21 @@ def _copy_splits(cv: Optional[List[IndexSplit]]) -> Optional[List[IndexSplit]]:
     return result^
 
 
+def _copy_cv[CV: Movable & Deinitable](cv: Optional[CV]) -> Optional[CV]:
+    comptime if CV == List[IndexSplit]:
+        var copied = _copy_splits(rebind[Optional[List[IndexSplit]]](cv))
+        return rebind_var[Optional[CV]](copied^)
+    else:
+        comptime assert conforms_to(CV, CrossValidator & Copyable), "cv must be a fold list or a copyable CrossValidator"
+        return cv.copy()
+
+
+def _split_without_metadata[C: CrossValidator, Y: Movable](
+    cv: C, n_samples: Int, y: Y,
+) raises -> List[IndexSplit] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Groups, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    return _splitter_folds(cv, n_samples, y, None, None)
+
+
 def _copy_scorers[S: TypedScorer](scorers: List[S]) -> List[S]:
     comptime if conforms_to(S, Copyable):
         return scorers.copy()
@@ -476,12 +491,12 @@ def _copy_scorers[S: TypedScorer](scorers: List[S]) -> List[S]:
 
 
 @fieldwise_init
-struct SearchOptions[A: SearchAdapter, R: SearchRefitPolicy](Copyable, Movable):
+struct SearchOptions[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable = List[IndexSplit]](Copyable, Movable):
     var adapter: Self.A
     var scoring: List[Self.A.Scorer]
     var metric_names: List[String]
     var multimetric: Bool
-    var cv: Optional[List[IndexSplit]]
+    var cv: Optional[Self.CV]
     var refit: Self.R
     var return_train_score: Bool
     var error_score: ErrorPolicy
@@ -491,13 +506,13 @@ struct SearchOptions[A: SearchAdapter, R: SearchRefitPolicy](Copyable, Movable):
         self.scoring = _copy_scorers(copy.scoring)
         self.metric_names = copy.metric_names.copy()
         self.multimetric = copy.multimetric
-        self.cv = _copy_splits(copy.cv)
+        self.cv = _copy_cv(copy.cv)
         self.refit = copy.refit.copy()
         self.return_train_score = copy.return_train_score
         self.error_score = copy.error_score.copy()
 
 
-def _options[A: SearchAdapter, R: SearchRefitPolicy](adapter: A, scoring: Optional[List[A.Scorer]], metric_names: Optional[List[String]], cv: Optional[List[IndexSplit]], refit: R, return_train_score: Bool, error_score: ErrorPolicy) raises -> SearchOptions[A, R]:
+def _options[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable](adapter: A, scoring: Optional[List[A.Scorer]], metric_names: Optional[List[String]], cv: Optional[CV], refit: R, return_train_score: Bool, error_score: ErrorPolicy) raises -> SearchOptions[A, R, CV]:
     comptime assert conforms_to(A.Scorer, Copyable), "SearchAdapter.Scorer must be copyable"
     var scorers = List[A.Scorer]()
     if scoring:
@@ -507,19 +522,22 @@ def _options[A: SearchAdapter, R: SearchRefitPolicy](adapter: A, scoring: Option
     var names: List[String] = ["score"]
     if metric_names:
         names = metric_names.value().copy()
-    return SearchOptions[A, R](adapter.copy(), scorers^, names^, Bool(metric_names), _copy_splits(cv), refit.copy(), return_train_score, error_score.copy())
+    return SearchOptions[A, R, CV](adapter.copy(), scorers^, names^, Bool(metric_names), _copy_cv(cv), refit.copy(), return_train_score, error_score.copy())
 
 
 @fieldwise_init
-struct SearchParams[A: SearchAdapter, S: Copyable & Deinitable, R: SearchRefitPolicy](Copyable, Movable):
+struct SearchParams[A: SearchAdapter, S: Copyable & Deinitable, R: SearchRefitPolicy, CV: Movable & Deinitable = List[IndexSplit]](Copyable, Movable):
     var estimator: Self.A.Scorer.Estimator.Params
     var space: Self.S
-    var options: SearchOptions[Self.A, Self.R]
+    var options: SearchOptions[Self.A, Self.R, Self.CV]
 
 
-struct _Search[A: SearchAdapter, R: SearchRefitPolicy](Movable, Copyable where conforms_to(A.Scorer.Estimator, Copyable)):
+struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable](Movable, Copyable where conforms_to(A.Scorer.Estimator, Copyable)):
+    comptime SplitTarget = Self.CV.Target if conforms_to(Self.CV, CrossValidator) else NoneType
+    comptime Groups = Self.CV.Groups if conforms_to(Self.CV, CrossValidator) else NoneType
+
     var estimator: Self.A.Scorer.Estimator
-    var options: SearchOptions[Self.A, Self.R]
+    var options: SearchOptions[Self.A, Self.R, Self.CV]
     var results: Optional[SearchResults[Self.A.Value]]
     var best_estimator: Optional[Self.A.Scorer.Estimator]
     var best_index: Optional[Int]
@@ -528,7 +546,7 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy](Movable, Copyable where c
     var refit_time: Optional[Float64]
     var n_splits: Int
 
-    def __init__(out self, estimator: Self.A.Scorer.Estimator, options: SearchOptions[Self.A, Self.R]) raises:
+    def __init__(out self, estimator: Self.A.Scorer.Estimator, options: SearchOptions[Self.A, Self.R, Self.CV]) raises:
         comptime assert Self.R.Results == SearchResults[Self.A.Value], "refit policy must consume this search result type"
         self.estimator = clone(estimator)
         self.options = options.copy()
@@ -560,7 +578,52 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy](Movable, Copyable where c
         if not self.best_estimator:
             raise Error("AttributeError: " + name + " requires a successfully refitted estimator")
 
-    def fit(mut self, candidates: List[Dict[String, Self.A.Value]], X: Self.A.Scorer.Input, y: Self.A.Scorer.Target, fit_metadata: Self.A.Scorer.Metadata, score_metadata: Self.A.Scorer.Metadata, var cv: Optional[List[IndexSplit]]) raises:
+    def _configured_folds(
+        self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
+    ) raises -> List[IndexSplit]:
+        if self.options.cv:
+            comptime if Self.CV == List[IndexSplit]:
+                var stored = _copy_splits(rebind[Optional[List[IndexSplit]]](self.options.cv))
+                return stored.take()
+            elif conforms_to(Self.CV, CrossValidator):
+                comptime if (
+                    Self.CV.Input == Int and conforms_to(Self.CV.Input, Deinitable)
+                    and conforms_to(Self.CV.Target, Deinitable)
+                    and conforms_to(Self.CV.Groups, Deinitable)
+                    and conforms_to(Self.CV.Splits, SplitCursor & Deinitable)
+                ):
+                    return _split_without_metadata(
+                        self.options.cv.value(), self.options.adapter.n_samples(X, y), y,
+                    )
+                else:
+                    comptime assert False, "cv must split an Int sample count into a SplitCursor"
+        return self.options.adapter.default_cv(X, y)
+
+    def splitter_folds(
+        self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
+        var split_target: Optional[Self.SplitTarget], groups: Optional[Self.Groups],
+    ) raises -> List[IndexSplit] where conforms_to(Self.CV, CrossValidator) and conforms_to(Self.SplitTarget, Deinitable):
+        if not self.options.cv:
+            raise Error("ValueError: groups and split_target require a configured splitter")
+        comptime if (
+            Self.CV.Input == Int and conforms_to(Self.CV.Input, Deinitable)
+            and conforms_to(Self.CV.Target, Deinitable)
+            and conforms_to(Self.CV.Splits, SplitCursor & Deinitable)
+        ):
+            return _splitter_folds(
+                self.options.cv.value(), self.options.adapter.n_samples(X, y),
+                y, rebind_var[Optional[Self.CV.Target]](split_target^),
+                rebind[Optional[Self.CV.Groups]](groups),
+            )
+        else:
+            comptime assert False, "cv must split an Int sample count into a SplitCursor"
+
+    def fit(
+        mut self, candidates: List[Dict[String, Self.A.Value]],
+        X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
+        fit_metadata: Self.A.Scorer.Metadata, score_metadata: Self.A.Scorer.Metadata,
+        var cv: Optional[List[IndexSplit]],
+    ) raises:
         self.reset()
         var metric = self.options.refit.metric(self.options.metric_names, self.options.multimetric)
         if len(candidates) == 0:
@@ -568,11 +631,8 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy](Movable, Copyable where c
         var splits: List[IndexSplit]
         if cv:
             splits = cv.take()
-        elif self.options.cv:
-            var stored = _copy_splits(self.options.cv)
-            splits = stored.take()
         else:
-            splits = self.options.adapter.default_cv(X, y)
+            splits = self._configured_folds(X, y)
         var nc = len(candidates)
         var nf = len(splits)
         var nm = len(self.options.scoring)
@@ -663,7 +723,7 @@ comptime _ClassTarget[E: BaseEstimator] = (
 )
 
 
-struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value]](
+struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value], CV: Movable & Deinitable = List[IndexSplit]](
     SearchEstimator, InputEstimator,
     Copyable where conforms_to(A.Scorer.Estimator, Copyable),
     SupervisedEstimator where conforms_to(A.Scorer.Metadata, Defaultable),
@@ -691,27 +751,29 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     comptime ClassLabelDType where conforms_to(
         Self.E, NumericClassifierClasses
     ) = Self.E.ClassLabelDType
+    comptime SplitTarget = _Search[Self.A, Self.R, Self.CV].SplitTarget
+    comptime Groups = _Search[Self.A, Self.R, Self.CV].Groups
     comptime SampleWeight = Self.E.SampleWeight if conforms_to(Self.E, SupervisedScorer) else Int
-    comptime Params = SearchParams[Self.A, ParameterGrid[Self.A.Value], Self.R]
+    comptime Params = SearchParams[Self.A, ParameterGrid[Self.A.Value], Self.R, Self.CV]
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime Transformed where conforms_to(Self.E, TransformerMixin) = Self.E.Transformed
     comptime InverseTransformed where conforms_to(Self.E, InverseTransformer) = Self.E.Input
     comptime SampleScores where conforms_to(Self.E, SampleScorer) = Self.E.SampleScores
-    var _core: _Search[Self.A, Self.R]
+    var _core: _Search[Self.A, Self.R, Self.CV]
     var _space: ParameterGrid[Self.A.Value]
 
-    def __init__(out self, estimator: Self.E, param_grid: ParameterGrid[Self.A.Value], adapter: Self.A, *, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[List[IndexSplit]] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
-        self._core = _Search[Self.A, Self.R](estimator, _options[Self.A, Self.R](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
+    def __init__(out self, estimator: Self.E, param_grid: ParameterGrid[Self.A.Value], adapter: Self.A, *, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[Self.CV] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
+        self._core = _Search[Self.A, Self.R, Self.CV](estimator, _options[Self.A, Self.R, Self.CV](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
         self._space = param_grid.copy()
 
-    def __init__(out self, estimator: Self.E, param_grid: Dict[String, List[Self.A.Value]], adapter: Self.A, *, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[List[IndexSplit]] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
-        self._core = _Search[Self.A, Self.R](estimator, _options[Self.A, Self.R](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
+    def __init__(out self, estimator: Self.E, param_grid: Dict[String, List[Self.A.Value]], adapter: Self.A, *, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[Self.CV] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
+        self._core = _Search[Self.A, Self.R, Self.CV](estimator, _options[Self.A, Self.R, Self.CV](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
         self._space = ParameterGrid[Self.A.Value](param_grid)
 
-    def __init__(out self, estimator: Self.E, param_grid: List[Dict[String, List[Self.A.Value]]], adapter: Self.A, *, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[List[IndexSplit]] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
-        self._core = _Search[Self.A, Self.R](estimator, _options[Self.A, Self.R](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
+    def __init__(out self, estimator: Self.E, param_grid: List[Dict[String, List[Self.A.Value]]], adapter: Self.A, *, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[Self.CV] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
+        self._core = _Search[Self.A, Self.R, Self.CV](estimator, _options[Self.A, Self.R, Self.CV](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
         self._space = ParameterGrid[Self.A.Value](param_grid)
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -720,7 +782,7 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     def set_params[origin: MutOrigin, params_origin: ImmOrigin](ref[origin] self, ref[params_origin] params: Self.Params) raises -> ref[self] Self:
         var estimator = clone(self._core.estimator)
         _ = estimator.set_params(params.estimator)
-        self._core = _Search[Self.A, Self.R](estimator, params.options)
+        self._core = _Search[Self.A, Self.R, Self.CV](estimator, params.options)
         self._space = params.space.copy()
         return self
 
@@ -743,9 +805,24 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, groups: Optional[Self.Groups], var split_target: Optional[Self.SplitTarget] = None,
+    ) raises -> ref[self] Self where conforms_to(Self.Metadata, Defaultable) and conforms_to(Self.CV, CrossValidator) and conforms_to(Self.SplitTarget, Deinitable):
+        return self.fit(X, y, Self.Metadata(), Self.Metadata(), groups=groups, split_target=split_target^)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         fit_metadata: Self.Metadata, score_metadata: Self.Metadata,
     ) raises -> ref[self] Self:
         return self._fit(X, y, fit_metadata, score_metadata, None)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        fit_metadata: Self.Metadata, score_metadata: Self.Metadata,
+        *, groups: Optional[Self.Groups], var split_target: Optional[Self.SplitTarget] = None,
+    ) raises -> ref[self] Self where conforms_to(Self.CV, CrossValidator) and conforms_to(Self.SplitTarget, Deinitable):
+        self._core.reset()
+        var splits = self._core.splitter_folds(X, y, split_target^, groups)
+        return self._fit(X, y, fit_metadata, score_metadata, Optional(splits^))
 
     def _fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -901,7 +978,7 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         return self._core.best_estimator.value().inverse_transform(X)
 
 
-struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable & Deinitable = DiscreteDistribution[A.Value], R: SearchRefitPolicy = SearchRefit[A.Value]](
+struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable & Deinitable = DiscreteDistribution[A.Value], R: SearchRefitPolicy = SearchRefit[A.Value], CV: Movable & Deinitable = List[IndexSplit]](
     SearchEstimator, InputEstimator,
     Copyable where conforms_to(A.Scorer.Estimator, Copyable),
     SupervisedEstimator where conforms_to(A.Scorer.Metadata, Defaultable),
@@ -929,25 +1006,27 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
     comptime ClassLabelDType where conforms_to(
         Self.E, NumericClassifierClasses
     ) = Self.E.ClassLabelDType
+    comptime SplitTarget = _Search[Self.A, Self.R, Self.CV].SplitTarget
+    comptime Groups = _Search[Self.A, Self.R, Self.CV].Groups
     comptime SampleWeight = Self.E.SampleWeight if conforms_to(Self.E, SupervisedScorer) else Int
-    comptime Params = SearchParams[Self.A, RandomSearchSpace[Self.D], Self.R]
+    comptime Params = SearchParams[Self.A, RandomSearchSpace[Self.D], Self.R, Self.CV]
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime Transformed where conforms_to(Self.E, TransformerMixin) = Self.E.Transformed
     comptime InverseTransformed where conforms_to(Self.E, InverseTransformer) = Self.E.Input
     comptime SampleScores where conforms_to(Self.E, SampleScorer) = Self.E.SampleScores
-    var _core: _Search[Self.A, Self.R]
+    var _core: _Search[Self.A, Self.R, Self.CV]
     var _space: RandomSearchSpace[Self.D]
 
-    def __init__(out self, estimator: Self.E, param_distributions: List[List[ParameterDomain[Self.D]]], adapter: Self.A, *, n_iter: Int = 10, random_state: Optional[Int] = None, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[List[IndexSplit]] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
+    def __init__(out self, estimator: Self.E, param_distributions: List[List[ParameterDomain[Self.D]]], adapter: Self.A, *, n_iter: Int = 10, random_state: Optional[Int] = None, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[Self.CV] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
         comptime assert Self.D.Value == Self.A.Value, "distribution and adapter values must match"
-        self._core = _Search[Self.A, Self.R](estimator, _options[Self.A, Self.R](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
+        self._core = _Search[Self.A, Self.R, Self.CV](estimator, _options[Self.A, Self.R, Self.CV](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
         self._space = RandomSearchSpace[Self.D](param_distributions.copy(), n_iter, random_state)
 
-    def __init__(out self, estimator: Self.E, param_distributions: ParameterGrid[Self.A.Value], adapter: Self.A, *, n_iter: Int = 10, random_state: Optional[Int] = None, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[List[IndexSplit]] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
+    def __init__(out self, estimator: Self.E, param_distributions: ParameterGrid[Self.A.Value], adapter: Self.A, *, n_iter: Int = 10, random_state: Optional[Int] = None, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[Self.CV] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
         comptime assert Self.D.Value == Self.A.Value, "distribution and adapter values must match"
-        self._core = _Search[Self.A, Self.R](estimator, _options[Self.A, Self.R](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
+        self._core = _Search[Self.A, Self.R, Self.CV](estimator, _options[Self.A, Self.R, Self.CV](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
         self._space = RandomSearchSpace[Self.D](_domains[Self.D](rebind[ParameterGrid[Self.D.Value]](param_distributions)), n_iter, random_state)
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -957,7 +1036,7 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         var estimator = clone(self._core.estimator)
         _ = estimator.set_params(params.estimator)
         comptime assert Self.D.Value == Self.A.Value, "distribution and adapter values must match"
-        self._core = _Search[Self.A, Self.R](estimator, params.options)
+        self._core = _Search[Self.A, Self.R, Self.CV](estimator, params.options)
         self._space = params.space.copy()
         return self
 
@@ -988,9 +1067,24 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, groups: Optional[Self.Groups], var split_target: Optional[Self.SplitTarget] = None,
+    ) raises -> ref[self] Self where conforms_to(Self.Metadata, Defaultable) and conforms_to(Self.CV, CrossValidator) and conforms_to(Self.SplitTarget, Deinitable):
+        return self.fit(X, y, Self.Metadata(), Self.Metadata(), groups=groups, split_target=split_target^)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         fit_metadata: Self.Metadata, score_metadata: Self.Metadata,
     ) raises -> ref[self] Self:
         return self._fit(X, y, fit_metadata, score_metadata, None)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        fit_metadata: Self.Metadata, score_metadata: Self.Metadata,
+        *, groups: Optional[Self.Groups], var split_target: Optional[Self.SplitTarget] = None,
+    ) raises -> ref[self] Self where conforms_to(Self.CV, CrossValidator) and conforms_to(Self.SplitTarget, Deinitable):
+        self._core.reset()
+        var splits = self._core.splitter_folds(X, y, split_target^, groups)
+        return self._fit(X, y, fit_metadata, score_metadata, Optional(splits^))
 
     def _fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -1031,6 +1125,22 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         fit_metadata: Self.Metadata, score_metadata: Self.Metadata, mut rng: RandomState,
     ) raises -> ref[self] Self:
+        return self._fit_with_rng(X, y, fit_metadata, score_metadata, rng, None)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        fit_metadata: Self.Metadata, score_metadata: Self.Metadata, mut rng: RandomState,
+        *, groups: Optional[Self.Groups], var split_target: Optional[Self.SplitTarget] = None,
+    ) raises -> ref[self] Self where conforms_to(Self.CV, CrossValidator) and conforms_to(Self.SplitTarget, Deinitable):
+        self._core.reset()
+        var splits = self._core.splitter_folds(X, y, split_target^, groups)
+        return self._fit_with_rng(X, y, fit_metadata, score_metadata, rng, Optional(splits^))
+
+    def _fit_with_rng[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        fit_metadata: Self.Metadata, score_metadata: Self.Metadata, mut rng: RandomState,
+        var cv: Optional[List[IndexSplit]],
+    ) raises -> ref[self] Self:
         self._core.reset()
         if self._space.random_state:
             raise Error("ValueError: use either the configured seed or an application-owned RNG")
@@ -1041,7 +1151,7 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
             if not candidate:
                 break
             candidates.append(rebind[Dict[String, Self.A.Value]](candidate.value()).copy())
-        self._core.fit(candidates, X, y, fit_metadata, score_metadata, None)
+        self._core.fit(candidates, X, y, fit_metadata, score_metadata, cv^)
         return self
 
     def cv_results_(self) raises -> SearchResults[Self.A.Value]:

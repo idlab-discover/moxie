@@ -1,4 +1,4 @@
-"""Batch sample-weight routing with production OvO components."""
+"""Batch and incremental sample-weight routing with production OvO components."""
 
 from moxie.base import Predictor, SupervisedEstimator, clone
 from moxie.isotonic import IsotonicRegression
@@ -104,6 +104,78 @@ def check_list_weights[dtype: DType]() raises:
     print_nb_result(model, X)
 
 
+def check_incremental_weights[dtype: DType]() raises:
+    comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
+    comptime Model = OneVsOneClassifier[Component, dtype]
+    var data = training_data[dtype]()
+    ref X = data[0]
+    ref y = data[1]
+    var classes = NDArray[DType.int64](Shape(3))
+    classes[Item(0)] = 7
+    classes[Item(1)] = -3
+    classes[Item(2)] = 2
+    var first_rows: List[Int] = [0, 3]
+    var first_X = X[first_rows]
+    var first_y = zeros[DType.int64](Shape(2))
+    first_y[Item(0)] = 7
+    first_y[Item(1)] = 7
+
+    var model = Model(Component(alpha=0.5), n_jobs=2)
+    _ = model.estimator.set_fit_request(sample_weight=True)
+    var metadata = Dict[String, List[Float64]]()
+    metadata["sample_weight"] = [3.0, 5.0]
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.partial_fit(first_X, first_y, classes.copy(), metadata=metadata)
+    _ = model.estimator.set_partial_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = model.partial_fit(first_X, first_y, classes.copy(), metadata=metadata)
+    assert_false(model.__sklearn_is_fitted__())
+
+    _ = model.estimator.set_partial_fit_request(sample_weight=True)
+    var online = clone(model)
+    _ = online.partial_fit(first_X, first_y, classes.copy(), metadata=metadata)
+    print(dtype, "incremental-first")
+    for component in online.estimators_:
+        if component.__sklearn_is_fitted__():
+            print(1, component.class_count_.item(0), component.class_count_.item(1))
+        else:
+            print(0)
+
+    _ = online.estimator.set_partial_fit_request(sample_weight=String("batch"))
+    metadata["sample_weight"] = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+    with assert_raises(contains="unexpected metadata"):
+        _ = online.partial_fit(X, y, metadata=metadata)
+    var aliased = Dict[String, List[Float64]]()
+    aliased["batch"] = metadata["sample_weight"].copy()
+    aliased["unexpected"] = [1.0]
+    with assert_raises(contains="unexpected metadata"):
+        _ = online.partial_fit(X, y, metadata=aliased)
+    aliased = Dict[String, List[Float64]]()
+    aliased["batch"] = metadata["sample_weight"].copy()
+    _ = online.partial_fit(X, y, metadata=aliased)
+    print(dtype, "incremental-alias")
+    print_nb_result(online, X)
+
+    # Two pairs accept these weights before the size mismatch in the last pair.
+    var uneven_rows: List[Int] = [0, 1, 2, 3, 4]
+    var uneven_X = X[uneven_rows]
+    var uneven_y = y[uneven_rows]
+    aliased["batch"] = [2.0, 3.0, 4.0]
+    with assert_raises(contains="sample_weight"):
+        _ = online.partial_fit(uneven_X, uneven_y, metadata=aliased)
+    print(dtype, "incremental-rollback")
+    print_nb_result(online, X)
+
+    aliased["batch"] = [1.0, 2.0, 4.0, 8.0]
+    _ = online.partial_fit(X, y, metadata=aliased)
+    print(dtype, "incremental-pair-sized")
+    print_nb_result(online, X)
+    var empty = Dict[String, List[Float64]]()
+    _ = online.partial_fit(X, y, metadata=empty)
+    print(dtype, "incremental-empty")
+    print_nb_result(online, X)
+
+
 def check_array_weights() raises:
     var data = training_data[DType.float64]()
     ref X = data[0]
@@ -149,5 +221,7 @@ def check_float32_array_weights() raises:
 def main() raises:
     check_list_weights[DType.float32]()
     check_list_weights[DType.float64]()
+    check_incremental_weights[DType.float32]()
+    check_incremental_weights[DType.float64]()
     check_array_weights()
     check_float32_array_weights()

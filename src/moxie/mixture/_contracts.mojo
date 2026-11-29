@@ -29,6 +29,17 @@ def check_shape[dtype: DType](x: NDArray[dtype], expected: Shape) raises:
             raise Error("ValueError: array shape does not match mixture layout")
 
 
+def check_fitted_layout(
+    n_components: Int, fitted_components: Int, covariance_type: String,
+    fitted_covariance_type: String,
+) raises:
+    if n_components != fitted_components or covariance_type != fitted_covariance_type:
+        raise Error(
+            "ValueError: n_components or covariance_type differs from the fitted"
+            " mixture. Restore the fitted settings or refit with warm_start=False."
+        )
+
+
 def check_input[dtype: DType](x: NDArray[dtype], components: Int = 1,
                              fitting: Bool = True, features: Int = -1) raises:
     comptime assert dtype == DType.float32 or dtype == DType.float64

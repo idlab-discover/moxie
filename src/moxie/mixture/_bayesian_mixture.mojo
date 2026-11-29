@@ -25,7 +25,7 @@ from moxie._mixture_linalg.special_gamma import digamma, gammaln, betaln
 from moxie._random import RandomState, entropy_state
 from moxie.base import FitPredictor
 from moxie.mixture._base import MixtureDensity
-from moxie.mixture._contracts import EMControl, check_input
+from moxie.mixture._contracts import EMControl, check_fitted_layout, check_input
 from moxie.mixture._em import MixtureEMModel, EMSettings, run_em, weighted_log_prob
 from moxie.mixture._gaussian_kernels import estimate_gaussian_parameters, estimate_log_gaussian_prob, rounded, Matrix
 from moxie.mixture._precision import (
@@ -732,10 +732,12 @@ struct BayesianGaussianMixture[dtype: DType = DType.float64](MixtureDensity, Fit
     def fit_predict_with_rng(mut self, X: Self.Input, mut rng: RandomState) raises -> NDArray[DType.int64]:
         """Fit_predict, borrowing and advancing a caller-owned RandomState."""
         var control = self._control()
+        var do_init = not (self.warm_start and self._fitted)
+        if not do_init:
+            self._check_fitted_layout()
         check_input(X, self.n_components, fitting=True)
         var n_features = X.shape[1]
         var priors = self._resolve_priors(X)
-        var do_init = not (self.warm_start and self._fitted)
         var state = BayesianState[Self.dtype]()
         var initial_lower_bound = 0.0
         if not do_init:
@@ -797,9 +799,25 @@ struct BayesianGaussianMixture[dtype: DType = DType.float64](MixtureDensity, Fit
                                                 self.degrees_of_freedom_prior_, self.covariance_prior_.copy())
         return BayesianEngine[Self.dtype](self.covariance_type, len(self.weight_concentration_) == 2, self.reg_covar, self.n_components, priors^, state^)
 
-    def _weighted_log_prob(self, X: Self.Input) raises -> NDArray[Self.dtype]:
+    def _check_fitted_layout(self) raises:
+        check_fitted_layout(
+            self.n_components, self.means_.shape[0], self.covariance_type,
+            self._fitted_covariance_type,
+        )
+        var fitted_prior_type = "dirichlet_process" if len(self.weight_concentration_) == 2 else "dirichlet_distribution"
+        if self.weight_concentration_prior_type != fitted_prior_type:
+            raise Error(
+                "ValueError: weight_concentration_prior_type differs from the fitted"
+                " mixture. Restore the fitted settings or refit with warm_start=False."
+            )
+
+    def _check_fitted(self) raises:
         if not self._fitted:
             raise Error("NotFittedError: This BayesianGaussianMixture instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator.")
+        self._check_fitted_layout()
+
+    def _weighted_log_prob(self, X: Self.Input) raises -> NDArray[Self.dtype]:
+        self._check_fitted()
         check_input(X, 1, fitting=False, features=self.n_features_in_)
         return weighted_log_prob(self._engine(), X)
 
@@ -827,6 +845,5 @@ struct BayesianGaussianMixture[dtype: DType = DType.float64](MixtureDensity, Fit
 
     def sample_with_rng(self, n_samples: Int, mut rng: RandomState) raises -> Self.Samples:
         """Sample, borrowing and advancing a caller-owned RandomState."""
-        if not self._fitted:
-            raise Error("NotFittedError: This BayesianGaussianMixture instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator.")
+        self._check_fitted()
         return sample_gaussian_mixture(self.weights_, self.means_, self.covariances_, self.covariance_type, n_samples, self.n_components, rng)

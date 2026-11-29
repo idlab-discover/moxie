@@ -22,7 +22,7 @@ from std.math import sqrt, abs
 from moxie._random import RandomState, entropy_state
 from moxie.base import FitPredictor
 from moxie.mixture._base import MixtureDensity, InformationCriteria
-from moxie.mixture._contracts import EMControl, check_input, covariance_shape
+from moxie.mixture._contracts import EMControl, check_fitted_layout, check_input, covariance_shape
 from moxie.mixture._em import MixtureEMModel, EMSettings, run_em, weighted_log_prob
 from moxie.mixture._gaussian_kernels import (
     GaussianParameters, estimate_gaussian_parameters, estimate_log_gaussian_prob, rounded,
@@ -434,6 +434,9 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
     def fit_predict_with_rng(mut self, X: Self.Input, mut rng: RandomState) raises -> NDArray[DType.int64]:
         """Fit_predict, borrowing and advancing a caller-owned RandomState."""
         var control = self._control()
+        var do_init = not (self.warm_start and self._fitted)
+        if not do_init:
+            self._check_fitted_layout()
         check_input(X, self.n_components, fitting=True)
         var n_features = X.shape[1]
         var weights_init = Optional[NDArray[Self.dtype]](None)
@@ -446,7 +449,6 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
         if self.precisions_init:
             check_precisions(self.precisions_init.value(), self.covariance_type, self.n_components, n_features)
             precisions_init = compact(self.precisions_init.value())
-        var do_init = not (self.warm_start and self._fitted)
         var state: GaussianState[Self.dtype]
         var initial_lower_bound = 0.0
         if do_init:
@@ -479,17 +481,24 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
         return result.labels.copy()
 
     # ----- inference -----
-    def _check_inference(self, X: Self.Input) raises:
+    def _check_fitted_layout(self) raises:
+        check_fitted_layout(
+            self.n_components, self.means_.shape[0], self.covariance_type,
+            self._fitted_covariance_type,
+        )
+
+    def _check_fitted(self) raises:
         if not self._fitted:
             raise Error("NotFittedError: This GaussianMixture instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator.")
-        check_input(X, 1, fitting=False, features=self.n_features_in_)
+        self._check_fitted_layout()
 
     def _engine(self) raises -> GaussianEngine[Self.dtype]:
         var state = GaussianState[Self.dtype](self.weights_.copy(), self.means_.copy(), self.covariances_.copy(), self.precisions_cholesky_.copy(), True)
         return GaussianEngine[Self.dtype](self.covariance_type, self.reg_covar, None, None, None, state^)
 
     def _weighted_log_prob(self, X: Self.Input) raises -> NDArray[Self.dtype]:
-        self._check_inference(X)
+        self._check_fitted()
+        check_input(X, 1, fitting=False, features=self.n_features_in_)
         return weighted_log_prob(self._engine(), X)
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
@@ -540,8 +549,7 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
 
     def sample_with_rng(self, n_samples: Int, mut rng: RandomState) raises -> Self.Samples:
         """Sample, borrowing and advancing a caller-owned RandomState."""
-        if not self._fitted:
-            raise Error("NotFittedError: This GaussianMixture instance is not fitted yet. Call 'fit' with appropriate arguments before using this estimator.")
+        self._check_fitted()
         return sample_gaussian_mixture(self.weights_, self.means_, self.covariances_, self.covariance_type, n_samples, self.n_components, rng)
 
 

@@ -13,10 +13,8 @@ from ._engine_api import DenseForestInspection
 from ._forest_engine import BaseEnsemble
 
 # Public scikit-learn API scaffold.
-from ._api import (
-    IsolationForest,
-    RandomTreesEmbedding,
-)
+from ._api import RandomTreesEmbedding
+from ._iforest import IsolationContamination, IsolationForest, IsolationForestParams, IsolationMaxSamples
 
 from ._bagging_classifier import BaggingClassifier, BaggingClassifierParams
 from ._bagging import BaggingRegressor, BaggingRegressorParams

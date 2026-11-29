@@ -21,7 +21,8 @@ boosting. [VotingClassifier](voting-classifier.md) and
 [AdaBoostRegressor](adaboost-regressor.md) supports dense AdaBoost.R2.
 [BaggingClassifier](bagging-classifier.md) and [BaggingRegressor](bagging-regressor.md)
 support dense row and feature sampling.
-IsolationForest and RandomTreesEmbedding remain declarations that raise.
+[IsolationForest](isolation-forest.md) supports dense anomaly detection.
+RandomTreesEmbedding remains a declaration that raises.
 
 Deferred sparse branches: all CSR/CSC/COO inputs, conversions, sparse passthrough,
 and tree/forest decision_path. Reference: sklearn/ensemble/_forest.py decision_path,

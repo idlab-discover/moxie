@@ -654,14 +654,17 @@ def check_target[dtype: DType](y: NDArray[dtype], estimator: String) raises:
     check_finite(y, "y")
 
 
-def check_consistent_length(n_x: Int, n_y: Int) raises:
-    if n_x != n_y:
+def check_consistent_length(n_x: Int, n_y: Int, n_weights: Optional[Int] = None) raises:
+    var weight_count = n_weights.or_else(n_x)
+    if n_x != n_y or n_x != weight_count:
+        var suffix = ", " + String(weight_count) if n_weights else ""
         raise Error(
             "ValueError: Found input variables with inconsistent numbers of"
             " samples: ["
             + String(n_x)
             + ", "
             + String(n_y)
+            + suffix
             + "]"
         )
 
@@ -762,38 +765,54 @@ def write_back_float64[dtype: DType](mut target: NDArray[dtype], source: Matrix)
         write_back(target, rebind[NDArray[dtype]](source.copy()))
 
 
-def r2_score(
-    y_true: Matrix, y_pred: Matrix, sample_weight: Optional[Matrix]
+def _check_score_shape[dtype: DType](values: NDArray[dtype]) raises:
+    if values.ndim > 2:
+        raise Error(
+            "ValueError: Found array with dim " + String(values.ndim)
+            + ", while dim <= 2 is required."
+        )
+    if values.ndim == 2 and values.shape[1] == 0:
+        raise Error(
+            "ValueError: Found array with 0 feature(s) (shape=" + _shape_text(values)
+            + ") while a minimum of 1 is required."
+        )
+
+
+def r2_score[dtype: DType](
+    target: NDArray[dtype], prediction: Matrix, sample_weight: Optional[Matrix]
 ) raises -> Float64:
     """Uniform-average R^2 with force_finite=True, as `RegressorMixin.score`.
 
-    Inputs are (n,q) Float64 matrices. Fewer than two samples returns NaN
+    The prediction comes from a fitted estimator. Fewer than two samples returns NaN
     (scikit-learn also emits UndefinedMetricWarning).
     """
-    var n = y_true.shape[0]
-    var q = y_true.shape[1]
-    if y_pred.shape[0] != n or y_pred.shape[1] != q:
+    if target.ndim == 0 or (sample_weight and sample_weight.value().ndim == 0):
         raise Error(
-            "ValueError: y_true and y_pred have different number of output ("
-            + String(q)
-            + "!="
-            + String(y_pred.shape[1])
-            + ")"
+            "TypeError: Input should have at least 1 dimension i.e. satisfy "
+            "`len(x.shape) > 0`."
         )
-    check_finite(y_pred, "")
+    var n = target.shape[0]
+    var n_weights = Optional[Int]()
+    if sample_weight:
+        n_weights = sample_weight.value().shape[0]
+    check_consistent_length(n, prediction.shape[0], n_weights)
+    _check_score_shape(target)
+    var true_values = compact_float64(target)
+    check_finite(true_values, "")
+    check_finite(prediction, "")
+
     var weights = nm.ones[DType.float64](Shape(n))
     var weight_sum = Float64(n)
     if sample_weight:
         var w = sample_weight.value().copy()
-        if w.ndim != 1 or w.shape[0] != n:
-            raise Error(
-                "ValueError: sample_weight.shape == "
-                + _shape_text(w)
-                + ", expected ("
-                + String(n)
-                + ",)!"
-            )
+        _check_score_shape(w)
         check_finite(w, "sample_weight")
+        if w.ndim != 1:
+            raise Error(
+                "ValueError: Sample weights must be 1D array or scalar, got "
+                + String(w.ndim) + "D array. Expected either a scalar value or a 1D array of length "
+                + String(n) + "."
+            )
         weight_sum = 0.0
         var has_nonzero = False
         for i in range(n):
@@ -803,6 +822,14 @@ def r2_score(
         if not has_nonzero:
             raise Error("ValueError: Sample weights must contain at least one non-zero number.")
         weights = w^
+
+    var q = true_values.shape[1] if true_values.ndim == 2 else 1
+    var predicted_outputs = prediction.shape[1] if prediction.ndim == 2 else 1
+    if predicted_outputs != q:
+        raise Error(
+            "ValueError: y_true and y_pred have different number of output ("
+            + String(q) + "!=" + String(predicted_outputs) + ")"
+        )
     if n < 2:
         var zero: Float64 = 0
         return zero / zero
@@ -810,6 +837,8 @@ def r2_score(
         raise Error(
             "ZeroDivisionError: Weights sum to zero, can't be normalized"
         )
+    var y_true = as_target_matrix(true_values)
+    var y_pred = as_target_matrix(prediction)
     var total: Float64 = 0
     for t in range(q):
         var mean: Float64 = 0
@@ -2209,12 +2238,8 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     ) raises -> Float64:
         """Uniform-average R^2 of predict(X) against y (RegressorMixin.score).
         """
-        check_target(y, Self.name())
         var pred = self.predict(X)
-        var y_true = as_target_matrix(compact_float64(y))
-        check_consistent_length(y_true.shape[0], pred.shape[0])
-        var pred2 = as_target_matrix(pred)
-        return r2_score(y_true, pred2, sample_weight)
+        return r2_score(y, pred, sample_weight)
 
     def score(
         self,

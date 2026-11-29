@@ -1052,6 +1052,12 @@ var log_likelihood = density.score(X_query)
 Training prefers the prefix's `fit_transform` and otherwise calls its
 `fit` and `transform`. The `fit(X, metadata=...)` sample-weight overload
 also applies here, including when only the prefixes request weights.
+For a KernelDensity final, call `set_fit_request(sample_weight=True)` and
+pass the same-dtype weight vector in `metadata={"sample_weight": weights}`.
+Set a prefix's request to `False` to keep its fit unweighted when the pipeline
+receives `sample_weight`, or use distinct aliases to weight the prefix and KDE
+separately. Pass all keys to the outermost pipeline when the KDE is nested.
+
 `fit_predict` delegates through `FitPredictor` and returns the final
 estimator's training labels directly. Use `metadata` to pass sample weights
 to requesting training prefixes and finals, including steps inside nested
@@ -1181,6 +1187,20 @@ from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 `test_pipeline_density.mojo` into `builds/tests/pipeline/`.
 Use `--cluster-only` to run the clustering comparisons with just
 `test_pipeline_cluster.mojo`.
+
+Build the weighted KDE driver with the assembled dependencies and run its
+comparison using Python with the pinned sklearn build.
+
+```bash
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/pipeline \
+  -I tests/compose/support tests/pipeline/test_pipeline_density_weights.mojo \
+  -o builds/tests/pipeline/test_pipeline_density_weights
+python tests/pipeline/density_weights_parity.py
+```
+
+The comparison uses absolute tolerances of 5e-6 for Float32 inputs, which
+round intermediate scaled features, and 1e-12 for Float64 inputs. KDE log
+densities are Float64 in both cases.
 
 ## Current boundary
 

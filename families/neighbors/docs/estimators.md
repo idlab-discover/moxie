@@ -216,7 +216,11 @@ O(queries * training rows * features). All six kernels
 are supported: Gaussian, tophat, Epanechnikov, exponential, linear and cosine.
 Input may be Float32 or Float64; output log densities and samples are Float64.
 `score` sums log densities. Weighted fitting requires finite nonnegative weights
-with positive total; all-zero weights explicitly raise. Numeric bandwidth uses
+with positive total; all-zero weights explicitly raise. A native weight array
+uses the same dtype as the training array. Configure the request for parent
+pipelines with `set_fit_request(sample_weight=True)` or an alias and supply
+the array in the pipeline's typed `metadata` dictionary. A clone preserves
+the request and starts unfitted. Numeric bandwidth uses
 `bandwidth`; `bandwidth_rule="scott"` or `"silverman"` represents the reference's
 string bandwidth alternatives. Keyword `set_params(bandwidth=...)` clears any bandwidth rule, like sklearn's single
 `bandwidth` parameter; `set_params(bandwidth_rule="scott")` selects a rule. Constructor tolerance and traversal options are

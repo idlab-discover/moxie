@@ -149,10 +149,11 @@ capability to forward a resolved value.
 
 Estimators with a fit-only request can opt into `FitMetadataRequestProvider`
 from the same module. Its `get_metadata_routing()` returns an independently
-owned `SampleWeightRequest` before or after fit. OneClassSVM and StandardScaler
-implement this trait. StandardScaler also implements `WeightedFitTransformer`
-and `WeightedUnsupervisedEstimator` from `moxie.base`. The latter exposes
-`fit(X, sample_weight=...)` and composes with a separate `transform`.
+owned `SampleWeightRequest` before or after fit. OneClassSVM, KernelDensity and
+StandardScaler implement this trait. KernelDensity and StandardScaler implement
+`WeightedUnsupervisedEstimator` from `moxie.base`, which exposes
+`fit(X, sample_weight=...)`. StandardScaler also implements
+`WeightedFitTransformer` for weighted training transforms.
 `FrozenEstimator` preserves this weighted fit capability and checks fitted
 state without using the weight.
 

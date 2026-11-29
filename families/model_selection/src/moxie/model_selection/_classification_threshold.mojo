@@ -17,7 +17,7 @@ from moxie.base import (
 )
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider, FitWeightRouter,
-    SampleWeightRequest,
+    SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._ranking import average_precision_score, roc_auc_score
@@ -32,6 +32,24 @@ from moxie.model_selection._split import (
 )
 from moxie.utils.validation import check_is_fitted
 from numojo import Item, NDArray, Shape, array, linspace, zeros
+
+
+def _validate_threshold_metadata[W: Copyable & Deinitable](
+    metadata: Dict[String, W], requests: List[SampleWeightRequest], owner: String,
+) raises:
+    var used = Set[String]()
+    var unset = False
+    for request in requests:
+        var name = request.requested_name()
+        if name and name.value() in metadata:
+            used.add(name.value())
+        elif "sample_weight" in metadata and request.value().isa[NoneType]():
+            used.add("sample_weight")
+            unset = True
+    if len(used) != len(metadata):
+        raise Error("TypeError: " + owner + ".fit got unexpected metadata keys")
+    if unset:
+        raise Error("UnsetMetadataPassedError: sample_weight was not requested")
 
 
 def _list_label_vector[dtype: DType](
@@ -449,26 +467,9 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
         """Validate named fit weights and route them to the classifier."""
-        self._validate_fit_metadata(metadata, "FixedThresholdClassifier")
+        _validate_threshold_metadata(metadata, self.get_fit_weight_requests(), "FixedThresholdClassifier")
         self.fit_with_routed_weights(X, y, metadata)
         return self
-
-    def _validate_fit_metadata(
-        self, metadata: Dict[String, Self.FitMetadataWeight], owner: String,
-    ) raises where conforms_to(Self, FitWeightRouter):
-        var used = Set[String]()
-        var unset = False
-        for request in self.get_fit_weight_requests():
-            var name = request.requested_name()
-            if name and name.value() in metadata:
-                used.add(name.value())
-            elif "sample_weight" in metadata and request.value().isa[NoneType]():
-                used.add("sample_weight")
-                unset = True
-        if len(used) != len(metadata):
-            raise Error("TypeError: " + owner + ".fit got unexpected metadata keys")
-        if unset:
-            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
 
     def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(Self, FitWeightRouter):
         comptime if conforms_to(Self.E, FitWeightRouter):
@@ -1293,6 +1294,11 @@ struct _ThresholdCV(Copyable):
         return result^
 
 
+comptime _TunedFitMetadataWeight[E: ClassifierClasses] = (
+    NDArray[DType.float64] if _FixedFitMetadataWeight[E] == NoneType else _FixedFitMetadataWeight[E]
+)
+
+
 @fieldwise_init
 struct TunedThresholdParams[
     E: ClassifierClasses, CV: Copyable & Deinitable = _ThresholdCV,
@@ -1326,7 +1332,7 @@ struct TunedThresholdClassifierCV[
     InputFeatureCount where conforms_to(E, InputFeatureCount),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
     FitWeightRouter where (conforms_to(E, FitWeightRouter) or _RequestsFitWeight[E])
-    and conforms_to(_FixedFitMetadataWeight[E], Copyable & Deinitable)
+    and conforms_to(_TunedFitMetadataWeight[E], Copyable & Deinitable)
     and conforms_to(E.Target, Deinitable) and conforms_to(E.SampleWeight, Deinitable),
 ):
     """Tune a cutoff on held-out responses from a binary classifier."""
@@ -1340,8 +1346,8 @@ struct TunedThresholdClassifierCV[
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime _Fixed = FixedThresholdClassifier[Self.E]
-    comptime FitMetadataWeight = Self._Fixed.FitMetadataWeight
-    comptime _FitMetadata = Dict[String, Self.FitMetadataWeight]
+    comptime FitMetadataWeight = downcast[_TunedFitMetadataWeight[Self.E], Copyable & Deinitable]
+    comptime _FitMetadata = Dict[String, Self._Fixed.FitMetadataWeight]
     comptime _Label = _ThresholdLabel[Self.E]
     comptime _Weights = Optional[NDArray[DType.float64]]
     comptime SplitTarget = Self.CV.Target if conforms_to(Self.CV, CrossValidator) else NoneType
@@ -1357,6 +1363,7 @@ struct TunedThresholdClassifierCV[
     var store_cv_results: Bool
     var _best_score: Optional[Float64]
     var _cv_results: Optional[ThresholdCVResults]
+    var _score_weight_request: SampleWeightRequest
 
     def __init__(
         out self, var estimator: Self.E, *,
@@ -1426,6 +1433,7 @@ struct TunedThresholdClassifierCV[
         self.store_cv_results = store_cv_results
         self._best_score = None
         self._cv_results = None
+        self._score_weight_request = SampleWeightRequest(False)
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(
@@ -1449,11 +1457,13 @@ struct TunedThresholdClassifierCV[
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(
+        var tuner = Self(
             clone(self._model.estimator), self.cv.copy(), self.scoring.copy(),
             self._model.response_method.copy(), self.thresholds.copy(), self.refit,
             self.random_state, self.store_cv_results, self._pos_label.copy(),
         )
+        tuner._score_weight_request = self._score_weight_request.copy()
+        return tuner^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._best_score)
@@ -1796,20 +1806,69 @@ struct TunedThresholdClassifierCV[
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, metadata: Dict[String, Self.FitMetadataWeight], score_weights: Self._Weights = None,
-    ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
-        """Route classifier fit weights and accept independent held-out score weights."""
-        self._model._validate_fit_metadata(metadata, "TunedThresholdClassifierCV")
-        self._fit(X, y, None, score_weights, metadata)
+    ) raises -> ref[self] Self where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        """Route weights to classifier training and held-out threshold scoring."""
+        _validate_threshold_metadata(metadata, self.get_fit_weight_requests(), "TunedThresholdClassifierCV")
+        self._fit_with_metadata(X, y, metadata, score_weights)
         return self
 
-    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(Self, FitWeightRouter):
-        return self._model.get_fit_weight_requests()
+    def set_tuning_score_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Set the held-out scorer's weight request for a named fit."""
+        self._score_weight_request.set(sample_weight)
+        return self
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        var requests = List[SampleWeightRequest]()
+        comptime if conforms_to(Self._Fixed, FitWeightRouter):
+            requests = self._model.get_fit_weight_requests()
+        requests.append(self._score_weight_request.copy())
+        return requests^
 
     def fit_with_routed_weights(
         mut self, X: Self.Input, y: Self.Target,
         metadata: Dict[String, Self.FitMetadataWeight],
     ) raises where conforms_to(Self, FitWeightRouter):
-        self._fit(X, y, None, None, metadata)
+        self._fit_with_metadata(X, y, metadata, None)
+
+    def _fit_with_metadata(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight], score_weights: Self._Weights,
+    ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        var weights: Self._Weights = None
+        if score_weights:
+            ref values = score_weights.value()
+            weights = values.view_with_layout(values.shape, values.strides, values.offset)
+        var name = self._score_weight_request.requested_name()
+        if name and name.value() in metadata:
+            if score_weights:
+                raise Error("ValueError: supply tuning score weights only once")
+            weights = Self._score_weight_vector(metadata[name.value()])
+
+        comptime if conforms_to(Self._Fixed, FitWeightRouter):
+            self._fit(X, y, None, weights, rebind[Self._FitMetadata](metadata))
+        else:
+            self._fit(X, y, None, weights)
+
+    @staticmethod
+    def _score_weight_vector(weight: Self.FitMetadataWeight) raises -> NDArray[DType.float64]:
+        comptime if Self.FitMetadataWeight == NDArray[DType.float64]:
+            ref values = rebind[NDArray[DType.float64]](weight)
+            return values.view_with_layout(values.shape, values.strides, values.offset)
+        elif Self.FitMetadataWeight == List[Float64]:
+            ref values = rebind[List[Float64]](weight)
+            return array[DType.float64](values, [len(values)])
+        elif Self.FitMetadataWeight == NDArray[DType.float32]:
+            ref values = rebind[NDArray[DType.float32]](weight)
+            if values.ndim != 1:
+                raise Error("ValueError: score weights must be a vector")
+            var widened = NDArray[DType.float64](values.shape)
+            for row in range(values.size):
+                widened[Item(row)] = Float64(values[Item(row)])
+            return widened^
+        else:
+            raise Error("TypeError: expected a dense array or List[Float64] for score weights")
 
     def get_classes(self) raises -> Self.Target:
         return self.estimator_().get_classes()

@@ -90,12 +90,15 @@ def check[dtype: DType]() raises:
     result.add("held_out_predictions", held_out.predict(X))
     result.add("held_out_probabilities", held_out.predict_proba(X))
 
+    _ = tuner.set_tuning_score_request(sample_weight="score")
     var outer = make_pipeline(StandardScaler[dtype](), clone(tuner))
     _ = outer.transformer.set_fit_request(sample_weight="outer_weights")
     var nested_metadata = metadata.copy()
     nested_metadata["outer_weights"] = scale.view()
+    nested_metadata["score"] = score_weights.astype[dtype]()
     _ = outer.fit(X, y, metadata=nested_metadata)
     result.add("nested_predictions", outer.predict(X))
+    result.add("nested_scores", outer.estimator.cv_results_().scores)
 
     _ = fresh.fit(X, y, metadata={"scale_weights": scale.copy()})
     result.add("scale_only_counts", fresh.estimator.class_count_)

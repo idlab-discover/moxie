@@ -1,4 +1,4 @@
-"""Compare both dense SparsePCA estimators against pinned scikit-learn."""
+"""Compare restored dense SparsePCA estimators against pinned scikit-learn."""
 
 from pathlib import Path
 import sys
@@ -45,7 +45,7 @@ def compare(reference, dtype, name, x, held, *, online=False, count=3, alpha=0.4
         assert code.ndim == 1, name
         code = code.reshape(1, -1)
     inverse = model.inverse_transform(code)
-    expected = dict(train=train_code, held=code, inverse=inverse,
+    expected = dict(train=train_code, fit_transform=train_code, held=code, inverse=inverse,
                     components=model.components_, mean=model.mean_)
     got = run_native(
         ROOT / "builds/sparse_pca_driver", dtype, [x, held, *(warm or (x[:1], x[:1]))],

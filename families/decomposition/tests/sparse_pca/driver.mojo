@@ -3,6 +3,8 @@ from std.sys import argv
 from std.testing import assert_equal
 from numojo import NDArray, Shape
 from moxie.decomposition import SparsePCA, MiniBatchSparsePCA
+from moxie.decomposition_serialization import SparsePCASchema, MiniBatchSparsePCASchema
+from moxie.serialization import dumps, loads
 from decomposition_testing import emit, read_matrix
 
 
@@ -46,6 +48,7 @@ def evaluate[dtype: DType]() raises:
     var max_iter = Int(args[11])
     var tol = Float64(String(args[12]))
     if args[6] == "batch":
+        comptime Schema = SparsePCASchema[dtype]
         var warm_u: Optional[NDArray[dtype]] = None
         var warm_v: Optional[NDArray[dtype]] = None
         if args[16] == "1":
@@ -55,7 +58,9 @@ def evaluate[dtype: DType]() raises:
             count, alpha=alpha, ridge_alpha=ridge, max_iter=max_iter, method=method,
             tol=tol, random_state=12, U_init=warm_u, V_init=warm_v,
         )
-        var code: NDArray[dtype] = model.fit_transform(x)
+        emit("fit_transform", model.fit_transform(x))
+        model = Schema.decode(loads(dumps(Schema.encode(model))))
+        var code = model.transform(x)
         assert_equal(code.shape[0], x.shape[0])
         var held_code: NDArray[dtype] = model.transform(held)
         report(code, held_code, model.inverse_transform(held_code), held, model.components_,
@@ -73,7 +78,11 @@ def evaluate[dtype: DType]() raises:
         tol=tol, random_state=12, batch_size=Int(args[13]), shuffle=args[14] == "1",
         max_no_improvement=patience, callback=callback[dtype],
     )
-    var code: NDArray[dtype] = model.fit_transform(x)
+    comptime Schema = MiniBatchSparsePCASchema[dtype]
+    emit("fit_transform", model.fit_transform(x))
+    model.callback = None
+    model = Schema.decode(loads(dumps(Schema.encode(model))))
+    var code = model.transform(x)
     assert_equal(code.shape[0], x.shape[0])
     var held_code: NDArray[dtype] = model.transform(held)
     report(code, held_code, model.inverse_transform(held_code), held, model.components_,

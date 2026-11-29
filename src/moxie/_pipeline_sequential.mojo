@@ -1,5 +1,6 @@
 # Adapted from scikit-learn pipeline.py; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Typed two-stage composition, using existing estimator capabilities."""
+from std.collections import Set
 from std.iter import downcast
 from moxie._feature_metadata import InputFeatureCount
 from moxie.base import (
@@ -101,6 +102,20 @@ trait _ScoreRoutingPipeline(SupervisedScorer):
         ...
 
 
+trait _ScoreCopyRoutingPipeline(SupervisedScorer):
+    def _resolve_score_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+    def _score_with_copy(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        requests: List[Optional[Bool]], step: Int,
+    ) raises -> Float64:
+        ...
+
+
 struct Pipeline[
     P: TransformerMixin & Deinitable,
     E: SupervisedEstimator & Predictor & Deinitable,
@@ -112,6 +127,9 @@ struct Pipeline[
   SupervisedScorer where conforms_to(E, SupervisedScorer),
   _ScoreRoutingPipeline where conforms_to(E, SupervisedScorer) and (
       conforms_to(E, FitScoreMetadataRequestProvider) or conforms_to(E, _ScoreRoutingPipeline)
+  ),
+  _ScoreCopyRoutingPipeline where conforms_to(E, SupervisedScorer) and (
+      conforms_to(P, TransformCopyRequestProvider) or conforms_to(E, _ScoreCopyRoutingPipeline)
   ),
   ClassifierMixin where conforms_to(E, ClassifierMixin),
   ClassifierClasses where conforms_to(E, ClassifierClasses),
@@ -561,21 +579,66 @@ struct Pipeline[
         sample_weight: Optional[Self.SampleWeight] = None,
         *,
         copy_metadata: Dict[String, Bool],
-    ) raises -> Float64 where conforms_to(
-        Self.P, TransformCopyRequestProvider
-    ) and conforms_to(Self.E, SupervisedScorer):
-        """Route the prefix's transform copy argument before scoring."""
+    ) raises -> Float64 where conforms_to(Self, _ScoreCopyRoutingPipeline):
+        """Route transform copy arguments through the supervised scoring chain."""
         if len(copy_metadata) == 0:
             return self.score(X, y, sample_weight)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_score_copy(copy_metadata, accepted, requests)
+        if len(accepted) != len(copy_metadata):
+            raise Error("TypeError: Pipeline.score got unexpected metadata keys")
+        if unset:
+            raise Error("UnsetMetadataPassedError: copy was not requested")
+        return self._score_with_copy(X, y, sample_weight, requests, 0)
+
+    def _resolve_score_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self, _ScoreCopyRoutingPipeline):
+        var copy = Optional[Bool](None)
+        var unset = False
+        comptime if conforms_to(Self.P, TransformCopyRequestProvider):
+            var request = self.transformer.get_transform_request()
+            # Validate the call's keys before reporting unset requests.
+            if "copy" in metadata and request.value().isa[NoneType]():
+                accepted.add("copy")
+                unset = True
+            else:
+                copy = request.route(metadata)
+                if copy:
+                    accepted.add(request.requested_name().value())
+        requests.append(copy)
+        comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
+            var nested_unset = self.estimator._resolve_score_copy(metadata, accepted, requests)
+            unset = unset or nested_unset
+        return unset
+
+    def _score_with_copy(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        requests: List[Optional[Bool]], step: Int,
+    ) raises -> Float64 where conforms_to(Self, _ScoreCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._transform_prefix_with_copy(
-                X, copy_metadata, "score",
-            )
-            return self.estimator.score(
-                rebind[Self.E.Input](transformed),
-                y,
-                rebind[Optional[Self.E.SampleWeight]](sample_weight),
-            )
+            var transformed: Self.P.Transformed
+            comptime if conforms_to(Self.P, TransformCopyRequestProvider):
+                var copy = requests[step]
+                transformed = (
+                    self.transformer.transform(X, copy=copy) if copy
+                    else self.transformer.transform(X)
+                )
+            else:
+                transformed = self.transformer.transform(X)
+            comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
+                return self.estimator._score_with_copy(
+                    rebind[Self.E.Input](transformed), y,
+                    rebind[Optional[Self.E.SampleWeight]](sample_weight), requests, step + 1,
+                )
+            else:
+                return self.estimator.score(
+                    rebind[Self.E.Input](transformed), y,
+                    rebind[Optional[Self.E.SampleWeight]](sample_weight),
+                )
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
@@ -610,11 +673,11 @@ struct Pipeline[
         copy_metadata: Dict[String, Bool],
         metadata: Dict[String, Self.SampleWeight],
     ) raises -> Float64 where conforms_to(
-        Self.P, TransformCopyRequestProvider
+        Self, _ScoreCopyRoutingPipeline
     ) and conforms_to(Self, _ScoreRoutingPipeline) and conforms_to(
         Self.SampleWeight, Copyable & Deinitable,
     ):
-        """Route copy to the prefix and weights to the terminal scorer."""
+        """Route copy to requesting prefixes and weights to the terminal scorer."""
         check_is_fitted(self)
         var weights = self._route_score_weights(metadata)
         return self.score(X, y, sample_weight=weights^, copy_metadata=copy_metadata)

@@ -267,9 +267,37 @@ def check_training_only_final() raises:
     print("training_only", fitted, predicted, refitted, nested_fitted, nested.predict(1))
 
 
+def check_nested_score_copy() raises:
+    var pipe = Pipeline(Unsupervised(), Pipeline(Unsupervised(), Shift()))
+    _ = pipe.fit(5, 7)
+    pipe.transformer.copy_request.set(True)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.score(5, 7, copy_metadata={"copy": False})
+    with assert_raises(contains="TypeError: Pipeline.score"):
+        _ = pipe.score(5, 7, copy_metadata={"copy": False, "unknown": True})
+    pipe.transformer.copy_request.set(String("outer_copy"))
+    pipe.estimator.transformer.copy_request.set(String("inner_copy"))
+    assert_equal(pipe.score(5, 7, copy_metadata={"outer_copy": False}), 429.0)
+    assert_equal(pipe.score(5, 7, copy_metadata={"inner_copy": False}), 229.0)
+    assert_equal(
+        pipe.score(5, 7, sample_weight=3, copy_metadata={"outer_copy": False, "inner_copy": True}),
+        543.0,
+    )
+    with assert_raises(contains="TypeError: Pipeline.score"):
+        _ = pipe.score(5, 7, copy_metadata={"inner_copy": False, "unknown": True})
+    pipe.estimator.transformer.copy_request.set(String("outer_copy"))
+    assert_equal(pipe.score(5, 7, copy_metadata={"outer_copy": False}), 629.0)
+
+    var inner_only = Pipeline(Shift(), Pipeline(Unsupervised(), Shift()))
+    _ = inner_only.fit(5, 7)
+    inner_only.estimator.transformer.copy_request.set(True)
+    assert_equal(inner_only.score(5, 7, copy_metadata={"copy": False}), 223.0)
+
+
 def main() raises:
     check_final_transformers()
     check_training_only_final()
+    check_nested_score_copy()
     var routed = Pipeline(Unsupervised(), Shift())
     with assert_raises(contains="NotFittedError"):
         _ = routed.score(5, 7, copy_metadata={"copy": False})

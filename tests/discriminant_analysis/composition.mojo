@@ -533,12 +533,30 @@ def nested_routed_scores[dtype: DType](emit: Bool) raises:
     assert_equal(qda_routed, qda.score(x, y, sample_weight=weights.copy()))
     assert_true(qda_routed != qda.score(x, y))
 
+    _ = pipe.transformer.set_transform_request(copy=String("outer_copy"))
+    _ = pipe.estimator.transformer.set_transform_request(copy=String("inner_copy"))
+    _ = qda.transformer.set_transform_request(copy=String("outer_copy"))
+    _ = qda.estimator.transformer.set_transform_request(copy=String("inner_copy"))
+    var query_before = x.copy()
+    var both = {"outer_copy": True, "inner_copy": False}
+    var lda_inner = pipe.score(x, y, copy_metadata={"inner_copy": False})
+    var qda_inner = qda.score(x, y, copy_metadata={"inner_copy": False})
+    var lda_both = pipe.score(x, y, copy_metadata=both, metadata=aliased)
+    var qda_both = qda.score(x, y, copy_metadata=both, metadata=aliased)
+    assert_equal(lda_inner, plain)
+    assert_equal(qda_inner, qda.score(x, y))
+    assert_equal(lda_both, routed)
+    assert_equal(qda_both, qda_routed)
+    same(x, query_before)
+
     aliased["unexpected"] = weights.copy()
     with assert_raises(contains="unexpected metadata"):
         _ = pipe.score(x, y, metadata=aliased)
     if emit:
         print("routed_score", String(dtype), "nested_lda", routed)
         print("routed_score", String(dtype), "nested_qda", qda_routed)
+        print("routed_score_copy", String(dtype), "nested_lda", lda_inner, lda_both)
+        print("routed_score_copy", String(dtype), "nested_qda", qda_inner, qda_both)
 
 
 def cloned_pipeline() raises:

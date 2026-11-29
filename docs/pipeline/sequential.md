@@ -226,12 +226,18 @@ var score = pipe.score(
 )
 ```
 
-Scope `copy_metadata` to this pipeline's immediate prefix. Use it on its own
-for unweighted scoring or with an explicit `sample_weight`. Supply both
-dictionaries to route both requests. The same key validation as for
-`transform` applies to `copy_metadata`, including the standard `"copy"` key
-and support for either Boolean value. StandardScaler preserves the input
-array even when the request resolves to `False`.
+For a nested supervised final Pipeline, pass all prefix copy keys to the
+outermost `score` call. Distinct aliases let prefixes receive different
+values, and a shared key supplies the same value to every prefix that
+requests it. Prefixes without a supplied request use their ordinary
+`transform`. Both Boolean values count as supplied metadata. A standard
+`"copy"` key raises for an unset request, and any unconsumed key raises
+`TypeError` before the pipeline transforms the input.
+
+Use `copy_metadata` on its own for unweighted scoring or with an explicit
+`sample_weight`. Supply both dictionaries to route copy and score weight
+requests. StandardScaler preserves the input array even when its request
+resolves to `False`.
 
 Unsupported final estimators fail at compile time; ordinary fit/predict remains
 available. The foundation scoring trait includes optional weights, so a native

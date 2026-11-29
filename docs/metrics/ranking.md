@@ -89,6 +89,58 @@ python tests/metrics/roc_curve_display_parity.py \
     builds/metrics/roc-curve-display/display builds/metrics/roc-curve-display/svg
 ```
 
+## Precision-recall display
+
+`PrecisionRecallDisplay` renders one binary precision-recall curve as an SVG
+step plot. Its factories compute Float64 precision, recall, and average
+precision using the ranking metrics. Optional Float64 sample weights affect
+the curve and AP. The horizontal chance line uses the fraction of original
+targets equal to the positive label, including rows with zero weight.
+
+```mojo
+from moxie.metrics import PrecisionRecallDisplay
+
+var display = PrecisionRecallDisplay.from_predictions(
+    y_test, y_score, plot_chance_level=True,
+)
+display.figure_.value().savefig("precision-recall.svg")
+```
+
+The prediction factory accepts the same binary target representations as
+`RocCurveDisplay`. Supply a typed `pos_label` for string labels and numeric
+domains outside the usual binary conventions. The estimator factory accepts
+an estimator with `ClassifierClasses` and one of `ProbabilityPredictor` or
+`DecisionFunction`. It defaults to the second fitted class. Its
+`response_method="auto"` prefers available probabilities and falls back to
+decision scores. Selecting the first class takes the first probability column
+or negates decision margins. Both factories default to
+`drop_intermediate=False`. Set it to `True` to prune the rendered curve while
+preserving AP.
+
+For precomputed results, construct
+`PrecisionRecallDisplay(precision=..., recall=...)` with Float64 vectors or
+one-column matrices of equal length. The display takes copies of those
+arrays. Optional metadata includes `average_precision`, `name`, a printable
+`pos_label` and `prevalence_pos_label` in [0, 1]. Call
+`plot(name=..., plot_chance_level=..., despine=...)` to set or replace
+`figure_`. The native figure provides `to_svg()` and `savefig("path.svg")`.
+The SVG uses fixed axes and native styling. Multi-curve and cross-validation
+display factories remain open.
+
+After [assembling dependencies](#validation), build the probe with the locked
+toolchain. Run the comparison with pinned scikit-learn and Matplotlib
+installed. It compares step coordinates, AP, and the chance line. The
+tolerance is `1e-12` for Float64 arithmetic and SVG conversion and `5e-8`
+for unweighted Float32 scores where the reference uses Float32 divisions.
+
+```bash
+mkdir -p builds/metrics/precision-recall-display
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+    tests/metrics/precision_recall_display.mojo -o builds/metrics/precision-recall-display/display
+python tests/metrics/precision_recall_display_parity.py \
+    builds/metrics/precision-recall-display/display builds/metrics/precision-recall-display/svg
+```
+
 ## Confusion counts at thresholds
 
 `confusion_matrix_at_thresholds` returns a named record whose five vectors

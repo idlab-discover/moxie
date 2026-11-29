@@ -79,6 +79,55 @@ def _text_labels(y: StringTarget) raises -> List[String]:
     return y.values().copy()
 
 
+@fieldwise_init
+struct _BinaryDisplayResponse[Label: _Label](Movable):
+    var scores: _Vector
+    var positive: Self.Label
+    var name: String
+
+
+def _binary_display_response[E: ClassifierClasses, Label: _Label](
+    estimator: E, X: E.Input, classes: List[Label], pos_label: Optional[Label],
+    response_method: String, name: Optional[String],
+) raises -> _BinaryDisplayResponse[Label]:
+    if len(classes) != 2:
+        raise Error("ValueError: expected a fitted binary classifier")
+    var positive = pos_label.copy().or_else(classes[1].copy())
+    if positive not in classes:
+        raise Error("ValueError: pos_label must be a fitted class")
+    var column = 0 if positive == classes[0] else 1
+    var scores = _estimator_response(estimator, X, column, response_method)
+    comptime info = reflect[E]
+    return _BinaryDisplayResponse(scores^, positive^, name.copy().or_else(String(info.base_name())))
+
+
+def _binary_curve_axes(
+    title: String, clip_id: String, x_label: String, y_label: String,
+    pos_label: Optional[String], despine: Bool,
+) -> String:
+    var suffix = ""
+    if pos_label:
+        suffix = " (Positive label: " + _xml(pos_label.value()) + ")"
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" role="img" '
+    svg += 'width="440" height="446" viewBox="0 0 440 446">'
+    svg += String(t'<title>{title}</title><rect width="100%" height="100%" fill="white"/>')
+    svg += String(t'<defs><clipPath id="{clip_id}"><rect x="66" y="24" width="320" height="320"/></clipPath></defs>')
+    svg += '<g font-family="sans-serif" font-size="13" fill="#172554">'
+    svg += String(t'<text x="226" y="383" text-anchor="middle">{x_label}{suffix}</text>')
+    svg += String(t'<text transform="translate(20 184) rotate(-90)" text-anchor="middle">{y_label}{suffix}</text>')
+    svg += '<path d="M66 24V344H386" fill="none" stroke="#334155"/>'
+    if not despine:
+        svg += '<path d="M66 24H386V344" fill="none" stroke="#334155"/>'
+    for tick in range(6):
+        var x = 66 + tick * 64
+        var y = 344 - tick * 64
+        var value = Float64(tick) / 5
+        svg += String(t'<text x="{x}" y="363" text-anchor="middle">{value}</text>')
+        svg += String(t'<text x="58" y="{y + 4}" text-anchor="end">{value}</text>')
+    svg += String(t'<g clip-path="url(#{clip_id})">')
+    return svg^
+
+
 struct RocCurveFigure(Copyable, Movable):
     """Snapshot of the rendered ROC curve."""
 
@@ -127,26 +176,10 @@ struct RocCurveDisplay(Copyable, Movable):
         var rows = _vector_rows(self.fpr)
         if rows == 0 or _vector_rows(self.tpr) != rows:
             raise Error("ValueError: fpr and tpr must contain the same nonzero number of points")
-        var suffix = ""
-        if self.pos_label:
-            suffix = " (Positive label: " + _xml(self.pos_label.value()) + ")"
-        var svg = '<svg xmlns="http://www.w3.org/2000/svg" role="img" '
-        svg += 'width="440" height="446" viewBox="0 0 440 446">'
-        svg += '<title>ROC curve</title><rect width="100%" height="100%" fill="white"/>'
-        svg += '<defs><clipPath id="roc-axes"><rect x="66" y="24" width="320" height="320"/></clipPath></defs>'
-        svg += '<g font-family="sans-serif" font-size="13" fill="#172554">'
-        svg += String(t'<text x="226" y="383" text-anchor="middle">False Positive Rate{suffix}</text>')
-        svg += String(t'<text transform="translate(20 184) rotate(-90)" text-anchor="middle">True Positive Rate{suffix}</text>')
-        svg += '<path d="M66 24V344H386" fill="none" stroke="#334155"/>'
-        if not despine:
-            svg += '<path d="M66 24H386V344" fill="none" stroke="#334155"/>'
-        for tick in range(6):
-            var x = 66 + tick * 64
-            var y = 344 - tick * 64
-            var value = Float64(tick) / 5
-            svg += String(t'<text x="{x}" y="363" text-anchor="middle">{value}</text>')
-            svg += String(t'<text x="58" y="{y + 4}" text-anchor="end">{value}</text>')
-        svg += '<g clip-path="url(#roc-axes)">'
+        var svg = _binary_curve_axes(
+            "ROC curve", "roc-axes", "False Positive Rate", "True Positive Rate",
+            self.pos_label, despine,
+        )
         if plot_chance_level:
             svg += '<path id="chance-level" d="M66 344L386 24" stroke="#64748b" stroke-dasharray="5 4"/>'
 
@@ -249,17 +282,12 @@ struct RocCurveDisplay(Copyable, Movable):
         response_method: String, name: Optional[String], plot_chance_level: Bool,
         despine: Bool,
     ) raises -> Self:
-        if len(classes) != 2:
-            raise Error("ValueError: expected a fitted binary classifier")
-        var positive = pos_label.copy().or_else(classes[1].copy())
-        if positive not in classes:
-            raise Error("ValueError: pos_label must be a fitted class")
-        var column = 0 if positive == classes[0] else 1
-        var scores = _estimator_response(estimator, X, column, response_method)
-        comptime info = reflect[E]
+        var response = _binary_display_response(
+            estimator, X, classes, pos_label, response_method, name,
+        )
         return Self._from_predictions(
-            y, scores, positive, weights, drop_intermediate,
-            name.copy().or_else(String(info.base_name())), plot_chance_level, despine,
+            y, response.scores, response.positive, weights, drop_intermediate,
+            response.name, plot_chance_level, despine,
         )
 
     @staticmethod

@@ -102,14 +102,22 @@ selects classification explicitly with `classifier=True`. Pass materialized
 Supply separate Float64 vectors for fit and score weights through
 `fit_metadata=` and `score_metadata=` in cross-validation, or as the two
 metadata arguments to `GridSearchCV.fit`. The adapter selects training
-weights for SVC and test weights for accuracy. StandardScaler fits on the
+weights for SVC and test weights for the scorer. StandardScaler fits on the
 training rows without weights. The final refit uses the full fit-weight
 vector. Transfer each vector with `^` or copy it to keep it for another call.
+
+Use `scaled_svc_search_adapter("balanced_accuracy")` to select a registered
+label scorer for both cross-validation and search. This overload builds a
+`NamedScaledSVCSearch` adapter from `moxie.metrics.get_scorer`. Pass that
+adapter to `cross_val_score[NamedScaledSVCSearch]` or
+`GridSearchCV[NamedScaledSVCSearch]`. The name is resolved when constructing
+the adapter. An unknown name raises before fitting.
 
 The [RBF parameters notebook](../../../notebooks/svm/plot_rbf_parameters.ipynb)
 compares both compositions with pinned scikit-learn, including candidate order,
 per-fold scores, ranks, best parameters, and predictions from the refitted model.
-The pipeline grid uses distinct fit and score weights.
+Pipeline cross-validation and grid search use weighted balanced accuracy with
+distinct fit and score weights.
 
 ## Routed fit weights in multioutput models
 

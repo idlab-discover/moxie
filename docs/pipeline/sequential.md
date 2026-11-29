@@ -700,7 +700,7 @@ the labeled result. For example, the pipeline above returns an LDA
 output through the method name so the return type is known at compile time.
 
 When the final estimator implements `moxie.base.ConfigurableTransformOutput`,
-the supervised pipeline also exposes `set_output`, `transform_output` and
+the supervised pipeline also exposes `transform_output` and
 `fit_transform_output`. With LDA, `transform="table"` selects a native
 `ColumnTable` and `transform="default"` selects the dense NDArray. These methods
 return the final estimator's variant. An omitted mode or `None` keeps the
@@ -714,10 +714,14 @@ var training = pipe.set_output(transform="table").fit_transform_output(X, y)
 var projected = pipe.transform_output(X_query)
 ```
 
-The selection controls the public result at the final step, including in a
-nested supervised pipeline. Intermediate steps exchange their statically
-typed arrays or other configured input types. The final estimator's clone
-preserves the selection, so an unfitted pipeline clone uses it on the next fit.
+`set_output` configures the public output of each supporting step in order,
+including steps in nested pipelines. A predictive Pipeline with a configurable
+prefix also exposes this method. Each step keeps its selection when its clone
+preserves output configuration.
+Pipeline execution continues to exchange the statically typed results of
+`transform` and `fit_transform`. The Pipeline's output methods use the final
+step's selected container. To inspect a prefix's selection, call that step's
+`transform_output` directly.
 
 Pass `metadata: Dict[String, Bool]` to supervised `fit_transform_table`
 or `fit_transform_output` to route copy requests through training prefixes,
@@ -876,11 +880,14 @@ _ = poly.set_output(transform="table")
 var selected = poly.transform_output(X_query)
 ```
 
-scikit-learn's `Pipeline.set_output` configures every step. In Moxie the
-setting selects the terminal projection container, and intermediate types
-follow the contracts of the ordinary `transform` and `fit_transform` methods.
-For PolynomialFeatures, `"table"` selects a native `ColumnTable` and
-`"default"` selects the dense array.
+`set_output` reaches every step that supports output configuration, including
+nested prefixes and final steps. For PolynomialFeatures, `"table"` selects a
+native `ColumnTable` and `"default"` selects the dense array. Each step controls
+which output modes it accepts. Pipeline intermediates follow the types declared
+by their ordinary `transform` and `fit_transform` methods. The imputer
+[parity check](../../families/impute/algorithms/iterative/tests/pipeline_output_parity.py)
+compares native table names, shapes and values with pinned scikit-learn's
+pandas output where both steps generate the same positional feature names.
 
 Use `fit(X, metadata=...)`, `fit_transform(X, metadata=...)`,
 `fit_transform_table(X, metadata=...)`, or

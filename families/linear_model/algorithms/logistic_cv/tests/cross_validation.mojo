@@ -154,6 +154,48 @@ def missing_class_contract[dtype: DType](solver: String) raises:
             )
 
 
+def scoring_contract[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(12, 2))
+    var y = zeros[DType.int32](Shape(12, 1))
+    for i in range(12):
+        X.unsafe_set(i * 2, Scalar[dtype](i))
+        y.unsafe_set(i, Int32(-3 if i < 6 else 8))
+    var model = LogisticRegressionCV[dtype, DType.int32](
+        Cs=3, cv=3, scoring="neg_log_loss", n_jobs=2,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.score(X, y)
+    _ = model.fit(X, y)
+    var fresh = clone(model)
+    assert_equal(fresh.get_params().scoring.value(), "neg_log_loss")
+    assert_true(not fresh.__sklearn_is_fitted__())
+    var weights = zeros[dtype](Shape(12))
+    var backing = zeros[dtype](Shape(24))
+    for i in range(12):
+        var weight = Scalar[dtype](1 + i % 3)
+        weights.unsafe_set(i, weight)
+        backing.unsafe_set(2 * i + 1, weight)
+    var view = backing.view_with_layout(Shape(12), NDArrayStrides(2), 1)
+    var score = model.score(X, y, sample_weight=weights^)
+    assert_true(score < 0)
+    assert_equal(model.score(X, y, sample_weight=view^), score)
+    with assert_raises():
+        _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12)))
+    with assert_raises():
+        _ = model.score(X, zeros[DType.int32](Shape(12)))
+
+    var params = model.get_params()
+    params.scoring = "unsupported"
+    _ = model.set_params(params)
+    var strength = model.C_
+    with assert_raises(contains="unsupported LogisticRegressionCV scorer"):
+        _ = model.fit(X, y)
+    assert_equal(model.C_, strength)
+    params.scoring = "accuracy"
+    _ = model.set_params(params)
+    assert_equal(model.score(X, y), 1.0)
+
+
 def run[dtype: DType](fx: Fixture) raises:
     var Cs = LogisticRegressionCVParams.CGrid(fx.integer("count"))
     if fx.has("Cs"):
@@ -190,6 +232,8 @@ def run[dtype: DType](fx: Fixture) raises:
     params.max_iter = fx.integer("max_iter")
     if fx.has("solver"):
         params.solver = fx.text("solver")
+    if fx.has("scoring"):
+        params.scoring = fx.text("scoring")
     if fx.has("dual"):
         params.dual = fx.flag("dual")
     if fx.has("intercept_scaling"):
@@ -242,6 +286,8 @@ def main() raises:
             missing_class_contract[DType.float64](solver)
         penalty_contract[DType.float32]()
         penalty_contract[DType.float64]()
+        scoring_contract[DType.float32]()
+        scoring_contract[DType.float64]()
         print("PASS: LogisticRegressionCV Float32 and Float64 contracts")
         return
     for line in fixture_lines():

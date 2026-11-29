@@ -24,11 +24,15 @@ NEWTON = "sklearn/linear_model/_glm/_newton_solver.py"
 OPTIMIZE = "sklearn/utils/optimize.py"
 EXTMATH = "sklearn/utils/extmath.py"
 SPLIT = "sklearn/model_selection/_split.py"
+CLASSIFICATION = "sklearn/metrics/_classification.py"
+SCORER = "sklearn/metrics/_scorer.py"
+RESPONSE = "sklearn/utils/_response.py"
 
 
 def oracle(sag_folder):
     hashes = verify_reference([
-        LOGISTIC, LOSS, NEWTON, OPTIMIZE, EXTMATH, SPLIT, *LIBLINEAR_SOURCES, *SAG_SOURCES,
+        LOGISTIC, LOSS, NEWTON, OPTIMIZE, EXTMATH, SPLIT, CLASSIFICATION, SCORER, RESPONSE,
+        *LIBLINEAR_SOURCES, *SAG_SOURCES,
         "sklearn/linear_model/_base.py", "sklearn/utils/_random.pxd",
         "sklearn/utils/_typedefs.pxd", "sklearn/_loss/_loss.pxd",
     ])
@@ -53,6 +57,15 @@ def oracle(sag_folder):
     newton._pre_fit = coordinate._pre_fit
     split = load_pinned(SPLIT)
     logistic = load_pinned(LOGISTIC)
+    metrics = load_pinned(CLASSIFICATION)
+    scorer = load_pinned(SCORER)
+    scorer._get_response_values = load_pinned(RESPONSE)._get_response_values
+    for name, metric in (("accuracy", metrics.accuracy_score), ("neg_log_loss", metrics.log_loss)):
+        scorer._SCORERS[name]._score_func = metric
+    logistic.get_scorer = scorer.get_scorer
+    logistic.make_scorer = scorer.make_scorer
+    pinned_code(logistic.get_scorer, SCORER)
+    pinned_code(scorer._SCORERS["neg_log_loss"]._score_func, CLASSIFICATION)
     logistic.check_cv = split.check_cv
     logistic.sag_solver = load_pinned_sag(sag_folder)
     logistic.row_norms = load_pinned(EXTMATH).row_norms
@@ -88,6 +101,24 @@ def fixtures():
             X = (rng.normal(size=(y.size, 4)) + .35 * indices[:, None]).astype(dtype)
             Z = rng.normal(size=(22, X.shape[1])).astype(dtype)
             sw = rng.choice([0, .2, 1, 1.3, 2.5], y.size).astype(dtype)
+            scoring_grid = dict(
+                Cs=[.1, 1., 10.], cv=3, refit=True, fit_intercept=True,
+                max_iter=120, tol=1e-5 if bits == 32 else 1e-8, solver="newton-cholesky",
+            )
+            for scoring in ("accuracy", "neg_log_loss", "warn"):
+                yield (f"{bits}-{classes}-scoring-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring}, X, y, Z, None)
+            # One test fold contains a single class. Negative log loss must
+            # still use the global class order and the effective fit weights.
+            one_class_test = np.flatnonzero(indices == classes - 1)[::2]
+            splits = [
+                (np.setdiff1d(np.arange(y.size), one_class_test), one_class_test),
+                (np.arange(37, y.size), np.arange(37)),
+            ]
+            yield (f"{bits}-{classes}-scoring-weighted", bits,
+                   scoring_grid | {"scoring": "neg_log_loss", "refit": False, "cv": splits,
+                                   "class_weight": {-3: 1.7}, "fit_intercept": False},
+                   X, y[:, None], Z, sw)
             for scenario in (
                 "defaults", "ordered", "nonrefit", "weighted", "balanced", "explicit",
                 "unpenalized", "no-intercept", "short-budget", "tie", "explicit-splits",
@@ -227,7 +258,7 @@ def fixtures():
 
 
 def add_solver_options(params, native):
-    for key in ("solver", "penalty", "intercept_scaling", "random_state"):
+    for key in ("solver", "penalty", "intercept_scaling", "random_state", "scoring"):
         if key in params:
             native[key] = params[key]
     if "dual" in params:
@@ -263,6 +294,7 @@ def rejections(estimator, lines):
         ("sag-elasticnet", {"solver": "sag", "penalty": "elasticnet", "l1_ratios": [.5]}, {}),
         ("saga-dual", {"solver": "saga", "dual": True}, {}),
         ("unknown-penalty", {"penalty": "none"}, {}),
+        ("unknown-scorer", {"scoring": "not_a_scorer"}, {}),
         ("explicit-lbfgs-l1", {"penalty": "l1"}, {}),
         ("explicit-lbfgs-elasticnet", {"penalty": "elasticnet", "l1_ratios": [0.]}, {}),
         ("elasticnet-missing-ratios", {"solver": "newton-cd", "penalty": "elasticnet"}, {}),
@@ -386,6 +418,11 @@ def main(binary):
     assert actual.keys() == expected.keys() | rejected
     for ident in rejected:
         assert actual[ident]["error"].startswith("ValueError:"), (ident, actual[ident])
+    assert any(
+        actual[f"{bits}-{classes}-scoring-accuracy"]["C"]
+        != actual[f"{bits}-{classes}-scoring-neg_log_loss"]["C"]
+        for bits in (32, 64) for classes in (2, 3, 5)
+    )
     maximum = {}
     for ident, oracle_result in expected.items():
         result = actual[ident]
@@ -418,6 +455,8 @@ def main(binary):
             atol = 0
             if field in ("Cs", "C", "scores", "score"):
                 atol = 3e-7 if bits == 32 else 3e-12
+            if field in ("scores", "score") and params.get("scoring") == "neg_log_loss":
+                atol = 2e-6 if bits == 32 else 2e-8
             if solver == "liblinear" and field in ("coef", "intercept", "path", "decision", "probability"):
                 atol = 5e-6 if field == "decision" else 2e-6
             elif solver in ("sag", "saga") and field in ("coef", "intercept", "path", "decision", "probability"):
@@ -441,6 +480,9 @@ def main(binary):
                         atol = 5e-3
                     elif field != "path":
                         atol = 5e-7 if field == "probability" else 3e-6
+                if bits == 32 and "-scoring-" in ident and field != "path":
+                    atol = {"coef": 6e-6, "intercept": 6e-6,
+                            "decision": 2e-5, "probability": 3e-6}[field]
             np.testing.assert_allclose(result[field], value, rtol=1e-12, atol=atol,
                                        err_msg=f"{ident} {field}")
             finite = np.isfinite(value)

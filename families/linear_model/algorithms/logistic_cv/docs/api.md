@@ -21,7 +21,7 @@ from moxie.linear_model import LogisticRegressionCV
 
 var model = LogisticRegressionCV(
     Cs=[0.01, 0.1, 1.0, 10.0], l1_ratios=[0.0, 0.5, 1.0],
-    solver="newton-cd-gram", cv=5,
+    solver="newton-cd-gram", cv=5, scoring="neg_log_loss",
 )
 var probabilities = model.fit(X, y).predict_proba(X)
 ```
@@ -59,9 +59,19 @@ ratio axis and the ratio reported after refit. Explicit `"elasticnet"`
 requires a nonempty grid of ratios in [0, 1]. Moxie accepts these string
 options without Python deprecation warnings.
 
-The scorer is weighted accuracy. Fit computes class weights once over the
-full training data and uses the resulting sample weights for both fold
-training and validation. The default `refit=True` selects the first
+Set `scoring="accuracy"` for weighted accuracy or `scoring="neg_log_loss"`
+for the negative weighted mean log loss. Omitting `scoring`, passing `None`,
+or using the pinned reference's `"warn"` spelling selects accuracy. Moxie
+accepts `"warn"` without a Python deprecation warning.
+Fit computes class weights once over the full training data and uses the
+resulting sample weights for both fold training and validation. Log-loss
+validation uses the full fitted class order even if a test fold omits a
+class. The public `score(X, y, sample_weight=...)` uses the configured
+scorer and scores the supplied data using only the weights passed to it.
+With negative log loss, its target must contain all classes, as required by
+the pinned scorer when it infers labels from `y`.
+
+The default `refit=True` selects the first
 maximum of summed fold scores. Warm-start solvers average that candidate's
 parameters across folds to initialize the full-data refit. Ties follow the
 input C order, then the input ratio order. For LIBLINEAR, the fold fits
@@ -90,8 +100,8 @@ sorted class. `scores_` and `n_iter_` have shape `(folds, ratios, Cs)`.
 The ratio axis uses the numeric Float64 grid in `l1_ratios_`. An omitted grid
 uses `[0.0]` for L2 and `[1.0]` for L1 in place of the reference's `[None]`.
 
-Additional LogisticRegressionCV work includes scorer selection and legacy
-fitted attributes.
+The remaining scoring API includes other named scorers and custom scorers.
+Legacy fitted attributes remain open.
 
 ## Validation
 
@@ -109,6 +119,16 @@ binary and multinomial fixtures. It covers ordered grids, a fold that lacks a
 global class, weighted fits, tied scores, one-iteration budgets, and refit
 versus averaging. Legacy penalty cases cover fixed and mixed ratios, omitted
 ratios, solver compatibility, and both refit modes.
+
+Scoring comparisons load the pinned classification metrics, scorer, and
+response handling. They cover both scorer names, the legacy default spelling,
+weighted single-class validation folds, and cases where the chosen scorer
+changes the selected C. Negative log-loss comparisons use absolute tolerances
+of 2e-6 for Float32 and 2e-8 for Float64 to allow for differences in the
+probabilities and loss accumulation. The Float32 scorer fixtures use
+`tol=1e-5` for the pinned Newton-Cholesky line search. Those fixtures allow
+absolute differences of 6e-6 for final parameters, 2e-5 for decisions, and
+3e-6 for probabilities.
 
 The default tolerance can stop L-BFGS at different points on the regularization
 path. Default path comparisons use absolute bounds of 8e-3 for Float32 and

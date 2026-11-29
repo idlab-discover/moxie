@@ -15,6 +15,12 @@ def check[dtype: DType]() raises:
     x.unsafe_set(0, 3)
     x.unsafe_set(1, -2)
     var model = SparseCoder[dtype](d, transform_algorithm="threshold")
+    var vector = zeros[dtype](Shape(3))
+    var tensor = zeros[dtype](Shape(2, 1, 3))
+    with assert_raises(contains="expected a dense rank-2 matrix"):
+        _ = model.transform(vector)
+    with assert_raises(contains="expected a dense rank-2 matrix"):
+        _ = model.transform(tensor)
     var z = model.transform(x)  # Stateless transform before fit is intentional.
     assert_equal(z.unsafe_get(0), 2)
     assert_equal(z.unsafe_get(1), -1)
@@ -23,6 +29,10 @@ def check[dtype: DType]() raises:
     assert_equal(model.n_components_, 2)
     assert_equal(model.n_features_in_, 3)
     assert_equal(model.get_feature_names_out()[0], "sparsecoder0")
+    with assert_raises(contains="expected a dense rank-2 matrix"):
+        _ = model.transform(vector)
+    with assert_raises(contains="expected a dense rank-2 matrix"):
+        _ = model.transform(tensor)
     d.unsafe_set(0, 99)
     assert_equal(model.dictionary.unsafe_get(0), 1)
     var fitted_copy = model.copy()

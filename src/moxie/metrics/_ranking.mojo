@@ -8,7 +8,7 @@ from std.sys import stderr
 from moxie._labels import StringTarget, type_of_target
 from moxie.metrics._classification import _Weights, _check_rows
 from moxie.metrics._confusion import _Label, _numeric_labels, _validate_weights
-from numojo import Item, NDArray, Shape
+from numojo import Item, NDArray, Shape, zeros
 
 comptime _Vector = NDArray[DType.float64]
 
@@ -48,6 +48,16 @@ struct ThresholdConfusionMatrix[score_dtype: DType, count_dtype: DType](Movable)
     var fps: NDArray[Self.count_dtype]
     var fns: NDArray[Self.count_dtype]
     var tps: NDArray[Self.count_dtype]
+    var thresholds: NDArray[Self.score_dtype]
+
+
+@fieldwise_init
+struct ThresholdMetric[
+    score_dtype: DType, Result: Movable & Deinitable
+](Movable):
+    """One callback result per descending score threshold."""
+
+    var metric_values: List[Self.Result]
     var thresholds: NDArray[Self.score_dtype]
 
 
@@ -133,6 +143,124 @@ def _rank_samples[score_dtype: DType](
             ranked.append(_RankedSample(score, row))
     sort(Span(ranked))
     return ranked^
+
+
+def _metric_at_thresholds[
+    score_dtype: DType,
+    prediction_dtype: DType,
+    Result: Movable & Deinitable,
+    F: def(NDArray[prediction_dtype], _Weights) raises -> Result,
+](
+    ranked: List[_RankedSample],
+    weights: _Weights,
+    evaluate: F,
+) raises -> ThresholdMetric[score_dtype, Result]:
+    # _rank_samples rejects empty inputs and all-zero weights.
+    var size = len(ranked)
+    var points = 1
+    for i in range(1, size):
+        points += Int(ranked[i].score != ranked[i - 1].score)
+    var thresholds = NDArray[score_dtype](Shape(points))
+    var values = List[Result](capacity=points)
+    var prediction = zeros[prediction_dtype](Shape(size))
+    var sorted_weights: _Weights = None
+    if weights:
+        var gathered = _Vector(Shape(size))
+        for i in range(size):
+            gathered[Item(i)] = weights.value()[Item(ranked[i].row)]
+        sorted_weights = gathered^
+    # Each tied group becomes positive together in the reusable prediction vector.
+    for i in range(size):
+        prediction[Item(i)] = 1
+        var score = ranked[i].score
+        if i == size - 1 or ranked[i + 1].score != score:
+            thresholds[Item(len(values))] = Scalar[score_dtype](score)
+            values.append(evaluate(prediction, sorted_weights))
+    return ThresholdMetric(values^, thresholds^)
+
+
+def _threshold_metric_column_weights(weights: _Weights) raises -> _Weights:
+    if weights and weights.value().ndim != 1:
+        ref values = weights.value()
+        return values.reshape(Shape(_vector_rows(values)))
+    return None
+
+
+def metric_at_thresholds[
+    target_dtype: DType, score_dtype: DType, Result: Movable & Deinitable,
+    F: def(NDArray[target_dtype], NDArray[target_dtype], _Weights) raises -> Result,
+](
+    y_true: NDArray[target_dtype], y_score: NDArray[score_dtype],
+    metric_func: F,
+    *, sample_weight: _Weights = None,
+) raises -> ThresholdMetric[score_dtype, Result]:
+    """Evaluate a typed metric at each distinct score using numeric targets."""
+    var rows = _vector_rows(y_true)
+    comptime if target_dtype.is_floating_point():
+        for row in range(rows):
+            if not isfinite(_vector_value(y_true, row)):
+                raise Error("ValueError: y_true must be finite")
+    var column_weights = _threshold_metric_column_weights(sample_weight)
+    ref weights = column_weights if column_weights else sample_weight
+    var ranked = _rank_samples(rows, y_score, weights)
+    var truth = NDArray[target_dtype](Shape(len(ranked)))
+    for i in range(len(ranked)):
+        var row = ranked[i].row
+        truth[Item(i)] = y_true[Item(row)] if y_true.ndim == 1 else y_true[Item(row, 0)]
+
+    def evaluate(
+        prediction: NDArray[target_dtype], sorted_weights: _Weights,
+    ) raises {imm truth, imm metric_func} -> Result:
+        return metric_func(truth, prediction, sorted_weights)
+
+    return _metric_at_thresholds[score_dtype, target_dtype, Result](
+        ranked, weights, evaluate,
+    )
+
+
+def metric_at_thresholds[
+    Label: _Label, score_dtype: DType, Result: Movable & Deinitable,
+    F: def(List[Label], NDArray[DType.int64], _Weights) raises -> Result,
+](
+    y_true: List[Label], y_score: NDArray[score_dtype],
+    metric_func: F,
+    *, sample_weight: _Weights = None,
+) raises -> ThresholdMetric[score_dtype, Result]:
+    """Evaluate a metric with list truth and Int64 binary predictions."""
+    comptime assert Label == Int or Label == String, (
+        "List targets require Int or String labels"
+    )
+    var column_weights = _threshold_metric_column_weights(sample_weight)
+    ref weights = column_weights if column_weights else sample_weight
+    var ranked = _rank_samples(len(y_true), y_score, weights)
+    var truth = List[Label](capacity=len(ranked))
+    for sample in ranked:
+        truth.append(y_true[sample.row].copy())
+
+    def evaluate(
+        prediction: NDArray[DType.int64], sorted_weights: _Weights,
+    ) raises {imm truth, imm metric_func} -> Result:
+        return metric_func(truth, prediction, sorted_weights)
+
+    return _metric_at_thresholds[score_dtype, DType.int64, Result](
+        ranked, weights, evaluate,
+    )
+
+
+def metric_at_thresholds[
+    score_dtype: DType, Result: Movable & Deinitable,
+    F: def(List[String], NDArray[DType.int64], _Weights) raises -> Result,
+](
+    y_true: StringTarget, y_score: NDArray[score_dtype],
+    metric_func: F,
+    *, sample_weight: _Weights = None,
+) raises -> ThresholdMetric[score_dtype, Result]:
+    """Evaluate a metric with string truth and Int64 binary predictions."""
+    if y_true.columns() != 1:
+        raise Error("ValueError: string targets must have one label per sample")
+    return metric_at_thresholds[String, score_dtype, Result, F](
+        y_true.values(), y_score, metric_func, sample_weight=sample_weight,
+    )
 
 
 def _thresholds[Label: _Label](

@@ -54,6 +54,32 @@ var probabilities = model.fit(X, y).predict_proba(X)
   current problem. LIBLINEAR starts each fit from scratch. An incompatible
   fit or invalid input leaves the previously fitted state available.
 
+## Sample-weight routing
+
+`set_fit_request(sample_weight=...)` and `set_score_request(sample_weight=...)`
+configure routing independently. Use `True` for the standard key,
+`False` to decline, `None` to reset to the unset state, or a string alias.
+Omitting the keyword preserves the request. `get_metadata_routing()`
+returns an owned snapshot. Clones preserve the requests and start unfitted.
+Direct fit and score still accept weights independently of these requests.
+
+Pass named, feature-dtype weight arrays in the parent pipeline's native
+`metadata` dictionary. scikit-learn uses keyword arguments with metadata
+routing enabled through global configuration.
+
+```mojo
+from moxie.linear_model import LogisticRegression
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+var model = make_pipeline(StandardScaler(), LogisticRegression())
+_ = model.transformer.set_fit_request(sample_weight="scale_weights")
+_ = model.estimator.set_fit_request(sample_weight="train_weights")
+_ = model.estimator.set_score_request(sample_weight="evaluation_weights")
+_ = model.fit(X, y, metadata={"scale_weights": scale_weights.view(), "train_weights": train_weights.view()})
+var accuracy = model.score(X, y, metadata={"evaluation_weights": evaluation_weights.view()})
+```
+
 ## Numerical and runtime behavior
 
 The solvers use Float64 arithmetic in both feature dtypes. The returned
@@ -196,7 +222,7 @@ returns a scalar.
 The model retains the optimizer's accepted iterate on convergence stalls and
 iteration limits. An optimization attempt with no finite accepted iterate
 raises. Mojo exposes `n_iter_` and errors. Python's convergence and
-deprecation warnings, metadata routing, callback hooks and verbose logging
+deprecation warnings, callback hooks and verbose logging
 are unavailable. `n_jobs` has no effect. `random_state` and
 `intercept_scaling` are accepted configuration parameters and have no effect
 with L-BFGS or either Newton solver.
@@ -221,7 +247,13 @@ It uses the locked support wheel, SciPy and the SVM owner's C++ oracle
 adapter. The last command compiles the StandardScaler pipeline through the
 integrated namespace and checks class
 order, decision scores, probabilities, accuracy, nested clone and nested
-parameter updates.
+parameter updates. It also compares routed scaling, fitting and scoring
+against pinned sklearn. The reference uses the standard score-weight key
+because the pinned `Pipeline.score` always forwards that key into routing.
+The native test also exercises a score alias. The routed case checks
+predictions and accuracy exactly. First-row probabilities allow an absolute
+error of `2e-7` for Float64 and `4e-5` for Float32 because the native
+L-BFGS objective widens Float32 arithmetic and can stop at a different iterate.
 
 The differential suite checks binary and multinomial fits in both dtypes
 for the three smooth solvers. Cases cover weighting, unpenalized and warm-start

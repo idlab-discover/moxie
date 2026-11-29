@@ -97,9 +97,21 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
 - X is a rank-2 array or a named table. Named transform maps fitted
   columns by name, tolerates extra columns and omitted dropped columns, and
   rejects missing required columns. Pandas/polars integration is excluded;
-  sparse inputs/outputs and metadata routing are unavailable. Components receive
+  sparse inputs/outputs remain deferred. Components receive
   numeric arrays or selected typed categorical columns. Array selection
   callables require a numeric-only table and may return positional or named keys.
+- Pass `metadata=Dict[String, Bool]` to `transform` to route copy requests
+  to component estimators and nested transformer pipelines. For example,
+  configure a StandardScaler with `set_transform_request(copy="scale_copy")`
+  before fit and call `ct.transform(X, metadata={"scale_copy": False})`.
+  The explicit dictionary opts into routing for that call. Use `"copy"` for a
+  request set to `True`. Unknown keys and unset requests raise before any
+  transformer runs. Requests come from the fitted snapshot, including retained
+  estimators for empty explicit selections, so configuration updates take
+  effect at the next fit. An estimator remainder participates when a remainder
+  entry was retained at fit. The input remains read-only and the result is a
+  dense array. This overload accepts native arrays and tables and is available
+  on `TableColumnTransformer`.
 - Output feature names need components conforming to the compose
   `FeatureNamesOut` trait or `moxie._feature_metadata.FeatureNamesOut`
   (sklearn checks `hasattr`); others raise sklearn's AttributeError text.
@@ -140,9 +152,10 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
 
 The [mixed Int64 and Float64 contract](../../../tests/compose/columns/mixed_integer_columns.mojo)
 selects native table output at runtime from a numeric median imputer and
-scaler alongside a dense one-hot encoder. Pinned parity compares the result
-with pandas output on the scikit-learn side. It checks exact names, spans
-and one-hot values and uses a `1e-12` absolute and relative tolerance for scaling.
+scaler alongside a dense one-hot encoder. It also routes a copy alias to the
+scaler on reordered input with serial and parallel execution. Pinned parity
+uses pandas output on the scikit-learn side. It checks exact names, spans and
+one-hot values and uses a `1e-12` absolute and relative tolerance for scaling.
 
 `pixi run test` runs `tests/compose/columns/contracts.mojo` (13 groups: composition, remainder
 modes, weights, every key form, scalar/empty/slice selections, drop and empty

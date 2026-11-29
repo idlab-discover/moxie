@@ -1,8 +1,12 @@
 """Int64 features in a mixed numeric pipeline with a categorical branch."""
 from moxie._categorical import categorical_column
-from moxie.base import ConfigurableTransformOutput, clone
-from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, EndColumns, make_column_selector
+from moxie.base import ConfigurableTransformOutput, UnsupervisedEstimator, clone
+from moxie.compose import (
+    ColumnEntry, ColumnTable, ColumnTransformer, EndColumns, FeatureNamesOut,
+    make_column_selector,
+)
 from moxie.impute import SimpleImputer
+from moxie.metadata_routing import MetadataRequest, TransformCopyRequestProvider
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import OneHotEncoder, StandardScaler
 from numojo import NDArray, NDArrayStrides, Shape, zeros
@@ -17,12 +21,61 @@ def selected_output[T: ConfigurableTransformOutput](
     return model.transform_output(X)
 
 
+@fieldwise_init
+struct CopyProbe(Copyable, FeatureNamesOut, TransformCopyRequestProvider, UnsupervisedEstimator):
+    """Make forwarded Boolean values observable in the positional remainder."""
+    comptime Input = NDArray[DType.float32]
+    comptime Target = Self.Input
+    comptime Transformed = Self.Input
+    comptime Params = MetadataRequest["copy"]
+
+    var request: Self.Params
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self.request.copy()
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        self.request = params.copy()
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(self.request.copy())
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return True
+
+    def get_transform_request(self) -> Self.Params:
+        return self.request.copy()
+
+    def get_feature_names_out(
+        self, input_features: List[String] = List[String](),
+    ) raises -> List[String]:
+        return input_features.copy()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        return self
+
+    def transform(self, X: Self.Input) raises -> Self.Transformed:
+        return X.copy()
+
+    def transform(self, X: Self.Input, copy: Optional[Bool]) raises -> Self.Transformed:
+        var output = X.copy()
+        output.unsafe_set(1, Float32(10.0) if copy.value() else Float32(-10.0))
+        return output^
+
+
 def check_positional_output() raises:
     comptime Dense = NDArray[DType.float32]
     comptime Table = ColumnTable[DType.float32]
     var X = zeros[DType.float32](Shape(2, 1))
     X.unsafe_set(1, 2.5)
-    var model = ColumnTransformer(EndColumns[DType.float32](), remainder="passthrough")
+    var request = MetadataRequest["copy"]()
+    request.set(True)
+    var model = ColumnTransformer(EndColumns[DType.float32](), remainder=CopyProbe(request^))
     var fitted = model.set_output(transform="table").fit_transform_output(X)
     assert_true(fitted.isa[Table]())
     assert_equal(fitted[Table].schema().names, ["remainder__x0"])
@@ -34,6 +87,20 @@ def check_positional_output() raises:
     assert_true(reset.isa[Dense]())
     assert_equal(reset[Dense].unsafe_get(1), Float32(2.5))
     assert_true(selected_output(model, X).isa[Dense]())
+    assert_equal(model.transform(X, metadata={"copy": True}).unsafe_get(1), Float32(10.0))
+    assert_equal(model.transform(X, metadata={"copy": False}).unsafe_get(1), Float32(-10.0))
+    assert_equal(model.transform(X, metadata={}).unsafe_get(1), Float32(2.5))
+    assert_equal(X.unsafe_get(1), Float32(2.5))
+    var disabled = MetadataRequest["copy"]()
+    _ = model.set_params(remainder_params=disabled.copy())
+    assert_equal(model.transform(X, metadata={"copy": False}).unsafe_get(1), Float32(-10.0))
+    _ = model.fit(X)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.transform(X, metadata={"copy": False})
+    disabled.set(False)
+    _ = model.set_params(remainder_params=disabled^).fit(X)
+    with assert_raises(contains="TypeError"):
+        _ = model.transform(X, metadata={"copy": False})
 
 
 def table(
@@ -89,12 +156,16 @@ def main() raises:
         train.add_numeric("invalid", zeros[DType.int64](Shape(3)))
     assert_equal(train.schema().names, ["count", "age", "color"])
 
+    var scaler = StandardScaler()
+    _ = scaler.set_transform_request(copy="scale_copy")
     var model = ColumnTransformer(
-        ColumnEntry("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), number^),
+        ColumnEntry("num", make_pipeline(SimpleImputer(strategy="median"), scaler^), number^),
         ColumnEntry("cat", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), category^),
     )
     with assert_raises(contains="NotFittedError"):
         _ = model.transform_output(test)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(test, metadata={"scale_copy": False})
     var result = ResultLine("mixed_integer_columns")
     comptime Dense = NDArray[DType.float64]
     comptime Table = ColumnTable[DType.float64]
@@ -112,6 +183,14 @@ def main() raises:
     assert_equal(selected[Table].rows(), test.rows())
     result.add("transform", selected[Table].values())
     result.add("typed_array", model.transform(test))
+    result.add("routed_false", model.transform(test, metadata={"scale_copy": False}))
+    with assert_raises(contains="TypeError"):
+        _ = model.transform(test, metadata={"scale_copy": False, "extra": True})
+    with assert_raises(contains="TypeError"):
+        _ = model.transform(test, metadata={"copy": False})
+    _ = model.set_params(n_jobs=2)
+    result.add("routed_parallel", model.transform(test, metadata={"scale_copy": True}))
+    _ = model.set_params(n_jobs=1)
     for mode in ["pandas", "polars", "unknown"]:
         with assert_raises(contains=mode):
             _ = model.set_output(transform=mode)
@@ -152,6 +231,7 @@ def main() raises:
     assert_true(fresh.fit_transform_output(train).isa[Table]())
     result.add("after_fit", fresh.transform_output(test)[Table].values())
     var adapted = model.copy().as_table_transformer()
+    result.add("routed_adapter", adapted.transform(test, metadata={"scale_copy": False}))
     result.add("adapted", selected_output(adapted, test)[Table].values())
     assert_true(adapted.fit_transform_output(train).isa[Table]())
     var reset = adapted.set_output(transform="default").transform_output(test)

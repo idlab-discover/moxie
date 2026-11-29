@@ -184,7 +184,7 @@ def main():
         if sys.argv[1] in ('gb-regressor', 'gb-classifier'):
             check_component(sys.argv[1].replace('-', '_'))
             return
-        if sys.argv[1] in ('hgb-named', 'gb-named', 'voting-regressor'):
+        if sys.argv[1] in ('hgb-named', 'gb-named', 'voting-regressor', 'voting-classifier'):
             check_named(sys.argv[1].replace('-', '_'))
             return
         if sys.argv[1] == 'public-forests':

@@ -1219,7 +1219,8 @@
             "RandomTreesEmbedding": "moxie.ensemble._api",
             "StackingClassifier": "moxie.ensemble._api",
             "StackingRegressor": "moxie.ensemble._api",
-            "VotingClassifier": "moxie.ensemble._api",
+            "VotingClassifier": "moxie.ensemble._voting",
+            "VotingClassifierParams": "moxie.ensemble._voting",
             "VotingRegressor": "moxie.ensemble._voting",
             "VotingRegressorParams": "moxie.ensemble._voting"
           },

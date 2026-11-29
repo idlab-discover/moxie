@@ -23,12 +23,14 @@ def apply_alpha(mut model: Model, params: Dict[String, Float64]) raises:
 
 
 def reject_scaled_fit(
-    scaler: StandardScaler[], completed: Bool, X: NDArray[DType.float64],
+    scaler: StandardScaler[], context: StandardScaler[].FitContext,
+    X: NDArray[DType.float64],
     y: Optional[NDArray[DType.float64]], sample_weight: Optional[NDArray[DType.float64]],
     scalar_weight: Optional[Float64],
 ) raises:
-    if not completed:
-        raise Error("scaler callback reached through cross-validation")
+    if context.phase == "teardown":
+        assert_equal(scaler.n_features_in_, 2)
+        raise Error("scaler teardown reached through cross-validation")
 
 
 def main() raises:
@@ -40,8 +42,8 @@ def main() raises:
     var model = Model(StandardScaler(), Ridge(), transformer_name="scale", estimator_name="ridge")
     var adapter = Adapter(apply_alpha, n_splits=3)
     var error_score = ErrorPolicy(True, 0)
-    _ = model.transformer.set_callbacks(reject_scaled_fit)
-    with assert_raises(contains="scaler callback reached through cross-validation"):
+    _ = model.transformer.set_lifecycle_callbacks(reject_scaled_fit)
+    with assert_raises(contains="scaler teardown reached through cross-validation"):
         _ = cross_val_score[Adapter](model, train, y, adapter, error_score=error_score)
     _ = model.transformer.set_callbacks()
     var result = ResultLine("scaled_ridge_search")

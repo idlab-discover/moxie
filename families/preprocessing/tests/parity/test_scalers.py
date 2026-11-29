@@ -537,15 +537,48 @@ def observe_fit[dtype: DType, observer: String](
         emit(event + "_weights", weights)
     if completed:
         emit(event + "_mean", model.mean_.value())
+
+def observe_lifecycle[dtype: DType, observer: String](
+    model: StandardScaler[dtype], context: StandardScaler[dtype].FitContext,
+    X: NDArray[dtype], y: Optional[NDArray[dtype]],
+    sample_weight: Optional[NDArray[dtype]], scalar_weight: Optional[Float64],
+) raises:
+    var event = observer + "_" + String(context.phase)
+    emit_names(event + "_task", [String(context.task_name)])
+    emit_int(event + "_task_id", context.task_id)
+    emit_int(event + "_max_subtasks", context.max_subtasks)
+    if context.phase == "begin" or context.phase == "end":
+        observe_fit[dtype, observer](
+            model, context.phase == "end", X, y, sample_weight, scalar_weight,
+        )
 """)
 
 callback_orders = {}
 
 
 class Observer(FitCallback):
-    def __init__(self, name, case):
+    def __init__(self, name, case, lifecycle):
         self.name = name
         self.case = case
+        self.lifecycle = lifecycle
+
+    def record_context(self, event, context):
+        if self.lifecycle:
+            key = f'{self.name}_{event}'
+            for attr, value, kind in (
+                ('task', [context.task_name], 'names'),
+                ('task_id', context.task_id, 'int'),
+                ('max_subtasks', context.max_subtasks, 'int'),
+            ):
+                label = f'{key}_{attr}'
+                callback_orders[self.case].append(label)
+                expect(self.case, label, value, kind)
+
+    def setup(self, estimator, context):
+        self.record_context('setup', context)
+
+    def teardown(self, estimator, context):
+        self.record_context('teardown', context)
 
     def record(self, event, X, y, weights, *, model=None):
         key = f'{self.name}_{event}'
@@ -560,12 +593,14 @@ class Observer(FitCallback):
             expect(self.case, label, value, 'exact', value.dtype)
 
     def on_fit_task_begin(self, estimator, context, *, X, y, metadata):
+        self.record_context('begin', context)
         actual_weight = metadata['sample_weight']
         if np.isscalar(actual_weight):
             actual_weight = np.full(X.shape[0], actual_weight, dtype=X.dtype)
         self.record('begin', X, y, actual_weight)
 
     def on_fit_task_end(self, estimator, context, *, X, y, metadata):
+        self.record_context('end', context)
         self.record('end', X, y, metadata['sample_weight'], model=estimator)
 
 
@@ -577,10 +612,15 @@ for dt in (np.float32, np.float64):
         ('fit', f'X, Optional({d.input(y)}), {d.input(w)}', {'y': y, 'sample_weight': w}),
         ('partial_fit', 'X, sample_weight=2.0', {'sample_weight': 2.0}),
     ):
-        tag = f'std_callbacks_{method}_{dt.__name__}'
-        d.case(tag, f"""
+        for setter, observer in (
+            ('set_callbacks', 'observe_fit'),
+            ('set_lifecycle_callbacks', 'observe_lifecycle'),
+        ):
+            lifecycle = setter == 'set_lifecycle_callbacks'
+            tag = f'std_{setter}_{method}_{dt.__name__}'
+            d.case(tag, f"""
 var configured = StandardScaler[{MOJO[dt]}]()
-_ = configured.set_callbacks(observe_fit[{MOJO[dt]}, "first"], observe_fit[{MOJO[dt]}, "second"])
+_ = configured.{setter}({observer}[{MOJO[dt]}, "first"], {observer}[{MOJO[dt]}, "second"])
 var model = clone(configured)
 _ = configured.set_callbacks()
 var X = {d.input(X)}
@@ -588,14 +628,15 @@ _ = model.{method}({args})
 _ = model.set_callbacks()
 emit("transformed", model.fit_transform(X))
 """)
-        callback_orders[tag] = []
-
-        configured = P.StandardScaler().set_callbacks(Observer('first', tag), Observer('second', tag))
-        model = clone(configured)
-        configured.set_callbacks()
-        getattr(model, method)(X, **kwargs)
-        model.set_callbacks()
-        expect(tag, 'transformed', model.fit_transform(X), dtype=dt)
+            callback_orders[tag] = []
+            configured = P.StandardScaler().set_callbacks(
+                Observer('first', tag, lifecycle), Observer('second', tag, lifecycle),
+            )
+            model = clone(configured)
+            configured.set_callbacks()
+            getattr(model, method)(X, **kwargs)
+            model.set_callbacks()
+            expect(tag, 'transformed', model.fit_transform(X), dtype=dt)
 
 # Errors and lifecycle edge cases.
 err = {

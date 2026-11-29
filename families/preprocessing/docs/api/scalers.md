@@ -186,9 +186,26 @@ through a clone. Cloning copies callback registration independently of fitted st
 A raised begin hook aborts the update and preserves any prior fitted state,
 which a begin hook can still inspect during a refit. A raised end hook
 propagates after the update has been committed. Mojo uses noncapturing
-functions and a phase flag for the two fit-task notifications. The shared
-scikit-learn callback context, setup and teardown, and automatic propagation from
-parent callbacks remain open.
+functions and a phase flag for the two fit-task notifications.
+
+Use `set_lifecycle_callbacks(*callbacks)` to receive setup and teardown as well
+as the fit-task notifications. A `StandardScaler[dtype].FitLifecycleCallback`
+uses the same signature as above with `completed: Bool` replaced by
+`context: StandardScaler[dtype].FitContext`. The context provides the phase
+(`"setup"`, `"begin"`, `"end"`, or `"teardown"`) and describes the scaler's
+local root task (`task_name = "fit"`, `task_id = 0`, `max_subtasks = 0`)
+for both `fit` and `partial_fit`. Each phase receives the borrowed batch
+arguments, including setup and teardown. Either setter replaces the full
+registration, and either setter clears it when called with no callbacks.
+
+Each phase runs in registration order. Setup follows feature matrix validation
+and precedes begin. Weight shape validation follows begin. Teardown runs for
+every callback whose setup started, even when setup, fitting, or another
+teardown raises. Teardown can inspect the committed state after a successful
+fit. If several phases raise, one Mojo
+`Error` reports the initial failure followed by the teardown errors.
+A shared callback context for meta-estimators and propagation from parent
+callbacks remain open.
 
 ## Memory
 

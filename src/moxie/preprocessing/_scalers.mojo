@@ -214,6 +214,21 @@ struct StandardScalerParams(Copyable, Movable):
     var with_std: Bool
 
 
+struct _StandardScalerFitContext(ImplicitlyCopyable):
+    """The phase and root task of a StandardScaler fit callback."""
+
+    var phase: StringSlice[ImmStaticOrigin]
+    var task_name: StringSlice[ImmStaticOrigin]
+    var task_id: Int
+    var max_subtasks: Int
+
+    def __init__(out self):
+        self.phase = "setup"
+        self.task_name = "fit"
+        self.task_id = 0
+        self.max_subtasks = 0
+
+
 struct StandardScaler[dtype: DType = DType.float64](
     InvertiblePreprocessor,
     OnlinePreprocessor,
@@ -246,6 +261,11 @@ struct StandardScaler[dtype: DType = DType.float64](
         Self, Bool, Self.Input, Optional[Self.Target],
         Optional[Self.FitWeight], Optional[Float64],
     ) thin raises -> None
+    comptime FitContext = _StandardScalerFitContext
+    comptime FitLifecycleCallback = def(
+        Self, Self.FitContext, Self.Input, Optional[Self.Target],
+        Optional[Self.FitWeight], Optional[Float64],
+    ) thin raises -> None
     var copy_input: Bool
     var with_mean: Bool
     var with_std: Bool
@@ -261,6 +281,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     var _inverse_transform_request: MetadataRequest["copy"]
     var _table_output: Bool
     var _fit_callbacks: List[Self.FitCallback]
+    var _lifecycle_callbacks: List[Self.FitLifecycleCallback]
     var _state: Optional[MomentsStateV1]
     var _count_only: Bool
     var _weighted: Bool
@@ -284,6 +305,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         self._inverse_transform_request = MetadataRequest["copy"]()
         self._table_output = False
         self._fit_callbacks = []
+        self._lifecycle_callbacks = []
         self._state = None
         self._count_only = False
         self._weighted = False
@@ -332,6 +354,7 @@ struct StandardScaler[dtype: DType = DType.float64](
         cloned._inverse_transform_request = self._inverse_transform_request.copy()
         cloned._table_output = self._table_output
         cloned._fit_callbacks = self._fit_callbacks.copy()
+        cloned._lifecycle_callbacks = self._lifecycle_callbacks.copy()
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -341,9 +364,22 @@ struct StandardScaler[dtype: DType = DType.float64](
         ref[origin] self, *callbacks: Self.FitCallback,
     ) -> ref[self] Self:
         """Replace the fit callbacks. An empty call clears them."""
+        self._lifecycle_callbacks = []
         self._fit_callbacks = List[Self.FitCallback](capacity=len(callbacks))
         for callback in callbacks:
             self._fit_callbacks.append(callback)
+        return self
+
+    def set_lifecycle_callbacks[origin: MutOrigin](
+        ref[origin] self, *callbacks: Self.FitLifecycleCallback,
+    ) -> ref[self] Self:
+        """Replace the fit callbacks with context-aware lifecycle callbacks."""
+        self._fit_callbacks = []
+        self._lifecycle_callbacks = List[Self.FitLifecycleCallback](
+            capacity=len(callbacks),
+        )
+        for callback in callbacks:
+            self._lifecycle_callbacks.append(callback)
         return self
 
     def set_output[origin: MutOrigin](
@@ -478,30 +514,61 @@ struct StandardScaler[dtype: DType = DType.float64](
     ) raises:
         var state = self._start(X, reset)
         var callback_weight: Optional[Self.FitWeight] = None
-        if self._fit_callbacks:
+        if (self._fit_callbacks or self._lifecycle_callbacks) and sample_weight:
+            var weights = sample_weight.value()
+            callback_weight = weights[].view_with_layout(
+                weights[].shape, weights[].strides, weights[].offset,
+            )
+
+        var context = Self.FitContext()
+        var started = 0
+        var failure: Optional[Error] = None
+        try:
+            for index in range(len(self._lifecycle_callbacks)):
+                var callback = self._lifecycle_callbacks[index]
+                # A setup that raises may have acquired resources.
+                started += 1
+                callback(self, context, X, y, callback_weight, scalar_weight)
+            context.phase = "begin"
+            for index in range(started):
+                var callback = self._lifecycle_callbacks[index]
+                callback(self, context, X, y, callback_weight, scalar_weight)
+            self._notify_fit_callbacks(False, X, y, callback_weight, scalar_weight)
             if sample_weight:
                 var weights = sample_weight.value()
-                callback_weight = weights[].view_with_layout(
-                    weights[].shape, weights[].strides, weights[].offset,
-                )
-            self._notify_fit_callbacks(False, X, y, callback_weight, scalar_weight)
-        if sample_weight:
-            var weights = sample_weight.value()
-            if weights[].ndim != 1 or weights[].shape[0] != X.shape[0]:
-                raise Error("ValueError: sample_weight.shape == (" + String(weights[].shape[0]) + ",), expected (" + String(X.shape[0]) + ",)!")
-        if not self.with_mean and not self.with_std:
-            self._count_update(X, state)
-        elif sample_weight:
-            update_moments_weighted(X, sample_weight.value()[], state)
-        elif scalar_weight:
-            update_moments_scalar(X, scalar_weight.value(), state)
-        else:
-            update_moments(X, state)
-        self._commit(state^, X.shape[1], Bool(sample_weight) or Bool(scalar_weight), reset)
-        if feature_names:
-            self.feature_names_in_ = feature_names^
-        if self._fit_callbacks:
+                if weights[].ndim != 1 or weights[].shape[0] != X.shape[0]:
+                    raise Error("ValueError: sample_weight.shape == (" + String(weights[].shape[0]) + ",), expected (" + String(X.shape[0]) + ",)!")
+            if not self.with_mean and not self.with_std:
+                self._count_update(X, state)
+            elif sample_weight:
+                update_moments_weighted(X, sample_weight.value()[], state)
+            elif scalar_weight:
+                update_moments_scalar(X, scalar_weight.value(), state)
+            else:
+                update_moments(X, state)
+            self._commit(state^, X.shape[1], Bool(sample_weight) or Bool(scalar_weight), reset)
+            if feature_names:
+                self.feature_names_in_ = feature_names^
             self._notify_fit_callbacks(True, X, y, callback_weight, scalar_weight)
+            context.phase = "end"
+            for index in range(started):
+                var callback = self._lifecycle_callbacks[index]
+                callback(self, context, X, y, callback_weight, scalar_weight)
+        except error:
+            failure = error^
+
+        context.phase = "teardown"
+        for index in range(started):
+            var callback = self._lifecycle_callbacks[index]
+            try:
+                callback(self, context, X, y, callback_weight, scalar_weight)
+            except error:
+                if failure:
+                    failure = Error(String(failure.value()) + "\nCallback teardown: " + String(error))
+                else:
+                    failure = error^
+        if failure:
+            raise failure.take()
 
     def fit[
         origin: MutOrigin,

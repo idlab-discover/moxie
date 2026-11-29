@@ -3,7 +3,7 @@
 from std.collections import Set
 from std.utils import Variant
 
-from moxie.isotonic import Increasing, IsotonicRegression
+from moxie.isotonic import Increasing, IsotonicRegression, _column
 from moxie.metadata_routing import SampleWeightRequest, SampleWeightUpdate
 from moxie.metrics import NamedScorer
 from moxie.model_selection import (
@@ -36,7 +36,11 @@ struct IsotonicRoutedMetadata[Weight: Copyable & Deinitable](Movable):
         return (fit^, score^)
 
 
-struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
+struct IsotonicScorer[
+    dtype: DType = DType.float64,
+    list_inputs: Bool = False,
+    column_inputs: Bool = False,
+](
     SearchScorer, _NamedScorer
 ):
     """Use estimator R² by default, or an explicitly named scorer."""
@@ -44,8 +48,9 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
     comptime Estimator = IsotonicRegression[Self.dtype]
     comptime Vector = List[Scalar[Self.dtype]]
     comptime Dense = NDArray[Self.dtype]
-    comptime Input = Self.Vector if Self.list_inputs else Self.Dense
-    comptime Target = Self.Input
+    comptime Column = List[Self.Vector]
+    comptime Target = Self.Vector if Self.list_inputs or Self.column_inputs else Self.Dense
+    comptime Input = Self.Column if Self.column_inputs else Self.Target
     comptime Metadata = Optional[Self.Target]
     comptime _RegisteredScorer = NamedScorer[Self.Estimator, Self.dtype]
 
@@ -84,8 +89,14 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
     ) raises -> Float64:
         if self._named:
             ref scorer = self._named.value()
-            comptime if Self.list_inputs:
-                ref features = rebind[Self.Vector](X)
+            comptime if Self.list_inputs or Self.column_inputs:
+                var features: Self.Dense
+                comptime if Self.column_inputs:
+                    var values = _column(rebind[Self.Column](X))
+                    features = array(values, [len(values), 1])
+                else:
+                    ref values = rebind[Self.Vector](X)
+                    features = array(values, [len(values)])
                 ref target = rebind[Self.Vector](y)
                 var weights: Optional[Self.Dense] = None
                 ref list_weights = rebind[Optional[Self.Vector]](metadata)
@@ -93,7 +104,7 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
                     ref values = list_weights.value()
                     weights = array(values, [len(values)])
                 return scorer.score(
-                    estimator, array(features, [len(features)]),
+                    estimator, features,
                     array(target, [len(target)]), weights,
                 )
             else:
@@ -102,7 +113,12 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
                     rebind[Optional[Self.Dense]](metadata),
                 )
         # The compiler does not narrow conditional associated types inside comptime if.
-        comptime if Self.list_inputs:
+        comptime if Self.column_inputs:
+            return estimator.score(
+                rebind[Self.Column](X), rebind[Self.Vector](y),
+                sample_weight=rebind[Optional[Self.Vector]](metadata),
+            )
+        elif Self.list_inputs:
             return estimator.score(
                 rebind[Self.Vector](X), rebind[Self.Vector](y),
                 sample_weight=rebind[Optional[Self.Vector]](metadata),
@@ -114,12 +130,16 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
             )
 
 
-struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False](
+struct IsotonicCVAdapter[
+    dtype: DType = DType.float64,
+    list_inputs: Bool = False,
+    column_inputs: Bool = False,
+](
     RoutedSearchScoringAdapter, RoutedPredictionAdapter, _RoutedMultimetricScoringAdapter
 ):
     """Adapt isotonic data for cross-validation and typed parameter search."""
 
-    comptime Scorer = IsotonicScorer[Self.dtype, Self.list_inputs]
+    comptime Scorer = IsotonicScorer[Self.dtype, Self.list_inputs, Self.column_inputs]
     comptime Value = IsotonicSearchValue
     comptime PredictionDType = Self.dtype
     comptime FitMetadataValue = Self.Scorer.Target
@@ -248,7 +268,14 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
     def n_samples(self, X: Self.Scorer.Input, y: Self.Scorer.Target) raises -> Int:
         var n: Int
         var targets: Int
-        comptime if Self.list_inputs:
+        comptime if Self.column_inputs:
+            ref features = rebind[Self.Scorer.Column](X)
+            for row in features:
+                if len(row) != 1:
+                    raise Error("ValueError: X should be a 1d array or 2d array with 1 feature")
+            n = len(features)
+            targets = len(rebind[Self._Vector](y))
+        elif Self.list_inputs:
             n = len(rebind[Self._Vector](X))
             targets = len(rebind[Self._Vector](y))
         else:
@@ -267,22 +294,27 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
     def input_rows(
         self, X: Self.Scorer.Input, rows: IndexArray, train: IndexArray
     ) raises -> Self.Scorer.Input:
-        comptime if Self.list_inputs:
-            return rebind_var[Self.Scorer.Input](select_rows(rebind[Self._Vector](X), rows))
+        comptime if Self.column_inputs:
+            return rebind_var[Self.Scorer.Input](select_rows(rebind[Self.Scorer.Column](X), rows))
         else:
-            return rebind_var[Self.Scorer.Input](select_rows(rebind[Self._Dense](X), rows))
+            return rebind_var[Self.Scorer.Input](
+                self.target_rows(rebind[Self.Scorer.Target](X), rows),
+            )
 
     def target_rows(
         self, y: Self.Scorer.Target, rows: IndexArray
     ) raises -> Self.Scorer.Target:
-        return self.input_rows(y, rows, rows)
+        comptime if Self.list_inputs or Self.column_inputs:
+            return rebind_var[Self.Scorer.Target](select_rows(rebind[Self._Vector](y), rows))
+        else:
+            return rebind_var[Self.Scorer.Target](select_rows(rebind[Self._Dense](y), rows))
 
     def validate_metadata(self, metadata: Self.Scorer.Metadata, n_samples: Int) raises:
         if not metadata:
             return
         ref weights = metadata.value()
         var count: Int
-        comptime if Self.list_inputs:
+        comptime if Self.list_inputs or Self.column_inputs:
             count = len(rebind[Self._Vector](weights))
         else:
             ref dense = rebind[Self._Dense](weights)
@@ -298,7 +330,7 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
         if not metadata:
             return None
         ref weights = metadata.value()
-        comptime if not Self.list_inputs:
+        comptime if not (Self.list_inputs or Self.column_inputs):
             if rebind[Self._Dense](weights).ndim != 1:
                 raise Error("ValueError: sample_weight should be a 1d array")
         return self.target_rows(weights, rows)
@@ -310,7 +342,12 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
         y: Self.Scorer.Target,
         metadata: Self.Scorer.Metadata,
     ) raises:
-        comptime if Self.list_inputs:
+        comptime if Self.column_inputs:
+            _ = estimator.fit(
+                rebind[Self.Scorer.Column](X), rebind[Self._Vector](y),
+                sample_weight=rebind[Optional[Self._Vector]](metadata),
+            )
+        elif Self.list_inputs:
             ref features = rebind[Self._Vector](X)
             ref target = rebind[Self._Vector](y)
             if metadata:
@@ -333,7 +370,10 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
         self, estimator: Self.Scorer.Estimator, X: Self.Scorer.Input,
     ) raises -> NDArray[Self.PredictionDType]:
         """Return rank-one predictions for the shared held-out row collector."""
-        comptime if Self.list_inputs:
+        comptime if Self.column_inputs:
+            var predicted = estimator.predict(rebind[Self.Scorer.Column](X))
+            return array(predicted, [len(predicted)])
+        elif Self.list_inputs:
             var predicted = estimator.predict(rebind[Self._Vector](X))
             return array(predicted, [len(predicted)])
         else:

@@ -8,7 +8,7 @@ The [labeled transform methods](api.md#labeled-transforms) return an owned,
 one-column native table.
 
 `IsotonicCVAdapter` and `IsotonicScorer` support KFold scoring and typed
-parameter search with NDArrays or one-dimensional Lists.
+parameter search with NDArrays, flat Lists, or one-column nested Lists.
 
 See [API and adaptations](api.md), [supported scope](scope.md), and
 [license notices](THIRD_PARTY_NOTICES). The [example](../../examples/isotonic.mojo)

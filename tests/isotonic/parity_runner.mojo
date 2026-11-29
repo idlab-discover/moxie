@@ -36,6 +36,14 @@ def vector[dtype: DType](text: String) raises -> List[Scalar[dtype]]:
         result.append(Scalar[dtype](Float64(String(part))))
     return result^
 
+
+def column_list[dtype: DType](values: List[Scalar[dtype]]) -> List[List[Scalar[dtype]]]:
+    var rows = List[List[Scalar[dtype]]](capacity=len(values))
+    for value in values:
+        rows.append([value])
+    return rows^
+
+
 def compare_table[dtype: DType](
     table: ColumnTable[dtype], name: String, expected: List[Scalar[dtype]], context: String,
 ) raises:
@@ -257,12 +265,12 @@ def check_multimetric_search[dtype: DType, list_inputs: Bool](
 
 
 def check_named_scorer[
-    dtype: DType, list_inputs: Bool,
+    dtype: DType, list_inputs: Bool, column_inputs: Bool = False,
 ](
-    X: IsotonicCVAdapter[dtype, list_inputs].Scorer.Input,
-    y: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
-    fit_weights: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
-    score_weights: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
+    X: IsotonicCVAdapter[dtype, list_inputs, column_inputs].Scorer.Input,
+    y: IsotonicCVAdapter[dtype, list_inputs, column_inputs].Scorer.Target,
+    fit_weights: IsotonicCVAdapter[dtype, list_inputs, column_inputs].Scorer.Target,
+    score_weights: IsotonicCVAdapter[dtype, list_inputs, column_inputs].Scorer.Target,
     name: String, folds: List[Float64], candidates: List[Float64],
     best_index: Int, prediction: List[Scalar[dtype]], train_scores: List[Float64],
     named_test_scores: List[Float64], named_train_scores: List[Float64],
@@ -270,7 +278,7 @@ def check_named_scorer[
     named_best: Int, named_prediction: List[Scalar[dtype]],
     refit_score: Float64, named_refit_score: Float64, context: String,
 ) raises:
-    comptime Adapter = IsotonicCVAdapter[dtype, list_inputs]
+    comptime Adapter = IsotonicCVAdapter[dtype, list_inputs, column_inputs]
     comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
     var model = IsotonicRegression[dtype](out_of_bounds="clip")
     var adapter = Adapter()
@@ -336,11 +344,10 @@ def check_named_scorer[
     compare([routed_grid.score(X, y, metadata=no_metadata),
              random.score(X, y, metadata=no_metadata)],
             [named_refit_score, named_refit_score], context + " string refit scores", tolerance)
-    comptime if list_inputs:
-        ref features = rebind[List[Scalar[dtype]]](X)
-        compare(routed_grid.best_estimator_().predict(features), named_prediction,
+    comptime if list_inputs or column_inputs:
+        compare(adapter.predict(routed_grid.best_estimator_(), X).tolist(), named_prediction,
                 context + " named grid refit", tolerance)
-        compare(random.best_estimator_().predict(features), named_prediction,
+        compare(adapter.predict(random.best_estimator_(), X).tolist(), named_prediction,
                 context + " named random refit", tolerance)
     else:
         compare(routed_grid.predict(X).tolist(), named_prediction,
@@ -365,8 +372,8 @@ def check_named_scorer[
              weighted_random.score(X, y, metadata=score_only)],
             [refit_score, refit_score], context + " weighted refit scores", tolerance)
     var actual: List[Scalar[dtype]]
-    comptime if list_inputs:
-        actual = search.best_estimator_().predict(rebind[List[Scalar[dtype]]](X))
+    comptime if list_inputs or column_inputs:
+        actual = adapter.predict(search.best_estimator_(), X).tolist()
     else:
         actual = search.predict(X).tolist()
     compare(actual, prediction, context + " refit", tolerance)
@@ -402,6 +409,20 @@ def check_cv_predictions[dtype: DType](
     )
     assert_equal(list_prediction.ndim, 1, context)
     compare(list_prediction.tolist(), expected, context)
+
+    comptime ColumnAdapter = IsotonicCVAdapter[dtype, column_inputs=True]
+    var features = column_list(x)
+    var column_list_prediction = (
+        cross_val_predict[ColumnAdapter](
+            model, features, y, ColumnAdapter(), cv=KFold(), metadata=list_metadata,
+        )
+        if list_metadata else
+        cross_val_predict[ColumnAdapter](
+            model, features, y, ColumnAdapter(), fit_metadata=weights,
+        )
+    )
+    assert_equal(column_list_prediction.ndim, 1, context)
+    compare(column_list_prediction.tolist(), expected, context + " column List")
 
     var target = array(y, [len(y)])
     var vector = array(x, [len(x)])
@@ -579,6 +600,12 @@ def run_cases[dtype: DType]() raises:
                 x, y, fit, score, name, folds, candidates, best, prediction, train_scores,
                 named_test, named_train, named_grid_test, named_grid_train,
                 named_best, named_prediction, refit_score, named_refit_score, context,
+            )
+            check_named_scorer[dtype, False, True](
+                column_list(x), y, fit, score, name, folds, candidates, best, prediction,
+                train_scores, named_test, named_train, named_grid_test, named_grid_train,
+                named_best, named_prediction, refit_score, named_refit_score,
+                context + " column List",
             )
             check_named_scorer[dtype, False](
                 array(x, [len(x), 1]), array(y, [len(y)]),

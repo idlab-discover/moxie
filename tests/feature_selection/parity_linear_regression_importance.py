@@ -11,16 +11,18 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "families/linear_model/tools"))
 from compiler_limits import compiler_command
 import parity_io as oracle
+from pinned_coordinate import load as load_coordinate
 
 HEADER = """\
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import clone
 from moxie.feature_selection import (
-    BayesianRidgeImportance, DenseSupervisedCV, FeatureCount, LinearRegressionImportance,
-    LinearSVRImportance, RFE, RFECV, RidgeCVImportance, SelectFromModel, SequentialCV,
+    BayesianRidgeImportance, DenseSupervisedCV, ElasticNetCVImportance, FeatureCount,
+    LassoCVImportance, LinearRegressionImportance, LinearSVRImportance, RFE, RFECV,
+    RidgeCVImportance, SelectFromModel, SequentialCV,
 )
-from moxie.linear_model import BayesianRidge, LinearRegression, RidgeCV
+from moxie.linear_model import BayesianRidge, ElasticNetCV, LassoCV, LinearRegression, RidgeCV
 from moxie.svm import LinearSVR
 
 def dump[dtype: DType](array: nm.NDArray[dtype]) raises:
@@ -32,31 +34,38 @@ def dump[dtype: DType](array: nm.NDArray[dtype]) raises:
 """
 
 
-def pinned_estimators(regressor_name):
+def pinned_estimators(regressor_name, output):
     base, from_model, rfe = [
         f"sklearn/feature_selection/{name}.py" for name in ("_base", "_from_model", "_rfe")
     ]
     linear = "sklearn/linear_model/_base.py"
     bayes = "sklearn/linear_model/_bayes.py"
     ridge = "sklearn/linear_model/_ridge.py"
+    coordinate = "sklearn/linear_model/_coordinate_descent.py"
     svm = "sklearn/svm/_classes.py"
     svm_base = "sklearn/svm/_base.py"
-    regressor_source = {"BayesianRidge": bayes, "LinearSVR": svm, "RidgeCV": ridge}.get(
-        regressor_name, linear
-    )
+    regressor_source = {
+        "BayesianRidge": bayes, "LinearSVR": svm, "RidgeCV": ridge,
+        "LassoCV": coordinate, "ElasticNetCV": coordinate,
+    }.get(regressor_name, linear)
     dependencies = {svm_base} if regressor_source == svm else set()
     oracle.verify_reference(sorted({base, from_model, rfe, linear, regressor_source} | dependencies))
     common = oracle.load_pinned(base, register=True)
-    linear_module = oracle.load_pinned(linear, register=regressor_source != linear)
-    if regressor_source == svm:
-        liblinear = oracle.load_pinned(svm_base, register=True)
-        oracle.pinned_code(liblinear._fit_liblinear, svm_base)
-    module = linear_module if regressor_source == linear else oracle.load_pinned(regressor_source)
+    if regressor_source == coordinate:
+        module, _ = load_coordinate(output)
+        oracle.pinned_code(module.LinearModelCV.fit, coordinate)
+    else:
+        linear_module = oracle.load_pinned(linear, register=regressor_source != linear)
+        if regressor_source == svm:
+            liblinear = oracle.load_pinned(svm_base, register=True)
+            oracle.pinned_code(liblinear._fit_liblinear, svm_base)
+        module = linear_module if regressor_source == linear else oracle.load_pinned(regressor_source)
     regressor = getattr(module, regressor_name)
     model = oracle.load_pinned(from_model)
     elimination = oracle.load_pinned(rfe)
     oracle.pinned_code(regressor.fit, regressor_source)
-    oracle.pinned_code(regressor.predict, linear if regressor_source == svm else regressor_source)
+    predict_source = linear if regressor_source in (svm, coordinate) else regressor_source
+    oracle.pinned_code(regressor.predict, predict_source)
     oracle.pinned_code(model.SelectFromModel.fit, from_model)
     oracle.pinned_code(elimination.RFE.fit, rfe)
     oracle.pinned_code(elimination.RFECV.fit, rfe)
@@ -68,6 +77,7 @@ def pinned_estimators(regressor_name):
 def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
     svr = regressor.__name__ == "LinearSVR"
     ridge_cv = regressor.__name__ == "RidgeCV"
+    coordinate_cv = regressor.__name__ in ("LassoCV", "ElasticNetCV")
     rng = np.random.default_rng(146)
     X = rng.normal(size=(24, 4)).astype(dtype)
     y = X @ (np.array([[5, 0.4], [1.7, -3], [-0.5, 2.1], [0.2, 0.1]], dtype=dtype))
@@ -192,6 +202,50 @@ def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
         add("var exported = direct.feature_importances()")
         add("exported.fill(0.0)")
         dump("direct:owned-coef", "direct.feature_importances()", reference.coef_)
+    elif coordinate_cv:
+        alphas = [0.2, 0.6, 1.0]
+        tol = 1e-6 if dtype == np.float32 else 1e-8
+        options = dict(alphas=alphas, cv=3, precompute=False, tol=tol)
+        add(f"var alphas: List[Float64] = {alphas}")
+        ratio_argument = ""
+        if regressor.__name__ == "ElasticNetCV":
+            # Exercise both learned threshold branches with a searched ratio.
+            ratios = [0.45, 1.0 if dtype == np.float64 else 0.85]
+            options["l1_ratio"] = ratios
+            add(f"var ratios: List[Float64] = {ratios}")
+            ratio_argument = ", l1_ratio=ratios.copy()"
+        model = (f"E({regressor.__name__}[dtype](alphas=alphas.copy(), cv=3, "
+                 f"precompute=False, tol={tol}{ratio_argument}))")
+        add(f"var direct = {model}")
+        add('with assert_raises(contains="NotFittedError"):')
+        add('    _ = direct.importances("coef_")')
+        add('with assert_raises(contains="requires y"):')
+        add("    direct.fit_selection(X, None, None)")
+        add("_ = direct.fit(X, y, sample_weight=weights)")
+        add("var unfitted = clone(direct)")
+        add("assert_false(unfitted.__sklearn_is_fitted__())")
+        exact("unfitted.get_params().alphas[List[Float64]]", alphas)
+        add('with assert_raises(contains="expects auto or coef_"):')
+        add('    _ = direct.importances("feature_importances_")')
+        reference = regressor(**options).fit(X, y, sample_weight=weights)
+        add("var prefit = SelectFromModel(direct.copy(), prefit=True)")
+        add("var exported = direct.feature_importances()")
+        add("exported.fill(0.0)")
+        dump("direct:owned-coef", "direct.feature_importances()", reference.coef_)
+        exact("prefit.get_support()[List[Bool]]", selectors[0](reference, prefit=True).get_support())
+        add("var params = direct.get_params()")
+        add("var new_alphas: List[Float64] = [0.4]")
+        add("params.alphas = new_alphas^")
+        add("_ = direct.set_params(params)")
+        add('with assert_raises(contains="ValueError"):')
+        add("    _ = direct.fit(X, nm.zeros[dtype](nm.Shape(1)))")
+        dump("direct:failed-refit-coef", "direct.feature_importances()", reference.coef_)
+        add("var narrowed = X.view_with_layout(nm.Shape(X.shape[0], 2), nm.NDArrayStrides(4, 1), 0)")
+        add("_ = direct.fit(narrowed, y)")
+        exact("direct.n_features()", 2)
+        exact("direct.model.alpha_", 0.4)
+        reference = regressor(**(options | {"alphas": [0.4]})).fit(X[:, :2], y)
+        dump("direct:refit", "direct.predict(narrowed)", reference.predict(X[:, :2]))
     elif typed_coefficients:
         options = {}
         accessor = "coefficients" if multioutput else "wide_coefficients"
@@ -271,8 +325,25 @@ def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
             selected_alphas.append(np.asarray(alpha))
             arm = "List[Float64]" if multioutput else "Float64"
             exact(f"{name}_fitted.model.alpha_[{arm}]", alpha.tolist())
+        if coordinate_cv:
+            exact(f"{name}_fitted.model.alpha_", float(reference.estimator_.alpha_))
+            ratio = float(getattr(reference.estimator_, "l1_ratio_", 1.0))
+            exact(f"{name}_fitted.model.l1_ratio_", ratio)
         if name == "sfm":
-            dump("sfm:threshold", "sfm.threshold_()", reference.threshold_)
+            if regressor.__name__ == "ElasticNetCV":
+                assert (ratio == 1.0) == (dtype == np.float64)
+                expected_threshold = (
+                    1e-5 if ratio == 1.0 else np.abs(reference.estimator_.coef_).mean().item()
+                )
+                # sklearn threshold_ uses the configured template, while its mask uses the fitted ratio.
+                exact("sfm.estimator_().uses_l1_threshold()", ratio == 1.0)
+                np.testing.assert_array_equal(
+                    reference.get_support(), np.abs(reference.estimator_.coef_) >= expected_threshold,
+                )
+            if regressor.__name__ == "LassoCV":
+                exact("sfm.threshold_()", reference.threshold_)
+            else:
+                dump("sfm:threshold", "sfm.threshold_()", reference.threshold_)
             continue
         exact(f"{name}.ranking_()", reference.ranking_)
         dump(f"{name}:predict", f"{name}.predict(X)", reference.predict(X),
@@ -302,17 +373,21 @@ def main():
     models.add_argument("--bayesian-ridge", action="store_true")
     models.add_argument("--linear-svr", action="store_true")
     models.add_argument("--ridge-cv", action="store_true")
+    models.add_argument("--lasso-cv", action="store_true")
+    models.add_argument("--elastic-net-cv", action="store_true")
     models.add_argument("--typed-coefficients", action="store_true")
     args = parser.parse_args()
     model, stem = (
         ("LinearSVR", "linear-svr") if args.linear_svr else
         ("RidgeCV", "ridge-cv") if args.ridge_cv else
+        ("LassoCV", "lasso-cv") if args.lasso_cv else
+        ("ElasticNetCV", "elastic-net-cv") if args.elastic_net_cv else
         ("BayesianRidge", "bayesian-ridge") if args.bayesian_ridge else
         ("LinearRegression", "typed-coefficients" if args.typed_coefficients else "linear-regression")
     )
     output = ROOT / "builds" / f"{stem}-importance-parity"
-    regressor, selectors = pinned_estimators(model)
     output.mkdir(parents=True, exist_ok=True)
+    regressor, selectors = pinned_estimators(model, output)
     targets = [False, True] if model == "LinearRegression" else [False]
     for dtype in (np.float32, np.float64):
         name = np.dtype(dtype).name
@@ -346,7 +421,8 @@ def lasso_default(model: Lasso[dtype]) -> Bool:
         main_body = "def main() raises:\n" + "".join(f"    check_{int(multi)}()\n" for multi in dtype_targets)
         source.write_text("\n\n".join([header, *(code for code, _, _ in fixtures), main_body]))
         flags = ["-O1", "--fp-mode=contract=off"] if (
-            args.linear_svr or args.ridge_cv or args.typed_coefficients
+            args.linear_svr or args.ridge_cv or args.lasso_cv or args.elastic_net_cv
+            or args.typed_coefficients
         ) else ["-O3"]
         subprocess.run(compiler_command([
             "mojo", "build", *flags, "-I", ROOT / "builds/deps", source, "-o", binary,
@@ -358,7 +434,9 @@ def lasso_default(model: Lasso[dtype]) -> Bool:
             if args.linear_svr:
                 tolerance = 1e-7
             else:
-                tolerance = 3e-4 if dtype == np.float32 else (1e-7 if args.bayesian_ridge else 1e-8)
+                tolerance = 3e-4 if dtype == np.float32 else (
+                    1e-7 if args.bayesian_ridge or args.lasso_cv or args.elastic_net_cv else 1e-8
+                )
             for key, value in expected.items():
                 assert next(actual) == key
                 ndim = int(next(actual))

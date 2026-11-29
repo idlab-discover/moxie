@@ -9,8 +9,9 @@ for consumer in [ROOT, *(ROOT / 'tests/feature_selection/consumers' / name for n
     owner = next(project for project in manifest['projects'] if project['id'] == 'moxie')
     assert (consumer / owner['path']).resolve() == ROOT
     adapters = {
-        'BayesianRidgeImportance', 'DenseFeatureImportance', 'ForestImportance',
-        'LarsCVImportance', 'LarsImportance', 'LassoLarsCVImportance',
+        'BayesianRidgeImportance', 'DenseFeatureImportance', 'ElasticNetCVImportance',
+        'ForestImportance', 'LarsCVImportance', 'LarsImportance', 'LassoCVImportance',
+        'LassoLarsCVImportance',
         'LassoLarsICImportance', 'LassoLarsImportance', 'LinearRegressionImportance',
         'LinearSVCImportance', 'LinearSVRImportance', 'LogisticRegressionCVImportance',
         'LogisticRegressionImportance', 'MultiTaskElasticNetImportance',

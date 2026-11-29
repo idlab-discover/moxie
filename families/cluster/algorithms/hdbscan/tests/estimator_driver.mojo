@@ -1,11 +1,29 @@
 import numojo as nm
-from std.math import isnan
+from std.math import abs, isnan
 from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_true
 from moxie import clone
 from moxie.cluster import Clusterer, HDBSCAN
-from moxie.cluster._hdbscan import HDBSCANCopy
+from moxie.cluster._hdbscan import HDBSCANCopy, HDBSCANDistance
 from moxie.neighbors._distance import Metric
+
+def _distance(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Float64:
+    # Nonzero diagonal and an order-dependent term exercise the callable
+    # pairwise convention independently of the named metric paths.
+    if abs(X.item(i, 0) - X.item(j, 0)) >= 100:
+        return Float64("inf")
+    var distance = Float64(0.125)
+    for k in range(X.shape[1]):
+        distance += Float64(k + 1) * abs(X.item(i, k) - X.item(j, k))
+    return distance + 0.01 * abs(X.item(i, 0))
+
+
+def _failing_distance(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Float64:
+    raise Error("callback failure")
+
+
+def _undefined_distance(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Float64:
+    return Float64("nan")
 
 
 def _fit_labels[C: Clusterer](mut model: C, X: C.Input, y: Optional[C.Target]) raises -> C.Labels:
@@ -62,6 +80,29 @@ def _contract[dtype: DType]() raises:
     var default_power = minkowski.fit_predict(x)
     for i in range(default_power.size):
         assert_equal(default_power.item(i), model.labels_.item(i))
+    var custom = HDBSCAN[dtype](2, metric="callable", metric_function=_distance, copy=True)
+    var fresh_custom = clone(custom)
+    assert_false(fresh_custom.__sklearn_is_fitted__())
+    var custom_labels = _fit_labels(fresh_custom, x, None)
+    assert_equal(custom_labels.item(0), 0)
+    assert_equal(custom_labels.item(5), 1)
+    _ = fresh_custom.set_params(metric_function=Optional[HDBSCANDistance](_failing_distance))
+    try:
+        _ = fresh_custom.fit(x)
+        raise Error("unexpected successful fit")
+    except error:
+        assert_equal(String(error), "callback failure")
+    assert_equal(fresh_custom.labels_.item(5), 1)
+    _ = fresh_custom.set_params(metric_function=Optional[HDBSCANDistance](_undefined_distance))
+    try:
+        _ = fresh_custom.fit(x)
+        raise Error("unexpected successful fit")
+    except error:
+        assert_true(String(error).startswith("ValueError: HDBSCAN metric produced"))
+    assert_equal(fresh_custom.labels_.item(5), 1)
+    _ = fresh_custom.set_params(metric="euclidean", metric_function=Optional[HDBSCANDistance]())
+    _ = fresh_custom.fit(x)
+    assert_false(Bool(fresh_custom.get_params().metric_function))
 
 
 def _print_centers(values: Optional[nm.NDArray[DType.float64]]) raises:
@@ -137,6 +178,7 @@ def _run[dtype: DType]() raises:
         None if max_size == -1 else Optional[Int](max_size), metric, metric_params,
         alpha, algorithm, leaf_size, None if n_jobs == 1 else Optional[Int](n_jobs),
         method, allow_root, None if store == "-" else Optional[String](store),
+        metric_function=Optional[HDBSCANDistance](_distance) if metric == "callable" else None,
     )
     if not warn:
         _ = model.set_params(copy=HDBSCANCopy(copy_value))

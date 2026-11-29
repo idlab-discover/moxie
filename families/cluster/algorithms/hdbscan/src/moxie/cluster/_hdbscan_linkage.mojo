@@ -13,6 +13,19 @@ from moxie.neighbors._metrics import ball_eligible, kd_eligible
 from moxie.neighbors._unsupervised import NearestNeighbors
 
 
+comptime HDBSCANDistance = def(nm.NDArray[DType.float64], Int, Int) thin raises -> Float64
+
+
+def callable_feature_distance(
+    X: nm.NDArray[DType.float64], metric: HDBSCANDistance, i: Int, j: Int,
+) raises -> Float64:
+    # The reference mirrors the upper triangle and evaluates the diagonal.
+    var distance = metric(X, min(i, j), max(i, j))
+    if isnan(distance) or distance < 0:
+        raise Error("ValueError: HDBSCAN metric produced an undefined or negative distance")
+    return distance
+
+
 @fieldwise_init
 struct _Edge(ImplicitlyCopyable):
     var source: Int
@@ -136,6 +149,19 @@ def dense_brute_hierarchy[dtype: DType](
         return Float64(distances.item(i, j)) / alpha
 
     var core = _core_distances(distances.shape[0], min_samples, distance)
+    return _single_linkage(_prim_edges[False](core, distance))
+
+
+def dense_callable_hierarchy(
+    X: nm.NDArray[DType.float64], min_samples: Int, alpha: Float64,
+    metric: HDBSCANDistance,
+) raises -> MergeTree:
+    _validate_linkage_options(X.shape[0], min_samples, alpha)
+
+    def distance(i: Int, j: Int) raises {imm X, imm metric, imm alpha} -> Float64:
+        return callable_feature_distance(X, metric, i, j) / alpha
+
+    var core = _core_distances(X.shape[0], min_samples, distance)
     return _single_linkage(_prim_edges[False](core, distance))
 
 

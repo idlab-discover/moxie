@@ -50,6 +50,24 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `metric_params` holds a Float64 neighbors `Metric` with a name matching
   the declared metric after canonicalization. The typed Minkowski metric
   supplies a default power of 2.
+- For a custom distance, use `metric="callable", metric_function=distance`.
+  The native signature is
+  `def(NDArray[DType.float64], Int, Int) thin raises -> Float64`.
+  The two integers identify rows in the same borrowed Float64 matrix.
+  During linkage the matrix contains only finite training rows in input
+  order. During medoid selection it contains the rows of one cluster.
+  Use a function without captures and configure it independently of the
+  named neighbor metrics' `metric_params`. To switch back to a named metric,
+  clear `metric_function` in the configuration record or pass
+  `metric_function=Optional[HDBSCANDistance]()` to `set_params`. The callable
+  type is available from `moxie.cluster._hdbscan`.
+- Callable distances use `auto` or `brute`. The estimator evaluates the
+  diagonal and passes the lower row index first for off-diagonal pairs.
+  Return a deterministic nonnegative distance. Positive infinity represents
+  a missing edge. A NaN, a negative distance, or an error raised by the
+  callback fails the fit and preserves previously learned state. The
+  linkage scan and medoid search can revisit a pair to avoid materializing
+  a quadratic distance matrix.
 - For Mahalanobis, `auto` and `ball_tree` accept a symmetric positive-definite
   covariance matrix `V`. The tree and Prim scan reuse its precision matrix
   from the shared covariance solver. Brute linkage and medoid calculation
@@ -87,6 +105,9 @@ allow 2e-12 relative error for reduction order and decimal output. Centroids
 allow 2e-15 absolute error near zero. Cosine probabilities allow 1e-10 relative
 error because cosine distance subtracts the similarity from one. See
 [tree extraction](tree.md) for the oracle's NumPy compatibility adjustments.
+Callable cases cover both dtypes, signed strides, alpha scaling, nonzero
+diagonals, asymmetric callbacks with upper-triangle mirroring, filtered
+nonfinite rows, both selection methods, and learned centers and cuts.
 
 The [HDBSCAN notebook](../../../../../notebooks/cluster/plot_hdbscan.ipynb)
 replays the two upstream blob datasets, including rescaling, minimum cluster

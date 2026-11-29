@@ -6,8 +6,11 @@ from std.math import isinf, isnan, max
 from moxie.cluster._base import Clusterer
 from moxie.cluster._contracts import MergeTree, validate_matrix
 from moxie.cluster._hdbscan_linkage import (
+    HDBSCANDistance,
     brute_feature_distance,
+    callable_feature_distance,
     dense_brute_hierarchy,
+    dense_callable_hierarchy,
     dense_feature_hierarchy,
 )
 from moxie.cluster._hdbscan_tree import FlatClustering, labels_at_cut, tree_to_labels
@@ -44,7 +47,6 @@ struct HDBSCANCopy(ImplicitlyCopyable):
         self.requested = False
 
 
-@fieldwise_init
 struct HDBSCANParams(Copyable, Movable):
     var min_cluster_size: Int
     var min_samples: Optional[Int]
@@ -60,6 +62,32 @@ struct HDBSCANParams(Copyable, Movable):
     var allow_single_cluster: Bool
     var store_centers: Optional[String]
     var copy_input: HDBSCANCopy
+    var metric_function: Optional[HDBSCANDistance]
+
+    def __init__(
+        out self, min_cluster_size: Int, min_samples: Optional[Int],
+        cluster_selection_epsilon: Float64, max_cluster_size: Optional[Int],
+        var metric: String, var metric_params: Optional[_Metric], alpha: Float64,
+        var algorithm: String, leaf_size: Int, n_jobs: Optional[Int],
+        var cluster_selection_method: String, allow_single_cluster: Bool,
+        var store_centers: Optional[String], copy_input: HDBSCANCopy,
+        metric_function: Optional[HDBSCANDistance] = None,
+    ):
+        self.min_cluster_size = min_cluster_size
+        self.min_samples = min_samples
+        self.cluster_selection_epsilon = cluster_selection_epsilon
+        self.max_cluster_size = max_cluster_size
+        self.metric = metric^
+        self.metric_params = metric_params^
+        self.alpha = alpha
+        self.algorithm = algorithm^
+        self.leaf_size = leaf_size
+        self.n_jobs = n_jobs
+        self.cluster_selection_method = cluster_selection_method^
+        self.allow_single_cluster = allow_single_cluster
+        self.store_centers = store_centers^
+        self.copy_input = copy_input
+        self.metric_function = metric_function
 
 
 def _raw_tree(
@@ -100,7 +128,8 @@ def _row_subset[dtype: DType](X: nm.NDArray[dtype], rows: List[Int]) raises -> _
 
 
 def _weighted_centers[dtype: DType](
-    X: nm.NDArray[dtype], flat: FlatClustering, metric: _Metric, store: String
+    X: nm.NDArray[dtype], flat: FlatClustering, metric: Optional[_Metric],
+    store: String, metric_function: Optional[HDBSCANDistance],
 ) raises -> _Centers:
     var d = X.shape[1]
     var n_clusters = 0
@@ -147,16 +176,23 @@ def _weighted_centers[dtype: DType](
                 var index = cluster * d + j
                 centers.unsafe_set(index, centers.unsafe_get(index) / total)
         if medoids:
-            if metric.name == "mahalanobis" and metric.V:
-                raise Error("ValueError: Mahalanobis medoids accept VI, not covariance V")
             var data = _row_subset(X, rows)
-            var prepared = metric.self_query_metric(data)
+            var prepared = Optional[_Metric]()
+            if metric:
+                ref named_metric = metric.value()
+                if named_metric.name == "mahalanobis" and named_metric.V:
+                    raise Error("ValueError: Mahalanobis medoids accept VI, not covariance V")
+                prepared = named_metric.self_query_metric(data)
             var best = Float64("inf")
             var best_row = 0
             for i in range(len(rows)):
                 var total = Float64(0)
                 for j in range(len(rows)):
-                    var distance = brute_feature_distance(data, prepared, i, j)
+                    var distance: Float64
+                    if metric_function:
+                        distance = callable_feature_distance(data, metric_function.value(), i, j)
+                    else:
+                        distance = brute_feature_distance(data, prepared.value(), i, j)
                     total += distance * flat.probabilities.unsafe_get(rows[j])
                 if isnan(total) or total < best:
                     best = total
@@ -191,12 +227,14 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         n_jobs: Optional[Int] = None, cluster_selection_method: String = "eom",
         allow_single_cluster: Bool = False, store_centers: Optional[String] = None,
         copy: HDBSCANCopy = HDBSCANCopy(),
+        *, metric_function: Optional[HDBSCANDistance] = None,
     ) raises:
         comptime assert Self.dtype == DType.float64 or Self.dtype == DType.float32
         self.params = Self.Params(
             min_cluster_size, min_samples, cluster_selection_epsilon, max_cluster_size,
             metric, metric_params.copy(), alpha, algorithm, leaf_size, n_jobs,
             cluster_selection_method, allow_single_cluster, store_centers.copy(), copy,
+            metric_function,
         )
         self.labels_ = nm.empty[DType.int64](nm.Shape(0))
         self.probabilities_ = nm.empty[DType.float64](nm.Shape(0))
@@ -231,6 +269,7 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         allow_single_cluster: Optional[Bool] = None,
         store_centers: Optional[Optional[String]] = None,
         copy: Optional[HDBSCANCopy] = None,
+        metric_function: Optional[Optional[HDBSCANDistance]] = None,
     ) raises -> ref[self] Self:
         self.params.min_cluster_size = min_cluster_size.or_else(self.params.min_cluster_size)
         self.params.cluster_selection_epsilon = cluster_selection_epsilon.or_else(self.params.cluster_selection_epsilon)
@@ -246,6 +285,8 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
             self.params.metric = metric.value().copy()
         if metric_params:
             self.params.metric_params = metric_params.value().copy()
+        if metric_function:
+            self.params.metric_function = metric_function.value()
         if algorithm:
             self.params.algorithm = algorithm.value().copy()
         if n_jobs:
@@ -278,8 +319,15 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         if config.leaf_size < 1:
             raise Error("ValueError: leaf_size must be positive")
         var metric_name = "minkowski" if config.metric == "p" else config.metric
-        var metric: _Metric
-        if config.metric_params:
+        var metric = Optional[_Metric]()
+        if metric_name == "callable":
+            if not config.metric_function or config.metric_params:
+                raise Error("ValueError: metric='callable' requires metric_function without metric_params")
+            if config.algorithm != "auto" and config.algorithm != "brute":
+                raise Error("ValueError: callable metrics require algorithm='auto' or 'brute'")
+        elif config.metric_function:
+            raise Error("ValueError: metric_function requires metric='callable'")
+        elif config.metric_params:
             ref supplied = config.metric_params.value()
             var declared = _Metric(metric_name, supplied.p, w=supplied.w.copy())
             if declared.name != supplied.name:
@@ -297,7 +345,7 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         var finite_rows = List[Int]()
         var outliers = List[Int]()
         var encodings = List[Int]()
-        if metric.name == "precomputed":
+        if metric_name == "precomputed":
             if config.store_centers:
                 raise Error("ValueError: cannot store centers with precomputed distances")
             if config.algorithm != "auto" and config.algorithm != "brute":
@@ -322,14 +370,19 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
                 else:
                     outliers.append(i)
                     encodings.append(encoding)
-            if len(outliers) == 0:
+            if config.metric_function:
+                tree = dense_callable_hierarchy(
+                    _row_subset(X, finite_rows), min_samples, config.alpha,
+                    config.metric_function.value(),
+                )
+            elif len(outliers) == 0:
                 tree = dense_feature_hierarchy(
-                    X, min_samples, metric, alpha=config.alpha,
+                    X, min_samples, metric.value(), alpha=config.alpha,
                     algorithm=backend, leaf_size=config.leaf_size,
                 )
             else:
                 tree = dense_feature_hierarchy(
-                    _row_subset(X, finite_rows), min_samples, metric, alpha=config.alpha,
+                    _row_subset(X, finite_rows), min_samples, metric.value(), alpha=config.alpha,
                     algorithm=backend, leaf_size=config.leaf_size,
                 )
 
@@ -370,7 +423,7 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
 
         var centers = _Centers(None, None)
         if config.store_centers:
-            centers = _weighted_centers(X, flat, metric, store)
+            centers = _weighted_centers(X, flat, metric, store, config.metric_function)
         swap(self.labels_, flat.labels)
         swap(self.probabilities_, flat.probabilities)
         swap(self.centroids_, centers.centroids)

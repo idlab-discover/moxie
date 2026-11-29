@@ -125,7 +125,10 @@ select different rows at the cutoff. Different selections can change
 `labeled_iter_` and affect later fits and pseudo-labels.
 
 `estimator_` is an optional, separately cloned adapter. `classes_` preserves its
-probability-column order. `transduction_` is `List[Optional[Label]]`, including
+probability-column order. With a predicting and scoring adapter, `get_classes()`
+exposes an owned copy to typed parents such as pipelines. It uses the estimator's
+target representation, so string classes are present entries in a
+`List[Optional[String]]`. `transduction_` is `List[Optional[Label]]`, including
 for integer labels; `None` denotes samples still unlabeled. `labeled_iter_`,
 `n_iter_`, `termination_condition_`, and `n_features_in_` follow sklearn semantics.
 Termination strings are `no_change`, `max_iter`, and `all_labeled`, with the
@@ -288,20 +291,26 @@ var model = SelfTrainingClassifier[type_of(base)](base^)
 _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
-The adapter accepts dense Float32 or Float64 features. Its base may use list
-targets, rank-one `NDArray[DType.int64]` targets for integer labels, or
+The adapter accepts dense Float32 or Float64 features. Its base may use plain or
+tagged list targets, rank-one `NDArray[DType.int64]` targets for integer labels, or
 rank-one `StringTarget` targets for string labels. The adapter uses
-`get_classes()` to preserve probability-column order. It returns predictions
-as a list of labels and widens Float32 probabilities to Float64, materializing
+`get_classes()` to preserve probability-column order. For tagged lists the
+adapter passes present labels to fit and score and requires all returned
+classes to be present. It returns predictions as a list of labels and widens
+Float32 probabilities to Float64, materializing
 strided views before conversion. Log probabilities and decision values are
 available when the classifier implements the corresponding trait with dense
 Float32 or Float64 outputs.
 `NumericClassifierAdapter` selects the integer-label specialization.
+Use it for pipelines ending in an integer-label `SelfTrainingClassifier`
+with the locked Mojo compiler, which can leave the generic label default
+unresolved in this composition.
 
 The base can also be a pipeline whose final estimator exposes probabilities
-and ordered classes, including `LabelPropagation`, `LabelSpreading`, and
-`GaussianNB`. For example, this pipeline scales the currently labeled rows on
-each fit before training a GaussianNB with string labels.
+and ordered classes, including `LabelPropagation`, `LabelSpreading`,
+`GaussianNB`, and a compatible `SelfTrainingClassifier`. For example, this
+pipeline scales the currently labeled rows on each fit before training a
+GaussianNB with string labels.
 
 ```mojo
 from moxie.naive_bayes import GaussianNB, StringDomain
@@ -418,6 +427,10 @@ The scaled graph pipelines run the same checks with Float64
 `LabelPropagation` and Float32 `LabelSpreading`, using the graph probability
 tolerances above. They also verify that the pipeline rejects a class lookup
 before fit.
+Nested self-training pipelines check the same class ordering, outer iteration
+state, predictions, score, and probabilities against scikit-learn with integer
+and string targets. They also check that pipeline classes are owned and that
+cloning permits an independent refit.
 
 The calibrated SVC composition checks probabilities to an absolute tolerance
 of 3e-5 for the binary and multiclass Float64 fixtures, allowing for

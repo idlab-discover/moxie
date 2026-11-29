@@ -83,10 +83,12 @@ order. The adapter delegates fit, prediction and scoring to the classifier.
 The function reads the fitted estimator and returns its owned classes in
 target storage and probability-column order. It must be a non-capturing
 function so clones can retain the reader with the estimator configuration.
-The adapter borrows list targets directly. It materializes dense Int64 vectors
-for array targets and rank-one `StringTarget` values for classifiers that use
-the shared string storage. It infers `Int` or `String` from the estimator's
-target type. For other list element types, specify the label type explicitly.
+The adapter borrows plain list targets directly. It wraps known labels in
+`Optional` for tagged targets and unwraps returned classes, rejecting missing
+labels. It materializes dense Int64 vectors for array targets and rank-one
+`StringTarget` values for classifiers that use the shared string storage.
+It infers `Int` or `String` from supported target types. For other list
+element types, specify the label type explicitly.
 `NumericClassifierAdapter` selects `Int` explicitly.
 The adapter uses NuMojo coordinate indexing for strided labels. For a
 strided Float32 response, it calls `contiguous()` before `astype()` because

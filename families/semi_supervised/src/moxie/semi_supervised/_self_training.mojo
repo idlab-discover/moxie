@@ -4,6 +4,7 @@
 from std.math import isfinite
 from numojo import NDArray, Shape, zeros
 from moxie.base import (
+    ClassifierClasses,
     ClassifierMixin,
     DecisionFunction,
     LogProbabilityPredictor,
@@ -101,6 +102,7 @@ struct SelfTrainingClassifier[
     SupervisedScorer where conforms_to(E, ScoringEstimatorAdapter),
     FitScoreMetadataRequestProvider where conforms_to(E, ScoreWeightEstimatorAdapter),
     ClassifierMixin where conforms_to(E, PredictingEstimatorAdapter & ScoringEstimatorAdapter),
+    ClassifierClasses where conforms_to(E, PredictingEstimatorAdapter & ScoringEstimatorAdapter),
     ProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter),
     LogProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter & LogProbabilityEstimatorAdapter),
     DecisionFunction where conforms_to(E, DecisionEstimatorAdapter),
@@ -186,6 +188,19 @@ struct SelfTrainingClassifier[
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
+
+    def get_classes(self) raises -> Self.Target where conforms_to(
+        Self.E, PredictingEstimatorAdapter & ScoringEstimatorAdapter
+    ):
+        """Return owned fitted classes in probability-column order."""
+        self._require_fitted()
+        comptime if Self.Label == Int:
+            return rebind_var[Self.Target](self.classes_.copy())
+        else:
+            var classes = List[Optional[Self.Label]](capacity=len(self.classes_))
+            for label in self.classes_:
+                classes.append(Optional(label.copy()))
+            return rebind_var[Self.Target](classes^)
 
     def _rows(self, X: Self.Input, indices: List[Int]) raises -> Self._DenseInput:
         ref features = rebind[Self._DenseInput](X)

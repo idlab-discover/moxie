@@ -40,7 +40,9 @@ comptime _ClassReader[E: ClassifierMixin] = def(E) thin raises -> E.Target
 struct ClassifierAdapter[
     E: ClassifierMixin & ProbabilityPredictor & Copyable & Deinitable,
     L: Copyable & Equatable & Deinitable = (
-        String if E.Target == List[String] or E.Target == StringTarget else Int
+        String if E.Target == List[Optional[String]] else (
+            String if E.Target == List[String] or E.Target == StringTarget else Int
+        )
     ),
 ](
     PredictingEstimatorAdapter,
@@ -60,7 +62,10 @@ struct ClassifierAdapter[
         List[Float64] if Self.E.SampleWeight == List[Float64] else NDArray[Self.dtype]
     )
     comptime _ConvertedTarget = (
-        StringTarget if Self.E.Target == StringTarget else NDArray[DType.int64]
+        StringTarget if Self.E.Target == StringTarget else (
+            List[Optional[Self.Label]] if Self.E.Target == List[Optional[Self.Label]]
+            else NDArray[DType.int64]
+        )
     )
 
     var estimator: Self.E
@@ -79,9 +84,10 @@ struct ClassifierAdapter[
         ), "expected Float32 or Float64 dense features"
         comptime assert (
             Self.E.Target == List[Self.Label]
+            or Self.E.Target == List[Optional[Self.Label]]
             or (Self.Label == Int and Self.E.Target == NDArray[DType.int64])
             or (Self.Label == String and Self.E.Target == StringTarget)
-        ), "expected a label list, an Int64 label array, or a StringTarget"
+        ), "expected a label list, a tagged label list, an Int64 label array, or a StringTarget"
         comptime assert (
             Self.E.SampleWeight == Self._Weight
         ), "expected dense sample weights or List[Float64]"
@@ -101,6 +107,11 @@ struct ClassifierAdapter[
     def _converted_target(y: List[Self.Label]) raises -> Self._ConvertedTarget:
         comptime if Self.E.Target == StringTarget:
             return rebind_var[Self._ConvertedTarget](StringTarget(rebind[List[String]](y)))
+        elif Self.E.Target == List[Optional[Self.Label]]:
+            var labels = List[Optional[Self.Label]](capacity=len(y))
+            for label in y:
+                labels.append(Optional(label.copy()))
+            return rebind_var[Self._ConvertedTarget](labels^)
         else:
             return rebind_var[Self._ConvertedTarget](_label_array(rebind[List[Int]](y)))
 
@@ -115,11 +126,20 @@ struct ClassifierAdapter[
     def _labels[T: Movable](var values: T) raises -> List[Self.Label]:
         comptime assert (
             T == List[Self.Label]
+            or T == List[Optional[Self.Label]]
             or (Self.Label == Int and T == NDArray[DType.int64])
             or (Self.Label == String and T == StringTarget)
-        ), "expected a label list, an Int64 label array, or a StringTarget"
+        ), "expected a label list, a tagged label list, an Int64 label array, or a StringTarget"
         comptime if T == List[Self.Label]:
             return rebind_var[List[Self.Label]](values^)
+        elif T == List[Optional[Self.Label]]:
+            var tagged = rebind_var[List[Optional[Self.Label]]](values^)
+            var labels = List[Self.Label](capacity=len(tagged))
+            for label in tagged:
+                if not label:
+                    raise Error("ValueError: classifier labels cannot be missing")
+                labels.append(label.value().copy())
+            return labels^
         elif T == StringTarget:
             var labels = rebind_var[StringTarget](values^)
             if labels.rank() != 1:

@@ -1,12 +1,14 @@
-"""Production sample-weight routing contracts for OutputCodeClassifier."""
+"""Production sample-weight and feature-name contracts for OutputCodeClassifier."""
 
 from moxie._random import RandomState
 from moxie.base import Predictor, SupervisedEstimator, clone
+from moxie.compose import ColumnTable
 from moxie.multiclass import BinaryAdapter, OutputCodeClassifier
 from moxie.naive_bayes import MultinomialNB, NumericDomain
 from moxie.svm import SVC
 from numojo import NDArray, NDArrayStrides, Item, Shape, zeros
-from std.testing import assert_false, assert_raises
+from std.sys import argv
+from std.testing import assert_equal, assert_false, assert_raises
 
 
 def training_data[dtype: DType]() raises -> Tuple[NDArray[dtype], NDArray[DType.int64]]:
@@ -46,6 +48,8 @@ def print_nb_checkpoint[dtype: DType](
             print(1, component.constant())
         else:
             ref estimator = component.estimator()
+            assert_equal(estimator.classes_.item(0), 0)
+            assert_equal(estimator.classes_.item(1), 1)
             var probabilities = estimator.predict_proba(X)
             print(0, estimator.class_count_.item(0), estimator.class_count_.item(1), end=" ")
             for row in range(X.shape[0]):
@@ -140,7 +144,93 @@ def check_strided_weights() raises:
             print()
 
 
+def check_feature_names[dtype: DType]() raises:
+    comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
+    comptime Model = OutputCodeClassifier[Component, dtype]
+    var data = training_data[dtype]()
+    ref X = data[0]
+    ref y = data[1]
+    var names: List[String] = ["tokens", "counts", "flags"]
+    var swapped: List[String] = ["counts", "tokens", "flags"]
+    var table = ColumnTable(X, names)
+    var reordered = ColumnTable(X, swapped)
+    var renamed = ColumnTable(X, ["tokens", "counts", "other"])
+    var model = Model(Component(alpha=0.5), random_state=42, n_jobs=2)
+    assert_false(Bool(model.feature_names_in_))
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict(table)
+
+    _ = model.estimator.set_fit_request(sample_weight=String("training"))
+    var metadata = Dict[String, List[Float64]]()
+    metadata["training"] = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+    var rng = RandomState(42)
+    var predicted = model.fit(table, y, metadata=metadata, random_state=rng).predict(table)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.n_features_in_.value(), 3)
+    for component in model.estimators_:
+        if not component.is_constant():
+            assert_false(Bool(component.estimator().feature_names_in_))
+
+    with assert_raises(contains="feature names"):
+        _ = model.predict(reordered)
+    with assert_raises(contains="feature names"):
+        _ = model.score(renamed, y)
+    var invalid = Dict[String, List[Float64]]()
+    invalid["training"] = [1.0]
+    with assert_raises(contains="sample_weight"):
+        _ = model.fit(reordered, y, metadata=invalid)
+    assert_equal(model.feature_names_in_.value(), names)
+    var after_failure = model.predict(table)
+    var positional = model.predict(X)
+    for row in range(X.shape[0]):
+        assert_equal(after_failure.item(row), predicted.item(row))
+        assert_equal(positional.item(row), predicted.item(row))
+
+    var fresh = clone(model)
+    assert_false(Bool(fresh.feature_names_in_))
+    _ = fresh.fit(table, y, metadata=metadata)
+    assert_equal(fresh.feature_names_in_.value(), names)
+    var truth = y.copy()
+    truth[Item(0)] = y.item(1)
+    var weights = zeros[DType.float64](Shape(X.shape[0]))
+    for row in range(X.shape[0]):
+        weights[Item(row)] = Float64(row + 1)
+    var score = model.score(table, truth, weights.copy())
+    assert_equal(score, model.score(X, truth, weights^))
+    print(dtype, "named-weighted")
+    print(" ".join(model.feature_names_in_.value()))
+    print_nb_checkpoint(model, X)
+    print(score)
+    print(rng.uniform())
+
+    _ = model.fit(reordered, y)
+    assert_equal(model.feature_names_in_.value(), swapped)
+    with assert_raises(contains="feature names"):
+        _ = model.predict(table)
+    print(dtype, "named-refit")
+    print(" ".join(model.feature_names_in_.value()))
+    print_nb_checkpoint(model, X)
+
+    var single_class = zeros[DType.int64](Shape(6))
+    _ = model.fit(table, single_class, random_state=rng)
+    assert_equal(model.feature_names_in_.value(), names)
+    with assert_raises(contains="feature names"):
+        _ = model.predict(reordered)
+    assert_equal(model.score(table, single_class), 1.0)
+    print(dtype, "named-constant")
+    print_nb_checkpoint(model, X)
+
+    _ = model.fit(X, y)
+    assert_false(Bool(model.feature_names_in_))
+    assert_equal(model.score(renamed, y), model.score(X, y))
+
+
 def main() raises:
+    var args = argv()
+    if len(args) > 1 and String(args[1]) == "feature-names":
+        check_feature_names[DType.float32]()
+        check_feature_names[DType.float64]()
+        return
     check_list_weights[DType.float32]()
     check_list_weights[DType.float64]()
     check_strided_weights()

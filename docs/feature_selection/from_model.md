@@ -500,12 +500,35 @@ updates follow sklearn's default, metadata-routing-disabled path. They do not
 reproduce the pinned reference's routing-enabled branch that reclones on every
 batch. General Python metadata routing remains unavailable.
 
-Other estimator adapters, arbitrary fit-parameter routing, Python bindings/tags,
-container output and warning transport remain gaps. Sparse inputs and importances
+## Configurable output
+
+`SelectFromModel` supports `set_output(transform="table")` with Float32 and
+Float64 features. Call `fit_transform_output(X, y)` or `transform_output(X)`
+and access the `ColumnTable[dtype]` arm of the result. The table owns its data
+and preserves the row count even when no columns are selected.
+`set_output(transform="default")` selects the array arm. Calling `set_output()`
+preserves the mode, and clones carry it into their next fit.
+
+Fit with a numeric `ColumnTable` to retain its feature names. The table
+`fit` overload forwards `sample_weight` to compatible adapters. Transforming a
+table after a named fit checks that the names match in order. Fits on arrays
+generate names such as `x0` and `x2` from the original column positions.
+Use `fit_transform_table` and `transform_table` for a statically typed table,
+or the regular array methods in array-only compositions. A transformer-only
+`Pipeline` can configure this output when `SelectFromModel` is its final step.
+
+Other estimator adapters, arbitrary fit-parameter routing, Python bindings/tags
+and warning transport remain gaps. Sparse inputs and importances
 remain deferred. The adopted Lasso/ElasticNet restrictions (cyclic fitting, no
 Gram precomputation, no multitask group penalty or CV) remain in force.
 
 ## Validation
+
+Run `python tests/feature_selection/parity_from_model_output.py` after
+assembling `builds/deps`, with the pinned scikit-learn build and pandas on
+the Python path. It compares output containers, column names, row counts,
+and exact selected values in Float32 and Float64. It also exercises the
+native Pipeline, clone, and named-input contracts.
 
 `pixi run build` and `pixi run test` compile all family modules, the example and
 two isolated consumers. Tests exercise real Lasso/ElasticNet fitting, multiple

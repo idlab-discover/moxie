@@ -4,7 +4,8 @@ import numojo as nm
 from moxie._feature_metadata import FeatureNamesOut
 from std.utils import Variant
 from std.math import isnan, isfinite, inf, nan, floor
-from moxie.base import FitTransformer, IncrementalTransformer
+from moxie.base import ConfigurableTransformOutput, FitTransformer, IncrementalTransformer, LabeledTransformer
+from moxie.compose._table import ColumnTable
 from ._base import UnsupervisedSelector
 from ._selection import SelectionState, SupportResult
 from ._model_importance import SelectionEstimator, IncrementalSelectionEstimator, aggregate_importances
@@ -110,10 +111,16 @@ struct SelectFromModelParams[E: SelectionEstimator, L: FeatureLimitPolicy](Copya
     var max_features: Self.L
     var importance_getter: String
 
-struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeatures](UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut, IncrementalTransformer where conforms_to(E, IncrementalSelectionEstimator)):
+struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeatures](
+    UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
+    LabeledTransformer, ConfigurableTransformOutput,
+    IncrementalTransformer where conforms_to(E, IncrementalSelectionEstimator),
+):
     comptime Input = nm.NDArray[Self.E.dtype]
     comptime Target = Self.E.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.E.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = SelectFromModelParams[Self.E, Self.L]
     comptime PartialFitParams where conforms_to(Self.E, IncrementalSelectionEstimator) = Self.E.PartialFitParams
@@ -126,6 +133,7 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
     var _estimator: Optional[Self.E]
     var _max_features: Optional[Int]
     var _names: List[String]
+    var _table_output: Bool
 
     def __init__(out self, var estimator: Self.E, *, var threshold: Optional[ModelThreshold] = None, prefit: Bool = False, norm_order: Float64 = 1, var max_features: Self.L = Self.L(), var importance_getter: String = "auto"):
         self.estimator = estimator^
@@ -137,6 +145,7 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
         self._estimator = None
         self._max_features = None
         self._names = List[String]()
+        self._table_output = False
 
     def _validate_params(self) raises:
         if self.threshold:
@@ -151,6 +160,13 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, sample_weight_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target], *, ref[sample_weight_origin] sample_weight: Self.Input) raises -> ref[self] Self:
         self.fit_named(X, y, List[String](), sample_weight=sample_weight.copy())
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, sample_weight: Optional[Self.Input] = None,
+    ) raises -> ref[self] Self:
+        self.fit_named(X.values(), y, X.schema().names, sample_weight)
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String], sample_weight: Optional[Self.Input] = None) raises:
@@ -243,7 +259,7 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
     def get_support(self, indices: Bool = False) raises -> Self.Support:
         return self._selected().get_support(indices)
 
-    def transform(self, X: Self.Input) raises -> Self.Transformed:
+    def _validate_transform_input(self, X: Self.Input) raises:
         # Like SelectorMixin, allow_nan also disables infinity checking.
         var allow_nan = self.estimator.allows_nan()
         if not allow_nan:
@@ -253,6 +269,9 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
                 for j in range(X.shape[1]):
                     if not isfinite(X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))):
                         raise Error("ValueError: X contains NaN or infinity")
+
+    def transform(self, X: Self.Input) raises -> Self.Transformed:
+        self._validate_transform_input(X)
         return self._selected().transform(X)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
@@ -267,6 +286,63 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        if transform:
+            ref mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error("ValueError: SelectFromModel output must be 'default' or 'table'")
+            self._table_output = mode == "table"
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        self._validate_transform_input(X)
+        var selected = self._selected()
+        return Self.LabeledOutput(selected.transform(X), selected.get_feature_names_out())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        self._check_table_names(X)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        self._check_table_names(X)
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
+
+    def _check_table_names(self, X: Self.LabeledOutput) raises:
+        self._check()
+        if len(self._names) != 0 and X.schema().names != self._names:
+            raise Error("ValueError: feature names must match feature_names_in_ in order")
 
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
         return self._selected().get_feature_names_out(input_features)
@@ -316,7 +392,9 @@ struct SelectFromModel[E: SelectionEstimator, L: FeatureLimitPolicy = MaxFeature
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.estimator.__sklearn_clone__(), threshold=self.threshold.copy(), prefit=self.prefit, norm_order=self.norm_order, max_features=self.max_features.copy(), importance_getter=self.importance_getter.copy())
+        var cloned = Self(self.estimator.__sklearn_clone__(), threshold=self.threshold.copy(), prefit=self.prefit, norm_order=self.norm_order, max_features=self.max_features.copy(), importance_getter=self.importance_getter.copy())
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._estimator)

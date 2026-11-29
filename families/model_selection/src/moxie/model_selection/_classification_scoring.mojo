@@ -11,7 +11,7 @@ from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_s
 from moxie.metrics._ranking import (
     _binary_classes, average_precision_score, roc_auc_score, top_k_accuracy_score,
 )
-from moxie.model_selection._evaluation import TypedScorer
+from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
 from numojo import Item, NDArray, Shape, array
 
 
@@ -147,7 +147,11 @@ struct _ClassificationScorer[
     XType: Movable & Deinitable,
     Y: Movable & Deinitable,
     weight_dtype: DType = DType.float64,
-](TypedScorer, Copyable, Defaultable):
+    runtime_name: Bool = False,
+](
+    TypedScorer, Copyable, Defaultable,
+    _NamedScorer where runtime_name,
+):
     comptime Estimator = Self.E
     comptime Input = Self.XType
     comptime Target = Self.Y
@@ -158,11 +162,11 @@ struct _ClassificationScorer[
 
     def __init__(out self):
         Self._validate_types()
-        self._metric = String(Self.fixed_metric) if Self.fixed_metric != "" else "accuracy"
+        self._metric = "accuracy" if Self.runtime_name else String(Self.fixed_metric)
         self._average = "macro"
 
     def __init__(out self, name: String) raises:
-        comptime assert Self.fixed_metric == "", "A fixed scorer does not accept a name"
+        comptime assert Self.runtime_name, "A fixed scorer does not accept a name"
         Self._validate_types()
         self._metric, self._average = _lookup(name)
         comptime if not conforms_to(Self.E, ProbabilityPredictor):
@@ -208,7 +212,7 @@ struct _ClassificationScorer[
         self, estimator: Self.Estimator, X: Self.Input, y: Self.Target,
         weights: Optional[NDArray[DType.float64]],
     ) raises -> Float64:
-        comptime if Self.fixed_metric == "" and conforms_to(Self.E, DecisionFunction):
+        comptime if Self.runtime_name and conforms_to(Self.E, DecisionFunction):
             if _prefers_decision(self._metric):
                 comptime E = downcast[Self.E, DecisionFunction]
                 comptime for i in range(2):
@@ -219,7 +223,7 @@ struct _ClassificationScorer[
                         )
                         return self._score_response[False](estimator, y, decisions, weights)
                 raise Error("ValueError: expected Float32 or Float64 dense decisions")
-        comptime if Self.fixed_metric == "" and conforms_to(Self.E, ProbabilityPredictor):
+        comptime if Self.runtime_name and conforms_to(Self.E, ProbabilityPredictor):
             if _is_probability_metric(self._metric) or _prefers_decision(self._metric):
                 comptime E = downcast[Self.E, ProbabilityPredictor]
                 comptime for i in range(2):
@@ -231,7 +235,7 @@ struct _ClassificationScorer[
                         return self._score_response[True](estimator, y, probabilities, weights)
                 raise Error("ValueError: expected Float32 or Float64 dense probabilities")
         var predicted = rebind_var[Self.Target](estimator.predict(rebind[Self.E.Input](X)))
-        comptime if Self.fixed_metric != "":
+        comptime if not Self.runtime_name:
             return self._score_metric[Self.fixed_metric](y, predicted, weights)
         else:
             if self._metric == "accuracy":
@@ -445,7 +449,7 @@ def _lookup(name: String) raises -> Tuple[String, String]:
 comptime ClassificationScorer[E: Predictor & Deinitable, weight_dtype: DType = DType.float64] = (
     _ClassificationScorer[
         "", E, downcast[E.Input, Movable & Deinitable],
-        downcast[E.Prediction, Movable & Deinitable], weight_dtype,
+        downcast[E.Prediction, Movable & Deinitable], weight_dtype, runtime_name=True,
     ]
 )
 

@@ -1,7 +1,7 @@
 """Serial typed CV orchestration; see docs/scope.md for supported modes."""
 from moxie.base import BaseEstimator, UnsupervisedScorer, clone
 from moxie.model_selection._base import CrossValidator
-from moxie.model_selection._evaluation import FitAdapter, ParameterAdapter, TypedScorer
+from moxie.model_selection._evaluation import FitAdapter, ParameterAdapter, TypedScorer, _NamedScorer
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._results import ScoreTable, FitStatus, ErrorPolicy
 from numojo import NDArray, Shape, Item, zeros, mean
@@ -432,6 +432,62 @@ def cross_val_score[C: CrossValidator, //, A: DefaultCVAdapter](
         estimator, X, y, adapter, cv=cv, split_target=split_target^, groups=groups,
         scoring=scoring^, fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),
         error_score=error_score,
+    )
+
+
+def cross_val_score[A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: String, cv: Optional[List[IndexSplit]] = None,
+    fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> NDArray[DType.float64] where conforms_to(A.Scorer, _NamedScorer):
+    """Resolve a scorer name before evaluating the supplied or default folds."""
+    return cross_val_score[A](
+        estimator, X, y, adapter, scoring=A.Scorer(scoring), cv=cv,
+        fit_metadata=fit_metadata, score_metadata=score_metadata,
+        error_score=error_score,
+    )
+
+
+def cross_val_score[A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: String, cv: Optional[List[IndexSplit]] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> NDArray[DType.float64] where conforms_to(A.Scorer, _NamedScorer) and conforms_to(A.Scorer.Metadata, Defaultable):
+    """Resolve a scorer name and use default fit and score metadata."""
+    return cross_val_score[A](
+        estimator, X, y, adapter, scoring=scoring, cv=cv, error_score=error_score,
+        fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),
+    )
+
+
+def cross_val_score[C: CrossValidator, //, A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: String, cv: C,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> NDArray[DType.float64] where conforms_to(A.Scorer, _NamedScorer) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Resolve a scorer name before generating folds with a splitter."""
+    return cross_val_score[A](
+        estimator, X, y, adapter, scoring=A.Scorer(scoring), cv=cv,
+        split_target=split_target^, groups=groups,
+        fit_metadata=fit_metadata, score_metadata=score_metadata,
+        error_score=error_score,
+    )
+
+
+def cross_val_score[C: CrossValidator, //, A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: String, cv: C,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> NDArray[DType.float64] where conforms_to(A.Scorer, _NamedScorer) and conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Resolve a scorer name for splitter-generated folds and default metadata."""
+    return cross_val_score[A](
+        estimator, X, y, adapter, scoring=scoring, cv=cv,
+        split_target=split_target^, groups=groups, error_score=error_score,
+        fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),
     )
 
 

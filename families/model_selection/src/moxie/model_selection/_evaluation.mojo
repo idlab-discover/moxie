@@ -14,6 +14,13 @@ trait TypedScorer(Movable, Deinitable):
         ...
 
 
+trait _NamedScorer(TypedScorer):
+    """A typed scorer that resolves a registered name at runtime."""
+
+    def __init__(out self, name: String) raises:
+        ...
+
+
 struct EstimatorScore[
     E: SupervisedScorer & Deinitable,
     XType: Movable & Deinitable,

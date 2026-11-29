@@ -85,11 +85,17 @@ def main():
             precision(model.fit(X[train], y[train]), X[test], y[test], sample_weight=sample_weight[test])
             for train, test in cv
         ]
+        unweighted = [
+            precision(model.fit(X[train], y[train]), X[test], y[test])
+            for train, test in cv
+        ]
         search = GridSearchCV(
             model, {"svc__C": [0.1, 1.0, 10.0]}, scoring=precision, cv=cv,
         ).fit(X, y)
         expected = {
             "weighted_cv": weighted,
+            "named_weighted_cv": weighted,
+            "named_splitter_cv": unweighted,
             "search_fold": np.column_stack(
                 [search.cv_results_[f"split{fold}_test_score"] for fold in range(len(cv))]
             ).ravel(),
@@ -107,7 +113,8 @@ def main():
             np.testing.assert_array_equal(actual[key], values, err_msg=key)
         else:
             np.testing.assert_allclose(actual[key], values, rtol=0, atol=1e-13, err_msg=key)
-    print(f"PASS 23 Pipeline CV and search values against pinned scorer and splitter semantics at {REVISION}")
+    count = sum(len(values) for values in expected.values())
+    print(f"PASS {count} Pipeline CV and search values against pinned scorer and splitter semantics at {REVISION}")
 
 
 if __name__ == "__main__":

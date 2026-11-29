@@ -66,6 +66,20 @@ Use `scoring=` to supply a typed scorer of the adapter's associated scorer type.
 The [dense adapter](../../search/docs/search.md) supplies five unshuffled
 folds with classifier-aware stratification.
 
+With a dense adapter specialized on `moxie.metrics.ClassificationScorer`,
+`cross_val_score` also accepts a registered classification name directly.
+This example uses `List[Float64]` targets and Float64 array weights.
+
+```mojo
+comptime Adapter = DenseSupervisedAdapter[Model, List[Float64], S=ClassificationScorer[Model]]
+var scores = cross_val_score[Adapter](model, X, y, Adapter(), scoring="precision_macro")
+```
+
+The adapter still provides the concrete scorer type and row-selection policy.
+Name lookup checks the registry before generating folds or fitting clones.
+The string overloads accept omitted folds, a fold list, or a splitter, and
+use the same fit and score metadata as the typed scorer overloads.
+
 For a Float32 or Float64 feature matrix and an estimator implementing
 `UnsupervisedScorer`, call `cross_val_score(estimator, X)`. Each fold fits an
 unfitted clone and calls its `score(X_test)` with the target omitted. The
@@ -307,8 +321,8 @@ Duplicate removal and partial failures do not emit Python warnings.
 once per fold, passes only each new training chunk to partial_fit, and scores
 the accumulated prefix. Adapters receive the full target to establish classes.
 Partial-fit failures propagate; numeric error_score applies to scoring failures.
-Sparse data, string scorer names, parallelism, Python routing and verbosity
-remain unsupported.
+Learning curves accept typed scorers. Sparse data, parallelism, Python routing
+and verbosity remain unsupported.
 
 The runnable [learning-curve example](../examples/learning_curve.mojo) reuses the
 explicit dense regression adapter from the validation-curve example:

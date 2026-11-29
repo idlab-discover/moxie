@@ -24,7 +24,9 @@ Run [the example](../examples/sparse_coding.mojo) and contracts with
 is (samples, atoms). Thresholding computes sign(D X.T) max(abs(D X.T)-alpha, 0),
 and transposes the result. `positive=True` clips negative coefficients.
 `alpha=None` selects 1.0. Optional precomputed covariance has shape (atoms, samples), and is honored
-without mutating it. Gram, init, copy_cov and n_nonzero_coefs are accepted but
+without mutating it. For one sample, threshold and OMP also accept a vector
+of length `atoms`, including a strided vector. The output stays a (1, atoms)
+matrix. Gram, init, copy_cov and n_nonzero_coefs are accepted but
 unused by this reference branch.
 
 The `lasso_cd` algorithm uses the linear-model family’s cyclic Gram

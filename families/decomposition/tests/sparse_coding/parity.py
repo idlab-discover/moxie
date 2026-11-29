@@ -161,6 +161,26 @@ for dtype in (np.float32, np.float64):
                 count += 1
 print(f'PASS: {count} OMP coding cases against local sklearn {REVISION}')
 
+count = 0
+for dtype in (np.float32, np.float64):
+    x = np.array([[3, -4, 1]], dtype=dtype)
+    dictionary = np.eye(3, dtype=dtype)
+    covariance = np.array([2, -3, 1], dtype=dtype)
+    for algorithm in ('threshold', 'omp'):
+        for rank in (1, 2):
+            supplied = covariance if rank == 1 else covariance[:, None]
+            expected = module.sparse_encode(x, dictionary, algorithm=algorithm, cov=supplied)
+            assert expected.shape == (1, 3)
+            assert expected.dtype == dtype
+            got = run_native(
+                ROOT / 'builds/sparse_coding_driver', dtype,
+                [x, dictionary, covariance[:, None], dictionary, dictionary],
+                algorithm, -1, 0, 0, 1000, 2 if rank == 1 else 1, 0, 0,
+            )
+            assert_close(got['functional'], expected, 0, f'{dtype} {algorithm} covariance rank {rank}')
+            count += 1
+print(f'PASS: {count} single-sample covariance cases against local sklearn {REVISION}')
+
 least_angle = load_pinned('sklearn/linear_model/_least_angle.py')
 least_angle.arrayfuncs = compile_pinned_extension('sklearn/utils/arrayfuncs.pyx')
 module.Lars = least_angle.Lars

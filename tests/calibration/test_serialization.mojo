@@ -25,6 +25,7 @@ from moxie.calibration_serialization import (
     CalibratedFrozenGaussianNBFloat32ClassifierCVSchema,
     CalibratedFrozenLDAClassifierCVSchema,
     CalibratedFrozenLinearSVCClassifierCVSchema,
+    CalibratedFrozenLinearSVCSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
     CalibratedFrozenMultinomialNBFloat32ClassifierCVSchema,
     CalibratedFrozenQDAClassifierCVSchema,
@@ -32,6 +33,7 @@ from moxie.calibration_serialization import (
     CalibratedGaussianNBClassifierCVSchema,
     CalibratedGaussianNBFloat32ClassifierCVSchema,
     CalibratedLDAClassifierCVSchema,
+    CalibratedLinearSVCSchema,
     CalibratedMultinomialNBClassifierCVSchema,
     CalibratedQDAClassifierCVSchema,
     CalibratedSVCClassifierCVSchema,
@@ -195,6 +197,39 @@ def test_frozen_linear_svc(X: Dense, y: Dense) raises:
     )
     with assert_raises(contains="requires the built-in frozen LinearSVC adapter"):
         _ = FrozenSchema.encode(custom)
+
+
+def test_typed_linear_svc(X: Dense, y: Dense) raises:
+    comptime IntSchema = CalibratedLinearSVCSchema[Int]
+    comptime FrozenIntSchema = CalibratedFrozenLinearSVCSchema[Int]
+    var model = CalibratedClassifierCV(
+        adapt_classifier(LinearSVC[Int](C=0.5, dual=False, random_state=0)),
+        cv=3,
+    )
+    check_unfitted[IntSchema](model, X)
+    _ = model.fit(X, y)
+    var archive = dumps(IntSchema.encode(model))
+    var restored = IntSchema.decode(loads(archive))
+    assert_equal_predictions(model, restored, X, y)
+    assert_equal(restored.calibrated_classifiers_[0].estimator.estimator().classes_, [0, 1, 2])
+    with assert_raises(contains="LinearSVC label type mismatch"):
+        _ = Schema.decode(loads(archive))
+
+    var frozen = CalibratedClassifierCV(
+        adapt_classifier(FrozenEstimator(
+            restored.calibrated_classifiers_[0].estimator.estimator().copy()
+        )),
+        cv=3,
+    )
+    check_unfitted[FrozenIntSchema](frozen, X)
+    _ = frozen.fit(X, y)
+    var frozen_archive = dumps(FrozenIntSchema.encode(frozen))
+    var frozen_restored = FrozenIntSchema.decode(loads(frozen_archive))
+    assert_equal_predictions(frozen, frozen_restored, X, y)
+    assert_equal(dumps(FrozenIntSchema.encode(frozen_restored)), frozen_archive)
+    assert_true(clone(frozen_restored).estimator.__sklearn_is_fitted__())
+    with assert_raises(contains="LinearSVC label type mismatch"):
+        _ = CalibratedFrozenLinearSVCClassifierCVSchema.decode(loads(frozen_archive))
 
 
 def test_frozen_svc(X: Dense, y: Dense) raises:
@@ -912,6 +947,7 @@ def main() raises:
         y[nm.Item(i)] = label
     test_svc(X, y)
     test_frozen_linear_svc(X, y)
+    test_typed_linear_svc(X, y)
     test_frozen_svc(X, y)
     test_discriminant_configuration(X)
     test_frozen_discriminants(X, y)

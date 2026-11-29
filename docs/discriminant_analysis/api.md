@@ -135,12 +135,13 @@ retains all rows and has an empty column schema. `get_feature_names_out()`
 reports the fitted component limit.
 
 The same methods work on a [supervised Pipeline](../pipeline/sequential.md#supervised-predictors-with-transforms)
-with LDA as its final estimator. The final LDA supplies the table schema.
+with LDA as its final estimator.
 When StandardScaler is the prefix, both `transform` and `transform_table`
 can route its requested copy option through a typed Boolean metadata dictionary.
-For dense `transform` through nested supervised pipelines, set the request on
+Both methods route through nested supervised pipelines. Set the request on
 each scaler and pass its key to the outermost call. Distinct aliases allow a
-different value for each scaler.
+different value for each scaler. `transform_table` uses the final LDA's column
+names and preserves the projection dtype.
 
 ## Score sample-weight requests
 

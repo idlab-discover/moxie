@@ -26,6 +26,7 @@ wraps real Moxie estimators and their sklearn counterparts:
 
 Cases cover OvR, OvO and OutputCode; 2, 3 and 5 classes; int64, float64 and
 string labels; Float32 and Float64 features; seeded OutputCode codebooks.
+The svc-multilabel group checks weighted OvR with dense indicator targets.
 
 Run with the locked toolchain and current sources assembled in builds/deps:
     builds/reference-env/bin/python tests/multiclass/production_parity.py --group svc
@@ -94,7 +95,7 @@ from sklearn.linear_model import LogisticRegression, RidgeClassifier
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier, _predict_binary
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, _classification as neighbors_classification
-from sklearn.svm import LinearSVC, NuSVC, SVC, _classes as svm_classes
+from sklearn.svm import LinearSVC, NuSVC, SVC, _base as svm_base, _classes as svm_classes
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.tree import _classes as tree_classes
 
@@ -345,6 +346,21 @@ def cases(components):
     return result
 
 
+def svc_multilabel_cases():
+    rng = np.random.default_rng(20261129)
+    X = rng.normal(size=(36, 3))
+    Xt = rng.normal(size=(15, 3))
+    indicators = np.column_stack((X[:, 0] > 0, X[:, 1] > 0,
+                                  np.zeros(len(X)), np.ones(len(X))))
+    return [
+        dict(name=f"ovr-{component}-multilabel-{labels}", wrapper="ovr",
+             component=component, labels=labels, dtype="float64", X=X, Xt=Xt,
+             y=indicators.astype(labels), fit_weights=0.5 + (np.arange(len(X)) % 7) / 4)
+        for component in ("svc-int8", "svc-probability")
+        for labels in ("int64", "float64")
+    ]
+
+
 def reference(c):
     base = COMPONENTS[c["component"]][0]()
     if c["wrapper"] == "ovr":
@@ -388,15 +404,23 @@ def reference(c):
         with catch_warnings():
             if c["component"] in PROBABILITY_SVC_COMPONENTS:
                 filterwarnings("ignore", r"The `probability` parameter was deprecated", FutureWarning)
-            model.fit(c["X"], target)
+            if "fit_weights" in c:
+                with sklearn.config_context(enable_metadata_routing=True):
+                    base.set_fit_request(sample_weight="train_weight")
+                    model.fit(c["X"], target, train_weight=c["fit_weights"])
+            else:
+                model.fit(c["X"], target)
     classes, predict = model.classes_, model.predict(c["Xt"])
     if decoded_classes is not None:
         classes, predict = decoded_classes[classes], decoded_classes[predict]
     convert = str if c["labels"] == "string" else float
     out = dict(classes=[convert(v) for v in classes],
                n_estimators=len(model.estimators_),
-               predict=[convert(v) for v in predict],
+               predict=predict.tolist() if target.ndim == 2 else [convert(v) for v in predict],
                score=float(model.score(c["X"], target)))
+    if "fit_weights" in c:
+        assert model.multilabel_
+        out["weighted_score"] = float(model.score(c["X"], target, sample_weight=c["fit_weights"]))
     if "weights" in c:
         assert all(np.array_equal(estimator.classes_, [0, 1]) for estimator in model.estimators_)
         out["class_counts"] = [estimator.class_count_.tolist() for estimator in model.estimators_]
@@ -437,6 +461,8 @@ def exact_tie(ref, row, a, b):
 def target_source(values, label):
     if label is None:
         return "StringTarget([" + ", ".join(json.dumps(str(v)) for v in values) + "])"
+    if values.ndim == 2:
+        return f"mat({matrix(values)}).astype[{label}]()"
     return f"vec[{label}]([{', '.join(lit(v) for v in values)}])"
 
 
@@ -444,6 +470,7 @@ def native_source(all_cases, expected):
     header = driver([]).split("def main() raises:")[0]
     header += '''
 from moxie.multiclass import BinaryAdapter, OneVsOneClassifier, OutputCodeClassifier, StringLabels, StringTarget
+from moxie.base import clone
 from moxie._random import RandomState
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from moxie.dummy import DummyClassifier
@@ -521,6 +548,31 @@ def emit(name: String, y: StringTarget) raises:
                 f"    _ = m.partial_fit(mat({second}).astype[{dtype}](), "
                 f"{target_source(c['y'][mid:], label)}{weight_arg})"
             )
+        elif "fit_weights" in c:
+            weights = target_source(c["fit_weights"], "DType.float64")
+            body += [
+                '    _ = m.estimator.estimator.set_fit_request(sample_weight=String("train_weight"))',
+                f"    var weights = {weights}",
+                '    _ = m.fit(X, y, metadata={"train_weight": weights.copy()})',
+                "    assert_equal(m.multilabel_(), True)",
+                f"    var prediction: NDArray[{label}] = m.predict(Xt)",
+                f"    ref classes: NDArray[{label}] = m.classes_",
+                "    assert_equal(prediction.shape, Shape(Xt.shape[0], y.shape[1]))",
+                "    assert_equal(classes.shape, Shape(y.shape[1]))",
+                "    assert_equal(m.estimators_[2].constant(), 0)",
+                "    assert_equal(m.estimators_[3].constant(), 1)",
+                "    for k in range(2):",
+                "        var codes = m.estimators_[k].estimator().get_classes()",
+                "        assert_equal(codes.shape, Shape(2))",
+                "        assert_equal(codes[Item(0)], 0)",
+                "        assert_equal(codes[Item(1)], 1)",
+                "    assert_equal(clone(m).__sklearn_is_fitted__(), False)",
+                "    var invalid = y.copy()",
+                "    invalid[Item(0, 0)] = 2",
+                '    with assert_raises(contains="ValueError"):',
+                '        _ = m.fit(X, invalid, metadata={"train_weight": weights.copy()})',
+                "    assert_equal(m.multilabel_(), True)",
+            ]
         else:
             body.append("    _ = m.fit(X, y)")
         if not c.get("borrow_stream"):
@@ -531,6 +583,11 @@ def emit(name: String, y: StringTarget) raises:
             "    emit('predict', m.predict(Xt))",
             "    print('\"score\":', m.score(X, y), ',')",
         ]
+        if "fit_weights" in c:
+            body += [
+                f"    assert_equal(m.has_predict_proba(), {str('proba' in ref)})",
+                "    print('\"weighted_score\":', m.score(X, y, sample_weight=Optional(weights^)), ',')",
+            ]
         if "decision" in ref:
             body.append("    emit('decision', m.decision_function(Xt))")
         if "proba" in ref:
@@ -656,6 +713,7 @@ def main():
         **{group: ("linear-svc",) for group in LINEAR_SVC_GROUPS},
         "svc": SVC_COMPONENTS,
         "typed-svc": TYPED_SVC_COMPONENTS,
+        "svc-multilabel": (),
         "lda": ("lda",),
         "qda": ("qda", "qda-eigen"),
         **{name: (name,) for name in GAUSSIAN_NB_COMPONENTS},
@@ -686,10 +744,12 @@ def main():
             assert Path(inspect.getfile(OutputCodeClassifier)).read_bytes() == (
                 REFERENCE / "sklearn/multiclass.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in (*LINEAR_SVC_GROUPS, "svc", "typed-svc"):
-            assert Path(inspect.getfile(svm_classes)).read_bytes() == (
-                REFERENCE / "sklearn/svm/_classes.py"
-            ).read_bytes(), "install the pinned local scikit-learn checkout"
+        if group in (*LINEAR_SVC_GROUPS, "svc", "typed-svc", "svc-multilabel"):
+            for module in (svm_classes, svm_base):
+                source = Path(inspect.getfile(module))
+                assert source.read_bytes() == (
+                    REFERENCE / "sklearn/svm" / source.name
+                ).read_bytes(), "install the pinned local scikit-learn checkout"
         if group in ("lda", "qda"):
             assert Path(inspect.getfile(discriminant_analysis)).read_bytes() == (
                 REFERENCE / "sklearn/discriminant_analysis.py"
@@ -704,7 +764,7 @@ def main():
             ).read_bytes(), "install the pinned local scikit-learn checkout"
             with np.testing.assert_raises_regex(ValueError, "estimator"):
                 OutputCodeClassifier(KernelRidge()).fit([[0.0], [1.0]], [0, 1])
-        batch = cases(components)
+        batch = svc_multilabel_cases() if group == "svc-multilabel" else cases(components)
         if group == "linear-svc-zero-one-labels":
             # Decision-based OutputCode fits nonconstant columns with -1/+1.
             batch = [c for c in batch if c["wrapper"] != "oc"]
@@ -760,6 +820,8 @@ def main():
     failures, worst, tied_rows = [], {}, []
     for c, ref, out in zip(all_cases, expected, got):
         checks = {key: ref[key] == out[key] for key in ("classes", "n_estimators", "predict", "score")}
+        if "weighted_score" in ref:
+            checks["weighted_score"] = ref["weighted_score"] == out["weighted_score"]
         if "code_book" in ref and not checks["predict"] and len(ref["predict"]) == len(out["predict"]):
             # sklearn resolves exact codeword ties by BLAS rounding (see output_code.md).
             rows = [i for i, (a, b) in enumerate(zip(ref["predict"], out["predict"])) if a != b]

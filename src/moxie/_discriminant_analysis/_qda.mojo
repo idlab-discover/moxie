@@ -3,7 +3,7 @@
 """QuadraticDiscriminantAnalysis: per-class 'svd' and 'eigen' factorizations."""
 from std.math import sqrt
 from numojo import NDArray, Shape, zeros
-from moxie.base import NumericClassifierClasses
+from moxie.base import ClassifierClasses, NumericClassifierClasses
 from moxie.utils.validation import FittedState, check_is_fitted
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
@@ -131,6 +131,7 @@ struct QuadraticDiscriminantAnalysis[
     InputFeatureCount,
     FitScoreMetadataRequestProvider,
     Copyable,
+    ClassifierClasses,
     NumericClassifierClasses where L == Int,
 ):
     """Quadratic Discriminant Analysis (sklearn.discriminant_analysis.QuadraticDiscriminantAnalysis).
@@ -295,7 +296,7 @@ struct QuadraticDiscriminantAnalysis[
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.is_fitted()
 
-    def get_classes(self) raises -> Self.Target where Self.L == Int:
+    def get_classes(self) raises -> Self.Target:
         """Return an owned copy of the fitted class order."""
         check_is_fitted(self)
         return self.classes_.copy()

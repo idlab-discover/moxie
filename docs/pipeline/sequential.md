@@ -328,6 +328,22 @@ indices exactly. Direct and nested pipelines return a one-dimensional array
 in the classifier's declared label dtype. For multilabel targets, the result
 includes every indicator column, even one with no positive examples.
 
+LinearDiscriminantAnalysis and QuadraticDiscriminantAnalysis return an owned
+`List[L]` in their declared label type, including strings. The
+[discriminant analysis check](../../tests/pipeline/discriminant_classes_parity.py)
+compares class order, predictions and probability columns in nested pipelines
+against pinned scikit-learn. Labels and predictions match exactly. The
+probability check uses an absolute tolerance of `1e-12` for solver rounding.
+Run from the repository root after assembling dependencies, with Python from
+the pinned scikit-learn environment.
+
+```sh
+mkdir -p builds/tests/pipeline
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  tests/pipeline/test_discriminant_classes.mojo -o builds/tests/pipeline/test_discriminant_classes
+python tests/pipeline/discriminant_classes_parity.py
+```
+
 All five Naive Bayes classifiers preserve the chosen label domain through
 `pipe.classes_()`, including numeric arrays, `StringTarget` and the default
 `List[Int]`.

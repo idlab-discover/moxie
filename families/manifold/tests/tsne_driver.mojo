@@ -76,6 +76,8 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
             X_norm_squared=norm_cache(String(args[20])),
             Y_norm_squared=norm_cache(String(args[21])),
         )
+    elif len(args) > 19 and args[19] == "missing":
+        params = TSNEMetricParams[input_dtype](missing_values=Float64(String(args[20])))
     elif len(args) > 19 and (args[19] == "squared" or args[19] == "unsquared"):
         var missing_values: Optional[Float64] = None
         if len(args) > 20:
@@ -169,9 +171,15 @@ def barnes_hut_objective[dtype: DType]() raises:
     var Y = read_matrix[DType.float32](String(args[4]))
     var angle = Float32(Float64(String(args[7])))
     var params = Optional[TSNEMetricParams[dtype]](None)
+    var n_jobs: Optional[Int] = None
     if len(args) > 8:
-        params = weight_params[dtype](String(args[8]))
-    var P = _neighbor_probabilities(X, String(args[5]), params, Float64(String(args[6])))
+        if args[5] == "nan_euclidean":
+            n_jobs = Int(String(args[8]))
+            if len(args) > 9:
+                params = TSNEMetricParams[dtype](missing_values=Float64(String(args[9])))
+        else:
+            params = weight_params[dtype](String(args[8]))
+    var P = _neighbor_probabilities(X, String(args[5]), params, Float64(String(args[6])), n_jobs=n_jobs)
     var gradient = zeros[DType.float64](Y.shape)
     print(_barnes_hut_objective(Y, P, 1, gradient, angle, True))
     var dof = Float32(max(Y.shape[1] - 1, 1))

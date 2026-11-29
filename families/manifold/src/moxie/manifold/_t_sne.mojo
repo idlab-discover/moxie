@@ -743,7 +743,7 @@ struct _ExactRatioDistance[input_dtype: DType](DenseMetric):
         return total if self._canberra else total / denominator
 
 
-struct _ExactNanEuclidean[input_dtype: DType](DenseMetric):
+struct _NanEuclidean[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var missing_value: Float64
     var squared: Bool
@@ -752,14 +752,14 @@ struct _ExactNanEuclidean[input_dtype: DType](DenseMetric):
     def __init__(
         out self, X: NDArray[Self.dtype], missing_value: Float64, squared: Bool,
     ) raises:
-        self.missing_value = missing_value
+        self.missing_value = Float64(missing_value.cast[Self.dtype]())
         self.squared = squared
         self.norms = List[Float64](capacity=X.shape[0])
         for row in range(X.shape[0]):
             var norm: Float64 = 0
             for feature in range(X.shape[1]):
                 var value = at(X, row, feature)
-                if value != missing_value:
+                if value != self.missing_value:
                     norm += value * value
             self.norms.append(norm)
 
@@ -1078,9 +1078,7 @@ def _squared_distances[dtype: DType](
     if name == "nan_euclidean":
         # TSNE has already checked finite inputs, so a NaN sentinel matches no feature.
         var squared = options.value().squared.or_else(False) if options else False
-        var nan_euclidean = _ExactNanEuclidean[dtype](
-            X, Float64(kernel.missing_values.cast[dtype]()), squared,
-        )
+        var nan_euclidean = _NanEuclidean[dtype](X, kernel.missing_values, squared)
         return _dense_squared_distances[symmetric=False](nan_euclidean, X, name, jobs)
     comptime if dtype == DType.float32:
         if name == "seuclidean" and not kernel.V and n > 1:
@@ -1225,15 +1223,21 @@ def _neighbor_probabilities[dtype: DType](
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)
     var kernel = _metric("euclidean" if precomputed else name, options)
+    if name == "nan_euclidean":
+        var masked = _NanEuclidean[dtype](X, kernel.missing_values, False)
+        return _metric_neighbor_probabilities(
+            masked, X, False, perplexity, verbose, workers, allow_nan=True,
+        )
     return _metric_neighbor_probabilities(kernel, X, precomputed, perplexity, verbose, workers)
 
 
 def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     kernel: M, X: NDArray[M.dtype], precomputed: Bool, perplexity: Float64, verbose: Int, workers: Int,
+    *, allow_nan: Bool = False,
 ) raises -> List[_Pair]:
     var n = X.shape[0]
     var k = min(n - 1, Int(3 * perplexity + 1))
-    var search = BruteForce(kernel, precomputed=precomputed)
+    var search = BruteForce(kernel, precomputed=precomputed, allow_nan=allow_nan)
     search.fit(X)
     if verbose:
         print("[t-SNE] Computing", k, "nearest neighbors per sample")

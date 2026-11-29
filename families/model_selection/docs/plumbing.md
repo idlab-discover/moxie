@@ -10,6 +10,16 @@ candidate enumeration and serial grid/random search. The family implements
 `_search_successive_halving` contributions. Private contract modules are a
 native adaptation that keeps evaluation independent of concrete estimators.
 
+The threshold module shares fitted class ordering and cutoff-to-label
+conversion between fixed prediction and automatic fold scoring. The fold scorer
+borrows one response array and calls a typed metric with the held-out targets,
+predicted labels and score metadata at each cutoff. It preserves Float32 or
+Float64 thresholds and returns Float64 scores. Probability matrices contribute
+the positive class column. Binary decision vectors reverse sign when the first
+class is positive. The bounds scan combines finite-value validation and
+stride-aware response selection without allocating an oriented response copy.
+A fold with an empty or nonfinite selected response raises a `ValueError`.
+
 ## Shared interfaces and layouts
 
 | Owner/module | Interface | Contract |

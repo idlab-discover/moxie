@@ -97,7 +97,9 @@ fits the scaler on that fold's training rows. The
 named pipeline into the typed parameter record. Both examples use five
 unshuffled stratified folds when search omits `cv`. The pipeline adapter
 selects classification explicitly with `classifier=True`. Pass materialized
-`IndexSplit` folds to use a different splitter.
+`IndexSplit` folds at construction or a native splitter to `fit`. With
+`StratifiedShuffleSplit`, pass the Int64 class vector as `split_target`
+alongside SVC's `List[Float64]` fit target.
 
 Supply separate Float64 vectors for fit and score weights through
 `fit_metadata=` and `score_metadata=` in cross-validation, or as the two
@@ -114,8 +116,9 @@ adapter to `cross_val_score[NamedScaledSVCSearch]` or
 the adapter. An unknown name raises before fitting.
 
 The [RBF parameters notebook](../../../notebooks/svm/plot_rbf_parameters.ipynb)
-compares both compositions with pinned scikit-learn, including candidate order,
-per-fold scores, ranks, best parameters, and predictions from the refitted model.
+compares both compositions with pinned scikit-learn, including the exact
+train and test index order from seeded `StratifiedShuffleSplit`, candidate
+order, per-fold scores, ranks, best parameters, and refit predictions.
 Pipeline cross-validation and grid search use weighted balanced accuracy with
 distinct fit and score weights.
 

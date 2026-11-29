@@ -1,4 +1,4 @@
-"""Compare native capture backreferences with the pinned sklearn tokenizers."""
+"""Compare capture backreferences and conditionals with pinned sklearn."""
 
 import re
 from itertools import product
@@ -63,6 +63,47 @@ PATTERNS = (
     r"(?:()\1){0}",
 )
 
+CONDITIONAL_PATTERNS = (
+    r"(a)?(?(1)b|c)",
+    r"(?P<名字>é)?(?(名字)β|c)",
+    r"(?P<é>a)?(?(é)b|c)",
+    r"(?x) (a)? (?(001) b (?# yes) | c )",
+    r"(a)?(?(1)b)",
+    r"(a){0}(?(1)a|b)",
+    r"(a?)(?(1)b|c)",
+    r"(a)?(?(1)|b)",
+    r"(a)?(?(1)b|)",
+    r"(a)?(?(1)|)",
+    r"(a)?(?(1)(?:b|c)|(?:a|b))b",
+    r"(a)?(?(1)(?(1)b|c)|(?(1)a|b))",
+    r"(?(1)a|b)(c)",
+    r"(?(1)(a)|b)",
+    r"(a)?(?(1)b|c)|ab",
+    r"(?:(a)|b)?(?(1)c|b)",
+    r"(?:(a)|b){2,4}(?(1)c|b)",
+    r"(?:(a)|b){2,4}?(?(1)c|b)",
+    r"(?:(a)|b){2,4}+(?(1)c|b)",
+    r"(a)?(?(1)b|a){1,3}b",
+    r"(a)?(?(1)b|a){1,3}?b",
+    r"(a)?(?(1)b|a){1,3}+b",
+    r"(a)?(?(1)b|){0,4}b",
+    r"(a)?(?(1)\1|b)",
+    r"(?=(a)?)(?(1)a|b)",
+    r"(?!(a))(?(1)b|c)",
+    r"(a)?(?=(?(1)b|c)).",
+    r"(a)?(?!(?(1)b|c)).",
+    r"(a)?(?<=(?(1)a|b))c",
+    r"(a)?(?<!(?(1)a|b))c",
+    r"(a)(?<=(?(1)|))b",
+    r"(a)(?<=(?(1)))b",
+    r"(?>(a)?(?(1)b|c))b",
+    r"((?(1)a|b))",
+    r"(?P<word>(?(word)a|b))",
+    r"\A((?(1)a|)){2}\Z",
+    r"\A((?(1)a|)){3}\Z",
+    r"\A((?(1)b|)a?){2}+\Z",
+)
+
 INVALID = {
     r"\1(a)": "invalid group reference",
     r"(a)\2": "invalid group reference",
@@ -84,8 +125,29 @@ INVALID = {
     r"(a)\401\1": "octal escape out of range",
 }
 
+INVALID_CONDITIONALS = {
+    r"(?(1)a|b)": "invalid group reference",
+    r"(?:(?(1)a|b)){0}": "invalid group reference",
+    r"(a)(?(0)b|c)": "invalid group reference",
+    r"(a)(?(2)b|c)": "invalid group reference",
+    r"(a)(?(11111111111111111111111)b|c)": "invalid group reference",
+    r"(a)(?(١)b|c)": "bad character in group name",
+    r"(?(word)a|b)(?P<word>c)": "unknown group name",
+    r"(?P<word>a)(?(missing)b|c)": "unknown group name",
+    r"(?P<word>a)(?(word-1)b|c)": "bad character in group name",
+    r"(?P<word>a)(?()b|c)": "missing group name",
+    r"(?P<word>a)(?(word": "unterminated group name",
+    r"(a)(?(1)b|c": "unterminated group",
+    r"(a)(?(1)b|c|d)": "more than two branches",
+    r"(a)(?<=(?(1)ab|c))b": "requires fixed width",
+    r"(a)(?<=(?(1)a))b": "requires fixed width",
+    r"(?<=(a)(?(1)b|c))": "same lookbehind",
+    r"((?<=(?(1)a|b)))": "open group",
+    r"(?<=(?(1)a|b))(c)": "open group",
+}
 
-def check_tokenizers(reference):
+
+def check_tokenizers(reference, patterns, invalid, stem):
     rng = Random(30)
     docs = ["".join(chars) for width in range(6) for chars in product("ab", repeat=width)]
     docs.extend([
@@ -103,8 +165,8 @@ def check_tokenizers(reference):
     )
     forms = [count.HEADER]
     calls = []
-    for index, pattern in enumerate(PATTERNS):
-        name = f"backreference_{index}"
+    for index, pattern in enumerate(patterns):
+        name = f"case_{index}"
         calls.append(name)
         oracle = reference(token_pattern=pattern).build_tokenizer()
         # Match fixed-point behavior on large bounds without asking CPython
@@ -122,8 +184,8 @@ def check_tokenizers(reference):
             "    for i in range(len(docs)):",
             f"        assert_equal(tokenize(docs[i]), expected[i], msg={count.literal(pattern)})",
         ]))
-    errors = ["def invalid_backreferences() raises:"]
-    for pattern, message in INVALID.items():
+    errors = ["def invalid_patterns() raises:"]
+    for pattern, message in invalid.items():
         try:
             reference(token_pattern=pattern).build_tokenizer()
         except re.PatternError:
@@ -136,22 +198,19 @@ def check_tokenizers(reference):
         ])
     forms.append("\n".join(errors))
     forms.append("\n".join([
-        "def backreferences() raises:",
+        "def check_patterns() raises:",
         f"    var docs: List[String] = {count.literal(docs)}",
         *(f"    {call}(docs)" for call in calls),
-        "    invalid_backreferences()",
+        "    invalid_patterns()",
     ]))
-    validate("backreference_tokenizer", forms, ["backreferences"])
-    print(f"PASS: {len(PATTERNS) * len(docs)} tokenizer comparisons and {len(INVALID)} invalid patterns "
-          f"against sklearn {REVISION}", flush=True)
+    validate(f"{stem}_tokenizer", forms, ["check_patterns"])
+    print(f"PASS: {len(patterns) * len(docs)} {stem} tokenizer comparisons and "
+          f"{len(invalid)} invalid patterns against sklearn {REVISION}", flush=True)
 
 
-def main():
-    reference = count.reference_text()["CountVectorizer"]
-    check_tokenizers(reference)
-    docs = ["café:café tea:tea tea:tea", "tea:tea coffee:coffee", "café:café tea:tea"]
+def check_document_modes(reference, stem, docs, patterns):
     raw = [doc.encode("utf-8") for doc in docs]
-    handles, query_handles = count.file_fixtures("backreferences", raw)
+    handles, query_handles = count.file_fixtures(stem, raw)
     check_vectorizers(reference, [
         (train, query, {"token_pattern": pattern, "input": mode, "lowercase": False,
                         "ngram_range": (1, 2)})
@@ -160,8 +219,25 @@ def main():
             ([path for path, _ in handles], [query_handles[0][0]], "filename"),
             (handles, query_handles, "file"),
         )
-        for pattern in (r"(?P<term>\w+):(?P=term)", r"(\w+):\1")
-    ], "backreference")
+        for pattern in patterns
+    ], stem)
+
+
+def main():
+    reference = count.reference_text()["CountVectorizer"]
+    check_tokenizers(reference, PATTERNS, INVALID, "backreference")
+    check_tokenizers(reference, CONDITIONAL_PATTERNS, INVALID_CONDITIONALS, "conditional")
+    check_document_modes(
+        reference, "backreference",
+        ["café:café tea:tea tea:tea", "tea:tea coffee:coffee", "café:café tea:tea"],
+        (r"(?P<term>\w+):(?P=term)", r"(\w+):\1"),
+    )
+    check_document_modes(
+        reference, "conditional",
+        ["[café] {tea} [] extra", "{coffee} [tea] trial", "[café] {tea} [unseen]"],
+        (r"(?:\[(?P<term>\w*)|\{)(?(term)\]|\w+\})",
+         r"(?:\[(\w*)|\{)(?(1)\]|\w+\})"),
+    )
 
 
 if __name__ == "__main__":

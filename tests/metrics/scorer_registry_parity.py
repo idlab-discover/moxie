@@ -8,15 +8,17 @@ import warnings
 import numpy as np
 from sklearn import config_context
 from sklearn.base import BaseEstimator, ClassifierMixin
+from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import get_scorer, get_scorer_names
-from sklearn.model_selection import KFold, cross_validate
+from sklearn.model_selection import KFold, cross_val_score, cross_validate
 
 from parity import REVISION, compare, native_output, verify_oracle
 
 PROBABILITY_NAMES = {"neg_log_loss", "d2_log_loss_score"}
 DECISION_NAMES = {"average_precision", "roc_auc", "top_k_accuracy"}
 ROC_NAMES = {"roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted"}
+LIKELIHOOD_NAMES = {"positive_likelihood_ratio", "neg_negative_likelihood_ratio"}
 
 
 class FixedPrediction(ClassifierMixin, BaseEstimator):
@@ -68,7 +70,15 @@ def named_scores(names):
             with np.testing.assert_raises(AttributeError):
                 scorer(binary, None, truth)
             continue
-        if name.endswith("_samples"):
+        if name in LIKELIHOOD_NAMES:
+            expected["binary_" + name] = [scorer(binary, None, truth)]
+            with warnings.catch_warnings(record=True) as recorded:
+                warnings.simplefilter("always")
+                expected["perfect_" + name] = [scorer(FixedPrediction(truth), None, truth)]
+            assert [warning.category for warning in recorded] == [UndefinedMetricWarning]
+            with np.testing.assert_raises(TypeError):
+                scorer(binary, None, truth, sample_weight=weights)
+        elif name.endswith("_samples"):
             with np.testing.assert_raises(ValueError):
                 scorer(binary, None, truth)
             expected["multilabel_" + name] = [scorer(multilabel, None, matrix)]
@@ -282,6 +292,17 @@ def cv_scores():
     return {f"cv_{name}": result[f"test_{name}"] for name in scoring}
 
 
+def likelihood_cv_scores():
+    X = np.tile([0, 1, 8, 1, 7, 8], 3)[:, None]
+    y = np.tile([0, 0, 0, 1, 1, 1], 3)
+    return {
+        f"cv_{name}": cross_val_score(
+            LogisticRegression(), X, y, cv=KFold(3), scoring=name, error_score="raise"
+        )
+        for name in LIKELIHOOD_NAMES
+    }
+
+
 def multiclass_cv_scores():
     X = np.array([0, 2, 4, 3, 1, 2, 3, 5, 0, 1, 3, 4])[:, None]
     y = np.array([-4, 7, 13, 7, -4, 7, 13, 13, -4, 7, 13, 7])
@@ -338,11 +359,12 @@ def main():
     expected_names = [
         name for name in get_scorer_names()
         if name in {"accuracy", "balanced_accuracy", "matthews_corrcoef"}
-        or name in PROBABILITY_NAMES | ROC_NAMES | DECISION_NAMES
+        or name in PROBABILITY_NAMES | ROC_NAMES | DECISION_NAMES | LIKELIHOOD_NAMES
         or name.split("_")[0] in {"f1", "jaccard", "precision", "recall"}
     ]
     decision_scores, expected_warnings = decision_ranking_scores()
-    actual = native_output(args.registry, expected_warnings=expected_warnings)
+    likelihood_warnings = ["UndefinedMetricWarning: positive_likelihood_ratio is ill-defined."] * 2
+    actual = native_output(args.registry, expected_warnings=likelihood_warnings + expected_warnings)
     actual_names = [key.removeprefix("name_") for key in actual if key.startswith("name_")]
     np.testing.assert_equal(actual_names, expected_names)
     scores = {key: value for key, value in actual.items() if not key.startswith("name_")}
@@ -353,7 +375,8 @@ def main():
         for prefix in ("probability_binary", "cv")
         for name in PROBABILITY_NAMES
     }
-    values = expected | cv
+    likelihood_cv = likelihood_cv_scores()
+    values = expected | cv | likelihood_cv
     for key in probability_keys:
         # Float32 logarithm rounding and independently fitted logistic models.
         tolerance = 2e-7 if key.startswith("probability_binary") else 1e-9
@@ -362,7 +385,9 @@ def main():
     aliases = check_existing_aliases(args.aliases)
     print(
         f"Matched {len(expected_names)} registry names, {len(expected)} direct scores, "
-        f"{sum(map(len, cv.values()))} weighted CV scores, 36 shared error cases, "
+        f"{sum(map(len, cv.values()))} weighted CV scores, "
+        f"{sum(map(len, likelihood_cv.values()))} unweighted likelihood-ratio CV scores, "
+        "38 shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

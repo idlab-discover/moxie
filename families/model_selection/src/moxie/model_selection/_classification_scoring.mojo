@@ -5,7 +5,9 @@ from std.iter import downcast
 from moxie._labels import StringTarget
 from moxie.base import ClassifierClasses, DecisionFunction, Predictor, ProbabilityPredictor
 from moxie.metrics._classification import accuracy_score
-from moxie.metrics._confusion import _numeric_labels, balanced_accuracy_score, matthews_corrcoef
+from moxie.metrics._confusion import (
+    _numeric_labels, balanced_accuracy_score, class_likelihood_ratios, matthews_corrcoef,
+)
 from moxie.metrics._log_loss import d2_log_loss_score, log_loss
 from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.metrics._ranking import (
@@ -27,6 +29,13 @@ def _score_labels[dtype: DType, //, metric: StaticString](
         return jaccard_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "matthews_corrcoef":
         return matthews_corrcoef(y, predicted, sample_weight=weights)
+    elif metric == "positive_likelihood_ratio" or metric == "neg_negative_likelihood_ratio":
+        if weights:
+            raise Error(t"TypeError: scorer '{metric}' does not accept sample_weight")
+        var positive, negative = class_likelihood_ratios(
+            y, predicted, replace_undefined_by=(Float64(1), Float64(1)),
+        )
+        return positive if metric == "positive_likelihood_ratio" else -negative
     elif metric == "precision":
         return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
@@ -47,6 +56,13 @@ def _score_labels[Label: Hashable & Comparable & Copyable & Deinitable, //, metr
         return jaccard_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "matthews_corrcoef":
         return matthews_corrcoef(y, predicted, sample_weight=weights)
+    elif metric == "positive_likelihood_ratio" or metric == "neg_negative_likelihood_ratio":
+        if weights:
+            raise Error(t"TypeError: scorer '{metric}' does not accept sample_weight")
+        var positive, negative = class_likelihood_ratios(
+            y, predicted, replace_undefined_by=(Float64(1), Float64(1)),
+        )
+        return positive if metric == "positive_likelihood_ratio" else -negative
     elif metric == "precision":
         return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
@@ -67,6 +83,13 @@ def _score_labels[metric: StaticString](
         return jaccard_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "matthews_corrcoef":
         return matthews_corrcoef(y, predicted, sample_weight=weights)
+    elif metric == "positive_likelihood_ratio" or metric == "neg_negative_likelihood_ratio":
+        if weights:
+            raise Error(t"TypeError: scorer '{metric}' does not accept sample_weight")
+        var positive, negative = class_likelihood_ratios(
+            y, predicted, replace_undefined_by=(Float64(1), Float64(1)),
+        )
+        return positive if metric == "positive_likelihood_ratio" else -negative
     elif metric == "precision":
         return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
@@ -248,6 +271,10 @@ struct _ClassificationScorer[
                 return self._score_metric["jaccard"](y, predicted, weights)
             if self._metric == "matthews_corrcoef":
                 return self._score_metric["matthews_corrcoef"](y, predicted, weights)
+            if self._metric == "positive_likelihood_ratio":
+                return self._score_metric["positive_likelihood_ratio"](y, predicted, weights)
+            if self._metric == "neg_negative_likelihood_ratio":
+                return self._score_metric["neg_negative_likelihood_ratio"](y, predicted, weights)
             if self._metric == "precision":
                 return self._score_metric["precision"](y, predicted, weights)
             return self._score_metric["recall"](y, predicted, weights)
@@ -418,7 +445,8 @@ def _average_suffixes() -> List[String]:
 def _unaveraged_metrics() -> List[String]:
     return [
         "accuracy", "average_precision", "balanced_accuracy", "d2_log_loss_score",
-        "matthews_corrcoef", "neg_log_loss",
+        "matthews_corrcoef", "neg_log_loss", "neg_negative_likelihood_ratio",
+        "positive_likelihood_ratio",
         "roc_auc", "roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted",
         "top_k_accuracy",
     ]

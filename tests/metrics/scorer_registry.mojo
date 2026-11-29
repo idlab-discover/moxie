@@ -11,6 +11,7 @@ from moxie.model_selection import (
     ErrorPolicy,
     IndexSplit,
     KFold,
+    cross_val_score,
     cross_validate,
 )
 from numojo import Item, NDArray, Shape, Strides, array
@@ -103,6 +104,16 @@ def check_predictions() raises:
     var multilabel = Multilabel(array[DType.int64]([1, 0, 1, 1, 0, 1, 0, 1], [4, 2]))
     for name in get_scorer_names():
         print("name_" + name)
+        if name in ("positive_likelihood_ratio", "neg_negative_likelihood_ratio"):
+            var scorer = check_scoring(binary, scoring=name)
+            print("binary_" + name, scorer.score(binary, 0, truth, None))
+            var perfect = Binary(truth.copy())
+            print("perfect_" + name, scorer.score(perfect, 0, truth, None))
+            with assert_raises(contains="does not accept sample_weight"):
+                _ = get_scorer[Binary, DType.float32](name).score(binary, 0, truth, weights.view())
+            with assert_raises(contains="NotFittedError"):
+                _ = scorer.score(Binary(None), 0, truth, None)
+            continue
         if name in ("neg_log_loss", "d2_log_loss_score") or name.startswith("roc_auc_"):
             with assert_raises(contains="requires predict_proba"):
                 _ = get_scorer[Binary](name)
@@ -362,6 +373,22 @@ def check_cv() raises:
               scores[Item(0, 1, metric)], scores[Item(0, 2, metric)])
 
 
+def check_likelihood_cv() raises:
+    var X = array[DType.float64](
+        [0, 1, 8, 1, 7, 8, 0, 1, 8, 1, 7, 8, 0, 1, 8, 1, 7, 8], [18, 1],
+    )
+    var y = array[DType.int64]([0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 1], [18])
+    var estimator = Estimator()
+    var adapter = Adapter(scoring=Scorer())
+    for name in ["positive_likelihood_ratio", "neg_negative_likelihood_ratio"]:
+        var scores = cross_val_score[Adapter](
+            estimator, X, y, adapter, scoring=name, cv=KFold(3),
+            error_score=ErrorPolicy(True, 0.0),
+        )
+        print("cv_" + name, scores[Item(0)], scores[Item(1)], scores[Item(2)])
+    assert_false(estimator.__sklearn_is_fitted__())
+
+
 def check_multiclass_cv() raises:
     var X = array[DType.float64]([0, 2, 4, 3, 1, 2, 3, 5, 0, 1, 3, 4], [12, 1])
     var y = array[DType.int64]([-4, 7, 13, 7, -4, 7, 13, 13, -4, 7, 13, 7], [12])
@@ -402,5 +429,6 @@ def main() raises:
     check_roc_auc()
     check_decision_ranking()
     check_cv()
+    check_likelihood_cv()
     check_multiclass_cv()
     check_average_precision_fitted_classes()

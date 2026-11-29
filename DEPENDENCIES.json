@@ -781,6 +781,7 @@
             "label_ranking_loss": "moxie.metrics._multilabel_ranking",
             "log_loss": "moxie.metrics._log_loss",
             "matthews_corrcoef": "moxie.metrics._confusion",
+            "class_likelihood_ratios": "moxie.metrics._confusion",
             "max_error": "moxie.metrics._regression",
             "mean_absolute_error": "moxie.metrics._regression",
             "mean_absolute_error_raw": "moxie.metrics._regression",

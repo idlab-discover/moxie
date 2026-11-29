@@ -145,12 +145,14 @@ def run_case[flavor: Int, dtype: DType](f: List[String]) raises:
         emit(case_id, "predict_inplace_X", Xp)
     except e:
         print(case_id + "|error|" + String(e))
-    # fit(copy=False) end state of the caller's arrays.
+    # Combined fit and projection must preserve the fit's copy semantics.
     var Xw = X.copy()
     var yw = y.copy()
     var mutable = estimator.__sklearn_clone__()
     try:
-        mutable.fit_inplace(Xw, yw)
+        var training = mutable.fit_transform_inplace(Xw, yw)
+        emit(case_id, "fit_transform_x", training.x_scores)
+        emit(case_id, "fit_transform_y", training.y_scores)
         emit(case_id, "fit_inplace_X", Xw)
         emit(case_id, "fit_inplace_y", yw)
     except e:

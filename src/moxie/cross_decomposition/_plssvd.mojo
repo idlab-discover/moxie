@@ -305,6 +305,13 @@ struct PLSSVD[dtype: DType = DType.float64](
         _ = self.fit(X, y)
         return self.transform(X, y)
 
+    def fit_transform_inplace(
+        mut self, mut X: Self.Input, mut y: Self.Target
+    ) raises -> Self.PairedTransform:
+        """Honor copy during fit, then project the resulting X and y."""
+        _ = self.fit_inplace(X, y)
+        return self.transform(X, y)
+
     def get_n_features_in(self) raises -> Int:
         """scikit-learn's `n_features_in_` (InputFeatureCount); raises before fit."""
         if not self._fitted:

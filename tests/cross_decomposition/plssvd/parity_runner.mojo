@@ -73,7 +73,9 @@ def run_case[dtype: DType](f: List[String]) raises:
         var Xw = X.copy()
         var yw = y.copy()
         var mutable = est.__sklearn_clone__()
-        mutable.fit_inplace(Xw, yw)
+        var training = mutable.fit_transform_inplace(Xw, yw)
+        emit(case_id, "fit_transform_x", training.x_scores)
+        emit(case_id, "fit_transform_y", training.y_scores)
         emit(case_id, "fit_inplace_X", Xw)
         emit(case_id, "fit_inplace_y", yw)
     except e:

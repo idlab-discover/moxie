@@ -1,0 +1,63 @@
+"""Compare the native Cyrillic codecs and dense vectorizers to pinned sklearn."""
+
+from encodings.aliases import aliases
+
+import count_parity as count
+from parity import BUILD, REVISION
+from windows_parity import check_vectorizers, validate
+
+
+def check_decoding(reference):
+    forms = [count.HEADER, count.DECODING_CHECKS]
+    calls = []
+    comparisons = 0
+    for codec in ("koi8_r", "koi8_u", "cp866"):
+        names = {codec, *(key for key, value in aliases.items() if value == codec)}
+        names.update(name.upper().replace("_", "-") for name in tuple(names))
+        data = bytes(range(256))
+        oracle = reference(encoding=codec)
+        expected = oracle.decode(data).encode()
+        calls.append(f"decode_{codec}")
+        forms.append(f"""def decode_{codec}() raises:
+    var data: List[UInt8] = {count.literal(data)}
+    var expected: List[UInt8] = {count.literal(expected)}
+    var names: List[String] = {count.literal(sorted(names))}
+    var errors: List[String] = ["strict", "ignore", "replace"]
+    for name in names:
+        for mode in errors:
+            check_decoding(name, mode, data.copy(), expected.copy())
+""")
+        for name in names:
+            for mode in ("strict", "ignore", "replace"):
+                assert reference(encoding=name, decode_error=mode).decode(data).encode() == expected
+                comparisons += len(data)
+    validate("cyrillic_codecs_decoding", forms, calls)
+    print(f"PASS: {comparisons} byte mappings across aliases and all three error modes "
+          f"against sklearn {REVISION}", flush=True)
+
+
+def vectorizer_inputs():
+    russian = [doc.encode("koi8_r") for doc in ("КОФЕ и чай", "Чай и мёд", "Кофе с мёдом")]
+    ukrainian = [doc.encode("koi8_u") for doc in ("КИЇВ і Львів", "Вітаю Київ", "Львів вітає")]
+    paths = []
+    for index, data in enumerate(ukrainian):
+        path = BUILD / f"koi8-u-document-{index}.txt"
+        path.write_bytes(data)
+        paths.append(str(path))
+    dos = [doc.encode("cp866") for doc in ("ЧАЙ ║ кофе", "КОФЕ и мёд", "Мёд ║ чай")]
+    train_files, query_files = count.file_fixtures("cp866", dos)
+    return [
+        (russian[:2], russian[2:], {"encoding": "CSKOI8R"}),
+        (paths[:2], paths[2:], {"input": "filename", "encoding": "KOI8_U", "ngram_range": (1, 2)}),
+        (train_files, query_files, {"input": "file", "encoding": "IBM866", "analyzer": "char"}),
+    ]
+
+
+def main():
+    reference = count.reference_text()["CountVectorizer"]
+    check_decoding(reference)
+    check_vectorizers(reference, vectorizer_inputs(), "cyrillic_codecs")
+
+
+if __name__ == "__main__":
+    main()

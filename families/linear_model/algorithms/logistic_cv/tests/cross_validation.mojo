@@ -211,6 +211,20 @@ def scoring_contract[dtype: DType]() raises:
     _ = model.set_params(params)
     assert_equal(model.score(X, y), 1.0)
 
+    # The fitted decision rule predicts six of each class. Relabel one
+    # negative example to make overall accuracy and class recall differ.
+    y.unsafe_set(5, 8)
+    params.scoring = "balanced_accuracy"
+    _ = model.set_params(params)
+    assert_almost_equal(model.score(X, y), (1.0 + 6.0 / 7.0) / 2.0)
+    params.scoring = "matthews_corrcoef"
+    _ = model.set_params(params)
+    assert_almost_equal(model.score(X, y), 0.8451542547285166)
+    with assert_raises(contains="sample_weight"):
+        _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12, 1)))
+    with assert_raises(contains="sample_weight must contain a nonzero value"):
+        _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12)))
+
 
 def add_legacy_array[dtype: DType](
     mut result: ResultLine, name: String, values: NDArray[dtype],

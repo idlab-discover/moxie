@@ -75,7 +75,7 @@ the shared CV engine as described below. Sparse branches remain deferred.
 
 Both mutual-information functions are implemented with shared native neighbor
 queries and RNG. See [mutual-info.md](mutual-info.md) for tested dense modes,
-native dtype/mutability adaptations, serial n_jobs behavior, and oracle limits.
+native dtype/mutability adaptations, column-parallel `n_jobs` behavior, and oracle limits.
 Sparse columns remain deferred. Root build/test/parity includes MI.
 
 SequentialFeatureSelector now supports dense greedy forward/backward selection

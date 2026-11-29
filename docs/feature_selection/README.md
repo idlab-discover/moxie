@@ -65,5 +65,5 @@ Python environments. Each runner records its precise comparison scope.
 
 Sparse inputs, Python reflection, metadata-routing APIs, container output and
 warning transport remain deferred. Numerical stress cases and broader custom
-adapter compatibility remain incomplete. Mutual information remains serial and
-preserves the documented random traversal and input-ownership behavior.
+adapter compatibility remain incomplete. Mutual information can evaluate
+feature columns in parallel while preserving random traversal and input ownership.

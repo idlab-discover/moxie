@@ -1,7 +1,6 @@
-"""Execute pinned sklearn MI bodies with independent SciPy neighbor queries.
+"""Check exact serial/parallel agreement and pinned sklearn MI bodies.
 
-Sklearn's compiled extensions are unavailable in this environment. Its estimator
-bodies run unchanged; SciPy cdist supplies distances, NumPy supplies validation
+The estimator bodies run unchanged. SciPy cdist supplies distances, NumPy supplies validation
 and scaling, and a contingency table supplies the discrete MI oracle. Native
 validation and selector contracts are exercised separately in Mojo.
 """
@@ -130,11 +129,11 @@ def main():
         tiny_y = (generator.normal(size=24) * 1e-18).astype(dtype)
         cases.append(('regression', generator.normal(size=(24, 2)).astype(dtype), tiny_y, False, 3, False))
     cases.append(('classif', np.array([[3., 0.]]), np.array([2.]), True, 999, False))
-    header = ['import numojo as nm', 'from moxie.feature_selection import mutual_info_classif, mutual_info_regression, DiscreteFeatures, MutualInfoScorer']
+    header = ['import numojo as nm', 'from std.sys import argv', 'from moxie.feature_selection import mutual_info_classif, mutual_info_regression, DiscreteFeatures, MutualInfoScorer']
     expected, metadata, bodies = [], [], []
     for index, (task, x, y, discrete, k, reverse) in enumerate(cases):
         dt, yt = x.dtype.name, y.dtype.name
-        body = [f'@no_inline\ndef case_{index}() raises:']
+        body = [f'@no_inline\ndef case_{index}(jobs: Int) raises:']
         def array(name, value, dtype):
             body.append(f'    var {name} = nm.zeros[DType.{dtype}](nm.Shape({", ".join(map(str, value.shape))}))')
             for i, v in enumerate(value.flat):
@@ -162,14 +161,14 @@ def main():
             values = ', '.join(repr(float(v)) for v in y)
             body += [
                 f'    var list_y: List[Scalar[DType.{yt}]] = [{values}]',
-                f'    var scorer = MutualInfoScorer[DType.{dt}, DType.{yt}, List[Scalar[DType.{yt}]]](classification=False, random_state=42)',
+                f'    var scorer = MutualInfoScorer[DType.{dt}, DType.{yt}, List[Scalar[DType.{yt}]]](classification=False, random_state=42, n_jobs=jobs)',
                 '    var list_result = scorer.score(backing, list_y^)',
             ]
             for j, score in enumerate(scores):
                 body.append(f'    print(list_result.scores.unsafe_get({j}))')
                 expected.append(float(score))
                 metadata.append((index, task, dt, 'list score'))
-        body.append(f'    var scores = mutual_info_{task}(x, y, discrete_features={expression}, n_neighbors={k}, random_state=42, copy=False)')
+        body.append(f'    var scores = mutual_info_{task}(x, y, discrete_features={expression}, n_neighbors={k}, random_state=42, copy=False, n_jobs=jobs)')
         for j in range(x.shape[1]):
             body.append(f'    print(scores.unsafe_get({j}))')
             expected.append(float(scores[j]))
@@ -184,9 +183,14 @@ def main():
     output = ROOT / 'builds/mutual-info-parity'
     output.mkdir(parents=True, exist_ok=True)
     source = output / 'parity.mojo'
-    source.write_text('\n\n'.join(header + bodies + ['def main() raises:\n' + '\n'.join(f'    case_{i}()' for i in range(len(cases)))]))
+    main_body = ['def main() raises:', '    var jobs = 2 if argv()[1] == "parallel" else 1']
+    main_body.extend(f'    case_{i}(jobs)' for i in range(len(cases)))
+    source.write_text('\n\n'.join(header + bodies + ['\n'.join(main_body)]))
     check.compile_file(ROOT, source, 'mutual-info-parity-run')
-    result = check.run(ROOT / 'builds/mutual-info-parity-run', capture=True)
+    binary = ROOT / 'builds/mutual-info-parity-run'
+    serial = check.run(binary, 'serial', capture=True)
+    result = check.run(binary, 'parallel', capture=True)
+    assert result.stdout == serial.stdout, 'serial and parallel results differ'
     (output / 'native.txt').write_text(result.stdout)
     values = np.asarray([float(line) for line in result.stdout.splitlines()])
     assert len(values) == len(expected), (len(values), len(expected))
@@ -196,7 +200,7 @@ def main():
             failures.append((meta, got, want))
     (output / 'results.json').write_text(json.dumps(dict(cases=len(cases), values=len(values), failures=failures, revision=REVISION), indent=2))
     assert not failures, failures[:20]
-    print(f'PASS mutual information parity: {len(cases)} cases, {len(values)} scores/input values')
+    print(f'PASS mutual information parity: {len(cases)} cases, {len(values)} scores/input values, exact serial/parallel agreement')
 
 
 if __name__ == '__main__':

@@ -4,10 +4,11 @@
 from moxie._labels import StringTarget
 from moxie.feature_selection._univariate_scores import _class_codes
 import numojo as nm
+from max.algorithm import parallelize
 from std.math import sqrt, abs, max, min, floor, isfinite
 from std.utils import Variant
 from std.memory import bitcast
-from std.sys import llvm_intrinsic
+from std.sys import llvm_intrinsic, num_logical_cores
 from moxie._dense import sum_axis2d, row_squared_norms
 from moxie._random import RandomState, check_random_state
 from moxie.neighbors._unsupervised import NearestNeighbors
@@ -155,6 +156,21 @@ def _compute_mi_dd(x: nm.NDArray[DType.float64], y: nm.NDArray[DType.float64]) r
     return max(Float64(0), total / Float64(n))
 
 
+def _column_mi(
+    work: nm.NDArray[DType.float64], target: nm.NDArray[DType.float64],
+    h: nm.NDArray[DType.float64], j: Int, discrete_feature: Bool,
+    discrete_target: Bool, n_neighbors: Int,
+) raises -> Float64:
+    var feature = _column(work, j)
+    if discrete_feature and discrete_target:
+        return _compute_mi_dd(feature, target)
+    if discrete_feature:
+        return _compute_mi_cd(target, feature, n_neighbors, h)
+    if discrete_target:
+        return _compute_mi_cd(feature, target, n_neighbors, h)
+    return _compute_mi_cc(feature, target, n_neighbors, h)
+
+
 def _scale[dt: DType](mut values: nm.NDArray[dt], scalar_scale: Bool = False) raises:
     """Population standard deviation without centering the returned data."""
     var sums = sum_axis2d(values, 0)
@@ -182,11 +198,15 @@ def _estimate_mi[dt: DType, yt: DType](mut X: nm.NDArray[dt], y: nm.NDArray[yt],
     _validate_y(y, X.shape[0])
     if n_neighbors < 1:
         raise Error("ValueError: n_neighbors must be positive")
-    if n_jobs and n_jobs.value() == 0:
+    var jobs = n_jobs.or_else(1)
+    if jobs == 0:
         raise Error("ValueError: n_jobs cannot be zero")
     var mask = _discrete_mask(discrete_features, X.shape[1])
     var n = X.shape[0]
     var p = X.shape[1]
+    if jobs < 0:
+        jobs = max(1, num_logical_cores() + jobs + 1)
+    var workers = min(jobs, p)
     var continuous = List[Int]()
     for j in range(p):
         if not mask[j]:
@@ -233,18 +253,30 @@ def _estimate_mi[dt: DType, yt: DType](mut X: nm.NDArray[dt], y: nm.NDArray[yt],
     var target64 = target.astype[DType.float64]()
     var h = _harmonics(n)
     var scores = nm.zeros[DType.float64](nm.Shape(p))
+    if workers == 1:
+        for j in range(p):
+            scores.unsafe_set(j, _column_mi(work, target64, h, j, mask[j], discrete_target, n_neighbors))
+        return scores^
+
+    # Jitter and caller-buffer updates have finished. Workers read the prepared
+    # arrays and write only their own result/error slots.
+    var values = List[Float64](length=p, fill=0)
+    var errors = List[Optional[String]](length=p, fill=None)
+    var value_slots = values.unsafe_ptr()
+    var error_slots = errors.unsafe_ptr()
+    def score_column(j: Int) {work, target64, h, mask, discrete_target, n_neighbors, value_slots, error_slots}:
+        try:
+            value_slots[unsafe_offset=j] = _column_mi(
+                work, target64, h, j, mask[j], discrete_target, n_neighbors,
+            )
+        except error:
+            error_slots[unsafe_offset=j] = String(error)
+
+    parallelize(score_column, p, workers)
     for j in range(p):
-        var feature = _column(work, j)
-        var value: Float64
-        if mask[j] and discrete_target:
-            value = _compute_mi_dd(feature, target64)
-        elif mask[j]:
-            value = _compute_mi_cd(target64, feature, n_neighbors, h)
-        elif discrete_target:
-            value = _compute_mi_cd(feature, target64, n_neighbors, h)
-        else:
-            value = _compute_mi_cc(feature, target64, n_neighbors, h)
-        scores.unsafe_set(j, value)
+        if errors[j]:
+            raise Error(errors[j].value())
+        scores.unsafe_set(j, values[j])
     return scores^
 
 

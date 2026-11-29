@@ -12,7 +12,7 @@ from ._calibration_estimator import (
 )
 from ._classifier_targets import NumericListTarget
 from ._naive_bayes_dense import ClassDomain
-from .base import NumericClassifierClasses, TransformerMixin
+from .base import ClassifierClasses, NumericClassifierClasses, TransformerMixin
 from .discriminant_analysis import (
     LinearDiscriminantAnalysis,
     QuadraticDiscriminantAnalysis,
@@ -42,24 +42,31 @@ def _numeric_classes(labels: List[Int]) raises -> Array:
     return result^
 
 
-def _naive_bayes_classes[Target: Movable](labels: Target) raises -> Array:
+def _dense_numeric_classes[Target: Movable](labels: Target) raises -> Array:
+    comptime Domain = NumericListTarget[Target]
+    var result: Array
     comptime if Target == List[Int]:
         return _numeric_classes(rebind[List[Int]](labels))
+    elif Domain.supported:
+        ref values = rebind[List[Domain.Label]](labels)
+        result = Array(nm.Shape(len(values)))
+        for i in range(len(values)):
+            result[nm.Item(i)] = Domain.as_float64(values[i])
     else:
         comptime dtype = (
             DType.int64 if Target == nm.NDArray[DType.int64] else
             DType.float32 if Target == nm.NDArray[DType.float32] else DType.float64
         )
         comptime ArrayTarget = nm.NDArray[dtype]
-        comptime assert Target == ArrayTarget, "Naive Bayes calibration requires numeric labels"
+        comptime assert Target == ArrayTarget, "Calibration requires numeric class storage"
         ref values = rebind[ArrayTarget](labels)
         if values.ndim != 1:
             raise Error("ValueError: expected a one-dimensional array of classes")
-        var result = Array(values.shape)
+        result = Array(values.shape)
         for i in range(values.size):
             result[nm.Item(i)] = values[nm.Item(i)].cast[DType.float64]()
-        validate_integral_labels(result)
-        return result^
+    validate_integral_labels(result)
+    return result^
 
 
 # The LinearSVC overload installs the reader required by its archive codec.
@@ -104,7 +111,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: GaussianNB[D, dtype],
 ) -> ClassifierCalibrationAdapter[GaussianNB[D, dtype]]:
     def classes(model: GaussianNB[D, dtype]) raises -> Array:
-        return _naive_bayes_classes(model.classes_)
+        return _dense_numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "GaussianNB")
     adapter._builtin_reader = True
@@ -115,7 +122,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: FrozenEstimator[GaussianNB[D, dtype]],
 ) -> ClassifierCalibrationAdapter[FrozenEstimator[GaussianNB[D, dtype]]]:
     def classes(model: FrozenEstimator[GaussianNB[D, dtype]]) raises -> Array:
-        return _naive_bayes_classes(model.estimator().classes_)
+        return _dense_numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "GaussianNB")
     adapter._builtin_reader = True
@@ -126,7 +133,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: MultinomialNB[D, dtype],
 ) -> ClassifierCalibrationAdapter[MultinomialNB[D, dtype]]:
     def classes(model: MultinomialNB[D, dtype]) raises -> Array:
-        return _naive_bayes_classes(model.classes_)
+        return _dense_numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "MultinomialNB")
     adapter._builtin_reader = True
@@ -137,7 +144,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: FrozenEstimator[MultinomialNB[D, dtype]],
 ) -> ClassifierCalibrationAdapter[FrozenEstimator[MultinomialNB[D, dtype]]]:
     def classes(model: FrozenEstimator[MultinomialNB[D, dtype]]) raises -> Array:
-        return _naive_bayes_classes(model.estimator().classes_)
+        return _dense_numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "MultinomialNB")
     adapter._builtin_reader = True
@@ -148,7 +155,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: ComplementNB[D, dtype],
 ) -> ClassifierCalibrationAdapter[ComplementNB[D, dtype]]:
     def classes(model: ComplementNB[D, dtype]) raises -> Array:
-        return _naive_bayes_classes(model.classes_)
+        return _dense_numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "ComplementNB")
     adapter._builtin_reader = True
@@ -159,7 +166,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: FrozenEstimator[ComplementNB[D, dtype]],
 ) -> ClassifierCalibrationAdapter[FrozenEstimator[ComplementNB[D, dtype]]]:
     def classes(model: FrozenEstimator[ComplementNB[D, dtype]]) raises -> Array:
-        return _naive_bayes_classes(model.estimator().classes_)
+        return _dense_numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "ComplementNB")
     adapter._builtin_reader = True
@@ -170,7 +177,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: BernoulliNB[D, dtype],
 ) -> ClassifierCalibrationAdapter[BernoulliNB[D, dtype]]:
     def classes(model: BernoulliNB[D, dtype]) raises -> Array:
-        return _naive_bayes_classes(model.classes_)
+        return _dense_numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "BernoulliNB")
     adapter._builtin_reader = True
@@ -181,7 +188,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: FrozenEstimator[BernoulliNB[D, dtype]],
 ) -> ClassifierCalibrationAdapter[FrozenEstimator[BernoulliNB[D, dtype]]]:
     def classes(model: FrozenEstimator[BernoulliNB[D, dtype]]) raises -> Array:
-        return _naive_bayes_classes(model.estimator().classes_)
+        return _dense_numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "BernoulliNB")
     adapter._builtin_reader = True
@@ -192,7 +199,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: CategoricalNB[D, dtype],
 ) -> ClassifierCalibrationAdapter[CategoricalNB[D, dtype]]:
     def classes(model: CategoricalNB[D, dtype]) raises -> Array:
-        return _naive_bayes_classes(model.classes_)
+        return _dense_numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "CategoricalNB")
     adapter._builtin_reader = True
@@ -203,7 +210,7 @@ def adapt_classifier[dtype: DType, D: ClassDomain](
     var estimator: FrozenEstimator[CategoricalNB[D, dtype]],
 ) -> ClassifierCalibrationAdapter[FrozenEstimator[CategoricalNB[D, dtype]]]:
     def classes(model: FrozenEstimator[CategoricalNB[D, dtype]]) raises -> Array:
-        return _naive_bayes_classes(model.estimator().classes_)
+        return _dense_numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "CategoricalNB")
     adapter._builtin_reader = True
@@ -336,5 +343,17 @@ def adapt_classifier[P: TransformerMixin & Deinitable](
     """Calibrate the decision scores of a whole dense SVC pipeline."""
     def classes(model: Pipeline[P, SVC[]]) raises -> Array:
         return _svc_classes(model.estimator.classes_)
+
+    return ClassifierCalibrationAdapter(estimator^, classes, "Pipeline")
+
+
+def adapt_classifier[P: TransformerMixin & Deinitable, E: ClassifierClasses & Deinitable](
+    var estimator: Pipeline[P, E],
+) -> ClassifierCalibrationAdapter[Pipeline[P, E]] where (
+    E != SVC[] and conforms_to(E.Target, Deinitable)
+):
+    """Calibrate a dense numeric-label pipeline using its fitted class order."""
+    def classes(model: Pipeline[P, E]) raises -> Array:
+        return _dense_numeric_classes(model.get_classes())
 
     return ClassifierCalibrationAdapter(estimator^, classes, "Pipeline")

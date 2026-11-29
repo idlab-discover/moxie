@@ -142,6 +142,22 @@ compares held-out probabilities, predictions and class order after refitting
 with pinned scikit-learn for both ensemble and pooled sigmoid calibration.
 The probability tolerance allows rounding in scaling, SVC and sigmoid fitting.
 
+Pass a dense numeric-label Pipeline ending in Naive Bayes to the same adapter.
+For example, `CalibratedClassifierCV(adapt_classifier(make_pipeline(StandardScaler(),
+GaussianNB())), cv=3)` learns a fresh scaler and classifier in each fold.
+The adapter reads the fitted Pipeline's ordered classes and calibrates its
+probabilities. Pipeline features and responses can use Float32 or Float64.
+The adapter uses the numeric List or NDArray class storage exposed by
+`ClassifierClasses` and applies the integral label range above.
+Direct `sample_weight` weights calibration and reaches the final classifier
+through the Pipeline's weighted fit. Its prefix fits without weights.
+
+The [Naive Bayes Pipeline parity check](../../tests/naive_bayes/calibration/calibrated_nb_pipeline_parity.py)
+compares weighted ensemble sigmoid calibration with Float64 scaling and GaussianNB,
+and pooled isotonic calibration with Float32 scaling and MultinomialNB. It checks
+classes and predictions exactly and allows absolute probability differences
+of `1e-7` and `2e-6` for solver and scaling rounding.
+
 `ClassifierCalibrationAdapter(estimator, read_classes, name)` also supports
 custom classifiers with these input and target types and compatible response
 traits. Supply a thin Mojo function that returns the fitted class labels as

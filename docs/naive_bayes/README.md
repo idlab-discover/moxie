@@ -116,6 +116,17 @@ calibration with weighted binary and multiclass targets. The oracle compares
 the restored class order, predictions, probabilities and weighted accuracy.
 See the [string-label schema names](../calibration/family.md#native-model-files).
 
+To compare calibration of a whole dense Naive Bayes Pipeline after assembling
+dependencies, build the focused fixture and run it in the pinned reference
+environment.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  tests/naive_bayes/calibration/test_calibrated_nb_pipeline.mojo -o builds/nb-pipeline-calibration
+builds/naive-bayes-reference-env/bin/python \
+  tests/naive_bayes/calibration/calibrated_nb_pipeline_parity.py builds/nb-pipeline-calibration
+```
+
 To compare Pipeline score routing for native numeric and string calibrators:
 
 ```sh

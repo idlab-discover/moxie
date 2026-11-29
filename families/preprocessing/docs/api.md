@@ -151,9 +151,9 @@ for both transform directions](api/scalers.md#transform-copy-requests).
 sample-weight requests for Pipeline and ColumnTransformer.
 [Normalizer, Binarizer and KernelCenterer](api/simple.md#transform-copy-requests)
 expose typed copy requests for forward transforms. Python callables
-become typed Mojo callables where an estimator needs them. The reference's
-experimental callback API (`sklearn.callback`, `StandardScaler.set_callbacks`)
-has no Moxie counterpart.
+become typed Mojo callables where an estimator needs them.
+[StandardScaler.set_callbacks](api/scalers.md#fit-callbacks) delivers native
+fit-task notifications.
 
 ## Validation
 

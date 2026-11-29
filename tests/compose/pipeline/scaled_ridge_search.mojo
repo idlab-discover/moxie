@@ -6,9 +6,9 @@ from moxie.model_selection import (
 )
 from moxie.pipeline import Pipeline
 from moxie.preprocessing import StandardScaler
-from numojo import Item, Shape, zeros
+from numojo import Item, NDArray, Shape, zeros
 from parity_io import ResultLine
-from std.testing import assert_equal, assert_false
+from std.testing import assert_equal, assert_false, assert_raises
 
 from mixed_ridge import vector
 
@@ -22,6 +22,15 @@ def apply_alpha(mut model: Model, params: Dict[String, Float64]) raises:
     _ = model.set_params(config)
 
 
+def reject_scaled_fit(
+    scaler: StandardScaler[], completed: Bool, X: NDArray[DType.float64],
+    y: Optional[NDArray[DType.float64]], sample_weight: Optional[NDArray[DType.float64]],
+    scalar_weight: Optional[Float64],
+) raises:
+    if not completed:
+        raise Error("scaler callback reached through cross-validation")
+
+
 def main() raises:
     var train = vector([10, 0, 20, 1, 30, 0, 40, 3, 50, 2, 60, 1, 70, 0, 80, 4, 90, 2]).reshape(
         Shape(9, 2)
@@ -31,6 +40,10 @@ def main() raises:
     var model = Model(StandardScaler(), Ridge(), transformer_name="scale", estimator_name="ridge")
     var adapter = Adapter(apply_alpha, n_splits=3)
     var error_score = ErrorPolicy(True, 0)
+    _ = model.transformer.set_callbacks(reject_scaled_fit)
+    with assert_raises(contains="scaler callback reached through cross-validation"):
+        _ = cross_val_score[Adapter](model, train, y, adapter, error_score=error_score)
+    _ = model.transformer.set_callbacks()
     var result = ResultLine("scaled_ridge_search")
     result.add("cv", cross_val_score[Adapter](model, train, y, adapter, error_score=error_score))
 

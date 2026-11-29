@@ -58,8 +58,9 @@ It now passes with `--require-parity`; the `overflow` dataset in the family's
 API is separate and does not replace the widened, corrected moments contract.
 
 Shared storage is restricted to Float32/Float64. Python containers, Float16,
-integer-array conversion, pandas output, metadata routing and callbacks require
-separate binding/storage work. No implicit conversions are supplied here.
+integer-array conversion and pandas output require separate binding/storage
+work. StandardScaler exposes typed requests and fit notifications in the
+[scaler API](../../../docs/api/scalers.md).
 
 ## Sparse exclusions
 

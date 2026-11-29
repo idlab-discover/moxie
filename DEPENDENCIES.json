@@ -3508,9 +3508,6 @@
         "moxie.feature_extraction._count_vectorizer": {
           "file": "algorithms/text/src/moxie/feature_extraction/_count_vectorizer.mojo"
         },
-        "moxie.feature_extraction._cyrillic_codecs": {
-          "file": "algorithms/text/src/moxie/feature_extraction/_cyrillic_codecs.mojo"
-        },
         "moxie.feature_extraction._euc_jp": {
           "file": "algorithms/text/src/moxie/feature_extraction/_euc_jp.mojo"
         },
@@ -3525,6 +3522,9 @@
         },
         "moxie.feature_extraction._korean": {
           "file": "algorithms/text/src/moxie/feature_extraction/_korean.mojo"
+        },
+        "moxie.feature_extraction._legacy_codecs": {
+          "file": "algorithms/text/src/moxie/feature_extraction/_legacy_codecs.mojo"
         },
         "moxie.feature_extraction._mapping": {
           "file": "src/moxie/feature_extraction/_mapping.mojo"

@@ -6,7 +6,6 @@ from std.collections import Set
 from std.io import FileHandle
 
 from moxie.feature_extraction._big5 import big5_byte_pairs
-from moxie.feature_extraction._cyrillic_codecs import cyrillic_extensions
 from moxie.feature_extraction._euc_jp import JIS_X_0208, JIS_X_0212
 from moxie.feature_extraction._gbk import GB18030_BMP_RANGES, chinese_byte_tables
 from moxie.feature_extraction._iso8859 import iso8859_extensions
@@ -17,6 +16,7 @@ from moxie.feature_extraction._korean import (
     KOREAN_PAIRS,
     korean_codec_is_euc,
 )
+from moxie.feature_extraction._legacy_codecs import legacy_codepage_extensions
 from moxie.feature_extraction._shift_jis import japanese_byte_tables
 from moxie.feature_extraction._stop_words import ENGLISH_STOP_WORDS
 from moxie.feature_extraction._unicode_data import (
@@ -2049,9 +2049,9 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         var extensions = iso8859_extensions(codec)
         if extensions:
             return _decode_single_byte(bytes, encoding, errors, extensions.value())
-        var cyrillic = cyrillic_extensions(codec)
-        if cyrillic:
-            return _decode_single_byte(bytes, encoding, errors, cyrillic.value())
+        var legacy = legacy_codepage_extensions(codec)
+        if legacy:
+            return _decode_single_byte(bytes, encoding, errors, legacy.value())
         var japanese = japanese_byte_tables(codec)
         if japanese:
             var tables = japanese.value()
@@ -2078,7 +2078,8 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
             " UTF-16, UTF-32, ASCII, ISO-8859 parts 1–11 and 13–16,"
-            " Windows-1250 through Windows-1258, KOI8-R, KOI8-U, CP866,"
+            " Windows-1250 through Windows-1258, KOI8-R, KOI8-U,"
+            " CP437, CP850, CP852, CP858, CP866, Mac Roman,"
             " Shift_JIS, CP932, EUC-JP, GBK, GB2312,"
             " GB18030, Big5, CP950, EUC-KR and CP949"
         )

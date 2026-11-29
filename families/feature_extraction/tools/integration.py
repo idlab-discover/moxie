@@ -67,7 +67,7 @@ def main():
             if child == 'text':
                 run(sys.executable, project / 'tests/windows_parity.py')
                 run(sys.executable, project / 'tests/iso8859_parity.py')
-                run(sys.executable, project / 'tests/cyrillic_codecs_parity.py')
+                run(sys.executable, project / 'tests/legacy_codecs_parity.py')
                 run(sys.executable, project / 'tests/shift_jis_parity.py')
                 run(sys.executable, project / 'tests/count_parity.py')
                 run(sys.executable, project / 'tests/vectorizer_parity.py')

@@ -26,10 +26,11 @@ def compile(source,out,c=ROOT):
 
 def algorithm_check(algorithm, action):
     from childcheck import FLAGS, SUPPORT, run as child_run
-    if algorithm in ('lars_ic', 'lars_cv'):
-        child = ROOT / 'algorithms/lars/tests'
+    if algorithm in ('lars_ic', 'lars_cv', 'logistic_cv'):
+        name = 'logistic_cv' if algorithm == 'logistic_cv' else 'lars'
+        child = ROOT / 'algorithms' / name / 'tests'
         program = 'information_criterion' if algorithm == 'lars_ic' else 'cross_validation'
-        output = ROOT / 'builds/lars' / program
+        output = ROOT / 'builds' / name / program
         output.parent.mkdir(parents=True, exist_ok=True)
         if not action.endswith('-only'):
             child_run(ROOT, 'mojo', 'build', *FLAGS, '-I', ROOT/'builds/deps', '-I', SUPPORT,
@@ -61,7 +62,7 @@ def algorithm_check(algorithm, action):
 def main():
     action=sys.argv[1]
     algorithm, _, mode_text = action.partition('-')
-    focused = algorithm in ('logistic', 'omp', 'lars', 'lars_ic', 'lars_cv', 'multitask')
+    focused = algorithm in ('logistic', 'logistic_cv', 'omp', 'lars', 'lars_ic', 'lars_cv', 'multitask')
     if focused:
         action = mode_text
     assert action in ('build','test','start','parity','test-only','parity-only')
@@ -98,6 +99,7 @@ def main():
             run([sys.executable, child/'tools/check.py', action],child)
     if mode in ('build', 'test', 'parity'):
         algorithm_check("logistic", action)
+        algorithm_check("logistic_cv", action)
         algorithm_check("omp", action)
         algorithm_check("lars", action)
         algorithm_check("lars_ic", action)

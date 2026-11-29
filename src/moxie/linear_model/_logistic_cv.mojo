@@ -1,0 +1,405 @@
+# Adapted from scikit-learn sklearn/linear_model/_logistic.py;
+# authors: scikit-learn developers. SPDX-License-Identifier: BSD-3-Clause
+"""Dense cross-validated logistic regression."""
+
+from max.algorithm import parallelize
+from numojo import NDArray, Shape, full, zeros
+from std.math import isfinite
+from std.sys import num_logical_cores
+from std.utils import Variant
+
+from moxie._dense import pow_float64
+from moxie._feature_metadata import InputFeatureCount
+from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
+from moxie.model_selection._indices import IndexArray, IndexSplit
+from moxie.model_selection._split import select_rows
+
+from ._base import ProbabilisticLinearClassifier
+from ._linear_base import (
+    check_finite, check_predict_input, compact_vector, linear_decision, public_prediction,
+)
+from ._linear_cv import LinearCV
+from ._logistic import (
+    LogisticRegression, _FittedCoefficients, _check_numeric_labels, _fit_weights,
+    _log_probabilities, _probabilities,
+)
+from ._ridge_labels import ClassWeight, LabelEncoding, _label, accuracy, fit_labels
+
+
+@fieldwise_init
+struct LogisticRegressionCVParams(Copyable, Movable):
+    comptime CGrid = Variant[Int, List[Float64]]
+    var Cs: Self.CGrid
+    var cv: LinearCV
+    var fit_intercept: Bool
+    var tol: Float64
+    var max_iter: Int
+    var class_weight: Optional[ClassWeight]
+    var n_jobs: Optional[Int]
+    var refit: Bool
+    var solver: String
+
+    def _grid(self) raises -> NDArray[DType.float64]:
+        var count = self.Cs[Int] if self.Cs.isa[Int]() else len(self.Cs[List[Float64]])
+        if count <= 0:
+            raise Error("ValueError: Cs must provide at least one candidate")
+        var grid = zeros[DType.float64](Shape(count))
+        for i in range(count):
+            var value: Float64
+            if self.Cs.isa[Int]():
+                value = pow_float64(10, -4 + Float64(i) * (8 / Float64(max(1, count - 1))))
+            else:
+                value = self.Cs[List[Float64]][i]
+            if not (value > 0):
+                raise Error("ValueError: all Cs must be positive")
+            grid.unsafe_set(i, value)
+        return grid^
+
+    def _model[dtype: DType, label_dtype: DType](self) raises -> LogisticRegression[dtype, label_dtype]:
+        return LogisticRegression[dtype, label_dtype](
+            fit_intercept=self.fit_intercept, tol=self.tol, max_iter=self.max_iter,
+            solver=self.solver, warm_start=True,
+        )
+
+
+@fieldwise_init
+struct _Fold[dtype: DType](Movable):
+    var path: NDArray[Self.dtype]
+    var scores: NDArray[Self.dtype]
+    var iterations: NDArray[DType.int32]
+
+
+@fieldwise_init
+struct _FoldSlot[dtype: DType](Movable):
+    var result: Optional[_Fold[Self.dtype]]
+    var error: Optional[String]
+
+
+def _targets(codes: IndexArray) raises -> List[Int]:
+    var result = List[Int](capacity=codes.size)
+    for i in range(codes.size):
+        result.append(Int(codes.unsafe_get(i)))
+    return result^
+
+
+def _fit_path_step[dtype: DType, label_dtype: DType](
+    mut model: LogisticRegression[dtype, label_dtype], X: NDArray[dtype], codes: IndexArray,
+    weights: NDArray[DType.float64], encoding: LabelEncoding[label_dtype], C: Float64,
+) raises:
+    var fitted = model._fit_native(X, _targets(codes), weights.copy(), encoding.n_classes(), C, 0)
+    model._install(fitted^, encoding.copy(), X.shape[1])
+
+
+def _fold_path[dtype: DType, label_dtype: DType](
+    X: NDArray[dtype], y: NDArray[label_dtype], codes: IndexArray, weights: NDArray[DType.float64],
+    encoding: LabelEncoding[label_dtype], split: IndexSplit, grid: NDArray[DType.float64],
+    params: LogisticRegressionCVParams,
+) raises -> _Fold[dtype]:
+    split.validate(X.shape[0])
+    if split.train.size == 0 or split.test.size == 0:
+        raise Error("ValueError: LogisticRegressionCV requires nonempty train and test indices")
+    var X_train = select_rows(X, split.train)
+    var X_test = select_rows(X, split.test)
+    var y_test = select_rows(y, split.test)
+    var codes_train = select_rows(codes, split.train)
+    var train_weights = select_rows(weights, split.train)
+    var test_weights = Optional(select_rows(weights, split.test))
+    var model = params._model[dtype, label_dtype]()
+    var features = X.shape[1]
+    var width = features + Int(params.fit_intercept)
+    var outputs = 1 if encoding.n_classes() == 2 else encoding.n_classes()
+    var path = zeros[dtype](Shape(grid.size, outputs, width))
+    var scores = zeros[dtype](Shape(grid.size))
+    var iterations = zeros[DType.int32](Shape(grid.size))
+    for i in range(grid.size):
+        _fit_path_step(model, X_train, codes_train, train_weights, encoding, grid.unsafe_get(i))
+        var score = accuracy(y_test, model.predict(X_test), test_weights)
+        if not isfinite(score):
+            raise Error("ValueError: LogisticRegressionCV requires finite validation scores")
+        scores.unsafe_set(i, score.cast[dtype]())
+        iterations.unsafe_set(i, model.n_iter_.unsafe_get(0))
+        for k in range(outputs):
+            var offset = (i * outputs + k) * width
+            for j in range(features):
+                path.unsafe_set(offset + j, model.coef_.unsafe_get(k * features + j))
+            if params.fit_intercept:
+                path.unsafe_set(offset + features, model.intercept_.unsafe_get(k))
+    return _Fold(path^, scores^, iterations^)
+
+
+struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = DType.int64](
+    Copyable, InputFeatureCount, NumericClassifierClasses,
+    ProbabilisticLinearClassifier, WeightedSupervisedEstimator,
+):
+    comptime Input = NDArray[Self.dtype]
+    comptime ClassLabelDType = Self.label_dtype
+    comptime Target = NDArray[Self.label_dtype]
+    comptime Prediction = Self.Target
+    comptime Decision = Self.Input
+    comptime Probabilities = Self.Input
+    comptime SampleWeight = Self.Input
+    comptime Params = LogisticRegressionCVParams
+
+    var _params: Self.Params
+    var _encoding: Optional[LabelEncoding[Self.label_dtype]]
+    var classes_: Self.Target
+    var coef_: Self.Input
+    var intercept_: Self.Input
+    var n_features_in_: Int
+    var Cs_: Self.Input
+    var C_: Float64
+    var l1_ratio_: Float64
+    var l1_ratios_: NDArray[DType.float64]
+    var coefs_paths_: Self.Input
+    var scores_: Self.Input
+    var n_iter_: NDArray[DType.int32]
+
+    def __init__(
+        out self, *, Cs: Int = 10, var cv: LinearCV = LinearCV(5),
+        fit_intercept: Bool = True, tol: Float64 = 1e-4, max_iter: Int = 100,
+        var class_weight: Optional[ClassWeight] = None, n_jobs: Optional[Int] = None,
+        refit: Bool = True, var solver: String = "lbfgs",
+    ) raises:
+        self = Self(Self.Params(
+            Cs, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^,
+        ))
+
+    def __init__(
+        out self, *, var Cs: List[Float64], var cv: LinearCV = LinearCV(5),
+        fit_intercept: Bool = True, tol: Float64 = 1e-4, max_iter: Int = 100,
+        var class_weight: Optional[ClassWeight] = None, n_jobs: Optional[Int] = None,
+        refit: Bool = True, var solver: String = "lbfgs",
+    ) raises:
+        self = Self(Self.Params(
+            Cs^, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^,
+        ))
+
+    def __init__(out self, var params: Self.Params) raises:
+        comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
+        comptime assert Self.label_dtype.is_integral() or Self.label_dtype.is_floating_point()
+        self._params = params^
+        self._encoding = None
+        self.classes_ = zeros[Self.label_dtype](Shape(0))
+        self.coef_ = zeros[Self.dtype](Shape(0, 0))
+        self.intercept_ = zeros[Self.dtype](Shape(0))
+        self.n_features_in_ = 0
+        self.Cs_ = zeros[Self.dtype](Shape(0))
+        self.C_ = 0
+        self.l1_ratio_ = 0
+        self.l1_ratios_ = zeros[DType.float64](Shape(0))
+        self.coefs_paths_ = zeros[Self.dtype](Shape(0, 0, 0, 0, 0))
+        self.scores_ = zeros[Self.dtype](Shape(0, 0, 0))
+        self.n_iter_ = zeros[DType.int32](Shape(0, 0, 0))
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self._params.copy()
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        self._params = params.copy()
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(self._params.copy())
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return Bool(self._encoding)
+
+    def get_classes(self) raises -> Self.Target:
+        self._check_fitted()
+        return self.classes_.copy()
+
+    def get_n_features_in(self) raises -> Int:
+        self._check_fitted()
+        return self.n_features_in_
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, None)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, Optional(compact_vector(sample_weight)))
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Float64,
+    ) raises -> ref[self] Self:
+        if X.ndim != 2:
+            raise Error("ValueError: LogisticRegressionCV requires a feature matrix")
+        self._fit(X, y, Optional(full[Self.dtype](Shape(X.shape[0]), sample_weight.cast[Self.dtype]())))
+        return self
+
+    def _fit(mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.Input]) raises:
+        ref params = self._params
+        if params.solver != "lbfgs":
+            raise Error("NotImplementedError: LogisticRegressionCV currently supports solver='lbfgs'")
+        if not (params.tol >= 0 and isfinite(params.tol)) or params.max_iter < 0:
+            raise Error("ValueError: LogisticRegressionCV requires finite tol >= 0 and max_iter >= 0")
+        var jobs = params.n_jobs.or_else(1)
+        if jobs == 0:
+            raise Error("ValueError: n_jobs must be nonzero")
+        if jobs < 0:
+            jobs = max(1, num_logical_cores() + 1 + jobs)
+        var grid = params._grid()
+        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
+            raise Error("ValueError: LogisticRegressionCV requires a nonempty feature matrix")
+        if (y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1)) or y.shape[0] != X.shape[0]:
+            raise Error("ValueError: LogisticRegressionCV requires one class label per sample")
+        check_finite(X, "X", "LogisticRegressionCV")
+        _check_numeric_labels(y)
+        var encoding = fit_labels(y, "LogisticRegressionCV")
+        var classes = encoding.n_classes()
+        if classes < 2:
+            raise Error("ValueError: LogisticRegressionCV requires at least two classes")
+        var codes = zeros[DType.int64](Shape(X.shape[0]))
+        for i in range(codes.size):
+            codes.unsafe_set(i, Int64(encoding.index(_label(y, i, 0))))
+        var weights = full[DType.float64](Shape(codes.size), 1)
+        _fit_weights(_targets(codes), encoding, sample_weight, params.class_weight, weights)
+        var splits = params.cv._classification_splits(codes)
+        if len(splits) == 0:
+            raise Error("ValueError: LogisticRegressionCV requires at least one split")
+
+        var folds = self._paths(X, y, codes, weights, encoding, splits, grid, min(jobs, len(splits)))
+        var n_folds = len(folds)
+        var features = X.shape[1]
+        var width = features + Int(params.fit_intercept)
+        var outputs = 1 if classes == 2 else classes
+        var paths = zeros[Self.dtype](Shape(n_folds, 1, grid.size, outputs, width))
+        var scores = zeros[Self.dtype](Shape(n_folds, 1, grid.size))
+        var iterations = zeros[DType.int32](Shape(n_folds, 1, grid.size))
+        var totals = zeros[Self.dtype](Shape(grid.size))
+        for f in range(n_folds):
+            ref fold = folds[f]
+            for i in range(fold.path.size):
+                paths.unsafe_set(f * fold.path.size + i, fold.path.unsafe_get(i))
+            for i in range(grid.size):
+                var index = f * grid.size + i
+                var score = fold.scores.unsafe_get(i)
+                scores.unsafe_set(index, score)
+                totals.unsafe_set(i, totals.unsafe_get(i) + score)
+                iterations.unsafe_set(index, fold.iterations.unsafe_get(i))
+
+        var best = _first_max(totals)
+        var public_grid = grid.astype[Self.dtype]()
+        var selected = Float64(public_grid.unsafe_get(best))
+        var average = zeros[DType.float64](Shape(outputs, width))
+        if not params.refit:
+            selected = 0
+        for f in range(n_folds):
+            ref fold = folds[f]
+            var candidate = best
+            if not params.refit:
+                candidate = _first_max(fold.scores)
+                selected += Float64(public_grid.unsafe_get(candidate)) / Float64(n_folds)
+            for i in range(average.size):
+                var slot = candidate * average.size + i
+                average.unsafe_set(i, average.unsafe_get(i) + Float64(fold.path.unsafe_get(slot)))
+
+        var coef = zeros[Self.dtype](Shape(outputs, features))
+        var intercept = zeros[Self.dtype](Shape(outputs))
+        for k in range(outputs):
+            for j in range(features):
+                var value = average.unsafe_get(k * width + j) / Float64(n_folds)
+                coef.unsafe_set(k * features + j, value.cast[Self.dtype]())
+            if params.fit_intercept:
+                var value = average.unsafe_get(k * width + features) / Float64(n_folds)
+                intercept.unsafe_set(k, value.cast[Self.dtype]())
+        if params.refit:
+            var model = params._model[Self.dtype, Self.label_dtype]()
+            model._install(_FittedCoefficients(coef^, intercept^, 0), encoding.copy(), features)
+            _fit_path_step(model, X, codes, weights, encoding, selected)
+            coef = model.coef_.copy()
+            intercept = model.intercept_.copy()
+
+        var labels = encoding.classes_array()
+        var ratios = zeros[DType.float64](Shape(1))
+        self._encoding = encoding^
+        self.classes_ = labels^
+        self.coef_ = coef^
+        self.intercept_ = intercept^
+        self.n_features_in_ = features
+        self.Cs_ = public_grid^
+        self.C_ = Float64(selected.cast[Self.dtype]())
+        self.l1_ratio_ = 0
+        self.l1_ratios_ = ratios^
+        self.coefs_paths_ = paths^
+        self.scores_ = scores^
+        self.n_iter_ = iterations^
+
+    def _paths(
+        self, X: Self.Input, y: Self.Target, codes: IndexArray, weights: NDArray[DType.float64],
+        encoding: LabelEncoding[Self.label_dtype], splits: List[IndexSplit],
+        grid: NDArray[DType.float64], workers: Int,
+    ) raises -> List[_Fold[Self.dtype]]:
+        var results = List[_Fold[Self.dtype]](capacity=len(splits))
+        ref params = self._params
+        if workers == 1:
+            for i in range(len(splits)):
+                results.append(_fold_path(X, y, codes, weights, encoding, splits[i], grid, params))
+            return results^
+
+        var slots = List[_FoldSlot[Self.dtype]](capacity=len(splits))
+        for _ in range(len(splits)):
+            slots.append(_FoldSlot[Self.dtype](None, None))
+        var output = slots.unsafe_ptr()
+
+        def work(fold: Int) {X, y, codes, weights, encoding, splits, grid, params, output}:
+            try:
+                output[unsafe_offset=fold].result = _fold_path(
+                    X, y, codes, weights, encoding, splits[fold], grid, params,
+                )
+            except error:
+                output[unsafe_offset=fold].error = String(error)
+
+        parallelize(work, len(splits), workers)
+        for i in range(len(slots)):
+            if slots[i].error:
+                raise Error(slots[i].error.value())
+            results.append(slots[i].result.take())
+        return results^
+
+    def _check_fitted(self) raises:
+        if not self.__sklearn_is_fitted__():
+            raise Error("NotFittedError: LogisticRegressionCV is not fitted")
+
+    def _decision_matrix(self, X: Self.Input) raises -> Self.Decision:
+        self._check_fitted()
+        check_predict_input(X, self.n_features_in_, "LogisticRegressionCV")
+        return linear_decision(X, self.coef_, self.intercept_)
+
+    def decision_function(self, X: Self.Input) raises -> Self.Decision:
+        var decision = self._decision_matrix(X)
+        return public_prediction(decision, decision.shape[1] == 1)
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        var decision = self._decision_matrix(X)
+        return self._encoding.value().labels_from_decision(decision)
+
+    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
+        return _probabilities(self._decision_matrix(X))
+
+    def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities:
+        return _log_probabilities(self.predict_proba(X))
+
+    def score(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        var prediction = self.predict(X)
+        _check_numeric_labels(y)
+        return accuracy(y, prediction, sample_weight)
+
+
+def _first_max[dtype: DType](values: NDArray[dtype]) -> Int:
+    var best = 0
+    for i in range(1, values.size):
+        if values.unsafe_get(i) > values.unsafe_get(best):
+            best = i
+    return best

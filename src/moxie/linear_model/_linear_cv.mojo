@@ -3,7 +3,7 @@
 from std.utils import Variant
 
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
-from moxie.model_selection._split import KFold
+from moxie.model_selection._split import KFold, StratifiedKFold
 
 
 struct LinearCV(Copyable, Movable):
@@ -32,6 +32,12 @@ struct LinearCV(Copyable, Movable):
     def from_cursor[C: SplitCursor & Deinitable](var cursor: C) raises -> Self:
         """Materialize folds from a native splitter with caller-supplied metadata."""
         return Self(_collect_splits(cursor^))
+
+    def _classification_splits(self, labels: IndexArray) raises -> List[IndexSplit]:
+        if self._value.isa[Int]():
+            var splitter = StratifiedKFold(self._value[Int])
+            return _collect_splits(splitter.split(labels.size, Optional(labels.copy())))
+        return self._splits(labels.size)
 
     def _splits(self, n_samples: Int) raises -> List[IndexSplit]:
         if self._value.isa[Self._Pairs]():

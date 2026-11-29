@@ -1,0 +1,221 @@
+"""Differential coverage for the default dense logistic CV path."""
+from pathlib import Path
+import subprocess
+import sys
+import warnings
+
+import numpy as np
+from sklearn import __version__ as support_version
+from sklearn.linear_model import _cd_fast
+from sklearn.utils import _array_api, fixes
+
+FAMILY = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(FAMILY / "tools"))
+from parity_io import case_line, load_pinned, parse_results, pinned_code, verify_reference
+
+LOGISTIC = "sklearn/linear_model/_logistic.py"
+LOSS = "sklearn/linear_model/_linear_loss.py"
+NEWTON = "sklearn/linear_model/_glm/_newton_solver.py"
+SPLIT = "sklearn/model_selection/_split.py"
+
+
+def oracle():
+    print(f"Pinned scikit-learn source hashes {verify_reference([LOGISTIC, LOSS, NEWTON, SPLIT])}")
+    print(f"Support wheel {support_version}")
+    # The locked support wheel predates these namespace and Cython spellings.
+    if not hasattr(_cd_fast, "enet_coordinate_descent_sparse"):
+        _cd_fast.enet_coordinate_descent_sparse = _cd_fast.sparse_enet_coordinate_descent
+    if not hasattr(_array_api, "_swapaxes"):
+        _array_api._swapaxes = lambda array, a, b, xp=None: np.swapaxes(array, a, b)
+    if not hasattr(_array_api, "_unravel_index"):
+        _array_api._unravel_index = lambda indices, shape, xp=None: np.unravel_index(indices, shape)
+    if not hasattr(fixes, "_is_gil_enabled"):
+        fixes._is_gil_enabled = sys._is_gil_enabled
+    loss = load_pinned(LOSS, register=True)
+    load_pinned(NEWTON, register=True)
+    split = load_pinned(SPLIT)
+    logistic = load_pinned(LOGISTIC)
+    logistic.check_cv = split.check_cv
+    assert logistic.LinearModelLoss is loss.LinearModelLoss
+    pinned_code(loss.LinearModelLoss.loss_gradient, LOSS)
+    pinned_code(split.StratifiedKFold._make_test_folds, SPLIT)
+    pinned_code(logistic._log_reg_scoring_path, LOGISTIC)
+    pinned_code(logistic._logistic_regression_path, LOGISTIC)
+    pinned_code(logistic.LogisticRegressionCV.fit, LOGISTIC)
+    return logistic.LogisticRegressionCV, split.StratifiedKFold
+
+
+def fixtures():
+    rng = np.random.default_rng(812)
+    for bits in (32, 64):
+        dtype = np.float32 if bits == 32 else np.float64
+        for classes in (2, 3, 5):
+            labels = np.array([-3, 8, 12, 40, 90])[:classes]
+            indices = rng.permutation(np.arange(73) % classes)
+            y = labels[indices]
+            X = (rng.normal(size=(y.size, 4)) + .35 * indices[:, None]).astype(dtype)
+            Z = rng.normal(size=(22, X.shape[1])).astype(dtype)
+            sw = rng.choice([0, .2, 1, 1.3, 2.5], y.size).astype(dtype)
+            for scenario in (
+                "defaults", "ordered", "nonrefit", "weighted", "balanced", "explicit",
+                "unpenalized", "no-intercept", "short-budget", "tie", "explicit-splits",
+            ):
+                params = dict(Cs=10, refit=scenario != "nonrefit",
+                              fit_intercept=scenario != "no-intercept",
+                              max_iter=1 if scenario == "short-budget" else 100,
+                              tol=1e-4 if scenario == "defaults" else 1e-7)
+                weights = sw if scenario in ("weighted", "balanced", "explicit") else None
+                sample_matrix, probe = X, Z
+                if scenario != "defaults":
+                    params["cv"] = 3
+                    params["Cs"] = [1., .04, .4]
+                if scenario == "unpenalized":
+                    params["Cs"] = [.1, np.inf]
+                if scenario == "explicit-splits":
+                    # One training fold omits the last class. Its columns still use
+                    # the global class domain, in sorted order.
+                    params["fit_intercept"] = False
+                    params["cv"] = [
+                        (np.flatnonzero(indices != classes - 1),
+                         np.flatnonzero(indices == classes - 1)),
+                        (np.arange(37, y.size), np.arange(37)),
+                    ]
+                if scenario == "balanced":
+                    params["class_weight"] = "balanced"
+                if scenario == "explicit":
+                    params["class_weight"] = {-3: 1.7}
+                if scenario == "tie":
+                    sample_matrix, probe = np.zeros_like(X), np.zeros_like(Z)
+                    params["fit_intercept"] = False
+                target = y[:, None] if scenario == "weighted" else y
+                yield f"{bits}-{classes}-{scenario}", bits, params, sample_matrix, target, probe, weights
+
+
+def rejections(estimator, lines):
+    """Verify invalid input is rejected by both implementations."""
+    X = np.arange(24.0).reshape(12, 2)
+    y = np.arange(12) % 2
+    base = dict(Cs=3, cv=3, tol=1e-4, max_iter=100)
+    rejected = set()
+    for ident, updates, arrays in (
+        ("Cs-count", {"Cs": 0}, {}),
+        ("negative-tol", {"tol": -1.0}, {}),
+        ("one-class", {}, {"y": np.zeros_like(y)}),
+        ("fold-count", {"cv": 13}, {}),
+        ("weight-length", {}, {"sw": np.ones(11)}),
+        ("nonfinite-X", {}, {"X": np.full_like(X, np.inf)}),
+    ):
+        params = base | updates
+        data = dict(X=X, y=y, Z=X) | arrays
+        try:
+            estimator(**params, use_legacy_attributes=False).fit(
+                data["X"], data["y"], sample_weight=data.get("sw"),
+            )
+        except ValueError:
+            rejected.add(ident)
+        else:
+            raise AssertionError(f"Reference accepted invalid case {ident}")
+        lines.append(case_line(ident, 64, {
+            "count": params["Cs"], "folds": params["cv"], "tol": params["tol"],
+            "max_iter": params["max_iter"], "class_weight": "none", "refit": 1, "intercept": 1,
+        }, data))
+    return rejected
+
+
+def check_boundary_score(actual, reference, X, y, test):
+    """Check the one sign flip near zero without relaxing any other fold score."""
+    fold, candidate, n_cs = 2, 1, 10
+    paths = [result["path"].reshape(5, 1, n_cs, 1, -1) for result in (actual, reference)]
+    scores = [result["scores"].reshape(5, n_cs).copy() for result in (actual, reference)]
+    decisions = []
+    for path, score in zip(paths, scores, strict=True):
+        coef = path[fold, 0, candidate, 0]
+        decision = X[test].astype(np.float64) @ coef[:-1] + coef[-1]
+        labels = np.where(decision > 0, reference["classes"][1], reference["classes"][0])
+        np.testing.assert_allclose(score[fold, candidate], np.mean(labels == y[test]), atol=3e-7)
+        decisions.append(decision)
+        score[fold, candidate] = 0
+    changed = (decisions[0] > 0) != (decisions[1] > 0)
+    assert np.count_nonzero(changed) <= 1
+    for decision in decisions:
+        assert np.all(np.abs(decision[changed]) < 1e-3)
+    np.testing.assert_allclose(*scores, rtol=0, atol=3e-7)
+
+
+def main(binary):
+    estimator, stratified_folds = oracle()
+    lines, expected = [], {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for ident, bits, params, X, y, Z, sw in fixtures():
+            arrays = dict(X=X, y=y, Z=Z)
+            if sw is not None:
+                arrays["sw"] = sw
+            native_params = dict(refit=int(params["refit"]), intercept=int(params["fit_intercept"]),
+                                 max_iter=params["max_iter"], tol=params["tol"],
+                                 class_weight="explicit" if isinstance(params.get("class_weight"), dict)
+                                 else params.get("class_weight", "none"),
+                                 count=params["Cs"] if isinstance(params["Cs"], int) else 10)
+            if not isinstance(params["Cs"], int):
+                arrays["Cs"] = params["Cs"]
+            if isinstance(params.get("cv"), int):
+                native_params["folds"] = params["cv"]
+            elif "cv" in params:
+                for suffix, (train, test) in zip(("a", "b"), params["cv"], strict=True):
+                    arrays[f"train_{suffix}"] = train
+                    arrays[f"test_{suffix}"] = test
+            lines.append(case_line(ident, bits, native_params, arrays))
+            model = estimator(**params, use_legacy_attributes=False).fit(X, y, sample_weight=sw)
+            if ident == "32-2-defaults":
+                _, test = list(stratified_folds(5).split(X, y))[2]
+                boundary = (X, y, test)
+            expected[ident] = dict(
+                Cs=model.Cs_, C=model.C_, classes=model.classes_, coef=model.coef_,
+                intercept=model.intercept_, path=model.coefs_paths_.ravel(),
+                scores=model.scores_.ravel(), iterations=model.n_iter_.ravel(),
+                decision=model.decision_function(Z), predictions=model.predict(Z),
+                probability=model.predict_proba(Z), score=model.score(X, y, sample_weight=sw),
+            )
+        rejected = rejections(estimator, lines)
+
+    fixtures_file = binary.with_suffix(".txt")
+    fixtures_file.write_text("\n".join(lines) + "\n")
+    actual = parse_results(subprocess.check_output([binary, fixtures_file], text=True))
+    assert actual.keys() == expected.keys() | rejected
+    for ident in rejected:
+        assert actual[ident]["error"].startswith("ValueError:"), (ident, actual[ident])
+    maximum = {}
+    for ident, oracle_result in expected.items():
+        result = actual[ident]
+        assert result.keys() == oracle_result.keys(), (ident, result)
+        bits = int(ident.split("-")[0])
+        for field, value in oracle_result.items():
+            if ident == "32-2-defaults" and field == "scores":
+                check_boundary_score(result, oracle_result, *boundary)
+                continue
+            if field == "iterations" and not ident.endswith(("-short-budget", "-tie")):
+                assert result[field].shape == value.shape, ident
+                assert np.all((result[field] >= 0) & (result[field] <= 100)), ident
+                continue
+            atol = 0
+            if field in ("Cs", "C", "scores", "score"):
+                atol = 3e-7 if bits == 32 else 3e-12
+            if field in ("coef", "intercept", "path", "decision", "probability"):
+                atol = {"coef": 1e-3, "intercept": 1e-3, "path": 3e-3, "decision": 2e-3,
+                        "probability": 4e-4}[field] if bits == 32 else 2e-5
+                if ident.endswith("-short-budget"):
+                    atol = 4e-5
+                if field == "path" and ident.endswith("-defaults"):
+                    atol = 8e-3 if bits == 32 else 3e-3
+            np.testing.assert_allclose(result[field], value, rtol=1e-12, atol=atol,
+                                       err_msg=f"{ident} {field}")
+            finite = np.isfinite(value)
+            if np.any(finite):
+                difference = np.abs(np.asarray(result[field])[finite] - np.asarray(value)[finite])
+                maximum[field] = max(maximum.get(field, 0), float(difference.max()))
+    print(f"PASS: {len(expected)} dense LogisticRegressionCV fits and {len(rejected)} rejections")
+    print(f"Maximum absolute errors {maximum}")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

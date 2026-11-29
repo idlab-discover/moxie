@@ -48,8 +48,8 @@ coefficients and predictions, as does this pinned reference; LinearRegression
 preserves the target rank. Integer-valued numeric classifier labels only.
 
 Unfinished dense work includes RidgeCV/RidgeClassifierCV,
-multi-task paths, coordinate CV, SGD/Perceptron, LogisticRegressionCV and
-remaining family algorithms. The residual and Gram coordinate engines are consumed by
+multi-task paths, coordinate CV, SGD/Perceptron, the remaining
+[LogisticRegressionCV options](../algorithms/logistic_cv/docs/api.md) and other family algorithms. The residual and Gram coordinate engines are consumed by
 ElasticNet/Lasso (see algorithms/elastic_net/docs/scope.md). Smooth and SGD
 engine directories still contain prerequisite probes, not functioning solvers. CV validation belongs to model_selection; shared
 `our_rand_r` belongs to Moxie. These gaps are not sparse deferrals and the

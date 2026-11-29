@@ -250,6 +250,50 @@ def test_standard_scaler_weighted_table[dtype: DType]() raises:
     assert_equal(model.n_samples_seen_.value(), 4.0)
 
 
+def test_standard_scaler_partial_fit_table[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(2, 2))
+    X.unsafe_set(2, 8)
+    var weights = zeros[dtype](Shape(2))
+    weights.unsafe_set(0, 1)
+    weights.unsafe_set(1, 3)
+    var table = ColumnTable(X, ["left", "right"])
+    var model = StandardScaler[dtype]()
+    _ = model.partial_fit(table)
+    _ = model.partial_fit(table, sample_weight=weights)
+    assert_equal(model.get_feature_names_out(), ["left", "right"])
+    assert_equal(model.n_samples_seen_.value(), 6.0)
+
+    var reordered = ColumnTable(X, ["right", "left"])
+    with assert_raises(contains="feature names must match"):
+        _ = model.partial_fit(reordered, sample_weight=2.0)
+    var invalid = zeros[dtype](Shape(1))
+    with assert_raises(contains="sample_weight.shape"):
+        _ = model.partial_fit(table, sample_weight=invalid)
+    assert_equal(model.n_samples_seen_.value(), 6.0)
+    assert_equal(model.get_feature_names_out(), ["left", "right"])
+
+    _ = model.partial_fit(table, sample_weight=2.0)
+    assert_equal(model.n_samples_seen_.value(), 10.0)
+    _ = model.partial_fit(X)
+    assert_equal(model.get_feature_names_out(), ["left", "right"])
+    _ = model.fit(reordered)
+    assert_equal(model.get_feature_names_out(), ["right", "left"])
+    assert_equal(model.n_samples_seen_.value(), 2.0)
+
+    var positional = StandardScaler[dtype]()
+    _ = positional.partial_fit(X)
+    _ = positional.partial_fit(table, sample_weight=weights)
+    assert_equal(positional.get_feature_names_out(), ["x0", "x1"])
+
+    var unfitted = StandardScaler[dtype]()
+    with assert_raises(contains="sample_weight.shape"):
+        _ = unfitted.partial_fit(table, sample_weight=invalid)
+    assert_false(unfitted.__sklearn_is_fitted__())
+    assert_false(Bool(unfitted.feature_names_in_))
+    _ = unfitted.partial_fit(reordered, sample_weight=weights)
+    assert_equal(unfitted.get_feature_names_out(), ["right", "left"])
+
+
 def test_standard_scaler_requests[dtype: DType]() raises:
     def resolve_fit[P: FitMetadataRequestProvider](
         model: P, metadata: Dict[String, Float64]
@@ -563,6 +607,8 @@ def main() raises:
     test_standard_scaler_lifecycle_errors[DType.float64]()
     test_standard_scaler_weighted_table[DType.float32]()
     test_standard_scaler_weighted_table[DType.float64]()
+    test_standard_scaler_partial_fit_table[DType.float32]()
+    test_standard_scaler_partial_fit_table[DType.float64]()
     test_standard_scaler_requests[DType.float32]()
     test_standard_scaler_requests[DType.float64]()
     test_standard_scaler_copy_requests[DType.float32]()

@@ -138,6 +138,21 @@ labeled table, or `fit_transform_output` for the container selected by
 var scaled = scaler.fit_transform_table(training, sample_weight=row_weights)
 ```
 
+`StandardScaler.partial_fit` also accepts matrix-backed tables and an optional
+target. Omit `sample_weight` for uniform weights, pass an `NDArray[dtype]` with
+one weight per row, or pass a scalar `Float64` to broadcast without allocating
+a weight vector. The first batch determines whether feature names are stored.
+Later named batches must match the stored names in order. Calls can mix named
+tables and positional matrices without changing the initial naming convention.
+The native API accepts those calls silently, where sklearn emits a warning.
+A fresh `fit` replaces both the accumulated statistics and the names.
+
+```mojo
+var online = StandardScaler()
+online.partial_fit(first_batch)
+online.partial_fit(next_batch, sample_weight=next_weights)
+```
+
 ## Transform copy requests
 
 `StandardScaler.set_transform_request(copy=...)` and

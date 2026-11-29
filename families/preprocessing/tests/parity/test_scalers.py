@@ -663,6 +663,34 @@ emit("transformed", labeled.values())
         expect(tag, 'transformed', fitted.to_numpy(), dtype=dt)
         callback_orders[tag].extend(['names_in', 'names_out'])
 
+        tag = f'std_partial_fit_table_{dt.__name__}'
+        callback_orders[tag] = []
+        batches = np.array([[0, 8], [2, 6], [4, 4], [6, 2]], dtype=dt)
+        weights = np.array([1, 3], dtype=dt)
+        target = y[2:]
+        d.case(tag, f"""
+var first = ColumnTable({d.input(batches[:2])}, ["width", "height"])
+var second = ColumnTable({d.input(batches[2:])}, ["width", "height"])
+var model = StandardScaler[{MOJO[dt]}]()
+_ = model.partial_fit(first)
+_ = model.set_lifecycle_callbacks(observe_lifecycle[{MOJO[dt]}, "table"])
+_ = model.partial_fit(second, Optional({d.input(target)}), sample_weight={d.input(weights)})
+emit_names("names_in", model.feature_names_in_.value())
+emit_count("count", model.n_samples_seen_)
+emit("variance", model.var_.value())
+emit("transformed", model.transform_table(second).values())
+""")
+        frame = pd.DataFrame(batches, columns=['width', 'height'])
+        model = P.StandardScaler()
+        model.partial_fit(frame.iloc[:2])
+        model.set_callbacks(Observer('table', tag, lifecycle=True))
+        model.partial_fit(frame.iloc[2:], target, sample_weight=weights)
+        expect(tag, 'names_in', list(model.feature_names_in_), 'names')
+        expect(tag, 'count', model.n_samples_seen_, 'count', batches.shape[1])
+        expect(tag, 'variance', model.var_, 'optional')
+        expect(tag, 'transformed', model.transform(frame.iloc[2:]), dtype=dt)
+        callback_orders[tag].extend(['names_in', 'count', 'count_scalar', 'count_integer', 'variance'])
+
 # Errors and lifecycle edge cases.
 err = {
     'inf': ('var s = StandardScaler()\ns.fit({inf})', ValueError),

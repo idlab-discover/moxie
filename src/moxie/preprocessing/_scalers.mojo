@@ -713,6 +713,46 @@ struct StandardScaler[dtype: DType = DType.float64](
         self._partial[ImmStaticOrigin](X, None, not self._state, scalar_weight=sample_weight)
         return self
 
+    def _partial_fit_table[weight_origin: ImmOrigin](
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target], *,
+        sample_weight: Optional[ImmPointer[Self.FitWeight, weight_origin]] = None,
+        scalar_weight: Optional[Float64] = None,
+    ) raises:
+        ref values = X.values()
+        var reset = not self._state
+        var names: Optional[List[String]] = None
+        if reset:
+            names = X.schema().names.copy()
+        else:
+            _check_table_names(X, self.feature_names_in_)
+        self._partial[weight_origin](
+            values, y, reset, sample_weight=sample_weight,
+            scalar_weight=scalar_weight, feature_names=names^,
+        )
+
+    def partial_fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Update from a numeric table, checking names against the initial batch."""
+        self._partial_fit_table[ImmStaticOrigin](X, y)
+        return self
+
+    def partial_fit[origin: MutOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, ref[weight_origin] sample_weight: Self.FitWeight,
+    ) raises -> ref[self] Self:
+        """Update from a numeric table with one weight per row."""
+        self._partial_fit_table[weight_origin](X, y, sample_weight=Pointer(to=sample_weight))
+        return self
+
+    def partial_fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, sample_weight: Float64,
+    ) raises -> ref[self] Self:
+        """Update from a numeric table with a scalar weight broadcast logically."""
+        self._partial_fit_table[ImmStaticOrigin](X, y, scalar_weight=sample_weight)
+        return self
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)

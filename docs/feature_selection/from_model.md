@@ -88,23 +88,29 @@ importances in that dtype.
 ### Least-angle regressors
 
 Wrap `Lars` in `LarsImportance` or `LassoLars` in `LassoLarsImportance`.
-Both adapters work with SelectFromModel, RFE, and
+For models that choose the regularization parameter by cross-validation, wrap
+`LarsCV` in `LarsCVImportance` or `LassoLarsCV` in `LassoLarsCVImportance`.
+All four adapters work with SelectFromModel, RFE, and
 `RFECV[DenseSupervisedCV[Adapter, Adapter.dtype]]`. The model and selector
 share the Float32 or Float64 dtype. Specify the model's dtype when
 constructing it, for example `LarsImportance(Lars[DType.float64]())`.
 The adapters return owned coefficients with the estimator's vector or
 matrix shape through `"auto"` and `"coef_"`.
-Lars defaults to mean importance. LassoLars defaults to `1e-5`.
+Lars and LarsCV default to mean importance. LassoLars and LassoLarsCV default
+to `1e-5`. The CV models take a single target and keep their own fold
+configuration when RFECV fits them within its outer folds. Use `LinearCV` for
+the inner folds and `SequentialCV` for the outer folds.
 Fitting is unweighted. Passing `sample_weight` to fit raises a `ValueError`.
 RFE and RFECV accept a typed weight array when scoring R².
 Use `.model` to access the underlying model in an owned fitted adapter.
 
 After assembling `builds/deps`, run
 `python tests/feature_selection/parity_least_angle_importance.py` in the pinned
-oracle environment. The runner checks Lars with a vector target and LassoLars
-with multiple targets in both dtypes. It compares masks and rankings exactly,
-and checks coefficients, predictions, weighted scores, and serial and parallel
-RFECV. Numerical tolerances account for solver and reduction rounding
+oracle environment. The runner checks Lars, LarsCV, and LassoLarsCV with a
+vector target and LassoLars with multiple targets in both dtypes. It compares
+masks and rankings exactly, and checks selected alphas, coefficients,
+predictions, weighted scores, and serial and parallel RFECV.
+Numerical tolerances account for solver and reduction rounding
 with `rtol=5e-5, atol=3e-6` for Float32 and `rtol=1e-9, atol=1e-10` for Float64.
 
 ### Multi-task regressors

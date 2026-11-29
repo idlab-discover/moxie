@@ -157,7 +157,9 @@
             "ForestImportance": "moxie.feature_selection._forest_importance",
             "DecisionTreeClassifierImportance": "moxie.feature_selection._tree_importance",
             "LinearSVCImportance": "moxie.feature_selection._linear_svc_importance",
+            "LarsCVImportance": "moxie.feature_selection._least_angle_importance",
             "LarsImportance": "moxie.feature_selection._least_angle_importance",
+            "LassoLarsCVImportance": "moxie.feature_selection._least_angle_importance",
             "LassoLarsImportance": "moxie.feature_selection._least_angle_importance",
             "MultiTaskElasticNetImportance": "moxie.feature_selection._multitask_importance",
             "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",
@@ -679,7 +681,9 @@
             "ElasticNetParams": "moxie.linear_model._coordinate_descent",
             "Lasso": "moxie.linear_model._coordinate_descent",
             "LassoParams": "moxie.linear_model._coordinate_descent",
+            "LarsCV": "moxie.linear_model._lars_cv",
             "Lars": "moxie.linear_model._lars_estimator",
+            "LassoLarsCV": "moxie.linear_model._lars_cv",
             "LassoLars": "moxie.linear_model._lars_estimator",
             "LeastAngleParams": "moxie.linear_model._lars_estimator",
             "MultiTaskElasticNet": "moxie.linear_model._multitask",
@@ -701,6 +705,9 @@
         },
         "moxie.linear_model._coordinate_descent": {
           "file": "src/moxie/linear_model/_coordinate_descent.mojo"
+        },
+        "moxie.linear_model._lars_cv": {
+          "file": "src/moxie/linear_model/_lars_cv.mojo"
         },
         "moxie.linear_model._lars_estimator": {
           "file": "src/moxie/linear_model/_lars_estimator.mojo"

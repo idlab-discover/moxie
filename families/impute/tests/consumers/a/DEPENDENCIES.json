@@ -29,6 +29,9 @@
             "UnsupervisedEstimator": "moxie.base",
             "clone": "moxie.base"
           },
+          "moxie.compose": {
+            "ColumnTable": "moxie.compose._table"
+          },
           "moxie.utils": {
             "FittedState": "moxie.utils.validation",
             "check_is_fitted": "moxie.utils.validation"
@@ -44,6 +47,9 @@
       "modules": {
         "moxie._categorical": {
           "file": "src/moxie/_categorical.mojo"
+        },
+        "moxie.compose._table": {
+          "file": "src/moxie/compose/_table.mojo"
         },
         "moxie._feature_metadata": {
           "file": "src/moxie/_feature_metadata.mojo"

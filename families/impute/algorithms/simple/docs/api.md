@@ -74,9 +74,8 @@ The record lists the original zero-based indices or the names passed to
 `fit_named`, in column order. The native list uses comma-separated labels.
 scikit-learn emits this diagnostic on transform. Moxie records it once per
 fit so callers can inspect it after either `fit` or `fit_transform`.
-String imputation still exposes retained columns through
-`get_feature_names_out()`. `set_output` and Python metadata routing
-are unavailable.
+String imputation exposes retained columns through `get_feature_names_out()`.
+Python metadata routing is unavailable.
 
 The [floating parity runner](../tests/parity.py) checks `copy=False` against
 writable NumPy inputs in both dtypes, including independent native outputs
@@ -86,6 +85,34 @@ transform warning. It checks the native `ValueError` on an entirely flagged
 retained column, where the pinned reference raises `IndexError`. The
 [string parity runner](../tests/string_parity.py) checks retained empty
 most-frequent columns and the reference's numeric-zero fill.
+
+## Labeled output
+
+Floating `SimpleImputer` implements the shared `LabeledTransformer` trait.
+Call `fit_transform_table(X)` or `transform_table(X)` to receive an owned
+`ColumnTable` in the model's dtype. These methods select the result type at
+the call site in place of scikit-learn's runtime `set_output` setting. A
+dense `ColumnTable` input to `fit_transform_table` records its names.
+Later table inputs must match those names in order. With array input, output
+uses the names from `fit_named` or generates `x0`, `x1`, and so on.
+Dropped features are omitted and indicator columns follow the imputed values
+in fitted order.
+
+Native tables have positional rows and require unique output names. An
+indicator name that collides with a retained feature name raises `ValueError`.
+Mixed-storage tables are rejected by the dense overloads. Use the categorical
+adapters for selections from mixed tables.
+
+With the locked toolchain and pandas installed for the reference check, run
+from the repository root:
+
+```sh
+simple=families/impute/algorithms/simple
+mkdir -p builds/impute-labeled
+python shared/assembly/tools/assemble_family.py --consumer "$simple" --lock "$simple/DEPENDENCIES.json" --output "$simple/builds/deps"
+mojo build -O3 --fp-mode=contract=off -I "$simple/builds/deps" "$simple/tests/integration/labeled_output.mojo" -o builds/impute-labeled/labeled_output
+python "$simple/tests/integration/labeled_output_parity.py" builds/impute-labeled/labeled_output
+```
 
 ## Indicators for typed categorical columns
 

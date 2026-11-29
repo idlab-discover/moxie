@@ -560,10 +560,10 @@ the labeled result. For example, the pipeline above returns an LDA
 `ColumnTable` with component names from these methods. Callers select labeled
 output through the method name so the return type is known at compile time.
 
-For a prefix with `TransformCopyRequestProvider` and a final transform
-without a copy request, both inference projection methods accept a
-`metadata: Dict[String, Bool]`. The dictionary enables routing for that call.
-Set the request on the prefix and supply the matching key.
+When a prefix implements `TransformCopyRequestProvider`, the pipeline can route
+its `copy` request through `metadata: Dict[String, Bool]`. With LDA as the final
+estimator, both `transform` and `transform_table` accept this dictionary for
+the immediate prefix.
 
 ```mojo
 _ = pipe.transformer.set_transform_request(copy=String("scaler_copy"))
@@ -571,10 +571,24 @@ var labeled_query = pipe.transform_table(X_query, metadata={"scaler_copy": False
 var predictions_with_metadata = pipe.predict(X_query, metadata={"scaler_copy": False})
 ```
 
-The same dictionary routes the prefix's `copy` request through `predict`,
-`predict_proba`, `predict_log_proba` and `decision_function` when the final
-estimator supports the corresponding method. The final estimator receives
-the transformed features.
+For dense `transform`, the final step can itself be a supervised projection
+pipeline. Pass all copy keys to the outermost `transform` call. Distinct aliases
+allow different values for each prefix, and a shared key reaches every prefix
+that requests it. The pipeline validates all keys before applying any transform.
+
+```mojo
+var nested = make_pipeline(
+    StandardScaler(), StandardScaler(), LinearDiscriminantAnalysis(n_components=2),
+)
+_ = nested.fit(X, y)
+_ = nested.transformer.set_transform_request(copy=String("outer_copy"))
+_ = nested.estimator.transformer.set_transform_request(copy=String("inner_copy"))
+var projected = nested.transform(X_query, metadata={"outer_copy": True, "inner_copy": False})
+```
+
+`predict`, `predict_proba`, `predict_log_proba` and `decision_function` accept
+the dictionary for the immediate prefix when the final estimator supports the
+corresponding method.
 
 A request of `True` uses the standard key `"copy"`. An empty dictionary uses
 the ordinary method. Supplying `"copy"` with an unset request raises

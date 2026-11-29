@@ -208,11 +208,13 @@ def composition_features(n):
             + (np.sin((i * 31 + j * 17) * 12.9898) + 0.5 * np.cos((i * 7 + j) * 3.1)) * (j + 1))
 
 
-def check_pipeline_projection(output, *, routed=False):
-    """Compare labeled projections with pandas output and a fixed sign per axis."""
+def check_pipeline_projection(output, *, routed=False, nested=False):
+    """Compare projection values and component names with pinned pandas output."""
     columns = {}
     projections = {}
     prefix = 'routed_projection' if routed else 'projection'
+    if nested:
+        prefix = 'nested_copy_projection'
     for line in output.splitlines():
         if line.startswith(f'{prefix}_column '):
             _, dtype, split, name = line.split()
@@ -231,18 +233,31 @@ def check_pipeline_projection(output, *, routed=False):
     for dtype, tolerance in [(np.float64, 1e-10), (np.float32, 2e-5)]:
         features = X.astype(dtype)
         scaler = ORACLE['data'].StandardScaler()
-        pipe = ORACLE['pipeline'].make_pipeline(scaler,
-                                                DA.LinearDiscriminantAnalysis(n_components=2))
+        make_pipeline = ORACLE['pipeline'].make_pipeline
+        lda = DA.LinearDiscriminantAnalysis(n_components=2)
+        if nested:
+            inner = ORACLE['data'].StandardScaler()
+            pipe = make_pipeline(scaler, make_pipeline(inner, lda))
+        else:
+            pipe = make_pipeline(scaler, lda)
         pipe.set_output(transform='pandas')
         if routed:
             weights = (1 + np.arange(45) % 7).astype(dtype)
             with config_context(enable_metadata_routing=True):
                 scaler.set_fit_request(sample_weight='training_weight')
                 train = pipe.fit_transform(features[:45], y, training_weight=weights)
+        elif nested:
+            pipe.fit(features[:45], y)
+            train = pipe.transform(features[:45])
         else:
             train = pipe.fit_transform(features[:45], y)
         if routed:
             query = pipe.transform(features[45:])
+        elif nested:
+            with config_context(enable_metadata_routing=True):
+                scaler.set_transform_request(copy='outer_copy')
+                inner.set_transform_request(copy='inner_copy')
+                query = pipe.transform(features[45:], outer_copy=True, inner_copy=False)
         else:
             with config_context(enable_metadata_routing=True):
                 scaler.set_transform_request(copy='scaler_copy')
@@ -259,7 +274,8 @@ def check_pipeline_projection(output, *, routed=False):
                                        err_msg=f'{dtype.__name__} {split} projection')
             errors[f'{dtype.__name__}/{split}'] = float(np.max(np.abs(actual - expected)))
     mode = 'routed fit weights' if routed else 'routed query copy'
-    print(f'PASS: pinned sklearn scaler → LDA labeled projection ({mode}), four comparisons (max errors {errors})')
+    steps = 'scaler → scaler → LDA' if nested else 'scaler → LDA'
+    print(f'PASS: pinned sklearn {steps} projection ({mode}), four comparisons (max errors {errors})')
 
 
 def check_pipeline_routed_fit(output):
@@ -623,6 +639,7 @@ def main():
     output = subprocess.check_output([str(composition), '--composition-parity'], text=True)
     check_pipeline_projection(output)
     check_pipeline_projection(output, routed=True)
+    check_pipeline_projection(output, nested=True)
     check_pipeline_routed_fit(output)
     check_pipeline_routed_inference(output)
     check_pipeline_routed_scores(output)

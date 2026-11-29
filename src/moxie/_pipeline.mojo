@@ -5,7 +5,7 @@ from numojo import NDArray
 from std.collections import Set
 from std.iter import downcast
 from moxie.base import (
-    BaseEstimator, FitTransformer, LabeledTransform, TransformerMixin,
+    BaseEstimator, FitTransformer, LabeledTransform, Predictor, TransformerMixin,
     TransformOutputProvider, clone,
 )
 from moxie.metadata_routing import (
@@ -142,6 +142,29 @@ def require_nonempty_pipeline(count: Int) raises:
 def check_union_rows(expected: Int, actual: Int) raises:
     if expected < 0 or actual != expected:
         raise Error("ValueError: union branches must preserve sample count")
+
+
+trait _PredictCopyRoutingPipeline(Predictor):
+    def predict(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Prediction:
+        ...
+
+    def _resolve_predict_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+    def _predict_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction:
+        ...
+
+    def _predict_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction:
+        ...
 
 
 trait _ProjectionCopyRoutingPipeline(TransformerMixin):

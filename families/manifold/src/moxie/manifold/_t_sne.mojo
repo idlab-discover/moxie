@@ -1378,6 +1378,25 @@ def _float64_matrix[dtype: DType](X: NDArray[dtype]) raises -> NDArray[DType.flo
     return wide^
 
 
+@fieldwise_init
+struct _SquaredDiscreteNeighborDistance[M: DenseMetric & Deinitable](DenseMetric):
+    comptime dtype = Self.M.dtype
+    var metric: Self.M
+    var round_distance: Bool
+
+    def validate_features(self, n_features: Int) raises:
+        self.metric.validate_features(n_features)
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        var distance = self.metric.distance(x, i, y, j)
+        if self.round_distance:
+            distance = Float64(distance.cast[Self.dtype]())
+        # The square preserves ranking and can be stored directly for perplexity.
+        return distance * distance
+
+
 def _neighbor_probabilities[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     perplexity: Float64, verbose: Int = 0, *, n_jobs: Optional[Int] = None,
@@ -1402,16 +1421,31 @@ def _neighbor_probabilities[dtype: DType](
         )
     var boolean_distance = _weighted_boolean_distance(name, options)
     if boolean_distance:
-        return _metric_neighbor_probabilities(boolean_distance.value(), X, False, perplexity, verbose, workers)
+        return _metric_neighbor_probabilities(
+            _SquaredDiscreteNeighborDistance(boolean_distance.value().copy(), False),
+            X, False, perplexity, verbose, workers, distance_is_squared=True,
+        )
     var hamming = _weighted_hamming(name, options)
     if hamming:
-        return _metric_neighbor_probabilities(hamming.value(), X, False, perplexity, verbose, workers)
+        return _metric_neighbor_probabilities(
+            _SquaredDiscreteNeighborDistance(hamming.value().copy(), jobs > 1),
+            X, False, perplexity, verbose, workers, distance_is_squared=True,
+        )
     var precomputed = name == "precomputed"
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)
     var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
     var tree_eligible = X.shape[1] <= 15 and k < X.shape[0] // 2
     var kernel = _metric("euclidean" if precomputed else name, options, allow_covariance=tree_eligible)
+    if name in ["hamming", "jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule"]:
+        # SciPy's parallel boolean path uses Float64 after bool conversion.
+        # Parallel Hamming uses the input dtype unless BallTree is selected.
+        var round_distance = name == "hamming" and jobs > 1 and not tree_eligible
+        var allow_nan = kernel.allows_undefined()
+        return _metric_neighbor_probabilities(
+            _SquaredDiscreteNeighborDistance(kernel^, round_distance), X,
+            False, perplexity, verbose, workers, allow_nan=allow_nan, distance_is_squared=True,
+        )
     if name == "haversine":
         comptime if dtype == DType.float32:
             if tree_eligible:

@@ -1062,6 +1062,84 @@ def barnes_hut_correlation_checks(reference):
     return checks
 
 
+def barnes_hut_discrete_metric_checks(reference):
+    source("sklearn/metrics/_pairwise_distances_reduction/_dispatcher.py")
+    source("sklearn/neighbors/_ball_tree.pyx.tp")
+    rng = np.random.RandomState(99)
+    wide = rng.randint(-1, 2, size=(36, 23)) * rng.uniform(1, 4, size=(36, 23))
+    weights = rng.uniform(0.1, 4, size=wide.shape[1])
+    weights[0] = 0
+    hamming_rng = np.random.RandomState(81)
+    numeric = hamming_rng.randint(-2, 3, size=wide.shape)
+    hamming_weights = hamming_rng.uniform(0.2, 2, size=wide.shape[1])
+    hamming_weights[0] = 0
+    # Four groups of nine. The prefix separates groups by at least five
+    # mismatches, so the eight selected neighbors belong to one group.
+    prefixes = np.repeat([[0, 0], [0, 1], [1, 0], [1, 1]], 5, axis=1)
+    tails = (np.arange(9)[:, None] >> np.arange(4)) & 1
+    narrow = np.column_stack((np.repeat(prefixes, 9, axis=0), np.tile(tails, (4, 1))))
+    init = rng.normal(scale=0.1, size=(len(wide), 2)).astype(np.float32)
+
+    boolean_metrics = ("jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule")
+    cases = [("hamming", narrow, None, 2.5, "ball_tree")]
+    for metric in ("hamming", *boolean_metrics):
+        # Discrete unweighted distances can tie. The full neighborhood
+        # isolates precision from the reference's cutoff tie ordering.
+        values, feature_weights = (numeric, hamming_weights) if metric == "hamming" else (wide, weights)
+        cases.append((metric, values, None, 12, "brute"))
+        cases.append((metric, values, feature_weights, 4, "brute"))
+
+    checks = 0
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", category=DataConversionWarning, message="Data was converted to boolean")
+        for (metric, X, w, perplexity, backend), dtype, jobs in product(
+            cases, (np.float32, np.float64), (1, 2),
+        ):
+            data = X.astype(dtype)
+            w = None if w is None else w.astype(dtype)
+            params = None if w is None else {"w": w}
+            k = min(len(data) - 1, int(3 * perplexity + 1))
+            nearest = reference.NearestNeighbors(
+                n_neighbors=k, metric=metric, metric_params=params, n_jobs=jobs,
+            ).fit(data)
+            assert nearest._fit_method == backend
+            graph = nearest.kneighbors_graph(mode="distance")
+            parallel_hamming = metric == "hamming" and backend == "brute" and jobs > 1
+            assert graph.dtype == np.dtype(dtype if parallel_hamming else np.float64)
+            graph.data **= 2
+            expected = reference._joint_probabilities_nn(graph, perplexity, 0).toarray()
+            options = [] if w is None else [matrix("weights", w[None, :])]
+            lines = native(
+                "barnes_hut_objective", data.dtype, matrix("X", data), matrix("Y", init),
+                metric, perplexity, 0, jobs, *options,
+            ).splitlines()
+            actual = read_barnes_hut_probabilities(lines[1 + init.size:], len(data))
+            np.testing.assert_allclose(
+                actual, expected, atol=5e-12, rtol=5e-10,
+                err_msg=f"{metric}, {dtype}, {backend}, weighted={w is not None}, n_jobs={jobs}",
+            )
+            model = reference.TSNE(
+                method="barnes_hut", metric=metric, metric_params=params, n_jobs=jobs,
+                init=init.copy(), perplexity=perplexity, max_iter=275, early_exaggeration=1,
+                learning_rate=0.015625, min_grad_norm=0, random_state=0, angle=0,
+            )
+            coordinates = model.fit_transform(data)
+            iteration, kl, rate, features, actual = native_fit(
+                data, init, method="barnes_hut", metric=metric, max_iter=275, perplexity=perplexity,
+                lr=0.015625, angle=0, n_jobs=jobs, feature_weights=w,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+            np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+            checks += 1
+        for dtype in (np.float32, np.float64):
+            with np.testing.assert_raises_regex(TypeError, "unexpected keyword argument 'w'"):
+                reference.NearestNeighbors(
+                    n_neighbors=8, metric="hamming", metric_params={"w": np.ones(narrow.shape[1], dtype=dtype)},
+                ).fit(narrow.astype(dtype))
+    return checks
+
+
 def barnes_hut_ratio_checks(reference):
     rng = np.random.RandomState(108)
     checks = 0
@@ -1328,46 +1406,6 @@ def weighted_hamming_checks(reference):
             np.testing.assert_allclose(got, expected, atol=2e-5, rtol=0)
 
 
-def barnes_hut_weighted_hamming_checks(reference):
-    rng = np.random.RandomState(81)
-    # Wide input makes sklearn's auto search choose brute force. Distinct
-    # nonzero feature values also distinguish numeric Hamming from Jaccard.
-    X = rng.randint(-2, 3, size=(36, 23))
-    weights = rng.uniform(0.2, 2, size=X.shape[1])
-    weights[0] = 0
-    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
-    for dtype in (np.float32, np.float64):
-        data = X.astype(dtype)
-        w = weights.astype(dtype)
-        nearest = reference.NearestNeighbors(n_neighbors=13, metric="hamming",
-                                            metric_params={"w": w}).fit(data)
-        assert nearest._fit_method == "brute"
-        distances = nearest.kneighbors_graph(mode="distance")
-        distances.data = distances.data.astype(dtype)
-        distances.data **= 2
-        expected_P = reference._joint_probabilities_nn(distances, 4, 0)
-        lines = native("barnes_hut_objective", dtype.__name__, matrix("X", data),
-                       matrix("Y", init), "hamming", 4, 0, matrix("weights", w[None, :])).splitlines()
-        actual_P = read_barnes_hut_probabilities(lines[1 + init.size:], len(data))
-        np.testing.assert_allclose(actual_P, expected_P.toarray(), atol=2e-8, rtol=2e-5)
-
-        model = reference.TSNE(
-            method="barnes_hut", metric="hamming", metric_params={"w": w}, init=init.copy(),
-            perplexity=4, max_iter=275, early_exaggeration=1, learning_rate=0.5,
-            min_grad_norm=0, random_state=0, angle=0,
-        )
-        expected = model.fit_transform(data)
-        iteration, kl, rate, features, actual = native_fit(
-            data, init, method="barnes_hut", metric="hamming", feature_weights=w,
-            max_iter=275, lr=0.5, angle=0,
-        )
-        assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
-        np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
-        np.testing.assert_allclose(actual, expected, atol=5e-5, rtol=0)
-        with np.testing.assert_raises_regex(TypeError, "unexpected keyword argument 'w'"):
-            model.set_params(metric_params={"w": w[:5]}).fit(data[:, :5])
-
-
 def weighted_distance_checks(reference, metrics):
     rng = np.random.RandomState(68)
     X = rng.normal(size=(24, 5))
@@ -1523,18 +1561,6 @@ def weighted_boolean_checks(reference):
                     np.testing.assert_allclose(got, expected, atol=coordinate_atol, rtol=0,
                                                err_msg=f"{metric} {method} {dtype}")
 
-                nearest = reference.NearestNeighbors(
-                    n_neighbors=13, metric=metric, metric_params={"w": w},
-                ).fit(data)
-                distances = nearest.kneighbors_graph(mode="distance")
-                # The native query stores each selected distance in the input dtype.
-                distances.data = distances.data.astype(dtype)
-                distances.data **= 2
-                P = reference._joint_probabilities_nn(distances, 4, 0)
-                lines = native("barnes_hut_objective", dtype.__name__, matrix("X", data),
-                               matrix("Y", init), metric, 4, 0, matrix("weights", w[None, :])).splitlines()
-                actual = read_barnes_hut_probabilities(lines[1 + init.size:], len(data))
-                np.testing.assert_allclose(actual, P.toarray(), atol=2e-8, rtol=2e-5)
                 if metric != "yule":
                     with np.testing.assert_raises_regex(TypeError, "unexpected keyword argument 'w'"):
                         model.set_params(metric_params={"w": w[:5]}).fit(data[:, :5])
@@ -1745,6 +1771,7 @@ def main():
         mahalanobis_checks = barnes_hut_mahalanobis_checks(reference)
         haversine_checks = barnes_hut_haversine_checks(reference)
         correlation_checks = barnes_hut_correlation_checks(reference)
+        discrete_checks = barnes_hut_discrete_metric_checks(reference)
         ratio_checks = barnes_hut_ratio_checks(reference)
         barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
@@ -1757,6 +1784,7 @@ def main():
     print(f"PASS: {mahalanobis_checks} Barnes–Hut Mahalanobis probability matrices and fits")
     print(f"PASS: {haversine_checks} Barnes–Hut Haversine probability matrices and fits")
     print(f"PASS: {correlation_checks} Barnes–Hut correlation probability matrices and fits")
+    print(f"PASS: {discrete_checks} Barnes–Hut Hamming and boolean probability matrices and fits")
     print(f"PASS: {ratio_checks} Barnes–Hut Canberra/Bray–Curtis probability matrices and fits")
     print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")
@@ -1774,8 +1802,6 @@ def main():
     print("PASS: 2 exact matching fits and 2 Barnes–Hut matching rejections")
     weighted_hamming_checks(reference)
     print("PASS: 4 weighted Hamming/matching distance matrices and 4 exact fits")
-    barnes_hut_weighted_hamming_checks(reference)
-    print("PASS: 2 weighted Hamming Barnes–Hut probability comparisons, 2 fits and 2 sklearn BallTree rejections")
     weighted_distance_checks(reference, ("canberra", "braycurtis"))
     print("PASS: 4 weighted Canberra/Bray–Curtis distance matrices, 4 exact fits and 4 Barnes–Hut rejections")
     weighted_distance_checks(reference, ("chebyshev", "sqeuclidean"))
@@ -1788,7 +1814,7 @@ def main():
     print("PASS: 4 unweighted correlation distance matrices, 8 fits and 4 constant-row rejections")
     print("PASS: 6 weighted correlation distance matrices and 12 exact/Barnes–Hut fits for default, centered and uncentered options")
     weighted_boolean_checks(reference)
-    print("PASS: 12 weighted boolean distance matrices, 12 Barnes–Hut probability comparisons, "
+    print("PASS: 12 weighted boolean distance matrices, "
           "24 fits and 10 sklearn BallTree rejections")
     patience_check(reference)
     print("PASS: no-progress stopping against pinned sklearn gradient descent")

@@ -1111,6 +1111,35 @@ def barnes_hut_correlation_strided_contract() raises:
                 assert_equal(actual[i][2], expected[i][2])
 
 
+def barnes_hut_discrete_strided_contract() raises:
+    comptime rows = 12
+    comptime width = 5
+    var packed = zeros[DType.float32](Shape(rows, width))
+    var backing = zeros[DType.float32](Shape(rows, 2 * width))
+    var view = backing.view_with_layout(
+        packed.shape, NDArrayStrides(-2 * width, 2), (rows - 1) * 2 * width + 1,
+    )
+    for i in range(rows):
+        for j in range(width):
+            var value = Float32((i * i + i * j * j + 3 * j) % 7 - 3)
+            packed.unsafe_set(i * width + j, value)
+            view.unsafe_set(-i * 2 * width + j * 2, value)
+    var weights = zeros[DType.float32](Shape(width))
+    for j in range(width):
+        weights.unsafe_set(j, Float32(j + 1))
+    var weighted = TSNEMetricParams[DType.float32](w=weights^)
+    for options in [Optional[TSNEMetricParams[DType.float32]](None), Optional(weighted^)]:
+        for metric in ["hamming", "jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule"]:
+            for jobs in [1, 2]:
+                var expected = _neighbor_probabilities(packed, metric, options, 2, n_jobs=jobs)
+                var actual = _neighbor_probabilities(view, metric, options, 2, n_jobs=jobs)
+                assert_equal(len(actual), len(expected))
+                for i in range(len(expected)):
+                    assert_equal(actual[i][0], expected[i][0])
+                    assert_equal(actual[i][1], expected[i][1])
+                    assert_equal(actual[i][2], expected[i][2])
+
+
 def barnes_hut_haversine_contract() raises:
     for rows in [12, 40]:
         var packed = zeros[DType.float32](Shape(rows, 2))
@@ -1328,6 +1357,7 @@ def main() raises:
     barnes_hut_mahalanobis_cutoff_contract()
     barnes_hut_haversine_contract()
     barnes_hut_correlation_strided_contract()
+    barnes_hut_discrete_strided_contract()
     barnes_hut_chebyshev_order_contract()
     barnes_hut_minkowski_order_contract()
     weighted_boolean_contract[DType.float32]()

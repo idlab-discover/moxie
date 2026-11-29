@@ -369,12 +369,11 @@ The registry also includes [negative log loss and D² log loss](log_loss.md#name
 [Brier scorers](brier.md#named-scorers), and [ranking scorers](ranking.md#named-ranking-scorers).
 These names can appear in the same scoring list or alias mapping as label metrics.
 
-Named scorers use the label representations of the classification metrics.
-The prediction-based classification scorers accept `NDArray[DType.bool]`
-vectors and single-column arrays, with `True` as the positive class. The
-scorers that accept multilabel targets also accept Boolean indicator arrays.
-Use `List[Scalar[DType.bool]]` for Boolean lists. The scorer materializes
-these lists as Boolean vectors before computing the metric.
+Named prediction, probability, and decision scorers for classification accept
+`NDArray[DType.bool]` vectors and single-column arrays. Binary scoring uses
+`True` as the positive class. Scorers that accept multilabel targets also accept
+Boolean indicator arrays. Use `List[Scalar[DType.bool]]` for Boolean lists.
+The scorer materializes these lists as Boolean vectors before computing the metric.
 Scorers that accept weights receive optional fold-local weights through
 `score_metadata`. Supply fit weights independently through `fit_metadata`.
 

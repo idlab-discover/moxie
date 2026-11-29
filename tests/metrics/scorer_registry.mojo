@@ -66,12 +66,12 @@ struct FixedProbabilities[Y: Movable, dtype: DType](ProbabilityPredictor):
 
 
 @fieldwise_init
-struct FixedDecisions[with_probabilities: Bool](
+struct FixedDecisions[with_probabilities: Bool, Y: Movable = Labels](
     Predictor, DecisionFunction, ProbabilityPredictor where with_probabilities,
 ):
     comptime Input = Int
     comptime Params = Int
-    comptime Prediction = Labels
+    comptime Prediction = Self.Y
     comptime Decision = NDArray[DType.float32]
     comptime Probabilities = NDArray[DType.float32]
 
@@ -560,6 +560,56 @@ def check_average_precision_fitted_classes() raises:
         _ = ap.score(other, X, fold, None)
 
 
+def check_boolean_responses() raises:
+    comptime BooleanLabels = NDArray[DType.bool]
+    comptime ProbabilityModel = FixedProbabilities[BooleanLabels, DType.float64]
+    comptime DecisionModel = FixedDecisions[False, BooleanLabels]
+    var backing = array[DType.bool]([True, False, True, False], [4])
+    var truth = backing.view_with_layout(Shape(4, 1), Strides(-1, 1), 3)
+    var probabilities = array[DType.float64](
+        [0.875, 0.125, 0.625, 0.375, 0.125, 0.875, 0.25, 0.75], [4, 2],
+    )
+    var weights = array[DType.float64]([4, 3, 2, 1], [4])
+    var binary = ProbabilityModel(probabilities.view())
+    var names: List[String] = [
+        "neg_log_loss", "d2_log_loss_score", "neg_brier_score", "d2_brier_score",
+        "roc_auc", "roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr",
+        "roc_auc_ovr_weighted", "average_precision",
+    ]
+    for name in names:
+        var scorer = get_scorer[ProbabilityModel](name)
+        print("bool_probability_" + name, scorer.score(binary, 0, truth, weights.view()))
+
+    var indicators = array[DType.bool](
+        [True, False, False, True, True, True, False, True], [4, 2],
+    )
+    for name in names:
+        var scorer = get_scorer[ProbabilityModel](name)
+        print("bool_indicator_" + name, scorer.score(binary, 0, indicators, weights.view()))
+
+    var decisions = DecisionModel(
+        array[DType.float32]([-3, 2, 3, -1], [4]), NDArray[DType.float32](Shape(0, 2)),
+    )
+    for name in ["roc_auc", "average_precision", "top_k_accuracy"]:
+        var scorer = get_scorer[DecisionModel](name)
+        print("bool_decision_" + name, scorer.score(decisions, 0, truth, weights.view()))
+
+    comptime BooleanList = List[Scalar[DType.bool]]
+    comptime ListModel = FixedProbabilities[BooleanList, DType.float64]
+    var list_model = ListModel(probabilities.view())
+    var labels: BooleanList = [False, True, False, True]
+    for name in ["neg_log_loss", "average_precision"]:
+        var scorer = get_scorer[ListModel](name)
+        print("bool_list_response_" + name, scorer.score(list_model, 0, labels, weights.view()))
+
+    with assert_raises(contains="inconsistent numbers of samples"):
+        _ = get_scorer[ProbabilityModel]("neg_log_loss").score(
+            binary, 0, array[DType.bool]([False, True], [2]), None,
+        )
+    with assert_raises(contains="expected rank-two multilabel targets and scores"):
+        _ = get_scorer[DecisionModel]("roc_auc").score(decisions, 0, indicators, None)
+
+
 def main() raises:
     check_predictions()
     check_boolean_predictions()
@@ -572,3 +622,4 @@ def main() raises:
     check_multiclass_cv()
     check_partition_cv()
     check_average_precision_fitted_classes()
+    check_boolean_responses()

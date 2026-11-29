@@ -84,11 +84,17 @@ def scaled_affinity(a, b, *, scale):
     return np.exp(-scale * np.abs(a - b).sum())
 
 
+def row_affinity(a, b, *, scale):
+    return 1 / (1 + scale * np.abs(a - b).sum()) + 0.01 * (a[0] - b[0])
+
+
 def compare(case, x, oracle, *, layout="dense", compare_function=False, eigen_solver="dense",
             **params):
     reference_params = {**params, "kernel_params": {"scale": params["gamma"]}}
     if params["affinity"] == "callable":
         reference_params["affinity"] = scaled_affinity
+    elif params["affinity"] == "row_callable":
+        reference_params["affinity"] = row_affinity
     reference_solver = "lobpcg" if eigen_solver == "dense" else eigen_solver
     reference = oracle.SpectralClustering(eigen_solver=reference_solver, **reference_params)
     # Iterative LOBPCG consumes the RNG stream before assignment on larger graphs.
@@ -186,13 +192,15 @@ def compare_kernels(reference):
     records = []
     for dtype, affinity, assignment, layout in itertools.product(
         (np.float32, np.float64),
-        ("linear", "poly", "polynomial", "sigmoid", "cosine", "laplacian", "chi2", "callable"),
+        ("linear", "poly", "polynomial", "sigmoid", "cosine", "laplacian", "chi2", "callable",
+         "row_callable"),
         ASSIGNMENTS, ("dense", "strided"),
     ):
         records.append(compare(
             "named-and-callable-kernels", features.astype(dtype), reference,
             affinity=affinity, n_clusters=3, gamma=0.7, degree=2.0, coef0=0.2,
             assign_labels=assignment, random_state=29, n_init=10, layout=layout,
+            eigen_solver=None if affinity == "row_callable" else "dense",
         ))
     # Identical nonnegative rows yield valid zero additive chi2 graph weights.
     for dtype in (np.float32, np.float64):

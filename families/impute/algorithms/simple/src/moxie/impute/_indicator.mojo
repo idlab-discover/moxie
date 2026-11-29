@@ -4,7 +4,10 @@ from std.utils import Variant
 from moxie._categorical import CategoricalColumn, CategoryDomain
 from moxie.compose._table import ColumnTable
 from moxie._feature_metadata import FeatureNamesOut
-from moxie.base import UnsupervisedEstimator, TransformerMixin, FitTransformer, LabeledTransformer
+from moxie.base import (
+    ConfigurableTransformOutput, FitTransformer, LabeledTransformer,
+    TransformerMixin, UnsupervisedEstimator,
+)
 from moxie.impute._plumbing import MissingValue, missing_mask, FeatureLayout, validate_matrix
 
 
@@ -62,15 +65,17 @@ struct IndicatorParams[dtype: DType](Copyable, Movable):
 
 struct MissingIndicator[dtype: DType = DType.float64](
     UnsupervisedEstimator, TransformerMixin, FitTransformer, FeatureNamesOut,
-    LabeledTransformer, Copyable, Movable,
+    LabeledTransformer, ConfigurableTransformOutput, Copyable, Movable,
 ):
     comptime Params = IndicatorParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = nm.NDArray[Self.dtype]
     comptime Transformed = nm.NDArray[DType.bool]
     comptime LabeledOutput = ColumnTable[DType.float64]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime _floating = Self.dtype == DType.float32 or Self.dtype == DType.float64
     var _params: Self.Params
+    var _table_output: Bool
     var _layout: FeatureLayout
     var features_: List[Int]
     var n_features_in_: Int
@@ -78,6 +83,7 @@ struct MissingIndicator[dtype: DType = DType.float64](
 
     def __init__(out self, *, missing_values: MissingValue[Self.dtype] = MissingValue[Self.dtype](), features: String = "missing-only", sparse: Variant[Bool, String] = "auto", error_on_new: Bool = True):
         self._params = Self.Params(missing_values=missing_values, features=features, sparse=sparse, error_on_new=error_on_new)
+        self._table_output = False
         self._layout = FeatureLayout()
         self.features_ = List[Int]()
         self.n_features_in_ = 0
@@ -93,7 +99,9 @@ struct MissingIndicator[dtype: DType = DType.float64](
         ref[origin] self,
         ref[params_origin] params: Self.Params,
     ) raises -> ref[self] Self:
+        var table_output = self._table_output
         self = Self(missing_values=params.missing_values, features=params.features, sparse=params.sparse, error_on_new=params.error_on_new)
+        self._table_output = table_output
         return self
 
     def set_params[origin: MutOrigin](ref[origin] self, *, missing_values: Optional[MissingValue[Self.dtype]] = None, features: Optional[String] = None, sparse: Optional[Bool] = None, error_on_new: Optional[Bool] = None) raises -> ref[self] Self:
@@ -120,7 +128,12 @@ struct MissingIndicator[dtype: DType = DType.float64](
         return self.set_params(params)
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(missing_values=self._params.missing_values, features=self._params.features, sparse=self._params.sparse, error_on_new=self._params.error_on_new)
+        var result = Self(
+            missing_values=self._params.missing_values, features=self._params.features,
+            sparse=self._params.sparse, error_on_new=self._params.error_on_new,
+        )
+        result._table_output = self._table_output
+        return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._layout.state.is_fitted()
@@ -166,6 +179,30 @@ struct MissingIndicator[dtype: DType = DType.float64](
         _ = self.fit(X, y)
         return self.transform(X)
 
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        """Select the container returned by the runtime transform methods."""
+        if transform:
+            var mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error(t"ValueError: MissingIndicator output must be 'default' or 'table', got '{mode}'")
+            self._table_output = mode == "table"
+        return self
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
+
+    def _selected_output(self, var mask: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(_indicator_table(mask, self.get_feature_names_out()))
+        return Self.TransformOutput(mask^)
+
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Return indicators with fitted or generated names."""
         return _indicator_table(self.transform(X), self.get_feature_names_out())
@@ -178,11 +215,27 @@ struct MissingIndicator[dtype: DType = DType.float64](
     def transform_table(
         self, X: ColumnTable[Self.dtype],
     ) raises -> Self.LabeledOutput where Self._floating:
-        var input_names: Optional[List[String]] = None
-        if self.feature_names_in_:
-            input_names = X.schema().names.copy()
-        var names = self.get_feature_names_out(input_names)
-        return _indicator_table(self.transform(X.values()), names)
+        return _indicator_table(self._transform_named(X), self.get_feature_names_out())
+
+    def _transform_named(
+        self, X: ColumnTable[Self.dtype],
+    ) raises -> Self.Transformed where Self._floating:
+        self._layout.state.check_features(self.n_features_in_)
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: input_features differ from fitted names")
+        return self.transform(X.values())
+
+    def transform_output(
+        self, X: ColumnTable[Self.dtype],
+    ) raises -> Self.TransformOutput where Self._floating:
+        return self._selected_output(self._transform_named(X))
+
+    def fit_transform_output(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where Self._floating:
+        ref values = X.values()
+        self.fit_named(values, X.schema().names, y)
+        return self.transform_output(values)
 
     def fit_transform_table(
         mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
@@ -235,6 +288,16 @@ struct MissingIndicator[dtype: DType = DType.float64](
         var mask = self._categorical_mask(X)
         self.fit_mask(mask)
         return self._layout.indicator(mask)
+
+    def transform_output[Domain: CategoryDomain](
+        self, X: List[CategoricalColumn[Domain]],
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def fit_transform_output[Domain: CategoryDomain](
+        mut self, X: List[CategoricalColumn[Domain]],
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X))
 
     def transform_table[Domain: CategoryDomain](
         self, X: List[CategoricalColumn[Domain]],

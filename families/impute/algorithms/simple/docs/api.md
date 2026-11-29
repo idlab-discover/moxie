@@ -157,8 +157,22 @@ order. Arrays, `StringMatrix`, and lists of typed categorical columns use
 generated names on `fit_transform_table`. To keep custom names for those
 inputs, use `fit_named` followed by `transform_table`.
 
+Both indicators implement `ConfigurableTransformOutput`. Use
+`set_output(transform="table")` or `set_output(transform="default")` to
+select the result of `fit_transform_output(X)` and `transform_output(X)`.
+These methods return an owned `Variant[NDArray[DType.bool], ColumnTable[DType.float64]]`.
+The default mode selects the Boolean array. Table mode preserves the Boolean
+column dtype and positional rows, including when there are zero columns.
+Matching dense tables and typed categorical input lists are accepted by the
+numeric indicator's runtime methods. In both modes, a dense table must match
+the fitted names when they exist. Refit, clone, parameter updates, and a call
+to `set_output()` preserve the selected mode. Unsupported mode names raise
+`ValueError`. Typed `fit_transform` and `transform` still return Boolean
+arrays in either mode.
+
 With the locked toolchain active, run the focused parity check from the
-repository root:
+repository root. It compares array output with the reference default and
+native tables with the reference pandas output by position:
 
 ```sh
 simple=families/impute/algorithms/simple

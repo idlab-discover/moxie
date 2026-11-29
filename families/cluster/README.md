@@ -91,6 +91,12 @@ two- and four-circle spectral partitions with pinned scikit-learn.
 The [coin segmentation notebook](../../notebooks/cluster/plot_coin_segmentation.ipynb)
 compares KMeans, discretization and pivoted QR on a downsampled photograph
 using the native dense pixel graph and spectral solver.
+The [20 Newsgroups notebook](../../notebooks/cluster/plot_bicluster_newsgroups.ipynb)
+compares a bounded dense replay of the document co-clustering gallery with
+pinned scikit-learn. It starts with raw posts and uses native TF-IDF, spectral
+co-clustering, MiniBatchKMeans and V-measure. With the compiled pinned reference
+on `PYTHONPATH`, run just this notebook with
+`pixi run -e notebooks notebooks notebooks/cluster/plot_bicluster_newsgroups.ipynb`.
 Cluster transformers
 (`KMeans`, `MiniBatchKMeans`, `Birch`, `FeatureAgglomeration`) work as
 intermediate `moxie.pipeline` steps and inside `make_union`.

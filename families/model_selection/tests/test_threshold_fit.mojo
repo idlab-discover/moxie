@@ -11,7 +11,7 @@ from moxie.model_selection import (
 )
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 from moxie.svm import SVC
-from numojo import Item, NDArray, Shape, array
+from numojo import Item, NDArray, Shape, Strides, array
 
 
 comptime Weights = Optional[NDArray[DType.float64]]
@@ -42,10 +42,37 @@ def emit_predictions[CV: Copyable & Deinitable](
         print(name + "_predict", Int(labels.get(row) == "zebra"))
 
 
+def boolean_array_cases(X: NDArray[DType.float64], y: StringTarget) raises:
+    comptime Labels = NDArray[DType.bool]
+    var storage = Labels(Shape(y.rows(), 1))
+    for row in range(y.rows()):
+        storage[Item(y.rows() - 1 - row, 0)] = y.get(row) == "zebra"
+    var labels = storage.view_with_layout(storage.shape, Strides(-1, 1), y.rows() - 1)
+    var grid = array[DType.float64]([0.0, 0.25, 0.5, 0.75, 1.0], [5])
+    var model = TunedThresholdClassifierCV(
+        GaussianNB[NumericDomain[DType.bool]](),
+        cv=3, thresholds=grid^, store_cv_results=True,
+    )
+    var params = model.get_params()
+    for name in ["f1", "adjusted_rand_score", "neg_mean_squared_error"]:
+        params.scoring = name.copy()
+        var predicted: Labels = model.set_params(params).fit(X, labels).predict(X)
+        var classes: Labels = model.classes_()
+        assert_equal(predicted.shape.tolist(), [y.rows()])
+        assert_equal(classes.tolist(), [False, True])
+        var prefix = "boolean_array_" + name
+        emit(prefix, model.cv_results_(), model.best_threshold_(), model.best_score_())
+        var response = model.predict_proba(X)
+        for row in range(y.rows()):
+            print(prefix + "_refit", response[Item(row, 1)])
+            print(prefix + "_predict", Int(predicted[Item(row)]))
+
+
 def probability_cases(folds: List[IndexSplit]) raises:
     var X = array[DType.float64]([-2.9, -1.5, -0.4, 0.3, 0.8, 2.2, -2.1, -0.7, 0.1, 0.9, 1.7, 3.2], [12, 1])
     var y = StringTarget(["ant", "ant", "zebra", "ant", "zebra", "zebra",
                           "ant", "zebra", "ant", "zebra", "ant", "zebra"])
+    boolean_array_cases(X, y)
     var fit_weights: List[Float64] = [1, 1, 2, 4, 1, 3, 1, 2, 3, 1, 5, 2]
     var score_weights = array[DType.float64]([2, 1, 3, 1, 4, 1, 4, 1, 3, 1, 2, 5], [12])
     var model = FixedThresholdClassifier(GaussianNB[StringDomain]())

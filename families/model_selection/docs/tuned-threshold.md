@@ -97,6 +97,10 @@ numeric string labels. Each objective retains the metric's value constraints.
 For example, Gamma and Poisson deviance require strictly positive predictions.
 The native regression metrics evaluate the labels in Float64, so Float32
 curves may differ in their last digits from scikit-learn.
+Boolean array and list targets retain Boolean classes and predictions.
+The tuner uses Boolean labels for classification scorers and widens them to
+0 and 1 for partition and regression scorers. `neg_max_error` and
+`neg_median_absolute_error` raise on Boolean subtraction, matching scikit-learn.
 The `_samples` averages of precision, recall, F1 and Jaccard raise because
 samplewise averaging requires multilabel targets.
 The unweighted names are `positive_likelihood_ratio`,

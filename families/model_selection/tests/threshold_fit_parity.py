@@ -79,6 +79,15 @@ def main(executable):
     grid = np.array([0, 0.27, 0.5, 0.5, 0.72, 1], dtype=np.float32)
 
     cases = {}
+    boolean_labels = y == "zebra"
+    for scoring in ("f1", "adjusted_rand_score", "neg_mean_squared_error"):
+        model = TunedThresholdClassifierCV(
+            GaussianNB(), cv=3, thresholds=np.array([0, 0.25, 0.5, 0.75, 1]),
+            scoring=scoring, store_cv_results=True,
+        ).fit(X, boolean_labels)
+        prediction = model.predict(X)
+        assert prediction.dtype == np.bool_
+        cases["boolean_array_" + scoring] = model, model.predict_proba(X)[:, 1], prediction
     with config_context(enable_metadata_routing=True):
         gaussian = GaussianNB().set_fit_request(sample_weight="fit_weights")
         for name, cv, refit, thresholds in (
@@ -348,7 +357,7 @@ def main(executable):
         thresholds = model.cv_results_["thresholds"]
         scores = model.cv_results_["scores"]
         got_grid, got_scores = np.asarray(actual.pop(name)).T
-        if name in {"explicit", "prefit_explicit"} or name.startswith("named_"):
+        if name in {"explicit", "prefit_explicit"} or name.startswith(("named_", "boolean_array_")):
             np.testing.assert_array_equal(got_grid, thresholds.astype(np.float64))
         else:
             np.testing.assert_allclose(got_grid, thresholds, rtol=0, atol=2e-12, err_msg=name)

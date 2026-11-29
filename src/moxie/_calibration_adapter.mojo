@@ -11,6 +11,7 @@ from ._calibration_estimator import (
     validate_integral_labels,
 )
 from ._classifier_targets import NumericListTarget
+from ._naive_bayes_common import _BuiltinNaiveBayesClassifier
 from ._naive_bayes_dense import ClassDomain
 from .base import ClassifierClasses, NumericClassifierClasses, TransformerMixin
 from .discriminant_analysis import (
@@ -69,12 +70,13 @@ def _dense_numeric_classes[Target: Movable](labels: Target) raises -> Array:
     return result^
 
 
-# The LinearSVC overload installs the reader required by its archive codec.
+# Dedicated Naive Bayes and LinearSVC overloads install archive readers.
 def adapt_classifier[E: NumericClassifierClasses & Deinitable](
     var estimator: FrozenEstimator[E],
 ) -> ClassifierCalibrationAdapter[FrozenEstimator[E]] where (
     E != LinearSVC[Int] and E != LinearSVC[Int64]
     and E != LinearSVC[Float32] and E != LinearSVC[Float64]
+    and not conforms_to(E, _BuiltinNaiveBayesClassifier)
 ):
     """Calibrate a fitted dense classifier through its ordered class metadata."""
     comptime Target = E.Target

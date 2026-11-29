@@ -12,15 +12,18 @@ from moxie._naive_bayes_common import (
     NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names,
 )
 from moxie._naive_bayes_common import _scalar_weights
-from moxie.base import ClassifierClasses, WeightedIncrementalClassifier, WeightedSupervisedEstimator
+from moxie.base import (
+    ClassifierClasses, NumericClassifierClasses, WeightedIncrementalClassifier,
+    WeightedSupervisedEstimator,
+)
 from moxie.utils.validation import check_is_fitted
 from moxie._naive_bayes_common import (
-    NaiveBayesClassifier, _Matrix, _alpha, _exp, _log,
+    _BuiltinNaiveBayesClassifier, _Matrix, _alpha, _exp, _log,
     _check_prior, _log_priors, _check_binarize,
 )
 from moxie._naive_bayes_dense import (
     DenseMatrix, BatchContract, CountStatistics, CountUpdater, FeatureAlpha, validate_matrix,
-    ClassDomain, _prepare, IntListDomain, dense_from_lists, probability_lists,
+    ClassDomain, IntListDomain, _NumericClassDomain, _prepare, dense_from_lists, probability_lists,
     predict_labels, log_normalize, exp_normalize, weighted_accuracy,
 )
 
@@ -94,13 +97,17 @@ struct BernoulliCounts(CountUpdater):
 
 struct BernoulliNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
-    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
+    _BuiltinNaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
+    NumericClassifierClasses where conforms_to(D, _NumericClassDomain),
 ):
     """Dense BernoulliNB with weighted counts and incremental fitting."""
 
     comptime Params = BernoulliNBParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = Self.D.Target
+    comptime ClassLabelDType where conforms_to(
+        Self.D, _NumericClassDomain
+    ) = Self.D.LabelDType
     comptime Prediction = Self.Target
     comptime Probabilities = DenseMatrix
     comptime SampleWeight = List[Float64]

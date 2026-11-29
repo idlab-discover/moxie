@@ -91,16 +91,23 @@ trait ClassDomain(Copyable, Deinitable):
         ...
 
 
+trait _NumericClassDomain(ClassDomain):
+    """A Naive Bayes label domain with a scalar dtype for class selection."""
+
+    comptime LabelDType: DType
+
+
 def _single_output(rank: Int) raises:
     if rank != 1:
         raise Error("ValueError: y should be a 1d array")
 
 
 @fieldwise_init
-struct NumericDomain[label: DType](ClassDomain):
+struct NumericDomain[label: DType](_NumericClassDomain):
     """Int64, Float32 or Float64 labels in an NDArray target."""
 
     comptime Target = NDArray[Self.label]
+    comptime LabelDType = Self.label
     var encoding: NumericEncoding[Self.label]
 
     @staticmethod
@@ -322,9 +329,10 @@ def int_classes(domain: NumericDomain[DType.int64]) raises -> List[Int]:
 
 
 @fieldwise_init
-struct IntListDomain(ClassDomain):
+struct IntListDomain(_NumericClassDomain):
     """Compatibility labels using the same shared numeric encoding as arrays."""
     comptime Target = List[Int]
+    comptime LabelDType = DType.int64
     var domain: NumericDomain[DType.int64]
 
     @staticmethod

@@ -295,6 +295,14 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   feature dtypes. List queries produce nested List probabilities. Direct
   array overloads infer the dtype from `X`. Use `input_dtype` when naming
   that method parameter explicitly.
+- All five classifiers expose ordered, owned classes through
+  `ClassifierClasses`. With the default `IntListDomain` or a
+  `NumericDomain`, they also implement `NumericClassifierClasses`.
+  Generic callers can use `E.ClassLabelDType` to select a scalar label in
+  the declared dtype. The default domain declares Int64 and still returns
+  `List[Int]` from `get_classes()`. Numeric array domains retain their label
+  dtype independently of the feature dtype. `StringDomain` retains
+  `ClassifierClasses` and returns a `StringTarget`.
 - `moxie.model_selection.learning_curve` (like the other CV helpers built on
   the same trait) takes an explicit `CVAdapter` / `TypedScorer`; `GaussianNB` with
   `exploit_incremental_learning=True` drives `partial_fit` through an
@@ -309,6 +317,9 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   features to the classifier's dtype and forwards optional weights. Calibrated
   probabilities are Float64 in fitted class order. Pass a fitted `FrozenEstimator`
   handle to calibrate on separate data while preserving its fitted state.
+  A fitted numeric Pipeline ending in any of these classifiers also works
+  with `adapt_classifier(FrozenEstimator(pipeline^))` through its forwarded
+  class metadata.
   See [the calibration contract](../calibration/family.md#classifier-adapter).
 - For a `StringDomain` classifier, construct
   `CalibratedStringClassifierCV(GaussianNB[StringDomain](), cv=2)` from

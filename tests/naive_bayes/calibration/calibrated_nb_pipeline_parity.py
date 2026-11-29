@@ -19,9 +19,13 @@ sources = {
     "scalers": "sklearn/preprocessing/_data.py",
 }
 routing = "sklearn/utils/_metadata_requests.py"
-io.verify_reference([*sources.values(), routing])
+frozen_source = "sklearn/frozen/_frozen.py"
+io.verify_reference([*sources.values(), routing, frozen_source])
 assert Path(_metadata_requests.__file__).read_bytes() == (io.REFERENCE / routing).read_bytes()
 calibration, nb, pipeline, scalers = map(io.load_pinned, sources.values())
+FrozenEstimator = io.load_pinned(frozen_source).FrozenEstimator
+calibration.FrozenEstimator = FrozenEstimator
+io.pinned_code(FrozenEstimator.fit, frozen_source)
 io.pinned_code(calibration.CalibratedClassifierCV.fit, sources["calibration"])
 io.pinned_code(nb.GaussianNB.fit, sources["naive_bayes"])
 io.pinned_code(nb.MultinomialNB.fit, sources["naive_bayes"])
@@ -39,7 +43,7 @@ query = np.column_stack((q / 2, (7 * q) % 9 / 2))
 native = io.parse_results(subprocess.check_output([sys.argv[1]], text=True))
 assert set(native) == {
     "gaussian", "gaussian_scaler", "multinomial", "list_weights",
-    "aliased_ensemble", "shared_pooled",
+    "aliased_ensemble", "shared_pooled", "frozen_list", "frozen_array",
 }
 
 with config_context(enable_metadata_routing=True):
@@ -78,6 +82,14 @@ multinomial = calibration.CalibratedClassifierCV(
     ensemble=False,
 ).fit(X.astype(np.float32), y)
 
+frozen_list = calibration.CalibratedClassifierCV(FrozenEstimator(
+    pipeline.make_pipeline(scalers.StandardScaler(), nb.GaussianNB()).fit(X, y)
+)).fit(X + 0.375, y, sample_weight=weights)
+frozen_array = calibration.CalibratedClassifierCV(FrozenEstimator(
+    pipeline.make_pipeline(scalers.MinMaxScaler(clip=True), nb.MultinomialNB())
+    .fit(X.astype(np.float32), y.astype(np.float32))
+)).fit((X + 0.375).astype(np.float32), y, sample_weight=weights)
+
 means = [pair.estimator.named_steps.standardscaler.mean_
          for pair in gaussian.calibrated_classifiers_]
 io.close(native["gaussian_scaler"]["means"], means, 0, 1e-14, "fold-local scaler means")
@@ -87,6 +99,8 @@ for name, model, features, atol in (
     ("list_weights", list_weights, query, 1e-7),
     ("aliased_ensemble", aliased, query, 1e-7),
     ("shared_pooled", pooled, query.astype(np.float32), 2e-6),
+    ("frozen_list", frozen_list, query, 1e-7),
+    ("frozen_array", frozen_array, query.astype(np.float32), 2e-6),
 ):
     actual = native[name]
     io.close(actual["classes"].ravel(), model.classes_, 0, 0, f"{name} classes")

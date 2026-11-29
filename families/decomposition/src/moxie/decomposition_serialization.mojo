@@ -739,14 +739,24 @@ def _check_loglike(fitted: Bool, iterations: Int, history: List[Float64]) raises
 
 
 struct FactorAnalysisSchema[dtype: DType = DType.float64](ModelSchema):
-    """Dense FactorAnalysis state with Float64 learned arrays and fit diagnostics."""
+    """Dense FactorAnalysis state. Version 3 includes learned input names."""
 
     comptime Model = FactorAnalysis[Self.dtype]
     comptime _type_id = "moxie.decomposition.FactorAnalysis"
 
     @staticmethod
+    def _validate_names(state: _ComponentState, names: List[String]) raises:
+        if not state.fitted or len(names) != state.features:
+            raise Error("ModelSchemaError: invalid FactorAnalysis feature name count")
+        var seen = Dict[String, Bool]()
+        for name in names:
+            if name in seen:
+                raise Error("ModelSchemaError: FactorAnalysis feature names must be unique")
+            seen[name] = True
+
+    @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
-        var archive = ModelArchive(Self._type_id, 2)
+        var archive = ModelArchive(Self._type_id, 3 if model.feature_names_in_ else 2)
         var writer = BinaryWriter()
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         _write_optional_int(writer, model.n_components)
@@ -776,6 +786,12 @@ struct FactorAnalysisSchema[dtype: DType = DType.float64](ModelSchema):
             ):
                 raise Error("ModelSchemaError: invalid FactorAnalysis fit warnings")
         writer.boolean(Bool(model.fit_warnings))
+        if model.feature_names_in_:
+            ref names = model.feature_names_in_.value()
+            Self._validate_names(state, names)
+            writer.uint(UInt64(len(names)))
+            for name in names:
+                writer.string(name)
         archive.manifest = writer^.finish()
         _write_array(archive, "components_", model.components_, state.fitted, [state.rank, state.features])
         _write_array(archive, "noise_variance_", model.noise_variance_, state.fitted, [state.features])
@@ -784,7 +800,8 @@ struct FactorAnalysisSchema[dtype: DType = DType.float64](ModelSchema):
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
-        archive.expect(Self._type_id, 1 if archive.schema_version == 1 else 2)
+        var named = archive.schema_version == 3
+        archive.expect(Self._type_id, 3 if named else (1 if archive.schema_version == 1 else 2))
         archive.validate()
         var reader = BinaryReader(archive.manifest)
         _check_dtype[Self.dtype](reader)
@@ -804,10 +821,19 @@ struct FactorAnalysisSchema[dtype: DType = DType.float64](ModelSchema):
         model.n_iter_ = reader.integer()
         model.loglike_ = _read_float64_list(reader)
         _check_loglike(state.fitted, model.n_iter_, model.loglike_)
-        if archive.schema_version == 2 and reader.boolean():
+        if archive.schema_version >= 2 and reader.boolean():
             if not state.fitted:
                 raise Error("ModelSchemaError: unfitted FactorAnalysis has fit warnings")
             model.fit_warnings.append(FitWarning("ConvergenceWarning", _FA_CONVERGENCE_MESSAGE))
+        if named:
+            var count = reader.count(reader.remaining() // 8)
+            if not state.fitted or count != state.features:
+                raise Error("ModelSchemaError: invalid FactorAnalysis feature name count")
+            var names = List[String](capacity=count)
+            for _ in range(count):
+                names.append(reader.string())
+            Self._validate_names(state, names)
+            model.feature_names_in_ = names^
         reader.finish()
         _check_arrays(archive, state.fitted, 3)
         model.components_ = _read_array[DType.float64](archive, "components_", state.fitted, [state.rank, state.features])

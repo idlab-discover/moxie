@@ -22,7 +22,8 @@ Defaults follow sklearn: `n_components=None` (all features), `tol=1e-2`,
 (`"varimax"`/`"quartimax"`), `random_state=0` (an integer or None; NumPy
 `RandomState` objects are not accepted).
 Learned: `components_ (k, p)`, `noise_variance_ (p)`, `mean_ (p)` as
-`Optional[NDArray[float64]]`, `loglike_: List[Float64]`, `n_iter_`, `n_features_in_`.
+`Optional[NDArray[float64]]`, `loglike_: List[Float64]`, `n_iter_`, `n_features_in_`,
+and `feature_names_in_: Optional[List[String]]`.
 Methods: `fit`, `fit_transform`, `transform` (posterior latent mean),
 `get_covariance`, `get_precision` (matrix inversion lemma, like sklearn),
 `score_samples`, `score` (mean log-likelihood), `get_feature_names_out`
@@ -38,6 +39,15 @@ Language adaptations, each covered by contract tests:
   converted to a private Float64 buffer. Like sklearn's fit-then-transform
   sequence, `fit_transform_inplace` projects the matrix as left by fitting.
   Borrowed-input `fit` and `fit_transform` raise with `copy=False`.
+- `fit`, `fit_transform`, `transform`, `score_samples`, and `score` accept
+  numeric `ColumnTable` inputs in either supported input dtype. Columns are
+  consumed in schema order. A table fit records the names and requires the
+  same names in the same order on later table calls and when explicitly passed
+  to `get_feature_names_out`. Calls mixing array and table inputs use feature
+  positions without a warning. A successful array refit clears the names, and
+  a failed fit preserves them. Use mutable arrays with `copy=False`.
+- `FactorAnalysisSchema` version 3 preserves names and fit warnings together.
+  Versions 1 and 2 remain readable and load with absent names.
 - Read the input-copy setting as `model.copy_input` or
   `model.get_params().copy_input`. The constructor and keyword
   `set_params(copy=...)` use scikit-learn's parameter name. The Mojo
@@ -54,9 +64,12 @@ Language adaptations, each covered by contract tests:
 
 ## Validation
 
-The FactorAnalysis parity driver runs 196 cases against the pinned source. It
-covers tall and wide shapes, both SVD methods, `n_components` None/0/1/2/3, both rotations, tight
-`tol`, truncated `max_iter`, custom `noise_variance_init`, several
+The FactorAnalysis parity driver runs 196 cases against the pinned source.
+Pass `--named` with pandas installed to include eight named-table cases
+covering feature names, held-out transforms, and likelihood after loading.
+The driver covers tall and wide shapes, both SVD methods, `n_components`
+None/0/1/2/3, both rotations, tight `tol`, truncated `max_iter`,
+custom `noise_variance_init`, several
 `iterated_power`/seeds, a constant feature (SMALL floor) and scaled data, in
 Float64 and Float32 input. The driver checks transforms on training and held-out
 rows, plus mutable fit-and-transform with both copy settings. The EM iteration

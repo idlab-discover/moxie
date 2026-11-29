@@ -3,6 +3,7 @@ from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from std.math import abs, isnan, nan
 from numojo import NDArray, Shape, zeros, NDArrayStrides
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.decomposition import FactorAnalysis
 from moxie.decomposition_serialization import FactorAnalysisSchema
 from moxie.serialization import dumps, loads
@@ -182,6 +183,66 @@ def warnings[dtype: DType]() raises:
     assert_equal(len(restored.fit_warnings), 1)
 
 
+def named_inputs[dtype: DType]() raises:
+    var x = matrix[dtype](12, 4)
+    var names: List[String] = ["first", "second", "third", "fourth"]
+    var other_names: List[String] = ["second", "first", "third", "fourth"]
+    var table = ColumnTable(x, names)
+    var reordered = ColumnTable(x, other_names)
+    var model = FactorAnalysis[dtype](2)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.score(table)
+
+    var projected: NDArray[DType.float64] = model.fit_transform(table)
+    assert_equal(projected.shape, Shape(12, 2))
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.get_feature_names_out(names.copy()), ["factoranalysis0", "factoranalysis1"])
+    with assert_raises(contains="input_features is not equal to feature_names_in_"):
+        _ = model.get_feature_names_out(other_names.copy())
+    assert_false(Bool(clone(model).feature_names_in_))
+    var snapshot = model.copy()
+    snapshot.feature_names_in_.value()[0] = "changed"
+    assert_equal(model.feature_names_in_.value(), names)
+
+    var positional = model.transform(x)
+    var named_scores: NDArray[DType.float64] = model.score_samples(table)
+    var positional_scores = model.score_samples(x)
+    for i in range(projected.size):
+        assert_equal(projected.unsafe_get(i), positional.unsafe_get(i))
+    for i in range(named_scores.size):
+        assert_equal(named_scores.unsafe_get(i), positional_scores.unsafe_get(i))
+    assert_equal(model.score(table), model.score(x))
+    with assert_raises(contains="feature names should match"):
+        _ = model.transform(reordered)
+    with assert_raises(contains="feature names should match"):
+        _ = model.score_samples(reordered)
+    with assert_raises(contains="feature names should match"):
+        _ = model.score(reordered)
+
+    var invalid = table.copy()
+    invalid.add_strings("text", List[String](length=12, fill="a"))
+    with assert_raises(contains="numeric"):
+        _ = model.fit(invalid)
+    with assert_raises(contains="insufficient samples"):
+        _ = model.fit(ColumnTable(zeros[dtype](Shape(0, 4)), other_names))
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.score(table), model.score(x))
+    _ = model.set_params(copy=False)
+    with assert_raises(contains="copy=False requires fit_inplace"):
+        _ = model.fit(table)
+    with assert_raises(contains="copy=False requires fit_transform_inplace"):
+        _ = model.fit_transform(table)
+    var mutable_input = x.copy()
+    model.fit_inplace(mutable_input)
+    assert_false(Bool(model.feature_names_in_))
+    assert_equal(model.score(reordered), model.score(x))
+    _ = model.set_params(copy=True)
+    _ = model.fit(reordered)
+    assert_equal(model.feature_names_in_.value(), other_names)
+    _ = model.fit(x)
+    assert_false(Bool(model.feature_names_in_))
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
@@ -190,4 +251,6 @@ def main() raises:
     fit_transform_inplace[DType.float64]()
     warnings[DType.float32]()
     warnings[DType.float64]()
+    named_inputs[DType.float32]()
+    named_inputs[DType.float64]()
     print("PASS: FactorAnalysis contracts in Float32 and Float64")

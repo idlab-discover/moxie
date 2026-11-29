@@ -10,6 +10,7 @@ from std.math import sqrt, isfinite
 from moxie.base import UnsupervisedScorer
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._random import RandomState
+from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from ._base import DecompositionTransformer
 from ._contracts import validate_matrix
@@ -104,6 +105,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](
     var fit_warnings: List[FitWarning]
     var n_iter_: Int
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
 
     def __init__(
         out self, n_components: Optional[Int] = None, *, tol: Float64 = 1e-2, copy: Bool = True,
@@ -128,6 +130,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](
         self.fit_warnings = []
         self.n_iter_ = 0
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.n_components, self.tol, self.copy_input, self.max_iter,
@@ -196,6 +199,16 @@ struct FactorAnalysis[dtype: DType = DType.float64](
         _ = self._fit(X)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit on numeric columns in schema order and remember their names."""
+        if not self.copy_input:
+            raise Error("ValueError: FactorAnalysis copy=False requires fit_inplace with a mutable input")
+        _ = self._fit(X._numeric_input(), X.schema().names.copy())
+        return self
+
     def fit_inplace(mut self, mut X: Self.Input, y: Optional[Self.Target] = None) raises:
         """Fit; with copy=False and Float64 input, X is left centered like sklearn."""
         var work = self._fit(X)
@@ -211,12 +224,23 @@ struct FactorAnalysis[dtype: DType = DType.float64](
         _ = self.fit(X, y)
         return self.transform(X)
 
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        if not self.copy_input:
+            raise Error("ValueError: FactorAnalysis copy=False requires fit_transform_inplace with a mutable input")
+        var matrix = X._numeric_input()
+        _ = self._fit(matrix, X.schema().names.copy())
+        return self.transform(matrix)
+
     def fit_transform_inplace(mut self, mut X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         """Fit, then transform the input as left by fit_inplace."""
         self.fit_inplace(X, y)
         return self.transform(X)
 
-    def _fit(mut self, X: Self.Input) raises -> NDArray[DType.float64]:
+    def _fit(
+        mut self, X: Self.Input, var names: Optional[List[String]] = None,
+    ) raises -> NDArray[DType.float64]:
         """Fit on private Float64 storage and return the centered work array."""
         self._validate_params()
         validate_matrix(X)
@@ -321,6 +345,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](
         self.fit_warnings = warnings^
         self.n_iter_ = iterations
         self.n_features_in_ = p
+        self.feature_names_in_ = names^
         return work^
 
     def _check(self) raises:
@@ -334,6 +359,11 @@ struct FactorAnalysis[dtype: DType = DType.float64](
             raise Error("ValueError: X has " + String(X.shape[1]) + " features, but FactorAnalysis is expecting "
                 + String(self.n_features_in_) + " features as input.")
         return subtract_row(as_float64(X), self.mean_.value())
+
+    def _check_feature_names(self, X: ColumnTable[Self.dtype]) raises:
+        self._check()
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: The feature names should match those that were passed during fit.")
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Posterior mean of the latent variables (Bishop 12.66), shape (n, k)."""
@@ -352,6 +382,10 @@ struct FactorAnalysis[dtype: DType = DType.float64](
             set2(system, j, j, get2(system, j, j) + 1)
         var cov_z = symmetric_inverse(system, "FactorAnalysis latent covariance")
         return (centered @ w_psi.T()) @ cov_z
+
+    def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
+        self._check_feature_names(X)
+        return self.transform(X._numeric_input())
 
     def get_covariance(self) raises -> NDArray[DType.float64]:
         """Model covariance components_.T @ components_ + diag(noise_variance_)."""
@@ -401,12 +435,20 @@ struct FactorAnalysis[dtype: DType = DType.float64](
             set1(result, i, -0.5 * quadratic - constant)
         return result^
 
+    def score_samples(self, X: ColumnTable[Self.dtype]) raises -> NDArray[DType.float64]:
+        self._check_feature_names(X)
+        return self.score_samples(X._numeric_input())
+
     def score(self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Float64:
         """Average log-likelihood of the samples."""
         var values = self.score_samples(X)
         var total: Float64 = 0
         for i in range(values.shape[0]): total += get1(values, i)
         return total / Float64(values.shape[0])
+
+    def score(self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None) raises -> Float64:
+        self._check_feature_names(X)
+        return self.score(X._numeric_input(), y)
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""
@@ -416,6 +458,9 @@ struct FactorAnalysis[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check()
+        if Bool(self.feature_names_in_) and Bool(input_features):
+            if input_features.value() != self.feature_names_in_.value():
+                raise Error("ValueError: input_features is not equal to feature_names_in_")
         return feature_names("factoranalysis", self.components_.value().shape[0], input_features, self.n_features_in_)
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:

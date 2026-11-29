@@ -685,12 +685,14 @@ var predictions_with_metadata = pipe.predict(X_query, metadata={"scaler_copy": F
 ```
 
 For `transform`, either step can be a nested pipeline. In both `Pipeline` and
-`TransformerPipeline`, a final step can request its own copy flag through
-`TransformCopyRequestProvider` or `MutableTransformCopyRequestProvider`.
-For example, a final PLS regressor or its `TableProjection` can use
-`copy=False` on the intermediate array produced by StandardScaler, leaving
-the original array unchanged. If a custom prefix returns a shared view,
-mutating that intermediate can also change the shared data.
+`TransformerPipeline`, steps that receive a pipeline intermediate can request
+a copy flag through `MutableTransformCopyRequestProvider`. For example, a
+frozen PLS regressor following StandardScaler can use `copy=False` on the
+scaled array, including when PLS is the first step of a nested tail. The
+outermost pipeline borrows its input immutably, so the first transform must
+implement `TransformCopyRequestProvider` to accept a routed copy flag for
+that input. If a custom prefix returns a shared view, mutating that
+intermediate can also change the shared data.
 For `transform_table`, the final step can itself be a supervised projection
 pipeline, with requests on its prefixes. Pass all copy keys to the outermost
 call. Distinct aliases allow different flags, and a shared key reaches every
@@ -768,8 +770,8 @@ also returns its result.
 
 Use `transform(X, metadata=...)` to route a `Dict[String, Bool]` to steps
 that implement `TransformCopyRequestProvider`, including steps inside nested
-pipelines. A final step that implements `MutableTransformCopyRequestProvider`
-can also request a copy flag for the intermediate value.
+pipelines. A step that implements `MutableTransformCopyRequestProvider` can
+request a copy flag for the intermediate produced by a preceding transform.
 
 ```mojo
 _ = numeric.estimator.set_transform_request(copy="scale_copy")

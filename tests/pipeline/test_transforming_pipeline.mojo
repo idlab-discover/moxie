@@ -98,7 +98,7 @@ def check_forward_copy_arguments() raises:
     var inner = MetadataRequest["copy"]()
     inner.set("inner_copy")
     var left = make_pipeline(CopyProbe(outer.copy()), CopyProbe(inner.copy()))
-    var right = make_pipeline(CopyProbe(inner^), Passthrough[Int]())
+    var right = make_pipeline(CopyProbe(inner.copy()), Passthrough[Int]())
     var pipe = make_pipeline(left^, right^)
     assert_equal(pipe.transform(0, metadata={}), 111)
     assert_equal(pipe.transform(0, metadata={"outer_copy": False, "inner_copy": True}), 322)
@@ -109,11 +109,26 @@ def check_forward_copy_arguments() raises:
     var terminal = make_pipeline(Passthrough[Int](), CopyProbe(outer.copy()))
     assert_equal(terminal.transform(0, metadata={"outer_copy": False}), 3)
 
-    var mutable_terminal = make_pipeline(Passthrough[Int](), CopyProbe[True](outer^))
+    var mutable_terminal = make_pipeline(Passthrough[Int](), CopyProbe[True](outer.copy()))
     var x = 4
     assert_equal(mutable_terminal.transform(x, metadata={}), 41)
     assert_equal(mutable_terminal.transform(x, metadata={"outer_copy": True}), 42)
     assert_equal(mutable_terminal.transform(x, metadata={"outer_copy": False}), 43)
+    assert_equal(x, 4)
+
+    var middle = FrozenEstimator(CopyProbe[True](outer^))
+    var tail = make_pipeline(middle^, CopyProbe(inner.copy()))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = tail.transform(x, metadata={"outer_copy": False, "inner_copy": True})
+    var nested = make_pipeline(Passthrough[Int](), tail^)
+    assert_equal(nested.transform(x, metadata={"outer_copy": False, "inner_copy": True}), 432)
+    assert_equal(nested.transform(x, metadata={"outer_copy": True}), 421)
+    assert_equal(nested.transform(x, metadata={"inner_copy": False}), 413)
+
+    var middle_only = make_pipeline(
+        Passthrough[Int](), FrozenEstimator(CopyProbe[True](inner^)), Passthrough[Int](),
+    )
+    assert_equal(middle_only.transform(x, metadata={"inner_copy": False}), 43)
     assert_equal(x, 4)
 
 

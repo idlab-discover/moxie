@@ -192,6 +192,24 @@ def check_mutable_transform_request() raises:
     print("mutable_transform_copy_centered", centered[0], centered[1])
     print("mutable_transform_copy_scores", ordinary[0], ordinary[1])
 
+    var scaler = StandardScaler(with_std=False)
+    _ = scaler.set_transform_request(copy="scale_copy").fit(X)
+    var pipe = make_pipeline(scaler^, clone(nested), clone(frozen))
+    var pipeline_query = array[DType.float64]([2.0, 6.0], [2, 1])
+    var projected = pipe.transform(pipeline_query, metadata={alias_name: False})
+    assert_equal(projected.tolist(), pipe.transform(pipeline_query).tolist())
+    assert_equal(projected.tolist(), pipe.transform(
+        pipeline_query, metadata={alias_name: True},
+    ).tolist())
+    assert_equal(projected.tolist(), pipe.transform(
+        pipeline_query, metadata={"scale_copy": True},
+    ).tolist())
+    var after = pipeline_query.tolist()
+    assert_equal(after, [2.0, 6.0])
+    var scores = projected.tolist()
+    print("nested_pipeline_transform_copy_scores", scores[0], scores[1])
+    print("nested_pipeline_transform_copy_input", after[0], after[1])
+
 
 def check_inverse_transform_request() raises:
     comptime assert not conforms_to(

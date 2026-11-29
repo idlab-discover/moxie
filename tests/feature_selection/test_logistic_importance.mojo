@@ -1,15 +1,19 @@
 import numojo as nm
-from moxie.base import clone
+from moxie.base import NumericClassifierClasses, clone
 from moxie.feature_selection import (
     LogisticRegressionCVImportance, LogisticRegressionImportance, SelectFromModel,
 )
-from moxie.linear_model import LogisticRegression, LogisticRegressionCV
+from moxie.linear_model import (
+    LogisticRegression, LogisticRegressionCV, LogisticRegressionCVScorer,
+    ProbabilisticLinearClassifier,
+)
 from std.testing import assert_equal, assert_false, assert_raises
 
 
 def main() raises:
     test_logistic_regression()
     test_logistic_regression_cv()
+    test_custom_cv_scorer()
 
 
 def test_logistic_regression() raises:
@@ -115,3 +119,34 @@ def test_logistic_regression_cv() raises:
     assert_equal(selector.estimator.classes_()[nm.Item(0)], Int32(5))
     assert_equal(selector.estimator_().classes_()[nm.Item(0)], Int32(0))
     print("PASS LogisticRegressionCVImportance contracts")
+
+
+struct _LowestClass(LogisticRegressionCVScorer, Copyable):
+    def __init__(out self):
+        pass
+
+    def score[E: ProbabilisticLinearClassifier & NumericClassifierClasses](
+        self, estimator: E, X: E.Input, y: E.Target,
+        sample_weight: Optional[nm.NDArray[DType.float64]],
+    ) raises -> Float64:
+        var labels = rebind_var[nm.NDArray[E.ClassLabelDType]](estimator.get_classes())
+        return Float64(labels.unsafe_get(0))
+
+
+def test_custom_cv_scorer() raises:
+    var X = nm.zeros[DType.float32](nm.Shape(12, 1))
+    var y = nm.zeros[DType.int32](nm.Shape(12))
+    for i in range(12):
+        X.unsafe_set(i, Float32(i))
+        y.unsafe_set(i, Int32(5 if i < 6 else 8))
+    var model = LogisticRegressionCV[DType.float32, DType.int32, _LowestClass](
+        Cs=[0.5, 1.0], cv=2, scorer=_LowestClass(),
+    )
+    var estimator = LogisticRegressionCVImportance(model^)
+    comptime assert type_of(estimator) == LogisticRegressionCVImportance[
+        DType.float32, DType.int32, _LowestClass,
+    ]
+    _ = estimator.fit(X, y)
+    assert_equal(estimator.score(X, y), 5.0)
+    assert_equal(estimator.feature_importances().shape, nm.Shape(1, 1))
+    print("PASS LogisticRegressionCVImportance custom scorer")

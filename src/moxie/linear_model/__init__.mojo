@@ -25,6 +25,7 @@ from moxie.linear_model._logistic_cv import (
     LogisticRegressionCV,
     LogisticRegressionCVLegacyAttributes,
     LogisticRegressionCVParams,
+    LogisticRegressionCVScorer,
 )
 from moxie.linear_model._multitask import (
     MultiTaskElasticNet,

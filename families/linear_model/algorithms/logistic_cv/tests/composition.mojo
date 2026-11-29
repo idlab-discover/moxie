@@ -1,9 +1,11 @@
 """Exercise the public logistic CV estimator as a StandardScaler pipeline step."""
-from numojo import Shape, zeros
+from numojo import NDArray, Shape, zeros
 from std.testing import assert_almost_equal, assert_equal, assert_false
 
-from moxie.base import clone
-from moxie.linear_model import LogisticRegressionCV
+from moxie.base import NumericClassifierClasses, clone
+from moxie.linear_model import (
+    LogisticRegressionCV, LogisticRegressionCVScorer, ProbabilisticLinearClassifier,
+)
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 
@@ -54,6 +56,37 @@ def check[dtype: DType](solver: String, var scoring: Optional[String] = None) ra
     assert_equal(pipeline.estimator.C_, Float64(Scalar[dtype](0.04)))
 
 
+
+struct _LowestClass(LogisticRegressionCVScorer, Copyable):
+    def __init__(out self):
+        pass
+
+    def score[E: ProbabilisticLinearClassifier & NumericClassifierClasses](
+        self, estimator: E, X: E.Input, y: E.Target,
+        sample_weight: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        var labels = rebind_var[NDArray[E.ClassLabelDType]](estimator.get_classes())
+        return Float64(labels.unsafe_get(0))
+
+
+def check_custom[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(12, 1))
+    var y = zeros[DType.int64](Shape(12))
+    for i in range(12):
+        X.unsafe_set(i, Scalar[dtype](i))
+        y.unsafe_set(i, Int64(-3 if i < 6 else 8))
+    var pipeline = make_pipeline(
+        StandardScaler[dtype](),
+        LogisticRegressionCV[dtype, DType.int64, _LowestClass](
+            Cs=[0.5, 1.0], cv=2, scorer=_LowestClass(),
+        ),
+    )
+    _ = pipeline.fit(X, y)
+    assert_equal(pipeline.estimator.C_, 0.5)
+    assert_equal(pipeline.estimator.scores_.unsafe_get(0), Scalar[dtype](0))
+    assert_equal(pipeline.score(X, y), -3.0)
+
+
 def main() raises:
     for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear", "sag", "saga"]:
         check[DType.float32](solver)
@@ -76,4 +109,6 @@ def main() raises:
     check[DType.float64]("lbfgs", scoring="rand_score")
     check[DType.float32]("lbfgs", scoring="neg_mean_absolute_error")
     check[DType.float64]("lbfgs", scoring="neg_mean_absolute_error")
+    check_custom[DType.float32]()
+    check_custom[DType.float64]()
     print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

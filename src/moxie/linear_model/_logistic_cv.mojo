@@ -45,7 +45,27 @@ from ._ridge_labels import ClassWeight, LabelEncoding, _label, accuracy, fit_lab
 from ._sag import _SAGMemory
 
 
-struct LogisticRegressionCVParams(Copyable, Movable):
+trait LogisticRegressionCVScorer(Copyable, Deinitable):
+    """Read-only scorer for a fitted fold candidate or the fitted CV estimator."""
+
+    def score[E: ProbabilisticLinearClassifier & NumericClassifierClasses](
+        self, estimator: E, X: E.Input, y: E.Target,
+        sample_weight: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        ...
+
+
+struct _NoCustomScorer(LogisticRegressionCVScorer, Copyable):
+    def score[E: ProbabilisticLinearClassifier & NumericClassifierClasses](
+        self, estimator: E, X: E.Input, y: E.Target,
+        sample_weight: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        raise Error("ValueError: no custom LogisticRegressionCV scorer configured")
+
+
+struct LogisticRegressionCVParams[Scorer: LogisticRegressionCVScorer = _NoCustomScorer](
+    Copyable, Movable,
+):
     comptime CGrid = Variant[Int, List[Float64]]
     var Cs: Self.CGrid
     var cv: LinearCV
@@ -62,6 +82,7 @@ struct LogisticRegressionCVParams(Copyable, Movable):
     var intercept_scaling: Float64
     var random_state: Optional[Int]
     var scoring: Optional[String]
+    var scorer: Optional[Self.Scorer]
 
     def __init__(
         out self, var Cs: Self.CGrid, var cv: LinearCV, fit_intercept: Bool,
@@ -69,7 +90,7 @@ struct LogisticRegressionCVParams(Copyable, Movable):
         n_jobs: Optional[Int], refit: Bool, var solver: String,
         var l1_ratios: Optional[List[Float64]] = None, var penalty: String = "deprecated",
         dual: Bool = False, intercept_scaling: Float64 = 1.0, random_state: Optional[Int] = None,
-        var scoring: Optional[String] = None,
+        var scoring: Optional[String] = None, var scorer: Optional[Self.Scorer] = None,
     ):
         self.Cs = Cs^
         self.cv = cv^
@@ -86,8 +107,13 @@ struct LogisticRegressionCVParams(Copyable, Movable):
         self.intercept_scaling = intercept_scaling
         self.random_state = random_state
         self.scoring = scoring^
+        self.scorer = scorer^
 
     def _scoring_name(self) raises -> String:
+        if self.scorer:
+            if self.scoring:
+                raise Error("ValueError: provide either scoring or scorer to LogisticRegressionCV")
+            return ""
         if self.scoring:
             ref name = self.scoring.value()
             if (
@@ -227,10 +253,10 @@ def _fit_path_step[dtype: DType, label_dtype: DType](
     model._install(fitted^, encoding.copy(), X.shape[1])
 
 
-def _fold_path[dtype: DType, label_dtype: DType](
+def _fold_path[dtype: DType, label_dtype: DType, S: LogisticRegressionCVScorer](
     X: NDArray[dtype], y: NDArray[label_dtype], codes: IndexArray, weights: NDArray[DType.float64],
     encoding: LabelEncoding[label_dtype], split: IndexSplit, grid: NDArray[DType.float64],
-    ratios: NDArray[DType.float64], params: LogisticRegressionCVParams,
+    ratios: NDArray[DType.float64], params: LogisticRegressionCVParams[S],
     seeds: List[Int], fold: Int, max_squared_norm: Optional[Float64],
     scoring: String, weighted: Bool,
 ) raises -> _Fold[dtype]:
@@ -249,7 +275,7 @@ def _fold_path[dtype: DType, label_dtype: DType](
     if regression:
         regression_targets = select_rows(codes, split.test)
     var test_weights = Optional[NDArray[DType.float64]](None)
-    if not _is_unweighted_scorer(scoring) and (weighted or not (ranking or regression)):
+    if not _is_unweighted_scorer(scoring) and (weighted or not (ranking or regression or params.scorer)):
         test_weights = select_rows(weights, split.test)
     var score_labels = Optional[List[Int]](None)
     var score_targets = List[Int]()
@@ -291,7 +317,9 @@ def _fold_path[dtype: DType, label_dtype: DType](
                 max_squared_norm=max_squared_norm,
             )
             var score: Float64
-            if regression_targets:
+            if params.scorer:
+                score = params.scorer.value().score(model, X_test, y_test, test_weights)
+            elif regression_targets:
                 ref encoded_targets = regression_targets.value()
                 var predicted = model.predict(X_test)
                 var codes_predicted = NDArray[DType.int64](encoded_targets.shape)
@@ -312,9 +340,10 @@ def _fold_path[dtype: DType, label_dtype: DType](
                 score = _label_score(
                     scoring, y_test, model.predict(X_test), test_weights, score_labels,
                 )
-            if not isfinite(score):
+            var stored_score = score.cast[dtype]()
+            if not isfinite(stored_score):
                 raise Error("ValueError: LogisticRegressionCV requires finite validation scores")
-            scores.unsafe_set(candidate, score.cast[dtype]())
+            scores.unsafe_set(candidate, stored_score)
             iterations.unsafe_set(candidate, model.n_iter_.unsafe_get(0))
             for k in range(outputs):
                 var offset = (candidate * outputs + k) * width
@@ -325,7 +354,10 @@ def _fold_path[dtype: DType, label_dtype: DType](
     return _Fold(path^, scores^, iterations^)
 
 
-struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = DType.int64](
+struct LogisticRegressionCV[
+    dtype: DType = DType.float64, label_dtype: DType = DType.int64,
+    Scorer: LogisticRegressionCVScorer = _NoCustomScorer,
+](
     Copyable, InputFeatureCount, NumericClassifierClasses,
     ProbabilisticLinearClassifier, WeightedSupervisedEstimator,
 ):
@@ -336,7 +368,7 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
     comptime Decision = Self.Input
     comptime Probabilities = Self.Input
     comptime SampleWeight = Self.Input
-    comptime Params = LogisticRegressionCVParams
+    comptime Params = LogisticRegressionCVParams[Self.Scorer]
 
     var _params: Self.Params
     var _encoding: Optional[LabelEncoding[Self.label_dtype]]
@@ -361,11 +393,11 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         refit: Bool = True, var solver: String = "lbfgs",
         var l1_ratios: Optional[List[Float64]] = None, var penalty: String = "deprecated",
         dual: Bool = False, intercept_scaling: Float64 = 1.0, random_state: Optional[Int] = None,
-        var scoring: Optional[String] = None,
+        var scoring: Optional[String] = None, var scorer: Optional[Self.Scorer] = None,
     ) raises:
         self = Self(Self.Params(
             Cs, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^, l1_ratios^, penalty^,
-            dual, intercept_scaling, random_state, scoring^,
+            dual, intercept_scaling, random_state, scoring^, scorer^,
         ))
 
     def __init__(
@@ -375,11 +407,11 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         refit: Bool = True, var solver: String = "lbfgs",
         var l1_ratios: Optional[List[Float64]] = None, var penalty: String = "deprecated",
         dual: Bool = False, intercept_scaling: Float64 = 1.0, random_state: Optional[Int] = None,
-        var scoring: Optional[String] = None,
+        var scoring: Optional[String] = None, var scorer: Optional[Self.Scorer] = None,
     ) raises:
         self = Self(Self.Params(
             Cs^, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^, l1_ratios^, penalty^,
-            dual, intercept_scaling, random_state, scoring^,
+            dual, intercept_scaling, random_state, scoring^, scorer^,
         ))
 
     def __init__(out self, var params: Self.Params) raises:
@@ -558,9 +590,11 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         var max_squared_norm = Optional[Float64](None)
         if params._uses_sag():
             max_squared_norm = logistic_sag_norm(X)
+        var workers = min(jobs, n_folds)
+        var weighted = Bool(sample_weight) or Bool(params.class_weight)
         var folds = self._paths(
-            X, y, codes, weights, encoding, splits, grid, ratios, min(jobs, n_folds),
-            max_squared_norm, scoring, Bool(sample_weight) or Bool(params.class_weight),
+            X, y, codes, weights, encoding, splits, grid, ratios, workers,
+            max_squared_norm, scoring, weighted,
         )
         var paths = zeros[Self.dtype](Shape(n_folds, ratios.size, grid.size, outputs, width))
         var scores = zeros[Self.dtype](Shape(n_folds, ratios.size, grid.size))
@@ -649,6 +683,27 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
     def _paths(
         self, X: Self.Input, y: Self.Target, codes: IndexArray, weights: NDArray[DType.float64],
         encoding: LabelEncoding[Self.label_dtype], splits: List[IndexSplit],
+        grid: NDArray[DType.float64], ratios: NDArray[DType.float64], workers: Int,
+        max_squared_norm: Optional[Float64], scoring: String, weighted: Bool,
+    ) raises -> List[_Fold[Self.dtype]]:
+        comptime if Self.Scorer != _NoCustomScorer:
+            if self._params.scorer:
+                var indices = List[Int](capacity=encoding.n_classes())
+                for k in range(encoding.n_classes()):
+                    indices.append(k)
+                var encoded = LabelEncoding[DType.int64](indices^, False)
+                return self._collect_paths(
+                    X, codes, codes, weights, encoded, splits, grid, ratios, workers,
+                    max_squared_norm, scoring, weighted,
+                )
+        return self._collect_paths(
+            X, y, codes, weights, encoding, splits, grid, ratios, workers,
+            max_squared_norm, scoring, weighted,
+        )
+
+    def _collect_paths[fold_label_dtype: DType](
+        self, X: Self.Input, y: NDArray[fold_label_dtype], codes: IndexArray, weights: NDArray[DType.float64],
+        encoding: LabelEncoding[fold_label_dtype], splits: List[IndexSplit],
         grid: NDArray[DType.float64], ratios: NDArray[DType.float64], workers: Int,
         max_squared_norm: Optional[Float64], scoring: String, weighted: Bool,
     ) raises -> List[_Fold[Self.dtype]]:
@@ -741,6 +796,8 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             for i in range(source.shape[0]):
                 converted[Item(i)] = Float64(source[Item(i)])
             weights = converted^
+        if self._params.scorer:
+            return self._params.scorer.value().score(self, X, y, weights)
         if _is_probability_loss_scorer(scoring):
             return _probability_loss_score(
                 scoring, _score_labels(y), self.predict_proba(X), weights,

@@ -1,12 +1,12 @@
 from std.math import inf, isnan, nan
-from std.sys import argv
+from std.sys import argv, get_defined_int
 from std.testing import assert_almost_equal, assert_equal, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
 
 from moxie.base import clone
 from moxie.linear_model import (
     ClassWeight, LinearCV, LogisticRegressionCV, LogisticRegressionCVLegacyAttributes,
-    LogisticRegressionCVParams,
+    LogisticRegressionCVParams, LogisticRegressionCVScorer,
 )
 from moxie.model_selection._indices import IndexSplit
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
@@ -390,7 +390,9 @@ def add_optional_ratios(mut result: ResultLine, name: String, ratios: List[Optio
     result.add(name, values)
 
 
-def run[dtype: DType](fx: Fixture) raises:
+def run[
+    dtype: DType, S: LogisticRegressionCVScorer = LogisticRegressionCV[].Scorer,
+](fx: Fixture, var scorer: Optional[S] = None) raises:
     var Cs = LogisticRegressionCVParams.CGrid(fx.integer("count"))
     if fx.has("Cs"):
         var grid = fx.array[DType.float64]("Cs")
@@ -404,8 +406,9 @@ def run[dtype: DType](fx: Fixture) raises:
     elif fx.text("class_weight") == "explicit":
         var weights: Dict[Int, Float64] = {-3: 1.7}
         class_weight = ClassWeight.explicit(weights^)
-    var model = LogisticRegressionCV[dtype]()
+    var model = LogisticRegressionCV[dtype, DType.int64, S]()
     var params = model.get_params()
+    params.scorer = scorer^
     params.Cs = Cs^
     if fx.has("folds"):
         params.cv = fx.integer("folds")
@@ -481,25 +484,20 @@ def run[dtype: DType](fx: Fixture) raises:
 
 
 def main() raises:
+    comptime bits = get_defined_int["MOXIE_LOGISTIC_CV_TEST_BITS", 64]()
+    comptime dtype = DType.float32 if bits == 32 else DType.float64
     if len(argv()) == 1:
         for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear", "sag", "saga"]:
-            contract[DType.float32](solver)
-            contract[DType.float64](solver)
+            contract[dtype](solver)
         for solver in ["sag", "saga"]:
-            missing_class_contract[DType.float32](solver)
-            missing_class_contract[DType.float64](solver)
-        penalty_contract[DType.float32]()
-        penalty_contract[DType.float64]()
-        scoring_contract[DType.float32]()
-        scoring_contract[DType.float64]()
-        print("PASS: LogisticRegressionCV Float32 and Float64 contracts")
+            missing_class_contract[dtype](solver)
+        penalty_contract[dtype]()
+        scoring_contract[dtype]()
+        print("PASS: LogisticRegressionCV contracts for Float", bits, sep="")
         return
     for line in fixture_lines():
         var fx = Fixture(line)
         try:
-            if fx.bits == 32:
-                run[DType.float32](fx)
-            else:
-                run[DType.float64](fx)
+            run[dtype](fx)
         except error:
             report_error(fx.id, error)

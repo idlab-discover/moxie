@@ -6,9 +6,11 @@ import inspect
 from pathlib import Path
 import subprocess
 import sys
+from warnings import catch_warnings, simplefilter
 
 import numpy as np
 from sklearn import config_context, isotonic, multiclass, naive_bayes, pipeline, preprocessing, svm
+from sklearn.exceptions import DataConversionWarning
 from sklearn.utils import _metadata_requests, validation
 from sklearn.utils._metadata_requests import UnsetMetadataPassedError
 
@@ -60,6 +62,9 @@ def main():
         return
     if sys.argv[2:] == ["--incremental-feature-names"]:
         check_incremental_feature_names(binary)
+        return
+    if sys.argv[2:] == ["--target-warnings"]:
+        check_target_warnings(binary)
         return
     lines = iter(subprocess.check_output(
         [binary], text=True,
@@ -379,6 +384,41 @@ def check_incremental_feature_names(binary):
     assert next(lines, None) is None
     print(f"PASS: 4 named incremental OvO/MultinomialNB checkpoints match pinned sklearn. "
           f"Max decision error {error:.3g}.")
+
+
+def check_target_warnings(binary):
+    lines = iter(subprocess.check_output([binary], text=True).splitlines())
+    rows = np.arange(9)
+    X = np.column_stack((rows % 3 * 2 + rows // 3, rows * 5 % 7)).astype(np.float64)
+    y = -7 + 5 * (rows % 3)
+    batch = multiclass.OneVsOneClassifier(naive_bayes.GaussianNB())
+    incremental = multiclass.OneVsOneClassifier(naive_bayes.GaussianNB())
+    max_error = 0.0
+    for model, method, labels, kwargs in (
+        (batch, "fit", y[:, None], {}),
+        (batch, "fit", y, {}),
+        (incremental, "partial_fit", y[:, None], {"classes": np.unique(y)}),
+        (incremental, "partial_fit", y, {}),
+    ):
+        with catch_warnings(record=True) as recorded:
+            simplefilter("always")
+            getattr(model, method)(X, labels, **kwargs)
+        assert len(recorded) == int(next(lines)) == (labels.ndim == 2)
+        for warning in recorded:
+            assert warning.category is DataConversionWarning
+            assert next(lines) == warning.category.__name__
+            assert next(lines) == str(warning.message)
+        np.testing.assert_array_equal(literal_eval(next(lines)), model.classes_)
+        np.testing.assert_array_equal(literal_eval(next(lines)), model.predict(X))
+        native = np.array(literal_eval(next(lines)))
+        expected = model.decision_function(X).ravel()
+        np.testing.assert_allclose(native, expected, rtol=1e-12, atol=1e-14)
+        max_error = max(max_error, np.max(np.abs(native - expected)))
+        for component in model.estimators_:
+            np.testing.assert_array_equal(literal_eval(next(lines)), component.class_count_)
+            np.testing.assert_array_equal(component.classes_, [0, 1])
+    assert next(lines, None) is None
+    print(f"PASS: 4 OvO/GaussianNB target checkpoints match pinned sklearn. Max decision error {max_error:.3g}.")
 
 
 if __name__ == "__main__":

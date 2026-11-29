@@ -38,6 +38,7 @@ from moxie.metadata_routing import (
 from moxie._multiclass_ovr import (
     _FitMetadataWeight, _RoutesLeafFitWeight, _validate_fit_metadata,
 )
+from moxie.warnings import FitWarning
 
 comptime _NAME = "OneVsOneClassifier"
 comptime _NOT_FITTED = (
@@ -190,6 +191,8 @@ struct OneVsOneClassifier[
     var feature_names_in_: Optional[List[String]]
     var pairwise_indices_: Optional[List[NDArray[DType.int64]]]
     """Training row indices per pair for pairwise batch fit; otherwise None."""
+    var fit_warnings: List[FitWarning]
+    """Diagnostics from the most recent successful fit or partial_fit."""
     var _encoding: Optional[Self.Domain]
 
     def __init__(out self, var estimator: Self.E, *, n_jobs: Optional[Int] = None) raises:
@@ -225,6 +228,7 @@ struct OneVsOneClassifier[
         self.n_features_in_ = None
         self.feature_names_in_ = None
         self.pairwise_indices_ = None
+        self.fit_warnings = List[FitWarning]()
         self._encoding = None
 
     # ----- configuration -------------------------------------------------
@@ -268,6 +272,18 @@ struct OneVsOneClassifier[
 
     def _flat_target(self, y: Self.Target) raises -> Self.Target:
         return Self.kind.flat(y, 1)
+
+    @staticmethod
+    def _target_warnings(y: Self.Target) raises -> List[FitWarning]:
+        var warnings = List[FitWarning]()
+        if Self.kind.rank(y) == 2:
+            warnings.append(FitWarning(
+                "DataConversionWarning",
+                "A column-vector y was passed when a 1d array was"
+                " expected. Please change the shape of y to "
+                "(n_samples, ), for example using ravel().",
+            ))
+        return warnings^
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         """Fit one binary component per pair of classes."""
@@ -389,6 +405,7 @@ struct OneVsOneClassifier[
     ) raises:
         _check_X(X)
         var target = self._flat_target(y)
+        var warnings = Self._target_warnings(y)
         var n_samples = X.shape[0]
         if Self.kind.size(target) != n_samples:
             raise Error(
@@ -469,6 +486,7 @@ struct OneVsOneClassifier[
         self.feature_names_in_ = None
         self.pairwise_indices_ = indices^ if pairwise else None
         self._encoding = rebind_var[Self.Domain](encoding^)
+        self.fit_warnings = warnings^
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -582,6 +600,7 @@ struct OneVsOneClassifier[
         else:
             self._check_input(X)
         var target = self._flat_target(y)
+        var warnings = Self._target_warnings(y)
         if Self.kind.size(target) != X.shape[0]:
             raise Error("ValueError: Found input variables with inconsistent numbers of samples")
         # Validate discrete targets even if the declaration was valid.
@@ -632,6 +651,7 @@ struct OneVsOneClassifier[
         self._encoding = rebind_var[Self.Domain](encoding^)
         self.n_features_in_ = X.shape[1]
         self.pairwise_indices_ = None
+        self.fit_warnings = warnings^
 
     # ----- inference -------------------------------------------------------
 

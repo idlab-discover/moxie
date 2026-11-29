@@ -55,13 +55,15 @@ def test_counts[dtype: DType](emit: Bool) raises:
 
     var names: List[String] = ["tokens", "counts", "flags"]
     var table = ColumnTable(X, names)
-    _ = unfitted.fit(table, y, metadata=weights)
+    _ = unfitted.fit(table, y.reshape(Shape(y.size, 1)), metadata=weights)
+    assert_equal(len(unfitted.fit_warnings), 1)
     var params = unfitted.get_params()
     params.estimator.alpha = 2.0
     params.n_jobs = 1
     _ = unfitted.set_params(params)
     save_model[Schema](unfitted, path)
     var restored = load_model[Schema](path)
+    assert_equal(len(restored.fit_warnings), 0)
     assert_equal(restored.n_jobs.value(), 1)
     assert_equal(restored.estimator.alpha, 2.0)
     assert_equal(restored.n_features_in_.value(), 3)

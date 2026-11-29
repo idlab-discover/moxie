@@ -143,7 +143,7 @@ def test_pipeline_and_unsupported_configuration() raises:
     _ = standalone.set_params(params).fit(X, y)
     assert_equal(standalone.n_iter_, 1)
     var scorer = HistGradientBoostingRegressor(
-        early_stopping=True, scoring=String("neg_median_absolute_error"),
+        early_stopping=True, scoring=String("neg_mean_squared_log_error"),
         max_iter=2, random_state=10,
     )
     _ = scorer.fit(scaler.transform(X), y)

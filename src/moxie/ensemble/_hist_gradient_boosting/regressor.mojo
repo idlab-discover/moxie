@@ -4,6 +4,7 @@
 
 from std.math import ceil, isfinite, sqrt
 
+from numax.core.libm import log
 from numojo import NDArray, Shape, full
 
 from moxie._random import RandomState
@@ -72,6 +73,67 @@ def _linked(loss: _RegressionLoss, raw: _Values) raises -> _Values:
     return result^
 
 
+comptime _MEAN_ERROR_SCORERS = (
+    "neg_mean_absolute_error", "neg_mean_squared_error", "neg_root_mean_squared_error",
+    "neg_mean_absolute_percentage_error", "neg_mean_squared_log_error",
+    "neg_root_mean_squared_log_error", "neg_mean_poisson_deviance", "neg_mean_gamma_deviance",
+)
+
+
+def _log1p(x: Float64) -> Float64:
+    var shifted = 1.0 + x
+    # First-order correction for rounding in 1 + x, including when it rounds to 1.
+    return log(shifted) + (x - (shifted - 1.0)) / shifted
+
+
+def _regression_error[scoring: String](target: Float64, prediction: Float64) raises -> Float64:
+    comptime if scoring == "neg_mean_absolute_error":
+        return abs(prediction - target)
+    elif scoring == "neg_mean_absolute_percentage_error":
+        comptime epsilon = 2.220446049250313e-16  # Float64 machine epsilon
+        return abs(prediction - target) / max(abs(target), epsilon)
+    elif scoring in ("neg_mean_squared_log_error", "neg_root_mean_squared_log_error"):
+        if target <= -1.0 or prediction <= -1.0:
+            raise Error("ValueError: logarithmic error requires targets and predictions greater than -1")
+        var difference = _log1p(prediction) - _log1p(target)
+        return difference * difference
+    elif scoring == "neg_mean_poisson_deviance":
+        if target < 0.0 or prediction <= 0.0:
+            raise Error("ValueError: Poisson deviance requires nonnegative targets and positive predictions")
+        var log_term = target * log(target / prediction) if target != 0.0 else 0.0
+        return 2.0 * (log_term - target + prediction)
+    elif scoring == "neg_mean_gamma_deviance":
+        if target <= 0.0 or prediction <= 0.0:
+            raise Error("ValueError: Gamma deviance requires positive targets and predictions")
+        return 2.0 * (log(prediction / target) + target / prediction - 1.0)
+    else:
+        var difference = prediction - target
+        return difference * difference
+
+
+def _negative_mean_error[scoring: String](
+    loss: _RegressionLoss, y: _Values, raw: _Values,
+    weights: Optional[_Values],
+) raises -> Float64:
+    var total_weight = Float64(0)
+    var total_error = Float64(0)
+    for i in range(y.size):
+        var prediction = loss.inverse_link(raw.unsafe_get(i))
+        if not isfinite(prediction):
+            raise Error("ValueError: nonfinite score prediction")
+        var error = _regression_error[scoring](_at(y, i), prediction)
+        var weight = _at(weights.value(), i) if weights else 1.0
+        total_error += weight * error
+        total_weight += weight
+    if total_weight == 0.0:
+        raise Error("ValueError: sample weights sum to zero")
+    var mean_error = total_error / total_weight
+    comptime if scoring in ("neg_root_mean_squared_error", "neg_root_mean_squared_log_error"):
+        return -sqrt(mean_error)
+    else:
+        return -mean_error
+
+
 def _regression_score(
     scoring: String, loss: _RegressionLoss, y: _Values, raw: _Values,
     weights: Optional[_Values],
@@ -95,22 +157,11 @@ def _regression_score(
         scorer.n_outputs_ = 1
         return scorer._score(prediction, y, weights)
 
-    var total_weight = Float64(0)
-    var total_error = Float64(0)
-    var absolute = scoring == "neg_mean_absolute_error"
-    for i in range(y.size):
-        var prediction = loss.inverse_link(raw.unsafe_get(i))
-        if not isfinite(prediction):
-            raise Error("ValueError: nonfinite score prediction")
-        var difference = prediction - _at(y, i)
-        var error = abs(difference) if absolute else difference * difference
-        var weight = _at(weights.value(), i) if weights else 1.0
-        total_error += weight * error
-        total_weight += weight
-    if total_weight == 0.0:
-        raise Error("ValueError: sample weights sum to zero")
-    var mean_error = total_error / total_weight
-    return -sqrt(mean_error) if scoring == "neg_root_mean_squared_error" else -mean_error
+    comptime for index in range(len(_MEAN_ERROR_SCORERS)):
+        comptime mean_scorer = _MEAN_ERROR_SCORERS[index]
+        if scoring == mean_scorer:
+            return _negative_mean_error[mean_scorer](loss, y, raw, weights)
+    raise Error("NotImplementedError: unsupported histogram regression early-stopping scorer")
 
 
 @fieldwise_init
@@ -321,9 +372,8 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
         _validate_target(loss, y, X.shape[0], sample_weight)
         var early = _uses_early_stopping(params.early_stopping, X.shape[0])
         var scoring = params.scoring.or_else("r2")
-        if early and scoring not in (
-            "loss", "r2", "neg_mean_absolute_error", "neg_mean_squared_error",
-            "neg_root_mean_squared_error", "explained_variance",
+        if early and scoring not in _MEAN_ERROR_SCORERS and scoring not in (
+            "loss", "r2", "explained_variance",
             "neg_median_absolute_error", "neg_max_error",
         ):
             raise Error("NotImplementedError: unsupported histogram regression early-stopping scorer")

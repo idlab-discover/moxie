@@ -236,6 +236,11 @@ pipeline gives it an independent copy of the borrowed input if the caller
 supplies its requested flag. The caller's array is preserved even with
 `copy=False`.
 
+A dense `FeatureUnion` can also route transform copy aliases to frozen
+branches with `transform(X, metadata=...)`. Each mutable-only branch that
+receives a flag gets its own workspace, so sibling branches see the original
+values. See [FeatureUnion copy routing](../pipeline/feature-union.md#route-transform-copy-requests).
+
 Configure `scaler.set_inverse_transform_request(copy="inverse_copy")` before
 freezing to request copy metadata independently for the inverse method. Pass
 `pipe.inverse_transform(Z, metadata={"inverse_copy": False})` in a

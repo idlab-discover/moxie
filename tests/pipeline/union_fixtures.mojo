@@ -1,6 +1,7 @@
 """Test transformers with observable dispatch and state; not public estimators."""
 from numojo import NDArray, Shape, zeros
 from moxie.base import UnsupervisedEstimator, TransformerMixin, FitTransformer
+from moxie.metadata_routing import MetadataRequest, MutableTransformCopyRequestProvider
 from moxie.pipeline import UnionFeatureNames, UnionInputFeatures
 
 @fieldwise_init
@@ -8,9 +9,10 @@ struct TestParams(Copyable, Movable):
     var factor: Float64
     var kind: Int
 
-struct TestTransformer[dtype: DType, fused: Bool = False](
+struct TestTransformer[dtype: DType, fused: Bool = False, routed_copy: Bool = False](
     UnsupervisedEstimator, TransformerMixin, UnionFeatureNames, UnionInputFeatures,
     FitTransformer where fused,
+    MutableTransformCopyRequestProvider where routed_copy,
 ):
     comptime Input = NDArray[Self.dtype]
     comptime Target = Self.Input
@@ -23,6 +25,7 @@ struct TestTransformer[dtype: DType, fused: Bool = False](
     var fused_calls: Int
     var n_features: Int
     var target_sum: Float64
+    var copy_request: MetadataRequest["copy"]
 
     def __init__(out self, factor: Float64 = 1, kind: Int = 0):
         self.factor = factor
@@ -32,6 +35,7 @@ struct TestTransformer[dtype: DType, fused: Bool = False](
         self.fused_calls = 0
         self.n_features = 0
         self.target_sum = 0
+        self.copy_request = MetadataRequest["copy"]()
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.factor, self.kind)
     def set_params[
@@ -45,7 +49,9 @@ struct TestTransformer[dtype: DType, fused: Bool = False](
         self.kind = params.kind
         return self
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.factor, self.kind)
+        var fresh = Self(self.factor, self.kind)
+        fresh.copy_request = self.copy_request.copy()
+        return fresh^
     def __sklearn_is_fitted__(self) -> Bool:
         return self.fitted
     def _learn(mut self, X: Self.Input, y: Optional[Self.Target]) raises:
@@ -86,6 +92,15 @@ struct TestTransformer[dtype: DType, fused: Bool = False](
                 result.itemset(i * cols + j, Scalar[Self.dtype](Float64(X.item(i, j)) * self.factor + extra))
         return result^
     def transform(self, X: Self.Input) raises -> Self.Transformed:
+        return self._output(X, 0)
+    def get_transform_request(self) -> MetadataRequest["copy"] where Self.routed_copy:
+        return self.copy_request.copy()
+    def transform(
+        self, mut X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.Transformed where Self.routed_copy:
+        if copy.or_else(True):
+            return self._output(X, 10)
+        X.itemset(0, X.item(0) + 100)
         return self._output(X, 0)
     def n_features_in_(self) raises -> Int:
         if not self.fitted:

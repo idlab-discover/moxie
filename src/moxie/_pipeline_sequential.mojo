@@ -14,7 +14,11 @@ from moxie.base import (
     ClusterIdentity, ClusterMixin, DensityMixin, FitPredictor, OutlierMixin,
     UnsupervisedScorer,
 )
-from moxie._pipeline import validate_names
+from moxie._pipeline import (
+    validate_names, _ProjectionCopyRoutingPipeline, _has_independent_dense_copy,
+    _project_step_with_copy, _resolve_copy_request, _resolve_projection_step,
+    _validate_copy_metadata,
+)
 from moxie._pipeline_contracts import (
     FlatPipelineSlice, FlatPipelineSteps, PipelineEstimator, PipelineSteps,
     PredictivePipeline, SliceablePipeline, TransformingPipeline,
@@ -293,25 +297,6 @@ trait _ScoreCopyRoutingPipeline(SupervisedScorer):
         ...
 
 
-trait _ProjectionCopyRoutingPipeline(TransformerMixin):
-    # Both passes visit request-bearing steps in forward order, including nested children.
-    def _resolve_projection_copy[mutable_input: Bool = False](
-        self, metadata: Dict[String, Bool], mut accepted: Set[String],
-        mut requests: List[Optional[Bool]],
-    ) raises -> Bool:
-        ...
-
-    def _project_with_copy(
-        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
-    ) raises -> Self.Transformed:
-        ...
-
-    def _project_mutable_with_copy(
-        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
-    ) raises -> Self.Transformed:
-        ...
-
-
 trait _LabeledProjectionCopyRoutingPipeline(LabeledTransformer):
     def _resolve_labeled_projection_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -346,79 +331,6 @@ trait _OutputProjectionCopyRoutingPipeline(ConfigurableTransformOutput):
         self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.TransformOutput:
         ...
-
-
-def _validate_copy_metadata(method: String, supplied: Int, accepted: Int, unset: Bool) raises:
-    if supplied != accepted:
-        raise Error(t"TypeError: Pipeline.{method} got unexpected metadata keys")
-    if unset:
-        raise Error("UnsetMetadataPassedError: copy was not requested")
-
-
-def _resolve_copy_request(
-    request: MetadataRequest["copy"], metadata: Dict[String, Bool],
-    mut accepted: Set[String], mut requests: List[Optional[Bool]],
-) raises -> Bool:
-    # Validate all supplied keys before reporting an unset request.
-    if "copy" in metadata and request.value().isa[NoneType]():
-        accepted.add("copy")
-        requests.append(None)
-        return True
-    var copy = request.route(metadata)
-    if copy:
-        accepted.add(request.requested_name().value())
-    requests.append(copy)
-    return False
-
-
-def _has_independent_dense_copy[Input: AnyType]() -> Bool:
-    return Input == NDArray[DType.float32] or Input == NDArray[DType.float64]
-
-
-def _resolve_projection_step[Step: TransformerMixin, //, mutable_input: Bool = False](
-    step: Step, metadata: Dict[String, Bool], mut accepted: Set[String],
-    mut requests: List[Optional[Bool]],
-) raises -> Bool:
-    comptime if conforms_to(Step, _ProjectionCopyRoutingPipeline):
-        return step._resolve_projection_copy[mutable_input](metadata, accepted, requests)
-    elif conforms_to(Step, TransformCopyRequestProvider):
-        return _resolve_copy_request(
-            step.get_transform_request(), metadata, accepted, requests,
-        )
-    elif conforms_to(Step, MutableTransformCopyRequestProvider) and (
-        mutable_input or _has_independent_dense_copy[Step.Input]()
-    ):
-        return _resolve_copy_request(
-            step.get_transform_request(), metadata, accepted, requests,
-        )
-    else:
-        return False
-
-
-def _project_step_with_copy[Step: TransformerMixin](
-    step: Step, X: Step.Input, requests: List[Optional[Bool]], mut index: Int,
-) raises -> Step.Transformed:
-    comptime if conforms_to(Step, _ProjectionCopyRoutingPipeline):
-        check_is_fitted(step)
-        return step._project_with_copy(X, requests, index)
-    elif conforms_to(Step, TransformCopyRequestProvider):
-        var copy = requests[index]
-        index += 1
-        if copy:
-            return step.transform(X, copy=copy)
-    elif conforms_to(Step, MutableTransformCopyRequestProvider) and (
-        _has_independent_dense_copy[Step.Input]()
-    ):
-        var copy = requests[index]
-        index += 1
-        if copy:
-            comptime dtype = (
-                DType.float32 if Step.Input == NDArray[DType.float32] else DType.float64
-            )
-            # The public entry point borrows X, so only the workspace can be mutated.
-            var workspace = rebind[NDArray[dtype]](X).copy()
-            return step.transform(rebind[Step.Input](workspace), copy=copy)
-    return step.transform(X)
 
 
 def _project_mutable_step_with_copy[Step: TransformerMixin](

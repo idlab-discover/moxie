@@ -123,6 +123,33 @@ outputs also retain the declared dtype. Zero rows/columns work where the child
 transformers support them. The union forwards NaNs/infinities without imposing
 its own finite-value restriction.
 
+## Route transform copy requests
+
+Configure a branch's transform request before wrapping it, then pass the
+requested key to `transform`.
+
+```mojo
+_ = projection.set_transform_request(copy="projection_copy")
+var combined = FeatureUnion(UnionPair(
+    union_step("projection", FrozenEstimator(projection^)),
+    UnionSentinel("raw"),
+))
+var result = combined.transform(X_test, metadata={"projection_copy": False})
+```
+
+The metadata argument is a `Dict[String, Bool]`. A key can serve several
+branches, including branches in nested unions and sequential pipelines. Empty
+metadata uses the ordinary transform. Unknown keys and supplied `copy` values
+with an unset request raise before any branch runs.
+
+Each mutable-only branch that receives an explicit flag gets an independent
+workspace. Both `True` and `False` reach the child. The caller's array, the
+backing buffer of a strided view, and the input values seen by sibling branches
+are preserved. A workspace copy retains the input layout and may copy the full
+backing buffer. In scikit-learn, a branch that mutates its input with
+`copy=False` can also change what the next branch sees when the union runs
+sequentially.
+
 ## Configuration, cloning and names
 
 `get_params(deep=True)` returns `FeatureUnionParams` with all constructor options
@@ -199,8 +226,8 @@ adaptation is checked explicitly. Source hashes/results are recorded under
 ignored `builds/union-parity.json`.
 
 Sparse inputs/outputs, mixed-dtype promotion, pandas/polars output, Python
-reflection, dynamic heterogeneous indexing, arbitrary fit metadata and shared
-metadata routing, serialization, and parallel scheduling remain unsupported.
+reflection, dynamic heterogeneous indexing, arbitrary metadata beyond
+transform copy requests, serialization, and parallel scheduling remain unsupported.
 Unsupported methods such as `set_output` and `get_metadata_routing` are absent;
 extra arguments fail at compile time. `make_union` accepts two or three
 transformers (see [factories](sequential.md#factories)). `named_transformers`

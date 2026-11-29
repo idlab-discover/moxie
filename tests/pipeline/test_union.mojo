@@ -1,8 +1,9 @@
-from numojo import NDArray, Shape, NDArrayStrides, zeros
+from numojo import NDArray, Shape, NDArrayStrides, array, zeros
 from std.math import nan, isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone, TransformerMixin, FitTransformer
 from moxie._pipeline import StepMode
+from moxie.frozen import FrozenEstimator
 from moxie.pipeline import FeatureUnion, UnionPair, UnionSentinel, union_step, make_union, Pipeline
 from moxie.dummy import DummyRegressor
 from moxie.feature_selection import BuiltinScorer, SelectKBest, SelectionParameter
@@ -224,8 +225,46 @@ def check_list_target() raises:
     assert_equal(refitted_branches.second.second.estimator.target_sum, 0.0)
     assert_equal(len(y), 6)
 
+def check_transform_copy[dtype: DType]() raises:
+    var X = array[dtype]([99, 2, 99, 6], [2, 2])
+    var view = X.view_with_layout(Shape(2, 1), NDArrayStrides(-2, 1), 3)
+    comptime Probe = TestTransformer[dtype, routed_copy=True]
+    var first = Probe()
+    var second = Probe()
+    first.copy_request.set("first_copy")
+    _ = first.fit(view)
+    _ = second.fit(view)
+    var nested = FeatureUnion(union_step[dtype]("first", FrozenEstimator(first^)))
+    var union = FeatureUnion(UnionPair(
+        union_step[dtype]("nested", nested^),
+        UnionPair(union_step[dtype]("second", second^), UnionSentinel[dtype]("raw")),
+    ))
+    assert_equal(union.transform(view, metadata={}).tolist(), [6, 6, 6, 2, 2, 2])
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = union.transform(view, metadata={"copy": False})
+    with assert_raises(contains="TypeError: FeatureUnion.transform"):
+        _ = union.transform(view, metadata={"copy": False, "unknown": True})
+    ref probe = union.transformer_list.second.first.estimator
+    probe.copy_request.set(False)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = union.transform(view, metadata={"copy": False})
+    assert_equal(
+        union.transform(view, metadata={"first_copy": True}).tolist(),
+        [16, 6, 6, 12, 2, 2],
+    )
+    probe.copy_request.set("first_copy")
+    assert_equal(
+        union.transform(view, metadata={"first_copy": False}).tolist(),
+        [106, 106, 6, 2, 2, 2],
+    )
+    assert_equal(X.tolist(), [99, 2, 99, 6])
+    print("FeatureUnion transform copy routing passed for", dtype)
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
     check_list_target()
+    check_transform_copy[DType.float32]()
+    check_transform_copy[DType.float64]()
     print("FeatureUnion list-target contracts passed")

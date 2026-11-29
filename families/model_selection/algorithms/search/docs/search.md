@@ -119,6 +119,12 @@ The adapter uses ordinary sample rows, omits the estimator's target and calls
 its `score(X)`. Like `cross_val_score(estimator, X)`, it defaults to five
 unshuffled folds. Set `n_splits=` on the adapter or pass explicit `cv=` splits
 to the search constructor. The same adapter works with `RandomizedSearchCV`.
+To select by a custom scalar score, pass a noncapturing Mojo function as
+`scoring=score_candidate`. Its signature is
+`def(Estimator, NDArray[dtype]) thin raises -> Float64`. It receives the
+fitted estimator and rows to score and must return a higher-is-better value.
+The result uses the single metric name `"score"`. For multiple metrics,
+supply a typed scorer list and metric names.
 Both searches accept `fit(X)` and `fit(X, cv=splitter)` when the adapter's
 target is `NoneType` and its fit and score metadata type is `Defaultable`.
 See the [covariance notebook](../../../../../notebooks/covariance/plot_covariance_estimation.ipynb)

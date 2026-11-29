@@ -101,11 +101,10 @@ Side-by-side notebooks replay `plot_gmm_init`, `plot_concentration_prior` and
 The Gaussian mixture searches use a `Variant[Int, String]` grid and call `fit(X)`.
 `DenseUnsupervisedSearchAdapter` supplies five unshuffled folds and uses
 the estimator's mean log-likelihood score by default. For negative BIC,
-declare `comptime Scorer = Adapter.Scorer`, initialize
-`var scorers: List[Scorer] = [Scorer(gmm_bic_score)]` and pass
-`scoring=scorers^`. The callable takes the fitted estimator and the
-validation rows and returns a Float64 score. The notebook compares fold scores,
-rankings and held-out scores after refitting. To store a splitter, specialize
+pass `scoring=gmm_bic_score` and call `fit(X)`. The noncapturing function
+takes the fitted estimator and the rows to score and returns a Float64.
+The notebook compares fold scores, rankings and held-out scores after
+refitting. To store a splitter, specialize
 the search as `GridSearchCV[Adapter, CV=KFold]` and pass `cv=KFold(...)` to its
 constructor.
 The notebook stores a seeded, shuffled four-fold splitter and overrides it
@@ -124,7 +123,8 @@ folds through `cv_results_().status` in candidate and fold order.
 If every fit fails, the search raises even with a numeric fallback.
 
 To evaluate mean log likelihood and negative BIC in the same search, pass
-the typed list `[Scorer(), Scorer(gmm_bic_score)]` with its `metric_names`.
+the typed list `[Scorer(), Scorer(gmm_bic_score)]` with its `metric_names`,
+where `Scorer` is `Adapter.Scorer`.
 With `refit="negative_bic"`, `score` returns negative BIC on the selected
 estimator. Use `score_metric("likelihood", ...)`
 to evaluate that same estimator's mean log likelihood. The notebook uses a
@@ -181,8 +181,9 @@ that the default five Float64 fold scores reproduce the winning candidate's
 scores and compares an explicit seeded, shuffled splitter with scikit-learn.
 
 The scaled search also compares candidates by negative BIC using the
-shared dense adapter and its associated scorer type. The scorer transforms
-validation rows with the fitted scaler and calls the fitted mixture's `bic`.
+shared dense adapter and a noncapturing function passed as
+`scoring=scaled_bic_score[dtype]`. The function transforms validation rows
+with the fitted scaler and calls the fitted mixture's `bic`.
 Set `return_train_score=True` to inspect negative BIC on
 each training fold as well as on each validation fold. The notebook also
 checks the mean and standard deviation of the training scores. After

@@ -355,7 +355,8 @@ def labeled_case(tag, y, *, named, groups=None, selected=False):
             f'var training = enc.fit_transform_table({train_input}, y{group_arg})',
             f'var inference = enc.transform_table({test_input})',
         ])
-    for label, frame in [('training', training), ('inference', ref.transform(Xte))]:
+    inference = ref.transform(Xte)
+    for label, frame in [('training', training), ('inference', inference)]:
         body.extend([
             f'emit("{label}", {label}.values())',
             f'emit_names("{label}_names", {label}.schema().names)',
@@ -364,6 +365,16 @@ def labeled_case(tag, y, *, named, groups=None, selected=False):
         expect(tag, label, frame.to_numpy())
         expect(tag, f'{label}_names', frame.columns.tolist(), 'names')
         expect(tag, f'{label}_dtypes', frame.dtypes.astype(str).tolist(), 'names')
+    if named:
+        body.extend([
+            '_ = enc.set_output(transform="table")',
+            f'emit("dense_training", enc.fit_transform({train_input}, y{group_arg}))',
+            f'emit("dense_inference", enc.transform({test_input}))',
+            'emit_names("dense_input_names", enc.feature_names_in_.value())',
+        ])
+        expect(tag, 'dense_training', training.to_numpy())
+        expect(tag, 'dense_inference', inference.to_numpy())
+        expect(tag, 'dense_input_names', ref.feature_names_in_.tolist(), 'names')
     d.case(tag, '\n'.join(body))
 
 

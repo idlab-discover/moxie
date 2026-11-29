@@ -205,6 +205,8 @@ def test_runtime_output() raises:
     assert_true(plain.isa[ArrayOutput]())
     with assert_raises(contains="feature_names_in_"):
         _ = model.transform_output(swapped)
+    with assert_raises(contains="feature_names_in_"):
+        _ = model.transform(swapped)
     var named_training = model.set_output(transform="table").fit_transform_output(named, y)
     assert_equal(named_training[TableOutput].schema().names[0], "color")
     assert_same(named_training[TableOutput].values(), plain[ArrayOutput])
@@ -214,6 +216,8 @@ def test_runtime_output() raises:
     var fresh = clone(model)
     with assert_raises(contains="NotFittedError"):
         _ = fresh.transform_output(named)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.transform(named)
     var positional = fit_selected(fresh, X, y.copy())
     assert_equal(positional[TableOutput].schema().names[0], "x0")
     assert_equal(positional[TableOutput].schema().dtypes[0], "float64")

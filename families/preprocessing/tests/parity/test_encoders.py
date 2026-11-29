@@ -430,12 +430,17 @@ emit("default_inference", model.transform_output(x_test)[Array])
 _ = model.set_output(transform="table")
 emit_table("selected_fit", model.fit_transform_output(x_train)[Table])
 emit_table("selected_inference", model.transform_output(x_test)[Table])
+emit("dense_fit", model.fit_transform(x_train))
+emit("dense_inference", model.transform(x_test))
+emit_names("dense_input_names", model.feature_names_in_.value())
 _ = model.set_output(transform="default")
 emit("restored_inference", model.transform_output(x_test)[Array])
 """)
     for name, value in [('default_fit', default_fit), ('default_inference', default_inference),
+                        ('dense_fit', default_fit), ('dense_inference', default_inference),
                         ('restored_inference', default_inference)]:
         expect(tag, name, value, 'array')
+    expect(tag, 'dense_input_names', names, 'names')
     for name, frame in [('fit', fit), ('inference', inference),
                         ('selected_fit', fit), ('selected_inference', inference)]:
         expect(tag, name, frame.to_numpy(), 'array')

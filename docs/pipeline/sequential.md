@@ -838,6 +838,24 @@ follow the contracts of the ordinary `transform` and `fit_transform` methods.
 For PolynomialFeatures, `"table"` selects a native `ColumnTable` and
 `"default"` selects the dense array.
 
+Use `fit_transform_table(X, metadata=...)` or
+`fit_transform_output(X, metadata=...)` to send sample weights to requesting
+training steps, including steps inside nested transformer-only pipelines.
+Set each request with `set_fit_request(sample_weight=...)`. All supplied
+keys are validated before either training call fits any step.
+
+```mojo
+_ = poly.transformer.set_fit_request(sample_weight="scale_weight")
+var weighted = poly.fit_transform_table(X, metadata={"scale_weight": weights})
+```
+
+The dictionary uses one weight type, which must match the routing-capable
+steps. A prefix can consume weights through its weighted `fit_transform`
+or weighted unsupervised `fit`.
+A requesting terminal with weighted unsupervised `fit` then produces its
+labeled or selected output using the corresponding projection method.
+An empty dictionary uses the ordinary training path.
+
 The labeled and selected projection methods also accept
 `metadata: Dict[String, Bool]` when the pipeline has a compatible copy
 request. Set the request on a prefix step or on a final step that implements

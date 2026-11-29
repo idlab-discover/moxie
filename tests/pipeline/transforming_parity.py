@@ -56,6 +56,37 @@ def selected_projection_cases(X):
     }
 
 
+def weighted_projection_cases(X):
+    first = scalers.StandardScaler()
+    last = scalers.StandardScaler()
+    first_weights = np.array([1, 2, 3], dtype=X.dtype)
+    last_weights = np.array([3, 2, 1], dtype=X.dtype)
+    with config_context(enable_metadata_routing=True):
+        first.set_fit_request(sample_weight="first_weight")
+        last.set_fit_request(sample_weight="last_weight")
+        pipe = pipeline.make_pipeline(
+            pipeline.make_pipeline(first, "passthrough"),
+            pipeline.make_pipeline("passthrough", last),
+        )
+        weights = {"first_weight": first_weights, "last_weight": last_weights}
+        training = pipe.fit_transform(X, **weights)
+        selected = pipeline.clone(pipe).fit_transform(X, X.copy(), **weights)
+        refitted = pipe.fit_transform(X, last_weight=last_weights)
+        unweighted = pipe.fit_transform(X)
+        scale = scalers.StandardScaler().set_fit_request(sample_weight=True)
+        features = pipeline.make_pipeline(scale, polynomial.PolynomialFeatures())
+        prefix_only = features.fit_transform(X, sample_weight=first_weights)
+    assert training.dtype == selected.dtype == refitted.dtype == unweighted.dtype == X.dtype
+    return {
+        "weighted_training_table": training,
+        "weighted_training_dense": training,
+        "weighted_training_selected": selected,
+        "weighted_training_refit": refitted,
+        "weighted_training_empty": unweighted,
+        "weighted_prefix_only": prefix_only,
+    }
+
+
 output = io.run(ROOT, BUILD / "test_transforming_pipeline", capture=True).stdout
 actual = io.parse_results(output)
 assert set(actual) == {"float32", "float64"}
@@ -80,6 +111,7 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
         "original": pipe.inverse_transform(transformed),
     }
     expected.update(selected_projection_cases(X))
+    expected.update(weighted_projection_cases(X))
     with config_context(enable_metadata_routing=True):
         first = scalers.StandardScaler().set_transform_request(copy="first_copy")
         last = scalers.StandardScaler().set_transform_request(copy="last_copy")
@@ -130,4 +162,4 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     "source_sha256": hashes,
     "max_abs_errors": errors,
 }, indent=2) + "\n")
-print("PASS: pinned sklearn forward, inverse and selected projections and exact input feature counts, Float32 and Float64")
+print("PASS: pinned sklearn forward, inverse, weighted and selected projections and exact input feature counts, Float32 and Float64")

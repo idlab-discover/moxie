@@ -336,6 +336,62 @@ def add_selected_projection_cases[dtype: DType](
     line.add("selected_refit_training", refitted[Table].values())
 
 
+def add_weighted_projection_cases[dtype: DType](
+    X: NDArray[dtype], mut line: ResultLine,
+) raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var first = StandardScaler[dtype]()
+    var last = StandardScaler[dtype]()
+    var first_weights = zeros[dtype](Shape(3))
+    var last_weights = zeros[dtype](Shape(3))
+    for i in range(3):
+        first_weights.unsafe_set(i, Scalar[dtype](i + 1))
+        last_weights.unsafe_set(i, Scalar[dtype](3 - i))
+    var pipe = make_pipeline(
+        make_pipeline(first^, Passthrough[Dense]()),
+        make_pipeline(Passthrough[Dense](), last^),
+    )
+    var standard = {"sample_weight": first_weights.copy()}
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform_table(X, metadata=standard)
+    assert_false(pipe.transformer.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.__sklearn_is_fitted__())
+    _ = pipe.transformer.transformer.set_fit_request(sample_weight="first_weight")
+    _ = pipe.estimator.estimator.set_fit_request(sample_weight="last_weight")
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit_transform_output(X, metadata={"extra": first_weights.copy()})
+    assert_false(pipe.transformer.transformer.__sklearn_is_fitted__())
+
+    var weights = {"first_weight": first_weights.copy(), "last_weight": last_weights.copy()}
+    var table = pipe.fit_transform_table(X, metadata=weights)
+    assert_equal(table.schema().names[0], "x0")
+    assert_equal(table.schema().names[1], "x1")
+    line.add("weighted_training_table", table.values())
+    var dense = pipe.fit_transform_output(X, metadata=weights)
+    assert_true(dense.isa[Dense]())
+    line.add("weighted_training_dense", dense[Dense])
+
+    _ = pipe.set_output(transform="table")
+    var fresh = clone(pipe)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var selected = fresh.fit_transform_output(X, Optional(X.copy()), metadata=weights)
+    assert_true(selected.isa[Table]())
+    assert_equal(selected[Table].schema().names, table.schema().names)
+    line.add("weighted_training_selected", selected[Table].values())
+    var last_only = {"last_weight": last_weights.copy()}
+    line.add("weighted_training_refit", fresh.fit_transform_table(X, metadata=last_only).values())
+    var empty = Dict[String, Dense]()
+    line.add("weighted_training_empty", fresh.fit_transform_table(X, metadata=empty).values())
+
+    var scale = StandardScaler[dtype]()
+    _ = scale.set_fit_request(sample_weight=True)
+    var polynomial = make_pipeline(scale^, PolynomialFeatures[dtype]())
+    _ = polynomial.set_output(transform="table")
+    var selected_polynomial = polynomial.fit_transform_output(X, metadata=standard)
+    line.add("weighted_prefix_only", selected_polynomial[Table].values())
+
+
 def check_scalers[dtype: DType]() raises:
     var X = zeros[dtype](Shape(3, 2))
     var values: List[Int] = [2, 3, 4, 9, 6, 3]
@@ -375,6 +431,7 @@ def check_scalers[dtype: DType]() raises:
     add_forward_copy_cases(X, line)
     add_inverse_copy_cases(X, line)
     add_selected_projection_cases(X, line)
+    add_weighted_projection_cases(X, line)
     line.emit()
 
 

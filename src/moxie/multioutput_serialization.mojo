@@ -9,7 +9,10 @@ from .base import Predictor, SupervisedEstimator
 from ._multioutput import ChainOrder
 from .model_selection import IndexSplit, KFold, StratifiedKFold
 from .model_selection._indices import IndexArray
-from .multioutput import ChainCV, ChainFolds, MultiOutputClassifier, MultiOutputRegressor, RegressorChain
+from .multioutput import (
+    ChainCV, ChainFolds, ChainMethod, ClassifierChain, MultiOutputClassifier,
+    MultiOutputRegressor, RegressorChain, _supports_chain_method,
+)
 from .serialization import BinaryReader, BinaryWriter, ModelArchive, ModelSchema
 
 
@@ -292,6 +295,33 @@ def _validate_learned_order(order: List[Int], outputs: Int) raises:
         raise Error("ModelSchemaError: unfitted chain has a learned order")
 
 
+def _write_chain_method(mut writer: BinaryWriter, method: ChainMethod):
+    var is_list = method.isa[List[String]]()
+    writer.boolean(is_list)
+    if is_list:
+        ref methods = method[List[String]]
+        writer.uint(UInt64(len(methods)))
+        for name in methods:
+            writer.string(name)
+    else:
+        writer.string(method[String])
+
+
+def _read_chain_method(mut reader: BinaryReader[_]) raises -> ChainMethod:
+    if not reader.boolean():
+        return ChainMethod(reader.string(reader.remaining()))
+    var count = reader.count(reader.remaining() // 8)
+    var methods = List[String](capacity=count)
+    for _ in range(count):
+        methods.append(reader.string(reader.remaining()))
+    return ChainMethod(methods^)
+
+
+def _validate_learned_method[E: Predictor](method: String, outputs: Int) raises:
+    if not _supports_chain_method[E](method) or (outputs == 0 and method != "predict"):
+        raise Error("ModelSchemaError: invalid learned classifier chain method")
+
+
 struct MultiOutputRegressorSchema[
     E: SupervisedEstimator & Predictor & Deinitable,
     Component: ModelSchema,
@@ -490,6 +520,107 @@ struct RegressorChainSchema[
             model.estimators_.append(component^)
         _finish_components(reader, archive, array_index)
         model.order_ = learned_order^
+        if layout.features > 0:
+            model.n_features_in_ = layout.features
+        if layout.names:
+            model.feature_names_in_ = layout.names.take()
+        return model^
+
+
+struct ClassifierChainSchema[
+    E: SupervisedEstimator & Predictor & Deinitable,
+    Component: ModelSchema,
+    dtype: DType = DType.float64,
+    label: DType = DType.int64,
+    feature_dtype: DType = dtype,
+](ModelSchema) where Component.Model == E:
+    """Persist a classifier chain with built-in CV and classes in learned link order."""
+
+    comptime Model = ClassifierChain[Self.E, Self.dtype, Self.label, ChainCV, Self.feature_dtype]
+    comptime _type_id = "moxie.multioutput.ClassifierChain"
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        var outputs = len(model.estimators_)
+        _validate_learned_order(model.order_, outputs)
+        _validate_learned_method[Self.E](model.chain_method_, outputs)
+        if len(model.classes_) != outputs:
+            raise Error("ModelSchemaError: expected one class vector per classifier chain link")
+
+        var archive = ModelArchive(Self._type_id, 1)
+        var writer = BinaryWriter()
+        _write_layout[Self.dtype, Self.label](
+            writer, model.n_jobs, model.n_features_in_, model.feature_names_in_, outputs,
+        )
+        writer.string(String(Self.feature_dtype))
+        writer.boolean(Bool(model.order))
+        if model.order:
+            _write_order(writer, model.order.value())
+        _write_optional_int(writer, model.random_state)
+        writer.boolean(model.random_order)
+        writer.boolean(model.verbose)
+        _write_chain_method(writer, model.chain_method)
+        _write_cv(writer, model.cv)
+        _write_order(writer, model.order_)
+        writer.string(model.chain_method_)
+        _write_component(
+            writer, archive, 0, Self.Component.encode(rebind[Self.Component.Model](model.estimator)),
+        )
+        for i in range(outputs):
+            ref component = model.estimators_[i]
+            if not component.__sklearn_is_fitted__():
+                raise Error("ModelSchemaError: unfitted classifier chain link")
+            _write_classes(writer, model.classes_[i])
+            _write_component(
+                writer, archive, i + 1, Self.Component.encode(rebind[Self.Component.Model](component)),
+            )
+        archive.manifest = writer^.finish()
+        archive.validate()
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.validate()
+        archive.expect(Self._type_id, 1)
+        var reader = BinaryReader(Span(archive.manifest))
+        var layout = _read_layout[Self.dtype, Self.label](reader)
+        if reader.string() != String(Self.feature_dtype):
+            raise Error("ModelSchemaError: classifier chain augmentation dtype mismatch")
+        var order = Optional[List[Int]]()
+        if reader.boolean():
+            order = _read_order(reader)
+        var seed = _read_optional_int(reader)
+        var random_order = reader.boolean()
+        var verbose = reader.boolean()
+        var method = _read_chain_method(reader)
+        var cv = _read_cv(reader)
+        var learned_order = _read_order(reader)
+        _validate_learned_order(learned_order, layout.outputs)
+        var learned_method = reader.string(reader.remaining())
+        _validate_learned_method[Self.E](learned_method, layout.outputs)
+        # The configured component needs four words, and each link adds at
+        # least a class count and one label before its component header.
+        if reader.remaining() < 32 or layout.outputs > (reader.remaining() - 32) // 48:
+            raise Error("ModelSchemaError: missing classifier chain component headers")
+
+        var array_index = 0
+        var estimator = Self.Component.decode(_read_component(reader, archive, 0, array_index))
+        var model = Self.Model(
+            rebind_var[Self.E](estimator^), order=order^, random_state=seed, random_order=random_order,
+            verbose=verbose, chain_method=method^, cv=cv^,
+        )
+        model.n_jobs = layout.jobs
+        for i in range(layout.outputs):
+            var classes = _read_classes[Self.label](reader)
+            var state = _read_component(reader, archive, i + 1, array_index)
+            var component = rebind_var[Self.E](Self.Component.decode(state))
+            if not component.__sklearn_is_fitted__():
+                raise Error("ModelSchemaError: unfitted classifier chain link")
+            model.classes_.append(classes^)
+            model.estimators_.append(component^)
+        _finish_components(reader, archive, array_index)
+        model.order_ = learned_order^
+        model.chain_method_ = learned_method^
         if layout.features > 0:
             model.n_features_in_ = layout.features
         if layout.names:

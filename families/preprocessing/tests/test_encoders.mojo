@@ -98,6 +98,38 @@ def test_infrequent_and_explicit() raises:
         _ = invalid.fit(X)
 
 
+def test_one_hot_transform_warning() raises:
+    var train = table()
+    var unseen: List[CategoricalColumn[StringCategories]] = [
+        strings(["violet", "violet"]), strings(["xl", "m"]),
+    ]
+    var model = OneHotEncoder[StringKind, DType.float32](
+        sparse_output=False, handle_unknown="warn", min_frequency=2.0,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_with_warning(unseen)
+    var names: List[String] = ["color", "size"]
+    _ = model.fit_named(train, names)
+    var result = model.transform_with_warning(unseen)
+    assert_equal(result[0].item(0, 1), 1)
+    assert_true(result[1].value().startswith("Found unknown categories in columns [0, 1]"))
+    assert_false(Bool(model.transform_with_warning(train)[1]))
+    var named = ColumnTable(zeros[DType.float64](Shape(2, 0)), [])
+    named.add_categorical("color", unseen[0])
+    named.add_categorical("size", unseen[1])
+    var named_result = model.transform_with_warning(named)
+    assert_equal(named_result[1].value(), result[1].value())
+    assert_equal(named_result[0].item(0, 1), result[0].item(0, 1))
+    var swapped = ColumnTable(zeros[DType.float64](Shape(2, 0)), [])
+    swapped.add_categorical("size", unseen[1])
+    swapped.add_categorical("color", unseen[0])
+    with assert_raises(contains="feature_names_in_"):
+        _ = model.transform_with_warning(swapped)
+    _ = model.set_params(handle_unknown="error")
+    with assert_raises(contains="unknown categories"):
+        _ = model.transform_with_warning(unseen)
+
+
 def test_ordinal_missing() raises:
     var cells: List[Optional[String]] = [Optional[String]("x"), None, Optional[String]("y")]
     var X: List[CategoricalColumn[StringCategories]] = [strings(cells)]
@@ -276,6 +308,7 @@ def test_runtime_output_selection() raises:
 def main() raises:
     test_one_hot()
     test_infrequent_and_explicit()
+    test_one_hot_transform_warning()
     test_ordinal_missing()
     test_numeric()
     test_labeled_output()

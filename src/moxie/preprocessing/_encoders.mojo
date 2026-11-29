@@ -169,13 +169,21 @@ struct _EncoderCore[K: CategoryKind](Copyable):
         check_n_features(owner, self.n_features(), len(columns))
 
     def encode(self, i: Int, column: CategoricalColumn[Self.K.Domain], handle_unknown: String) raises -> NDArray[DType.int64]:
+        var has_unknown = False
+        return self.encode(i, column, handle_unknown, has_unknown)
+
+    def encode(
+        self, i: Int, column: CategoricalColumn[Self.K.Domain],
+        handle_unknown: String, mut has_unknown: Bool,
+    ) raises -> NDArray[DType.int64]:
         """sklearn `_transform` + `_map_infrequent_categories` for one feature.
 
         Valid rows hold their (grouped) category code; rows outside sklearn's
         X_mask hold -1. Ignored missing rows keep the ungrouped missing index.
         """
         var encoded = encode_column(self.vocabularies[i], column)
-        if handle_unknown == "error" and encoded.has_unknown():
+        has_unknown = encoded.has_unknown()
+        if handle_unknown == "error" and has_unknown:
             raise Error("ValueError: Found unknown categories " + encoded.unknown_text() + " in column " + String(i) + " during transform")
         var codes = encoded^.take()
         if self.has_infrequent(i):
@@ -602,9 +610,52 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
         return -1
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
+        var unknown_columns = List[Int]()
+        return self._transform(X, False, unknown_columns)
+
+    def transform_with_warning(
+        self, X: Self.Input,
+    ) raises -> Tuple[Self.Transformed, Optional[String]]:
+        """Return the dense encoding and optional unknown-category UserWarning text."""
+        var has_drop = Bool(self.drop) or Bool(self.drop_values)
+        var collect_unknown = self.handle_unknown == "warn" or (
+            has_drop and (self.handle_unknown == "ignore" or self.handle_unknown == "infrequent_if_exist")
+        )
+        var unknown_columns = List[Int]()
+        var values = self._transform(X, collect_unknown, unknown_columns)
+        var warning: Optional[String] = None
+        if len(unknown_columns) > 0:
+            warning = self._unknown_warning(unknown_columns)
+        return (values^, warning^)
+
+    def transform_with_warning[input_dtype: DType](
+        self, X: ColumnTable[input_dtype],
+    ) raises -> Tuple[Self.Transformed, Optional[String]]:
+        """Encode a named table after checking its fitted feature names."""
+        return self.transform_with_warning(self._transform_table_columns(X))
+
+    def _unknown_warning(self, columns: List[Int]) -> String:
+        var infrequent = List[Int]()
+        var zeros = List[Int]()
+        for i in columns:
+            if self.handle_unknown != "ignore" and self._core.has_infrequent(i):
+                infrequent.append(i)
+            else:
+                zeros.append(i)
+        var prefix = "Found unknown categories in columns " + String(columns) + " during transform. "
+        if len(infrequent) == 0:
+            return prefix + "These unknown categories will be encoded as all zeros"
+        if len(zeros) == 0:
+            return prefix + "These unknown categories will be encoded as the infrequent category."
+        return prefix + "The unknown categories in columns " + String(infrequent) + (
+            " will be encoded as the infrequent category. Those in columns "
+        ) + String(zeros) + " will be encoded as all zeros, because these columns have no infrequent category."
+
+    def _transform(
+        self, X: Self.Input, collect_unknown: Bool, mut unknown_columns: List[Int],
+    ) raises -> Self.Transformed:
         check_fitted(self._core.fitted, "OneHotEncoder")
         self._core.check_transform(X, "OneHotEncoder")
-        # "warn" encodes like infrequent_if_exist; Moxie has no warning channel.
         var mode = "infrequent_if_exist" if self.handle_unknown == "warn" else self.handle_unknown
         var rows = X[0].rows()
         var width = 0
@@ -613,7 +664,10 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
         var out = matrix[Self.dtype](rows, width)
         var offset = 0
         for i in range(len(X)):
-            var codes = self._core.encode(i, X[i], mode)
+            var has_unknown = False
+            var codes = self._core.encode(i, X[i], mode, has_unknown)
+            if collect_unknown and has_unknown:
+                unknown_columns.append(i)
             var dropped = self._dropped(i)
             for r in range(rows):
                 var code = Int(codes[Item(r)])

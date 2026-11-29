@@ -98,7 +98,7 @@ observed before relocation; new exceptional cases fail the parity command.
 Side-by-side notebooks replay `plot_gmm_init`, `plot_concentration_prior` and
 `plot_gmm_selection` against the pinned reference. Run the search notebook with
 `pixi run -e notebooks notebooks notebooks/mixture/plot_gmm_selection.ipynb`.
-The Gaussian mixture searches use a `Variant[Int, String]` grid and call `fit(X, None)`.
+The Gaussian mixture searches use a `Variant[Int, String]` grid and call `fit(X)`.
 `DenseUnsupervisedSearchAdapter` supplies five unshuffled folds and uses
 the estimator's mean log-likelihood score by default. For negative BIC,
 declare `comptime Scorer = Adapter.Scorer`, initialize
@@ -109,7 +109,7 @@ rankings and held-out scores after refitting. To store a splitter, specialize
 the search as `GridSearchCV[Adapter, CV=KFold]` and pass `cv=KFold(...)` to its
 constructor.
 The notebook stores a seeded, shuffled four-fold splitter and overrides it
-for one fit with `search.fit(X, None, cv=KFold(n_splits=5))`. The next plain
+for one fit with `search.fit(X, cv=KFold(n_splits=5))`. The next plain
 fit uses the stored splitter. An unfitted clone keeps the splitter configuration
 and generates fresh folds when fitted on a smaller batch. Rounding can give the
 one-component full and tied covariance candidates adjacent ranks or a shared

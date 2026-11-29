@@ -112,13 +112,15 @@ For example, with a Float64 grid of `ShrunkCovariance` shrinkage values:
 ```mojo
 comptime Adapter = DenseUnsupervisedSearchAdapter[ShrunkCovariance[]]
 var search = GridSearchCV[Adapter](ShrunkCovariance(), grid, Adapter(apply_shrinkage))
-_ = search.fit(X, None)
+_ = search.fit(X)
 ```
 
 The adapter uses ordinary sample rows, omits the estimator's target and calls
 its `score(X)`. Like `cross_val_score(estimator, X)`, it defaults to five
 unshuffled folds. Set `n_splits=` on the adapter or pass explicit `cv=` splits
 to the search constructor. The same adapter works with `RandomizedSearchCV`.
+Both searches accept `fit(X)` and `fit(X, cv=splitter)` when the adapter's
+target is `NoneType` and its fit and score metadata type is `Defaultable`.
 See the [covariance notebook](../../../../../notebooks/covariance/plot_covariance_estimation.ipynb)
 for the complete grid and parameter applier.
 

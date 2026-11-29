@@ -34,7 +34,7 @@ from moxie._pipeline_contracts import (
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitPredictWeightRequestProvider,
-    FitGroupsRequestProvider, FitScoreMetadataRequestProvider,
+    FitGroupsRequestProvider, FitGroupsWeightRouter, FitScoreMetadataRequestProvider,
     FitTransformGroupsRequestProvider, GroupsRequest,
     FitTransformProjectionWeightRouter,
     FitTransformWeightRouter,
@@ -191,6 +191,14 @@ trait _GroupsRoutingPipeline(BaseEstimator):
 trait _FitGroupsRoutingPipeline(_GroupsRoutingPipeline, SupervisedEstimator):
     def _fit_with_groups[G: Copyable & Deinitable](
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, G],
+    ) raises: ...
+
+
+trait _FitGroupsWeightRoutingPipeline(_FitGroupsRoutingPipeline, _FitWeightRoutingPipeline):
+    def _fit_with_groups_and_weights[G: Copyable & Deinitable, W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Self.Target,
+        groups_metadata: Dict[String, G], metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
     ) raises: ...
 
 
@@ -711,6 +719,9 @@ struct Pipeline[
       and conforms_to(P.Transformed, Deinitable),
   _GroupsRoutingPipeline where _RoutesFitGroups[P, E],
   _FitGroupsRoutingPipeline where _RoutesFitGroups[P, E],
+  _FitGroupsWeightRoutingPipeline where _RoutesFitGroups[P, E] and _RoutesFitWeights[P, E]
+      and not (_RoutesPrefixGroups[P, E] and _RoutesPrefixFitWeight[P])
+      and (conforms_to(E, _FitGroupsWeightRoutingPipeline) or conforms_to(E, FitGroupsWeightRouter)),
   _TrainingGroupsRoutingPipeline where _RoutesFitGroups[P, E]
       and (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin)),
   _LabeledTrainingGroupsRouter where _RoutesFitGroups[P, E]
@@ -1090,6 +1101,49 @@ struct Pipeline[
                     )
                     return
             _ = self.estimator.fit(final_input, y)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, G: Copyable & Deinitable,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, *,
+        groups_metadata: Dict[String, G], metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, _FitGroupsWeightRoutingPipeline):
+        """Fit a grouped terminal with requested weights along the pipeline."""
+        self._validate_fit_groups[False](groups_metadata, "fit")
+        var keys = self._fit_weight_keys(metadata, "fit")
+        self._fit_with_groups_and_weights(X, y, groups_metadata, metadata, keys, 0)
+        return self
+
+    def _fit_with_groups_and_weights[G: Copyable & Deinitable, W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Self.Target,
+        groups_metadata: Dict[String, G], metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
+    ) raises where conforms_to(Self, _FitGroupsWeightRoutingPipeline):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
+            var transformed: Self.P.Transformed
+            comptime if Self.RoutesPrefixFitWeight:
+                var copy_index = 0
+                transformed = self._fit_routed_prefix(
+                    X, y, metadata, keys[step], List[Optional[Bool]](), copy_index,
+                )
+            else:
+                transformed = self._fit_prefix_with_groups(X, y, groups_metadata)
+            ref final_input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _FitGroupsWeightRoutingPipeline):
+                self.estimator._fit_with_groups_and_weights(
+                    final_input, y, groups_metadata, metadata, keys, step + 1,
+                )
+            elif conforms_to(Self.E, FitGroupsWeightRouter):
+                comptime assert G == Self.E.FitGroups, "pipeline group metadata types must match"
+                comptime assert W == Self.E.FitMetadataWeight, "Pipeline.fit metadata requires matching sample-weight types"
+                var request = self.estimator.get_fit_groups_request()
+                var groups = request.route(groups_metadata)
+                self.estimator.fit_with_routed_groups_and_weights(
+                    final_input, y, rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
+                    groups=rebind_var[Optional[Self.E.FitGroups]](groups^),
+                )
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 

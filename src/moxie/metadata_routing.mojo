@@ -201,6 +201,18 @@ trait FitGroupsRequestProvider(SupervisedEstimator):
         ...
 
 
+trait FitGroupsWeightRouter(FitGroupsRequestProvider, FitWeightRouter):
+    """Consume row groups and fit weights in the same supervised fit."""
+
+    def fit_with_routed_groups_and_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+        *, var groups: Optional[Self.FitGroups],
+    ) raises:
+        """Consume this route's groups and keys from parent-validated metadata."""
+        ...
+
+
 trait FitTransformGroupsRequestProvider(FitTransformer):
     """Expose and accept row groups for a training transform."""
 

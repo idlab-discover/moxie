@@ -1,4 +1,4 @@
-"""Route copy flags through frozen PLS for dense and labeled LDA projections."""
+"""Check borrowed and mutable queries through frozen PLS and LDA."""
 
 from numojo import NDArray, Shape, zeros
 from std.testing import assert_equal, assert_raises
@@ -43,6 +43,25 @@ def check_projection[dtype: DType]() raises:
     var expected = pipe.transform(query)
     var expected_first = pipe.estimator.transform(query)
     same(pipe.transform_table(query, metadata=Dict[String, Bool]()).values(), expected)
+    var inplace_query = before.copy()
+    var empty = Dict[String, Bool]()
+    var table_without_metadata = pipe.estimator.transform_table_inplace(
+        inplace_query, metadata=empty,
+    )
+    same(table_without_metadata.values(), expected_first)
+    same(inplace_query, before)
+    var output_without_metadata = pipe.estimator.transform_output_inplace(
+        inplace_query, metadata=empty,
+    )
+    same(output_without_metadata[Array], expected_first)
+    same(inplace_query, before)
+    var invalid = {"pls_copy": False, "unknown": True}
+    with assert_raises(contains="TypeError: Pipeline.transform_table_inplace"):
+        _ = pipe.estimator.transform_table_inplace(inplace_query, metadata=invalid)
+    same(inplace_query, before)
+    with assert_raises(contains="TypeError: Pipeline.transform_output_inplace"):
+        _ = pipe.estimator.transform_output_inplace(inplace_query, metadata=invalid)
+    same(inplace_query, before)
     for copy in [True, False]:
         var metadata = {"scale_copy": True, "pls_copy": copy}
         _ = pipe.set_output(transform="default")
@@ -55,6 +74,22 @@ def check_projection[dtype: DType]() raises:
         same(first_dense[Array], expected_first)
         var first_table = pipe.estimator.transform_table(query, metadata=first_metadata)
         same(first_table.values(), expected_first)
+        var expected_query = before.copy()
+        _ = pipe.estimator.transformer.transform(expected_query, copy=copy)
+        inplace_query = before.copy()
+        var inplace_table = pipe.estimator.transform_table_inplace(
+            inplace_query, metadata=first_metadata,
+        )
+        same(inplace_table.values(), expected_first)
+        same(inplace_query, expected_query)
+        assert_equal(inplace_table.schema().names, ["lineardiscriminantanalysis0"])
+        assert_equal(inplace_table.schema().dtypes, ["float64"])
+        inplace_query = before.copy()
+        var inplace_dense = pipe.estimator.transform_output_inplace(
+            inplace_query, metadata=first_metadata,
+        )
+        same(inplace_dense[Array], expected_first)
+        same(inplace_query, expected_query)
         assert_equal(table.schema().names, ["lineardiscriminantanalysis0"])
         assert_equal(table.schema().dtypes, ["float64"])
         same(query, before)
@@ -63,6 +98,14 @@ def check_projection[dtype: DType]() raises:
         same(labeled[Table].values(), expected)
         var first_labeled = pipe.estimator.transform_output(query, metadata=first_metadata)
         same(first_labeled[Table].values(), expected_first)
+        inplace_query = before.copy()
+        var inplace_output = pipe.estimator.transform_output_inplace(
+            inplace_query, metadata=first_metadata,
+        )
+        same(inplace_output[Table].values(), expected_first)
+        same(inplace_query, expected_query)
+        assert_equal(inplace_output[Table].schema().names, ["lineardiscriminantanalysis0"])
+        assert_equal(inplace_output[Table].schema().dtypes, ["float64"])
         assert_equal(first_labeled[Table].schema().names, ["lineardiscriminantanalysis0"])
         assert_equal(labeled[Table].schema().names, ["lineardiscriminantanalysis0"])
         assert_equal(labeled[Table].schema().dtypes, ["float64"])
@@ -71,14 +114,20 @@ def check_projection[dtype: DType]() raises:
         ref table_values = table.values()
         ref first_output_values = first_labeled[Table].values()
         ref first_table_values = first_table.values()
+        ref inplace_output_values = inplace_output[Table].values()
+        ref inplace_table_values = inplace_table.values()
         for row in range(values.shape[0]):
             print("mutable_prefix_output", String(dtype), Int(copy), values.item(row, 0))
             print("mutable_prefix_table", String(dtype), Int(copy), table_values.item(row, 0))
             print("first_mutable_prefix_output", String(dtype), Int(copy), first_output_values.item(row, 0))
             print("first_mutable_prefix_table", String(dtype), Int(copy), first_table_values.item(row, 0))
+            print("first_inplace_output", String(dtype), Int(copy), inplace_output_values.item(row, 0))
+            print("first_inplace_table", String(dtype), Int(copy), inplace_table_values.item(row, 0))
+            for column in range(inplace_query.shape[1]):
+                print("first_inplace_query", String(dtype), Int(copy), inplace_query.item(row, column))
 
 
 def main() raises:
     check_projection[DType.float32]()
     check_projection[DType.float64]()
-    print("PASS: mutable prefix copy routing for LDA output and table")
+    print("PASS: borrowed and in-place copy routing for LDA output and table")

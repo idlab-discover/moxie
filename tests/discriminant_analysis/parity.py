@@ -349,15 +349,16 @@ def check_mutable_prefix_output(output):
     projection_methods = (
         'mutable_prefix_output', 'mutable_prefix_table',
         'first_mutable_prefix_output', 'first_mutable_prefix_table',
+        'first_inplace_output', 'first_inplace_table',
     )
     for line in output.splitlines():
         method, _, record = line.partition(' ')
-        if method in projection_methods:
+        if method in (*projection_methods, 'first_inplace_query'):
             dtype, copy, value = record.split()
             projections[method, dtype, int(copy)].append(float(value))
     assert set(projections) == {
         (method, dtype, copy)
-        for method in projection_methods
+        for method in (*projection_methods, 'first_inplace_query')
         for dtype in ('float32', 'float64')
         for copy in (0, 1)
     }
@@ -375,7 +376,8 @@ def check_mutable_prefix_output(output):
                 table = pipe.transform(query, scale_copy=True, pls_copy=copy)
                 assert table.columns.tolist() == ['lineardiscriminantanalysis0']
                 expected = table.to_numpy().ravel()
-                first_table = tail.transform(query.copy(), pls_copy=copy)
+                first_query = query.copy()
+                first_table = tail.transform(first_query, pls_copy=copy)
                 assert first_table.columns.tolist() == table.columns.tolist()
                 expected_first = first_table.to_numpy().ravel()
                 for method in projection_methods:
@@ -386,8 +388,12 @@ def check_mutable_prefix_output(output):
                         actual = -actual
                     np.testing.assert_allclose(actual, reference, rtol=tolerance, atol=tolerance,
                                                err_msg=f'{method} {dtype.__name__} copy={copy}')
+                actual_query = np.asarray(projections['first_inplace_query', dtype.__name__, int(copy)])
+                np.testing.assert_allclose(actual_query.reshape(query.shape), first_query,
+                                           rtol=tolerance, atol=tolerance)
+                assert np.array_equal(first_query, query) == copy
                 np.testing.assert_array_equal(query, X[45:])
-    print('PASS: pinned sklearn frozen PLS → LDA output and table copy routing, sixteen comparisons')
+    print('PASS: pinned sklearn frozen PLS → LDA copy routing, 24 projection and 4 query comparisons')
 
 
 def check_pipeline_routed_inference(output, *, nested=False):

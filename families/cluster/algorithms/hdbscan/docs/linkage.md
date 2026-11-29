@@ -28,16 +28,18 @@ time and agglomerative union-find assigns the merge IDs.
 ## Finite feature inputs
 
 The private `dense_feature_hierarchy(X, min_samples, metric, *, alpha=1,
-algorithm="auto", leaf_size=40)` takes the neighbors family's typed
+algorithm="auto", leaf_size=40, n_jobs=1)` takes the neighbors family's typed
 `Metric[DType.float64]` and a finite Float32 or Float64 NuMojo feature matrix.
-The kernel borrows contiguous Float64 data, and packs Float32 or strided
-data into a contiguous Float64 buffer. It returns an owned `MergeTree`.
+The kernel borrows contiguous Float64 data when the metric can use it directly,
+and otherwise packs rows into a contiguous Float64 buffer. It returns an owned
+`MergeTree`.
 NaN and infinite feature rows raise at this kernel boundary. The [estimator](api.md) handles filtering and remapping around this call.
 
 - `brute` computes pairwise distances on demand. Both the core distances and
-  pair distances use the same alpha scaling, and the diagonal contributes
-  zero to each row's neighborhood. The Prim traversal uses the precomputed
-  brute path's edge convention.
+  pair distances use the same alpha scaling. The diagonal contributes zero
+  to each row's neighborhood, except for cosine with explicit `n_jobs > 1`,
+  which uses the computed self-distance. The Prim traversal uses the
+  precomputed brute path's edge convention.
 - `kd_tree` and `ball_tree` query explicit training rows through
   `NearestNeighbors.kneighbors`, so the queries include the sample itself.
   Core distances stay in the original metric and Prim scales the pair
@@ -47,7 +49,13 @@ NaN and infinite feature rows raise at this kernel boundary. The [estimator](api
   using the neighbors family's eligibility rules.
 
 The brute path evaluates shared neighbor metrics in a row sort pass and in
-Prim, avoiding an n-by-n pairwise matrix. Bray–Curtis uses the two distance
+Prim, avoiding an n-by-n pairwise matrix. For cosine, the neighbors
+family's `NormalizedCosine` prepares an owned Float64 feature buffer once,
+leaving rows with norm below ten Float64 epsilons unscaled, and clamps the
+resulting distances to [0, 2]. The same preparation serves medoid selection,
+which returns a row from the original features.
+
+Bray–Curtis uses the two distance
 formulas from the pinned brute and tree backends. The brute denominator sums
 `abs(x + y)` as SciPy does, while the BallTree metric sums
 `abs(x) + abs(y)`. Tree queries use batches of up to 16 rows to bound the

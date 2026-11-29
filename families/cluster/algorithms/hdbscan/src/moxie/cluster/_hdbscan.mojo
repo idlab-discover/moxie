@@ -14,7 +14,7 @@ from moxie.cluster._hdbscan_linkage import (
     dense_feature_hierarchy,
 )
 from moxie.cluster._hdbscan_tree import FlatClustering, labels_at_cut, tree_to_labels
-from moxie.neighbors._distance import Metric
+from moxie.neighbors._distance import Metric, NormalizedCosine
 from moxie.warnings import FitWarning
 
 comptime _Matrix = nm.NDArray[DType.float64]
@@ -190,6 +190,8 @@ def _weighted_centers[dtype: DType](
                 if named_metric.name == "mahalanobis" and named_metric.V:
                     raise Error("ValueError: Mahalanobis medoids accept VI, not covariance V")
                 prepared = named_metric.self_query_metric(data)
+                if named_metric.name == "cosine":
+                    NormalizedCosine.normalize_rows(data)
             var best = Float64("inf")
             var best_row = 0
             for i in range(len(rows)):
@@ -207,7 +209,7 @@ def _weighted_centers[dtype: DType](
                 if isnan(total):
                     break
             for j in range(d):
-                medoids.value().unsafe_set(cluster * d + j, data.item(best_row, j))
+                medoids.value().unsafe_set(cluster * d + j, Float64(X.item(rows[best_row], j)))
     return _Centers(centroids^, medoids^)
 
 
@@ -366,7 +368,8 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
                 raise Error("ValueError: precomputed distances require auto or brute")
             tree = dense_brute_hierarchy(X, min_samples, config.alpha)
         else:
-            if config.n_jobs.or_else(1) == 0:
+            var n_jobs = config.n_jobs.or_else(1)
+            if n_jobs == 0:
                 raise Error("ValueError: n_jobs must not be zero for feature input")
             for i in range(X.shape[0]):
                 var infinity_sign = Float64(0)
@@ -392,12 +395,12 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
             elif len(outliers) == 0:
                 tree = dense_feature_hierarchy(
                     X, min_samples, metric.value(), alpha=config.alpha,
-                    algorithm=backend, leaf_size=config.leaf_size,
+                    algorithm=backend, leaf_size=config.leaf_size, n_jobs=n_jobs,
                 )
             else:
                 tree = dense_feature_hierarchy(
                     _row_subset(X, finite_rows), min_samples, metric.value(), alpha=config.alpha,
-                    algorithm=backend, leaf_size=config.leaf_size,
+                    algorithm=backend, leaf_size=config.leaf_size, n_jobs=n_jobs,
                 )
 
         var flat = tree_to_labels(

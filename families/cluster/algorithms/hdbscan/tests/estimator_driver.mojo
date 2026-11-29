@@ -190,7 +190,7 @@ def _run[dtype: DType]() raises:
         print(labels.item(i), model.probabilities_.item(i))
         for j in range(columns):
             var value = features.item(i, j)
-            var original = input.item(i, j)
+            var original = Float64(args[input_offset + i * columns + j]).cast[dtype]()
             assert_true(value == original or (isnan(value) and isnan(original)))
     print("centroids")
     _print_centers(model.centroids_)

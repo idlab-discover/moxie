@@ -88,7 +88,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `HDBSCANCopy` from `moxie.cluster._hdbscan`. Default-copy and disconnected
   minimum spanning tree warnings are available in `fit_warnings`.
 - `n_jobs` is retained as configuration. The current linkage and center
-  kernels run serially. The estimator raises on zero for feature input.
+  kernels run serially. For cosine linkage, explicit values greater than one
+  use the computed self-distances that sklearn gets from its sliced pairwise
+  calls. The other accepted settings use a zero diagonal. The estimator
+  raises on zero for feature input.
   This native API uses the shared dense metrics and Mojo estimator traits.
   Python dictionaries, arbitrary Python callables, automatic feature name
   extraction and metadata routing are outside the native interface.
@@ -117,6 +120,8 @@ diagonals, asymmetric callbacks with upper-triangle mirroring, filtered
 nonfinite rows, both selection methods, and learned centers and cuts.
 Named metric cases check matching on distinct nonzero coordinates and the
 tree, brute and medoid availability of the metric aliases.
+Cosine cases cover zero and near-zero rows, core distances for `n_jobs=1`
+and `n_jobs=2`, and medoids returned in their original feature units.
 
 The [HDBSCAN notebook](../../../../../notebooks/cluster/plot_hdbscan.ipynb)
 replays the two upstream blob datasets, including rescaling, minimum cluster

@@ -180,6 +180,34 @@ def main():
         ("root", np.zeros((7, 2)), {"allow_single_cluster": True, "store_centers": "both"}),
         ("no_clusters", np.zeros((7, 2)), {"store_centers": "both"}),
     ])
+    # The cosine pairwise path leaves near-zero rows unscaled. Two small
+    # parallel vectors therefore stay a unit distance apart.
+    small_cosine = np.array([
+        [4., 1.], [3., 1.], [2., .5], [1., 4.], [.8, 3.], [.5, 3.],
+        [1e-17, 0.], [2e-17, 0.], [0., 0.],
+    ])
+    for backend, jobs, samples in itertools.product(
+        ("auto", "brute"), (1, 2), (1, 3),
+    ):
+        cases.append(("cosine_near_zero", small_cosine, {
+            "metric": "cosine", "algorithm": backend, "n_jobs": jobs,
+            "min_cluster_size": 2, "min_samples": samples, "store_centers": "both",
+        }))
+    # A near-zero row's computed self-distance can affect its core distance
+    # when sklearn evaluates cosine against sliced columns.
+    diagonal_cosine = np.array([[1., 0.], [0., 1.], [1e-15, 0.]])
+    for jobs in (1, 2):
+        cases.append(("cosine_diagonal", diagonal_cosine, {
+            "metric": "cosine", "n_jobs": jobs, "min_cluster_size": 2, "min_samples": 2,
+        }))
+    # Force one cluster so a near-zero row competes for the medoid. Unit
+    # normalization would select the first row instead of [3, 1].
+    mixed_cosine = np.vstack(([3e-18, 4e-18], small_cosine))
+    cases.append(("cosine_near_zero_medoid", mixed_cosine, {
+        "metric": "cosine", "min_cluster_size": len(mixed_cosine), "min_samples": 1,
+        "allow_single_cluster": True, "cluster_selection_epsilon": 1.1,
+        "store_centers": "both",
+    }))
     for backend, method, sample_count in itertools.product(
         ("auto", "brute"), ("eom", "leaf"), (1, 4)
     ):

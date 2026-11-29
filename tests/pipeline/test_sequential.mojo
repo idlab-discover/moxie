@@ -1,15 +1,24 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import SupervisedEstimator, UnsupervisedEstimator, TransformerMixin, FitTransformer, LabeledTransformer, Predictor, SupervisedScorer, clone
+from moxie.base import (
+    DecisionFunction, FitTransformer, LabeledTransformer, LogProbabilityPredictor,
+    Predictor, SupervisedEstimator, SupervisedScorer, TransformerMixin,
+    UnsupervisedEstimator, clone,
+)
 from moxie.frozen import FrozenEstimator
 from moxie.pipeline import Pipeline, PredictivePipeline, TransformingPipeline, make_pipeline
 from moxie.metadata_routing import MetadataRequest, TransformCopyRequestProvider
 
 
-struct Shift(SupervisedEstimator, Predictor, TransformerMixin, LabeledTransformer, SupervisedScorer, Copyable):
+struct Shift(
+    SupervisedEstimator, Predictor, TransformerMixin, LabeledTransformer,
+    SupervisedScorer, LogProbabilityPredictor, DecisionFunction, Copyable,
+):
     comptime Input = Int
     comptime Target = Int
     comptime Transformed = Int
     comptime LabeledOutput = Int
+    comptime Probabilities = Int
+    comptime Decision = Int
     comptime Prediction = Int
     comptime SampleWeight = Int
     comptime Params = Int
@@ -67,6 +76,15 @@ struct Shift(SupervisedEstimator, Predictor, TransformerMixin, LabeledTransforme
 
     def predict(self, X: Int) raises -> Int:
         return self.transform(X)
+
+    def predict_proba(self, X: Int) raises -> Int:
+        return self.predict(X) + 1000
+
+    def predict_log_proba(self, X: Int) raises -> Int:
+        return self.predict(X) + 2000
+
+    def decision_function(self, X: Int) raises -> Int:
+        return self.predict(X) + 3000
 
     def transform_table(self, X: Int) raises -> Int:
         return self.transform(X) + 1000
@@ -160,6 +178,8 @@ struct Unsupervised(UnsupervisedEstimator, TransformCopyRequestProvider):
         self.seen_y = y.value()
         return self
     def transform(self, X: Int) raises -> Int:
+        if X < 0:
+            raise Error("negative transform input")
         return X * 2
 
     def get_transform_request(self) -> MetadataRequest["copy"]:
@@ -302,6 +322,41 @@ def check_nested_score_copy() raises:
     assert_equal(inner_only.score(5, 7, copy_metadata={"copy": False}), 223.0)
 
 
+def check_nested_inference_copy() raises:
+    var pipe = Pipeline(Unsupervised(), Pipeline(Unsupervised(), Shift()))
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.predict_proba(5, metadata={"copy": False})
+    _ = pipe.fit(5, 7)
+    pipe.transformer.copy_request.set(True)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.predict_log_proba(-1, metadata={"copy": False})
+    with assert_raises(contains="Pipeline.decision_function got unexpected metadata keys"):
+        _ = pipe.decision_function(-1, metadata={"copy": False, "unknown": True})
+
+    pipe.transformer.copy_request.set(String("outer_copy"))
+    pipe.estimator.transformer.copy_request.set(String("inner_copy"))
+    var both = {"outer_copy": False, "inner_copy": True}
+    assert_equal(pipe.predict(5, metadata=both), 522)
+    assert_equal(pipe.predict_proba(5, metadata=both), 1522)
+    assert_equal(pipe.predict_log_proba(5, metadata=both), 2522)
+    assert_equal(pipe.decision_function(5, metadata=both), 3522)
+    assert_equal(pipe.predict_proba(5, metadata={"outer_copy": False}), 1422)
+    assert_equal(pipe.predict_log_proba(5, metadata={"inner_copy": False}), 2222)
+    assert_equal(pipe.decision_function(5, metadata=Dict[String, Bool]()), 3022)
+
+    pipe.estimator.transformer.copy_request.set(String("outer_copy"))
+    assert_equal(pipe.predict_proba(5, metadata={"outer_copy": False}), 1622)
+    assert_equal(pipe.predict_log_proba(5, metadata={"outer_copy": False}), 2622)
+    assert_equal(pipe.decision_function(5, metadata={"outer_copy": False}), 3622)
+
+    var inner_only = Pipeline(Shift(2), Pipeline(Unsupervised(), Shift()))
+    _ = inner_only.fit(5, 7)
+    inner_only.estimator.transformer.copy_request.set(True)
+    assert_equal(inner_only.predict_proba(5, metadata={"copy": False}), 1216)
+    assert_equal(inner_only.predict_log_proba(5, metadata={"copy": False}), 2216)
+    assert_equal(inner_only.decision_function(5, metadata={"copy": False}), 3216)
+
+
 def check_nested_projection_copy() raises:
     var pipe = Pipeline(Unsupervised(), Pipeline(Unsupervised(), Shift()))
     with assert_raises(contains="NotFittedError"):
@@ -362,6 +417,7 @@ def main() raises:
     check_final_transformers()
     check_training_only_final()
     check_nested_score_copy()
+    check_nested_inference_copy()
     check_nested_projection_copy()
     check_nested_labeled_projection_copy()
     var routed = Pipeline(Unsupervised(), Shift())

@@ -643,8 +643,11 @@ A key shared by several steps reaches each step that requests it. The final
 predictor receives the last transform's output, which it may modify when its
 contract allows `copy=False`.
 
-`predict_proba`, `predict_log_proba` and `decision_function` accept the
-dictionary for the immediate prefix when the final estimator supports the method.
+`predict_proba`, `predict_log_proba` and `decision_function` also take the
+Boolean metadata dictionary when the final estimator supports the method.
+The outermost call validates the dictionary before applying any transform
+and routes each copy request to its prefix, including in nested supervised
+pipelines.
 
 A request of `True` uses the standard key `"copy"`. An empty dictionary uses
 the ordinary method. Supplying `"copy"` with an unset request raises

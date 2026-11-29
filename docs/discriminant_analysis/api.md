@@ -143,6 +143,12 @@ each scaler and pass its key to the outermost call. Distinct aliases allow a
 different value for each scaler. `transform_table` uses the final LDA's column
 names and preserves the projection dtype.
 
+With LDA or QDA as the final estimator, `predict`, `predict_proba`,
+`predict_log_proba`, and `decision_function` accept the same Boolean metadata
+dictionary for scaler prefixes, including nested supervised pipelines.
+StandardScaler's borrowed-input transform preserves the caller's query
+even when the routed value is `False`.
+
 ## Score sample-weight requests
 
 LDA and QDA expose the shared [sample-weight request contract](../interfaces.md#sample-weight-requests).

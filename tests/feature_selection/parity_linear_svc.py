@@ -1,4 +1,5 @@
 """Compare dense native LinearSVC selectors with the pinned sklearn sources."""
+import argparse
 import importlib.util
 import json
 from pathlib import Path
@@ -6,7 +7,9 @@ import subprocess
 import sys
 
 import numpy as np
+from sklearn import config_context
 from sklearn.model_selection import StratifiedKFold
+from sklearn.pipeline import make_pipeline
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT.parent / 'scikit-learn'
@@ -28,7 +31,9 @@ def reference_module(package, module):
 HEADER = """\
 import numojo as nm
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.feature_selection import DenseSupervisedCV, FeatureCount, LinearSVCImportance, RFE, RFECV, SelectFromModel, SequentialCV
+from moxie.pipeline import Pipeline
 from moxie.svm import LinearSVC
 from std.testing import assert_equal, assert_false, assert_raises
 
@@ -137,6 +142,54 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe):
         dump('fitted.decision_function(X)', selector.estimator_.decision_function(X))
         add('print(selector.threshold_())')
         numbers.append(selector.threshold_)
+        with config_context(enable_metadata_routing=True):
+            model.set_fit_request(sample_weight='selector_weights')
+            routed = SelectFromModel(model, importance_getter=getter)
+            transformed = routed.fit_transform(X, y, selector_weights=weights)
+            if dtype == 'float64':
+                final_weights = weights[::-1].copy()
+                terminal = SVC(dual=False, tol=1e-9, max_iter=5000)
+                terminal.set_fit_request(sample_weight='classifier_weights')
+                pipeline = make_pipeline(SelectFromModel(model), terminal)
+                pipeline.fit(X, y, selector_weights=weights, classifier_weights=final_weights)
+
+        add(f'var metadata = Dict[String, nm.NDArray[DType.{dtype}]]()')
+        add('metadata["sample_weight"] = weights.copy()')
+        add('with assert_raises(contains="UnsetMetadataPassedError"):')
+        add('    _ = selector.fit(X, y.copy(), metadata=metadata)')
+        add('assert_equal(selector.get_support()[List[Bool]], mask)')
+        add('_ = selector.estimator.model.set_fit_request(sample_weight=False)')
+        add('with assert_raises(contains="unexpected metadata"):')
+        add('    _ = selector.fit(X, y.copy(), metadata=metadata)')
+        add('_ = selector.estimator.model.set_fit_request(sample_weight=True)')
+        add('_ = selector.fit(X, y.copy(), metadata=metadata)')
+        dump('selector.estimator_().importances("coef_")', selector.estimator_.coef_, dtype=dtype)
+        add('_ = selector.estimator.model.set_fit_request(sample_weight="selector_weights")')
+        add('var routed = clone(selector)')
+        add('assert_false(routed.__sklearn_is_fitted__())')
+        add('assert_equal(routed.get_fit_weight_requests()[0].requested_name().value(), "selector_weights")')
+        add(f'metadata = Dict[String, nm.NDArray[DType.{dtype}]]()')
+        add('metadata["selector_weights"] = weights.copy()')
+        dump('routed.fit_transform(X, y.copy(), metadata=metadata)', transformed)
+        dump('routed.estimator_().importances("coef_")', routed.estimator_.coef_, dtype=dtype)
+        add(f'var table = ColumnTable[DType.{dtype}](X, ["a", "b", "c", "d"])')
+        add('_ = routed.fit(table, y.copy(), metadata=metadata)')
+        add('assert_equal(routed.feature_names_in_(), ["a", "b", "c", "d"])')
+        dump('routed.estimator_().importances("coef_")', routed.estimator_.coef_, dtype=dtype)
+        add('var prefit = S(routed.estimator_(), prefit=True)')
+        add('assert_equal(prefit.get_fit_weight_requests()[0].requested_name().value(), "selector_weights")')
+        dump('prefit.fit_transform(X, y.copy(), metadata=metadata)', transformed)
+        if dtype == 'float64':
+            add(f'var terminal = LinearSVC[{label}](dual=False, tol=1e-9, max_iter=5000)')
+            add('_ = terminal.set_fit_request(sample_weight="classifier_weights")')
+            add('var pipe = Pipeline(clone(routed), terminal^)')
+            add(f'metadata["classifier_weights"] = nm.array[DType.float64]({final_weights.tolist()}, [{len(final_weights)}])')
+            add('_ = pipe.fit(X, y, metadata=metadata)')
+            add('var pipe_mask = pipe.transformer.get_support()[List[Bool]].copy()')
+            exact_list('pipe_mask', pipeline.steps[0][1].get_support())
+            dump('pipe.estimator.coef_', pipeline.steps[1][1].coef_)
+            add('var prediction = pipe.predict(X)')
+            exact_list('prediction', pipeline.predict(X).tolist())
     else:
         add('var ranking = selector.ranking_()')
         exact_list('ranking', selector.ranking_)
@@ -165,6 +218,9 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--select-from-model-only', action='store_true')
+    args = parser.parse_args()
     assert subprocess.check_output(['git', '-C', REFERENCE, 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     svc = reference_module('svm', '_classes').LinearSVC
     model = reference_module('feature_selection', '_from_model').SelectFromModel
@@ -172,7 +228,8 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     assembly = ROOT / 'builds/deps'
     count = 0
-    for selector in ('RFECV', 'RFE', 'SelectFromModel'):
+    selectors = ('SelectFromModel',) if args.select_from_model_only else ('RFECV', 'RFE', 'SelectFromModel')
+    for selector in selectors:
         for dtype, label in [('float32', 'String'), ('float64', 'Int64')]:
             penalty = 'l1' if selector == 'SelectFromModel' and label == 'Int64' else 'l2'
             code, expected, comparisons = fixture(selector, dtype, label, penalty, svc, model, rfe)

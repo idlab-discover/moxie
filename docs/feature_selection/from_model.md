@@ -93,11 +93,45 @@ estimator and is unfitted; cloning a prefit selector does not retain its fitted
 model. Use `fit_named(X, y, names)` for native string feature names.
 
 Array-valued `sample_weight` is forwarded by the fit overload to the real
-estimator. No arbitrary Python keyword/metadata routing is exposed. Scalar
-weights currently have no selector overload. Transform and inverse-transform
-use `SelectionState` and return owned arrays in the input dtype, including
-empty-column selections. Negative strides are supported. Inverse input requires
-at least one feature and finite values, matching the shared selector contract.
+estimator. Scalar weights currently have no selector overload. Transform and
+inverse-transform use `SelectionState` and return owned arrays in the input
+dtype, including empty-column selections. Negative strides are supported.
+Inverse input requires at least one feature and finite values, matching the
+shared selector contract.
+
+## Routed sample weights
+
+`SelectFromModel` reads the fit request of an adapter implementing
+`FitMetadataRequestProvider` or `FitScoreMetadataRequestProvider`.
+`LinearSVCImportance` exposes the wrapped model's requests and preserves them
+when cloned. Set the request on the model before constructing the adapter.
+
+```mojo
+import numojo as nm
+from moxie.feature_selection import LinearSVCImportance, SelectFromModel
+from moxie.svm import LinearSVC
+
+var model = LinearSVC[String](dual=False)
+_ = model.set_fit_request(sample_weight="selector_weights")
+var selector = SelectFromModel(LinearSVCImportance(model^))
+var metadata = Dict[String, nm.NDArray[DType.float64]]()
+metadata["selector_weights"] = weights.copy()
+_ = selector.fit(X, y.copy(), metadata=metadata)
+```
+
+The typed dictionary opts into routing for that call. Its values use the
+selector's input dtype. Direct array or `ColumnTable` fit and array
+`fit_transform` accept this dictionary. Direct fit rejects unused keys and
+raises `UnsetMetadataPassedError` for a supplied standard key with an unset
+request. A prefit selector copies the fitted adapter and ignores training
+metadata. A supervised Pipeline can pass a shared dictionary to this selector
+as a training step and route a different alias to its final estimator.
+`get_fit_weight_requests()` exposes the child request as an owned snapshot.
+
+Run `python tests/feature_selection/parity_linear_svc.py --select-from-model-only`
+against the pinned scikit-learn build after assembling `builds/deps`. The
+fixtures check direct and composed routing, Float32 and Float64 fit,
+transformed features and learned coefficients.
 
 ## Typed extensions
 

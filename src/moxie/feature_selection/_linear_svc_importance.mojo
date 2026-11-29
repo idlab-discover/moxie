@@ -6,6 +6,7 @@ from moxie.base import (
     DecisionFunction,
     WeightedSupervisedEstimator,
 )
+from moxie.metadata_routing import FitScoreMetadataRequest, FitScoreMetadataRequestProvider
 from moxie.svm import LinearSVC
 from ._model_importance import SelectionClassLabels
 
@@ -14,7 +15,8 @@ struct LinearSVCImportance[
     Label: Copyable & Comparable & Deinitable = Float64,
     dt: DType = DType.float64,
 ](
-    SelectionClassLabels, ClassifierMixin, DecisionFunction, WeightedSupervisedEstimator
+    SelectionClassLabels, ClassifierMixin, DecisionFunction, WeightedSupervisedEstimator,
+    FitScoreMetadataRequestProvider,
 ):
     """Expose LinearSVC coefficients and classifier capabilities to selectors."""
 
@@ -35,6 +37,9 @@ struct LinearSVCImportance[
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self.model.get_params(deep)
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest:
+        return self.model.get_metadata_routing()
 
     def set_params[origin: MutOrigin, params_origin: ImmOrigin](
         ref[origin] self, ref[params_origin] params: Self.Params

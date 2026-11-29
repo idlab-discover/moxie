@@ -738,6 +738,7 @@
             "classification_report_dict": "moxie.metrics._report",
             "completeness_score": "moxie.metrics._clustering_information",
             "confusion_matrix": "moxie.metrics._confusion",
+            "d2_log_loss_score": "moxie.metrics._log_loss",
             "davies_bouldin_score": "moxie.metrics._clustering_centroids",
             "coverage_error": "moxie.metrics._multilabel_ranking",
             "dcg_score": "moxie.metrics._discounted_gain",

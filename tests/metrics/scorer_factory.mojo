@@ -5,6 +5,7 @@ from moxie.linear_model import LogisticRegression
 from moxie.metrics import (
     MetricScorer,
     check_scoring,
+    d2_log_loss_score,
     fbeta_score,
     log_loss,
     make_scorer,
@@ -39,6 +40,13 @@ def probability_loss(
 ) raises -> Float64:
     var classes: List[Int64] = [0, 1]
     return log_loss(y, predicted, labels=classes^, sample_weight=weights)
+
+
+def probability_d2(
+    y: Labels, predicted: Dense, weights: Weights
+) raises -> Float64:
+    var classes: List[Int64] = [0, 1]
+    return d2_log_loss_score(y, predicted, labels=classes^, sample_weight=weights)
 
 
 def failure(y: Labels, predicted: Labels, weights: Weights) raises -> Float64:
@@ -101,6 +109,10 @@ def main() raises:
 
     cv_scores("cv_fbeta", model, X, y, weights, scorer, folds)
     cv_scores("cv_log_loss", model, X, y, weights, loss, folds)
+    cv_scores(
+        "cv_d2_log_loss", model, X, y, weights,
+        make_scorer[Estimator](probability_d2, response_method=probabilities), folds,
+    )
     with assert_raises(contains="NotFittedError"):
         _ = loss.score(model, X, y, None)
 

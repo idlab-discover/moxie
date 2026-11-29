@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from sklearn import config_context
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import check_scoring, fbeta_score, log_loss, make_scorer
+from sklearn.metrics import check_scoring, d2_log_loss_score, fbeta_score, log_loss, make_scorer
 from sklearn.model_selection import KFold, cross_validate
 
 from parity import REVISION, compare, native_output, verify_oracle
@@ -21,6 +21,7 @@ def expected_scores():
         log_loss, response_method="predict_proba", greater_is_better=False,
         labels=[0, 1],
     )
+    d2 = make_scorer(d2_log_loss_score, response_method="predict_proba", labels=[0, 1])
     model = LogisticRegression()
     with config_context(enable_metadata_routing=True):
         model.set_fit_request(sample_weight=False)
@@ -29,6 +30,7 @@ def expected_scores():
             scoring={
                 "fbeta": fbeta.set_score_request(sample_weight=True),
                 "log_loss": loss.set_score_request(sample_weight=True),
+                "d2_log_loss": d2.set_score_request(sample_weight=True),
             },
             params={"sample_weight": weights},
         )
@@ -41,6 +43,7 @@ def expected_scores():
     return {
         "cv_fbeta": result["test_fbeta"],
         "cv_log_loss": result["test_log_loss"],
+        "cv_d2_log_loss": result["test_d2_log_loss"],
         "checked_custom": [check_scoring(model, fbeta)(model, X, y, sample_weight=weights)],
         "checked_name": [check_scoring(model, "balanced_accuracy")(model, X, y)],
         "checked_default": [check_scoring(model)(model, X, y, sample_weight=weights)],
@@ -55,13 +58,12 @@ def main():
 
     actual = native_output(args.native, expected_warnings=[])
     expected = expected_scores()
-    # Log loss uses continuous probabilities from independently fitted logistic models.
-    np.testing.assert_allclose(
-        actual.pop("cv_log_loss"), expected.pop("cv_log_loss"), atol=1e-9, rtol=0,
-    )
+    # Probability scores use independently fitted logistic models.
+    for key in ("cv_log_loss", "cv_d2_log_loss"):
+        np.testing.assert_allclose(actual.pop(key), expected.pop(key), atol=1e-9, rtol=0)
     compare(actual, expected)
     print(
-        f"Matched 3 direct scores and 6 weighted CV scores "
+        f"Matched 3 direct scores and 9 weighted CV scores "
         f"against sklearn {REVISION}. Unknown-name, unfitted, loss sign, cloning and metric-error assertions passed."
     )
 

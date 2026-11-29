@@ -1,17 +1,20 @@
 # Log loss semantics from scikit-learn. BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Cross-entropy loss for dense classification probabilities."""
 from std.builtin.sort import sort
-from std.math import floor, isfinite, sqrt
+from std.math import floor, isfinite, nan, sqrt
 from std.sys import stderr
 
 from moxie._labels import StringTarget, type_of_target
 from moxie.metrics._classification import _Weights, _check_rows
 from moxie.metrics._confusion import _Label, _numeric_labels, _validate_weights
 from numax.core.libm import log
-from numojo import Item, NDArray
+from numojo import Item, NDArray, Shape, zeros
 
 
-def _loss[prob_dtype: DType, TargetValue: def(Int, Int) raises -> Float64](
+def _loss[
+    prob_dtype: DType, TargetValue: def(Int, Int) raises -> Float64, //,
+    deviance: Bool = False,
+](
     y_proba: NDArray[prob_dtype], rows: Int, classes: Int, target_value: TargetValue,
     normalize: Bool, sample_weight: _Weights,
 ) raises -> Float64:
@@ -34,9 +37,13 @@ def _loss[prob_dtype: DType, TargetValue: def(Int, Int) raises -> Float64](
     var total: Float64 = 0
     var weight_sum: Float64 = 0
     var unnormalized = False
+    var target_mass: Optional[NDArray[DType.float64]] = None
+    comptime if deviance:
+        target_mass = zeros[DType.float64](Shape(classes))
     for row in range(rows):
         var row_loss: Float64 = 0
         var row_sum: Float64 = 0
+        var weight = sample_weight.value()[Item(row)] if sample_weight else Float64(1)
         for column in range(classes):
             var probability: Scalar[prob_dtype]
             if binary_vector:
@@ -50,9 +57,12 @@ def _loss[prob_dtype: DType, TargetValue: def(Int, Int) raises -> Float64](
             var target = target_value(row, column)
             if target != 0:
                 row_loss -= target * log(min(1 - eps, max(eps, Float64(probability))))
+                comptime if deviance:
+                    ref masses = target_mass.value()
+                    var index = Item(column)
+                    masses[index] = masses[index] + weight * target
         if not binary_vector and abs(Float64(Scalar[prob_dtype](row_sum)) - 1) > sum_tolerance:
             unnormalized = True
-        var weight = sample_weight.value()[Item(row)] if sample_weight else Float64(1)
         total += weight * row_loss
         weight_sum += weight
 
@@ -62,14 +72,28 @@ def _loss[prob_dtype: DType, TargetValue: def(Int, Int) raises -> Float64](
             " Make sure to pass probabilities.",
             file=stderr,
         )
-    if not normalize:
-        return total
-    if weight_sum == 0:
-        raise Error("ZeroDivisionError: sample weights sum to zero")
-    return total / weight_sum
+    comptime if deviance:
+        if weight_sum == 0:
+            raise Error("ZeroDivisionError: sample weights sum to zero")
+        # The null prediction is a Float64 class proportion shared by every row.
+        comptime null_eps = Float64(2.0 ** -52)
+        var null_loss: Float64 = 0
+        for column in range(classes):
+            var mass = target_mass.value()[Item(column)]
+            var proportion = mass / weight_sum
+            null_loss -= mass * log(min(1 - null_eps, max(null_eps, proportion)))
+        if null_loss == 0:
+            raise Error("ZeroDivisionError: null log loss is zero")
+        return 1 - total / null_loss
+    else:
+        if not normalize:
+            return total
+        if weight_sum == 0:
+            raise Error("ZeroDivisionError: sample weights sum to zero")
+        return total / weight_sum
 
 
-def _single_target_loss[Label: _Label, prob_dtype: DType](
+def _single_target_loss[Label: _Label, prob_dtype: DType, //, deviance: Bool = False](
     y_true: List[Label], y_proba: NDArray[prob_dtype], labels: Optional[List[Label]],
     normalize: Bool, sample_weight: _Weights,
 ) raises -> Float64:
@@ -103,15 +127,15 @@ def _single_target_loss[Label: _Label, prob_dtype: DType](
     def target_value(row: Int, column: Int) raises {imm codes} -> Float64:
         return Float64(codes[row] == column)
 
-    return _loss(y_proba, len(y_true), len(classes), target_value, normalize, sample_weight)
+    return _loss[deviance](
+        y_proba, len(y_true), len(classes), target_value, normalize, sample_weight
+    )
 
 
-def log_loss[target_dtype: DType, prob_dtype: DType](
-    y_true: NDArray[target_dtype], y_proba: NDArray[prob_dtype], *,
-    normalize: Bool = True, sample_weight: _Weights = None,
-    labels: Optional[List[Scalar[target_dtype]]] = None,
+def _numeric_target_loss[target_dtype: DType, prob_dtype: DType, //, deviance: Bool = False](
+    y_true: NDArray[target_dtype], y_proba: NDArray[prob_dtype],
+    normalize: Bool, sample_weight: _Weights, labels: Optional[List[Scalar[target_dtype]]],
 ) raises -> Float64:
-    """Log loss for dense numeric labels or a multilabel indicator matrix."""
     if y_true.ndim == 2 and y_true.shape[1] > 1:
         if type_of_target(y_true) != "multilabel-indicator" or labels:
             raise Error("ValueError: expected an indicator target with implicit column labels")
@@ -119,7 +143,7 @@ def log_loss[target_dtype: DType, prob_dtype: DType](
         def target_value(row: Int, column: Int) raises {imm y_true} -> Float64:
             return Float64(y_true[Item(row, column)])
 
-        return _loss(
+        return _loss[deviance](
             y_proba, y_true.shape[0], y_true.shape[1],
             target_value, normalize, sample_weight,
         )
@@ -137,9 +161,18 @@ def log_loss[target_dtype: DType, prob_dtype: DType](
                     raise Error("ValueError: class labels must be finite integers")
             order.append(0 if label == 0 else label)
         canonical = order^
-    return _single_target_loss(
+    return _single_target_loss[deviance](
         _numeric_labels(y_true), y_proba, canonical, normalize, sample_weight
     )
+
+
+def log_loss[target_dtype: DType, prob_dtype: DType](
+    y_true: NDArray[target_dtype], y_proba: NDArray[prob_dtype], *,
+    normalize: Bool = True, sample_weight: _Weights = None,
+    labels: Optional[List[Scalar[target_dtype]]] = None,
+) raises -> Float64:
+    """Log loss for dense numeric labels or a multilabel indicator matrix."""
+    return _numeric_target_loss(y_true, y_proba, normalize, sample_weight, labels)
 
 
 def log_loss[prob_dtype: DType](
@@ -161,3 +194,56 @@ def log_loss[Label: _Label, prob_dtype: DType](
     """Log loss for integer or string labels."""
     comptime assert Label == Int or Label == String, "List targets require Int or String labels"
     return _single_target_loss(y_true, y_proba, labels, normalize, sample_weight)
+
+
+def _d2_undefined[prob_dtype: DType](
+    rows: Int, y_proba: NDArray[prob_dtype], sample_weight: _Weights,
+) raises -> Bool:
+    if y_proba.ndim == 0:
+        raise Error("ValueError: y_proba must be a vector or matrix")
+    if rows != y_proba.shape[0] or (
+        sample_weight and (
+            sample_weight.value().ndim == 0 or sample_weight.value().shape[0] != rows
+        )
+    ):
+        raise Error("ValueError: inconsistent numbers of samples")
+    if rows >= 2:
+        return False
+    print(
+        "UndefinedMetricWarning: D^2 score is not well-defined with less than two samples.",
+        file=stderr,
+    )
+    return True
+
+
+def d2_log_loss_score[target_dtype: DType, prob_dtype: DType](
+    y_true: NDArray[target_dtype], y_proba: NDArray[prob_dtype], *,
+    sample_weight: _Weights = None, labels: Optional[List[Scalar[target_dtype]]] = None,
+) raises -> Float64:
+    """Fraction of log loss explained for dense labels or multilabel indicators."""
+    if y_true.ndim == 0:
+        raise Error("ValueError: y_true must be a vector or matrix")
+    if _d2_undefined(y_true.shape[0], y_proba, sample_weight):
+        return nan[DType.float64]()
+    return _numeric_target_loss[True](y_true, y_proba, False, sample_weight, labels)
+
+
+def d2_log_loss_score[prob_dtype: DType](
+    y_true: StringTarget, y_proba: NDArray[prob_dtype], *,
+    sample_weight: _Weights = None, labels: Optional[List[String]] = None,
+) raises -> Float64:
+    """Fraction of log loss explained for a single column of string labels."""
+    if y_true.columns() != 1:
+        raise Error("ValueError: string targets must have one label per sample")
+    return d2_log_loss_score(y_true.values(), y_proba, sample_weight=sample_weight, labels=labels)
+
+
+def d2_log_loss_score[Label: _Label, prob_dtype: DType](
+    y_true: List[Label], y_proba: NDArray[prob_dtype], *,
+    sample_weight: _Weights = None, labels: Optional[List[Label]] = None,
+) raises -> Float64:
+    """Fraction of log loss explained for integer or string labels."""
+    comptime assert Label == Int or Label == String, "List targets require Int or String labels"
+    if _d2_undefined(len(y_true), y_proba, sample_weight):
+        return nan[DType.float64]()
+    return _single_target_loss[True](y_true, y_proba, labels, False, sample_weight)

@@ -174,6 +174,13 @@ gathered for fitting and preserve their original columns and storage dtypes.
 Float32 target tables and targets fitted with `copy=True` retain their values.
 The training projections read the caller-visible inputs after fitting.
 
+For X-only training with a target table, use `fit_transform_x(X, y)`.
+This borrows both inputs even with `copy=False` and accepts either an array or
+a table for X. Use `fit_transform_x_table(X, y)` for a labeled Float64 table
+or `fit_transform_x_output(X, y)` to use the current `set_output` choice.
+These are native one-result methods. Scikit-learn returns a pair when y is
+supplied, with the X projection as its first element.
+
 ## X-only training projections
 
 All four estimators implement `FitTransformer` for dense inputs.
@@ -445,12 +452,15 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/s
 python tests/cross_decomposition/named_input_parity.py builds/cross_decomposition_serialization
 ```
 
-The named-target check compares training and paired inference with pandas
-targets on pinned scikit-learn. It covers mixed numeric columns in table
-order, different X and y row counts at inference, weighted scores and
-the prediction shape after a one-column target fit. The Float64 comparisons
-use a tolerance of `1e-10` for floating-point differences in the underlying
-dense computations.
+The named-target check compares training and paired inference with pinned
+scikit-learn. It covers mixed numeric columns in table order, different X and
+y row counts at inference, weighted scores, the prediction shape after a
+one-column target fit, and in-place workspaces. For borrowing X-only training,
+it compares the X scores and component names with the first element and feature
+names of the reference's paired fit-transform. It checks input preservation
+with both copy settings and native dense, labeled, and runtime-selected
+results. Float64 comparisons use `1e-10` tolerances. Float32 workspaces and
+X-only scores use `1e-7` to account for normalization in the input dtype.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_target.mojo -o builds/cross_decomposition_named_target

@@ -1814,6 +1814,44 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         """Use the target columns in table order."""
         return self.fit_transform(X, y._numeric_input())
 
+    def fit_transform_x(
+        mut self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> Self.Transformed:
+        """Fit with a named target and return only the dense X scores."""
+        _ = self.fit(X, y)
+        return self.transform(X)
+
+    def fit_transform_x(
+        mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> Self.Transformed:
+        """Fit both named blocks and return only the dense X scores."""
+        var values = self._fit_named(X, y._numeric_input())
+        return self.transform(values)
+
+    def fit_transform_x_table(
+        mut self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> Self.LabeledOutput:
+        var scores = self.fit_transform_x(X, y)
+        return ColumnTable(scores, self.get_feature_names_out())
+
+    def fit_transform_x_output(
+        mut self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> Self.TransformOutput:
+        var scores = self.fit_transform_x(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
+    def fit_transform_x_table(
+        mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> Self.LabeledOutput:
+        var scores = self.fit_transform_x(X, y)
+        return ColumnTable(scores, self.get_feature_names_out())
+
+    def fit_transform_x_output(
+        mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> Self.TransformOutput:
+        var scores = self.fit_transform_x(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
     def fit_transform_x_inplace(
         mut self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
     ) raises -> Self.Transformed:

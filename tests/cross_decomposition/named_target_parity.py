@@ -43,6 +43,27 @@ def check_inplace(records, reference, x, y):
     return comparisons
 
 
+def check_x_only(records, reference, x, y):
+    comparisons = 0
+    for name in ("PLSRegression", "PLSCanonical", "CCA", "PLSSVD"):
+        dtypes = ("float64", "float32") if name in {"PLSRegression", "PLSSVD"} else ("float64",)
+        for dtype in dtypes:
+            # Use the gathered input dtype. Mixed pandas columns can promote Float32.
+            features = pd.DataFrame(x.astype(dtype), columns=["x0", "x1", "x2"])
+            targets = pd.DataFrame(y.astype(dtype), columns=["zeta", "alpha"])
+            # Borrowing native training preserves input even when configured copy=False.
+            model = getattr(reference, name)(n_components=2, copy=True)
+            scores, _ = model.fit_transform(features, targets)
+            tolerance = 1e-7 if dtype == "float32" else 1e-10
+            for copy in (False, True):
+                case = f"x_only,{dtype},{copy}"
+                components, encoded = records.pop((name, case))
+                assert components.split(",") == model.get_feature_names_out().tolist()
+                check_values(encoded, scores, tolerance, f"{name},{case}")
+                comparisons += 1
+    return comparisons
+
+
 def main(runner):
     verify_reference()
     reference = load_reference()
@@ -84,6 +105,7 @@ def main(runner):
             comparisons += 1
 
     comparisons += check_inplace(records, reference, x, y)
+    comparisons += check_x_only(records, reference, x, y)
 
     i = np.arange(6)
     single = pd.DataFrame({"single": ((i * i + 2 * i) % 13 - 6).astype(np.float32)})

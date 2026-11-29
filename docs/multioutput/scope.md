@@ -73,7 +73,10 @@ original sample order.
   using Dummy's tagged `List[Label]` accepts Int64, Float32 or Float64 labels.
   Component probabilities and log probabilities can be Float32 or Float64 NDArrays,
   or a one-element list containing a Float64 NDArray.
-  Component decisions use Float32 or Float64 NDArrays. Wrapper probabilities,
+  Component decisions use Float32 or Float64 NDArrays. Dtype conversion
+  preserves logical order for strided probability and decision results.
+  Cross-dtype conversion materializes a contiguous copy when the view has
+  gaps or reversed axes. Wrapper probabilities,
   log probabilities and decisions are Float64:
   sklearn's chains return Float64 matrices, and `MultiOutputClassifier` keeps
   each component's values exactly (a Float32 component's probabilities are

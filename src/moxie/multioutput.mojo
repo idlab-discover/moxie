@@ -191,13 +191,18 @@ def _put_column[dtype: DType, label: DType](mut matrix: NDArray[dtype], j: Int, 
 
 
 def _dense[T: Movable, dtype: DType](var values: T) raises -> NDArray[dtype]:
-    """Convert a component's Float32/Float64 NDArray response to the feature dtype."""
+    """Convert a Float32 or Float64 response while preserving logical order."""
     comptime if T == NDArray[dtype]:
         return rebind_var[NDArray[dtype]](values^)
-    elif T == NDArray[DType.float64]:
-        return rebind_var[NDArray[DType.float64]](values^).astype[dtype]()
-    elif T == NDArray[DType.float32]:
-        return rebind_var[NDArray[DType.float32]](values^).astype[dtype]()
+    elif T == NDArray[DType.float64] or T == NDArray[DType.float32]:
+        comptime source = DType.float64 if T == NDArray[DType.float64] else DType.float32
+        var response = rebind_var[NDArray[source]](values^)
+        if response.size == 0:
+            return NDArray[dtype](response.shape)
+        if response.is_c_contiguous() or response.is_f_contiguous():
+            return response.astype[dtype]()
+        # NuMojo astype reads consecutive physical elements.
+        return response.contiguous().astype[dtype]()
     else:
         comptime assert False, "component probabilities and decisions must be Float32 or Float64 NDArrays"
 

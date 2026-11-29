@@ -22,7 +22,8 @@ from the assembled package.
 | Lars, LassoLars, lars_path, lars_path_gram | Missing |
 | LarsCV, LassoLarsCV, LassoLarsIC | Missing |
 | orthogonal_mp, orthogonal_mp_gram | [Dense fixed-count and residual-tolerance OMP](../algorithms/omp/docs/api.md), with per-target paths and diagnostics |
-| OrthogonalMatchingPursuit, OrthogonalMatchingPursuitCV | Missing |
+| OrthogonalMatchingPursuit | [Dense Float32/Float64 regression](../algorithms/omp/docs/api.md), including multioutput and per-target diagnostics |
+| OrthogonalMatchingPursuitCV | Missing |
 | BayesianRidge | Dense empirical-Bayes fitting, full posterior covariance and predictive uncertainty; see [API and validation](../algorithms/bayesian/docs/api.md) |
 | ARDRegression | Missing |
 | LogisticRegression | [Dense L-BFGS, Newton-CG, Newton-Cholesky, Newton-CD-Gram, SAG and SAGA](../algorithms/logistic/docs/api.md) with L2 or no penalty. Newton-CD-Gram, SAGA and binary Newton-CD also support L1 and elastic net. Binary LIBLINEAR supports primal L1 and primal or dual L2. |

@@ -17,6 +17,8 @@
       "RidgeParams": "moxie.linear_model._ridge",
       "RidgeRegressionResult": "moxie.linear_model._ridge",
       "ridge_regression": "moxie.linear_model._ridge",
+      "OrthogonalMatchingPursuit": "moxie.linear_model._omp_estimator",
+      "OrthogonalMatchingPursuitParams": "moxie.linear_model._omp_estimator",
       "OMPGramResult": "moxie.linear_model._omp",
       "orthogonal_mp": "moxie.linear_model._omp",
       "orthogonal_mp_gram": "moxie.linear_model._omp",

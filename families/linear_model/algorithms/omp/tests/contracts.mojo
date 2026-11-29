@@ -1,6 +1,12 @@
-from std.testing import assert_equal, assert_true
+from std.testing import assert_almost_equal, assert_equal, assert_true, assert_raises
 
-from moxie.linear_model import OMPGramResult, orthogonal_mp, orthogonal_mp_gram
+from moxie.base import SupervisedEstimator, clone
+from moxie.linear_model import (
+    OMPGramResult,
+    OrthogonalMatchingPursuit,
+    orthogonal_mp,
+    orthogonal_mp_gram,
+)
 from numojo import NDArrayStrides, Shape, zeros
 
 
@@ -96,9 +102,70 @@ def direct_contracts[dtype: DType]() raises:
     assert_equal(large.coef.item(1), scale)
 
 
+def fit_regressor[E: SupervisedEstimator](mut model: E, X: E.Input, y: E.Target) raises:
+    _ = model.fit(X, y)
+
+
+def estimator_contracts[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(3, 1))
+    X.unsafe_set(0, 2)
+    X.unsafe_set(1, 3)
+    X.unsafe_set(2, 4)
+    var y = zeros[dtype](Shape(3, 2))
+    for row in range(3):
+        y.unsafe_set(row * 2, Scalar[dtype](5 + 2 * row))
+        y.unsafe_set(row * 2 + 1, Scalar[dtype](3 - row))
+    var model = OrthogonalMatchingPursuit[dtype]()
+    with assert_raises():
+        _ = model.predict(X)
+    fit_regressor(model, X, y)
+    assert_equal(model.coef_.ndim, 2)
+    assert_equal(model.coef_.shape[0], 2)
+    assert_equal(model.coef_.shape[1], 1)
+    assert_equal(model.n_iter_[0], 1)
+    assert_equal(model.n_iter_[1], 1)
+    assert_equal(model.n_nonzero_coefs_.value(), 1)
+    assert_almost_equal(Float64(model.coef_.item(0, 0)), 2.0, atol=1e-5)
+    assert_almost_equal(Float64(model.coef_.item(1, 0)), -1.0, atol=1e-5)
+    assert_almost_equal(model.score(X, y), 1.0, atol=1e-10)
+    assert_equal(X.item(0, 0), 2)
+    assert_equal(y.item(2, 1), 1)
+
+    var saved = model.copy()
+    var column = zeros[dtype](Shape(3, 1))
+    _ = model.set_params(
+        tol=0.0, n_nonzero_coefs=5, precompute=False, fit_intercept=False
+    ).fit(X, column)
+    assert_equal(model.coef_.ndim, 1)
+    assert_equal(model.predict(X).ndim, 1)
+    assert_equal(model.n_iter_[0], 0)
+    assert_true(model.premature_[0])
+    assert_true(not model.n_nonzero_coefs_)
+    assert_equal(saved.predict(X).ndim, 2)
+    var fresh = clone(model)
+    assert_true(not fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.get_params().tol.value(), 0.0)
+    assert_true(not fresh.get_params().precompute.or_else(True))
+    assert_true(not fresh.get_params().fit_intercept)
+
+    var params = model.get_params()
+    params.tol = None
+    params.precompute = None
+    _ = model.set_params(params)
+    assert_true(not model.precompute)
+    with assert_raises():
+        _ = model.fit(X, y)
+    assert_equal(model.predict(X).ndim, 1)
+    assert_equal(model.n_iter_[0], 0)
+    with assert_raises():
+        _ = model.predict(zeros[dtype](Shape(3, 2)))
+
+
 def main() raises:
     contracts[DType.float32]()
     contracts[DType.float64]()
     direct_contracts[DType.float32]()
     direct_contracts[DType.float64]()
+    estimator_contracts[DType.float32]()
+    estimator_contracts[DType.float64]()
     print("PASS: public dense OMP contracts in Float32 and Float64")

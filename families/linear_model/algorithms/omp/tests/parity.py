@@ -1,4 +1,4 @@
-"""Dense OMP against the pinned sklearn public functions."""
+"""Dense OMP against the pinned sklearn functions and estimator."""
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +11,7 @@ sys.path.insert(0, str(FAMILY / "tools"))
 from parity_io import REVISION, case_line, close, load_pinned, parse_results, pinned_code, verify_reference
 
 SOURCE = "sklearn/linear_model/_omp.py"
+BASE_SOURCE = "sklearn/linear_model/_base.py"
 OUTPUT = FAMILY / "builds/omp"
 
 
@@ -123,8 +124,109 @@ def compare_direct(expected, got):
     print(f"Maximum absolute design-matrix OMP coefficient or path error by dtype: {worst}")
 
 
+def estimator_cases(fixtures, rejected, reference):
+    oracle = reference.OrthogonalMatchingPursuit
+    pinned_code(oracle.fit, SOURCE)
+    pinned_code(oracle.predict, BASE_SOURCE)
+    rng = np.random.default_rng(819)
+    expected = {}
+    for dtype in (np.float32, np.float64):
+        bits = np.dtype(dtype).itemsize * 8
+        for rows, features in ((27, 20), (9, 13)):
+            X = rng.normal(size=(rows, features)).astype(dtype)
+            weights = np.linspace(0.25, 1.5, rows, dtype=dtype)
+            y = 3 + X[:, 0] * 3 - X[:, 1] * 2 + X[:, 3] * 0.75
+            other = 10 - X[:, -1] * 4 + X[:, -2]
+            noisy = other + rng.normal(scale=0.05, size=rows).astype(dtype)
+            cases = [
+                (y, {}, False),
+                (y[:, None], {"count": 3}, False),
+                (np.column_stack((y, noisy)), {"count": 3}, False),
+                (np.column_stack((y, noisy)), {"count": features + 1, "tol": 2.0}, False),
+                (np.zeros(rows, dtype=dtype), {"count": 3}, False),
+                (np.column_stack((y, other)), {"count": 3}, True),
+            ]
+            for target, params, exact_sparse in cases:
+                for mode in (False, True, "auto"):
+                    for fit_intercept in (False, True):
+                        label = f"estimator-{len(expected)}"
+                        fields = dict(
+                            params, estimator=1, fit_intercept=int(fit_intercept),
+                            precompute=-1 if mode == "auto" else int(mode),
+                        )
+                        arrays = dict(design=X, target=target, weights=weights)
+                        fixtures.append(case_line(label, bits, fields, arrays))
+                        model = oracle(
+                            n_nonzero_coefs=params.get("count"), tol=params.get("tol"),
+                            fit_intercept=fit_intercept, precompute=mode,
+                        )
+                        with warnings.catch_warnings(record=True) as diagnostics:
+                            warnings.simplefilter("always")
+                            model.fit(X, target)
+                        predicted = model.predict(X)
+                        coef = np.asarray(model.coef_)
+                        uses_gram = mode is True or (mode == "auto" and rows > features)
+                        expected_dtype = dtype if fit_intercept or uses_gram else np.float64
+                        assert coef.dtype == expected_dtype, (label, coef.dtype)
+                        steps = np.atleast_1d(model.n_iter_)
+                        intercept = np.broadcast_to(model.intercept_, steps.shape)
+                        expected[label] = (bits, dict(
+                            coef=coef, intercept=intercept, prediction=predicted,
+                            score=model.score(X, target),
+                            weighted_score=model.score(X, target, sample_weight=weights),
+                        ), dict(
+                            features=model.n_features_in_,
+                            count=-1 if model.n_nonzero_coefs_ is None else model.n_nonzero_coefs_,
+                        ), steps, any(
+                            "ended prematurely" in str(w.message) for w in diagnostics
+                        ), exact_sparse)
+
+        for count, tol, target in (
+            (0, None, y), (features + 1, None, y), (2, -1.0, y),
+            (2, None, y[:-1]), (2, None, np.full_like(y, np.nan)),
+        ):
+            label = f"reject-{len(rejected)}"
+            fields = dict(estimator=1, precompute=-1, fit_intercept=1, count=count)
+            if tol is not None:
+                fields["tol"] = tol
+            fixtures.append(case_line(
+                label, bits, fields, dict(design=X, target=target, weights=weights)
+            ))
+            with np.testing.assert_raises(ValueError):
+                oracle(n_nonzero_coefs=count, tol=tol).fit(X, target)
+            rejected.append(label)
+    return expected
+
+
+def compare_estimator(expected, got):
+    worst = {32: 0.0, 64: 0.0}
+    for label, (bits, arrays, fields, steps, premature, exact_sparse) in expected.items():
+        actual = got[label]
+        assert "error" not in actual, (label, actual)
+        tolerance = 2e-5 if bits == 32 else 2e-12
+        for name, want in arrays.items():
+            error = close(actual[name], want, tolerance, tolerance, f"{label}.{name}")
+            worst[bits] = max(worst[bits], error)
+        for name, want in fields.items():
+            assert actual[name] == want, (label, name, actual[name], want)
+        for target, step in enumerate(steps):
+            count = actual[f"steps{target}"]
+            if exact_sparse and target == 1:
+                # The second target reaches an exact solution with two atoms.
+                # Rounding can make the solver take a third nearly zero step.
+                assert count in (2, 3), (label, count)
+                assert actual["premature1"] == (count == 2), label
+            else:
+                assert count == step, (label, target, count, step)
+        if not exact_sparse:
+            assert any(actual[f"premature{i}"] for i in range(len(steps))) == premature, label
+    print(f"PASS: {len(expected)} dense OMP estimator cases against {REVISION}")
+    print(f"Maximum absolute estimator error by dtype: {worst}")
+
+
 def compare():
-    print("scikit-learn source SHA256", verify_reference([SOURCE]))
+    print("scikit-learn source SHA256", verify_reference([SOURCE, BASE_SOURCE]))
+    load_pinned(BASE_SOURCE, register=True)
     reference = load_pinned(SOURCE)
     oracle = reference.orthogonal_mp_gram
     pinned_code(oracle, SOURCE)
@@ -198,10 +300,11 @@ def compare():
             fixtures.append(case_line(label, bits, dict(params, path=0), arrays))
 
     direct_expected = direct_cases(fixtures, rejected, reference)
+    estimator_expected = estimator_cases(fixtures, rejected, reference)
     data = OUTPUT / "fixtures.txt"
     data.write_text("\n".join(fixtures) + "\n")
     got = parse_results(subprocess.check_output([OUTPUT / "parity_driver", data], text=True))
-    assert set(got) == set(expected) | set(direct_expected) | set(rejected)
+    assert set(got) == set(expected) | set(direct_expected) | set(estimator_expected) | set(rejected)
     worst = {32: 0.0, 64: 0.0}
     for label, (bits, arrays, count, tol, path) in expected.items():
         gram, cov = arrays["gram"], arrays["cov"]
@@ -246,6 +349,7 @@ def compare():
             else:
                 assert f"path_steps{target}" not in actual
     compare_direct(direct_expected, got)
+    compare_estimator(estimator_expected, got)
     for label in rejected:
         assert got[label].get("error", "").startswith("ValueError:"), (label, got[label])
     print(f"PASS: {len(expected)} Gram OMP cases against {REVISION} and {len(rejected)} total native input rejections")

@@ -103,11 +103,14 @@ contract use `List[L]`.
 
 ## Named dense inputs
 
-Pass a [`ColumnTable`](../compose/named-columns.md) backed by a single Float32
-or Float64 numeric matrix to `fit`, `decision_function`, `predict`,
-`predict_proba`, `predict_log_proba`, or `score`. LDA also accepts it in
-`transform` and `fit_transform`. These are direct estimator overloads.
-The overloads reject tables with individually added columns.
+Pass a [`ColumnTable`](../compose/named-columns.md) to `fit`,
+`decision_function`, `predict`, `predict_proba`, `predict_log_proba`, or
+`score`. LDA also accepts it in its projection methods. These direct
+overloads read the matrix block and individually added numeric columns in
+schema order. Added Float32, Float64, Int64, and Bool columns are converted
+to the table's declared Float32 or Float64 dtype. Choose the table dtype
+explicitly when you need Float64 precision. Text and categorical storage
+require preprocessing before fitting or inference.
 
 ```mojo
 from moxie.compose import ColumnTable

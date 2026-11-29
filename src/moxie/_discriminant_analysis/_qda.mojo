@@ -377,7 +377,7 @@ struct QuadraticDiscriminantAnalysis[
 
     def _fit_named(mut self, X: ColumnTable[Self.dtype], y: List[Self.L]) raises:
         var names = X.schema().names.copy()
-        self._fit(X.values(), y)
+        self._fit(X._numeric_input(), y)
         self.feature_names_in_ = names^
 
     def _fit(mut self, X: NDArray[Self.dtype], y: List[Self.L]) raises:
@@ -481,19 +481,19 @@ struct QuadraticDiscriminantAnalysis[
 
     def decision_function(self, X: ColumnTable[Self.dtype]) raises -> NDArray[Self.dtype]:
         self._check_named_input(X)
-        return self.decision_function(X.values())
+        return self.decision_function(X._numeric_input())
 
     def predict(self, X: ColumnTable[Self.dtype]) raises -> List[Self.L]:
         self._check_named_input(X)
-        return self.predict(X.values())
+        return self.predict(X._numeric_input())
 
     def predict_proba(self, X: ColumnTable[Self.dtype]) raises -> NDArray[Self.dtype]:
         self._check_named_input(X)
-        return self.predict_proba(X.values())
+        return self.predict_proba(X._numeric_input())
 
     def predict_log_proba(self, X: ColumnTable[Self.dtype]) raises -> NDArray[Self.dtype]:
         self._check_named_input(X)
-        return self.predict_log_proba(X.values())
+        return self.predict_log_proba(X._numeric_input())
 
     def score(
         self,
@@ -502,14 +502,14 @@ struct QuadraticDiscriminantAnalysis[
         sample_weight: Optional[NDArray[Self.dtype]] = None,
     ) raises -> Float64:
         self._check_named_input(X)
-        return self.score(X.values(), y, sample_weight)
+        return self.score(X._numeric_input(), y, sample_weight)
 
     def score(
         self, X: ColumnTable[Self.dtype], y: NDArray[DType.int64],
         sample_weight: Optional[NDArray[Self.dtype]] = None,
     ) raises -> Float64 where Self.L == Int or Self.L == Int64:
         self._check_named_input(X)
-        return self.score(X.values(), y, sample_weight)
+        return self.score(X._numeric_input(), y, sample_weight)
 
     def _joint_log_likelihood(self, X: NDArray[Self.dtype]) raises -> Work:
         """Log posterior up to a constant (ESL eq. 4.12), shape (n, n_classes)."""

@@ -1,7 +1,7 @@
 """Archive contracts for discriminant analysis estimators."""
 from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
-from numojo import NDArray, Shape
+from numojo import NDArray, Shape, zeros
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.discriminant_analysis import ClassLabel, Shrinkage
@@ -18,6 +18,17 @@ def training_data[dtype: DType]() raises -> NDArray[dtype]:
     return matrix[dtype](
         9, 2, [0.0, 0, -2, -2, -2, -1, -1, -1, -1, -2, 1, 3, 1, 2, 2, 1, 2, 2]
     )
+
+
+def numeric_table[dtype: DType](X: NDArray[dtype]) raises -> ColumnTable[dtype]:
+    var mass = zeros[DType.int64](Shape(X.shape[0]))
+    var age = zeros[dtype](Shape(X.shape[0], 1))
+    for row in range(X.shape[0]):
+        mass.unsafe_set(row, Int64(X.item(row, 0)))
+        age.unsafe_set(row, X.item(row, 1))
+    var table = ColumnTable(age, ["âge"])
+    table.add_numeric("mass", mass, position=0)
+    return table^
 
 
 def fitted_round_trips[dtype: DType, L: ClassLabel](y: List[L]) raises:
@@ -403,7 +414,7 @@ def named_lda[dtype: DType](emit_parity: Bool) raises:
     var y: List[Int] = [1, 1, 1, 1, 1, 2, 2, 2, 2]
     var names: List[String] = ["mass", "âge"]
     var reordered: List[String] = ["âge", "mass"]
-    var table = ColumnTable(X, names)
+    var table = numeric_table(X)
     var reversed_table = ColumnTable(X, reordered)
     var model = Schema.Model()
     with assert_raises(contains="NotFittedError"):
@@ -428,6 +439,7 @@ def named_lda[dtype: DType](emit_parity: Bool) raises:
     with assert_raises(contains="input_features is not equal"):
         _ = model.get_feature_names_out(reordered.copy())
     assert_equal(model.predict(table), model.predict(X))
+    assert_equal(model.predict(ColumnTable(X, names)), model.predict(X))
     assert_equal(model.decision_function(table).tolist(), model.decision_function(X).tolist())
     assert_equal(model.predict_proba(table).tolist(), model.predict_proba(X).tolist())
     assert_equal(model.predict_log_proba(table).tolist(), model.predict_log_proba(X).tolist())
@@ -508,7 +520,7 @@ def named_qda[dtype: DType](emit_parity: Bool) raises:
     var names: List[String] = ["mass", "âge"]
     var reordered: List[String] = ["âge", "mass"]
     var renamed: List[String] = ["height", "âge"]
-    var table = ColumnTable(X, names)
+    var table = numeric_table(X)
     var reversed_table = ColumnTable(X, reordered)
     var renamed_table = ColumnTable(X, renamed)
     var model = Schema.Model()
@@ -518,6 +530,7 @@ def named_qda[dtype: DType](emit_parity: Bool) raises:
     assert_equal(model.feature_names_in_.value(), names)
     assert_false(Bool(clone(model).feature_names_in_))
     assert_equal(model.predict(table), model.predict(X))
+    assert_equal(model.predict(ColumnTable(X, names)), model.predict(X))
     assert_equal(model.decision_function(table).tolist(), model.decision_function(X).tolist())
     assert_equal(model.predict_proba(table).tolist(), model.predict_proba(X).tolist())
     assert_equal(model.predict_log_proba(table).tolist(), model.predict_log_proba(X).tolist())
@@ -561,9 +574,13 @@ def named_qda[dtype: DType](emit_parity: Bool) raises:
     assert_false(Bool(model.feature_names_in_))
     assert_equal(model.predict(table), model.predict(X))
     _ = model.fit(table, y)
-    var mixed = table.copy()
-    mixed.add_strings("comment", List[String](length=9, fill="text"))
-    with assert_raises(contains="mixed ColumnTable"):
+    var mixed = ColumnTable(zeros[dtype](Shape(9, 0)), [])
+    mixed.add_numeric("mass", zeros[DType.int64](Shape(9)))
+    mixed.add_strings("âge", List[String](length=9, fill="text"))
+    with assert_raises(contains="requires numeric storage"):
+        _ = model.predict(mixed)
+    assert_true(model.__sklearn_is_fitted__())
+    with assert_raises(contains="requires numeric storage"):
         _ = model.fit(mixed, y)
     assert_false(Bool(model.feature_names_in_))
     assert_false(model.__sklearn_is_fitted__())
@@ -575,7 +592,7 @@ def configured_lda_output[dtype: DType](emit_parity: Bool) raises:
     comptime Table = Schema.Model.LabeledOutput
     var X = training_data[dtype]()
     var y: List[Int] = [1, 1, 1, 1, 1, 2, 2, 2, 2]
-    var table = Table(X, ["mass", "âge"])
+    var table = numeric_table(X)
     var model = Schema.Model()
     with assert_raises(contains="NotFittedError"):
         _ = model.transform_output(X)

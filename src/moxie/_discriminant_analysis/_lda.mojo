@@ -611,7 +611,7 @@ struct LinearDiscriminantAnalysis[
     ) raises -> ref[self] Self:
         """Fit the numeric table and record its column names in order."""
         self._reset()
-        self._fit_named(X, y)
+        _ = self._fit_named(X, y)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
@@ -629,13 +629,17 @@ struct LinearDiscriminantAnalysis[
     ) raises -> ref[self] Self where Self.L == Int or Self.L == Int64:
         """Fit named features and integer array labels."""
         self._reset()
-        self._fit_named(X, integer_array_labels[Self.L](y))
+        _ = self._fit_named(X, integer_array_labels[Self.L](y))
         return self
 
-    def _fit_named(mut self, X: ColumnTable[Self.dtype], y: List[Self.L]) raises:
+    def _fit_named(
+        mut self, X: ColumnTable[Self.dtype], y: List[Self.L],
+    ) raises -> NDArray[Self.dtype]:
         var names = X.schema().names.copy()
-        self._fit(X.values(), y)
+        var values = X._numeric_input()
+        self._fit(values, y)
         self.feature_names_in_ = names^
+        return values^
 
     def _fit(mut self, X: NDArray[Self.dtype], y: List[Self.L]) raises:
         self._validate_params()
@@ -714,19 +718,19 @@ struct LinearDiscriminantAnalysis[
 
     def decision_function(self, X: ColumnTable[Self.dtype]) raises -> NDArray[Self.dtype]:
         self._check_named_input(X)
-        return self.decision_function(X.values())
+        return self.decision_function(X._numeric_input())
 
     def predict(self, X: ColumnTable[Self.dtype]) raises -> List[Self.L]:
         self._check_named_input(X)
-        return self.predict(X.values())
+        return self.predict(X._numeric_input())
 
     def predict_proba(self, X: ColumnTable[Self.dtype]) raises -> NDArray[Self.dtype]:
         self._check_named_input(X)
-        return self.predict_proba(X.values())
+        return self.predict_proba(X._numeric_input())
 
     def predict_log_proba(self, X: ColumnTable[Self.dtype]) raises -> NDArray[Self.dtype]:
         self._check_named_input(X)
-        return self.predict_log_proba(X.values())
+        return self.predict_log_proba(X._numeric_input())
 
     def score(
         self,
@@ -735,14 +739,14 @@ struct LinearDiscriminantAnalysis[
         sample_weight: Optional[NDArray[Self.dtype]] = None,
     ) raises -> Float64:
         self._check_named_input(X)
-        return self.score(X.values(), y, sample_weight)
+        return self.score(X._numeric_input(), y, sample_weight)
 
     def score(
         self, X: ColumnTable[Self.dtype], y: NDArray[DType.int64],
         sample_weight: Optional[NDArray[Self.dtype]] = None,
     ) raises -> Float64 where Self.L == Int or Self.L == Int64:
         self._check_named_input(X)
-        return self.score(X.values(), y, sample_weight)
+        return self.score(X._numeric_input(), y, sample_weight)
 
     def _check_input(self, X: NDArray[Self.dtype]) raises -> Work:
         if not self._state.is_fitted():
@@ -841,7 +845,7 @@ struct LinearDiscriminantAnalysis[
         """Project a numeric table after checking its column names."""
         self._check_transform_solver()
         self._check_named_input(X)
-        return self._transform(X.values())
+        return self._transform(X._numeric_input())
 
     def _check_transform_solver(self) raises:
         if self.solver == "lsqr":
@@ -890,8 +894,9 @@ struct LinearDiscriminantAnalysis[
         """Fit a numeric table, record its column names, and project its values."""
         if not y:
             raise Error("ValueError: LinearDiscriminantAnalysis.fit_transform requires y")
-        _ = self.fit(X, y.value())
-        return self.transform(X.values())
+        self._reset()
+        var values = self._fit_named(X, y.value())
+        return self.transform(values)
 
     def fit_transform(
         mut self, X: NDArray[Self.dtype], y: NDArray[DType.int64],
@@ -902,8 +907,9 @@ struct LinearDiscriminantAnalysis[
     def fit_transform(
         mut self, X: ColumnTable[Self.dtype], y: NDArray[DType.int64],
     ) raises -> NDArray[Self.dtype] where Self.L == Int or Self.L == Int64:
-        _ = self.fit(X, y)
-        return self.transform(X.values())
+        self._reset()
+        var values = self._fit_named(X, integer_array_labels[Self.L](y))
+        return self.transform(values)
 
     def transform_table(self, X: NDArray[Self.dtype]) raises -> ColumnTable[Self.dtype]:
         """Project X and label the resulting component columns."""

@@ -57,3 +57,19 @@ core owners. The standalone source is not a runtime or build dependency.
 
 The focused MLP check validates forward propagation, batch losses and gradients,
 and the L-BFGS, SGD and Adam trainers.
+
+Run the regularization gallery in the notebooks environment with the locked
+Mojo executable available:
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 pixi run -e notebooks notebooks notebooks/neural_network/plot_mlp_alpha.ipynb
+```
+
+The gallery compiles the native MLP and scaler pipeline. It compares the
+reported training loss and test probabilities at the native fitted parameters
+against pinned scikit-learn on all 15 panels. Independent full-budget fits
+also check exact iteration counts and test labels, plus numerically close
+test and mesh probabilities, on moons and circles at the two largest
+regularization strengths. For the other 11 panels, the report records the
+optimizer iterations, final losses, accuracies, and label and probability
+differences from the independent fits.

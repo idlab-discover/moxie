@@ -3,15 +3,16 @@ from pathlib import Path
 import sys
 
 import numpy as np
+from sklearn import config_context
 from sklearn.base import clone
-from sklearn.exceptions import NotFittedError
+from sklearn.exceptions import NotFittedError, UnsetMetadataPassedError
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import compose_parity_io as io
 
 
-def main():
+def main(binary):
     pipeline_path = "sklearn/pipeline.py"
     scaler_path = "sklearn/preprocessing/_data.py"
     base_path = "sklearn/mixture/_base.py"
@@ -26,7 +27,6 @@ def main():
     io.pinned_code(mixture.GaussianMixture.predict_proba, base_path)
     io.pinned_code(mixture.GaussianMixture._m_step, gaussian_path)
 
-    binary = ROOT / "builds/tests/pipeline/test_pipeline_mixture_probability"
     actual = io.parse_results(io.run(ROOT, binary, capture=True).stdout)
     assert set(actual) == {"float32", "float64"}
     for dtype, tolerance in ((np.float32, 2e-6), (np.float64, 2e-12)):
@@ -55,9 +55,28 @@ def main():
         clone_refit = fresh.set_params(gaussianmixture__reg_covar=0.35).fit(X).predict_proba(query)
         original = pipe.predict_proba(query)
         refit = pipe.set_params(gaussianmixture__reg_covar=0.35).fit(X).predict_proba(query)
-        expected = dict(fitted=fitted, nested=nested, clone_refit=clone_refit, original=original, refit=refit)
+        with config_context(enable_metadata_routing=True):
+            direct = clone(pipe).set_params(gaussianmixture__reg_covar=0.15)
+            direct[0].set_transform_request(copy="inner_copy")
+            direct.fit(X)
+            routed = direct.predict_proba(query.copy(), inner_copy=False)
+            empty_metadata = direct.predict_proba(query)
+            nested_pipe = pipeline.make_pipeline(
+                scaler.StandardScaler().set_transform_request(copy=True), clone(direct),
+            ).fit(X)
+            nested_routed = nested_pipe.predict_proba(query.copy(), copy=True, inner_copy=False)
+            with np.testing.assert_raises(TypeError):
+                nested_pipe.predict_proba(query[:, :1], unknown=False)
+            nested_pipe[0].set_transform_request(copy=None)
+            with np.testing.assert_raises(UnsetMetadataPassedError):
+                nested_pipe.predict_proba(query.copy(), copy=False)
+        expected = dict(
+            fitted=fitted, nested=nested, clone_refit=clone_refit, original=original, refit=refit,
+            routed=routed, nested_routed=nested_routed, empty_metadata=empty_metadata,
+        )
         case = str(X.dtype)
-        assert set(actual[case]) == set(expected)
+        assert set(actual[case]) == {*expected, "query_after"}
+        np.testing.assert_array_equal(actual[case]["query_after"], query)
         assert np.max(np.abs(fitted - refit)) > 1e-3
         errors = []
         for name, target in expected.items():
@@ -70,4 +89,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "builds/tests/pipeline/test_pipeline_mixture_probability"
+    main(binary)

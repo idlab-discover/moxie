@@ -1131,6 +1131,14 @@ requests raise before any transforms run. Mojo borrows the caller's query
 immutably, so a first transform that needs mutable input receives a private
 dense copy. Later steps can reuse pipeline-owned intermediates.
 
+Optional-target pipelines also accept `metadata: Dict[String, Bool]` on
+`predict_proba` and `decision_function` when the final estimator provides
+the respective capability and a prefix can route copy flags. For example,
+`pipe.predict_proba(X_query, metadata={"scale_copy": False})` routes the
+flag to a prefix with that alias before calling the final probability
+predictor. Nested prefixes, validation, empty dictionaries, and query
+ownership follow the same rules as for `predict`.
+
 The pipeline preserves the final estimator's `ClusterIdentity`, including a
 frozen final step. Use `moxie.base.is_clusterer(pipe)` to query it before or
 after fit.
@@ -1212,7 +1220,8 @@ For example, `make_pipeline(StandardScaler(), GaussianMixture(n_components=2))`
 exposes `predict_proba`. Its columns follow the fitted mixture's component
 order and retain the mixture's Float32 or Float64 output dtype. The
 [mixture parity check](../../tests/pipeline/mixture_probability_parity.py)
-exercises both dtypes, including nested pipelines and refits.
+exercises both dtypes, including routed probability calls, nested pipelines,
+and refits.
 
 ### Training-only transformation
 
@@ -1251,10 +1260,11 @@ also accepts sample weights and provides overloads for Float32 input and
 custom kernel providers.
 
 The [outlier parity check](../../tests/pipeline/outlier_parity.py) compares
-training labels, LOF refits, and nested OneClassSVM query predictions against
-the pinned reference. Labels compare exactly. LOF training scores allow
-absolute tolerances of `2e-6` for Float32 and `1e-12` for Float64 to account
-for rounding in scaling and nearest-neighbor distances.
+training labels, LOF refits, routed novelty-mode decisions, and nested
+OneClassSVM query predictions against the pinned reference. Labels compare
+exactly. LOF training scores and decision values allow absolute tolerances of
+`2e-6` for Float32 and `1e-12` for Float64 to account for rounding in scaling
+and nearest-neighbor distances.
 
 With the locked Mojo toolchain active, run the focused check from the root:
 

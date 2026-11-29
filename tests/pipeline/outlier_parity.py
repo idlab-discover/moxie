@@ -4,7 +4,9 @@ from pathlib import Path
 import sys
 
 import numpy as np
+from sklearn import config_context
 from sklearn.base import OutlierMixin, clone
+from sklearn.exceptions import UnsetMetadataPassedError
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -15,7 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import compose_parity_io as io
 
 
-def main():
+def main(binary):
     sources = {
         OutlierMixin: "sklearn/base.py",
         Pipeline: "sklearn/pipeline.py",
@@ -29,9 +31,8 @@ def main():
             f"Install scikit-learn built from {io.REVISION} to compare {relative}"
         )
 
-    binary = ROOT / "builds/tests/pipeline/test_pipeline_outliers"
     actual = io.parse_results(io.run(ROOT, binary, capture=True).stdout)
-    assert set(actual) == {"lof32", "lof64", "one_class_svm"}
+    assert set(actual) == {"lof32", "lof64", "one_class_svm", "lof_decision32", "lof_decision64"}
     X = np.array(
         [[-6, -3], [-5, -2], [-4, -3], [-3, -2], [3, 3], [4, 2], [5, 3], [6, 2], [0, 9]],
         dtype=np.float64,
@@ -58,6 +59,32 @@ def main():
         assert not hasattr(novelty[0], "n_features_in_")
         print(f"PASS: {name} labels and refits match exactly, max training score error {error:.3g}")
 
+        with config_context(enable_metadata_routing=True):
+            query_typed = query.astype(dtype)
+            direct = make_pipeline(
+                StandardScaler().set_transform_request(copy="inner_copy"),
+                LocalOutlierFactor(n_neighbors=2, novelty=True),
+            ).fit(train)
+            nested = make_pipeline(StandardScaler(), clone(direct)).fit(train)
+            expected = {
+                "direct": direct.decision_function(query_typed.copy(), inner_copy=False),
+                "nested": nested.decision_function(query_typed.copy(), inner_copy=False),
+                "empty_metadata": nested.decision_function(query_typed),
+            }
+            with np.testing.assert_raises(TypeError):
+                nested.decision_function(query_typed[:, :1], unknown=False)
+            nested[-1][0].set_transform_request(copy=None)
+            with np.testing.assert_raises(UnsetMetadataPassedError):
+                nested.decision_function(query_typed, copy=False)
+        scores = actual["lof_decision" + name.removeprefix("lof")]
+        assert set(scores) == {*expected, "query_after"}
+        np.testing.assert_array_equal(scores["query_after"], query_typed)
+        errors = [
+            io.close(scores[key], target, 0, tolerance, f"{name} decision {key}")
+            for key, target in expected.items()
+        ]
+        print(f"PASS: {name} routed decision values, max error {max(errors):.3g}")
+
     svm = make_pipeline(
         StandardScaler(),
         make_pipeline(StandardScaler(), OneClassSVM(nu=0.6)),
@@ -68,4 +95,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "builds/tests/pipeline/test_pipeline_outliers"
+    main(binary)

@@ -38,10 +38,13 @@ NaN and infinite feature rows raise at this kernel boundary. The [estimator](api
 
 - `brute` computes pairwise distances on demand. Both the core distances and
   pair distances use the same alpha scaling. By default the diagonal contributes
-  zero to each row's neighborhood. Cosine, weighted correlation and weighted
-  Boolean metrics use the computed self-distance when the effective job count
-  exceeds one. The Prim traversal uses the precomputed brute path's edge
-  convention.
+  zero to each row's neighborhood. Cosine, weighted correlation, weighted
+  Boolean metrics, and unweighted Dice and Sokal–Sneath use the computed
+  self-distance when the effective job count exceeds one. Unweighted Dice
+  and Sokal–Sneath reuse the neighbors metric. The core-distance pass skips
+  undefined pairs using the existing row scratch and raises if too few
+  distances are defined. Prim uses the larger core distance for an
+  undefined pair. It follows the precomputed brute path's edge convention.
 - `kd_tree` and `ball_tree` query explicit training rows through
   `NearestNeighbors.kneighbors`, so the queries include the sample itself.
   Core distances stay in the original metric and Prim scales the pair

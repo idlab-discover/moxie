@@ -341,6 +341,15 @@ def main():
             "n_jobs": 2, "min_samples": 3,
         }))
     boolean_rows = _boolean_rows(314, .10)
+    empty_boolean_rows = np.vstack((boolean_rows, np.zeros((2, boolean_rows.shape[1]))))
+    empty_row_metrics = ("dice", "sokalsneath")
+    for metric, jobs, samples in itertools.product(
+        empty_row_metrics, (1, 2), (1, 3, len(boolean_rows)),
+    ):
+        cases.append(("unweighted_boolean_empty_rows", empty_boolean_rows, {
+            "metric": metric, "algorithm": "brute", "n_jobs": jobs,
+            "min_cluster_size": 3, "min_samples": samples, "store_centers": "both",
+        }))
     boolean_weights = [1., 3., 7., 2., 6., 8., 4., 5., 0., .5]
     for metric, jobs in itertools.product(BOOLEAN_METRICS, (1, 2)):
         cases.append(("weighted_boolean", boolean_rows, {
@@ -577,17 +586,36 @@ def main():
         })
         assert result.returncode and message in result.stderr + result.stdout, result
 
+    # The reference can emit a NaN hierarchy when an empty row lacks enough
+    # defined distances. The native fit reports the undefined core explicitly.
+    undefined_core_cases = list(itertools.product(empty_row_metrics, (1, 2), float32_and_float64))
+    for metric, jobs, dtype in undefined_core_cases:
+        arr = empty_boolean_rows.astype(dtype)
+        options = {
+            "metric": metric, "algorithm": "brute", "n_jobs": jobs,
+            "min_samples": len(empty_boolean_rows) - (jobs == 2),
+        }
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fitted = oracle(**options).fit(arr)
+        assert np.isnan(fitted._single_linkage_tree_["value"]).any()
+        result = native(arr, "strided", options)
+        output = result.stdout + result.stderr
+        assert result.returncode and "fewer than min_samples defined distances" in output, result
+
     report = {
         "reference": REVISION, "source_hashes": hashes, "cases": checked,
         "cuts_per_case": len(cuts),
         "rejections": (len(rejected) + len(metric_errors)) * len(float32_and_float64),
         "undefined_weight_rejections": (len(undefined_cases) + len(boolean_undefined) + 1) * len(float32_and_float64),
+        "undefined_core_rejections": len(undefined_core_cases),
     }
     (BUILD / "hdbscan-estimator-parity.json").write_text(json.dumps(report, indent=2, default=np.ndarray.tolist) + "\n")
     print(
         f"PASS: {len(checked)} pinned sklearn estimator comparisons, "
         f"{len(checked) * len(cuts)} cuts, {report['rejections']} rejections, "
-        f"{report['undefined_weight_rejections']} native undefined-weight rejections"
+        f"{report['undefined_weight_rejections']} native undefined-weight rejections, "
+        f"{report['undefined_core_rejections']} native undefined-core rejections"
     )
 
 

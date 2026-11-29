@@ -79,11 +79,15 @@ def _core_distances[Distance: def(Int, Int) raises -> Float64](
 ) raises -> List[Float64]:
     var core = List[Float64](capacity=n)
     var row = List[Float64](capacity=n)
-    for _ in range(n):
-        row.append(0)
     for i in range(n):
+        row.clear()
         for j in range(n):
-            row[j] = distance(i, j)
+            var value = distance(i, j)
+            # NumPy partitions NaN distances after all defined distances.
+            if not isnan(value):
+                row.append(value)
+        if len(row) < min_samples:
+            raise Error("ValueError: HDBSCAN row has fewer than min_samples defined distances")
         sort(row)
         core.append(row[min_samples - 1])
     return core^
@@ -110,7 +114,11 @@ def _prim_edges[track_source: Bool, Distance: def(Int, Int) raises -> Float64](
         for j in range(n):
             if visited[j]:
                 continue
-            var reachability = max(core[current], max(core[j], distance(current, j)))
+            var reachability = max(core[current], core[j])
+            var pair_distance = distance(current, j)
+            # With defined cores, the reference maximum ignores a NaN pair.
+            if pair_distance > reachability:
+                reachability = pair_distance
             if reachability < best[j]:
                 best[j] = reachability
                 comptime if track_source:
@@ -463,17 +471,19 @@ def _feature_hierarchy(
         if metric.name == "mahalanobis" and metric.V:
             raise Error("ValueError: brute Mahalanobis accepts VI, not covariance V")
         var prepared = BruteFeatureMetric(X, metric, correlation_centered)
+        # Unweighted Dice and Sokal–Sneath are undefined between empty rows.
+        var allow_undefined_pair = not metric.w and metric.name in ("dice", "sokalsneath")
         # Sliced cdist evaluates self-distances that pdist + squareform skips.
-        var compute_diagonal = metric.name == "cosine" or (
+        var compute_diagonal = metric.name == "cosine" or allow_undefined_pair or (
             Bool(metric.w) and (metric.name == "correlation" or _scipy_boolean_metric(metric.name))
         )
         var zero_diagonal = not compute_diagonal or not _uses_sliced_pairwise(n_jobs)
 
         def brute_distance(
             i: Int, j: Int,
-        ) raises {imm X, imm prepared, imm alpha, imm zero_diagonal} -> Float64:
+        ) raises {imm X, imm prepared, imm alpha, imm zero_diagonal, imm allow_undefined_pair} -> Float64:
             var value = prepared.distance(X, i, j, zero_diagonal=zero_diagonal)
-            if isnan(value) or value < 0:
+            if value < 0 or (isnan(value) and not allow_undefined_pair):
                 raise Error("ValueError: HDBSCAN metric produced an undefined or negative distance")
             return value / alpha
 

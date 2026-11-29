@@ -43,9 +43,16 @@ X = np.column_stack((2 * labels + rows % 7, rows % 5 - labels)).astype(np.float6
 y = 5 * labels - 7
 calibration_weights = 1.0 + (rows * 5) % 11
 training_weights = 1.0 + (rows * 2) % 7
+scoring_weights = 1.0 + (rows * 7) % 13
 lines = subprocess.check_output([sys.argv[1]], text=True).splitlines()
 native = np.loadtxt(StringIO("\n".join(lines[: len(rows)])))
-native_scores = np.asarray(lines[len(rows):], dtype=np.float64)
+score_count = 5
+offset = len(rows)
+native_scores = np.asarray(lines[offset : offset + score_count], dtype=np.float64)
+offset += score_count
+native_strings = np.array([line.split() for line in lines[offset : offset + len(rows)]])
+offset += len(rows)
+native_string_scores = np.asarray(lines[offset:], dtype=np.float64)
 
 with config_context(enable_metadata_routing=True):
     base = gaussian_nb().set_fit_request(sample_weight="training_weight")
@@ -64,7 +71,7 @@ with config_context(enable_metadata_routing=True):
         print(f"PASS {name}: {len(expected)} out-of-fold predictions")
 
     expected_scores = selection.cross_val_score(
-        model, X, y, params={**params, "scoring_weight": calibration_weights},
+        model, X, y, params={**params, "scoring_weight": scoring_weights},
         error_score="raise",
     )
     np.testing.assert_allclose(native_scores, expected_scores, atol=2e-15, rtol=0)
@@ -72,3 +79,21 @@ with config_context(enable_metadata_routing=True):
     print(f"PASS routed fit and score: {len(expected_scores)} outer fold scores, max error {error:.3g}")
 
 assert np.any(native[:, 0] != native[:, 1]), "routing must change at least one prediction"
+
+string_y = np.array(["éland", "ant", "yak"])[labels]
+with config_context(enable_metadata_routing=True):
+    for column, cv_kwargs in (
+        (0, {}),
+        (1, {"cv": split.StratifiedKFold(3, shuffle=True, random_state=17)}),
+    ):
+        expected = selection.cross_val_predict(model, X, string_y, params=params, **cv_kwargs)
+        np.testing.assert_array_equal(native_strings[:, column], expected)
+        print(f"PASS routed string labels ({column + 1}/2): {len(expected)} predictions")
+
+    expected = selection.cross_val_score(
+        model, X, string_y, params={**params, "scoring_weight": scoring_weights},
+        error_score="raise",
+    )
+    np.testing.assert_allclose(native_string_scores, expected, atol=2e-15, rtol=0)
+    error = np.max(np.abs(native_string_scores - expected))
+    print(f"PASS routed string fit and score: {len(expected)} scores, max error {error:.3g}")

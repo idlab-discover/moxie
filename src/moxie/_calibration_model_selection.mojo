@@ -1,49 +1,126 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Dense Float64 calibration support for model selection."""
+"""Dense calibration support for model selection."""
 
 from std.collections import Set
+from numojo import Item
+from ._labels import StringTarget
+from .base import ClassifierClasses, SupervisedScorer
+from .metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
 from ._calibration_algorithms import Array
-from ._calibration_cv import CalibratedClassifierCV
+from ._calibration_cv import CalibratedClassifierCV, CalibratedStringClassifierCV
 from ._calibration_estimator import CalibrationEstimator
 from .model_selection import (
-    DefaultCVAdapter,
     IndexArray,
     IndexSplit,
     RoutedPredictionAdapter,
+    RoutedScoringAdapter,
     SplitLabels,
     StratifiedKFold,
+    StringPredictionAdapter,
     TypedScorer,
     select_rows,
 )
 
 
-struct _CalibratedAccuracy[E: CalibrationEstimator](TypedScorer):
-    comptime Estimator = CalibratedClassifierCV[Self.E]
+comptime _Weights = Dict[String, Array]
+
+
+struct _CalibratedAccuracy[
+    E: SupervisedScorer & FitScoreMetadataRequestProvider & Deinitable,
+    Y: Movable & Deinitable,
+](TypedScorer):
+    comptime Estimator = Self.E
     comptime Input = Array
-    comptime Target = Array
-    comptime Metadata = Dict[String, Array]
+    comptime Target = Self.Y
+    comptime Metadata = _Weights
 
     def __init__(out self):
         pass
 
     def score(
-        self, estimator: Self.Estimator, X: Array, y: Array, metadata: Self.Metadata,
+        self, estimator: Self.Estimator, X: Array, y: Self.Target, metadata: Self.Metadata,
     ) raises -> Float64:
         var requests = estimator.get_metadata_routing()
         var weight = requests.score.route(metadata)
         if len(metadata) != Int(Bool(weight)):
             raise Error("TypeError: unexpected cross-validation score metadata")
-        return estimator.score(X, y, sample_weight=weight)
+        comptime assert Self.Estimator.Input == Array and Self.Estimator.SampleWeight == Array
+        comptime assert Self.Estimator.Target == Self.Y
+        return estimator.score(
+            rebind[Self.Estimator.Input](X), rebind[Self.Estimator.Target](y),
+            sample_weight=rebind[Optional[Self.Estimator.SampleWeight]](weight),
+        )
+
+
+def _select_weights(metadata: _Weights, rows: IndexArray) raises -> _Weights:
+    var selected = _Weights()
+    for key in metadata:
+        selected[key] = select_rows(metadata[key], rows)
+    return selected^
+
+
+def _validate_weights(metadata: _Weights, n_samples: Int) raises:
+    for key in metadata:
+        ref weight = metadata[key]
+        if weight.ndim != 1 or weight.size != n_samples:
+            raise Error("ValueError: inconsistent cross-validation sample weights for " + key)
+
+
+def _check_requests(
+    requests: List[SampleWeightRequest], metadata: _Weights,
+) raises:
+    var accepted = Set[String]()
+    var unset = False
+    for request in requests:
+        var name = request.requested_name()
+        if name:
+            accepted.add(name.take())
+        elif "sample_weight" in metadata and request.value().isa[NoneType]():
+            unset = True
+    for key in metadata:
+        if key not in accepted and not (unset and key == "sample_weight"):
+            raise Error("TypeError: cross-validation got unexpected metadata: " + key)
+    if unset:
+        raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+
+
+def _route_scoring(
+    fit_requests: List[SampleWeightRequest], score_request: SampleWeightRequest, metadata: _Weights,
+) raises -> Tuple[_Weights, _Weights]:
+    var all_requests = fit_requests.copy()
+    all_requests.append(score_request.copy())
+    _check_requests(all_requests, metadata)
+    var fit = _Weights()
+    var score = _Weights()
+    for request in fit_requests:
+        var name = request.requested_name()
+        if name and name.value() in metadata and name.value() not in fit:
+            fit[name.value()] = metadata[name.value()].copy()
+    var score_name = score_request.requested_name()
+    if score_name and score_name.value() in metadata:
+        score[score_name.value()] = metadata[score_name.value()].copy()
+    return (fit^, score^)
+
+
+def _stratified_folds(n: Int, labels: SplitLabels) raises -> List[IndexSplit]:
+    var cv = StratifiedKFold()
+    var cursor = cv.split(n, labels)
+    var folds = List[IndexSplit](capacity=cv.n_splits)
+    for _ in range(cv.n_splits):
+        var split = cursor.next()
+        folds.append(split.take())
+    return folds^
 
 
 struct CalibratedCVAdapter[E: CalibrationEstimator](
-    DefaultCVAdapter, RoutedPredictionAdapter,
+    RoutedScoringAdapter, RoutedPredictionAdapter,
 ):
-    """Route named fit weights through cross_val_predict for Float64 calibration."""
+    """Route named fit and score weights for Float64 calibration."""
 
-    comptime Scorer = _CalibratedAccuracy[Self.E]
+    comptime Scorer = _CalibratedAccuracy[CalibratedClassifierCV[Self.E], Array]
     comptime PredictionDType = DType.float64
     comptime FitMetadataValue = Array
+    comptime ScoringMetadataValue = Array
 
     def __init__(out self):
         pass
@@ -66,45 +143,30 @@ struct CalibratedCVAdapter[E: CalibrationEstimator](
     def metadata_rows(
         self, metadata: Self.Scorer.Metadata, rows: IndexArray,
     ) raises -> Self.Scorer.Metadata:
-        var selected = Self.Scorer.Metadata()
-        for key in metadata:
-            selected[key] = select_rows(metadata[key], rows)
-        return selected^
+        return _select_weights(metadata, rows)
 
-    def validate_metadata(self, metadata: Self.Scorer.Metadata, n_samples: Int) raises:
-        for key in metadata:
-            ref weight = metadata[key]
-            if weight.ndim != 1 or weight.size != n_samples:
-                raise Error("ValueError: inconsistent cross-validation sample weights for " + key)
+    def validate_metadata(self, metadata: _Weights, n_samples: Int) raises:
+        _validate_weights(metadata, n_samples)
 
     def route_fit_metadata(
-        self, estimator: Self.Scorer.Estimator, metadata: Self.Scorer.Metadata,
-    ) raises -> Self.Scorer.Metadata:
-        self._check_fit_requests(estimator, metadata)
+        self, estimator: Self.Scorer.Estimator, metadata: _Weights,
+    ) raises -> _Weights:
+        _check_requests(estimator.get_fit_weight_requests(), metadata)
         return metadata.copy()
 
-    def _check_fit_requests(
-        self, estimator: Self.Scorer.Estimator, metadata: Self.Scorer.Metadata,
-    ) raises:
-        var accepted = Set[String]()
-        var unset = False
-        for request in estimator.get_fit_weight_requests():
-            var name = request.requested_name()
-            if name:
-                accepted.add(name.take())
-            elif "sample_weight" in metadata and request.value().isa[NoneType]():
-                unset = True
-        for key in metadata:
-            if key not in accepted and not (unset and key == "sample_weight"):
-                raise Error("TypeError: cross-validation fit got unexpected metadata: " + key)
-        if unset:
-            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+    def route_scoring_metadata(
+        self, estimator: Self.Scorer.Estimator, metadata: _Weights,
+        scoring: Optional[Self.Scorer],
+    ) raises -> Tuple[_Weights, _Weights]:
+        return _route_scoring(
+            estimator.get_fit_weight_requests(), estimator.get_metadata_routing().score, metadata,
+        )
 
     def fit(
         self, mut estimator: Self.Scorer.Estimator, X: Array, y: Array,
         metadata: Self.Scorer.Metadata,
     ) raises:
-        self._check_fit_requests(estimator, metadata)
+        _check_requests(estimator.get_fit_weight_requests(), metadata)
         estimator.fit_with_routed_weights(X, y, metadata)
 
     def predict(self, estimator: Self.Scorer.Estimator, X: Array) raises -> Array:
@@ -114,10 +176,70 @@ struct CalibratedCVAdapter[E: CalibrationEstimator](
         return Self.Scorer()
 
     def default_cv(self, X: Array, y: Array) raises -> List[IndexSplit]:
-        var cv = StratifiedKFold()
-        var cursor = cv.split(self.n_samples(X, y), SplitLabels(y))
-        var folds = List[IndexSplit](capacity=cv.n_splits)
-        for _ in range(cv.n_splits):
-            var split = cursor.next()
-            folds.append(split.take())
-        return folds^
+        return _stratified_folds(self.n_samples(X, y), SplitLabels(y))
+
+
+struct CalibratedStringCVAdapter[E: ClassifierClasses & Deinitable](
+    RoutedScoringAdapter, StringPredictionAdapter,
+):
+    """Use native string labels throughout model selection."""
+
+    comptime Scorer = _CalibratedAccuracy[CalibratedStringClassifierCV[Self.E], StringTarget]
+    comptime ScoringMetadataValue = Array
+
+    def __init__(out self):
+        pass
+
+    def __init__(out self, estimator: Self.Scorer.Estimator):
+        """Infer the adapter type from the calibrator."""
+        pass
+
+    def n_samples(self, X: Array, y: StringTarget) raises -> Int:
+        if X.ndim != 2 or y.rank() != 1 or X.shape[0] != y.rows():
+            raise Error("ValueError: expected a feature matrix and one label per row")
+        return y.rows()
+
+    def input_rows(self, X: Array, rows: IndexArray, train: IndexArray) raises -> Array:
+        return select_rows(X, rows)
+
+    def target_rows(self, y: StringTarget, rows: IndexArray) raises -> StringTarget:
+        var selected = List[String](capacity=rows.size)
+        for i in range(rows.size):
+            selected.append(y.get(Int(rows[Item(i)])))
+        return StringTarget(selected)
+
+    def metadata_rows(self, metadata: _Weights, rows: IndexArray) raises -> _Weights:
+        return _select_weights(metadata, rows)
+
+    def validate_metadata(self, metadata: _Weights, n_samples: Int) raises:
+        _validate_weights(metadata, n_samples)
+
+    def route_fit_metadata(
+        self, estimator: Self.Scorer.Estimator, metadata: _Weights,
+    ) raises -> _Weights:
+        _check_requests(estimator.get_fit_weight_requests(), metadata)
+        return metadata.copy()
+
+    def route_scoring_metadata(
+        self, estimator: Self.Scorer.Estimator, metadata: _Weights,
+        scoring: Optional[Self.Scorer],
+    ) raises -> Tuple[_Weights, _Weights]:
+        return _route_scoring(
+            estimator.get_fit_weight_requests(), estimator.get_metadata_routing().score, metadata,
+        )
+
+    def fit(
+        self, mut estimator: Self.Scorer.Estimator, X: Array, y: StringTarget,
+        metadata: _Weights,
+    ) raises:
+        _check_requests(estimator.get_fit_weight_requests(), metadata)
+        estimator.fit_with_routed_weights(X, y, metadata)
+
+    def predict(self, estimator: Self.Scorer.Estimator, X: Array) raises -> StringTarget:
+        return estimator.predict(X)
+
+    def default_scorer(self) -> Self.Scorer:
+        return Self.Scorer()
+
+    def default_cv(self, X: Array, y: StringTarget) raises -> List[IndexSplit]:
+        return _stratified_folds(self.n_samples(X, y), SplitLabels(y))

@@ -638,12 +638,33 @@ uses five stratified folds. Supply a splitter or materialized splits to
 override them. The prediction adapter returns Float64 labels in input row
 order and supports `method="predict"`.
 
-For `cross_val_score` and `cross_validate`, pass fit and score dictionaries
-separately. Use `adapter.route_fit_metadata(model, metadata)` for
-`fit_metadata` and the calibrator's requested score key for
-`score_metadata`. The default scorer computes weighted accuracy on the
-outer test rows. These typed dictionaries replace scikit-learn's shared
-`params` argument. The [model-selection check](../../tests/calibration/check_cv_routing.py)
+For rank-one string labels, construct `CalibratedStringCVAdapter(model)`
+from a `CalibratedStringClassifierCV`. Its predictions are a `StringTarget`
+in input row order. Pass the routed dictionary as `fit_metadata` to predict
+with weights.
+
+```mojo
+from moxie.calibration import CalibratedStringCVAdapter
+
+var string_adapter = CalibratedStringCVAdapter(string_model)
+var string_fit = string_adapter.route_fit_metadata(string_model, fit_weights)
+var string_labels = cross_val_predict[type_of(string_adapter)](
+    string_model, X, string_y, string_adapter, fit_metadata=string_fit,
+)
+```
+
+The string adapter uses five stratified folds by default. When supplying a
+custom stratified splitter, pass `split_target=encode_prediction_target(string_y)`
+from `moxie.model_selection` so the splitter can consume its typed class codes.
+
+For `cross_val_score`, both adapters accept a single typed `metadata`
+dictionary in place of scikit-learn's `params`. The adapter resolves the
+calibrator's fit request, its base estimator's fit requests and the
+calibrator's score request before running folds. The default scorer uses
+weighted accuracy on the outer test rows. A key can supply multiple methods
+when they explicitly request the same name. The explicit `fit_metadata` and
+`score_metadata` arguments also work for `cross_val_score` and `cross_validate`.
+The [model-selection check](../../tests/calibration/check_cv_routing.py)
 compares outer predictions and scores against pinned scikit-learn.
 
 ## Native model files

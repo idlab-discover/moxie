@@ -67,6 +67,16 @@ def _validate_pipeline_names(first: String, last: String) raises:
     validate_names([first, last], ["steps", "memory", "verbose", "transform_input"])
 
 
+def _pipeline_input_features[P: TransformerMixin](first: P, name: String) raises -> Int:
+    comptime if conforms_to(P, UnionInputFeatures):
+        return first.n_features_in_()
+    elif conforms_to(P, InputFeatureCount):
+        return first.get_n_features_in()
+    else:
+        raise Error("AttributeError: first pipeline step " + name +
+                    " does not expose n_features_in_")
+
+
 def _pipeline_feature_names[P: TransformerMixin, E: BaseEstimator](
     first: P, last: E, first_name: String, last_name: String,
     input_features: Optional[List[String]],
@@ -215,13 +225,7 @@ struct Pipeline[
 
     def n_features_in_(self) raises -> Int:
         """Delegate to the first step without duplicating its learned state."""
-        comptime if conforms_to(Self.P, UnionInputFeatures):
-            return self.transformer.n_features_in_()
-        elif conforms_to(Self.P, InputFeatureCount):
-            return self.transformer.get_n_features_in()
-        else:
-            raise Error("AttributeError: first pipeline step " + self.transformer_name +
-                        " does not expose n_features_in_")
+        return _pipeline_input_features(self.transformer, self.transformer_name)
 
     def get_n_features_in(self) raises -> Int:
         return self.n_features_in_()
@@ -694,6 +698,8 @@ struct TransformerPipeline[
     UnsupervisedEstimator,
     Copyable where conforms_to(P, Copyable) and conforms_to(E, Copyable),
     UnionFeatureNames,
+    UnionInputFeatures,
+    InputFeatureCount,
     Predictor where conforms_to(E, Predictor),
     PredictivePipeline where conforms_to(E, Predictor),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
@@ -785,6 +791,13 @@ struct TransformerPipeline[
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.estimator.__sklearn_is_fitted__()
+
+    def n_features_in_(self) raises -> Int:
+        """Delegate to the first step without duplicating its learned state."""
+        return _pipeline_input_features(self.transformer, self.transformer_name)
+
+    def get_n_features_in(self) raises -> Int:
+        return self.n_features_in_()
 
     def fit[
         origin: MutOrigin,

@@ -144,7 +144,8 @@ checks for unsupported children and child validation failures.
 
 ## Input feature count
 
-`pipe.n_features_in_()` delegates to the first step through the existing
+Supervised and unsupervised pipelines both expose `pipe.n_features_in_()`.
+It delegates to the first step through the existing
 `UnionInputFeatures` trait. Like FeatureUnion, this is a method in Mojo rather
 than a Python property. Children expose `n_features_in_(self) raises -> Int`.
 The value is the first step's input width, even when that step changes the
@@ -168,6 +169,8 @@ Float32/Float64 tests cover a dimensionality-changing fixture, cloning, refits,
 child replacement and failure, unsupported prefixes, and a FeatureUnion prefix
 followed by a nested Pipeline with the real DummyRegressor. Six exact count
 comparisons run against the pinned scikit-learn implementation.
+Transformer-only pipelines have exact count comparisons for prefix-only fit,
+clone and refit with a different input width in both dtypes.
 
 ## Scoring
 

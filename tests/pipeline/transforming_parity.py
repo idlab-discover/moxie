@@ -1,4 +1,4 @@
-"""Compare inverse transforms from transformer-only pipelines with pinned sklearn."""
+"""Compare inverse transforms and input feature counts with pinned sklearn."""
 import json
 from pathlib import Path
 import sys
@@ -16,6 +16,7 @@ hashes = io.verify_reference([PIPELINE, PREPROCESSING])
 pipeline = io.load_pinned(PIPELINE)
 scalers = io.load_pinned(PREPROCESSING)
 io.pinned_code(pipeline.Pipeline.inverse_transform, PIPELINE)
+io.pinned_code(pipeline.Pipeline.n_features_in_.fget, PIPELINE)
 io.pinned_code(scalers.StandardScaler.inverse_transform, PREPROCESSING)
 io.pinned_code(scalers.MinMaxScaler.inverse_transform, PREPROCESSING)
 
@@ -26,18 +27,33 @@ errors = {}
 for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     X = np.array([[2, 3], [4, 9], [6, 3]], dtype=dtype)
     pipe = pipeline.make_pipeline(scalers.StandardScaler(), scalers.MinMaxScaler())
+    assert not hasattr(pipe, "n_features_in_")
+    pipe[0].fit(X)
+    assert not hasattr(pipe[-1], "n_features_in_")
+    prefix_only_width = pipe.n_features_in_
     transformed = pipe.fit_transform(X)
     restored = pipe.inverse_transform(transformed)
     assert restored.dtype == dtype
-    fresh = pipeline.clone(pipe).set_params(minmaxscaler__feature_range=(-1, 1)).fit(X)
+    fresh = pipeline.clone(pipe).set_params(minmaxscaler__feature_range=(-1, 1))
+    assert not hasattr(fresh, "n_features_in_")
+    fresh.fit(X)
     expected = {
         "restored": restored,
         "new_values": pipe.inverse_transform(np.zeros((2, 2), dtype=dtype)),
         "refit": fresh.inverse_transform(transformed),
         "original": pipe.inverse_transform(transformed),
     }
+    fresh.fit(np.zeros((3, 4), dtype=dtype))
+    counts = {
+        "prefix_only_width": prefix_only_width,
+        "fitted_width": pipe.n_features_in_,
+        "refit_width": fresh.n_features_in_,
+        "original_width": pipe.n_features_in_,
+    }
     case = str(X.dtype)
-    assert set(actual[case]) == set(expected)
+    assert set(actual[case]) == set(expected) | set(counts)
+    for name, value in counts.items():
+        assert actual[case][name] == value, (case, name, actual[case][name], value)
     errors[case] = {
         name: io.close(actual[case][name], value, tolerance, tolerance, f"{case} {name}")
         for name, value in expected.items()
@@ -48,4 +64,4 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     "source_sha256": hashes,
     "max_abs_errors": errors,
 }, indent=2) + "\n")
-print("PASS: pinned sklearn inverse transforms before and after refit, Float32 and Float64")
+print("PASS: pinned sklearn inverse transforms and exact input feature counts, Float32 and Float64")

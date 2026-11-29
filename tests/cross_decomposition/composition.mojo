@@ -157,11 +157,14 @@ def routed_projection_copy[dtype: DType]() raises:
         _ = pipe.transform(x, metadata={"pls_copy": False})
     with assert_raises(contains="NotFittedError"):
         _ = pipe.transform_output(x, metadata={"pls_copy": False})
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_table(x, metadata={"pls_copy": False})
     _ = pipe.fit(x, y)
     var original = x.copy()
     var expected = pipe.transform(x)
     same(pipe.transform(x, metadata={}), expected)
     same(pipe.transform_output(x, metadata={})[Dense], expected)
+    same(pipe.transform_table(x, metadata={}).values(), expected)
     for copy in [False, True]:
         var routed = pipe.transform(x, metadata={"pls_copy": copy})
         same(routed, expected)
@@ -177,8 +180,12 @@ def routed_projection_copy[dtype: DType]() raises:
     ref table = selected[ColumnTable[DType.float64]]
     assert_equal(table.schema().names, ["plsregression0", "plsregression1"])
     same(table.values(), expected)
+    var labeled = pipe.transform_table(x, metadata={"inner_copy": True, "pls_copy": False})
+    assert_equal(labeled.schema().names, table.schema().names)
+    same(labeled.values(), expected)
     for i in range(expected.size):
         print("projection", "RoutedPLSOutput_" + String(dtype), table.values().unsafe_get(i))
+        print("projection", "RoutedPLSLabeled_" + String(dtype), labeled.values().unsafe_get(i))
 
     # Validate the whole chain before applying any transform to a malformed input.
     var bad = zeros[dtype](Shape(53, 3))
@@ -186,17 +193,22 @@ def routed_projection_copy[dtype: DType]() raises:
         _ = pipe.transform(bad, metadata={"pls_copy": False, "unknown": True})
     with assert_raises(contains="unexpected metadata keys"):
         _ = pipe.transform_output(bad, metadata={"pls_copy": False, "unknown": True})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform_table(bad, metadata={"pls_copy": False, "unknown": True})
     _ = pipe.transformer.set_transform_request(copy=True)
     _ = pipe.estimator.transformer.set_transform_request(copy=True)
     _ = pipe.estimator.estimator.set_transform_request(copy=True)
     same(pipe.transform(x, metadata={"copy": False}), expected)
     var shared = pipe.transform_output(x, metadata={"copy": False})
     same(shared[ColumnTable[DType.float64]].values(), expected)
+    same(pipe.transform_table(x, metadata={"copy": False}).values(), expected)
     _ = pipe.estimator.estimator.set_transform_request(copy=None)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = pipe.transform(bad, metadata={"copy": False})
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = pipe.transform_output(bad, metadata={"copy": False})
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform_table(bad, metadata={"copy": False})
     for i in range(x.size):
         assert_equal(x.unsafe_get(i), original.unsafe_get(i))
 
@@ -217,7 +229,7 @@ def routed_table_projection_copy() raises:
         print("projection", "RoutedPLSTable", table.values().unsafe_get(i))
 
 
-def terminal_only_output_copy() raises:
+def terminal_only_projection_copy() raises:
     var x = data[DType.float64](53, 4)
     var y = targets(x, 2)
     var pipe = make_pipeline(Passthrough[Dense](), CCA(2))
@@ -225,9 +237,14 @@ def terminal_only_output_copy() raises:
     _ = pipe.estimator.set_transform_request(copy=True)
     var selected = pipe.transform_output(x, metadata={"copy": False})
     same(selected[Dense], pipe.transform(x))
+    var table = pipe.transform_table(x, metadata={"copy": False})
+    assert_equal(table.schema().names, ["cca0", "cca1"])
+    same(table.values(), selected[Dense])
     _ = pipe.estimator.set_transform_request(copy=False)
     with assert_raises(contains="unexpected metadata keys"):
         _ = pipe.transform_output(x, metadata={"copy": False})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform_table(x, metadata={"copy": False})
 
 
 def nested_mutable_projection_prefix() raises:
@@ -249,11 +266,10 @@ def nested_mutable_projection_prefix() raises:
     _ = pipe.estimator.estimator.set_transform_request(copy="final_copy")
     comptime Table = ColumnTable[DType.float64]
     for copy in [False, True]:
-        var metadata = {"scaler_copy": True, "prefix_copy": copy}
+        var metadata = {"scaler_copy": True, "prefix_copy": copy, "final_copy": not copy}
         var labeled = pipe.transform_table(x, metadata=metadata)
         assert_equal(labeled.schema().names, ["plsregression0"])
         same(labeled.values(), expected)
-        metadata["final_copy"] = not copy
         var selected = pipe.transform_output(x, metadata=metadata)
         assert_equal(selected[Table].schema().names, labeled.schema().names)
         same(selected[Table].values(), labeled.values())
@@ -557,7 +573,7 @@ def main() raises:
     routed_projection_copy[DType.float32]()
     routed_projection_copy[DType.float64]()
     routed_table_projection_copy()
-    terminal_only_output_copy()
+    terminal_only_projection_copy()
     nested_mutable_projection_prefix()
     aliased_pipeline_names()
     labeled_pipeline(PLS(2).as_table_transformer(), "PLSRegression", 0)

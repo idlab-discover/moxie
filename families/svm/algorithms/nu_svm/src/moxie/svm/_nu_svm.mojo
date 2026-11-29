@@ -5,6 +5,7 @@ from numax.core.libm import log
 from moxie.compose._table import ColumnTable
 from moxie.base import ClassifierClasses, NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie._feature_metadata import InputFeatureCount
+from moxie._multiclass_contracts import PairwiseInput
 from moxie.utils.validation import check_is_fitted
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (
@@ -43,7 +44,8 @@ struct NuSVCParams[Label: Copyable & Comparable & Deinitable = Float64](Copyable
 
 
 struct NuSVC[Label: Copyable & Comparable & Deinitable = Float64](
-    ProbabilisticSVC, ClassifierClasses, FitScoreMetadataRequestProvider,
+    ProbabilisticSVC, ClassifierClasses, Copyable, PairwiseInput,
+    FitScoreMetadataRequestProvider,
     InputFeatureCount,
     WeightedSupervisedEstimator,
     NumericClassifierClasses where Label == Float64 or Label == Float32
@@ -221,6 +223,10 @@ struct NuSVC[Label: Copyable & Comparable & Deinitable = Float64](
         var cloned = Self(nu=self.nu.copy(), kernel=self.kernel.copy(), degree=self.degree.copy(), gamma=self.gamma.copy(), coef0=self.coef0.copy(), tol=self.tol.copy(), shrinking=self.shrinking.copy(), cache_size=self.cache_size.copy(), verbose=self.verbose.copy(), max_iter=self.max_iter.copy(), probability=self.probability.copy(), class_weight=self.class_weight.copy(), decision_function_shape=self.decision_function_shape.copy(), break_ties=self.break_ties.copy(), random_state=self.random_state.copy())
         cloned._metadata = self._metadata.copy()
         return cloned^
+
+    def pairwise_input(self) -> Bool:
+        """Report whether composition must subset both axes of the input."""
+        return self.kernel == "precomputed"
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._model)

@@ -16,7 +16,7 @@ See [scope.md](scope.md) for exclusions and edge limitations.
 
 ## Multiclass composition
 
-Wrap a numeric-label SVC in the multiclass family's
+Wrap a numeric-label SVC or NuSVC in the multiclass family's
 [`BinaryAdapter`](../../../docs/multiclass/family.md#binary-adapter-for-numeric-list-labels)
 to use it in `OneVsRestClassifier` or `OneVsOneClassifier`.
 
@@ -29,17 +29,23 @@ _ = model.fit(X, y)
 ```
 
 `X` is a Float64 matrix and `y` is an Int64 vector with the default wrapper
-parameters. The adapter translates each binary target to SVC's native List
-labels. With `kernel="precomputed"`, OvO selects a square submatrix for each
+parameters. The adapter translates each binary target to the estimator's native
+List labels. With `kernel="precomputed"`, OvO selects a square submatrix for each
 class pair during fit. Prediction takes one column per original training sample
 in training order.
 
-`SVC.copy()` copies fitted state, including the engine buffers and any
-retained training snapshot. `clone(svc)` copies constructor settings into an
-unfitted estimator. The
-[tie-breaking notebook](../../../notebooks/svm/plot_svm_tie_breaking.ipynb)
-compares OvR and OvO class order and predictions exactly and Float64 decision
-values within the family solver tolerance against scikit-learn.
+`SVC.copy()` and `NuSVC.copy()` copy fitted state, including the engine buffers
+and any retained training snapshot. `clone(model)` copies constructor settings
+into an unfitted estimator. The SVC example compares OvR and OvO class order
+and predictions exactly and Float64 decision values within the family solver
+tolerance against scikit-learn. [Tie-breaking notebook](../../../notebooks/svm/plot_svm_tie_breaking.ipynb)
+
+`tests/test_nu_svc_multiclass.mojo` exercises fitted copy independence, clone,
+and the runtime pairwise capability. After building it with the locked Mojo
+toolchain, run `python families/svm/tests/nu_svc_multiclass_parity.py` with the
+pinned scikit-learn build on the Python import path. It checks sorted classes
+and predictions exactly for linear OvR and OvO, and also checks the training
+indices and rectangular query predictions for precomputed OvO.
 
 ## LinearSVC composition
 

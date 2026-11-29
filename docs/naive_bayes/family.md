@@ -299,8 +299,8 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   the same trait) takes an explicit `CVAdapter` / `TypedScorer`; `GaussianNB` with
   `exploit_incremental_learning=True` drives `partial_fit` through an
   `IncrementalCVAdapter`. See `notebooks/naive_bayes/plot_learning_curve.ipynb`.
-- `moxie.calibration.adapt_classifier` wraps all five default Naive Bayes
-  specializations and `GaussianNB[dtype=DType.float32]` for
+- `moxie.calibration.adapt_classifier` wraps all five Naive Bayes classifiers
+  with Float32 or Float64 trait inputs and the default integer label domain for
   `CalibratedClassifierCV`. For example, use
   `CalibratedClassifierCV(adapt_classifier(BernoulliNB()), cv=2)`.
   Calibration accepts Float32 or Float64 features and exactly representable

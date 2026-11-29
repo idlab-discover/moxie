@@ -95,10 +95,10 @@ def adapt_classifier[dtype: DType](
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: MultinomialNB[],
-) -> ClassifierCalibrationAdapter[MultinomialNB[]]:
-    def classes(model: MultinomialNB[]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: MultinomialNB[dtype=dtype],
+) -> ClassifierCalibrationAdapter[MultinomialNB[dtype=dtype]]:
+    def classes(model: MultinomialNB[dtype=dtype]) raises -> Array:
         return _numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "MultinomialNB")
@@ -106,10 +106,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: FrozenEstimator[MultinomialNB[]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[MultinomialNB[]]]:
-    def classes(model: FrozenEstimator[MultinomialNB[]]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: FrozenEstimator[MultinomialNB[dtype=dtype]],
+) -> ClassifierCalibrationAdapter[FrozenEstimator[MultinomialNB[dtype=dtype]]]:
+    def classes(model: FrozenEstimator[MultinomialNB[dtype=dtype]]) raises -> Array:
         return _numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "MultinomialNB")
@@ -117,10 +117,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: ComplementNB[],
-) -> ClassifierCalibrationAdapter[ComplementNB[]]:
-    def classes(model: ComplementNB[]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: ComplementNB[dtype=dtype],
+) -> ClassifierCalibrationAdapter[ComplementNB[dtype=dtype]]:
+    def classes(model: ComplementNB[dtype=dtype]) raises -> Array:
         return _numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "ComplementNB")
@@ -128,10 +128,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: FrozenEstimator[ComplementNB[]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[ComplementNB[]]]:
-    def classes(model: FrozenEstimator[ComplementNB[]]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: FrozenEstimator[ComplementNB[dtype=dtype]],
+) -> ClassifierCalibrationAdapter[FrozenEstimator[ComplementNB[dtype=dtype]]]:
+    def classes(model: FrozenEstimator[ComplementNB[dtype=dtype]]) raises -> Array:
         return _numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "ComplementNB")
@@ -139,10 +139,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: BernoulliNB[],
-) -> ClassifierCalibrationAdapter[BernoulliNB[]]:
-    def classes(model: BernoulliNB[]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: BernoulliNB[dtype=dtype],
+) -> ClassifierCalibrationAdapter[BernoulliNB[dtype=dtype]]:
+    def classes(model: BernoulliNB[dtype=dtype]) raises -> Array:
         return _numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "BernoulliNB")
@@ -150,10 +150,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: FrozenEstimator[BernoulliNB[]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[BernoulliNB[]]]:
-    def classes(model: FrozenEstimator[BernoulliNB[]]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: FrozenEstimator[BernoulliNB[dtype=dtype]],
+) -> ClassifierCalibrationAdapter[FrozenEstimator[BernoulliNB[dtype=dtype]]]:
+    def classes(model: FrozenEstimator[BernoulliNB[dtype=dtype]]) raises -> Array:
         return _numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "BernoulliNB")
@@ -161,10 +161,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: CategoricalNB[],
-) -> ClassifierCalibrationAdapter[CategoricalNB[]]:
-    def classes(model: CategoricalNB[]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: CategoricalNB[dtype=dtype],
+) -> ClassifierCalibrationAdapter[CategoricalNB[dtype=dtype]]:
+    def classes(model: CategoricalNB[dtype=dtype]) raises -> Array:
         return _numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "CategoricalNB")
@@ -172,10 +172,10 @@ def adapt_classifier(
     return adapter^
 
 
-def adapt_classifier(
-    var estimator: FrozenEstimator[CategoricalNB[]],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[CategoricalNB[]]]:
-    def classes(model: FrozenEstimator[CategoricalNB[]]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: FrozenEstimator[CategoricalNB[dtype=dtype]],
+) -> ClassifierCalibrationAdapter[FrozenEstimator[CategoricalNB[dtype=dtype]]]:
+    def classes(model: FrozenEstimator[CategoricalNB[dtype=dtype]]) raises -> Array:
         return _numeric_classes(model.estimator().classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "CategoricalNB")

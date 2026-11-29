@@ -150,8 +150,8 @@ Copies share a read-only snapshot, and fitting replaces the snapshot on
 success. Updating adapter parameters preserves fitted state when the base
 classifier supports fitted copying. Ordinary clones are unfitted.
 Pass a `FrozenEstimator` handle directly to `adapt_classifier` for all five
-fitted default Naive Bayes specializations, Float32 `GaussianNB` with its
-default integer label domain, `LinearDiscriminantAnalysis[]`,
+fitted Naive Bayes classifiers with Float32 or Float64 features and the default
+integer label domain, `LinearDiscriminantAnalysis[]`,
 `QuadraticDiscriminantAnalysis[]`, `LogisticRegression[]` and `SVC[]`.
 The generic frozen adapter also accepts classifiers implementing
 `NumericClassifierClasses`, including a fitted pipeline whose final step
@@ -172,7 +172,10 @@ probabilities remain Float64. Widened Float32 probability rows use an
 absolute sum tolerance of `1.001e-5` to account for rounding in the classifier.
 Use `adapt_classifier(GaussianNB[dtype=DType.float32]())` to fit and calibrate
 Float32 GaussianNB in cross-validation with the default integer label domain.
-The adapter converts each training matrix to Float32 before fitting.
+The same `dtype` parameter works for MultinomialNB, ComplementNB, BernoulliNB
+and CategoricalNB. The adapter converts each training matrix to Float32 before
+fitting. The discrete classifiers accumulate counts and return base
+probabilities in Float64.
 The adapter reads class labels in the order
 returned by `get_classes()`. Class storage can be a supported numeric list or a
 one-dimensional Int64, Float32 or Float64 NDArray. Labels must be integral

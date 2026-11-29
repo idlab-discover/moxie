@@ -94,12 +94,14 @@ for dtype, result in sorted(actual.items()):
         outer = pipeline.make_pipeline(
             scalers.StandardScaler().set_fit_request(sample_weight="outer_weights"),
             threshold.TunedThresholdClassifierCV(
-                model, cv=3, thresholds=11, scoring="accuracy", store_cv_results=True,
+                model, cv=3, thresholds=11, scoring=scoring, store_cv_results=True,
             ),
         )
-        outer.fit(X, y, outer_weights=scale, scale_weights=scale, train_weights=train)
+        outer.fit(X, y, outer_weights=scale, scale_weights=scale, train_weights=train, score=score_weights)
         io.close(result["nested_predictions"], outer.predict(X),
                  0, 0, f"{dtype} tuner nested in a parent pipeline")
+        io.close(result["nested_scores"], outer[-1].cv_results_["scores"],
+                 0, 1e-12, f"{dtype} parent-routed held-out scores")
         model.fit(X, y, scale_weights=scale)
         io.close(result["scale_only_counts"], classifier.class_count_, 0, 0,
                  f"{dtype} unweighted class counts")

@@ -5,6 +5,7 @@ from moxie._random import RandomState
 from moxie.base import clone
 from moxie.frozen import FrozenEstimator
 from moxie.metrics._classification import accuracy_score
+from moxie.gaussian_process import GaussianProcessClassifier
 from moxie.model_selection import (
     FixedThresholdClassifier, GroupShuffleSplit, IndexSplit, SplitSize, StratifiedKFold,
     ThresholdCVResults, TunedThresholdClassifierCV, select_rows,
@@ -109,13 +110,30 @@ def probability_cases(folds: List[IndexSplit]) raises:
         requested^, cv=folds, thresholds=13,
         scoring=string_accuracy, store_cv_results=True,
     )
-    _ = routed.fit(
-        X, y, metadata={"train_weights": fit_weights.copy()},
-        score_weights=score_weights.view(),
-    )
+    _ = routed.set_tuning_score_request(sample_weight="validation_weights")
+    var metadata = {
+        "train_weights": fit_weights.copy(), "validation_weights": score_weights.tolist(),
+    }
+    emit_predictions("routed", routed.fit(X, y, metadata=metadata), X)
     assert_equal(routed.best_threshold_(), automatic.best_threshold_())
     assert_equal(routed.best_score_(), automatic.best_score_())
     assert_equal(routed.cv_results_().scores.tolist(), automatic.cv_results_().scores.tolist())
+    with assert_raises(contains="only once"):
+        _ = routed.fit(X, y, metadata=metadata, score_weights=score_weights.view())
+    with assert_raises(contains="one score weight per sample"):
+        _ = routed.fit(X, y, metadata={"validation_weights": [1.0]})
+    with assert_raises(contains="ASCII identifier"):
+        _ = routed.set_tuning_score_request(sample_weight="invalid alias")
+    assert_equal(routed.best_score_(), automatic.best_score_())
+
+    var configured = routed.get_params()
+    var cloned = clone(routed)
+    assert_false(cloned.__sklearn_is_fitted__())
+    _ = cloned.set_params(configured).fit(X, y, metadata=metadata)
+    assert_equal(cloned.best_score_(), routed.best_score_())
+    _ = cloned.set_tuning_score_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = cloned.fit(X, y, metadata=metadata)
 
     var column = StringTarget(y.values(), X.shape[0], 1)
     _ = automatic.fit(
@@ -484,7 +502,9 @@ def prefit_cases(
     var threshold = tuner.best_threshold_()
     var frozen_clone = clone(frozen_tuner)
     assert_false(frozen_clone.__sklearn_is_fitted__())
-    _ = frozen_clone.fit(validation, target, score_weights=weights.copy())
+    _ = frozen_clone.set_tuning_score_request(sample_weight="validation_weights")
+    _ = frozen_clone.fit(validation, target, metadata={"validation_weights": weights.tolist()})
+    assert_equal(frozen_clone.best_score_(), tuner.best_score_())
     assert_equal(frozen_clone.best_threshold_(), threshold)
 
     var fresh = clone(tuner)
@@ -652,7 +672,27 @@ def mixed_dtype_case() raises:
     assert_equal(model.predict(X).get(5), "ant")
 
 
+def score_only_requests() raises:
+    var X = array[DType.float64]([0.0, 0.3, 0.6, 1.2, 1.5, 1.8], [6, 1])
+    var y = array[DType.int64]([0, 0, 0, 1, 1, 1], [6])
+    var weight = array[DType.float64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [6])
+    var model = TunedThresholdClassifierCV(
+        GaussianProcessClassifier(optimizer=None), cv=2, thresholds=5,
+        scoring="accuracy", store_cv_results=True,
+    )
+    _ = model.fit(X, y, score_weights=weight.view())
+    var expected = model.cv_results_()
+    _ = model.set_tuning_score_request(sample_weight=True)
+    _ = model.fit(X, y, metadata={"sample_weight": weight.view()})
+    assert_equal(model.cv_results_().scores.tolist(), expected.scores.tolist())
+    _ = model.set_tuning_score_request(sample_weight=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.fit(X, y, metadata={"sample_weight": weight.view()})
+    assert_equal(model.cv_results_().scores.tolist(), expected.scores.tolist())
+
+
 def main() raises:
+    score_only_requests()
     var folds = List[IndexSplit]()
     folds.append(IndexSplit(array[DType.int64]([11, 0, 10, 7, 5, 3], [6]),
                             array[DType.int64]([2, 1, 8, 6, 4, 9], [6])))

@@ -128,11 +128,26 @@ or Float64 vector or a `List[Float64]`. Each fit weight must have one value
 per input row and is selected in training-fold
 order. The full-data refit receives the full fit weights, and a retained
 training-fold estimator uses that fold's weights. The separate Float64
-`score_weights` vector follows held-out rows. Keys with no consumer and
-unset `sample_weight` requests raise before fitting. In prefit mode any
-recognized classifier fit keys have no effect because the classifier is
-already fitted. A parent Pipeline can also forward classifier fit requests
-to the tuner through `FitWeightRouter`.
+`score_weights` vector follows held-out rows.
+
+For named scorer weights, call
+`set_tuning_score_request(sample_weight="validation_weights")`, then pass that
+key in the same `metadata` dictionary. This configures the scorer used during
+tuning. The request is preserved by `clone` and set independently of
+`set_params`. The default declines named score weights. Pass `True` to
+request the standard `sample_weight` key, `False` to decline it, or `None`
+to require an explicit request when that key is supplied. If the classifier
+and scorer request the same key, both consume it on their respective rows.
+Pass each scorer weight vector once, either by its requested key or via
+`score_weights`. The tuner converts named weights to the scorer's Float64
+representation. When the classifier has no fit weight routing, the dictionary
+accepts Float64 vectors.
+
+Keys with no consumer and unset `sample_weight` requests raise before fitting.
+In prefit mode the scorer receives weights for the validation set, and the
+classifier is already fitted. When the classifier supports fit weight routing,
+a parent Pipeline can forward its fit weights and the held-out scorer weights
+through `FitWeightRouter`.
 
 `thresholds=100` is the default. Pass a positive count or a finite,
 nondecreasing Float32 or Float64 vector. Automatic grids use the selected

@@ -92,6 +92,7 @@ def main(executable):
         gaussian = GaussianNB().set_fit_request(sample_weight="fit_weights")
         for name, cv, refit, thresholds in (
             ("automatic", folds, True, 13),
+            ("routed", folds, True, 13),
             ("column", folds, True, 13),
             ("explicit", folds[:1], False, grid),
         ):

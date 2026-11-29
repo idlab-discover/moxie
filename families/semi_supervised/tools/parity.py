@@ -762,6 +762,7 @@ def graph_score_routing_cases(graph):
                 '    var metadata = {"sample_weight": weights.copy()}',
                 '    var aliased = {"validation_weights": weights.copy()}',
                 '    _ = pipe.fit(X, y)',
+                f'    assert_equal(pipe.get_classes(), {ints(pipe.classes_)})',
                 f'    assert_equal(pipe.score(X, truth), {literal(unweighted)})',
                 '    with assert_raises(contains="UnsetMetadataPassedError"):',
                 '        _ = pipe.score(X, truth, metadata=metadata)',
@@ -1082,6 +1083,26 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['pipeline_base'] = len(cases)
+    for estimator, dtype, tolerance in (
+        ('LabelPropagation', 'float64', 2e-9),
+        ('LabelSpreading', 'float32', 3e-5),
+    ):
+        base = make_pipeline(StandardScaler(), getattr(graph, estimator)(gamma=2.0))
+        native_graph = f'{estimator}[DType.{dtype}, RBFAffinity[DType.{dtype}], String]'
+        name, code = string_classifier_adapter_case(
+            training, base,
+            f'classifier_adapter_string_pipeline_{estimator.lower()}_{dtype}', [
+                f'    var scaler = StandardScaler[DType.{dtype}]()',
+                f'    var classifier = {native_graph}(gamma=2.0)',
+                '    var pipeline = make_pipeline(scaler^, classifier^)',
+                '    with assert_raises(contains="NotFittedError"):',
+                '        _ = pipeline.get_classes()',
+                '    var base = ClassifierAdapter(pipeline^)',
+            ], dtype, tolerance,
+        )
+        source.append(code)
+        cases.append(name)
+    batches['graph_pipeline_base'] = len(cases)
     for name, code in self_training_score_routing_cases(training, nb, lda):
         source.append(code)
         cases.append(name)
@@ -1109,7 +1130,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             imports = (
                 '\nfrom moxie.pipeline import make_pipeline\n'
                 'from moxie.preprocessing import StandardScaler\n'
-                if name in ('graph_routing', 'pipeline_base', 'self_training_routing') else ''
+                if name in ('graph_routing', 'pipeline_base', 'graph_pipeline_base', 'self_training_routing') else ''
             )
             if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'

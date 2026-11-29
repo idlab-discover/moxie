@@ -4,6 +4,7 @@
 from std.math import abs, sqrt, isfinite, isnan
 from numojo import NDArray, Shape, zeros
 from moxie._dense import sum_axis2d
+from moxie.base import ClassifierClasses
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
@@ -28,7 +29,14 @@ struct GraphParams[K: DenseAffinity & Copyable & Deinitable](Copyable, Movable):
     var alpha: Float64
     var affinity: Optional[Self.K]
 
-struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAffinity & Copyable & Deinitable = RBFAffinity[dtype], L: Copyable & Comparable & Deinitable = Int](SemiSupervisedClassifier, FitScoreMetadataRequestProvider, Copyable, Movable):
+struct GraphClassifier[
+    spreading: Bool,
+    dtype: DType = DType.float64,
+    K: DenseAffinity & Copyable & Deinitable = RBFAffinity[dtype],
+    L: Copyable & Comparable & Deinitable = Int,
+](
+    SemiSupervisedClassifier, ClassifierClasses, FitScoreMetadataRequestProvider, Copyable, Movable,
+):
     comptime Input = NDArray[Self.dtype]
     comptime Label = Self.L
     comptime Target = List[Self.L]
@@ -137,6 +145,11 @@ struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAf
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
+
+    def get_classes(self) raises -> Self.Target:
+        """Return an owned copy of the fitted probability-column order."""
+        self._require_fitted()
+        return self.classes_.copy()
 
     def _affinity(self, train: Self.Input, query: Self.Input) raises -> Self.Probabilities:
         var result: Self.Probabilities

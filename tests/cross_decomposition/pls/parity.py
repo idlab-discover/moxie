@@ -287,9 +287,26 @@ def reference(module, case, perturb=0.0):
         Xc = Xt.copy()
         result["transform_inplace"] = est.transform(Xc, **transform_params)
         result["transform_inplace_X"] = Xc
+        # Labeled output uses the same X projection and mutation as dense output.
+        result["transform_table_copy_false"] = result["transform_inplace"]
+        result["transform_table_copy_false_X"] = Xc
+        Xpair, ypair = Xt.copy(), yt.copy()
+        pair_x, pair_y = est.transform(Xpair, ypair, **transform_params)
+        result["transform_pair_copy_false_X_scores"] = pair_x
+        result["transform_pair_copy_false_y_scores"] = pair_y
+        result["transform_pair_copy_false_X"] = Xpair
+        result["transform_pair_copy_false_y"] = ypair
         Xp = Xt.copy()
         result["predict_inplace"] = est.predict(Xp, **predict_params)
         result["predict_inplace_X"] = Xp
+        Xkept, ykept = Xt.copy(), yt.copy()
+        pair_x, pair_y = est.transform(Xkept, ykept, copy=True)
+        result["transform_pair_copy_true_X_scores"] = pair_x
+        result["transform_pair_copy_true_y_scores"] = pair_y
+        result["transform_pair_copy_true_X"] = Xkept.copy()
+        result["transform_pair_copy_true_y"] = ykept
+        result["predict_default_copy"] = est.predict(Xkept)
+        result["predict_default_copy_X"] = Xkept
         Xw, yw = X.copy(), y.copy()
         result["fit_transform_x"], result["fit_transform_y"] = cls(**params).fit_transform(Xw, yw)
         result["fit_inplace_X"], result["fit_inplace_y"] = Xw, yw
@@ -371,6 +388,13 @@ def compare(case, ref, got, unstable):
         return ok, 0.0, f"reference {kind}: {first_line(message)!r} native {text!r}"
     if "error" in got:
         return False, float("inf"), "native error: " + got["error"]
+    for key, source in (
+        ("transform_pair_copy_true_X", "Xt"),
+        ("transform_pair_copy_true_y", "yt"),
+        ("predict_default_copy_X", "Xt"),
+    ):
+        if not np.array_equal(got[key], np.asarray(case[source], dtype=case["dtype"])):
+            return False, 0.0, f"{key} unexpectedly changed the input"
     tol = LOOSE_TOL if case["loose"] else DEFAULT_TOL
     worst = 0.0
     if got.get("names") != ref["names"]:

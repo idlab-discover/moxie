@@ -91,6 +91,10 @@ two- and four-circle spectral partitions with pinned scikit-learn.
 The [coin segmentation notebook](../../notebooks/cluster/plot_coin_segmentation.ipynb)
 compares KMeans, discretization and pivoted QR on a downsampled photograph
 using the native dense pixel graph and spectral solver.
+The [checkerboard notebook](../../notebooks/cluster/plot_spectral_biclustering.ipynb)
+and [planted biclusters notebook](../../notebooks/cluster/plot_spectral_coclustering.ipynb)
+replay the original 300 × 300 examples. They compare native labels and masks
+with pinned scikit-learn and verify that both fits recover the planted biclusters.
 The [20 Newsgroups notebook](../../notebooks/cluster/plot_bicluster_newsgroups.ipynb)
 compares a bounded dense replay of the document co-clustering gallery with
 pinned scikit-learn. It starts with raw posts and uses native TF-IDF, spectral

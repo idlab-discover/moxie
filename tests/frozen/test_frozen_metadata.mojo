@@ -2,11 +2,17 @@
 
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
-from moxie.base import clone
+from moxie.base import WeightedIncrementalClassifier, clone
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
 from moxie.isotonic import IsotonicRegression
-from moxie.metadata_routing import FitScoreMetadataRequestProvider, TransformCopyRequestProvider
+from moxie.metadata_routing import (
+    FitScoreMetadataRequestProvider,
+    PartialFitClassesRequestProvider,
+    PartialFitMetadataRequestProvider,
+    TransformCopyRequestProvider,
+)
+from moxie.naive_bayes import GaussianNB
 from moxie.pipeline import Pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, array
@@ -45,8 +51,81 @@ def check_transform_request() raises:
     print("routed_predictions", predictions[0], predictions[1])
 
 
+def update_classifier[
+    M: (
+        WeightedIncrementalClassifier
+        & PartialFitClassesRequestProvider
+        & PartialFitMetadataRequestProvider
+    ),
+](
+    mut model: M, X: M.Input, y: M.Target,
+    classes_metadata: Dict[String, M.Classes],
+    weight_metadata: Dict[String, M.PartialFitWeight],
+) raises where conforms_to(M.Classes, Copyable & Deinitable) and conforms_to(
+    M.PartialFitWeight, Copyable & Deinitable
+):
+    var classes = model.get_partial_fit_classes_request().route(classes_metadata)
+    var weights = model.get_partial_fit_request().route(weight_metadata)
+    assert_true(Bool(weights))
+    _ = model.partial_fit(X, y, classes, sample_weight=weights.value())
+
+
+def check_partial_fit_requests() raises:
+    comptime FrozenIsotonic = FrozenEstimator[IsotonicRegression[]]
+    comptime assert not conforms_to(FrozenIsotonic, WeightedIncrementalClassifier)
+    comptime assert not conforms_to(FrozenIsotonic, PartialFitClassesRequestProvider)
+    comptime assert not conforms_to(FrozenIsotonic, PartialFitMetadataRequestProvider)
+
+    var model = GaussianNB()
+    _ = model.set_partial_fit_request(classes="batch_classes", sample_weight="batch_weights")
+    var frozen = FrozenEstimator(model^)
+    var nested = FrozenEstimator(clone(frozen))
+    var class_request = nested.get_partial_fit_classes_request()
+    var weight_request = nested.get_partial_fit_request()
+    class_request.set(False)
+    weight_request.set(False)
+    var classes_alias = nested.get_partial_fit_classes_request().requested_name().or_else("")
+    var weight_alias = nested.get_partial_fit_request().requested_name().or_else("")
+    assert_equal(classes_alias, "batch_classes")
+    assert_equal(weight_alias, "batch_weights")
+    var classes_metadata = Dict[String, List[Int]]()
+    classes_metadata["batch_classes"] = [9, 3]
+    var weight_metadata = Dict[String, List[Float64]]()
+    weight_metadata["batch_weights"] = [1.0, 2.0, 3.0, 4.0]
+    var X = array[DType.float64]([-4.0, -2.0, 2.0, 4.0], [4, 1])
+    var y: List[Int] = [3, 3, 9, 9]
+    with assert_raises(contains="NotFittedError"):
+        _ = frozen.fit(X, y)
+    update_classifier(nested, X, y, classes_metadata, weight_metadata)
+    assert_true(frozen.__sklearn_is_fitted__())
+    var classes = frozen.get_classes()
+    var first_counts = frozen.estimator().class_count_.tolist()
+    assert_equal(classes, [3, 9])
+    assert_equal(first_counts, [3.0, 7.0])
+
+    var batch = array[DType.float64]([-3.0, 3.0], [2, 1])
+    var batch_y: List[Int] = [3, 9]
+    weight_metadata["batch_weights"] = [4.0, 1.0]
+    update_classifier(nested, batch, batch_y, Dict[String, List[Int]](), weight_metadata)
+    var bad_weights: List[Float64] = [1.0]
+    with assert_raises(contains="sample_weight"):
+        _ = nested.partial_fit(batch, batch_y, sample_weight=bad_weights)
+    _ = frozen.fit(X, y)
+    var counts = frozen.estimator().class_count_.tolist()
+    var predictions = frozen.predict(batch)
+    assert_equal(counts, [7.0, 8.0])
+    assert_equal(predictions, batch_y)
+    print("partial_fit_classes_alias", classes_alias)
+    print("partial_fit_weight_alias", weight_alias)
+    print("partial_fit_classes", classes[0], classes[1])
+    print("partial_fit_first_counts", first_counts[0], first_counts[1])
+    print("partial_fit_second_counts", counts[0], counts[1])
+    print("partial_fit_predictions", predictions[0], predictions[1])
+
+
 def main() raises:
     check_transform_request()
+    check_partial_fit_requests()
     comptime Model = IsotonicRegression[]
     comptime Array = NDArray[DType.float64]
     comptime assert not conforms_to(

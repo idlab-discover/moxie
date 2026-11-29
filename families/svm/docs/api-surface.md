@@ -108,12 +108,12 @@ weights for SVC and test weights for the scorer. StandardScaler fits on the
 training rows without weights. The final refit uses the full fit-weight
 vector. Transfer each vector with `^` or copy it to keep it for another call.
 
-Use `scaled_svc_search_adapter("balanced_accuracy")` to select a registered
-label scorer for both cross-validation and search. This overload builds a
-`NamedScaledSVCSearch` adapter from `moxie.metrics.get_scorer`. Pass that
-adapter to `cross_val_score[NamedScaledSVCSearch]` or
-`GridSearchCV[NamedScaledSVCSearch]`. The name is resolved when constructing
-the adapter. An unknown name raises before fitting.
+Use `scaled_svc_search_adapter("balanced_accuracy")` to configure the default
+scorer on a `NamedScaledSVCSearch` adapter for `GridSearchCV`. Pass the same
+adapter to `cross_val_score[NamedScaledSVCSearch]` with
+`scoring="balanced_accuracy"` or another registered name. The keyword selects
+the scorer for that call and an unknown name raises before fitting. Transfer
+an explicit fold list with `cv=folds^` or pass a splitter.
 
 The [RBF parameters notebook](../../../notebooks/svm/plot_rbf_parameters.ipynb)
 compares both compositions with pinned scikit-learn, including the exact
@@ -122,8 +122,8 @@ order, per-fold scores, ranks, best parameters, and refit predictions.
 Pipeline cross-validation and grid search use weighted balanced accuracy with
 distinct fit and score weights.
 
-For binary ROC AUC, use `scaled_svc_search_adapter("roc_auc")` with
-`cross_val_score[NamedScaledSVCSearch]` or `GridSearchCV[NamedScaledSVCSearch]`.
+For binary ROC AUC, pass `scoring="roc_auc"` to cross-validation or use
+`scaled_svc_search_adapter("roc_auc")` as the grid-search adapter.
 The registered scorer uses the pipeline's `decision_function` and accepts
 optional score weights. SVC returns one margin per sample, with larger values
 favoring the larger class label. For multiclass targets, select a multiclass
@@ -131,15 +131,14 @@ name such as `roc_auc_ovr`. The notebook checks weighted binary fold scores,
 candidate ranks, refit predictions, and the weighted refit score against
 scikit-learn.
 
-Use `scaled_svc_search_adapter("average_precision")` with the same binary
-pipeline and fit and score weights. The scorer treats numeric label `1` as
-positive. For fitted classes `[1, 2]`, it negates the pipeline's decision
+Use `average_precision` the same way with the binary pipeline and its fit and
+score weights. The scorer treats numeric label `1` as positive.
+For fitted classes `[1, 2]`, it negates the pipeline's decision
 margins before computing average precision. The notebook checks the default
 cross-validation folds, grid-search results, and weighted refit score against
 scikit-learn with SVC probability estimation disabled.
 
-For multiclass macro one-vs-rest ROC AUC, use
-`scaled_svc_search_adapter("roc_auc_ovr")` with `NamedScaledSVCSearch` and
+For multiclass macro one-vs-rest ROC AUC, use the name `roc_auc_ovr` and
 configure `SVC(probability=True, random_state=42)`. The registered scorer
 uses the pipeline's `predict_proba` with one column per fitted class in
 sorted order. It passes held-out sample weights to each one-vs-rest AUC

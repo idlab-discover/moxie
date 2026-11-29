@@ -198,9 +198,11 @@ def check_pipeline_search(X: Dense, y: Labels) raises:
         score_weights[Item(i)] = Float64(1 + i % 5)
     var folds = adapter.default_cv(X, y)
     var scores = cross_val_score[Search](
-        template, X, y, adapter, adapter.default_scorer(), folds,
-        fit_weights.copy(), score_weights.copy(),
+        template, X, y, adapter, scoring="accuracy", cv=adapter.default_cv(X, y),
+        fit_metadata=fit_weights.copy(), score_metadata=score_weights.copy(),
     )
+    with assert_raises(contains="unknown scorer 'typo'"):
+        _ = cross_val_score[Search](template, X, y, adapter, scoring="typo")
     assert_equal(scores.size, 5)
     for i in range(len(folds)):
         ref train = folds[i].train

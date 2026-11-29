@@ -2,7 +2,10 @@
 # See families/ensemble/LICENSES/scikit-learn.txt.
 """Public dense histogram gradient boosting regression."""
 
-from std.math import ceil, isfinite, sqrt
+from std.builtin.sort import sort
+from std.math import ceil, isfinite, nan, sqrt
+from std.memory import bitcast
+from std.sys import stderr
 
 from numax.core.libm import log
 from numojo import NDArray, Shape, full
@@ -14,8 +17,8 @@ from moxie.metrics import explained_variance_score, max_error, median_absolute_e
 from moxie.tree._classes import DecisionTreeRegressor
 
 from .._base import EnsembleRegressor, StagedPredictor
-from .._sampling import _at
-from .binning import _BinMapper
+from .._sampling import _at, numpy_sum
+from .binning import _BinMapper, _Observation
 from .common import (
     HistGradientBoostingCategoricalFeatures, _CategoryEncoder, _categorical_mask,
     _EarlyStopping, _FitRandomState, _Interactions, _ValidationSize, _Values,
@@ -134,6 +137,75 @@ def _negative_mean_error[scoring: String](
         return -mean_error
 
 
+def _median_baseline(mut targets: List[_Observation]) -> Float64:
+    sort(Span(targets))
+    var total = Float64(0)
+    for target in targets:
+        total += target.weight
+    var rank = 0.5 * total
+    if rank == 0:
+        rank = bitcast[DType.float64](UInt64(1))
+
+    var cumulative = Float64(0)
+    for i in range(len(targets)):
+        cumulative += targets[i].weight
+        if cumulative < rank:
+            continue
+        var value = targets[i].value
+        comptime epsilon = Float64(2.220446049250313e-16)
+        if cumulative - rank > epsilon:
+            return value
+        # The averaged inverse CDF skips a plateau after the median.
+        var next = i + 1
+        if next < len(targets) and targets[next].weight == 0:
+            while next < len(targets) and cumulative + targets[next].weight == cumulative:
+                next += 1
+        return (value + targets[next].value) / 2.0 if next < len(targets) else value
+    return targets[len(targets) - 1].value
+
+
+def _d2_absolute_error(
+    loss: _RegressionLoss, y: _Values, raw: _Values,
+    weights: Optional[_Values],
+) raises -> Float64:
+    if y.size < 2:
+        if not isfinite(loss.inverse_link(raw.unsafe_get(0))):
+            raise Error("ValueError: nonfinite score prediction")
+        print(
+            "UndefinedMetricWarning: D^2 score is not well-defined with less than two samples.",
+            file=stderr,
+        )
+        return nan[DType.float64]()
+    var mass = Float64(y.size)
+    if weights:
+        mass = numpy_sum(weights.value())
+    if mass == 0:
+        raise Error("ZeroDivisionError: sample weights sum to zero")
+
+    var targets = List[_Observation](capacity=y.size)
+    var terms = _Values(Shape(y.size))
+    for i in range(y.size):
+        var prediction = loss.inverse_link(raw.unsafe_get(i))
+        if not isfinite(prediction):
+            raise Error("ValueError: nonfinite score prediction")
+        var target = _at(y, i)
+        var weight = _at(weights.value(), i) if weights else 1.0
+        targets.append(_Observation(target, weight))
+        terms.unsafe_set(i, (0.5 * abs(target - prediction)) * weight)
+    var numerator = numpy_sum(terms) / mass
+
+    var baseline = _median_baseline(targets)
+    for i in range(y.size):
+        var weight = _at(weights.value(), i) if weights else 1.0
+        terms.unsafe_set(i, (0.5 * abs(_at(y, i) - baseline)) * weight)
+    var denominator = numpy_sum(terms) / mass
+    if numerator == 0:
+        return 1.0
+    if denominator == 0:
+        return 0.0
+    return 1.0 - numerator / denominator
+
+
 def _regression_score(
     scoring: String, loss: _RegressionLoss, y: _Values, raw: _Values,
     weights: Optional[_Values],
@@ -144,6 +216,8 @@ def _regression_score(
         return explained_variance_score(y, _linked(loss, raw), sample_weight=weights)
     if scoring == "neg_median_absolute_error":
         return -median_absolute_error(y, _linked(loss, raw), sample_weight=weights)
+    if scoring == "d2_absolute_error_score":
+        return _d2_absolute_error(loss, y, raw, weights)
     if scoring == "neg_max_error":
         if weights:
             raise Error("TypeError: max_error does not accept sample_weight")
@@ -374,7 +448,7 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
         var scoring = params.scoring.or_else("r2")
         if early and scoring not in _MEAN_ERROR_SCORERS and scoring not in (
             "loss", "r2", "explained_variance",
-            "neg_median_absolute_error", "neg_max_error",
+            "neg_median_absolute_error", "neg_max_error", "d2_absolute_error_score",
         ):
             raise Error("NotImplementedError: unsupported histogram regression early-stopping scorer")
         if Bool(X_val) != Bool(y_val) or (sample_weight_val and not X_val):

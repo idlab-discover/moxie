@@ -75,7 +75,7 @@ def cases():
     weights = rng.uniform(0.1, 2, len(y))
     for scorer in (None, "r2", "neg_mean_absolute_error", "neg_mean_squared_error",
                    "neg_root_mean_squared_error", "explained_variance",
-                   "neg_median_absolute_error"):
+                   "neg_median_absolute_error", "d2_absolute_error_score"):
         for mode in (1, 2, 3):
             for weighted in (False, True):
                 yield ("poisson", 0.5, X, query, y, weights if weighted else None,
@@ -111,15 +111,24 @@ def cases():
     yield ("gamma", 0.5, X, query, y, weights, 12, 2, 0, False, 17, 0, 0,
            "neg_mean_gamma_deviance")
 
+    d2 = "d2_absolute_error_score"
+    plateau_weights = np.ones(len(y))
+    plateau_weights[np.argsort(y)[70:81]] = 0.0
+    yield "squared_error", 0.5, X, query, y, plateau_weights, 8, 1, 0, False, 17, 0, 0, d2
+    yield "squared_error", 0.5, X, query, np.full_like(y, 2), None, 8, 1, 0, False, 17, 0, 0, d2
+    yield "squared_error", 0.5, X, query, y, None, 8, 6, 0, False, 17, 0, 0, d2
+    yield "squared_error", 0.5, X, query[:1], y, None, 8, 3, 0, False, 17, 0, 0, d2
+
     X = rng.normal(size=(10_043, 2))
     y = X[:, 0] + rng.normal(size=len(X))
     weights = rng.uniform(0.1, 2, len(y))
-    for scorer in (None, "neg_mean_squared_error", "neg_median_absolute_error"):
+    for scorer in (None, "neg_mean_squared_error", "neg_median_absolute_error", d2):
         yield ("squared_error", 0.5, X, X[:11], y, weights, 8, 1, 0, False, 23, 0, 0, scorer)
 
 
-def explicit_validation(query):
-    return np.arange(len(query)) / 12, np.linspace(0.5, 2, len(query))
+def explicit_validation(query, mode):
+    targets = np.full(len(query), 0.25) if mode == 6 else np.arange(len(query)) / 12
+    return targets, np.linspace(0.5, 2, len(query))
 
 
 def fixture(case):
@@ -131,8 +140,8 @@ def fixture(case):
     ]
     if weights is not None:
         fields.extend(bits64(weights))
-    if mode == 3:
-        for values in explicit_validation(query):
+    if mode in (3, 6):
+        for values in explicit_validation(query, mode):
             fields.extend(bits64(values))
     return " ".join(map(str, fields))
 
@@ -141,8 +150,8 @@ def reference(case):
     loss, q, X, query, y, weights, stages, mode, constraints, sampled, seed, initial, categories, scoring = case
     validation_size = {1: None, 5: 9}.get(mode, 0.1)
     validation = {}
-    if mode == 3:
-        y_val, w_val = explicit_validation(query)
+    if mode in (3, 6):
+        y_val, w_val = explicit_validation(query, mode)
         validation = dict(X_val=query, y_val=y_val, sample_weight_val=w_val)
     model = HistGradientBoostingRegressor(
         loss=loss, quantile=q, max_iter=initial or stages,
@@ -174,6 +183,7 @@ def main():
     completed = subprocess.run(
         [BUILDS / "hgb_regressor_driver", fixtures], check=True, capture_output=True, text=True
     )
+    assert "UndefinedMetricWarning: D^2 score is not well-defined" in completed.stderr
     records = iter(completed.stdout.splitlines())
 
     def read_values(n):

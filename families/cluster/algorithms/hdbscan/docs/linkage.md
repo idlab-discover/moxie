@@ -28,8 +28,9 @@ time and agglomerative union-find assigns the merge IDs.
 ## Finite feature inputs
 
 The private `dense_feature_hierarchy(X, min_samples, metric, *, alpha=1,
-algorithm="auto", leaf_size=40, n_jobs=1)` takes the neighbors family's typed
-`Metric[DType.float64]` and a finite Float32 or Float64 NuMojo feature matrix.
+algorithm="auto", leaf_size=40, n_jobs=1, correlation_centered=True)` takes
+the neighbors family's typed `Metric[DType.float64]` and a finite Float32 or
+Float64 NuMojo feature matrix.
 The kernel borrows contiguous Float64 data when the metric can use it directly,
 and otherwise packs rows into a contiguous Float64 buffer. It returns an owned
 `MergeTree`.
@@ -69,9 +70,11 @@ per pair. Weighted Chebyshev reuses the neighbor metric's weighted Minkowski
 distance at infinite order. See the SciPy 1.18.1
 [pairwise formulas](https://github.com/scipy/scipy/blob/e4e854eaa8f18d807cd3496028e257e36caa93cc/scipy/spatial/src/distance_metrics.h).
 
-Weighted correlation uses Float64 weighted means and centered products
-over contributing coordinates. Subtracting a contributing coordinate
-before centering keeps the variance of a constant row exactly zero.
+Weighted correlation uses Float64 products over contributing coordinates.
+With `correlation_centered=True` it first computes weighted means.
+Subtracting a contributing coordinate before centering keeps the variance
+of a constant row exactly zero. Uncentered correlation skips the means
+and uses the original coordinates.
 Numax's `linalg.blas.dot` requires static vector extents and MAX tensors.
 NuMojo's vector `dot` does not reduce to a scalar. The scalar loops handle
 runtime feature counts without allocating centered rows for each pair.

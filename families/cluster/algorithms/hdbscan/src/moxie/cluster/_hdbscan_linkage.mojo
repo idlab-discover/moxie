@@ -241,16 +241,19 @@ def _weighted_correlation(
     # splitting ties between the two directions of the same edge.
     var left_row = min(i, j)
     var right_row = max(i, j)
-    var left_anchor = at(X, left_row, anchor)
-    var right_anchor = at(X, right_row, anchor)
     var weight_stride = Int(weights.strides[0])
+    var left_anchor: Float64 = 0
+    var right_anchor: Float64 = 0
     var left_mean: Float64 = 0
     var right_mean: Float64 = 0
-    for feature in range(X.shape[1]):
-        var weight = weights.unsafe_get(feature * weight_stride) / weight_sum
-        if weight > 0:
-            left_mean += (at(X, left_row, feature) - left_anchor) * weight
-            right_mean += (at(X, right_row, feature) - right_anchor) * weight
+    if anchor >= 0:
+        left_anchor = at(X, left_row, anchor)
+        right_anchor = at(X, right_row, anchor)
+        for feature in range(X.shape[1]):
+            var weight = weights.unsafe_get(feature * weight_stride) / weight_sum
+            if weight > 0:
+                left_mean += (at(X, left_row, feature) - left_anchor) * weight
+                right_mean += (at(X, right_row, feature) - right_anchor) * weight
     var cross: Float64 = 0
     var left_norm: Float64 = 0
     var right_norm: Float64 = 0
@@ -326,10 +329,13 @@ struct BruteFeatureMetric(Movable):
 
     def __init__(
         out self, X: nm.NDArray[DType.float64], metric: Metric[DType.float64],
+        correlation_centered: Bool,
     ) raises:
         var weight_sum: Float64 = 0
         var anchor = -1
         var name = metric.name
+        if name == "correlation" and not correlation_centered and not metric.w:
+            raise Error("TypeError: uncentered correlation requires feature weights")
         var normalized_weights = name == "hamming" or name == "correlation"
         var weighted_boolean = Bool(metric.w) and _scipy_boolean_metric(name)
         if metric.w and (
@@ -346,7 +352,7 @@ struct BruteFeatureMetric(Movable):
                     raise Error(t"ValueError: HDBSCAN {label} weights must be finite and nonnegative")
                 if normalized_weights or name == "rogerstanimoto" or name == "russellrao":
                     weight_sum += weight
-                if anchor < 0 and weight > 0:
+                if name == "correlation" and correlation_centered and anchor < 0 and weight > 0:
                     anchor = feature
             if normalized_weights and (weight_sum == 0 or not isfinite(weight_sum)):
                 raise Error(t"ValueError: HDBSCAN {label} weights must have a finite positive sum")
@@ -424,6 +430,7 @@ def _feature_hierarchy(
     algorithm: String,
     leaf_size: Int,
     n_jobs: Int,
+    correlation_centered: Bool,
 ) raises -> MergeTree:
     if metric.name == "precomputed":
         raise Error("ValueError: feature linkage requires a feature metric")
@@ -442,7 +449,7 @@ def _feature_hierarchy(
     if backend == "brute":
         if metric.name == "mahalanobis" and metric.V:
             raise Error("ValueError: brute Mahalanobis accepts VI, not covariance V")
-        var prepared = BruteFeatureMetric(X, metric)
+        var prepared = BruteFeatureMetric(X, metric, correlation_centered)
         # Sliced cdist evaluates self-distances that pdist + squareform skips.
         var compute_diagonal = metric.name == "cosine" or (
             Bool(metric.w) and (metric.name == "correlation" or _scipy_boolean_metric(metric.name))
@@ -493,6 +500,7 @@ def dense_feature_hierarchy[dtype: DType](
     algorithm: String = "auto",
     leaf_size: Int = 40,
     n_jobs: Int = 1,
+    correlation_centered: Bool = True,
 ) raises -> MergeTree:
     """Build a dense hierarchy from finite, borrowed Float32 or Float64 features."""
     validate_matrix(X)
@@ -513,6 +521,7 @@ def dense_feature_hierarchy[dtype: DType](
             ref features = rebind[nm.NDArray[DType.float64]](X)
             return _feature_hierarchy(
                 features, min_samples, alpha, metric, algorithm, leaf_size, n_jobs,
+                correlation_centered,
             )
     var features = nm.empty[DType.float64](X.shape)
     for i in range(X.shape[0]):
@@ -523,4 +532,6 @@ def dense_feature_hierarchy[dtype: DType](
             features.unsafe_set(i * X.shape[1] + j, value)
     if normalize_cosine:
         NormalizedCosine.normalize_rows(features)
-    return _feature_hierarchy(features, min_samples, alpha, metric, algorithm, leaf_size, n_jobs)
+    return _feature_hierarchy(
+        features, min_samples, alpha, metric, algorithm, leaf_size, n_jobs, correlation_centered,
+    )

@@ -105,6 +105,39 @@ def _contract[dtype: DType]() raises:
     assert_false(Bool(fresh_custom.get_params().metric_function))
 
 
+def _correlation_contract[dtype: DType]() raises:
+    # Constant rows have defined uncentered distances, including antipodal rows.
+    var x = nm.full[dtype](nm.Shape(6, 2), 1)
+    for i in range(6, x.size):
+        x.unsafe_set(i, SIMD[dtype, 1](-1))
+    var params = Metric[DType.float64](
+        "correlation", w=nm.ones[DType.float64](nm.Shape(2)),
+    )
+    var model = HDBSCAN[dtype](2, metric="correlation", metric_params=params^, copy=True)
+    var centered = model.get_params()
+    assert_true(centered.correlation_centered)
+    _ = model.set_params(correlation_centered=False).fit(x)
+    var uncentered = model.get_params()
+    assert_false(uncentered.correlation_centered)
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_false(fresh.get_params().correlation_centered)
+    _ = fresh.fit(x)
+    assert_equal(fresh.labels_.item(0), model.labels_.item(0))
+    assert_equal(fresh.labels_.item(5), model.labels_.item(5))
+    assert_true(fresh.labels_.item(0) >= 0)
+    assert_true(fresh.labels_.item(5) >= 0)
+    assert_true(fresh.labels_.item(0) != fresh.labels_.item(5))
+    try:
+        _ = model.set_params(centered).fit(x)
+        raise Error("unexpected successful centered fit")
+    except error:
+        assert_true(String(error).startswith("ValueError: HDBSCAN metric produced"))
+    assert_equal(model.labels_.item(5), fresh.labels_.item(5))
+    _ = model.set_params(uncentered).fit(x)
+    assert_equal(model.labels_.item(5), fresh.labels_.item(5))
+
+
 def _print_centers(values: Optional[nm.NDArray[DType.float64]]) raises:
     if not values:
         print(-1)
@@ -141,7 +174,8 @@ def _run[dtype: DType]() raises:
     var parameter_values = nm.empty[DType.float64](nm.Shape(count))
     for i in range(count):
         parameter_values.unsafe_set(i, Float64(args[21 + i]))
-    var input_offset = 21 + count
+    var correlation_centered = args[21 + count] == "1"
+    var input_offset = 22 + count
     var input = nm.empty[dtype](nm.Shape(rows, columns))
     for i in range(rows * columns):
         input.unsafe_set(i, Float64(args[input_offset + i]).cast[dtype]())
@@ -191,6 +225,7 @@ def _run[dtype: DType]() raises:
         alpha, algorithm, leaf_size, None if n_jobs == 1 else Optional[Int](n_jobs),
         method, allow_root, None if store == "-" else Optional[String](store),
         metric_function=Optional[HDBSCANDistance](_distance) if metric == "callable" else None,
+        correlation_centered=correlation_centered,
     )
     if not warn:
         _ = model.set_params(copy=HDBSCANCopy(copy_value))
@@ -226,6 +261,8 @@ def main() raises:
     if argv()[1] == "contracts":
         _contract[DType.float32]()
         _contract[DType.float64]()
+        _correlation_contract[DType.float32]()
+        _correlation_contract[DType.float64]()
         print("PASS: Float32/Float64 HDBSCAN lifecycle contracts")
     elif argv()[1] == "32":
         _run[DType.float32]()

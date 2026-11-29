@@ -364,7 +364,8 @@ For independent estimators and chains, a component can implement
 alongside its ordinary `fit(X, y)`. Pass the component's record as
 `model.fit(X, y, fit_params=options)` with a numeric matrix or `ColumnTable`.
 The record can contain fields of different types, such as a sample weight
-vector and a Boolean flag, and can be move-only.
+vector and a Boolean flag. It must support automatic destruction and can
+be move-only.
 
 Each fresh clone receives its own target column and borrows the same record
 for the duration of its fit. Components validate their record and must allow
@@ -377,6 +378,27 @@ Chains also accept the record with a configured `cv`. Each full-data link
 receives it during fit. Out-of-fold clones call the component's ordinary
 `fit(X, y)`, matching scikit-learn's chain behavior. Set the splitter on the
 chain constructor or through `set_params` when using `fit_params=`.
+
+### Component-specific fit metadata
+
+All four wrappers accept `fit(X, Y, fit_metadata=metadata)` for a dense
+matrix or a `ColumnTable` when the component implements
+`MultiOutputFitMetadata` from `moxie.multioutput`. The component declares
+a movable `FitMetadata` record and implements
+`route_fit_metadata(self, metadata) -> Self.FitParams`. The returned fit
+record can be move-only and must support automatic destruction.
+
+The wrapper resolves metadata once on its configured component before
+fitting. The resolver validates caller keys and resolves the component's
+requests, including aliases. It can use `MetadataRequest[key].route` with
+typed dictionaries stored in the record. The wrapper then borrows the
+resolved arguments for each independent output or full-data chain link.
+Chain CV folds still use ordinary fit. A routing error preserves the
+previous fit and its feature names.
+
+This overload adapts scikit-learn's routed fit keywords to a
+component-defined Mojo record. The component decides how to represent
+heterogeneous caller values and how to resolve absent fields.
 
 ### Component-specific incremental parameters
 

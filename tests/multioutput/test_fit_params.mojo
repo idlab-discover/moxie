@@ -4,8 +4,9 @@ from std.testing import assert_equal, assert_false, assert_raises
 
 from moxie.base import Predictor, clone
 from moxie.compose import ColumnTable
+from moxie.metadata_routing import MetadataRequest
 from moxie.multioutput import (
-    ClassifierChain, MultiOutputClassifier, MultiOutputFitParameters,
+    ClassifierChain, MultiOutputClassifier, MultiOutputFitMetadata,
     MultiOutputRegressor, RegressorChain,
 )
 from moxie.model_selection import KFold
@@ -17,23 +18,51 @@ struct RowFitParams(Movable):
     var last: Bool
 
 
+@fieldwise_init
+struct RowFitMetadata(Movable):
+    var rows: Dict[String, List[Int]]
+    var flags: Dict[String, Bool]
+
+
+def resolve[key: String, T: Copyable & Deinitable](
+    request: MetadataRequest[key], values: Dict[String, T],
+) raises -> Optional[T]:
+    var value = request.route(values)
+    if len(values) != Int(Bool(value)):
+        raise Error("TypeError: unexpected fit metadata")
+    return value^
+
+
 # Exercise fitting and prediction without requiring a component copy.
-struct SelectRow[label: DType](Movable, MultiOutputFitParameters, Predictor):
+struct SelectRow[label: DType](Movable, MultiOutputFitMetadata, Predictor):
     comptime Input = NDArray[DType.float64]
     comptime Target = NDArray[Self.label]
     comptime Prediction = Self.Target
     comptime Params = NoneType
     comptime FitParams = RowFitParams
+    comptime FitMetadata = RowFitMetadata
 
     var selected: Optional[Scalar[Self.label]]
     var first_prefix: Float64
+    var row_request: MetadataRequest["rows"]
+    var last_request: MetadataRequest["last"]
 
     def __init__(out self):
         self.selected = None
         self.first_prefix = 0
+        self.row_request = MetadataRequest["rows"]()
+        self.last_request = MetadataRequest["last"]()
 
     def __sklearn_clone__(self) -> Self:
-        return Self()
+        var result = Self()
+        result.row_request = self.row_request.copy()
+        result.last_request = self.last_request.copy()
+        return result^
+
+    def route_fit_metadata(self, metadata: Self.FitMetadata) raises -> Self.FitParams:
+        var rows = resolve(self.row_request, metadata.rows)
+        var last = resolve(self.last_request, metadata.flags)
+        return RowFitParams(rows^.or_else([0]), last.or_else(False))
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.selected)
@@ -80,6 +109,13 @@ struct SelectRow[label: DType](Movable, MultiOutputFitParameters, Predictor):
 def emit[label: DType](name: String, values: NDArray[label]) raises:
     for value in values.reshape(Shape(values.size)).tolist():
         print(name, value)
+
+
+def requesting[label: DType]() raises -> SelectRow[label]:
+    var model = SelectRow[label]()
+    model.row_request.set(String("selected_rows"))
+    model.last_request.set(True)
+    return model^
 
 
 def main() raises:
@@ -166,3 +202,31 @@ def main() raises:
     _ = cls_cv.fit(X, labels, fit_params=params)
     emit("classifier_chain_cv", cls_cv.predict(X))
     print("classifier_chain_cv_prefix", cls_cv.estimators_[1].first_prefix)
+
+    y[Item(2, 0)] = 12
+    var metadata = RowFitMetadata({"selected_rows": [1, 2]}, {"last": True})
+    var routed_reg = MultiOutputRegressor(requesting[DType.float64](), n_jobs=2)
+    var routed_predictions = routed_reg.fit(table, y, fit_metadata=metadata).predict(table)
+    emit("routed_regressor", routed_predictions)
+    with assert_raises(contains="unexpected fit metadata"):
+        _ = routed_reg.fit(X, y, fit_metadata=RowFitMetadata({"rows": [1]}, {}))
+    assert_equal(routed_reg.feature_names_in_.value(), ["time"])
+    assert_equal(routed_reg.predict(table).tolist(), routed_predictions.tolist())
+
+    var routed_cls = MultiOutputClassifier(requesting[DType.int64]())
+    emit("routed_classifier", routed_cls.fit(X, labels, fit_metadata=metadata).predict(X))
+    var copied_cls = clone(routed_cls)
+    emit("routed_clone", copied_cls.fit(table, labels, fit_metadata=metadata).predict(table))
+
+    var routed_reg_chain = RegressorChain(requesting[DType.float64](), cv=KFold(3), order=order.copy())
+    emit("routed_regressor_chain", routed_reg_chain.fit(X, y, fit_metadata=metadata).predict(X))
+    print("routed_regressor_chain_cv_prefix", routed_reg_chain.estimators_[1].first_prefix)
+
+    var routed_cls_chain = ClassifierChain(requesting[DType.int64](), cv=KFold(3), order=order.copy())
+    emit("routed_classifier_chain", routed_cls_chain.fit(table, labels, fit_metadata=metadata).predict(table))
+    print("routed_classifier_chain_cv_prefix", routed_cls_chain.estimators_[1].first_prefix)
+
+    var unset = MultiOutputRegressor(SelectRow[DType.float64]())
+    with assert_raises(contains="UnsetMetadataPassedError: rows"):
+        _ = unset.fit(X, y, fit_metadata=RowFitMetadata({"rows": [1]}, {}))
+    assert_false(unset.__sklearn_is_fitted__())

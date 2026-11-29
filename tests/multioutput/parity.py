@@ -111,7 +111,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         print(json.dumps(result))
         return
     if fit_params:
-        from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
+        from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
 
         class SelectRow(BaseEstimator):
             def fit(self, X, y, *, rows=(0,), last=False):
@@ -161,6 +161,18 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             cls_chain.fit(X, labels, rows=rows, last=True)
             cls_cv = module.ClassifierChain(component, cv=KFold(3), order=order)
             cls_cv.fit(X, labels, rows=rows, last=True)
+
+            y[2, 0] = 12
+            metadata = {'selected_rows': rows, 'last': True}
+            reg_component = Regressor().set_fit_request(rows='selected_rows', last=True)
+            cls_component = Classifier().set_fit_request(rows='selected_rows', last=True)
+            routed_reg = module.MultiOutputRegressor(reg_component).fit(X, y, **metadata)
+            routed_cls = module.MultiOutputClassifier(cls_component).fit(X, labels, **metadata)
+            routed_clone = clone(routed_cls).fit(X, labels, **metadata)
+            routed_reg_chain = module.RegressorChain(reg_component, cv=KFold(3), order=order)
+            routed_reg_chain.fit(X, y, **metadata)
+            routed_cls_chain = module.ClassifierChain(cls_component, cv=KFold(3), order=order)
+            routed_cls_chain.fit(X, labels, **metadata)
         print(json.dumps({
             'regressor': regressor_predictions.ravel().tolist(),
             'regressor_default': regressor.predict(X).ravel().tolist(),
@@ -173,6 +185,13 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             'classifier_chain_teacher_prefix': [float(cls_chain.estimators_[1].first_prefix_)],
             'classifier_chain_cv': cls_cv.predict(X).ravel().tolist(),
             'classifier_chain_cv_prefix': [float(cls_cv.estimators_[1].first_prefix_)],
+            'routed_regressor': routed_reg.predict(X).ravel().tolist(),
+            'routed_classifier': routed_cls.predict(X).ravel().tolist(),
+            'routed_clone': routed_clone.predict(X).ravel().tolist(),
+            'routed_regressor_chain': routed_reg_chain.predict(X).ravel().tolist(),
+            'routed_regressor_chain_cv_prefix': [float(routed_reg_chain.estimators_[1].first_prefix_)],
+            'routed_classifier_chain': routed_cls_chain.predict(X).ravel().tolist(),
+            'routed_classifier_chain_cv_prefix': [float(routed_cls_chain.estimators_[1].first_prefix_)],
         }))
         return
     if nested_fit_metadata:

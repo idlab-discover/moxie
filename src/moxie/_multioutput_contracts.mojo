@@ -8,12 +8,22 @@ from moxie.base import (
 trait MultiOutputFitParameters(SupervisedEstimator):
     """Accept component-defined per-call arguments from a multioutput wrapper."""
 
-    comptime FitParams: Movable
+    comptime FitParams: Movable & Deinitable
 
     def fit_with_params(
         mut self, X: Self.Input, y: Self.Target, fit_params: Self.FitParams,
     ) raises:
         """Fit on one output column, borrowing the shared fit arguments."""
+        ...
+
+
+trait MultiOutputFitMetadata(MultiOutputFitParameters):
+    """Resolve named fit metadata against a component's configured requests."""
+
+    comptime FitMetadata: Movable
+
+    def route_fit_metadata(self, metadata: Self.FitMetadata) raises -> Self.FitParams:
+        """Validate metadata keys and return the arguments to pass to each clone."""
         ...
 
 

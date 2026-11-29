@@ -7,6 +7,7 @@ Mirrors `sklearn.utils.multiclass.unique_labels` / `np.unique` ordering and
 encoded as the index of its label in `classes_`.
 """
 
+from std.math import floor, isfinite
 from numojo import Item, NDArray
 
 comptime ClassLabel = Copyable & Comparable & Writable & Deinitable
@@ -16,22 +17,32 @@ comptime ClassLabel = Copyable & Comparable & Writable & Deinitable
 """
 
 
-comptime supports_integer_array_labels[L: ClassLabel, dtype: DType] = (
-    dtype.is_integral()
-    and dtype != DType.bool
+comptime _floating_array_labels[dtype: DType] = (
+    dtype == DType.float32 or dtype == DType.float64
+)
+
+comptime supports_numeric_array_labels[L: ClassLabel, dtype: DType] = (
+    ((dtype.is_integral() and dtype != DType.bool) or _floating_array_labels[dtype])
     and (L == Scalar[dtype] or (L == Int and dtype != DType.uint64))
 )
 
 
-def integer_array_labels[L: ClassLabel, dtype: DType](
+def numeric_array_labels[L: ClassLabel, dtype: DType](
     y: NDArray[dtype],
-) raises -> List[L] where supports_integer_array_labels[L, dtype]:
+) raises -> List[L] where supports_numeric_array_labels[L, dtype]:
     """Read a vector or single column in logical row order."""
     if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
         raise Error("ValueError: y must be a one-dimensional array or a single column")
     var labels = List[L](capacity=y.shape[0])
     for row in range(y.shape[0]):
         var label = y[Item(row)] if y.ndim == 1 else y[Item(row, 0)]
+        comptime if _floating_array_labels[dtype]:
+            var value = Float64(label)
+            if not isfinite(value):
+                raise Error("ValueError: Input y contains NaN or infinity")
+            # The reference classifies floats through an int64 round trip.
+            if value < -9223372036854775808.0 or value >= 9223372036854775808.0 or floor(value) != value:
+                raise Error("ValueError: continuous y is not a classification target")
         comptime if L == Int:
             labels.append(rebind_var[L](Int(label)))
         else:

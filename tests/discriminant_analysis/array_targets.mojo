@@ -1,8 +1,10 @@
-"""Native integer array targets at the LDA and QDA public entry points."""
+"""Native numeric array targets at the LDA and QDA public entry points."""
+from std.math import inf, nan
 from std.testing import assert_equal, assert_false, assert_raises
 from numojo import Item, NDArray, Shape, zeros
 from numojo.core.layout.ndstrides import NDArrayStrides
 from moxie.base import clone
+from moxie._discriminant_analysis._labels import supports_numeric_array_labels
 from moxie.compose import ColumnTable
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from support.fixtures import matrix
@@ -100,7 +102,9 @@ def main() raises:
     check[DType.float64]()
     check_other_widths[DType.float32]()
     check_other_widths[DType.float64]()
-    print("PASS: discriminant classifiers accept native integer array targets")
+    check_floating[DType.float32, DType.float64]()
+    check_floating[DType.float64, DType.float32]()
+    print("PASS: discriminant classifiers accept native numeric array targets")
 
 
 def check_other_widths[dtype: DType]() raises:
@@ -138,3 +142,66 @@ def check_other_widths[dtype: DType]() raises:
     var default_lda = LinearDiscriminantAnalysis[dtype]()
     assert_equal(default_lda.fit(X, unsigned).classes_, [4000000000, 4000000001])
     assert_equal(default_lda.score(X, unsigned), 1.0)
+
+
+def check_floating[dtype: DType, target_dtype: DType]() raises where (
+    supports_numeric_array_labels[Scalar[target_dtype], target_dtype]
+    and supports_numeric_array_labels[Int, target_dtype]
+):
+    comptime Label = Scalar[target_dtype]
+    var X = matrix[dtype](6, 1, [2.0, 3.0, 5.0, -5.0, -3.0, -2.0])
+    var table = ColumnTable[dtype](X, ["length"])
+    var backing = zeros[target_dtype](Shape(12))
+    var high = Label(500)
+    var low = Label(-500)
+    var expected: List[Label] = [high, high, high, low, low, low]
+    for row in range(6):
+        backing.unsafe_set(11 - 2 * row, expected[row])
+    var y = backing.view_with_layout(Shape(6), NDArrayStrides(-2), 11)
+    var column = backing.view_with_layout(Shape(6, 1), NDArrayStrides(-2, 1), 11)
+
+    var lda = LinearDiscriminantAnalysis[dtype, Label]()
+    var qda = QuadraticDiscriminantAnalysis[dtype, Label]()
+    var projected = lda.set_output(transform="table").fit_transform_output(table, column)
+    assert_equal(lda.classes_, [low, high])
+    assert_equal(qda.fit(table, y).classes_, [low, high])
+    assert_equal(lda.predict(table), expected)
+    assert_equal(qda.predict(table), expected)
+    print("projection-float|", String(dtype), "|", projected[ColumnTable[dtype]].values().tolist(), sep="")
+    var weights = matrix[dtype](1, 6, [4.0, 1.0, 1.0, 1.0, 1.0, 1.0]).reshape(Shape(6))
+    var scoring = y.copy()
+    scoring[Item(0)] = low
+    var lda_probabilities = lda.predict_proba(table).reshape(Shape(12))
+    var qda_probabilities = qda.predict_proba(table).reshape(Shape(12))
+    print("lda-float|", String(dtype), "|", lda.predict(table), "|",
+          lda_probabilities.tolist(), "|", lda.score(table, scoring, weights.copy()), sep="")
+    print("qda-float|", String(dtype), "|", qda.predict(table), "|",
+          qda_probabilities.tolist(), "|", qda.score(table, scoring, weights.copy()), sep="")
+    for row in range(6):
+        assert_equal(y[Item(row)], expected[row])
+
+    var default_lda = LinearDiscriminantAnalysis[dtype]()
+    var default_qda = QuadraticDiscriminantAnalysis[dtype]()
+    assert_equal(default_lda.fit(X, y).classes_, [-500, 500])
+    assert_equal(default_qda.fit(X, column).classes_, [-500, 500])
+    assert_equal(default_lda.score(X, column), 1.0)
+    assert_equal(default_qda.score(X, y), 1.0)
+
+    scoring[Item(0)] = Label(0.5)
+    with assert_raises(contains="continuous y"):
+        _ = lda.score(table, scoring)
+    with assert_raises(contains="continuous y"):
+        _ = qda.fit(X, scoring)
+    assert_false(qda.__sklearn_is_fitted__())
+    scoring[Item(0)] = Label(nan[DType.float64]())
+    with assert_raises(contains="NaN or infinity"):
+        _ = lda.fit_transform_table(table, scoring)
+    assert_false(lda.__sklearn_is_fitted__())
+    scoring[Item(0)] = Label(inf[DType.float64]())
+    with assert_raises(contains="NaN or infinity"):
+        _ = default_qda.score(X, scoring)
+    scoring[Item(0)] = Label(9223372036854775808.0)
+    with assert_raises(contains="continuous y"):
+        _ = default_lda.fit(X, scoring)
+    scoring[Item(0)] = Label(-9223372036854775808.0)
+    assert_equal(default_lda.fit(X, scoring).classes_[0], -9223372036854775808)

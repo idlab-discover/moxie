@@ -9,7 +9,12 @@ from .base import (
     Predictor, SupervisedEstimator,
 )
 from .multiclass import (
-    BinaryAdapter, BinaryComponent, OneVsOneClassifier, OutputCodeClassifier,
+    BinaryAdapter, BinaryComponent, OneVsOneClassifier, OneVsRestClassifier,
+    OutputCodeClassifier,
+)
+from .preprocessing._label import (
+    LabelBinarizer, LabelKind, NumericLabels as BinarizerNumericLabels,
+    StringLabels as BinarizerStringLabels,
 )
 from .serialization import BinaryReader, BinaryWriter, ModelArchive, ModelSchema
 
@@ -476,4 +481,189 @@ struct OneVsOneClassifierSchema[
         reader.finish()
         if array_index != len(archive.payloads):
             raise Error("ModelSchemaError: unexpected OvO arrays")
+        return model^
+
+
+struct OneVsRestClassifierSchema[
+    E: SupervisedEstimator & Predictor & Copyable & Deinitable,
+    Component: ModelSchema,
+    dtype: DType = DType.float64,
+    label: DType = DType.int64,
+    kind: MulticlassLabels = NumericLabels[label],
+](ModelSchema) where Component.Model == E:
+    """Persist dense OvR configuration, label state and binary components."""
+
+    comptime Model = OneVsRestClassifier[Self.E, Self.dtype, Self.label, Self.kind]
+    comptime _classes = _ClassState[Self.label, Self.kind]
+    comptime _type_id = "moxie.multiclass.OneVsRestClassifier"
+
+    @staticmethod
+    def _component_count(classes: Self.kind.Classes, multilabel: Bool, count: Int) raises:
+        var n_classes = Self.kind.count(classes)
+        if multilabel:
+            comptime if Self.kind == NumericLabels[Self.label]:
+                ref labels = rebind[NDArray[Self.label]](classes)
+                if n_classes < 2:
+                    raise Error("ModelSchemaError: invalid OvR multilabel class count")
+                for i in range(n_classes):
+                    if labels.item(i) != Scalar[Self.label](i):
+                        raise Error("ModelSchemaError: invalid OvR multilabel classes")
+            else:
+                raise Error("ModelSchemaError: OvR multilabel state requires numeric labels")
+            # A vector update on a two-label fit retains one component via zip.
+            if count == 1 and n_classes == 2 and conforms_to(Self.E, IncrementalClassifier):
+                return
+        var expected = n_classes if multilabel or n_classes > 2 else 1
+        if count != expected:
+            raise Error("ModelSchemaError: invalid OvR component count")
+
+    @staticmethod
+    def _check_component(
+        component: BinaryComponent[Self.E], classes: Int, multilabel: Bool,
+        count: Int, features: Optional[Int],
+    ) raises:
+        if component.is_constant():
+            var value = component.constant()
+            if (value != 0 and value != 1) or (not multilabel and (classes != 1 or value != 0)):
+                raise Error("ModelSchemaError: invalid OvR constant component")
+            if multilabel and count != classes:
+                raise Error("ModelSchemaError: invalid OvR constant after incremental update")
+            var component_features = component._n_features
+            if features.or_else(-1) != component_features.or_else(-1):
+                raise Error("ModelSchemaError: inconsistent OvR constant feature count")
+            return
+        ref child = component.estimator()
+        if not child.__sklearn_is_fitted__():
+            raise Error("ModelSchemaError: unfitted OvR component")
+        if not multilabel and classes == 1 and not conforms_to(Self.E, IncrementalClassifier):
+            raise Error("ModelSchemaError: invalid OvR component for a single class")
+        comptime if conforms_to(Self.E, ClassifierClasses):
+            var labels = rebind_var[NDArray[DType.int64]](child.get_classes())
+            if labels.ndim != 1 or labels.size != 2 or labels.item(0) != 0 or labels.item(1) != 1:
+                raise Error("ModelSchemaError: invalid OvR component classes")
+
+    @staticmethod
+    def _binarizer(classes: Self.kind.Classes, multilabel: Bool) raises -> Self.Model.Binarizer:
+        var y_type = (
+            "multilabel-indicator" if multilabel
+            else "binary" if Self.kind.count(classes) <= 2
+            else "multiclass"
+        )
+        comptime if Self.kind == StringLabels:
+            return rebind_var[Self.Model.Binarizer](
+                Self._restore_binarizer[BinarizerStringLabels](
+                    rebind[List[String]](classes), y_type,
+                )
+            )
+        else:
+            return rebind_var[Self.Model.Binarizer](
+                Self._restore_binarizer[BinarizerNumericLabels[Self.label]](
+                    rebind[NDArray[Self.label]](classes), y_type,
+                )
+            )
+
+    @staticmethod
+    def _restore_binarizer[K: LabelKind](classes: K.Labels, y_type: String) raises -> LabelBinarizer[K]:
+        var binarizer = LabelBinarizer[K]()
+        binarizer.classes_ = classes.copy()
+        binarizer.y_type_ = y_type
+        binarizer._fitted = True
+        return binarizer^
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        var archive = ModelArchive(Self._type_id, 1)
+        var writer = BinaryWriter()
+        writer.string(String(Self.dtype))
+        writer.string(Self._classes.tag())
+        _write_optional_int(writer, model.n_jobs)
+        writer.integer(model.verbose)
+        _write_child(writer, archive, "template/", Self.Component.encode(rebind[Self.Component.Model](model.estimator)))
+
+        var fitted = model.__sklearn_is_fitted__()
+        writer.boolean(fitted)
+        if fitted:
+            var features = model.n_features_in_
+            if features.or_else(0) < 0 or (model.feature_names_in_ and not features):
+                raise Error("ModelSchemaError: invalid OvR feature count")
+            _write_optional_int(writer, features)
+            _write_names(writer, model.feature_names_in_, features.or_else(0), "OvR")
+            ref classes = model.classes_
+            Self._classes.write(writer, classes)
+            _ = Self._classes.encoding(classes)
+            if model._encoding:
+                var encoded_classes = Self.kind.classes(model._encoding.value())
+                if not Self.kind.same(classes, encoded_classes):
+                    raise Error("ModelSchemaError: OvR classes disagree with label encoding")
+            var multilabel = model.multilabel_()
+            writer.boolean(multilabel)
+            var count = len(model.estimators_)
+            Self._component_count(classes, multilabel, count)
+            writer.uint(UInt64(count))
+            var n_classes = Self.kind.count(classes)
+            for k in range(count):
+                ref component = model.estimators_[k]
+                Self._check_component(component, n_classes, multilabel, count, features)
+                writer.boolean(component.is_constant())
+                if component.is_constant():
+                    writer.scalar[DType.int64](component.constant())
+                else:
+                    ref child = rebind[Self.Component.Model](component.estimator())
+                    _write_child(writer, archive, String(k) + "/", Self.Component.encode(child))
+        elif (
+            model.n_features_in_ or model.feature_names_in_ or model._label_binarizer
+            or len(model.estimators_) != 0 or Self.kind.count(model.classes_) != 0
+        ):
+            raise Error("ModelSchemaError: unfitted OvR model has learned state")
+        archive.manifest = writer^.finish()
+        archive.validate()
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.expect(Self._type_id, 1)
+        archive.validate()
+        var reader = BinaryReader(Span(archive.manifest))
+        if reader.string() != String(Self.dtype) or reader.string() != Self._classes.tag():
+            raise Error("ModelSchemaError: OvR dtype or label domain mismatch")
+        var jobs = _read_optional_int(reader)
+        var verbose = reader.integer()
+        var array_index = 0
+        var template = Self.Component.decode(_read_child(reader, archive, "template/", array_index))
+        var model = Self.Model(rebind_var[Self.E](template^), n_jobs=jobs, verbose=verbose)
+        if reader.boolean():
+            var features = _read_optional_int(reader)
+            if features.or_else(0) < 0:
+                raise Error("ModelSchemaError: invalid OvR feature count")
+            var names = _read_names(reader, features.or_else(0), "OvR")
+            if names and not features:
+                raise Error("ModelSchemaError: invalid OvR feature count")
+            var classes = Self._classes.read(reader)
+            var encoding = Self._classes.encoding(classes)
+            var multilabel = reader.boolean()
+            # Each record has a flag and at least one eight-byte field.
+            var count = reader.count(reader.remaining() // 16)
+            Self._component_count(classes, multilabel, count)
+            var n_classes = Self.kind.count(classes)
+            for k in range(count):
+                var component: BinaryComponent[Self.E]
+                if reader.boolean():
+                    component = BinaryComponent[Self.E](
+                        constant=reader.scalar[DType.int64](), n_features=features,
+                    )
+                else:
+                    var child = Self.Component.decode(_read_child(reader, archive, String(k) + "/", array_index))
+                    component = BinaryComponent[Self.E](rebind_var[Self.E](child^))
+                Self._check_component(component, n_classes, multilabel, count, features)
+                model.estimators_.append(component^)
+            model._label_binarizer = Self._binarizer(classes, multilabel)
+            if not multilabel:
+                model._encoding = encoding^
+            model.classes_ = classes^
+            model._multilabel = multilabel
+            model.n_features_in_ = features
+            model.feature_names_in_ = names^
+        reader.finish()
+        if array_index != len(archive.payloads):
+            raise Error("ModelSchemaError: unexpected OvR arrays")
         return model^

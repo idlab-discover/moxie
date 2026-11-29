@@ -5,10 +5,26 @@ from numojo import NDArray, Shape, Item
 from moxie.base import DecisionFunction, IncrementalClassifier, ProbabilityPredictor, clone
 from moxie.compose import ColumnTable
 from moxie.multiclass import OneVsRestClassifier, StringLabels, StringTarget
+from moxie.multiclass_serialization import OneVsRestClassifierSchema
+from moxie.naive_bayes_serialization import MultinomialNBSchema
+from moxie.serialization import dumps, load_model, loads, save_model
 from moxie.naive_bayes import MultinomialNB, NumericDomain
 from moxie.preprocessing._label import LabelBinarizer, LabelKind
 from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
+
+
+comptime NB[dtype: DType] = MultinomialNBSchema[NumericDomain[DType.int64], dtype]
+comptime OvR[dtype: DType] = OneVsRestClassifierSchema[NB[dtype].Model, NB[dtype], dtype]
+comptime StringOvR = OneVsRestClassifierSchema[
+    NB[DType.float64].Model, NB[DType.float64], kind=StringLabels,
+]
+
+
+def round_trip[dtype: DType](model: OvR[dtype].Model) raises -> OvR[dtype].Model:
+    var path = "builds/ticket12-ovr-" + String(dtype) + ".moxie"
+    save_model[OvR[dtype]](model, path)
+    return load_model[OvR[dtype]](path)
 
 
 def check_native_target[dtype: DType]() raises:
@@ -77,7 +93,7 @@ def check_native_target[dtype: DType]() raises:
     assert_equal(fitted_copy.predict(X).item(0), 1)
 
 
-def check_string_binarizer() raises:
+def check_string_binarizer(serialized: Bool) raises:
     comptime Component = MultinomialNB[NumericDomain[DType.int64]]
     var model = OneVsRestClassifier[Component, kind=StringLabels](Component())
     var X = nm.zeros[DType.float64](Shape(3, 3))
@@ -85,6 +101,14 @@ def check_string_binarizer() raises:
         X[Item(i, i)] = 3
     var labels: List[String] = ["pear", "apple", "plum"]
     _ = model.fit(X, StringTarget(labels))
+    if serialized:
+        var bytes = dumps(StringOvR.encode(model))
+        var archive = loads(Span(bytes))
+        with assert_raises(contains="label domain mismatch"):
+            _ = OvR[DType.float64].decode(archive)
+        var restored = StringOvR.decode(archive)
+        assert_equal(restored.predict(X).values(), model.predict(X).values())
+        model = restored^
     print("string")
     var binarizer = model.label_binarizer_()
     for name in binarizer.classes_:
@@ -98,7 +122,8 @@ def check_string_binarizer() raises:
 
 def main() raises:
     var args = argv()
-    if len(args) > 1:
+    var serialized = len(args) > 1 and String(args[1]) == "serialized"
+    if len(args) > 1 and not serialized:
         if String(args[1]) == "feature-names":
             check_feature_names[DType.float32]()
             check_feature_names[DType.float64]()
@@ -107,9 +132,11 @@ def main() raises:
         return
     check_native_target[DType.float32]()
     check_native_target[DType.float64]()
-    check_metadata[DType.float32]()
-    check_metadata[DType.float64]()
-    check_string_binarizer()
+    check_metadata[DType.float32](serialized)
+    check_metadata[DType.float64](serialized)
+    check_string_binarizer(serialized)
+    if serialized:
+        check_persistence_state()
 
 
 def check_feature_names[dtype: DType]() raises:
@@ -235,7 +262,7 @@ def check_verbose(kind: String, verbose: Int, jobs: Int) raises:
     print_result(model, X, labels)
 
 
-def check_metadata[dtype: DType]() raises:
+def check_metadata[dtype: DType](serialized: Bool) raises:
     comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
     comptime Model = OneVsRestClassifier[Component, dtype]
     var X = nm.zeros[dtype](Shape(6, 3))
@@ -287,11 +314,15 @@ def check_metadata[dtype: DType]() raises:
         _ = fresh.fit(X, y, metadata=bad)
     assert_equal(fresh.predict_proba(X).item(0, 0), aliased.item(0, 0))
 
+    if serialized:
+        fresh = round_trip[dtype](fresh)
     print(dtype, "multiclass")
     print_result(fresh, X, y)
     _ = fresh.fit(X, indicators, metadata=aliased_weights)
     assert_true(fresh.multilabel_())
     assert_true(fresh.estimators_[2].is_constant())
+    if serialized:
+        fresh = round_trip[dtype](fresh)
     print(dtype, "multilabel")
     print_result(fresh, X, indicators)
 
@@ -327,6 +358,8 @@ def check_metadata[dtype: DType]() raises:
     _ = online.estimator.set_partial_fit_request(sample_weight=True)
     online = clone(online)
     _ = online.partial_fit(X_first, y_first, classes.copy(), metadata=first_weights)
+    if serialized:
+        online = round_trip[dtype](online)
     print(dtype, "incremental-first")
     print_result(online, X, y)
 
@@ -344,11 +377,17 @@ def check_metadata[dtype: DType]() raises:
     next_weights["batch"] = [4.0, 3.0, 5.0, 8.0]
     with assert_raises(contains="unexpected metadata"):
         _ = online.partial_fit(X_next, y_next, metadata=first_weights)
+    if serialized:
+        online = round_trip[dtype](online)
     _ = online.partial_fit(X_next, y_next, metadata=next_weights)
+    if serialized:
+        online = round_trip[dtype](online)
     print(dtype, "incremental-next")
     print_result(online, X, y)
 
     _ = online.partial_fit(X_next, y_next, metadata=empty)
+    if serialized:
+        online = round_trip[dtype](online)
     print(dtype, "incremental-unweighted")
     print_result(online, X, y)
 
@@ -359,6 +398,8 @@ def check_metadata[dtype: DType]() raises:
     indicator_weights["batch"] = aliased_weights["training"].copy()
     _ = online.partial_fit(X, indicators, metadata=indicator_weights)
     assert_true(online.multilabel_())
+    if serialized:
+        online = round_trip[dtype](online)
     print(dtype, "incremental-multilabel")
     print_result(online, X, indicators)
 
@@ -366,13 +407,100 @@ def check_metadata[dtype: DType]() raises:
     for i in range(6):
         binary[Item(i)] = 7 + Int64(i % 2)
     _ = online.fit(X, binary)
+    if serialized:
+        online = round_trip[dtype](online)
     print(dtype, "binary")
     print_result(online, X, binary)
 
     var single = nm.zeros[DType.int64](Shape(6))
     _ = online.fit(X, single)
+    if serialized:
+        online = round_trip[dtype](online)
     print(dtype, "single")
     print_result(online, X, single)
+
+
+def check_persistence_state() raises:
+    comptime Schema = OvR[DType.float64]
+    var X = nm.zeros[DType.float64](Shape(2, 2))
+    X[Item(0, 0)] = 4
+    X[Item(1, 1)] = 4
+    var y = nm.zeros[DType.int64](Shape(2))
+    y[Item(1)] = 1
+    var model = Schema.Model(NB[DType.float64].Model(alpha=0.5), n_jobs=2)
+    var fresh = round_trip[DType.float64](model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.label_binarizer_()
+
+    var table = ColumnTable(X, ["tokens", "counts"])
+    _ = model.fit(table, y)
+    var params = model.get_params()
+    params.estimator.alpha = 2.0
+    params.verbose = 9
+    _ = model.set_params(params)
+    var restored = round_trip[DType.float64](model)
+    assert_equal(restored.verbose, 9)
+    assert_equal(restored.n_jobs.value(), 2)
+    assert_equal(restored.estimator.alpha, 2.0)
+    assert_equal(restored.estimators_[0].estimator().alpha, 0.5)
+    assert_equal(restored.n_features_in_.value(), 2)
+    assert_equal(restored.feature_names_in_.value(), ["tokens", "counts"])
+    assert_equal(restored.score(table, y), model.score(table, y))
+    with assert_raises(contains="feature names"):
+        _ = restored.predict(ColumnTable(X, ["counts", "tokens"]))
+    assert_false(clone(restored).__sklearn_is_fitted__())
+
+    var archive = Schema.encode(restored)
+    var bytes = dumps(archive)
+    with assert_raises(contains="dtype or label domain mismatch"):
+        _ = OvR[DType.float32].decode(loads(Span(bytes)))
+    archive.manifest.append(0)
+    bytes = dumps(archive)
+    with assert_raises():
+        _ = Schema.decode(loads(Span(bytes)))
+    archive = Schema.encode(restored)
+    var extra = archive.payloads[0].copy()
+    extra.name = "unexpected"
+    archive.payloads.append(extra^)
+    bytes = dumps(archive)
+    with assert_raises(contains="unexpected OvR arrays"):
+        _ = Schema.decode(loads(Span(bytes)))
+
+    restored.estimators_[0]._estimator.value().classes_[Item(1)] = 3
+    with assert_raises(contains="invalid OvR component classes"):
+        _ = Schema.encode(restored)
+    restored.estimators_.clear()
+    with assert_raises(contains="invalid OvR component count"):
+        _ = Schema.encode(restored)
+
+    var indicators = nm.zeros[DType.int64](Shape(2, 2))
+    indicators[Item(0, 0)] = 1
+    indicators[Item(1, 1)] = 1
+    _ = model.set_params(verbose=0)
+    _ = model.fit(X, indicators)
+    _ = model.partial_fit(X, y)
+    restored = round_trip[DType.float64](model)
+    assert_true(restored.multilabel_())
+    assert_equal(len(restored.estimators_), 1)
+    assert_equal(restored.label_binarizer_().y_type_, "multilabel-indicator")
+    _ = restored.partial_fit(X, indicators)
+    assert_equal(len(restored.estimators_), 1)
+
+    var single = nm.zeros[DType.int64](Shape(2))
+    var vector = nm.zeros[DType.float64](Shape(2))
+    _ = model.fit(vector, single)
+    restored = round_trip[DType.float64](model)
+    assert_false(Bool(restored.n_features_in_))
+    assert_false(Bool(restored.feature_names_in_))
+    assert_equal(restored.score(vector, single), 1.0)
+    assert_equal(restored.estimators_[0].constant(), 0)
+    archive = Schema.encode(restored)
+    # The final manifest word stores the constant output.
+    archive.manifest[len(archive.manifest) - 8] = 2
+    bytes = dumps(archive)
+    with assert_raises(contains="invalid OvR constant component"):
+        _ = Schema.decode(loads(Span(bytes)))
 
 
 def print_result[dtype: DType](
@@ -398,6 +526,9 @@ def print_result[dtype: DType](
     for k in range(len(model.estimators_)):
         if not model.estimators_[k].is_constant():
             ref component = model.estimators_[k].estimator()
+            assert_equal(component.classes_.shape, Shape(2))
+            assert_equal(component.classes_.item(0), 0)
+            assert_equal(component.classes_.item(1), 1)
             print(component.class_count_.item(0), component.class_count_.item(1), end=" ")
     print()
     var binarizer = model.label_binarizer_()

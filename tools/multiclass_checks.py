@@ -54,6 +54,7 @@ def test(run, executable):
     ownership()
     for source in sources():
         run(executable(source))
+    run(executable(TESTS / 'test_discrete_nb_component.mojo'), 'serialized')
     for name in ['multiclass_estimator', 'multiclass_one_vs_rest', 'multiclass_one_vs_one', 'multiclass_output_code']:
         run(executable(ROOT / f'examples/{name}.mojo'))
     for name, marker in [

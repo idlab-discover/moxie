@@ -114,6 +114,34 @@ mojo build -O3 --fp-mode=contract=off -I "$simple/builds/deps" "$simple/tests/in
 python "$simple/tests/integration/labeled_output_parity.py" builds/impute-labeled/labeled_output
 ```
 
+## Labeled missing indicators
+
+`MissingIndicator` and `StringMissingIndicator` implement
+`LabeledTransformer` through `fit_transform_table` and `transform_table`.
+These methods return an owned `ColumnTable[.float64]` whose columns have
+Boolean storage and the names returned by `get_feature_names_out()`. The
+Float64 block has zero columns and records the row count, including when
+there are no indicators. Rows are positional and output names must be unique.
+Use `fit_transform` or `transform` when you need the Boolean matrix directly.
+
+For Float32 and Float64 `MissingIndicator`, passing a same-dtype dense
+`ColumnTable` to `fit_transform_table` records the input column names.
+When fitted names exist, table inputs to `transform_table` must match their
+order. Arrays, `StringMatrix`, and lists of typed categorical columns use
+generated names on `fit_transform_table`. To keep custom names for those
+inputs, use `fit_named` followed by `transform_table`.
+
+With the locked toolchain active, run the focused parity check from the
+repository root:
+
+```sh
+simple=families/impute/algorithms/simple
+mkdir -p builds/impute-labeled
+python shared/assembly/tools/assemble_family.py --consumer "$simple" --lock "$simple/DEPENDENCIES.json" --output "$simple/builds/deps"
+mojo build -O3 --fp-mode=contract=off -I "$simple/builds/deps" "$simple/tests/integration/labeled_indicator.mojo" -o builds/impute-labeled/labeled_indicator
+python "$simple/tests/integration/labeled_indicator_parity.py" builds/impute-labeled/labeled_indicator
+```
+
 ## Indicators for typed categorical columns
 
 `MissingIndicator` also accepts the `List[CategoricalColumn[Domain]]` returned

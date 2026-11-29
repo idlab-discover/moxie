@@ -24,7 +24,8 @@ from moxie.metadata_routing import (
 )
 from moxie._multioutput_contracts import (
     MultiOutputClassifierAPI, MultiOutputClassifierPartialFitParameters,
-    MultiOutputFitParameters, MultiOutputProbability, MultiOutputRegressorAPI,
+    MultiOutputFitMetadata, MultiOutputFitParameters, MultiOutputProbability,
+    MultiOutputRegressorAPI,
     MultiOutputRegressorPartialFitParameters,
 )
 from moxie._multioutput import (
@@ -782,6 +783,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime PartialFitWeight = Self.SampleWeight
     comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
+    comptime FitMetadata where conforms_to(Self.E, MultiOutputFitMetadata) = Self.E.FitMetadata
     comptime PartialFitParams where conforms_to(
         Self.E, MultiOutputRegressorPartialFitParameters,
     ) = Self.E.PartialFitParams
@@ -948,6 +950,26 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, fit_params=fit_params)
         self.feature_names_in_ = names^
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
+        var params = self.estimator.route_fit_metadata(fit_metadata)
+        _ = self.fit(X, y, fit_params=params)
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
+        var params = self.estimator.route_fit_metadata(fit_metadata)
+        _ = self.fit(X, y, fit_params=params)
         return self
 
     def _fit(
@@ -1188,6 +1210,7 @@ struct MultiOutputClassifier[
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime PartialFitWeight = Self.SampleWeight
     comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
+    comptime FitMetadata where conforms_to(Self.E, MultiOutputFitMetadata) = Self.E.FitMetadata
     comptime PartialFitParams where conforms_to(
         Self.E, MultiOutputClassifierPartialFitParameters,
     ) = Self.E.PartialFitParams
@@ -1447,6 +1470,26 @@ struct MultiOutputClassifier[
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, fit_params=fit_params)
         self.feature_names_in_ = names^
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
+        var params = self.estimator.route_fit_metadata(fit_metadata)
+        _ = self.fit(X, y, fit_params=params)
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
+        var params = self.estimator.route_fit_metadata(fit_metadata)
+        _ = self.fit(X, y, fit_params=params)
         return self
 
     def _fit(
@@ -1847,6 +1890,7 @@ struct RegressorChain[
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
+    comptime FitMetadata where conforms_to(Self.E, MultiOutputFitMetadata) = Self.E.FitMetadata
     comptime Params = ChainParams[Self.E.Params, Self.Splitter]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -2065,6 +2109,26 @@ struct RegressorChain[
         self.feature_names_in_ = names^
         return self
 
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
+        var params = self.estimator.route_fit_metadata(fit_metadata)
+        _ = self.fit(X, y, fit_params=params)
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
+        var params = self.estimator.route_fit_metadata(fit_metadata)
+        _ = self.fit(X, y, fit_params=params)
+        return self
+
     def _fit_native_cv[
         C: Copyable & Deinitable, rng_origin: MutOrigin = MutUntrackedOrigin,
         params_origin: ImmOrigin = ImmStaticOrigin,
@@ -2223,6 +2287,7 @@ struct ClassifierChain[
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
+    comptime FitMetadata where conforms_to(Self.E, MultiOutputFitMetadata) = Self.E.FitMetadata
     comptime Params = ChainParams[Self.E.Params, Self.Splitter, ChainMethod]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -2462,6 +2527,26 @@ struct ClassifierChain[
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, fit_params=fit_params)
         self.feature_names_in_ = names^
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
+        var params = self.estimator.route_fit_metadata(fit_metadata)
+        _ = self.fit(X, y, fit_params=params)
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, metadata_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[metadata_origin] fit_metadata: Self.FitMetadata[],
+    ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputFitMetadata):
+        var params = self.estimator.route_fit_metadata(fit_metadata)
+        _ = self.fit(X, y, fit_params=params)
         return self
 
     def _fit_native_cv[

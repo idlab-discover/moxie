@@ -46,6 +46,7 @@ from moxie.preprocessing._label import LabelKind, NumericLabels, LabelEncoder, L
 from moxie.preprocessing._moments import _precision_sum
 from moxie.preprocessing._scalers import _table_output_mode
 from moxie.preprocessing._vocabulary import CategoryKind, StringKind
+from moxie.warnings import FitWarning
 
 
 # ---------------------------------------------------------------------------
@@ -435,6 +436,7 @@ struct TargetEncoder[
     var classes_: Optional[Self.L]
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
+    var fit_warnings: List[FitWarning]
     var _core: _EncoderCore[Self.K]
 
     def __init__(out self, categories: Optional[List[List[Optional[Self.K.Domain.Value]]]] = None,
@@ -456,6 +458,7 @@ struct TargetEncoder[
         self.classes_ = None
         self.n_features_in_ = 0
         self.feature_names_in_ = None
+        self.fit_warnings = []
         self._core = _EncoderCore[Self.K]()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -926,6 +929,7 @@ struct TargetEncoder[
     ) raises -> ref[self] Self:
         """Learn encodings on all of X (fit then transform is not cross-fitted)."""
         _ = self._fit(X, rebind[Self.Y.Labels](y))
+        self.fit_warnings.clear()
         return self
 
     def fit_named[
@@ -939,7 +943,7 @@ struct TargetEncoder[
         ref[y_origin] y: Self.L,
     ) raises -> ref[self] Self:
         check_names_length(feature_names, len(X))
-        _ = self._fit(X, rebind[Self.Y.Labels](y))
+        _ = self.fit(X, y)
         self.feature_names_in_ = feature_names.copy()
         return self
 
@@ -957,6 +961,17 @@ struct TargetEncoder[
             raise Error("ValueError: TargetEncoder requires y")
         return self.fit_transform(X, y.value())
 
+    def _record_cross_fit_warnings(mut self, caller_owned_rng: Bool = False):
+        self.fit_warnings.clear()
+        if self.shuffle or self.random_state or caller_owned_rng:
+            self.fit_warnings.append(FitWarning(
+                "FutureWarning",
+                "`TargetEncoder.shuffle` and `TargetEncoder.random_state` are "
+                "deprecated in version 1.9 and will be removed in version 1.11. Pass a "
+                "cross-validation generator as `cv` argument to specify the shuffling "
+                "behaviour instead.",
+            ))
+
     def _fit_transform(
         mut self, X: Self.Input, y: Self.L, *,
         var groups: Optional[IndexArray] = None,
@@ -967,13 +982,17 @@ struct TargetEncoder[
         ref labels = rebind[Self.Y.Labels](y)
         var target = self._fit(X, labels)
         self.feature_names_in_ = names^
+        var encoded: Self.Transformed
         if (
             self.cv.isa[ShuffleSplit]() or self.cv.isa[GroupShuffleSplit]()
             or self.cv.isa[StratifiedShuffleSplit]()
         ):
-            return self._shuffle_cross_fit(X, labels, target, groups)
-        var folds = self._folds(labels, X[0].rows(), groups^)
-        return self._cross_fit(X, target, folds)
+            encoded = self._shuffle_cross_fit(X, labels, target, groups)
+        else:
+            var folds = self._folds(labels, X[0].rows(), groups^)
+            encoded = self._cross_fit(X, target, folds)
+        self._record_cross_fit_warnings()
+        return encoded^
 
     def fit_transform(mut self, X: Self.Input, y: Self.L) raises -> Self.Transformed:
         """Fit on all rows, then return the cross-fitted encoding of X.
@@ -1001,7 +1020,9 @@ struct TargetEncoder[
         ref labels = rebind[Self.Y.Labels](y)
         var target = self._fit(X, labels)
         var folds = self._folds(labels, X[0].rows(), random_state)
-        return self._cross_fit(X, target, folds)
+        var encoded = self._cross_fit(X, target, folds)
+        self._record_cross_fit_warnings(caller_owned_rng=True)
+        return encoded^
 
     def fit_transform_named(
         mut self, X: Self.Input, feature_names: List[String], y: Self.L

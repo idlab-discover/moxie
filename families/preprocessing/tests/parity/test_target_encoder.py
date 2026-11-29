@@ -624,6 +624,47 @@ for tag, splitter, y, needle in [
            f'_ = enc.fit_transform(X, {y_expr})')
     expect(f'err_{tag}', 'error', needle, 'error')
 
+# Mojo uses None for sklearn's "deprecated" sentinel.
+for tag, kwargs, native_kwargs, caller_rng in [
+    ('defaults', {}, 'random_state=None', False),
+    ('shuffle_false', {'shuffle': False}, 'shuffle=False', False),
+    ('seed_zero', {'random_state': 0}, 'random_state=0', False),
+    ('both', {'shuffle': True, 'random_state': 0}, 'shuffle=True, random_state=0', False),
+    ('splitter', {'cv': KFold(5), 'shuffle': False}, 'cv=KFold(5), shuffle=False', False),
+    ('caller_rng', {'random_state': np.random.RandomState(0)}, '', True),
+]:
+    case = f'warning_{tag}'
+    enc = TargetEncoder(**kwargs)
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter('always')
+        enc.fit_transform(S, y_cont)
+        enc.transform(S)
+    expect(case, 'cross_fit_warnings',
+           [f'{w.category.__name__}: {w.message}' for w in recorded], 'names')
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter('always')
+        enc.fit(S, y_cont)
+    expect(case, 'fit_warnings',
+           [f'{w.category.__name__}: {w.message}' for w in recorded], 'names')
+    rng_decl = 'var rng = RandomState(0)\n' if caller_rng else ''
+    rng_arg = ', rng' if caller_rng else ''
+    d.case(case, f'''
+var X: List[CategoricalColumn[StringCategories]] = {columns("s", S)}
+var y = {d.input(y_cont)}
+var enc = TargetEncoder({native_kwargs})
+{rng_decl}_ = enc.fit_transform(X, y{rng_arg})
+_ = enc.transform(X)
+var messages: List[String] = []
+for warning in enc.fit_warnings:
+    messages.append(warning.category + ": " + warning.message)
+emit_names("cross_fit_warnings", messages)
+_ = enc.fit(X, y)
+messages.clear()
+for warning in enc.fit_warnings:
+    messages.append(warning.category + ": " + warning.message)
+emit_names("fit_warnings", messages)
+''')
+
 out = d.run(imports='from moxie.preprocessing import TargetEncoder, TargetEncoderSplits')
 
 for case, name, value, kind in checks:

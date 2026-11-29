@@ -64,6 +64,8 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         String("precision"), String("precision_macro"), String("precision_micro"),
         String("precision_weighted"), String("recall"), String("recall_macro"),
         String("recall_micro"), String("recall_weighted"),
+        String("roc_auc"), String("roc_auc_ovr"), String("roc_auc_ovr_weighted"),
+        String("roc_auc_ovo"), String("roc_auc_ovo_weighted"), String("average_precision"),
     ]
     params.scoring = scorers[scoring].copy()
     if categories:

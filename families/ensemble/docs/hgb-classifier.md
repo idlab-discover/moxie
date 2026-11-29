@@ -58,6 +58,17 @@ model uses its first probability column as the positive response. Binary
 Brier scoring with string labels raises because the scorer requires an
 explicit positive label for strings.
 
+The ranking scorers `"roc_auc"` and `"average_precision"` read decision
+margins. Binary average precision uses the numeric label 1 and reverses
+the margins when that label sorts first. Multiclass average precision
+uses macro averaging. Plain ROC AUC supports binary classification.
+Use `"roc_auc_ovr"` or `"roc_auc_ovo"` for multiclass probabilities with
+macro averaging. Append `_weighted` to weight by class prevalence for
+one-vs-rest or pair prevalence for one-vs-one.
+Multiclass one-vs-one ROC AUC requires unweighted scoring data. Multiclass
+ranking requires every fitted class in each scored split. Binary ROC AUC
+records NaN when only one target class is observed.
+
 The classifier uses a seeded, stratified sample of 10,000 rows to calculate
 training scores when the training split exceeds that size. Loss scoring uses
 the entire training split, and all scorers use the entire holdout.
@@ -106,8 +117,10 @@ The classifier reuses the family grower, classification loss and row gather,
 the model-selection stratified splitter and its class quota calculation, and
 the native classification metrics. Label scorers use the encoded classes.
 Binary precision, recall, and F1 resolve the numeric positive label before
-scoring. Scoring reads the raw margins for selected rows directly to avoid
-copying the entire margin matrix for a subset.
+scoring, as does binary average precision. Ranking delegates tie handling,
+sample weights, and averaging to the shared ranking metrics. Ranking and
+probability scorers borrow the raw margins for full splits and gather only
+the selected rows for the 10,000-row subsample.
 Numax's tensor argmax requires separate tensor storage. The leaf partition update
 writes into a strided NuMojo margin column. The loss fills column-major
 derivative spans so the same grower can consume a class
@@ -116,8 +129,8 @@ leaf partitions. NuMojo's eager gather and arithmetic on a materialized column
 would copy the input or allocate an intermediate per tree. Traversal, class
 selection and margin updates operate directly on the existing storage.
 Probability scoring reuses the classifier's probability conversion on the
-scored rows. It gathers raw margins only for the 10,000-row subsample when
-one is needed, then reduces per-row scores with the existing weighted mean.
+scored rows. Log loss and Brier scoring reduce per-row scores with the
+existing weighted mean.
 Log-loss clipping and the Numax Float64 logarithm operate on one probability
 per row. Brier scoring compares each probability to the corresponding target
 indicator as it accumulates the row score.

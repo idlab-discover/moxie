@@ -215,6 +215,10 @@ def test_invalid_targets_parameters_and_holdout() raises:
         _ = model.fit(X, y)
     params.scoring = String("roc_auc")
     _ = model.set_params(params)
+    with assert_raises(contains="multi_class"):
+        _ = model.fit(X, y, X_val=X.view(), y_val=y.view())
+    params.scoring = String("unknown_scorer")
+    _ = model.set_params(params)
     with assert_raises(contains="unsupported histogram classification scorer"):
         _ = model.fit(X, y)
     assert_equal(model.n_iter_, 1)
@@ -232,6 +236,47 @@ def test_invalid_targets_parameters_and_holdout() raises:
         _ = model.fit(X, y, sample_weight=full[DType.float64](Shape(4), 0.0))
     assert_equal(model.n_iter_, 1)
     assert_equal(model.classes_.size, 4)
+
+
+def test_ranking_scorer_class_and_weight_contract() raises:
+    var X = NDArray[DType.float64](Shape(12, 1))
+    var numeric = NDArray[DType.int64](Shape(12))
+    var strings = List[String]()
+    for row in range(12):
+        X.unsafe_set(row, Float64(row))
+        numeric.unsafe_set(row, Int64(1) if row < 6 else Int64(9007199254740993))
+        strings.append("red" if row < 6 else "blue")
+    var model = HistGradientBoostingClassifier[label_dtype=DType.int64](
+        max_iter=1, min_samples_leaf=1, early_stopping=True,
+        validation_fraction=None, scoring=String("average_precision"), random_state=4,
+    )
+    _ = model.fit(X, numeric)
+    assert_equal(model.train_score_.unsafe_get(0), 0.5)
+    assert_equal(model.train_score_.unsafe_get(1), 1.0)
+
+    var strings_model = HistGradientBoostingClassifier[string_labels=True](
+        max_iter=1, min_samples_leaf=1, early_stopping=True,
+        validation_fraction=None, scoring=String("roc_auc"), random_state=4,
+    )
+    var binary = StringTarget(strings.copy())
+    _ = strings_model.fit(X, binary)
+    assert_equal(strings_model.train_score_.unsafe_get(1), 1.0)
+    var params = strings_model.get_params()
+    params.scoring = String("average_precision")
+    _ = strings_model.set_params(params)
+    with assert_raises(contains="pos_label=1"):
+        _ = strings_model.fit(X, binary)
+    strings[11] = "green"
+    var multiclass = StringTarget(strings^)
+    _ = strings_model.fit(X, multiclass)
+    assert_true(abs(strings_model.train_score_.unsafe_get(0) - 1.0 / 3.0) < 1e-12)
+
+    params.scoring = String("roc_auc_ovo")
+    _ = strings_model.set_params(params)
+    with assert_raises(contains="sample_weight"):
+        _ = strings_model.fit(
+            X, multiclass, sample_weight=full[DType.float64](Shape(12), 1.0)
+        )
 
 
 def test_categorical_float32_with_strided_input() raises:

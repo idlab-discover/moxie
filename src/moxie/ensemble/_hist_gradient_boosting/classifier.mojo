@@ -14,7 +14,13 @@ from moxie._random import RandomState
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.compose._table import ColumnTable
 from moxie.metrics import (
-    accuracy_score, balanced_accuracy_score, f1_score, precision_score, recall_score,
+    accuracy_score,
+    average_precision_score,
+    balanced_accuracy_score,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
 )
 from moxie.model_selection import SplitSize, StratifiedShuffleSplit
 from moxie.model_selection._split import _allocate_classes
@@ -54,6 +60,12 @@ comptime _ScoringSampleSize = 10_000
 def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
     if scoring in ("loss", "accuracy", "balanced_accuracy", "neg_log_loss", "neg_brier_score"):
         return (scoring.copy(), "")
+    if scoring in ("roc_auc", "average_precision"):
+        return (scoring.copy(), "")
+    if scoring in ("roc_auc_ovr", "roc_auc_ovo"):
+        return (scoring.copy(), "macro")
+    if scoring in ("roc_auc_ovr_weighted", "roc_auc_ovo_weighted"):
+        return (String(scoring.split("_weighted")[0]), "weighted")
     var parts = scoring.split("_")
     var metric = String(parts[0])
     if metric in ("f1", "precision", "recall"):
@@ -118,6 +130,12 @@ struct _ClassScoringData(Movable):
                 score_weights = w.view_with_layout(w.shape, w.strides, w.offset)
         return Self(targets^, score_weights^, rows^)
 
+    def margins(self, raw: _Values) raises -> _Values:
+        if self.rows:
+            ref rows = self.rows.value()
+            return _take_rows(raw, rows, 0, rows.size)
+        return raw.view_with_layout(raw.shape, raw.strides, raw.offset)
+
 
 def _probability_score(
     scoring: String,
@@ -139,12 +157,7 @@ def _probability_score(
                 " and at least two classes in the scoring targets"
             )
 
-    var probabilities: _Values
-    if sample.rows:
-        ref rows = sample.rows.value()
-        probabilities = loss.predict_proba(_take_rows(raw, rows, 0, rows.size))
-    else:
-        probabilities = loss.predict_proba(raw)
+    var probabilities = loss.predict_proba(sample.margins(raw))
 
     comptime epsilon: Float64 = 2.220446049250313e-16
     var row_scores = _Values(Shape(sample.targets.size))
@@ -945,6 +958,53 @@ struct HistGradientBoostingClassifier[
             return Int(positive) if n_classes == 2 else Int(not positive)
 
     @staticmethod
+    def _positive_one(classes: Self.Classes) -> Int64:
+        comptime if not Self.string_labels:
+            ref labels = rebind[NDArray[Self.label_dtype]](classes)
+            for k in range(labels.size):
+                if labels.unsafe_get(k) == 1:
+                    return Int64(k)
+        return -1
+
+    @staticmethod
+    def _ranking_score(
+        scoring: String, average: String, loss: _ClassificationLoss, raw: _Values,
+        sample: _ClassScoringData, classes: Self.Classes,
+    ) raises -> Float64:
+        var margins = sample.margins(raw)
+        if scoring == "roc_auc":
+            return roc_auc_score(sample.targets, margins, sample_weight=sample.weights)
+        if scoring == "average_precision":
+            if loss._n_classes > 2:
+                return average_precision_score(
+                    sample.targets, margins, sample_weight=sample.weights
+                )
+            var positive = Self._positive_one(classes)
+            if positive < 0:
+                raise Error("ValueError: pos_label=1 must be one of the fitted classes")
+            if positive == 0 and loss._n_classes == 2:
+                # The binary margin is oriented toward the higher sorted class.
+                var reversed = _Values(Shape(margins.size))
+                for row in range(reversed.size):
+                    reversed.unsafe_set(row, -margins.unsafe_get(row))
+                margins = reversed^
+            return average_precision_score(
+                sample.targets, margins, pos_label=positive, sample_weight=sample.weights,
+            )
+
+        var probabilities = loss.predict_proba(margins)
+        if loss._n_classes <= 2:
+            var positive_column = loss._n_classes - 1
+            var scores = _Values(Shape(probabilities.shape[0]))
+            for row in range(scores.size):
+                scores.unsafe_set(row, probabilities.unsafe_get(2 * row + positive_column))
+            return roc_auc_score(sample.targets, scores, sample_weight=sample.weights)
+        return roc_auc_score(
+            sample.targets, probabilities, sample_weight=sample.weights,
+            multi_class="ovr" if scoring == "roc_auc_ovr" else "ovo", average=average,
+        )
+
+    @staticmethod
     def _stopping_score(
         scoring: String, average: String, loss: _ClassificationLoss, y: _Values, raw: _Values,
         weights: Optional[_Values], data: Optional[_ClassScoringData],
@@ -960,6 +1020,8 @@ struct HistGradientBoostingClassifier[
                     sample.targets, classes, loss._n_classes
                 )
             return _probability_score(scoring, loss, raw, sample, brier_target)
+        if scoring in ("roc_auc", "roc_auc_ovr", "roc_auc_ovo", "average_precision"):
+            return Self._ranking_score(scoring, average, loss, raw, sample, classes)
         var prediction = _Codes(Shape(sample.targets.size))
         var columns = raw.shape[1]
         for i in range(prediction.size):
@@ -980,14 +1042,7 @@ struct HistGradientBoostingClassifier[
             )
 
         # A missing positive label stays outside the encoded class range.
-        var positive = Int64(-1)
-        comptime if not Self.string_labels:
-            if average == "binary":
-                ref labels = rebind[NDArray[Self.label_dtype]](classes)
-                for k in range(labels.size):
-                    if labels.unsafe_get(k) == 1:
-                        positive = Int64(k)
-                        break
+        var positive = Self._positive_one(classes) if average == "binary" else Int64(-1)
         if average == "binary" and loss._n_classes <= 2 and positive == -1:
             raise Error("ValueError: pos_label=1 must be one of the fitted classes")
         if scoring == "f1":

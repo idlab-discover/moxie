@@ -1,0 +1,93 @@
+"""Cross-fitted categorical encoding with routed row groups before LDA."""
+
+from std.testing import assert_equal, assert_false, assert_raises
+
+from numojo import NDArray
+
+from moxie._categorical import categorical_column
+from moxie.base import clone
+from moxie.compose import ColumnTable
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.model_selection import GroupKFold, KFold, SplitLabels
+from moxie.pipeline import Pipeline
+from moxie.preprocessing import TargetEncoder
+from moxie.preprocessing._label import StringLabels
+from moxie.preprocessing._vocabulary import StringKind
+
+from composition import same
+
+
+def emit(name: String, values: NDArray[DType.float64]) raises:
+    for row in range(values.shape[0]):
+        print("grouped_training", name, values.item(row, 0))
+
+
+def main() raises:
+    comptime Encoder = TargetEncoder[StringKind, StringLabels]
+    comptime LDA = LinearDiscriminantAnalysis[DType.float64, String]
+    comptime Table = ColumnTable[DType.float64]
+    var categories: List[Optional[String]] = [
+        "a", "b", "c", "a", "b", "c", "a", "b", "c",
+        "a", "b", "c", "a", "b", "c", "a", "b", "c",
+    ]
+    var X: Encoder.Input = [categorical_column(categories)]
+    var y: List[String] = [
+        "no", "yes", "no", "no", "yes", "yes", "no", "yes", "yes",
+        "yes", "yes", "no", "no", "no", "yes", "no", "yes", "no",
+    ]
+    var groups = List[String]()
+    for row in range(len(y)):
+        groups.append(String(row // 3))
+    var metadata = {"groups": SplitLabels(groups)}
+    var unexpected = metadata.copy()
+    unexpected["unused"] = metadata["groups"].copy()
+    var pipe = Pipeline(Encoder(cv=GroupKFold(3), smooth=1.0), LDA(n_components=1))
+
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = pipe.fit(X, y, groups_metadata=unexpected)
+    with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
+        _ = pipe.fit_transform(X, y.copy(), groups_metadata=unexpected)
+    with assert_raises(contains="Pipeline.fit_transform_table got unexpected metadata keys"):
+        _ = pipe.fit_transform_table(X, y.copy(), groups_metadata=unexpected)
+    with assert_raises(contains="Pipeline.fit_transform_output got unexpected metadata keys"):
+        _ = pipe.fit_transform_output(X, y.copy(), groups_metadata=unexpected)
+    with assert_raises(contains="supervised pipeline fit_transform requires y"):
+        _ = pipe.fit_transform(X, groups_metadata=metadata)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.__sklearn_is_fitted__())
+
+    var encoder = clone(pipe.transformer)
+    var lda = clone(pipe.estimator)
+    var encoded = encoder.fit_transform(X, y, groups=metadata["groups"])
+    var training = lda.fit_transform(encoded, y.copy())
+    var inference = lda.transform(encoder.transform(X))
+
+    _ = pipe.fit(X, y, groups_metadata=metadata)
+    same(pipe.transform(X), inference)
+    var dense = pipe.fit_transform(X, y.copy(), groups_metadata=metadata)
+    var table = pipe.fit_transform_table(X, y.copy(), groups_metadata=metadata)
+    var output = pipe.fit_transform_output(X, y.copy(), groups_metadata=metadata)
+    var labeled_output = pipe.set_output(transform="table").fit_transform_output(
+        X, y.copy(), groups_metadata=metadata,
+    )
+    same(dense, training)
+    same(table.values(), training)
+    same(output[NDArray[DType.float64]], training)
+    same(labeled_output[Table].values(), training)
+    assert_equal(table.schema().names, ["lineardiscriminantanalysis0"])
+    assert_equal(labeled_output[Table].schema().names, table.schema().names)
+    emit("training", dense)
+    emit("inference", inference)
+
+    var fresh = clone(pipe)
+    assert_false(fresh.transformer.__sklearn_is_fitted__())
+    assert_false(fresh.estimator.__sklearn_is_fitted__())
+    var no_metadata = Dict[String, SplitLabels]()
+    with assert_raises(contains="groups are required"):
+        _ = fresh.fit(X, y, groups_metadata=no_metadata)
+    _ = fresh.transformer.set_params(cv=KFold(3))
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = fresh.fit(X, y, groups_metadata=metadata)
+    var without_groups = fresh.fit_transform(X, y.copy(), groups_metadata=no_metadata)
+    same(without_groups, fresh.fit_transform(X, y.copy()))
+    print("PASS: grouped TargetEncoder–LDA fit and training projections")

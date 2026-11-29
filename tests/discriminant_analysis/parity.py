@@ -19,7 +19,7 @@ from sklearn.datasets import make_blobs
 from sklearn.exceptions import UnsetMetadataPassedError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from oracle import load, ROOT, REVISION, _module
+from oracle import load, load_target_encoder, ROOT, REVISION, _module
 from named_input_parity import check_numeric_array_targets, check_named_input
 
 ORACLE = load()
@@ -480,6 +480,37 @@ def check_training_copy_output(output, frozen):
                         err_msg=f'{method}, {dtype.__name__}, scale_copy={copy}',
                     )
     print('PASS: pinned sklearn nested frozen prefixes → LDA, 12 training output comparisons')
+
+
+def check_grouped_training(output):
+    """Compare grouped TargetEncoder–LDA training and inference projections."""
+    encoder = load_target_encoder()
+    X = np.tile(['a', 'b', 'c'], 6).reshape(-1, 1)
+    y = np.array([
+        'no', 'yes', 'no', 'no', 'yes', 'yes', 'no', 'yes', 'yes',
+        'yes', 'yes', 'no', 'no', 'no', 'yes', 'no', 'yes', 'no',
+    ])
+    groups = np.repeat(np.arange(6).astype(str), 3)
+    results = defaultdict(list)
+    for line in output.splitlines():
+        kind, _, record = line.partition(' ')
+        if kind == 'grouped_training':
+            method, value = record.split()
+            results[method].append(float(value))
+    assert set(results) == {'training', 'inference'}
+    with config_context(enable_metadata_routing=True):
+        cv = ORACLE['split'].GroupKFold(3).set_split_request(groups=True)
+        pipe = ORACLE['pipeline'].make_pipeline(
+            encoder(cv=cv, smooth=1.0), DA.LinearDiscriminantAnalysis(n_components=1),
+        )
+        training = pipe.fit_transform(X, y, groups=groups).ravel()
+        inference = pipe.transform(X).ravel()
+    assert not np.allclose(training, inference)
+    # Use one SVD sign for both projections from the same training fit.
+    sign = -1 if np.dot(results['training'], training) < 0 else 1
+    np.testing.assert_allclose(sign * np.asarray(results['training']), training, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(sign * np.asarray(results['inference']), inference, rtol=0, atol=1e-10)
+    print('PASS: pinned sklearn grouped TargetEncoder–LDA training and inference')
 
 
 def check_training_metadata(output):
@@ -1128,6 +1159,8 @@ def main():
     check_pipeline_routed_fit(output)
     mutable_output = ROOT / 'builds/tests/discriminant_analysis/mutable_output'
     check_mutable_prefix_output(subprocess.check_output([str(mutable_output)], text=True))
+    grouped_training = ROOT / 'builds/tests/discriminant_analysis/grouped_training'
+    check_grouped_training(subprocess.check_output([str(grouped_training)], text=True))
     training_metadata = ROOT / 'builds/tests/discriminant_analysis/training_metadata'
     check_training_metadata(subprocess.check_output([str(training_metadata)], text=True))
     column_output = ROOT / 'builds/tests/discriminant_analysis/column_output'

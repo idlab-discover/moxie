@@ -1,4 +1,5 @@
 """Capabilities shared by the dense cross-decomposition estimators."""
+from std.utils import Variant
 from numojo import NDArray
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFeatureCount
 from moxie.base import RegressorMixin, SupervisedEstimator, TransformerMixin, UnsupervisedEstimator, clone
@@ -20,6 +21,32 @@ def _as_table_scores(
 ) raises -> PairedTableScores:
     var x_table = ColumnTable[DType.float64](scores.x_scores, names)
     return PairedTableScores(x_table^, scores^._take_y_scores())
+
+
+comptime _TransformOutput = Variant[Matrix, ColumnTable[DType.float64]]
+comptime _PairedTransformOutput = Variant[PairedScores, PairedTableScores]
+
+
+def _check_table_output(mode: String) raises -> Bool:
+    if mode != "default" and mode != "table":
+        raise Error(t"ValueError: transform output must be 'default' or 'table', got '{mode}'")
+    return mode == "table"
+
+
+def _selected_output[E: FeatureNamesOut](
+    estimator: E, table_output: Bool, var scores: Matrix,
+) raises -> _TransformOutput:
+    if table_output:
+        return _TransformOutput(ColumnTable(scores, estimator.get_feature_names_out()))
+    return _TransformOutput(scores^)
+
+
+def _selected_output[E: FeatureNamesOut](
+    estimator: E, table_output: Bool, var scores: PairedScores,
+) raises -> _PairedTransformOutput:
+    if table_output:
+        return _PairedTransformOutput(_as_table_scores(scores^, estimator.get_feature_names_out()))
+    return _PairedTransformOutput(scores^)
 
 
 def _mutable_table_workspace[dtype: DType](

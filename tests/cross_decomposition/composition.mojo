@@ -71,7 +71,9 @@ def same(a: Dense, b: Dense) raises:
 def scaled_pls[dtype: DType](q: Int) raises:
     var x = data[dtype](40, 5)
     var y = targets(x, q)
-    var pipe = make_pipeline(StandardScaler[dtype](), PLSRegression[dtype](n_components=2))
+    var terminal = PLSRegression[dtype](n_components=2)
+    _ = terminal.set_output(transform="table")
+    var pipe = make_pipeline(StandardScaler[dtype](), terminal^)
     assert_equal(pipe.transformer_name, "standardscaler")
     assert_equal(pipe.estimator_name, "plsregression")
     with assert_raises(contains="NotFittedError"):
@@ -87,6 +89,8 @@ def scaled_pls[dtype: DType](q: Int) raises:
     same(pipe.predict(x), pls.predict(zt))
     var labeled = pipe.fit_transform_table(x, y.copy())
     same(labeled.values(), pls.transform(zt))
+    var configured = pipe.estimator.transform_output(zt)
+    same(configured[ColumnTable[DType.float64]].values(), labeled.values())
     same(labeled.values(), pipe.transform_table(x).values())
     assert_equal(labeled.schema().names[0], "plsregression0")
     same(pipe.predict(x), pls.predict(zt))

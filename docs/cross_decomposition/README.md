@@ -50,7 +50,10 @@ CCA expose structured `fit_warnings` and typed requests for score weights
 and inference `copy` metadata.
 All four retain feature names from [named dense inputs](#named-dense-inputs).
 Supervised Pipeline and FrozenEstimator can route prediction copy requests.
-Automatic final-transform copy routing and pandas output require shared support.
+Direct calls can
+[select a native projection container at runtime](#runtime-output-selection).
+Automatic final-transform copy routing, Pipeline output propagation, and
+pandas output require shared support.
 The native estimators accept dense inputs and use
 the native model container for persistence.
 
@@ -86,9 +89,12 @@ store the formatted diagnostics and reconstruct the warning records on load.
 Positional PLS and CCA archives with an explicit score-weight request use
 schema version 2. Positional archives with the default unset request use version
 1, as does positional PLSSVD. Fitted names use schema version 3 for PLS and CCA
-and version 2 for PLSSVD. PLS and CCA archives with a transform or predict
-copy request use version 4, including when fitted names or a score request
-are also present. Loading versions 1–3 leaves both copy requests unset.
+and version 2 for PLSSVD. With default output, PLS and CCA archives with a
+transform or predict copy request use version 4, including when fitted names
+or a score request are also present. Loading versions 1–3 leaves both copy
+requests unset.
+Archives with runtime table output use version 5 for PLS and CCA and
+version 3 for PLSSVD. Earlier versions restore the default dense output.
 
 ## Named dense inputs
 
@@ -227,6 +233,37 @@ calls return a Float64 `ColumnTable` of X scores. Use the direct
 forwards typed parameters and feature names, and cloning it clones the
 underlying estimator into an unfitted state. A downstream step that accepts a
 Float64 `ColumnTable` can select the projected features by component name.
+
+## Runtime output selection
+
+All four estimators support `set_output(transform="table")` for direct
+calls to `transform_output`, `fit_transform_output`, and
+`fit_transform_output_inplace`. These methods accept positional arrays
+and named tables. The default mode returns `Matrix` for X-only projection
+or `PairedScores` for a projection with y. Table mode returns
+`ColumnTable[DType.float64]` or `PairedTableScores` respectively. Each
+method returns a Mojo `Variant` to represent its two possible types. Both
+modes return dense Float64 Y scores, and table rows are positional.
+
+```mojo
+from moxie.compose import ColumnTable
+from moxie.cross_decomposition import PLSRegression
+
+var model = PLSRegression(n_components=2)
+var training = model.set_output(transform="table").fit_transform_output(X, y)
+var validation = model.transform_output(X_validation)
+if validation.isa[ColumnTable[DType.float64]]():
+    var component_names = validation[ColumnTable[DType.float64]].schema().names
+```
+
+Use `set_output(transform="default")` to switch back to dense output.
+`set_output()` retains the selection. The selection survives cloning,
+refitting, and archive round trips. PLSRegression, PLSCanonical and CCA
+also accept the inference `copy=` argument on `transform_output`.
+Use `transform` and `fit_transform` for statically typed dense results,
+or `transform_table` and `fit_transform_table` for statically typed
+labeled results and pipeline composition. This native API accepts
+`"default"` and `"table"`.
 
 ## Cross-validation and search
 

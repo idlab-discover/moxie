@@ -37,7 +37,11 @@ from moxie.cross_decomposition._base import (
     TableProjection,
     PairedTableScores,
     PLSPredictor,
+    _PairedTransformOutput,
+    _TransformOutput,
     _as_table_scores,
+    _check_table_output,
+    _selected_output,
     _mutable_table_workspace,
 )
 from moxie.cross_decomposition._contracts import (
@@ -1042,6 +1046,8 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     comptime Transformed = Matrix
     comptime LabeledOutput = ColumnTable[DType.float64]
     comptime PairedTransform = PairedScores
+    comptime TransformOutput = _TransformOutput
+    comptime PairedTransformOutput = _PairedTransformOutput
     comptime Prediction = Matrix
     comptime SampleWeight = Matrix
 
@@ -1081,6 +1087,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     var _y_std: Matrix
     var _predict_1d: Bool
     var _fitted: Bool
+    var _table_output: Bool
     var _score_request: SampleWeightRequest
     var _transform_request: MetadataRequest["copy"]
     var _predict_request: MetadataRequest["copy"]
@@ -1146,6 +1153,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self._y_std = _vector(0)
         self._predict_1d = False
         self._fitted = False
+        self._table_output = False
         self._score_request = SampleWeightRequest()
         self._transform_request = MetadataRequest["copy"]()
         self._predict_request = MetadataRequest["copy"]()
@@ -1275,11 +1283,20 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         """Return an independently owned snapshot of the predict request."""
         return self._predict_request.copy()
 
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        """Select the native container returned by the runtime projection methods."""
+        if transform:
+            self._table_output = _check_table_output(transform.value())
+        return self
+
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(params=self.get_params())
         cloned._score_request = self._score_request.copy()
         cloned._transform_request = self._transform_request.copy()
         cloned._predict_request = self._predict_request.copy()
+        cloned._table_output = self._table_output
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -1452,6 +1469,66 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     def as_table_transformer(var self) -> TableProjection[Self]:
         """Move this estimator into a pipeline step with labeled X output."""
         return TableProjection(self^)
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X))
+
+    def transform_output(
+        self, X: Self.Input, y: Self.Target,
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Self.Target,
+    ) raises -> Self.PairedTransformOutput:
+        var scores = self.fit_transform(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
+    def fit_transform_output_inplace(
+        mut self, mut X: Self.Input, mut y: Self.Target,
+    ) raises -> Self.PairedTransformOutput:
+        var scores = self.fit_transform_inplace(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
+    def transform_output(
+        self, mut X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, copy=copy))
+
+    def transform_output(
+        self, mut X: Self.Input, mut y: Self.Target, *, copy: Optional[Bool],
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y, copy=copy))
+
+    def transform_output(self, X: ColumnTable[Self.dtype]) raises -> Self.TransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X))
+
+    def transform_output(
+        self, X: ColumnTable[Self.dtype], y: Self.Target,
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+    ) raises -> Self.PairedTransformOutput:
+        var scores = self.fit_transform(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
+    def fit_transform_output_inplace(
+        mut self, mut X: ColumnTable[Self.dtype], mut y: Self.Target,
+    ) raises -> Self.PairedTransformOutput:
+        var scores = self.fit_transform_inplace(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
+    def transform_output(
+        self, mut X: ColumnTable[Self.dtype], *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, copy=copy))
+
+    def transform_output(
+        self, mut X: ColumnTable[Self.dtype], mut y: Self.Target, *, copy: Optional[Bool],
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y, copy=copy))
 
     def transform_table(self, X: Self.Input) raises -> ColumnTable[DType.float64]:
         """Transform X and label the projected columns with component names."""

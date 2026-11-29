@@ -4,7 +4,7 @@ from numojo import NDArray, Shape
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer, WeightedSupervisedEstimator, IncrementalClassifier, IncrementalRegressor, WeightedIncrementalClassifier, clone
-from moxie.base import EstimatorTags, EstimatorTagsProvider, InputTags, get_tags
+from moxie.base import ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, get_tags
 from moxie._multioutput import ChainResponses
 from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.compose import ColumnTable
@@ -29,7 +29,13 @@ def fit_from_parent[E: WeightedSupervisedEstimator & FitMetadataRequestProvider]
 struct Params(Copyable, Movable):
     var dummy: Int
 
-struct Nearest[label: DType, dtype: DType = DType.float64](Copyable, SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer, IncrementalClassifier where label == DType.int64, WeightedIncrementalClassifier where label == DType.int64, IncrementalRegressor where label == DType.float64):
+struct Nearest[label: DType, dtype: DType = DType.float64, classifier: Bool = False](
+    Copyable, SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer,
+    ClassifierMixin where label == DType.int64 or classifier,
+    IncrementalClassifier where label == DType.int64,
+    WeightedIncrementalClassifier where label == DType.int64,
+    IncrementalRegressor where label == DType.float64,
+):
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.label]
     comptime Prediction = Self.Target
@@ -519,9 +525,7 @@ def main() raises:
     var narrow_targets = y.astype[DType.int32]()
     var narrow_chain = RegressorChain[Nearest[DType.int32], DType.float64, DType.int32](Nearest[DType.int32]())
     assert_equal(narrow_chain.fit(X, narrow_targets).predict(X).shape[1], 2)
-    with assert_raises(contains="native chain CV targets"):
-        _ = narrow_chain.fit(X, narrow_targets, cv=2)
-    assert_equal(narrow_chain.predict(X).shape[1], 2)
+    assert_equal(narrow_chain.fit(X, narrow_targets, cv=2).predict(X).shape[1], 2)
     # One output never requests CV responses, so rejection must come from the wrapper.
     var single_target = nm.zeros[DType.float64](Shape(4, 1))
     var invalid_response = RegressorChain(Nearest[DType.float64](), chain_method="predict_proba")

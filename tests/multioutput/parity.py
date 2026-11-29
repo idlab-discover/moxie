@@ -14,7 +14,7 @@ REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
            nested_fit_metadata=False, fit_params=False, partial_fit_params=False,
            probability_availability=False, boolean_targets=False, strided_responses=False,
-           strided_fit_weights=False):
+           strided_fit_weights=False, int32_chain_cv=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -60,6 +60,28 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     spec = importlib.util.spec_from_file_location('sklearn.multioutput', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if int32_chain_cv:
+        X = np.arange(8, dtype=np.float64).reshape(-1, 1)
+        query = np.array([0.25, 2.75, 4.25, 6.75]).reshape(-1, 1)
+        y = np.array([[5, 20], [-3, 27], [2, 23], [-4, 25],
+                      [6, 15], [-8, 17], [3, 16], [1, 19]], dtype=np.int32)
+        labels = np.array([[1, 0], [0, 0], [0, 0], [1, 0],
+                           [1, 1], [1, 1], [0, 1], [1, 1]], dtype=np.int32)
+        reg = module.RegressorChain(KNeighborsRegressor(n_neighbors=1), order=[1, 0], cv=2)
+        clf = module.ClassifierChain(
+            KNeighborsClassifier(n_neighbors=1), order=[1, 0], cv=2,
+            chain_method='predict_proba',
+        )
+        reg.fit(X, y)
+        clf.fit(X, labels)
+        print(json.dumps({
+            'reg_predictions': reg.predict(query).ravel().tolist(),
+            'reg_training_features': reg.estimators_[1]._fit_X.ravel().tolist(),
+            'clf_predictions': clf.predict(query).ravel().tolist(),
+            'clf_probabilities': clf.predict_proba(query).ravel().tolist(),
+            'clf_training_features': clf.estimators_[1]._fit_X.ravel().tolist(),
+        }))
+        return
     if strided_fit_weights:
         from sklearn.linear_model import Ridge, RidgeClassifier
 
@@ -1235,6 +1257,7 @@ if __name__ == '__main__':
             boolean_targets='--boolean-targets' in sys.argv,
             strided_responses='--strided-responses' in sys.argv,
             strided_fit_weights='--strided-fit-weights' in sys.argv,
+            int32_chain_cv='--int32-chain-cv' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
@@ -1262,6 +1285,7 @@ if __name__ == '__main__':
             ('--probability-availability', 'test_probability_availability', 'probability availability'),
             ('--boolean-targets', 'test_boolean_targets', 'Boolean targets'),
             ('--strided-fit-weights', 'test_strided_fit_weights', 'strided fit weights'),
+            ('--int32-chain-cv', 'test_int32_chain_cv', 'Int32 chain CV'),
         ]:
             if flag not in sys.argv:
                 continue

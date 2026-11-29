@@ -650,22 +650,30 @@ struct _SplitterResponses[
                 raise Error("ValueError: n_splits must be at least 2")
         self.cv = cv^
 
+    def _split_labels(self, y: Self.Target) raises -> SplitLabels:
+        # Chain target columns are contiguous. Int32 widens losslessly for
+        # the shared splitter while fold fits retain the component dtype.
+        comptime if Self.label == DType.int32:
+            return SplitLabels(y.astype[DType.int64]())
+        else:
+            return SplitLabels._numeric(y)
+
     def _splits(self, cv: ChainCV, y: Self.Target) raises -> List[IndexSplit]:
         if cv.isa[KFold]():
             return _materialize_chain_folds(cv[KFold].split(y.size))
         if cv.isa[StratifiedKFold]():
             return _materialize_chain_folds(
-                cv[StratifiedKFold].split(y.size, SplitLabels._numeric(y)),
+                cv[StratifiedKFold].split(y.size, self._split_labels(y)),
             )
         comptime if conforms_to(Self.E, ClassifierMixin):
-            var labels = SplitLabels._numeric(y)
+            var labels = self._split_labels(y)
             var splitter = check_cv(Optional[Int](cv[Int]), labels, classifier=True)
             return _materialize_chain_folds(splitter.split(y.size, labels))
         else:
             return _materialize_chain_folds(KFold(cv[Int]).split(y.size))
 
     def cross_val_response(self, estimator: Self.E, X: Self.Input, y: Self.Target, method: String) raises -> Self.Response:
-        comptime if Self.label in (DType.bool, DType.int64, DType.float32, DType.float64):
+        comptime if Self.label in (DType.bool, DType.int32, DType.int64, DType.float32, DType.float64):
             comptime if conforms_to(Self.CV, ChainSplitter):
                 comptime assert Self.CV.Input == Self.Input, "splitter input must match chain input"
                 comptime assert Self.CV.Target == Self.Target, "splitter target must match a chain target column"
@@ -679,7 +687,7 @@ struct _SplitterResponses[
                     return self._fit_folds(estimator, X, y, method, cv[ChainFolds]._splits)
                 return self._fit_folds(estimator, X, y, method, self._splits(cv, y))
         else:
-            raise Error("ValueError: native chain CV targets must use Boolean, Int64, Float32 or Float64")
+            raise Error("ValueError: native chain CV targets must use Boolean, Int32, Int64, Float32 or Float64")
 
     def _fit_folds(
         self, estimator: Self.E, X: Self.Input, y: Self.Target, method: String,
@@ -689,9 +697,14 @@ struct _SplitterResponses[
         var codes = IndexArray(Shape(0))
         var n_classes = 0
         if method != "predict":
-            var domain = encode_column(y)
-            codes = domain.index.inverse.copy()
-            n_classes = domain.classes.size
+            comptime if Self.label == DType.int32:
+                var domain = encode_column(y.astype[DType.int64]())
+                codes = domain.index.inverse.copy()
+                n_classes = domain.classes.size
+            else:
+                var domain = encode_column(y)
+                codes = domain.index.inverse.copy()
+                n_classes = domain.classes.size
             if Int(Scalar[Self.label](n_classes - 1)) != n_classes - 1:
                 raise Error("ValueError: global class codes do not fit the component target dtype")
         var output: Optional[Self.Response] = None

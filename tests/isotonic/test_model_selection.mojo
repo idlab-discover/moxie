@@ -4,6 +4,9 @@ from moxie.isotonic import IsotonicCVAdapter, IsotonicRegression, IsotonicSearch
 from moxie.model_selection import (
     ErrorPolicy,
     GridSearchCV,
+    GroupKFold,
+    ParameterGrid,
+    RandomizedSearchCV,
     KFold,
     cross_val_predict,
     cross_val_score,
@@ -394,6 +397,58 @@ def test_named_scoring_entry_point() raises:
     assert_false(model.__sklearn_is_fitted__())
 
 
+def test_search_named_metadata() raises:
+    comptime Adapter = IsotonicCVAdapter[DType.float64, True]
+    comptime Grid = GridSearchCV[Adapter, CV=GroupKFold]
+    comptime Random = RandomizedSearchCV[Adapter, CV=GroupKFold]
+    var X: List[Float64] = [0, 1, 2, 3, 4, 5]
+    var y: List[Float64] = [1, 0, 3, 2, 5, 4]
+    var model = IsotonicRegression(out_of_bounds="clip")
+    var adapter = Adapter()
+    var grid = Dict[String, List[IsotonicSearchValue]]()
+    grid["y_max"] = [IsotonicSearchValue(4.0), IsotonicSearchValue(6.0)]
+    var weights: List[Float64] = [1, 2, 3, 4, 5, 6]
+    var metadata = {"training": weights.copy()}
+    var group_labels: List[Int64] = [0, 0, 1, 1, 2, 2]
+    var groups = array(group_labels, [6])
+    _ = model.set_fit_request(sample_weight="training").set_score_request(
+        sample_weight="estimator_score",
+    )
+
+    var grid_search = Grid(model, grid, adapter, scoring="r2", cv=GroupKFold(3))
+    var random_search = Random(
+        model, ParameterGrid[IsotonicSearchValue](grid), adapter,
+        scoring="r2", cv=GroupKFold(3), random_state=7, n_iter=2,
+    )
+    _ = grid_search.fit(X, y, metadata=metadata, groups=groups.copy())
+    _ = random_search.fit(X, y, metadata=metadata, groups=groups.copy())
+    assert_equal(grid_search.n_splits_(), 3)
+    assert_equal(random_search.n_splits_(), 3)
+    assert_equal(grid_search.best_index_(), random_search.best_index_())
+
+    var copied = grid_search.__sklearn_clone__()
+    metadata["estimator_score"] = weights.copy()
+    with assert_raises(contains="unexpected metadata estimator_score"):
+        _ = copied.fit(X, y, metadata=metadata, cv=KFold(3))
+    assert_false(copied.__sklearn_is_fitted__())
+    var incomplete: List[Float64] = [1]
+    var wrong_length = {"training": incomplete^}
+    with assert_raises(contains="one value per sample"):
+        _ = random_search.fit(X, y, metadata=wrong_length, groups=groups.copy())
+    assert_false(random_search.__sklearn_is_fitted__())
+    var multi = GridSearchCV[Adapter](
+        model, grid, adapter, scoring=List[String](["r2", "neg_mean_absolute_error"]),
+    )
+    with assert_raises(contains="named search metadata requires a single scorer"):
+        _ = multi.fit(X, y, metadata=metadata)
+
+    _ = model.set_fit_request(sample_weight=None)
+    var unset = GridSearchCV[Adapter](model, grid, adapter)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset.fit(X, y, metadata={"sample_weight": weights.copy()})
+    assert_false(model.__sklearn_is_fitted__())
+
+
 def main() raises:
     var reversed_x: List[Float64] = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
     var backing = array(reversed_x, [10])
@@ -421,4 +476,5 @@ def main() raises:
     test_prediction_metadata()
     test_named_prediction_entry_point()
     test_named_scoring_entry_point()
+    test_search_named_metadata()
     print("PASS: isotonic model selection against pinned sklearn")

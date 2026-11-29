@@ -48,8 +48,10 @@ for binary classification or one tree per class for multiclass classification.
 Use the [fit monitor API](gradient-boosting-regressor.md#fit-monitors) to
 inspect a completed stage and stop training from a typed callback.
 
-Part 2 still tracks custom initial estimators, named feature input, the public
-mutable RNG API and the gallery notebook.
+Use [named feature tables](gradient-boosting-regressor.md#named-feature-tables)
+for ordered feature names in classification and regression. Part 2 still
+tracks custom initial estimators, the public mutable RNG API and the gallery
+notebook.
 
 ## Scoped validation
 

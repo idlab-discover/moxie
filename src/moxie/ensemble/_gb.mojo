@@ -7,6 +7,7 @@ from std.utils import Variant
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
 from moxie._random import RandomState, entropy_state
 from moxie.base import FeatureImportancesProvider, WeightedSupervisedEstimator
+from moxie.compose import ColumnTable
 from moxie.metrics import r2_score
 from moxie.tree import DecisionTreeRegressor, TreeInputEncoder
 from moxie.tree._classes import FeatureCount, SampleCount
@@ -210,6 +211,14 @@ def _vector(values: List[Float64]) raises -> Values:
     return output^
 
 
+def _named_boosting_input[dtype: DType](
+    X: ColumnTable[dtype], fitted_names: Optional[List[String]],
+) raises -> NDArray[dtype]:
+    if fitted_names and X.schema().names != fitted_names.value():
+        raise Error("ValueError: feature names must match the names and order used during fit")
+    return X._numeric_input()
+
+
 @fieldwise_init
 struct _RegressorState(Copyable, Movable):
     var init: Float64
@@ -236,6 +245,7 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
     var _params: Self.Params
     var _state: Optional[_RegressorState]
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
     var n_estimators_: Int
     var n_trees_per_iteration_: Int
     var max_features_: Int
@@ -268,6 +278,7 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
         self._params = params^
         self._state = None
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
         self.n_estimators_ = 0
         self.n_trees_per_iteration_ = 0
         self.max_features_ = 0
@@ -360,9 +371,45 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
     ) raises -> ref[self] Self:
         return self._fit(X, y, sample_weight^, monitor)
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        return self._fit(X, y, sample_weight^, _keep_boosting)
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        *, sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self:
+        return self.fit(X, y, Optional[Values](sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )))
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight] = None, *, monitor: F,
+    ) raises -> ref[self] Self:
+        return self._fit(X, y, sample_weight^, monitor)
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        *, sample_weight: Self.SampleWeight, monitor: F,
+    ) raises -> ref[self] Self:
+        return self.fit(X, y, Optional[Values](sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )), monitor=monitor)
+
+    def _fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight], monitor: F,
+    ) raises -> ref[self] Self:
+        var names = X.schema().names.copy()
+        return self._fit(X._numeric_input(), y, sample_weight^, monitor, names^)
+
     def _fit[origin: MutOrigin, F: GradientBoostingMonitor](
         ref[origin] self, X: Self.Input, y: Self.Target,
         var sample_weight: Optional[Self.SampleWeight], monitor: F,
+        var names: Optional[List[String]] = None,
     ) raises -> ref[self] Self:
         ref params = self._params
         params._validate()
@@ -502,6 +549,7 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
             warnings.append(FitWarning("DataConversionWarning", "A column-vector y was passed when a 1d array was expected."))
         var max_features = template._build_settings(n, columns)
         self.n_features_in_ = columns
+        self.feature_names_in_ = names^
         self.n_estimators_ = len(state.trees)
         self.n_trees_per_iteration_ = 1
         self.max_features_ = max_features
@@ -557,6 +605,27 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Values] = None) raises -> Float64:
         return r2_score(y, self.predict(X), sample_weight=sample_weight)
+
+    def _named_input(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Input:
+        self._check_fitted()
+        return _named_boosting_input(X, self.feature_names_in_)
+
+    def predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Prediction:
+        return self.predict(self._named_input(X))
+
+    def staged_predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Stages:
+        return self.staged_predict(self._named_input(X))
+
+    def apply(self, X: ColumnTable[Self.feature_dtype]) raises -> Values:
+        # The reference applies the trees to positional columns.
+        self._check_fitted()
+        return self.apply(X._numeric_input())
+
+    def score(
+        self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
+        sample_weight: Optional[Values] = None,
+    ) raises -> Float64:
+        return self.score(self._named_input(X), y, sample_weight)
 
     def get_feature_importances(self) raises -> Self.FeatureImportances:
         self._check_fitted()

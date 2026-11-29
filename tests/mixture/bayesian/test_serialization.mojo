@@ -509,6 +509,56 @@ def posterior_gaussian_counts[dtype: DType]() raises:
             _ = Schema.decode(loads(dumps(archive)))
 
 
+def posterior_weight_counts[dtype: DType]() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[dtype]
+    var x = data[dtype]()
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    var prior_types: List[String] = ["dirichlet_process", "dirichlet_distribution"]
+    for prior_type in prior_types:
+        var model = BayesianGaussianMixture[dtype](
+            n_components=3, covariance_type="diag", weight_concentration_prior_type=prior_type,
+            weight_concentration_prior=0.5, max_iter=1, random_state=7, warm_start=True,
+        )
+        _ = model.fit(x)
+        assert_equal(model.n_iter_, 1)
+        save_model[Schema](model, path)
+        var original = dumps(Schema.encode(model))
+
+        # Change both Gaussian posteriors so that their own count check passes.
+        model.mean_precision_.unsafe_set(0, model.mean_precision_.unsafe_get(0) + 1)
+        model.degrees_of_freedom_.unsafe_set(0, model.degrees_of_freedom_.unsafe_get(0) + 1)
+        with assert_raises(contains="weight and Gaussian posterior counts disagree"):
+            save_model[Schema](model, path)
+        assert_equal(dumps(Schema.encode(load_model[Schema](path))), original)
+
+        var archive = loads(original)
+        var mean_precision = List[Scalar[dtype]](capacity=3)
+        var degrees_of_freedom = List[Scalar[dtype]](capacity=3)
+        for index in range(3):
+            mean_precision.append(model.mean_precision_.unsafe_get(index))
+            degrees_of_freedom.append(model.degrees_of_freedom_.unsafe_get(index))
+        replace_array[dtype](archive, "mean_precision_", [3], mean_precision)
+        replace_array[dtype](archive, "degrees_of_freedom_", [3], degrees_of_freedom)
+        with assert_raises(contains="weight and Gaussian posterior counts disagree"):
+            _ = Schema.decode(loads(dumps(archive)))
+
+        model = load_model[Schema](path)
+        _ = model.set_params(mean_precision_prior=1_000_000_001.0, max_iter=0)
+        _ = model.fit(x)
+        var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+        assert_equal(restored.n_iter_, 0)
+        same_array(restored.mean_precision_, model.mean_precision_)
+        same_array(restored.weight_concentration_[0], model.weight_concentration_[0])
+
+        _ = model.set_params(max_iter=1)
+        _ = model.fit(x)
+        comptime if dtype == DType.float32:
+            assert_equal(model.mean_precision_.unsafe_get(0), Scalar[dtype](1_000_000_000))
+        restored = Schema.decode(loads(dumps(Schema.encode(model))))
+        same_array(restored.mean_precision_, model.mean_precision_)
+        same_array(restored.weight_concentration_[0], model.weight_concentration_[0])
+
+
 def zero_iteration_warm_start_concentrations[dtype: DType]() raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]
     var x = data[dtype]()
@@ -556,6 +606,8 @@ def main() raises:
     posterior_gaussian_priors[DType.float64]()
     posterior_gaussian_counts[DType.float32]()
     posterior_gaussian_counts[DType.float64]()
+    posterior_weight_counts[DType.float32]()
+    posterior_weight_counts[DType.float64]()
     zero_iteration_warm_start_concentrations[DType.float32]()
     zero_iteration_warm_start_concentrations[DType.float64]()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

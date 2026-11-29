@@ -6,8 +6,10 @@ from std.math import isfinite
 from ._classifier_targets import NumericListTarget
 from ._calibration_algorithms import Array, vector
 from ._calibration_display import CalibrationDisplayEstimator
+from ._labels import StringEncoding, StringTarget
 from .base import (
     BaseEstimator,
+    ClassifierClasses,
     ClassifierMixin,
     DecisionFunction,
     ProbabilityPredictor,
@@ -127,9 +129,13 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         DType.float64 if Self.E.Target == Array else DType.int64
     )
     comptime _array_target = nm.NDArray[Self._array_label_dtype]
+    comptime _string_target = Self.E.Target == StringTarget and conforms_to(
+        Self.E, ClassifierClasses
+    )
 
     var _estimator: ArcPointer[Self.E]
-    var _read_classes: _ClassReader[Self.E]
+    var _read_classes: Optional[_ClassReader[Self.E]]
+    var _string_encoding: Optional[ArcPointer[StringEncoding]]
     var _name: String
     var _builtin_reader: Bool
 
@@ -139,6 +145,15 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         read_classes: _ClassReader[Self.E],
         var name: String,
     ):
+        self = Self(estimator^, name^, _read_classes=read_classes)
+
+    def __init__(
+        out self,
+        var estimator: Self.E,
+        var name: String,
+        *,
+        _read_classes: Optional[_ClassReader[Self.E]],
+    ):
         comptime assert Self.E.Input == Array or Self.E.Input == _Float32Array, (
             "Calibration requires Float32 or Float64 features"
         )
@@ -146,12 +161,14 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             comptime assert (
                 Self._domain.supported
                 or Self.E.Target == Self._array_target
-            ), "Calibration requires a numeric List or Int64, Float32 or Float64 array target"
+                or Self._string_target
+            ), "Unsupported classifier target for calibration"
         comptime assert conforms_to(Self.E, DecisionFunction) or conforms_to(
             Self.E, ProbabilityPredictor
         ), "Calibration requires decision_function or predict_proba"
         self._estimator = ArcPointer(estimator^)
-        self._read_classes = read_classes
+        self._read_classes = _read_classes
+        self._string_encoding = None
         self._name = name^
         self._builtin_reader = False
 
@@ -177,9 +194,10 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
 
     def __sklearn_clone__(self) raises -> Self:
         var adapter = Self(
-            clone(self._estimator[]), self._read_classes, self._name.copy()
+            clone(self._estimator[]), self._name.copy(), _read_classes=self._read_classes
         )
         adapter._builtin_reader = self._builtin_reader
+        adapter._string_encoding = self._string_encoding.copy()
         return adapter^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -219,7 +237,14 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             raise Error("ValueError: expected a nonempty one-dimensional array")
         validate_integral_labels(y)
         var estimator = self._copy_for_update()
-        comptime if Self._domain.supported:
+        comptime if Self._string_target:
+            var codes = y.astype[DType.int64]()
+            var encoding = self._require_string_encoding()
+            var labels = encoding[].decode(codes)
+            Self._fit_target(
+                estimator, X, rebind[Self.E.Target](labels), sample_weight
+            )
+        elif Self._domain.supported:
             var labels = List[Self._domain.Label](capacity=y.size)
             for i in range(y.size):
                 var value = y[nm.Item(i)]
@@ -277,7 +302,18 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
 
     def class_labels(self) raises -> Array:
         check_is_fitted(self._estimator[])
-        return self._read_classes(self._estimator[])
+        if self._read_classes:
+            return self._read_classes.value()(self._estimator[])
+        comptime if Self._string_target:
+            var labels = rebind_var[StringTarget](self._estimator[].get_classes())
+            var encoding = self._require_string_encoding()
+            return encoding[].encode(labels).astype[DType.float64]()
+        raise Error("ValueError: calibration requires a classifier class reader")
+
+    def _require_string_encoding(self) raises -> ArcPointer[StringEncoding]:
+        if not self._string_encoding:
+            raise Error("ValueError: fit the string classifier through CalibratedStringClassifierCV")
+        return self._string_encoding.value().copy()
 
     def uses_probabilities(self) -> Bool:
         return not conforms_to(Self.E, DecisionFunction)

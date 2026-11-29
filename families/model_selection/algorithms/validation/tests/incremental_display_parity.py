@@ -6,6 +6,62 @@ import numpy as np
 from sklearn.model_selection import KFold
 
 
+def check_display_factories(ns, split, dummy, oracle, binary):
+    source = oracle / 'sklearn/model_selection/_plot.py'
+    reference = {'__name__': 'moxie_reference_plot'}
+    exec(compile(source.read_text(), str(source), 'exec'), reference)
+    reference.update(
+        learning_curve=ns['learning_curve'],
+        validation_curve=ns['validation_curve'],
+        check_matplotlib_support=lambda *args: None,
+    )
+    learning = reference['LearningCurveDisplay']
+    validation = reference['ValidationCurveDisplay']
+    # The factory is the reference for CV and display data. Native SVG has its own tests.
+    learning.plot = validation.plot = lambda self, **kwargs: self
+
+    X = np.zeros((12, 2))
+    y = (np.arange(12) * 7 % 13).astype(float)
+    groups = np.arange(12) % 4
+    labels = np.arange(12) % 2
+    weights = np.arange(1, 13, dtype=float)
+    estimator = dummy.DummyRegressor().fit(X, y)
+    params = dict(param_name='strategy', param_range=['mean', 'median'])
+    grouped_validation = dict(cv=split.GroupKFold(3), groups=groups, **params)
+    expected = {
+        'learning_group': learning.from_estimator(
+            estimator, X, y, cv=split.GroupKFold(2), groups=groups,
+            train_sizes=[3, 6], shuffle=True, random_state=42,
+            fit_params={'sample_weight': weights},
+        ),
+        'learning_stratified': learning.from_estimator(
+            estimator, X, y, cv=list(split.StratifiedKFold(3).split(X, labels)),
+            train_sizes=[3, 6],
+        ),
+        'validation_group': validation.from_estimator(estimator, X, y, **grouped_validation),
+        'validation_weighted': validation.from_estimator(
+            estimator, X, y, **grouped_validation, fit_params={'sample_weight': weights},
+        ),
+    }
+    actual = {}
+    for line in subprocess.check_output([str(binary)], text=True).splitlines():
+        name, *fields = line.split()
+        if name in expected:
+            row, fold = map(int, fields[:2])
+            actual[name, row, fold] = list(map(float, fields[2:]))
+    pairs = 0
+    for name, display in expected.items():
+        for row, fold in np.ndindex(display.train_scores.shape):
+            np.testing.assert_allclose(
+                actual[name, row, fold],
+                [display.train_scores[row, fold], display.test_scores[row, fold]],
+                rtol=1e-12, atol=1e-12,
+            )
+            pairs += 1
+    assert len(actual) == pairs
+    print(f'PASS pinned display factories: {2 * pairs} train/test score cells')
+
+
 def check_incremental_display(ns, root, oracle):
     spec = importlib.util.spec_from_file_location('sklearn._moxie_nb_reference', oracle / 'sklearn/naive_bayes.py')
     reference = importlib.util.module_from_spec(spec)

@@ -512,9 +512,22 @@ LearningCurveDisplay and ValidationCurveDisplay copy input data, expose typed
 mean/population-standard-deviation artist records and write SVG through
 `figure_.value().savefig(path)`. Plotting supports train/test/both, score
 negation, fill/errorbar/no spread, finite x values and automatic linear/log/symlog
-scales. At least two numeric x values and nonempty folds are required. These
-are native records, not matplotlib objects; arbitrary Python plotting kwargs
-and axes are unsupported. `plot` mutates the display and returns None.
+scales. At least two numeric x values and nonempty folds are required.
+Arbitrary Python plotting kwargs and axes are unsupported. `plot` mutates
+the display and returns None.
+
+Both `from_estimator` factories accept a sample-count splitter through `cv=`
+with a `DefaultCVAdapter`. Supply `groups=` for grouped splitting and
+`split_target=` when the splitter and estimator use different target types.
+When their target types match, the splitter receives an owned copy of the
+estimator target by default. Omitted `scoring=` uses the adapter's default
+scorer. Supply `fit_metadata=` and `score_metadata=` together to override
+defaults, or omit both when the associated metadata type is defaultable.
+For example, call
+`LearningCurveDisplay.from_estimator[Adapter](model, X, y, adapter, cv=GroupKFold(3), groups=ids.copy())`.
+Validation displays also take the typed `param_range=` and numeric `x_values=`
+used to plot those candidates. Learning displays take an integer `random_state=`
+for repeatable prefix shuffling.
 
 Incremental GaussianNB checks use current Moxie Naive Bayes with pinned local
 sklearn function/class bodies for 36 score cells and exact RNG continuation.

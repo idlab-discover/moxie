@@ -166,6 +166,8 @@ def check_nested_fit(binary):
         )
         child[-1].set_fit_request(sample_weight="train")
         model.fit(X, y, scale=scale, train=train)
+        compare(model.classes_, exact=True)
+        compare(model.predict(X), exact=True)
         error = compare(model.predict_proba(X).ravel())
         for estimator in model.estimators_:
             error = max(error, compare(estimator[0].mean_))
@@ -175,12 +177,14 @@ def check_nested_fit(binary):
             _data.StandardScaler().set_fit_request(sample_weight="outer"), model
         )
         parent.fit(X, y, scale=scale, train=train, outer=outer)
+        compare(parent.predict(X), exact=True)
         error = max(error, compare(parent.predict_proba(X).ravel()), compare(parent[0].mean_))
         for estimator in parent[-1].estimators_:
             compare(estimator[-1].class_count_, exact=True)
 
     assert next(lines, None) is None
-    print(f"PASS: direct and parent-routed OvR fits, exact weighted class counts, max error {error:.3g}")
+    print(f"PASS: direct and parent-routed OvR fits, exact classes, predictions and weighted "
+          f"class counts, max error {error:.3g}")
 
 
 def check_verbose(binary):

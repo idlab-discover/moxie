@@ -1,6 +1,7 @@
 """Dense binary target bridge for classifiers using List labels."""
 
 import numojo as nm
+from std.iter import downcast
 from moxie._classifier_targets import NumericListTarget
 from moxie.base import (
     ClassifierClasses,
@@ -19,6 +20,7 @@ from moxie.dummy import Label as DummyLabel
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
+    FitWeightRouter,
     PartialFitMetadataRequestProvider,
     SampleWeightRequest,
 )
@@ -33,6 +35,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     PairwiseInput,
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
     FitScoreMetadataRequestProvider where conforms_to(E, FitScoreMetadataRequestProvider),
+    FitWeightRouter where conforms_to(E, FitWeightRouter),
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
     WeightedIncrementalClassifier where conforms_to(E, WeightedIncrementalClassifier),
     PartialFitMetadataRequestProvider where conforms_to(E, PartialFitMetadataRequestProvider),
@@ -54,6 +57,10 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime Classes = Self.Target
     comptime ClassLabelDType = DType.int64
     comptime SampleWeight = Self.E.SampleWeight
+    comptime FitMetadataWeight = downcast[
+        Self.E.FitMetadataWeight if conforms_to(Self.E, FitWeightRouter) else NoneType,
+        Copyable & Deinitable,
+    ]
     comptime PartialFitWeight where conforms_to(Self.E, WeightedIncrementalClassifier) = Self.E.PartialFitWeight
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
@@ -134,6 +141,21 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         Self.E, FitScoreMetadataRequestProvider
     ):
         return self.estimator.get_metadata_routing()
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(
+        Self.E, FitWeightRouter
+    ):
+        return self.estimator.get_fit_weight_requests()
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self.E, FitWeightRouter):
+        var labels = Self._native_target(y)
+        self.estimator.fit_with_routed_weights(
+            X, rebind[Self.E.Target](labels),
+            rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
+        )
 
     def get_partial_fit_request(self) -> SampleWeightRequest where conforms_to(
         Self.E, PartialFitMetadataRequestProvider

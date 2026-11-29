@@ -262,6 +262,13 @@ A transformer-only Pipeline can also route `fit(X, metadata=...)` to an
 IterativeImputer as its final step, including inside a nested Pipeline.
 Through `UnsupervisedFitWeightRouter`, the imputer applies the regressor's
 weights in the same training call used by its direct `fit` method.
+Its weighted `fit_transform_table(X, metadata=...)` and
+`fit_transform_output(X, metadata=...)` calls also pass the requested aliases
+to the final imputer. The native table and runtime-selected output wrap the
+training values, so a posterior fit returns its first draws and subsequent
+transforms continue from the resulting random state. The parity driver compares
+native table names with pandas column labels and checks the training and replay
+values within `1e-12` absolute tolerance for inverse-CDF rounding.
 
 As in the pinned reference, the full value is forwarded unchanged for every
 feature and round, even when individual regressors train on fewer rows.

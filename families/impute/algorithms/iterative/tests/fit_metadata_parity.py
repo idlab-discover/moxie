@@ -27,8 +27,11 @@ class RecordingRegressor(BaseEstimator):
         self.prediction_ = -1 if sample_weight is None else sample_weight[0] + sample_weight[-1]
         return self
 
-    def predict(self, X):
-        return np.full(len(X), self.prediction_, dtype=X.dtype)
+    def predict(self, X, return_std=False):
+        prediction = np.full(len(X), self.prediction_, dtype=X.dtype)
+        if return_std:
+            return prediction, np.ones(len(X), dtype=X.dtype)
+        return prediction
 
 
 def expect_error(error_type, fit, data, **metadata):
@@ -164,6 +167,48 @@ def check_terminal_fit(iterative, lines):
             assert model.fit(X, scaling_weights=weights).transform(X)[1, 1] == -1
 
 
+def check_terminal_projections(iterative, lines):
+    pipeline_path = "sklearn/pipeline.py"
+    scalers_path = "sklearn/preprocessing/_data.py"
+    verify_reference((pipeline_path, scalers_path))
+    Pipeline = load_pinned(pipeline_path).Pipeline
+    StandardScaler = load_pinned(scalers_path).StandardScaler
+    pinned_code(Pipeline.fit_transform, pipeline_path)
+    pinned_code(StandardScaler.fit, scalers_path)
+
+    X = np.array([[1., 1.], [10., -99.], [3., 1.], [5., 1.]])
+    weights = np.array([5., 1., 1., 8.])
+    with config_context(enable_metadata_routing=True):
+        for nested in (False, True):
+            regressor = RecordingRegressor().set_fit_request(sample_weight="training_weights")
+            imputer = iterative(
+                estimator=regressor, max_iter=1, skip_complete=True, random_state=0,
+                missing_values=-99, sample_posterior=True, add_indicator=True,
+            ).set_output(transform="pandas")
+            scaler = StandardScaler(with_mean=False, with_std=False)
+            metadata = {"training_weights": weights}
+            if nested:
+                scaler.set_fit_request(sample_weight="scaling_weights")
+                metadata["scaling_weights"] = weights
+            model = Pipeline([("scale", scaler), ("impute", imputer)])
+            if nested:
+                outer_scaler = StandardScaler(with_mean=False, with_std=False)
+                model = Pipeline([("outer_scale", outer_scaler), ("inner", model)])
+
+            expect_error(TypeError, model.fit_transform, X, extra=weights, **metadata)
+            assert not hasattr(model[0], "n_features_in_")
+            fitted = model.fit_transform(X, **metadata)
+            replay = model.transform(X)
+            assert fitted.shape == replay.shape == (4, 3)
+            assert all(dtype == X.dtype for dtype in fitted.dtypes)
+            expected = np.column_stack([fitted.to_numpy().ravel(), replay.to_numpy().ravel()])
+            native = [tuple(map(float, next(lines).split())) for _ in expected]
+            # Allow for rounding in the native truncated normal inverse CDF.
+            np.testing.assert_allclose(native, expected, rtol=0, atol=1e-12)
+            assert [next(lines) for _ in fitted.columns] == fitted.columns.tolist()
+            assert fitted.iloc[1, 1] != replay.iloc[1, 1]
+
+
 def main(binary):
     iterative, _ = oracle()
     routing_source = subprocess.check_output(
@@ -225,11 +270,13 @@ def main(binary):
     check_nested(iterative, lines)
     check_parent(iterative, lines)
     check_terminal_fit(iterative, lines)
+    check_terminal_projections(iterative, lines)
     assert next(lines, None) is None
     print("PASS: exact routed fit and replay for Float32/Float64 arrays and tables, plus labeled integer fit")
     print("PASS: exact nested Pipeline routing with two aliases, fitted scaler means, and replay")
     print("PASS: exact outer Pipeline replay and predictions with leaf and nested regressors")
     print("PASS: exact replay after weighted terminal IterativeImputer fit in direct and nested Pipelines")
+    print("PASS: routed terminal posterior training and replay in direct and nested Pipeline projections")
 
 
 if __name__ == "__main__":

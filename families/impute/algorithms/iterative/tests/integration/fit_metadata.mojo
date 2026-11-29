@@ -1,9 +1,9 @@
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie import clone
-from moxie.base import Predictor, WeightedSupervisedEstimator
+from moxie.base import WeightedSupervisedEstimator
 from moxie.compose import ColumnTable
-from moxie.impute import IterativeImputer
+from moxie.impute import IterativeImputer, IterativePosteriorRegressor
 from moxie.impute._plumbing import MissingValue
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
@@ -14,7 +14,7 @@ from moxie.preprocessing import StandardScaler
 
 
 struct RecordingRegressor[dtype: DType, with_score_request: Bool](
-    Predictor, WeightedSupervisedEstimator, Copyable,
+    IterativePosteriorRegressor, WeightedSupervisedEstimator, Copyable,
     FitMetadataRequestProvider where not with_score_request,
     FitScoreMetadataRequestProvider where with_score_request,
 ):
@@ -82,6 +82,9 @@ struct RecordingRegressor[dtype: DType, with_score_request: Bool](
         for i in range(result.size):
             result.unsafe_set(i, self.prediction)
         return result^
+
+    def predict_std(self, X: Self.Input) raises -> Tuple[Self.Prediction, Self.Prediction]:
+        return (self.predict(X), nm.ones[Self.dtype](nm.Shape(X.shape[0])))
 
 
 def check[dtype: DType, with_score_request: Bool]() raises:
@@ -341,6 +344,78 @@ def check_terminal_fit() raises:
     assert_equal(nested.transform(X).unsafe_get(3), -1)
 
 
+def check_posterior_outputs(
+    dense: nm.NDArray[DType.float64], training: ColumnTable[DType.float64],
+    selected: ColumnTable[DType.float64], replay: nm.NDArray[DType.float64],
+) raises:
+    assert_equal(training.schema().names, selected.schema().names)
+    assert_equal(training.values().shape, nm.Shape(4, 3))
+    ref training_values = training.values()
+    ref selected_values = selected.values()
+    for i in range(training_values.size):
+        assert_equal(training_values.unsafe_get(i), dense.unsafe_get(i))
+        assert_equal(training_values.unsafe_get(i), selected_values.unsafe_get(i))
+        print(training_values.unsafe_get(i), replay.unsafe_get(i))
+    for name in training.schema().names:
+        print(name)
+    # A fit followed by replay would draw a different posterior sample.
+    assert_true(training_values.unsafe_get(4) != replay.unsafe_get(4))
+
+
+def check_terminal_projections() raises:
+    comptime Array = nm.NDArray[DType.float64]
+    comptime Table = ColumnTable[DType.float64]
+    comptime Leaf = RecordingRegressor[DType.float64, False]
+    var X = nm.array[DType.float64]([1, 1, 10, -99, 3, 1, 5, 1], [4, 2])
+    var weights = nm.array[DType.float64]([5, 1, 1, 8], [4])
+    var request = SampleWeightRequest()
+    request.set("training_weights")
+    var imputer = IterativeImputer[DType.float64, Leaf](
+        Leaf(request), max_iter=1, skip_complete=True, random_state=0,
+        missing_values=MissingValue[DType.float64](-99), sample_posterior=True,
+        add_indicator=True,
+    )
+    var direct = TransformerPipeline(StandardScaler(with_mean=False, with_std=False), imputer^)
+    var tail = clone(direct)
+    _ = tail.transformer.set_fit_request(sample_weight="scaling_weights")
+    var nested = TransformerPipeline(
+        StandardScaler(with_mean=False, with_std=False), tail^,
+        transformer_name="outer_scaler", estimator_name="inner",
+    )
+    var metadata = {"training_weights": weights.view()}
+    var invalid = metadata.copy()
+    invalid["extra"] = weights.view()
+    with assert_raises(contains="Pipeline.fit_transform_table got unexpected metadata keys"):
+        _ = direct.fit_transform_table(X, metadata=invalid)
+    with assert_raises(contains="Pipeline.fit_transform_output got unexpected metadata keys"):
+        _ = nested.fit_transform_output(X, metadata=invalid)
+    assert_false(direct.transformer.__sklearn_is_fitted__())
+    assert_false(nested.transformer.__sklearn_is_fitted__())
+
+    var dense_model = clone(direct)
+    var table_model = clone(direct)
+    var dense = dense_model.fit_transform_output(X, metadata=metadata)
+    var training = table_model.fit_transform_table(X, metadata=metadata)
+    _ = direct.set_output(transform="table")
+    var selected = direct.fit_transform_output(X, metadata=metadata)
+    check_posterior_outputs(dense[Array], training, selected[Table], direct.transform(X))
+
+    metadata["scaling_weights"] = weights.view()
+    var nested_dense_model = clone(nested)
+    var nested_table_model = clone(nested)
+    var prefix_only_model = clone(nested)
+    var nested_dense = nested_dense_model.fit_transform_output(X, metadata=metadata)
+    var nested_training = nested_table_model.fit_transform_table(X, metadata=metadata)
+    _ = nested.set_output(transform="table")
+    var nested_selected = nested.fit_transform_output(X, metadata=metadata)
+    check_posterior_outputs(
+        nested_dense[Array], nested_training, nested_selected[Table], nested.transform(X),
+    )
+    var prefix_only = prefix_only_model.fit_transform_table(X, metadata={"scaling_weights": weights.view()})
+    var expected = nested_training.values().unsafe_get(4) - 14
+    assert_true(abs(prefix_only.values().unsafe_get(4) - expected) < 1e-12)
+
+
 def main() raises:
     check[DType.float32, False]()
     check[DType.float64, True]()
@@ -348,6 +423,7 @@ def main() raises:
     check_parent[False]()
     check_parent[True]()
     check_terminal_fit()
+    check_terminal_projections()
     var model = IterativeImputer(max_iter=0)
     assert_false(Bool(model.get_metadata_routing()))
     var X = nm.ones[DType.float64](nm.Shape(2, 2))

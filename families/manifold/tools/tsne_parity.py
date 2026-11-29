@@ -569,6 +569,56 @@ def pinned_neighbor_queries(reference, pinned_pairwise):
         yield
 
 
+def barnes_hut_euclidean_precision_checks(reference):
+    rng = np.random.RandomState(101)
+    comparisons = 0
+    for width, metric, backend in (
+        (3, "euclidean", "kd_tree"),
+        (3, "l2", "kd_tree"),
+        (3, "sqeuclidean", "brute"),
+        (16, "sqeuclidean", "brute"),
+        (16, "euclidean", "brute"),
+        (16, "l2", "brute"),
+    ):
+        data = rng.normal(size=(40, width)).astype(np.float32)
+        initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+        for jobs in (1, 2):
+            nearest = reference.NearestNeighbors(n_neighbors=7, metric=metric, n_jobs=jobs).fit(data)
+            assert nearest._fit_method == backend
+            distances = nearest.kneighbors_graph(mode="distance")
+            assert distances.dtype == np.dtype(np.float64)
+            squared = (distances.data ** 2).astype(np.float32)
+            wide_distances = backend == "kd_tree" or metric == "sqeuclidean"
+            assert np.any(squared != distances.data.astype(np.float32) ** 2) == wide_distances
+            distances.data **= 2
+            expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
+            lines = native(
+                "barnes_hut_objective", data.dtype, matrix("X", data),
+                matrix("Y", initial), metric, 2, 0, jobs,
+            ).splitlines()
+            actual = read_barnes_hut_probabilities(lines[1 + initial.size:], len(data))
+            # sklearn's brute Euclidean kernels can round before taking the
+            # square root. The native query takes the root in Float64.
+            atol, rtol = (5e-12, 5e-10) if wide_distances else (5e-8, 2e-5)
+            np.testing.assert_allclose(actual, expected, atol=atol, rtol=rtol,
+                                       err_msg=f"{metric}, {backend}, n_jobs={jobs}")
+            model = reference.TSNE(
+                method="barnes_hut", metric=metric, n_jobs=jobs,
+                init=initial.copy(), perplexity=2, max_iter=275, early_exaggeration=1,
+                learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+            )
+            coordinates = model.fit_transform(data)
+            iteration, kl, rate, features, actual = native_fit(
+                data, initial, method="barnes_hut", metric=metric, max_iter=275,
+                perplexity=2, lr=0.125, angle=0, n_jobs=jobs,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+            np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+            comparisons += 1
+    return comparisons
+
+
 def barnes_hut_cosine_checks(reference):
     rng = np.random.RandomState(86)
     for dtype in (np.float32, np.float64):
@@ -1192,8 +1242,10 @@ def main():
     print(f"PASS: {standardized_checks} exact standardized Euclidean distance matrices and fits with large feature offsets")
     print(f"PASS: {nan_euclidean_checks} exact nan_euclidean distance matrices and fits, including masked cancellation")
     with pinned_neighbor_queries(reference, pinned_pairwise):
+        euclidean_precision_checks = barnes_hut_euclidean_precision_checks(reference)
         barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
+    print(f"PASS: {euclidean_precision_checks} Barnes–Hut Euclidean-family probability matrices and fits")
     print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")

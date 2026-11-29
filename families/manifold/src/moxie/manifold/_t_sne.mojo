@@ -1223,6 +1223,21 @@ def _neighbor_probabilities[dtype: DType](
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)
     var kernel = _metric("euclidean" if precomputed else name, options)
+    comptime if dtype == DType.float32:
+        # sklearn's KDTree widens the input. Its brute squared-Euclidean
+        # reduction also retains Float64 distances until t-SNE squares them.
+        var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
+        var tree_euclidean = (
+            name in ["euclidean", "l2"] and X.shape[1] <= 15 and k < X.shape[0] // 2
+        )
+        if name == "sqeuclidean" or tree_euclidean:
+            var wide = zeros[DType.float64](X.shape)
+            for i in range(X.shape[0]):
+                for j in range(X.shape[1]):
+                    wide.unsafe_set(i * X.shape[1] + j, at(X, i, j))
+            return _metric_neighbor_probabilities(
+                Metric[DType.float64](name), wide, False, perplexity, verbose, workers,
+            )
     if name == "cosine":
         var normalized = _cosine_rows(X)
         return _metric_neighbor_probabilities(

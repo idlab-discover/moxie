@@ -1,10 +1,12 @@
 from std.testing import assert_equal, assert_raises, assert_true
+from moxie.base import clone
 from moxie.compose import ColumnEntry, ColumnTable, make_column_transformer
 from moxie.cross_decomposition import CCA, PLSCanonical, PLSRegression, PLSSVD
 from moxie.cross_decomposition._base import _TransformOutput
 from moxie.cross_decomposition._contracts import Matrix
 from moxie.cross_decomposition._pls import _PLS
-from moxie.pipeline import FeatureUnion, union_step
+from moxie.pipeline import FeatureUnion, make_pipeline, union_step
+from moxie.preprocessing import StandardScaler
 from numojo import Shape, zeros
 from serialization import encode_values, inputs, same_array, split_columns, targets
 
@@ -147,6 +149,43 @@ def check_feature_union() raises:
     same_array(y, original_y)
 
 
+@no_inline
+def check_plssvd_pipeline() raises:
+    var x = inputs[DType.float64]()
+    var y = targets[DType.float64](False)
+    var original_x = x.copy()
+    var original_y = y.copy()
+    var pipe = make_pipeline(StandardScaler(), PLSSVD(2))
+    assert_equal(pipe.estimator_name, "plssvd")
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform(x)
+    with assert_raises(contains="PLSSVD.fit requires y"):
+        _ = pipe.estimator.fit(x)
+    assert_true(not pipe.estimator.__sklearn_is_fitted__())
+
+    _ = pipe.fit(x, Optional(y.view()))
+    var expected = pipe.transform(x)
+    same_array(pipe.fit_transform(x, Optional(y.view())), expected)
+    var table = pipe.fit_transform_table(x, Optional(y.view()))
+    same_array(table.values(), expected)
+    var names = table.schema().names.copy()
+    assert_equal(names, ["plssvd0", "plssvd1"])
+
+    _ = pipe.set_output(transform="table")
+    var runtime_training = pipe.fit_transform_output(x, Optional(y.view()))
+    var runtime_inference = pipe.transform_output(x)
+    same_array(runtime_training[OutputTable].values(), expected)
+    same_array(runtime_inference[OutputTable].values(), expected)
+    _ = pipe.set_output(transform="default")
+    var dense = pipe.transform_output(x)
+    same_array(dense[Matrix], expected)
+    var cloned = clone(pipe)
+    assert_true(not cloned.__sklearn_is_fitted__())
+    same_array(x, original_x)
+    same_array(y, original_y)
+    print("plssvd_pipeline|" + ",".join(names) + "|" + encode_values(expected))
+
+
 def main() raises:
     check_pls(PLSRegression[DType.float32](2), True)
     check_pls(PLSCanonical(2, algorithm="svd"), False)
@@ -154,3 +193,4 @@ def main() raises:
     check_plssvd()
     check_column_transformer()
     check_feature_union()
+    check_plssvd_pipeline()

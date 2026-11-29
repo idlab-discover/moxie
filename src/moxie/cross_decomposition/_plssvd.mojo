@@ -10,7 +10,12 @@ rotations or prediction.
 import numojo as nm
 from numojo import NDArray, Shape
 from std.math import isnan
-from moxie.base import ConfigurableTransformOutput, FitTransformer, LabeledTransformer
+from moxie.base import (
+    ConfigurableTransformOutput,
+    FitTransformer,
+    LabeledTransformer,
+    UnsupervisedEstimator,
+)
 from moxie._feature_metadata import (
     EstimatorClassName,
     FeatureNamesOut,
@@ -79,6 +84,7 @@ struct PLSSVD[dtype: DType = DType.float64](
     InputFeatureCount,
     LabeledTransformer,
     Movable,
+    UnsupervisedEstimator,
 ):
     """Partial Least Square SVD over NuMojo arrays of `dtype`.
 
@@ -192,6 +198,15 @@ struct PLSSVD[dtype: DType = DType.float64](
         var xk = compact_float64(X)
         var yk = as_target_matrix(compact_float64(y))
         self._fit_workspace(xk, yk)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Accept the optional-target Pipeline contract while requiring y."""
+        if not y:
+            raise Error("ValueError: PLSSVD.fit requires y")
+        _ = self.fit(X, y.value())
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](

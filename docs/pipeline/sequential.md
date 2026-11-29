@@ -337,7 +337,8 @@ requests, as in [calibration](../calibration/family.md#pipeline-fit-metadata).
 
 A [ColumnTransformer prefix](../compose/columns/api.md) can route the
 requests of its configured branches and remainder. Pass their aliases to
-the enclosing supervised pipeline along with any later steps' aliases.
+the enclosing pipeline along with any later steps' aliases. The same prefix
+works with `fit` and `fit_transform` on a transformer-only pipeline.
 Use the column transformer's dtype for the weight arrays. With native
 table input, first convert the prefix with `as_table_transformer()`.
 

@@ -368,12 +368,8 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                 )
         raise Error("ValueError: expected a fitted binary classifier with two classes")
 
-    def _threshold_response[
-        response_dtype: DType, probability: Bool,
-    ](
-        self, response: NDArray[response_dtype], positive_column: Int,
-        negative_label: Self._Label, positive_label: Self._Label,
-    ) raises -> Self.Prediction:
+    @staticmethod
+    def _check_response[dtype: DType, probability: Bool](response: NDArray[dtype]) raises:
         comptime if probability:
             if response.ndim != 2 or response.shape[1] != 2:
                 raise Error("ValueError: expected two probability columns")
@@ -381,18 +377,31 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             if response.ndim != 1:
                 raise Error("ValueError: expected a rank-one binary decision response")
 
-        var cutoff = Scalar[response_dtype](self.threshold.or_else(0.5 if probability else 0.0))
+    @staticmethod
+    def _response_at[dtype: DType, probability: Bool](
+        response: NDArray[dtype], row: Int, positive_column: Int,
+    ) raises -> Scalar[dtype]:
+        comptime if probability:
+            return response[Item(row, positive_column)]
+        else:
+            var score = response[Item(row)]
+            return -score if positive_column == 0 else score
+
+    def _threshold_response[
+        response_dtype: DType, probability: Bool,
+    ](
+        self, response: NDArray[response_dtype], positive_column: Int,
+        first: Self._Label, second: Self._Label,
+        cutoff: Scalar[response_dtype],
+    ) raises -> Self.Prediction:
+        ref positive_label = first if positive_column == 0 else second
+        ref negative_label = second if positive_column == 0 else first
         var rows = response.shape[0]
 
         def is_positive(row: Int) raises {imm response, cutoff, positive_column} -> Bool:
-            var score: Scalar[response_dtype]
-            comptime if probability:
-                score = response[Item(row, positive_column)]
-            else:
-                score = response[Item(row)]
-                if positive_column == 0:
-                    score = -score
-            return score >= cutoff
+            return Self._response_at[response_dtype, probability](
+                response, row, positive_column,
+            ) >= cutoff
 
         comptime if Self._UsesList or Self._UsesStringTarget:
             var predicted = List[Self._ListLabel](capacity=rows)
@@ -424,32 +433,74 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         R: Movable, probability: Bool,
     ](
         self, var response: R, positive_column: Int,
-        negative_label: Self._Label, positive_label: Self._Label,
+        first: Self._Label, second: Self._Label,
     ) raises -> Self.Prediction:
         comptime dtype = DType.float32 if R == NDArray[DType.float32] else DType.float64
         comptime assert R == NDArray[dtype], "Expected Float32 or Float64 response"
+        var values = rebind_var[NDArray[dtype]](response^)
+        Self._check_response[dtype, probability](values)
         return self._threshold_response[dtype, probability](
-            rebind_var[NDArray[dtype]](response^), positive_column,
-            negative_label, positive_label,
+            values, positive_column, first, second,
+            Scalar[dtype](self.threshold.or_else(0.5 if probability else 0.0)),
         )
+
+    def _positive_column(self, first: Self._Label, second: Self._Label) raises -> Int:
+        if not self.pos_label:
+            return 1
+        ref positive = self.pos_label.value()
+        if positive == first:
+            return 0
+        if positive == second:
+            return 1
+        raise Error("ValueError: pos_label is not a fitted class")
+
+    def _score_response_curve[
+        dtype: DType, probability: Bool,
+        Y: Movable & Deinitable, Metadata: Movable,
+    ](
+        self, response: NDArray[dtype], count: Int, y: Y, metadata: Metadata,
+        score: def(Y, Y, Metadata) thin raises -> Float64,
+    ) raises -> _ThresholdCurve[dtype] where dtype.is_floating_point():
+        """Score the held-out binary response on its own automatic grid."""
+        comptime assert Y == Self.Target, "Expected the classifier target type"
+        Self._check_response[dtype, probability](response)
+        var rows = response.shape[0]
+        if rows == 0:
+            raise Error("ValueError: threshold tuning requires a nonempty response")
+
+        var first, second = self._binary_labels()
+        var column = self._positive_column(first, second)
+        var lower = inf[dtype]()
+        var upper = -inf[dtype]()
+        for row in range(rows):
+            var value = Self._response_at[dtype, probability](response, row, column)
+            if not isfinite(value):
+                raise Error("ValueError: threshold tuning requires finite responses")
+            lower = min(lower, value)
+            upper = max(upper, value)
+
+        var thresholds = _threshold_grid(lower, upper, count)
+        var scores = NDArray[DType.float64](Shape(count))
+        for point in range(count):
+            var labels = self._threshold_response[dtype, probability](
+                response, column, first, second, thresholds[Item(point)],
+            )
+            scores[Item(point)] = score(y, rebind_var[Y](labels^), metadata)
+        return _ThresholdCurve(thresholds^, scores^)
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         var first, second = self._binary_labels()
-        ref positive = self.pos_label.value() if self.pos_label else second
-        if positive != first and positive != second:
-            raise Error("ValueError: pos_label is not a fitted class")
-        var column = 0 if positive == first else 1
-        ref negative = second if column == 0 else first
+        var column = self._positive_column(first, second)
 
         if self._uses_probability():
             comptime if conforms_to(Self.E, ProbabilityPredictor):
                 return self._predict_from[Self.Probabilities, True](
-                    self.predict_proba(X), column, negative, positive,
+                    self.predict_proba(X), column, first, second,
                 )
         else:
             comptime if conforms_to(Self.E, DecisionFunction):
                 return self._predict_from[Self.Decision, False](
-                    self.decision_function(X), column, negative, positive,
+                    self.decision_function(X), column, first, second,
                 )
         raise Error("ValueError: estimator does not provide the requested response_method")
 

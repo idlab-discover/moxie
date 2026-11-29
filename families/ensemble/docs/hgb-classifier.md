@@ -42,7 +42,12 @@ Early stopping defaults to `"loss"`, the negative training objective
 computed from raw margins. The optional string
 `scoring` accepts `"accuracy"`, `"balanced_accuracy"`, `"neg_log_loss"`,
 and `"neg_brier_score"`. Set `scoring=None` for the classifier's default
-accuracy score. Each metric uses the supplied training and validation weights.
+accuracy score. For `"precision"`, `"recall"`, and `"f1"`, the positive
+label is the numeric value 1. A binary or single-class model must include
+that label among its fitted classes. Add `_macro`, `_micro`, or `_weighted`
+to score binary or multiclass targets, including strings. The `_samples` variants
+raise because sample averaging requires multilabel targets. Each metric uses
+the supplied training and validation weights.
 The probability scorers use `predict_proba`. Log loss clips probabilities at
 Float64 epsilon, and Brier scoring uses the binary half-scale convention.
 Log-loss scoring and multiclass Brier scoring require every fitted class to
@@ -99,8 +104,10 @@ use absolute and relative tolerances of 1e-12 for reduction and math rounding.
 
 The classifier reuses the family grower, classification loss and row gather,
 the model-selection stratified splitter and its class quota calculation, and
-the accuracy and balanced accuracy metrics. Scoring reads the raw margins for
-selected rows directly to avoid copying the entire margin matrix for a subset.
+the native classification metrics. Label scorers use the encoded classes.
+Binary precision, recall, and F1 resolve the numeric positive label before
+scoring. Scoring reads the raw margins for selected rows directly to avoid
+copying the entire margin matrix for a subset.
 Numax's tensor argmax requires separate tensor storage. The leaf partition update
 writes into a strided NuMojo margin column. The loss fills column-major
 derivative spans so the same grower can consume a class

@@ -151,6 +151,45 @@ def test_string_labels_and_explicit_validation() raises:
     assert_equal(model.validation_score_.size, 7)
 
 
+def test_label_scorer_averaging_and_refit_errors() raises:
+    var X = NDArray[DType.float64](Shape(6, 1))
+    for i in range(6):
+        X.unsafe_set(i, Float64(i))
+    var y = StringTarget(["owl", "owl", "owl", "ant", "ant", "ant"])
+    var model = HistGradientBoostingClassifier[string_labels=True](
+        max_iter=1, min_samples_leaf=1, random_state=2, early_stopping=True,
+        validation_fraction=None, scoring=String("f1_macro"),
+    )
+    _ = model.fit(X, y)
+    assert_true(abs(model.train_score_.unsafe_get(0) - 1.0 / 3.0) < 1e-15)
+    assert_equal(model.train_score_.unsafe_get(1), 1.0)
+
+    var params = model.get_params()
+    params.scoring = String("recall")
+    _ = model.set_params(params)
+    with assert_raises(contains="pos_label"):
+        _ = model.fit(X, y)
+    params.scoring = String("precision_samples")
+    _ = model.set_params(params)
+    with assert_raises(contains="samples averaging requires multilabel targets"):
+        _ = model.fit(X, y)
+    params.scoring = String("")
+    _ = model.set_params(params)
+    with assert_raises(contains="unsupported histogram classification scorer"):
+        _ = model.fit(X, y)
+    assert_equal(model.train_score_.unsafe_get(1), 1.0)
+
+    var single = HistGradientBoostingClassifier(
+        max_iter=1, min_samples_leaf=1, early_stopping=True,
+        validation_fraction=None, scoring=String("f1"),
+    )
+    var y_single = NDArray[DType.float64](Shape(6))
+    for i in range(y_single.size):
+        y_single.unsafe_set(i, -7.0)
+    with assert_raises(contains="pos_label=1"):
+        _ = single.fit(X, y_single)
+
+
 def test_invalid_targets_parameters_and_holdout() raises:
     var X = full[DType.float64](Shape(4, 1), 0.0)
     var y = NDArray[DType.float64](Shape(4))

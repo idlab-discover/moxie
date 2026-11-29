@@ -13,7 +13,9 @@ from moxie._labels import LabelIndex, StringTarget, encode_column
 from moxie._random import RandomState
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.compose._table import ColumnTable
-from moxie.metrics import accuracy_score, balanced_accuracy_score
+from moxie.metrics import (
+    accuracy_score, balanced_accuracy_score, f1_score, precision_score, recall_score,
+)
 from moxie.model_selection import SplitSize, StratifiedShuffleSplit
 from moxie.model_selection._split import _allocate_classes
 
@@ -47,6 +49,21 @@ from .splitting import _SplitOptions
 comptime _Codes = NDArray[DType.int64]
 comptime _ClassWeight = Variant[NoneType, String, Dict[Int64, Float64]]
 comptime _ScoringSampleSize = 10_000
+
+
+def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
+    if scoring in ("loss", "accuracy", "balanced_accuracy", "neg_log_loss", "neg_brier_score"):
+        return (scoring.copy(), "")
+    var parts = scoring.split("_")
+    var metric = String(parts[0])
+    if metric in ("f1", "precision", "recall"):
+        if len(parts) == 1:
+            return (metric^, "binary")
+        if len(parts) == 2:
+            var average = String(parts[1])
+            if average in ("macro", "micro", "samples", "weighted"):
+                return (metric^, average^)
+    raise Error("NotImplementedError: unsupported histogram classification scorer")
 
 
 def _stratified_score_rows(
@@ -512,13 +529,8 @@ struct HistGradientBoostingClassifier[
             raise Error("ValueError: classifier loss must be log_loss")
         Self._check_target(y, X.shape[0])
         var early = _uses_early_stopping(params.early_stopping, X.shape[0])
-        var scoring = params.scoring.or_else("accuracy")
-        if early and scoring not in (
-            "loss", "accuracy", "balanced_accuracy", "neg_log_loss", "neg_brier_score",
-        ):
-            raise Error(
-                "NotImplementedError: unsupported histogram classification scorer"
-            )
+        if early:
+            _ = _stopping_metric(params.scoring.or_else("accuracy"))
         if Bool(X_val) != Bool(y_val) or (sample_weight_val and not X_val):
             raise Error(
                 "ValueError: explicit validation requires both X_val and y_val"
@@ -726,7 +738,10 @@ struct HistGradientBoostingClassifier[
         classes: Self.Classes,
     ) raises:
         ref params = self._params
-        var scoring = params.scoring.or_else("accuracy")
+        var scoring = String("loss")
+        var average = String("")
+        if early:
+            scoring, average = _stopping_metric(params.scoring.or_else("accuracy"))
         var baseline: _Values
         var stages = List[List[_RawTree]]()
         var train_scores = List[Float64]()
@@ -774,7 +789,7 @@ struct HistGradientBoostingClassifier[
         if early and not resume:
             train_scores.append(
                 Self._stopping_score(
-                    scoring, loss, y, raw, weights, train_scoring, classes
+                    scoring, average, loss, y, raw, weights, train_scoring, classes
                 )
             )
         if validation:
@@ -786,7 +801,7 @@ struct HistGradientBoostingClassifier[
                 if not resume:
                     validation_scores.append(
                         Self._stopping_score(
-                            scoring, loss, val_data.y, raw_val,
+                            scoring, average, loss, val_data.y, raw_val,
                             val_data.weights, validation_scoring, classes,
                         )
                     )
@@ -839,14 +854,14 @@ struct HistGradientBoostingClassifier[
             if early:
                 train_scores.append(
                     Self._stopping_score(
-                        scoring, loss, y, raw, weights, train_scoring, classes
+                        scoring, average, loss, y, raw, weights, train_scoring, classes
                     )
                 )
                 if validation:
                     ref val_data = validation.value()
                     validation_scores.append(
                         Self._stopping_score(
-                            scoring, loss, val_data.y, raw_val,
+                            scoring, average, loss, val_data.y, raw_val,
                             val_data.weights, validation_scoring, classes,
                         )
                     )
@@ -931,7 +946,7 @@ struct HistGradientBoostingClassifier[
 
     @staticmethod
     def _stopping_score(
-        scoring: String, loss: _ClassificationLoss, y: _Values, raw: _Values,
+        scoring: String, average: String, loss: _ClassificationLoss, y: _Values, raw: _Values,
         weights: Optional[_Values], data: Optional[_ClassScoringData],
         classes: Self.Classes,
     ) raises -> Float64:
@@ -959,8 +974,35 @@ struct HistGradientBoostingClassifier[
             return balanced_accuracy_score(
                 sample.targets, prediction, sample_weight=sample.weights
             )
-        return accuracy_score(
-            sample.targets, prediction, sample_weight=sample.weights
+        if scoring == "accuracy":
+            return accuracy_score(
+                sample.targets, prediction, sample_weight=sample.weights
+            )
+
+        # A missing positive label stays outside the encoded class range.
+        var positive = Int64(-1)
+        comptime if not Self.string_labels:
+            if average == "binary":
+                ref labels = rebind[NDArray[Self.label_dtype]](classes)
+                for k in range(labels.size):
+                    if labels.unsafe_get(k) == 1:
+                        positive = Int64(k)
+                        break
+        if average == "binary" and loss._n_classes <= 2 and positive == -1:
+            raise Error("ValueError: pos_label=1 must be one of the fitted classes")
+        if scoring == "f1":
+            return f1_score(
+                sample.targets, prediction, average=average, pos_label=positive,
+                sample_weight=sample.weights,
+            )
+        if scoring == "precision":
+            return precision_score(
+                sample.targets, prediction, average=average, pos_label=positive,
+                sample_weight=sample.weights,
+            )
+        return recall_score(
+            sample.targets, prediction, average=average, pos_label=positive,
+            sample_weight=sample.weights,
         )
 
     def _labels(self, raw: _Values) raises -> Self.Prediction:

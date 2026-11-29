@@ -384,6 +384,11 @@ Float32 probabilities to Float64, materializing
 strided views before conversion. Log probabilities and decision values are
 available when the classifier implements the corresponding trait with dense
 Float32 or Float64 outputs.
+Native probability and log-probability methods can also return a list of dense
+Float32 or Float64 matrices. The adapter requires exactly one matrix for
+self-training's single target and returns it as a Float64 array. The default
+`NumericClassifierAdapter(base, read_classes)` infers the native response
+dtype. The `probability_dtype` parameter applies to explicit probability readers.
 The adapter uses the base's `ProbabilityAvailability` trait when it calls the
 native probability method. An explicit probability reader can supply its own
 availability check.
@@ -814,3 +819,7 @@ Run `python families/semi_supervised/tools/parity.py --unscored-classifier`
 to check fit-dependent availability with an explicit probability reader.
 The probability-only fixture checks cloning, refitting with the reader
 disabled, and returning probabilities after fit when the reader is available.
+The Float32 list fixture checks single-output probabilities and log
+probabilities in a pipeline, including class order and clone/refit behavior.
+The oracle allows 1e-7 absolute error for probabilities and 1e-5 for log
+probabilities to account for Float32 response rounding and scaler arithmetic.

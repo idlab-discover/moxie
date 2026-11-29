@@ -108,6 +108,9 @@ The function reads the fitted estimator and returns its owned classes in
 target storage and probability-column order. It must be a non-capturing
 function so clones can retain the reader with the estimator configuration.
 The single-reader constructor uses the shared probability trait. The
+native probability and log-probability paths accept a matrix or a list
+containing one matrix in Float32 or Float64. They use the same widening path
+as explicit Float32 probability readers. The
 two-reader constructor accepts a base with the shared supervised-fit trait
 and a non-capturing reader returning its owned probability matrix. Its
 compile-time `probability_dtype` defaults to Float64 and also accepts

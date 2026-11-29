@@ -113,6 +113,7 @@ from moxie.semi_supervised._self_training import LogProbabilityEstimatorAdapter
 @fieldwise_init
 struct UnscoredClassifier[
     can_predict: Bool = True, dtype: DType = DType.float64, can_score: Bool = False,
+    float32_response_list: Bool = False,
 ](
     SupervisedEstimator, ProbabilityAvailability where can_predict, Copyable,
     LogProbabilityPredictor where can_predict,
@@ -122,7 +123,9 @@ struct UnscoredClassifier[
     comptime Input = Self.Model.Input
     comptime Target = Self.Model.Target
     comptime Prediction = Self.Model.Prediction
-    comptime Probabilities = Self.Model.Probabilities
+    comptime Probabilities = (
+        List[NDArray[DType.float32]] if Self.float32_response_list else Self.Model.Probabilities
+    )
     comptime Params = Self.Model.Params
     comptime SampleWeight = NDArray[DType.float64]
     var model: Self.Model
@@ -157,13 +160,22 @@ struct UnscoredClassifier[
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         # Exercise whether the caller honors availability before delegation.
-        return self.model.predict_proba(X)
+        return Self._probability_output(self.model.predict_proba(X))
 
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where Self.can_predict:
         var result = self.model.predict_proba(X)
         for i in range(result.size):
             result.unsafe_set(i, log(result.unsafe_get(i)))
-        return result^
+        return Self._probability_output(result^)
+
+    @staticmethod
+    def _probability_output(var values: Self.Model.Probabilities) raises -> Self.Probabilities:
+        comptime if Self.float32_response_list:
+            var result = List[NDArray[DType.float32]]()
+            result.append(values.astype[DType.float32]())
+            return rebind_var[Self.Probabilities](result^)
+        else:
+            return rebind_var[Self.Probabilities](values^)
 
     def get_metadata_routing(self) -> FitScoreMetadataRequest where Self.can_score:
         return self.model.get_metadata_routing()
@@ -226,6 +238,10 @@ struct LogOnlyAdapter(LogProbabilityEstimatorAdapter):
         return result^
 
 comptime UnscoredSelfTraining = SelfTrainingClassifier[NumericClassifierAdapter[UnscoredClassifier[]]]
+comptime Float32ListResponseClassifier = UnscoredClassifier[True, DType.float32, float32_response_list=True]
+
+def float32_list_classes(base: Float32ListResponseClassifier) raises -> Float32ListResponseClassifier.Target:
+    return base.model.get_classes()
 
 comptime ProbabilityOnlyClassifier = UnscoredClassifier[False]
 
@@ -389,12 +405,63 @@ def unscored_classifier_cases(training, graph):
     ]
     yield name, '\n'.join(lines)
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
+    yield float32_response_list_case(training, UnscoredClassifier, X, query, targets, refit_targets)
     yield nested_log_only_case(training, LogOnlyClassifier, X, query, targets)
     yield nested_log_only_case(training, LogOnlyClassifier, X, query, targets, independent_native_check=True)
     yield nested_log_only_case(training, LogOnlyWithoutPredict, X, query, targets, can_predict=False)
     yield probability_only_classifier_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets)
     yield nested_float32_probability_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets, refit_targets)
     yield float64_score_weight_case(training, graph, X, query, targets)
+
+
+def float32_response_list_case(training, base, X, query, targets, refit_targets):
+    from sklearn.utils.metaestimators import available_if
+
+    class Float32ResponseClassifier(base):
+        @available_if(lambda self: self.expose_probabilities and hasattr(self, 'model_'))
+        def predict_proba(self, X):
+            return self.model_.predict_proba(X).astype(np.float32)
+
+        @available_if(lambda self: self.expose_probabilities and hasattr(self, 'model_'))
+        def predict_log_proba(self, X):
+            return np.log(self.model_.predict_proba(X)).astype(np.float32)
+
+    X, query = X.astype(np.float32), query.astype(np.float32)
+    model = make_pipeline(StandardScaler(), training.SelfTrainingClassifier(Float32ResponseClassifier()))
+    model.fit(X, targets)
+    refit = sklearn.base.clone(model).fit(X, refit_targets)
+    fitted = model[-1]
+    assert fitted.termination_condition_ == 'all_labeled'
+    name = 'self_training_pipeline_with_float32_response_lists'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, 'float32') + array('query', query, 'float32')
+    lines += [
+        '    var native = Float32ListResponseClassifier(LabelPropagation[DType.float32](gamma=2.0), True)',
+        '    var base = NumericClassifierAdapter(native^, float32_list_classes)',
+        '    var model = SelfTrainingClassifier(base^)',
+        '    var pipe = make_pipeline(StandardScaler[DType.float32](), model^)',
+        '    assert_equal(pipe.has_predict_proba(), False)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = pipe.predict_proba(query)',
+        f'    _ = pipe.fit(X, {ints(targets)})',
+        '    assert_true(pipe.has_predict_proba())',
+        f'    assert_equal(pipe.estimator.get_classes(), {ints(fitted.classes_)})',
+        f'    assert_equal(pipe.estimator.labeled_iter_, {ints(fitted.labeled_iter_)})',
+        f'    assert_equal(pipe.estimator.n_iter_, {fitted.n_iter_})',
+        f'    assert_equal(pipe.estimator.termination_condition_, "{fitted.termination_condition_}")',
+        f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
+    ]
+    lines += check_array('pipe.predict_proba(query)', model.predict_proba(query), 1e-7)
+    lines += check_array('pipe.predict_log_proba(query)', model.predict_log_proba(query), 1e-5)
+    lines += [
+        '    var cloned = pipe.__sklearn_clone__()',
+        '    assert_equal(cloned.has_predict_proba(), False)',
+        f'    _ = cloned.fit(X, {ints(refit_targets)})',
+        f'    assert_equal(cloned.estimator.get_classes(), {ints(refit.classes_)})',
+        f'    assert_equal(cloned.predict(query), {ints(refit.predict(query))})',
+        f'    assert_equal(pipe.estimator.get_classes(), {ints(model.classes_)})',
+    ]
+    lines += check_array('cloned.predict_proba(query)', refit.predict_proba(query), 1e-7)
+    return name, '\n'.join(lines)
 
 
 def float64_score_weight_case(training, graph, X, query, targets):

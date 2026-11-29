@@ -217,10 +217,33 @@ order and keeps labels in their native type. Integer targets accept the `-1`
 sentinel. String labels use `SVC[String]` and `List[Optional[String]]`, with
 `None` for unlabeled rows. For Float32 features, use
 `SVCAdapter[Int, DType.float32]`. Native SVC widens those features to Float64.
-Use a built-in feature kernel. Precomputed Gram matrices require slicing
-both axes during pseudo-labeling, and callable kernels require the separate
-SVC provider API. SVC requires `probability=True` when self-training runs
+Use `SVCAdapter` for built-in feature kernels. Precomputed Gram matrices
+require slicing both axes during pseudo-labeling and are unsupported.
+SVC requires `probability=True` when self-training runs
 a pseudo-labeling iteration or when a caller requests probabilities.
+
+For a callable kernel, pass a native SVC and a provider to
+`CallableSVCAdapter`.
+
+```mojo
+from moxie.semi_supervised import CallableSVCAdapter, SelfTrainingClassifier
+from moxie.svm import SVC
+
+# provider implements KernelProvider and Copyable.
+var svc = SVC[Int](kernel="callable", probability=True, random_state=42)
+var base = CallableSVCAdapter(svc^, provider^)
+var model = SelfTrainingClassifier(base^)
+```
+
+Implement `KernelProvider` from `moxie.svm._contracts`. Its
+`evaluate(query, train)` method returns a dense Float64 matrix with one row
+per query and one column per training sample. The adapter copies the provider
+with the estimator configuration and SVC evaluates the kernel against the
+currently labeled training rows.
+To fit with Float32 features, select
+`CallableSVCAdapter[Int, Provider, DType.float32]`. SVC widens the inputs
+before calling the provider. Labels and scores follow the same contracts as
+`SVCAdapter`.
 
 `get_params` recursively clones estimator configuration into a typed record;
 modify that record and pass it to `set_params`. Dynamic `estimator__parameter`
@@ -273,12 +296,13 @@ the rank-one vector to that list in logical row order, including for strided
 inputs. Score-only adapters without the weight contract raise
 on supplied weights.
 
-`SVCAdapter` and `CalibratedClassifierAdapter` use the wrapped classifier's
-`set_score_request` configuration for routed weights. Set it on the classifier
-before wrapping it. `SVCAdapter` materializes strided Float32 weights before
-widening them to Float64 for SVC. `CalibratedClassifierAdapter` uses Float64
-weights and materializes strided vectors for calibration's linear weight
-access. Calibration requires nonnegative weights with a positive finite sum.
+`SVCAdapter`, `CallableSVCAdapter`, and `CalibratedClassifierAdapter` use
+the wrapped classifier's `set_score_request` configuration for routed
+weights. Set it on the classifier before wrapping it. The SVC adapters
+materialize strided Float32 weights before widening them to Float64.
+`CalibratedClassifierAdapter` uses Float64 weights and materializes strided
+vectors for calibration's linear weight access. Calibration requires
+nonnegative weights with a positive finite sum.
 
 `LogisticRegressionAdapter` accepts explicit score weights and configures
 routed weights on the adapter. Call
@@ -410,8 +434,8 @@ _ = model.fit(X, y)
 ```
 
 `GaussianNBAdapter`, `GraphClassifierAdapter`, `LogisticRegressionAdapter`,
-`CalibratedClassifierAdapter`, and `SVCAdapter` support their respective
-classifier types. Other classifiers can implement the
+`CalibratedClassifierAdapter`, `SVCAdapter`, and `CallableSVCAdapter`
+support their respective classifier types. Other classifiers can implement the
 `ProbabilisticEstimatorAdapter` contract.
 
 ## Exclusions
@@ -455,6 +479,13 @@ tolerance below. This fixture uses LogisticRegression as its base. The gallery's
 SGD composition still depends on the linear-model owner's native SGDClassifier.
 
 ## Numerical agreement
+
+Callable SVC fixtures compare a typed affine kernel with the equivalent
+scikit-learn callable for binary and multiclass targets with both feature dtypes.
+They check class order, predictions, pseudo-labels, termination, refits,
+provider cloning, and weighted scores. Probabilities, log probabilities,
+and decision values use the direct SVC bound of 3e-5 absolute to allow
+for rounding in the Gram matrix, LIBSVM arithmetic, and probability fitting.
 
 Run `python families/semi_supervised/tools/parity.py --named-inputs` from the
 Moxie root environment to include the pandas-backed named estimator fixtures

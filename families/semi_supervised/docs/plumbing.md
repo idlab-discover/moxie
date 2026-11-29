@@ -112,6 +112,10 @@ ordered classes and predictions back to owned integer lists.
 target lists directly. It copies the fitted vocabulary and delegates
 configuration-only cloning to SVC. The focused closure consumes the C-SVM
 owner, the native LIBSVM engine, and their shared trait dependencies.
+`CallableSVCAdapter` owns a copyable `KernelProvider` and delegates to the
+same owner's callable fit and inference overloads. The provider's copy
+semantics must give a configuration clone its own state. SVC owns the
+selected training rows used for later kernel evaluation.
 
 ## Assembly and verification
 

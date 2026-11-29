@@ -948,7 +948,24 @@ def calibrated_numeric_pipeline_cases(training, calibration, nb, *, svc=None):
         yield name, '\n'.join(lines)
 
 
-def direct_svc_cases(training, svc):
+CALLABLE_SVC_PREAMBLE = '''
+from moxie.semi_supervised import CallableSVCAdapter
+from moxie.svm._contracts import Dense, KernelProvider
+
+@fieldwise_init
+struct AffineKernel(KernelProvider, Copyable):
+    var offset: Float64
+
+    def evaluate(self, x: Dense, train: Dense) raises -> Dense:
+        return (x @ train.T()) + self.offset
+'''
+
+
+def affine_kernel(x, train):
+    return x @ train.T + 0.5
+
+
+def direct_svc_cases(training, svc, *, callable_kernel=False):
     rng = np.random.default_rng(DIRECT_SVC_SEED)
     for n_classes in (2, 3):
         centers = [[-3., -1.], [3., -1.], [0., 4.]][:n_classes]
@@ -959,12 +976,26 @@ def direct_svc_cases(training, svc):
         for dtype in ('float64', 'float32'):
             X = features.astype(dtype)
             query = (features[1::3] + .25).astype(dtype)
-            name = f'direct_svc_{n_classes}_{dtype}'
+            kind = 'callable' if callable_kernel else 'direct'
+            name = f'{kind}_svc_{n_classes}_{dtype}'
             lines = [f'@no_inline\ndef {name}() raises:']
             lines += array('X', X, dtype) + array('Q', query, dtype)
+            if callable_kernel:
+                adapter = (
+                    'CallableSVCAdapter[Int, AffineKernel, DType.float32]'
+                    if dtype == 'float32' else 'CallableSVCAdapter'
+                )
+                lines += [
+                    '    var svc = SVC[Int](kernel="callable", probability=True, random_state=42, tol=1e-8)',
+                    '    var provider = AffineKernel(0.5)',
+                    f'    var base = {adapter}(svc^, provider^)',
+                ]
+            else:
+                lines += [
+                    '    var svc = SVC[Int](gamma=.5, probability=True, random_state=42, tol=1e-8)',
+                    f'    var base = SVCAdapter[Int, DType.{dtype}](svc^)',
+                ]
             lines += [
-                '    var svc = SVC[Int](gamma=.5, probability=True, random_state=42, tol=1e-8)',
-                f'    var base = SVCAdapter[Int, DType.{dtype}](svc^)',
                 '    var model = SelfTrainingClassifier(base.copy())',
                 '    with assert_raises():',
                 '        _ = base.classes()',
@@ -972,7 +1003,8 @@ def direct_svc_cases(training, svc):
                 '        _ = model.predict_proba(Q)',
             ]
             model = training.SelfTrainingClassifier(
-                svc(gamma=.5, probability=True, random_state=42, tol=1e-8))
+                svc(kernel=affine_kernel if callable_kernel else 'rbf',
+                    gamma=.5, probability=True, random_state=42, tol=1e-8))
             for threshold, offset in ((.65, 0), (.98, 100)):
                 targets = np.where(y == -1, -1, y + offset)
                 model.set_params(threshold=threshold).fit(X, targets)
@@ -1008,6 +1040,12 @@ def direct_svc_cases(training, svc):
                 '    assert_equal(cloned.threshold, .98)',
                 '    assert_equal(cloned.get_metadata_routing().score.requested_name().value(), "validation_weights")',
             ]
+            if callable_kernel:
+                lines += [
+                    '    assert_equal(cloned.estimator.value().provider.offset, 0.5)',
+                    '    cloned.estimator.value().provider.offset = 2.0',
+                    '    assert_equal(model.estimator.value().provider.offset, 0.5)',
+                ]
             yield name, '\n'.join(lines)
 
 
@@ -1427,6 +1465,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['svc'] = len(cases)
+    for name, code in direct_svc_cases(training, svc, callable_kernel=True):
+        source.append(code)
+        cases.append(name)
+    batches['callable_svc'] = len(cases)
     calibrated_numeric_batches = {
         'calibrated_numeric_pipeline': calibrated_numeric_pipeline_cases(training, calibration, nb),
         'calibrated_numeric_list_pipeline': calibrated_numeric_pipeline_cases(training, calibration, nb, svc=svc),
@@ -1467,9 +1509,11 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'
             if name in calibrated_numeric_batches or name in (
-                'self_training_routing', 'dedicated_self_training_routing', 'svc',
+                'self_training_routing', 'dedicated_self_training_routing', 'svc', 'callable_svc',
             ):
                 imports += 'from numojo import NDArrayStrides\n'
+            if name == 'callable_svc':
+                imports += CALLABLE_SVC_PREAMBLE
             if name in calibrated_numeric_batches:
                 imports += (
                     'from moxie.calibration import CalibratedNumericClassifierCV\n'

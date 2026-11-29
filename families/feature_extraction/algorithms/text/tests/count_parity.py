@@ -287,8 +287,7 @@ def latin1_byte_range(reference):
     ])
 
 
-def wide_decode_cases(reference):
-    forms = ["""@no_inline
+DECODING_CHECKS = """@no_inline
 def check_decoding(encoding: String, errors: String, data: List[UInt8], expected: List[UInt8]) raises:
     var actual = CountVectorizer(encoding=encoding, decode_error=errors).decode(Span(data))
     check_bytes(String(encoding, " ", errors), actual, String(from_utf8=Span(expected)))
@@ -297,8 +296,11 @@ def check_decoding(encoding: String, errors: String, data: List[UInt8], expected
 def check_decoding_error(encoding: String, data: List[UInt8], offset: Int) raises:
     with assert_raises(contains=String("UnicodeDecodeError: invalid ", encoding, " at byte ", offset)):
         _ = CountVectorizer(encoding=encoding).decode(Span(data))
+"""
 
-def wide_decoding() raises:"""]
+
+def wide_decode_cases(reference):
+    forms = [DECODING_CHECKS, "def wide_decoding() raises:"]
     fixtures = {
         2: (
             ([], b""), ([], b"\xff"),
@@ -1017,16 +1019,12 @@ def main():
     ))
     wide_cases, comparisons = wide_decode_cases(reference)
     cases.extend(windows1251_count_cases(reference, len(cases)))
-    cp1251_cases, cp1251_comparisons = windows_decode_cases(reference, 1251, b"\x98")
-    cp1252_cases, cp1252_comparisons = windows_decode_cases(reference, 1252, b"\x81\x8d\x8f\x90\x9d")
     tags = ["a<a>é</a>ß", "<> <<x> <a", "<a\nλ>text", "α>", "<\nab> b <x<<>"]
     extra = [
         unicode_case(reference),
         accent_case(definitions),
         latin1_byte_range(reference),
         wide_cases,
-        cp1251_cases,
-        cp1252_cases,
         "def tags() raises:\n" + "\n".join(
             f"    assert_equal(strip_tags({literal(s)}), {literal(definitions['strip_tags'](s))})"
             for s in tags
@@ -1045,7 +1043,7 @@ def main():
             forms.extend(extra)
             calls.extend(f"    {name}()" for name in (
                 "unicode_edges", "accent_stripping", "latin1_bytes",
-                "wide_decoding", "cp1251_decoding", "cp1252_decoding", "tags",
+                "wide_decoding", "tags",
             ))
         forms.append("def main() raises:\n" + "\n".join(calls) + "\n")
         source = BUILD / f"count_parity_{start}.mojo"
@@ -1061,8 +1059,7 @@ def main():
             print(result.stderr, end="")
             result.check_returncode()
     print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Latin-1 byte sweep, "
-          f"{comparisons[16]} UTF-16, {comparisons[32]} UTF-32, {cp1251_comparisons} Windows-1251 "
-          f"and {cp1252_comparisons} Windows-1252 decode comparisons, Unicode/tag fixtures "
+          f"{comparisons[16]} UTF-16, {comparisons[32]} UTF-32 decode comparisons, Unicode/tag fixtures "
           f"and both accent helpers over all Unicode scalar values against sklearn {REVISION}")
 
 

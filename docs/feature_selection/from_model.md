@@ -255,12 +255,14 @@ their respective models, and `DecisionTreeClassifierImportance` returns a
 single probability matrix.
 
 Classic [`GradientBoostingRegressor`](../../families/ensemble/docs/gradient-boosting-regressor.md)
-uses the same adapter with SelectFromModel, RFE, and RFECV. Keep the default
-finite-input validation. The target and predictions are Float64 arrays even
-when the features are Float32. Fit and score weights use the feature dtype
-at the selector boundary. The adapter widens Float32 weights and preserves
-Float64 importances for thresholding and ranking. SelectFromModel defaults to
-the mean importance and accepts an already fitted adapter with `prefit=True`.
+and [`GradientBoostingClassifier`](../../families/ensemble/docs/gradient-boosting-classifier.md)
+use the same adapter with SelectFromModel, RFE, and RFECV. Keep the default
+finite-input validation. Fit and score weights use the feature dtype at the
+selector boundary. The adapter widens Float32 weights and preserves Float64
+importances for thresholding and ranking. SelectFromModel defaults to the mean
+importance and accepts an already fitted adapter with `prefit=True`.
+
+Regression targets and predictions are Float64 arrays in both feature dtypes.
 
 ```mojo
 from moxie.ensemble import GradientBoostingRegressor
@@ -274,6 +276,28 @@ var selector = RFE(
 )
 _ = selector.fit(X, y)
 var predictions = selector.predict(X)
+```
+
+For classification, the model's label type determines the target, predictions,
+and the owned result of `classes_()`. With string labels, this result is a
+`StringTarget` and `.values()` returns the labels as a list. RFE and RFECV
+forward `predict_proba`, `predict_log_proba`, and `decision_function` using
+the selected columns. SelectFromModel exposes these methods through its fitted
+adapter, which takes the original feature matrix. Integer CV uses stratified
+folds for these classifier adapters.
+
+```mojo
+from moxie.ensemble import GradientBoostingClassifier
+from moxie.feature_selection import DenseFeatureImportance, DenseSupervisedCV, RFECV, SequentialCV
+
+comptime Boosting = GradientBoostingClassifier[DType.float32, string_labels=True]
+comptime Importance = DenseFeatureImportance[Boosting, DType.float32]
+comptime CV = DenseSupervisedCV[Importance, DType.float32]
+var selector = RFECV[CV](
+    Importance(Boosting(n_estimators=20, random_state=7)), cv=SequentialCV(3),
+)
+_ = selector.fit(X, y)  # Float32 features and a StringTarget
+var probabilities = selector.predict_proba(X)
 ```
 
 `DecisionTreeClassifierImportance` supports single-output classification.
@@ -335,10 +359,13 @@ assembled root, run `python families/ensemble/tools/prepare_oracle.py`, then
 with the locked Mojo on PATH. Compare the outputs with
 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 families/ensemble/builds/oracle-env/bin/python tests/feature_selection/parity_forest_importance.py --compare-only`.
 Pass `--generic-only` to both runs to check `DenseFeatureImportance` with a
-decision-tree regressor, forests, and gradient boosting regression.
-Pass `--gradient-boosting-only` to run only the six gradient boosting
-compositions. They cover both feature dtypes, strided fit and score weights,
-prefit and fitted-copy ownership, and three-fold RFECV with two workers.
+decision-tree regressor, forests, and gradient boosting. Pass
+`--gradient-boosting-only` for the boosting compositions or
+`--gradient-boosting-classifier-only` for the six classifier compositions.
+They cover both feature dtypes, strided fit and score weights, prefit and
+fitted-copy ownership, and three-fold RFECV with two workers. Classifier
+checks also cover binary string labels and multiclass Int64 labels, ordered
+classes, probabilities, and decision scores.
 Boosting comparisons use absolute and relative tolerance `1e-12` for
 Float64 reduction-order rounding. Masks, ranks, shapes, and labels are exact.
 Forest comparisons use relative tolerance `2e-6` and absolute tolerance

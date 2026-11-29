@@ -50,14 +50,19 @@ actual = io.parse_results(result.stdout)
 for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "CategoricalNB"):
     model_type = getattr(nb, name)
     io.pinned_code(model_type.fit, NB)
-    frozen_base = model_type().fit(train, train_y)
-    variants = [("", False, np.float64), ("/frozen", True, np.float64)]
-    if name == "GaussianNB":
-        variants.append(("/float32", False, np.float32))
+    variants = [
+        ("", False, np.float64), ("/frozen", True, np.float64),
+        ("/float32", False, np.float32),
+    ]
+    if name != "GaussianNB":
+        variants.append(("/frozen_float32", True, np.float32))
     for method in ("sigmoid", "isotonic"):
         for variant, frozen, dtype in variants:
             case = f"{name}{variant}/{method}"
-            estimator = frozen_module.FrozenEstimator(frozen_base) if frozen else model_type()
+            estimator = model_type()
+            if frozen:
+                frozen_base = estimator.fit(train.astype(dtype), train_y)
+                estimator = frozen_module.FrozenEstimator(frozen_base)
             model = calibration.CalibratedClassifierCV(estimator, method=method, cv=2)
             model.fit(X.astype(dtype), y, sample_weight=weights)
             query_input = query.astype(dtype)
@@ -70,7 +75,7 @@ for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "Cate
                 io.close(native["predictions"], model.predict(query_input), 0, 0, ident)
                 # Sigmoid convergence permits small optimizer differences.
                 tolerance = 1e-7 if method == "sigmoid" else 1e-12
-                if dtype == np.float32:
+                if name == "GaussianNB" and dtype == np.float32:
                     # Gaussian moment accumulation and probability rounding are Float32.
                     tolerance = 3e-5
                 error = io.close(
@@ -78,7 +83,7 @@ for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "Cate
                 )
                 if frozen:
                     io.close(
-                        native["base_probabilities"], frozen_base.predict_proba(query),
+                        native["base_probabilities"], frozen_base.predict_proba(query_input),
                         0, 1e-12, ident,
                     )
                 print(f"PASS {ident} (max calibrated probability error {error:.3g})")

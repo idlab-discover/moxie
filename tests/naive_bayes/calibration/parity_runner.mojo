@@ -114,3 +114,35 @@ def main() raises:
         adapt_classifier(FrozenEstimator(categorical.estimator().copy())),
         "CategoricalNB/frozen", fixture, frozen=True,
     )
+
+    var multinomial32 = adapt_classifier(MultinomialNB[dtype=DType.float32]())
+    compare[float32_features=True](multinomial32.copy(), "MultinomialNB/float32", fixture)
+    multinomial32.fit(train, train_y)
+    compare[float32_features=True](
+        adapt_classifier(FrozenEstimator(multinomial32.estimator().copy())),
+        "MultinomialNB/frozen_float32", fixture, frozen=True,
+    )
+
+    var complement32 = adapt_classifier(ComplementNB[dtype=DType.float32]())
+    compare[float32_features=True](complement32.copy(), "ComplementNB/float32", fixture)
+    complement32.fit(train, train_y)
+    compare[float32_features=True](
+        adapt_classifier(FrozenEstimator(complement32.estimator().copy())),
+        "ComplementNB/frozen_float32", fixture, frozen=True,
+    )
+
+    var bernoulli32 = adapt_classifier(BernoulliNB[dtype=DType.float32]())
+    compare[float32_features=True](bernoulli32.copy(), "BernoulliNB/float32", fixture)
+    bernoulli32.fit(train, train_y)
+    compare[float32_features=True](
+        adapt_classifier(FrozenEstimator(bernoulli32.estimator().copy())),
+        "BernoulliNB/frozen_float32", fixture, frozen=True,
+    )
+
+    var categorical32 = adapt_classifier(CategoricalNB[dtype=DType.float32]())
+    compare[float32_features=True](categorical32.copy(), "CategoricalNB/float32", fixture)
+    categorical32.fit(train, train_y)
+    compare[float32_features=True](
+        adapt_classifier(FrozenEstimator(categorical32.estimator().copy())),
+        "CategoricalNB/frozen_float32", fixture, frozen=True,
+    )

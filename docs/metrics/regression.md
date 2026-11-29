@@ -193,3 +193,54 @@ The Float64 comparisons use absolute and relative tolerances of
 cases to account for widening. The Tweedie cases within `1e-10` of
 powers 1 and 2 use `1e-5` because the general deviance formula subtracts
 large terms there, as in scikit-learn's continuity test.
+
+## Prediction error display
+
+`PredictionErrorDisplay` plots held-out predictions on the horizontal axis.
+The default `kind="residual_vs_predicted"` plots actual minus predicted
+values and draws a zero-residual line. Use `kind="actual_vs_predicted"` to
+plot actual values and draw the identity line with equal scales on both axes.
+
+```mojo
+from moxie.metrics import PredictionErrorDisplay
+
+var display = PredictionErrorDisplay.from_estimator(
+    fitted_regressor, X_test, y_test,
+    kind="actual_vs_predicted", subsample=500, random_state=42,
+)
+display.figure_.value().savefig("prediction-error.svg")
+```
+
+`from_predictions(y_true=..., y_pred=...)` takes numeric NuMojo vectors or
+one-column matrices, including strided views. `from_estimator` uses a fitted
+`RegressorMixin` with dense Float32 or Float64 predictions. Both factories
+render immediately. They keep every row when the sample count is at or
+below the limit. The default limit is 1,000, an integer sets a count, and
+a fraction in `(0, 1)` rounds down to a count. Pass `subsample=None` to
+keep all rows. Sampling uses the shared legacy `RandomState` with replacement,
+matching scikit-learn. Pass an integer seed for repeatable plots or a mutable
+`RandomState` to advance an existing stream.
+
+The display owns Float64 vectors of the plotted rows. To keep all rows and
+choose when to render, construct `PredictionErrorDisplay(y_true=..., y_pred=...)`
+and call `plot(kind=...)`. Plots require equally sized, nonempty vectors and
+finite plotted coordinates. Residual subtraction uses Float64. Each call to
+`plot` replaces `figure_` with a native SVG snapshot that offers `to_svg()`
+and `savefig("path.svg")`. The native figure uses fixed styling and SVG axes
+in place of Matplotlib objects and keyword dictionaries.
+
+After [assembling dependencies](#implementation-and-validation), compile the probe with the
+locked toolchain and run the comparison with pinned scikit-learn and
+Matplotlib installed. The comparison checks displayed points, order,
+reference lines and axis labels. The pixel-coordinate tolerance of
+`1e-9` allows for Float64 least-squares roundoff and SVG decimal conversion.
+The Float32 estimator comparison uses `2e-4` pixels for single-precision
+solver and subtraction differences.
+
+```bash
+mkdir -p builds/metrics/prediction-error-display
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+    tests/metrics/prediction_error_display.mojo -o builds/metrics/prediction-error-display/display
+python tests/metrics/prediction_error_display_parity.py \
+    builds/metrics/prediction-error-display/display builds/metrics/prediction-error-display/svg
+```

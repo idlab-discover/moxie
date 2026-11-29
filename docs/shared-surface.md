@@ -78,9 +78,10 @@ similarity or a typed callback. The [confusion matrix display](metrics/classific
 and the binary [ROC](metrics/ranking.md#roc-curve-display),
 [precision-recall](metrics/ranking.md#precision-recall-display), and
 [DET](metrics/ranking.md#det-curve-display) displays render native SVG from
-predictions or a fitted classifier. Remaining work includes additional
-pairwise distances, silhouette options, multi-curve and cross-validation
-displays, and the prediction-error display.
+predictions or a fitted classifier. The [prediction error display](metrics/regression.md#prediction-error-display)
+plots residuals or actual values against predictions for a single regression
+output. Remaining work includes additional pairwise distances and silhouette
+options, plus multi-curve and cross-validation displays.
 
 ## `sklearn.datasets`
 

@@ -74,6 +74,9 @@
         "moxie.metrics._precision_recall_display": {
           "file": "src/moxie/metrics/_precision_recall_display.mojo"
         },
+        "moxie.metrics._prediction_error_display": {
+          "file": "src/moxie/metrics/_prediction_error_display.mojo"
+        },
         "moxie.metrics._ranking": {
           "file": "src/moxie/metrics/_ranking.mojo"
         },
@@ -827,6 +830,9 @@
             "PrecisionRecallCurve": "moxie.metrics._ranking",
             "PrecisionRecallDisplay": "moxie.metrics._precision_recall_display",
             "PrecisionRecallFigure": "moxie.metrics._precision_recall_display",
+            "PredictionErrorDisplay": "moxie.metrics._prediction_error_display",
+            "PredictionErrorFigure": "moxie.metrics._prediction_error_display",
+            "PredictionErrorSubsample": "moxie.metrics._prediction_error_display",
             "RocCurve": "moxie.metrics._ranking",
             "RocCurveDisplay": "moxie.metrics._roc_display",
             "RocCurveFigure": "moxie.metrics._roc_display",

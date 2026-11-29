@@ -672,7 +672,9 @@ def _feature_hierarchy(
         var may_have_undefined_diagonal = empty_row_pairs or metric.name in (
             "correlation", "seuclidean",
         )
-        var allow_undefined_pair = may_have_undefined_diagonal or (
+        # A Mahalanobis quadratic form can be negative for distinct rows
+        # even when the diagonal is defined.
+        var allow_undefined_pair = may_have_undefined_diagonal or metric.name == "mahalanobis" or (
             nan_euclidean and not isnan(metric.missing_values)
         )
         # Sliced pairwise queries evaluate self-distances that self-queries skip.

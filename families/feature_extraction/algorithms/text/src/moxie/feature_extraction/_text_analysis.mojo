@@ -455,8 +455,8 @@ struct _TokenStep(Copyable, Movable):
     comptime LINE_START = 9
     comptime LINE_END = 10
     comptime GROUP_REPEAT = 11
-    comptime POSITIVE_LOOKAHEAD = 12
-    comptime NEGATIVE_LOOKAHEAD = 13
+    comptime POSITIVE_LOOKAROUND = 12
+    comptime NEGATIVE_LOOKAROUND = 13
 
     var kind: Int
     var characters: _BracketClass
@@ -465,11 +465,13 @@ struct _TokenStep(Copyable, Movable):
     var lazy: Bool
     var ascii_only: Bool
     var branch_offsets: List[Int]
+    var lookbehind_width: Int
 
     def __init__(
         out self, kind: Int, var characters: _BracketClass,
         minimum: Int = 1, maximum: Int = 1, lazy: Bool = False,
         var branch_offsets: List[Int] = [], *, ascii_only: Bool = False,
+        lookbehind_width: Int = 0,
     ):
         self.kind = kind
         self.characters = characters^
@@ -478,6 +480,7 @@ struct _TokenStep(Copyable, Movable):
         self.lazy = lazy
         self.ascii_only = ascii_only
         self.branch_offsets = branch_offsets^
+        self.lookbehind_width = lookbehind_width
 
 
 def _pattern_byte(bytes: Span[UInt8, _], i: Int) -> Int:
@@ -695,16 +698,35 @@ def _take_scoped_flags(bytes: Span[UInt8, _], mut i: Int, inherited: UInt8) rais
     return flags | enabled
 
 
+# Widths count code points. A negative width denotes variable length.
+# Cap fixed widths one above CPython's assertion operand limit so even
+# deeply nested repetitions cannot overflow during parsing.
+comptime _LOOKBEHIND_MAX_WIDTH = 4294967295
+
+
+def _extend_pattern_width(width: Int, atom_width: Int, minimum: Int, maximum: Int) -> Int:
+    if maximum == 0 or atom_width == 0:
+        return width
+    if width < 0 or atom_width < 0 or minimum != maximum:
+        return -1
+    if minimum > (_LOOKBEHIND_MAX_WIDTH - width) // atom_width:
+        return _LOOKBEHIND_MAX_WIDTH + 1
+    return width + minimum * atom_width
+
+
 def _parse_token_group(
     pattern: String, mut i: Int, mut steps: List[_TokenStep], mut has_capture: Bool,
     flags: UInt8, *, require_close: Bool,
-) raises -> Bool:
+) raises -> Tuple[Bool, Int]:
     var bytes = pattern.as_bytes()
     var verbose = (flags & _PATTERN_VERBOSE) != 0
     var ascii_only = (flags & _PATTERN_ASCII) != 0
     var branch_offsets: List[Int] = [len(steps)]
     var branch_consumes = False
     var all_branches_consume = True
+    var branch_width = 0
+    var first_branch_width = 0
+    var equal_widths = True
     while True:
         _skip_pattern_trivia(bytes, i, verbose)
         if i >= len(bytes):
@@ -716,7 +738,8 @@ def _parse_token_group(
             i += 1
             var capture = _pattern_byte(bytes, i) != ord("?")
             var group_flags = flags
-            var lookahead = -1
+            var lookaround = -1
+            var lookbehind = False
             if capture:
                 if has_capture:
                     raise Error("ValueError: More than 1 capturing group in token pattern")
@@ -724,27 +747,40 @@ def _parse_token_group(
                 steps.append(_TokenStep(_TokenStep.CAPTURE_START, empty^))
             else:
                 var prefix = _pattern_byte(bytes, i + 1)
+                if prefix == ord("<"):
+                    lookbehind = True
+                    prefix = _pattern_byte(bytes, i + 2)
+                    if prefix not in (ord("="), ord("!")):
+                        raise Error("ValueError: invalid lookbehind in token_pattern")
                 if prefix == ord("=") or prefix == ord("!"):
-                    lookahead = (
-                        _TokenStep.POSITIVE_LOOKAHEAD if prefix == ord("=")
-                        else _TokenStep.NEGATIVE_LOOKAHEAD
+                    lookaround = (
+                        _TokenStep.POSITIVE_LOOKAROUND if prefix == ord("=")
+                        else _TokenStep.NEGATIVE_LOOKAROUND
                     )
-                    i += 2
+                    i += 3 if lookbehind else 2
                 else:
                     group_flags = _take_scoped_flags(bytes, i, flags)
-            var group_consumes = _parse_token_group(
+            var parsed = _parse_token_group(
                 pattern, i, steps, has_capture, group_flags, require_close=True,
             )
+            var group_consumes, group_width = parsed
             if capture:
                 steps.append(_TokenStep(_TokenStep.CAPTURE_END, _BracketClass(False)))
-            if lookahead >= 0:
+            if lookaround >= 0:
+                if lookbehind and group_width < 0:
+                    raise Error("ValueError: token_pattern lookbehind requires fixed width")
+                if lookbehind and group_width > _LOOKBEHIND_MAX_WIDTH:
+                    raise Error("ValueError: token_pattern lookbehind width is too large")
                 steps.append(_TokenStep(
-                    lookahead, _BracketClass(False), branch_offsets=[group_start],
+                    lookaround, _BracketClass(False), branch_offsets=[group_start],
+                    lookbehind_width=group_width if lookbehind else 0,
                 ))
                 group_consumes = False
+                group_width = 0
             var bounds = _take_quantifier(pattern, i, verbose)
             var minimum, maximum, lazy = bounds
             branch_consumes |= minimum > 0 and group_consumes
+            branch_width = _extend_pattern_width(branch_width, group_width, minimum, maximum)
             if maximum > 1:
                 if minimum != maximum and not group_consumes:
                     raise Error("NotImplementedError: unsupported word token_pattern group repetition")
@@ -768,6 +804,10 @@ def _parse_token_group(
                 raise Error("ValueError: unmatched closing parenthesis in token_pattern")
             break
         elif byte == ord("|"):
+            if len(branch_offsets) == 1:
+                first_branch_width = branch_width
+            equal_widths &= first_branch_width == branch_width
+            branch_width = 0
             branch_offsets.append(len(steps))
             all_branches_consume &= branch_consumes
             branch_consumes = False
@@ -798,6 +838,7 @@ def _parse_token_group(
                 characters = empty^
             var bounds = _take_quantifier(pattern, i, verbose)
             branch_consumes |= bounds[0] > 0
+            branch_width = _extend_pattern_width(branch_width, 1, bounds[0], bounds[1])
             steps.append(_TokenStep(
                 _TokenStep.REPEAT, characters^, bounds[0], bounds[1], bounds[2],
                 ascii_only=ascii_only,
@@ -807,13 +848,15 @@ def _parse_token_group(
             raise Error("ValueError: unterminated group in token_pattern")
         i += 1
     if len(branch_offsets) > 1:
+        if not equal_widths or first_branch_width != branch_width:
+            branch_width = -1
         # The marker follows its branch ranges so reverse evaluation reaches it
         # before any branch, with the group's continuation already computed.
         branch_offsets.append(len(steps))
         steps.append(_TokenStep(
             _TokenStep.ALTERNATIVES, _BracketClass(False), branch_offsets=branch_offsets^,
         ))
-    return all_branches_consume and branch_consumes
+    return (all_branches_consume and branch_consumes, branch_width)
 
 
 struct _TokenMatch(ImplicitlyCopyable, Equatable):
@@ -900,18 +943,21 @@ def _match_token_steps(
     while k > start_step:
         k -= 1
         ref step = steps[k]
-        if step.kind in (_TokenStep.POSITIVE_LOOKAHEAD, _TokenStep.NEGATIVE_LOOKAHEAD):
+        if step.kind in (_TokenStep.POSITIVE_LOOKAROUND, _TokenStep.NEGATIVE_LOOKAROUND):
             var group_start = step.branch_offsets[0]
             # The asserted body chooses its first match independently of
             # the outer suffix and never advances the outer match.
-            var asserted = _empty_matches(end)
-            _match_token_steps(
-                steps, group_start, k, codepoints, boundaries,
-                asserted, current, reachable,
-            )
-            var positive = step.kind == _TokenStep.POSITIVE_LOOKAHEAD
+            var width = step.lookbehind_width
+            var asserted = List[_TokenChoices]()
+            if width <= end:
+                asserted = _empty_matches(end)
+                _match_token_steps(
+                    steps, group_start, k, codepoints, boundaries,
+                    asserted, current, reachable,
+                )
+            var positive = step.kind == _TokenStep.POSITIVE_LOOKAROUND
             for i in range(end + 1):
-                var match_result = asserted[i].first
+                var match_result = asserted[i - width].first if i >= width else _TokenMatch()
                 if (match_result.end >= 0) != positive:
                     suffix[i] = _TokenChoices()
                 elif match_result.capture_start >= 0:

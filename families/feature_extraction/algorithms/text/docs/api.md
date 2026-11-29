@@ -233,6 +233,15 @@ match is empty. On `"abc"`, `(?=([a-z]{2}))` produces `["ab", "bc"]`.
 A successful negative lookahead leaves any capture inside it unmatched,
 which gives an empty token.
 
+Use `(?<=...)` to require a match ending at the current position or
+`(?<!...)` to require that no such match ends there. These lookbehind
+assertions consume no text. Their bodies must have a fixed length in
+Unicode code points. Equal-width alternatives and exact repetition work,
+as in `(?<=ab|éé)\w+`. A variable-width body such as `(?<=a+)`
+raises when building the tokenizer. A positive lookbehind can supply the
+single capture. For example, `(?<=(.))` yields `["é", "😀"]`
+on `"é😀"`.
+
 Use `?`, `{0,1}`, or `{,1}` on a capturing or noncapturing group to make
 it optional. A greedy optional group tries its body before skipping it.
 Append `?` to try skipping it first. For example, `"(ab)?b"` extracts
@@ -259,7 +268,7 @@ backspace. For example, the Mojo string `"[\\u00E9-\\u00EB]+"` matches runs
 of é, ê, and ë. Named Unicode escapes and backreferences raise.
 The default tokenizer scans code points directly. Custom patterns use
 scratch storage proportional to the document's code-point count for each
-level of nested alternation, lookahead or quantified grouping. Group
+level of nested alternation, lookaround or quantified grouping. Group
 repetition reuses that storage for successive passes over the body and stops
 early if another pass would leave all matches unchanged. Variable ranges have
 at most one pass per document code point. Each pass evaluates the body over

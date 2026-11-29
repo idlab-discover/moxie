@@ -611,6 +611,43 @@ def lookahead_count_cases(reference, start):
     ]
 
 
+LOOKBEHIND_DOCS = LOOKAHEAD_DOCS + [
+    "aaab éébb Ééaa", "😀😀𐐀a", "ab: or éé: a\nb",
+]
+INVALID_LOOKBEHIND_PATTERNS = (
+    r"(?<=a+", r"(?<!a", r"(?<a)", r"(?<=(a))(b)",
+    r"(?<=a+)", r"(?<!a|bc)", r"(?<=(?:ab)?c)d",
+    r"(?<=(?:ab){4294967294})",
+)
+
+
+def lookbehind_count_cases(reference, start):
+    for pattern in INVALID_LOOKBEHIND_PATTERNS:
+        try:
+            reference(token_pattern=pattern).build_tokenizer()
+        except (re.PatternError, ValueError, OverflowError):
+            pass
+        else:
+            raise AssertionError(f"Reference accepted invalid lookbehind in {pattern!r}")
+    patterns = (
+        r"(?<=(.))", r"(?<!é).", r"(?<=(a))|a",
+        r"(?<=(?:ab|éé))\w*|c", r"(?<=a{2}|é{2,2}?)b|c",
+        r"(?<=a{0,0}a)b", r"(?<=(?:a*){0}a)b", r"(?<=\b)a",
+        r"(?<=)|a", r"(?<=^)|a", r"(?m)(?<=^a)a*",
+        r"(?<=a(?=b))b", r"(?=(?<=a)b)b", r"(?<=(?<!é)a)b",
+        r"(?<=(?a:\w))(?u:\w)", r"(?x)(?<! ab | éé ) \w+",
+        r"(?<!(a))b|a", r"(?<=(a))b|a", r"(?:(?<=(a))b|é)+",
+        r"(?<=(a)){2}b|é",
+        r"(?<=a{4294967294}b)|é", r"(?<!a{4294967294}b).",
+    )
+    return [
+        mojo_case(start + i, reference, LOOKBEHIND_DOCS, LOOKBEHIND_DOCS[::-1],
+                  inspect=LOOKBEHIND_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(patterns)
+    ]
+
+
 VERBOSE_DOCS = [
     "", "aaa b a", "a # bbb a#b", "猫ab# : cd:", "# # # ", "abbb abc",
     "éé 42 é", "éé\nx # \n𐐀", "a\tb\na\rb", "a\u00a0b", "a  b", "x\ny",
@@ -817,6 +854,7 @@ def main():
     cases.extend(bounded_group_count_cases(reference, len(cases)))
     cases.extend(unbounded_group_count_cases(reference, len(cases)))
     cases.extend(lookahead_count_cases(reference, len(cases)))
+    cases.extend(lookbehind_count_cases(reference, len(cases)))
     cases.extend(verbose_count_cases(reference, len(cases)))
     cases.extend(scoped_flag_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]

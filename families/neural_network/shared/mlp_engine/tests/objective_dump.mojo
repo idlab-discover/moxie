@@ -316,6 +316,23 @@ def dump_bias_gradients() raises:
         print(weighted[1].intercepts[0].unsafe_get(0))
 
 
+def dump_float32_regularized_loss() raises:
+    comptime dtype = DType.float32
+    var params = allocate[dtype](LayerLayout([1, 1, 1, 1]))
+    params.coefs[0].unsafe_set(0, 4096)
+    params.coefs[1].unsafe_set(0, 1)
+    params.coefs[2].unsafe_set(0, 1)
+    var X = zeros[dtype](Shape(3, 1))
+    var y = zeros[dtype](Shape(3, 1))
+    var weights = zeros[dtype](Shape(3))
+    for row in range(3):
+        y.unsafe_set(row, 1)
+        weights.unsafe_set(row, Scalar[dtype](row + 2) / 2)
+    var ordinary = loss_gradient(X, y, params, "identity", "identity", "squared_error", 0.03)
+    var weighted = loss_gradient(X, y, params, "identity", "identity", "squared_error", 0.03, weights)
+    print(ordinary[0], weighted[0])
+
+
 def main() raises:
     check_errors_and_extremes[DType.float32]()
     check_errors_and_extremes[DType.float64]()
@@ -336,4 +353,5 @@ def main() raises:
     dump_binary_loss_reductions[DType.float64]()
     dump_bias_gradients()
     dump_regression_loss_reductions[DType.float64](["squared_error", "poisson"])
-    dump_regression_loss_reductions[DType.float32](["poisson"])
+    dump_regression_loss_reductions[DType.float32](["squared_error", "poisson"])
+    dump_float32_regularized_loss()

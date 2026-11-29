@@ -7,6 +7,7 @@ from std.math import isfinite, isnan, sqrt
 from std.sys import stderr
 from std.utils import Variant
 from moxie.base import (
+    ConfigurableTransformOutput,
     EstimatorTags,
     EstimatorTagsProvider,
     FitTransformer,
@@ -439,6 +440,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     Copyable,
     IsotonicRegressorAPI,
     LabeledTransformer,
+    ConfigurableTransformOutput,
     WeightedSupervisedEstimator,
     EstimatorTagsProvider,
     FitScoreMetadataRequestProvider,
@@ -927,25 +929,38 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         return Self.TransformOutput(self.transform(X))
 
     def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit dense samples and transform them using the selected container."""
+        return self.fit_transform_output(X, y, sample_weight=None)
+
+    def fit_transform_output(
         mut self,
         X: Self.Input,
         y: Optional[Self.Target] = None,
         *,
-        sample_weight: Optional[Self.SampleWeight] = None,
+        sample_weight: Optional[Self.SampleWeight],
     ) raises -> Self.TransformOutput:
-        """Fit dense samples and transform them using the selected container."""
+        """Fit with optional weights and return the selected container."""
         if not y:
             raise Error("ValueError: IsotonicRegression requires y")
         return self.fit_transform_output(X, y.value(), sample_weight=sample_weight)
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Self.Target,
+    ) raises -> Self.TransformOutput:
+        """Fit with a borrowed target and return the selected container."""
+        _ = self.fit(X, y)
+        return self.transform_output(X)
 
     def fit_transform_output(
         mut self,
         X: Self.Input,
         y: Self.Target,
         *,
-        sample_weight: Optional[Self.SampleWeight] = None,
+        sample_weight: Optional[Self.SampleWeight],
     ) raises -> Self.TransformOutput:
-        """Fit with a borrowed target and return the selected container."""
+        """Fit with a borrowed target and optional weights."""
         _ = self.fit(X, y, sample_weight=sample_weight)
         return self.transform_output(X)
 

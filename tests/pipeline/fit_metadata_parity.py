@@ -1,8 +1,9 @@
-"""Compare Pipeline.fit sample-weight requests with pinned scikit-learn."""
+"""Compare Pipeline fit metadata and isotonic output with pinned scikit-learn."""
 
 from inspect import getfile
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 import numpy as np
 from sklearn import clone, config_context
@@ -70,11 +71,36 @@ def check_nested(X, y, scale_weights, model_weights, Pipeline, StandardScaler, I
     return expected
 
 
+def check_selected_output(X, y, Pipeline, StandardScaler, IsotonicRegression):
+    def values(table, rows):
+        assert table.columns.tolist() == ["isotonicregression0"]
+        assert table.dtypes.iloc[0] == X.dtype
+        np.testing.assert_array_equal(table.index, np.arange(rows))
+        return table.to_numpy()
+
+    query = np.array([[2.5], [0.5], [1.5]], dtype=X.dtype)
+    flat = Pipeline([("outer", StandardScaler()), ("model", IsotonicRegression())])
+    expected = {"output_default_training": flat.fit_transform(X, y)}
+    expected["output_flat_table"] = values(
+        flat.set_output(transform="pandas").transform(query), len(query)
+    )
+    tail = Pipeline([("inner", StandardScaler()), ("model", IsotonicRegression())])
+    nested = Pipeline([("outer", StandardScaler()), ("tail", tail)])
+    fresh = clone(nested.set_output(transform="pandas"))
+    expected["output_nested_table_training"] = values(fresh.fit_transform(X, y), len(X))
+    expected["output_nested_table"] = values(
+        fresh.set_output(transform=None).transform(query), len(query)
+    )
+    expected["output_nested_reset"] = fresh.set_output(transform="default").transform(query)
+    return expected
+
+
 def main():
     pipeline_source = "sklearn/pipeline.py"
     scaler_source = "sklearn/preprocessing/_data.py"
     routing_source = "sklearn/utils/_metadata_requests.py"
-    io.verify_reference([pipeline_source, scaler_source, routing_source])
+    output_source = "sklearn/utils/_set_output.py"
+    io.verify_reference([pipeline_source, scaler_source, routing_source, output_source])
     assert Path(getfile(MetadataRouter)).read_bytes() == (io.REFERENCE / routing_source).read_bytes()
     Pipeline = io.load_pinned(pipeline_source).Pipeline
     StandardScaler = io.load_pinned(scaler_source).StandardScaler
@@ -82,7 +108,10 @@ def main():
     sys.modules[reference.__name__] = reference
     IsotonicRegression = reference.IsotonicRegression
     io.pinned_code(Pipeline.fit_transform, pipeline_source)
+    io.pinned_code(Pipeline.set_output, pipeline_source)
+    io.pinned_code(Pipeline.transform, pipeline_source)
     io.pinned_code(StandardScaler.fit, scaler_source)
+    pinned_output = io.load_pinned(output_source)
 
     binary = ROOT / "builds/tests/pipeline/test_pipeline_fit_metadata"
     actual = io.parse_results(io.run(ROOT, binary, capture=True).stdout)
@@ -149,6 +178,12 @@ def main():
             expected.update(check_nested(
                 X, y, scale_weights, model_weights, Pipeline, StandardScaler, IsotonicRegression
             ))
+        # The supporting wheel installs the wrappers when the estimators are defined.
+        with patch("sklearn.utils._set_output._wrap_data_with_container",
+                   pinned_output._wrap_data_with_container):
+            expected.update(check_selected_output(
+                X, y, Pipeline, StandardScaler, IsotonicRegression
+            ))
 
         outputs = actual[np.dtype(dtype).name]
         assert outputs.keys() == expected.keys()
@@ -156,7 +191,7 @@ def main():
             io.close(outputs[name], value, 0, tolerance, name)
             for name, value in expected.items()
         )
-        print(f"PASS: {np.dtype(dtype).name} fit and training transform metadata. "
+        print(f"PASS: {np.dtype(dtype).name} fit metadata and isotonic output. "
               f"Maximum absolute error {largest:.3g}.")
 
 

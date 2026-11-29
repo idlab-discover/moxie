@@ -9,6 +9,7 @@ from moxie.model_selection._split import KFold, SplitLabels, _rows, select_rows
 from moxie._labels import encode_column, StringTarget
 from moxie._random import RandomState
 from std.builtin.sort import sort
+from std.collections import Set
 from std.iter import downcast
 from std.math import isfinite, min, max
 from std.memory import bitcast
@@ -419,6 +420,86 @@ def cross_validate[C: CrossValidator, //, A: DefaultCVAdapter](
     error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
 ) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer, _NamedScorer) and conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
     """Resolve one scorer name and use default fit and score metadata."""
+    return cross_validate[A](
+        estimator, X, y, adapter, scoring=scoring, cv=cv, split_target=split_target^, groups=groups,
+        fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
+def _resolve_cv_scorers[A: CVAdapter](
+    names: List[String],
+) raises -> List[A.Scorer] where conforms_to(A.Scorer, _NamedScorer):
+    if len(names) == 0:
+        raise Error("ValueError: scoring names must be nonempty")
+    var seen = Set[String]()
+    var scorers = List[A.Scorer](capacity=len(names))
+    for name in names:
+        if name in seen:
+            raise Error("ValueError: duplicate metric name '" + name + "'")
+        seen.add(name.copy())
+        scorers.append(A.Scorer(name))
+    return scorers^
+
+
+def cross_validate[A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: List[String], fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
+    var cv: Optional[List[IndexSplit]] = None, return_train_score: Bool = False,
+    return_estimator: Bool = False, return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer, _NamedScorer):
+    """Use registered scorer names as ordered metric labels."""
+    var scorers = _resolve_cv_scorers[A](scoring)
+    return cross_validate[A](
+        estimator, X, y, adapter, scorers^, scoring, cv=cv^,
+        fit_metadata=fit_metadata, score_metadata=score_metadata,
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: List[String], var cv: Optional[List[IndexSplit]] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False, return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer, _NamedScorer) and conforms_to(A.Scorer.Metadata, Defaultable):
+    """Use ordered scorer names and default metadata."""
+    return cross_validate[A](
+        estimator, X, y, adapter, scoring=scoring, cv=cv^,
+        fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[C: CrossValidator, //, A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: List[String], cv: C, fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False, return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer, _NamedScorer) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Use ordered scorer names with splitter-generated folds."""
+    var scorers = _resolve_cv_scorers[A](scoring)
+    return cross_validate[A](
+        estimator, X, y, adapter, scorers^, scoring, cv=cv, split_target=split_target^, groups=groups,
+        fit_metadata=fit_metadata, score_metadata=score_metadata,
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[C: CrossValidator, //, A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: List[String], cv: C, var split_target: Optional[C.Target] = None,
+    groups: Optional[C.Groups] = None, return_train_score: Bool = False,
+    return_estimator: Bool = False, return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer, _NamedScorer) and conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Use ordered scorer names with a splitter and default metadata."""
     return cross_validate[A](
         estimator, X, y, adapter, scoring=scoring, cv=cv, split_target=split_target^, groups=groups,
         fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),

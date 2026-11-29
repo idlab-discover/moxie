@@ -77,14 +77,20 @@ var scores = cross_val_score[Adapter](model, X, y, Adapter(), scoring="precision
 var result = cross_validate[Adapter](
     model, X, y, Adapter(), scoring="precision_macro", return_train_score=True,
 )
+var multi = cross_validate[Adapter](
+    model, X, y, Adapter(), scoring=["recall_macro", "accuracy"],
+)
 ```
 
 The adapter still provides the concrete scorer type and row-selection policy.
 Name lookup checks the registry before generating folds or fitting clones.
 The string overloads accept omitted folds, a fold list, or a splitter, and
 use the same fit and score metadata as the typed scorer overloads.
-`cross_validate` stores a single named scorer under the metric label `"score"`.
-For multiple metrics, supply a typed scorer list with matching metric names.
+`cross_validate` stores a string scorer under the metric label `"score"`.
+A `List[String]` uses the supplied names as labels in list order, including
+for a one-element list. The list must be nonempty and contain distinct registered
+names. It accepts the same fold and metadata options as the string overloads.
+To assign custom metric labels, supply a typed scorer list with matching names.
 
 To check this composition against pinned scikit-learn, assemble the root
 dependency lock and compile the focused fixtures with the locked toolchain.

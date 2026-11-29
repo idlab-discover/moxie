@@ -80,6 +80,66 @@ def check_named_validation(
         )
 
 
+def check_named_multimetric_validation(
+    model: Model, X: Dense, y: Labels, weights: Dense, split_target: NDArray[DType.int64],
+) raises:
+    var adapter = NamedAdapter(classifier=True)
+    var metrics: List[String] = ["recall_macro", "accuracy", "precision_macro"]
+    var folds = adapter.default_cv(X, y)
+    var n_folds = len(folds)
+    var fit_weights = Dense(Shape(weights.size))
+    for row in range(weights.size):
+        fit_weights[Item(row)] = Float64(row % 4 + 1)
+    var defaults = cross_validate[NamedAdapter](
+        model, X, y, adapter, scoring=metrics,
+        return_train_score=True, return_estimator=True, return_indices=True,
+        error_score=ErrorPolicy(True, 0),
+    )
+    var explicit = cross_validate[NamedAdapter](
+        model, X, y, adapter, scoring=metrics, cv=folds^,
+        fit_metadata=fit_weights.copy(), score_metadata=weights.copy(), return_train_score=True,
+    )
+    var splitter = cross_validate[NamedAdapter](
+        model, X, y, adapter, scoring=metrics, cv=StratifiedKFold(5),
+        split_target=split_target.copy(),
+    )
+    var weighted_splitter = cross_validate[NamedAdapter](
+        model, X, y, adapter, scoring=metrics, cv=StratifiedKFold(5),
+        split_target=split_target.copy(), fit_metadata=fit_weights^, score_metadata=weights.copy(),
+    )
+    assert_equal(defaults.scores.metric_names, metrics)
+    assert_equal(explicit.scores.metric_names, metrics)
+    assert_equal(splitter.scores.metric_names, metrics)
+    assert_equal(weighted_splitter.scores.metric_names, metrics)
+    assert_equal(defaults.scores.test_scores.shape, Shape(1, n_folds, len(metrics)))
+    assert_equal(defaults.scores.train_scores.value().shape, defaults.scores.test_scores.shape)
+    assert_equal(len(defaults.estimators.value()), n_folds)
+    assert_equal(len(defaults.indices.value()), n_folds)
+    assert_false(Bool(splitter.scores.train_scores))
+    for fold in range(n_folds):
+        assert_true(defaults.estimators.value()[fold].__sklearn_is_fitted__())
+        for metric in range(len(metrics)):
+            var index = Item(0, fold, metric)
+            assert_equal(defaults.scores.test_scores[index], splitter.scores.test_scores[index])
+            assert_equal(explicit.scores.test_scores[index], weighted_splitter.scores.test_scores[index])
+            print("multi_test_" + metrics[metric], defaults.scores.test_scores[index])
+            print("multi_train_" + metrics[metric], defaults.scores.train_scores.value()[index])
+            print("multi_weighted_test_" + metrics[metric], explicit.scores.test_scores[index])
+            print("multi_weighted_train_" + metrics[metric], explicit.scores.train_scores.value()[index])
+    assert_false(model.__sklearn_is_fitted__())
+
+    var singleton = cross_validate[NamedAdapter](model, X, y, adapter, scoring=["accuracy"])
+    assert_equal(singleton.scores.metric_names, List[String](["accuracy"]))
+    with assert_raises(contains="scoring names must be nonempty"):
+        _ = cross_validate[NamedAdapter](model, X, y, adapter, scoring=List[String]())
+    with assert_raises(contains="duplicate metric name 'recall_macro'"):
+        _ = cross_validate[NamedAdapter](model, X, y, adapter, scoring=["recall_macro", "recall_macro"])
+    with assert_raises(contains="unknown scorer 'missing'"):
+        _ = cross_validate[NamedAdapter](
+            model, X, y, adapter, scoring=["accuracy", "missing"], cv=StratifiedKFold(31),
+        )
+
+
 def main() raises:
     var X = Dense(Shape(30, 2))
     var y = Labels()
@@ -101,6 +161,7 @@ def main() raises:
         print("weighted_cv", scores[Item(fold)])
 
     check_named_validation(model, X, y, weights, array[DType.int64](codes, [30]))
+    check_named_multimetric_validation(model, X, y, weights, array[DType.int64](codes, [30]))
 
     var named = NamedAdapter(classifier=True)
     var metric = "precision_macro"

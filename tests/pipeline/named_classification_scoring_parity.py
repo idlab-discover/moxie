@@ -88,6 +88,10 @@ def main():
         validation = cross_validate(
             model, X, y, scoring="precision_macro", return_train_score=True, error_score="raise",
         )
+        metrics = ["recall_macro", "accuracy", "precision_macro"]
+        multi = cross_validate(
+            model, X, y, scoring=metrics, return_train_score=True, error_score="raise",
+        )
         with sklearn.config_context(enable_metadata_routing=True):
             weighted_model = Pipeline([
                 ("scale", StandardScaler().set_fit_request(sample_weight=False)),
@@ -96,6 +100,15 @@ def main():
             weighted_validation = cross_validate(
                 weighted_model, X, y,
                 scoring=precision.set_score_request(sample_weight="score_weights"),
+                cv=cv, params={"fit_weights": rows % 4 + 1, "score_weights": sample_weight},
+                return_train_score=True, error_score="raise",
+            )
+            weighted_multi = cross_validate(
+                weighted_model, X, y,
+                scoring={
+                    name: get_scorer(name).set_score_request(sample_weight="score_weights")
+                    for name in metrics
+                },
                 cv=cv, params={"fit_weights": rows % 4 + 1, "score_weights": sample_weight},
                 return_train_score=True, error_score="raise",
             )
@@ -114,6 +127,10 @@ def main():
             "best_score": [search.best_score_],
             "refit_score": [search.score(X, y)],
         }
+        for name in metrics:
+            for partition in ("test", "train"):
+                expected[f"multi_{partition}_{name}"] = multi[f"{partition}_{name}"]
+                expected[f"multi_weighted_{partition}_{name}"] = weighted_multi[f"{partition}_{name}"]
     actual = {}
     for line in output(sys.argv[2]):
         key, value = line.split()

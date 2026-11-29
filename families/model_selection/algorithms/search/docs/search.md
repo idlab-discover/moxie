@@ -264,13 +264,30 @@ selected named scorer, not an unrelated default estimator score.
 
 The winner is borrowed through `best_estimator_()`; no fitted copy is fabricated.
 Both searches expose `classes_()` for estimators implementing
-`NumericClassifierClasses` and `n_features_in_()` for estimators implementing
+`ClassifierClasses` and `n_features_in_()` for estimators implementing
 `InputFeatureCount`. These accessors read the refitted winner and raise
-`AttributeError` when there is no refitted winner. `classes_()` returns an
-owned label array or list in fitted class order. Searches also forward the
-metadata traits to generic callers. Numeric class trait conformance requires
-defaultable scorer metadata and a scorer target type matching the estimator's
-target. Read other learned attributes through `best_estimator_()`.
+`AttributeError` when there is no refitted winner. `classes_()` returns
+owned labels in the estimator's target representation and fitted class
+order, including string lists. Searches conform to `ClassifierClasses` for
+generic callers when scorer metadata is defaultable and the scorer target type
+matches the estimator's target. They additionally preserve
+`NumericClassifierClasses` when the winner supports numeric label selection.
+Read other learned attributes through `best_estimator_()`.
+
+The string-label contract is exercised with LDA before fitting, after refitting,
+and with refitting disabled. Run it from the repository root with the locked
+toolchain and the assembled sources in `builds/deps`.
+
+```sh
+search=families/model_selection/algorithms/search
+mojo build -O3 --fp-mode=contract=off -I builds/deps \
+    "$search/tests/class_metadata/runner.mojo" -o builds/search-class-metadata
+python "$search/tests/search_parity.py" --class-metadata builds/search-class-metadata
+```
+
+The oracle compares class order, feature count and refit predictions exactly
+against the pinned scikit-learn search and LDA sources.
+
 Prediction, probability, log-probability, decision, transform, inverse-transform
 and sample-score methods delegate only when the wrapped estimator implements
 the corresponding capability. Delegated inputs must match the estimator's input

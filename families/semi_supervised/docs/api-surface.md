@@ -494,6 +494,13 @@ Self-training needs feature rows for its labeled subsets. The generic adapter
 raises at fit when the base declares precomputed pairwise input, including
 KNN with `metric="precomputed"`.
 
+A native `DecisionTreeClassifier[label_dtype=DType.int64]` also returns a
+list of probability matrices and a list of fitted class vectors. Use the
+same single-output class reader pattern with the tree's target type. Its
+default feature dtype is Float32, so a preceding scaler should be
+`StandardScaler[DType.float32]()`. The adapter preserves the tree's Float64
+probability and log-probability matrices and delegates scoring.
+
 For a native supervised base with probability inference and no `predict`
 method, pass both a class reader and a probability reader to
 `ClassifierAdapter(estimator, read_classes, read_probabilities)`. Both
@@ -586,6 +593,14 @@ match exactly. The probability tolerance is 1e-12 absolute for rounding in
 feature scaling and distance weights. The fixture also checks clone and refit,
 malformed probability lists, and rejection of precomputed distances.
 
+`python families/semi_supervised/tools/parity.py --tree-classifier` checks a
+Float32 pipeline ending in self-training with a multiclass decision tree
+against pinned sklearn. The fixture checks exact classes, probabilities from
+leaf counts, predictions, score and self-training state, including cloning
+and refitting with different classes. Finite log probabilities allow
+1e-12 absolute error for logarithm rounding. Log probabilities for zero
+counts match exactly as negative infinity.
+
 `python families/semi_supervised/tools/parity.py --unscored-classifier`
 checks direct and nested self-training pipelines with a base exposing fit,
 prediction and probabilities. It compares ordered classes, predictions and
@@ -598,6 +613,8 @@ reader returning a strided matrix. They compare classes, pseudo-labels, and
 iteration state exactly. The Float32 case allows 1e-7 absolute error for graph
 affinity and probability rounding and checks cloned fits with different class
 labels.
+This command also checks that a Float64 scorer receives strided Float32
+weights in row order through both direct scoring and a metadata alias.
 
 `python families/semi_supervised/tools/parity.py --integral-labels` checks
 multiclass logistic self-training pipelines with Int, Int32, Int64, and UInt64

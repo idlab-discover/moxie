@@ -94,7 +94,10 @@ struct ClassifierAdapter[
         if conforms_to(Self.E, SupervisedScorer) else NoneType
     )
     comptime _Weight = (
-        List[Float64] if Self._NativeWeight == List[Float64] else NDArray[Self.dtype]
+        List[Float64] if Self._NativeWeight == List[Float64] else (
+            NDArray[DType.float64] if Self._NativeWeight == NDArray[DType.float64]
+            else NDArray[Self.dtype]
+        )
     )
     comptime _LabelDType = (
         Self._declared_label_dtype if Self._typed_integral_labels else (
@@ -245,6 +248,15 @@ struct ClassifierAdapter[
         return Self._labels(self.estimator.predict(X))
 
     @staticmethod
+    def _widen_float32(values: NDArray[DType.float32]) raises -> NDArray[DType.float64]:
+        if values.size > 0 and not (
+            values.is_c_contiguous() or values.is_f_contiguous()
+        ):
+            # NuMojo's dtype cast reads consecutive elements.
+            return values.contiguous().astype[DType.float64]()
+        return values.astype[DType.float64]()
+
+    @staticmethod
     def _response[T: Movable](var values: T) raises -> NDArray[DType.float64]:
         comptime assert (
             T == NDArray[DType.float64] or T == NDArray[DType.float32]
@@ -253,12 +265,7 @@ struct ClassifierAdapter[
             return rebind_var[NDArray[DType.float64]](values^)
         else:
             var response = rebind_var[NDArray[DType.float32]](values^)
-            if response.size > 0 and not (
-                response.is_c_contiguous() or response.is_f_contiguous()
-            ):
-                # NuMojo's dtype cast reads consecutive elements.
-                response = response.contiguous()
-            return response.astype[DType.float64]()
+            return Self._widen_float32(response)
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         return Self._response(self._read_probabilities(self.estimator, X))
@@ -315,6 +322,13 @@ struct ClassifierAdapter[
             ref weights = rebind[NDArray[Self.dtype]](sample_weight.value())
             return self._score(
                 X, y, Optional(rebind_var[Self._Weight](score_weight_list(weights)))
+            )
+        elif Self.dtype == DType.float32 and Self._Weight == NDArray[DType.float64]:
+            if not sample_weight:
+                return self.score(X, y)
+            ref weights = rebind[NDArray[DType.float32]](sample_weight.value())
+            return self._score(
+                X, y, Optional(rebind_var[Self._Weight](Self._widen_float32(weights)))
             )
         else:
             return self._score(X, y, rebind[Optional[Self._Weight]](sample_weight))

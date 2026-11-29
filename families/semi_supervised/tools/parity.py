@@ -207,12 +207,12 @@ def bernoulli_self_training_case(training, nb):
     return name, '\n'.join(lines)
 
 
-def string_classifier_adapter_case(training, lda):
-    name = 'classifier_adapter_string_lda'
-    X = np.array([[0.], [.2], [2.], [2.2], [.1], [2.1], [1.1]])
+def string_classifier_adapter_case(training, estimator, name, adapter, dtype, tolerance):
+    # The last row is close to the decision boundary with confidence below .9.
+    X = np.array([[0.], [.2], [2.], [2.2], [.1], [2.1], [1.102]], dtype=dtype)
     y = np.array(['z', 'z', '-1', '-1', -1, -1, -1], dtype=object)
-    truth = ['z', 'z', '-1', '-1', 'z', '-1', '-1']
-    model = training.SelfTrainingClassifier(lda(), threshold=.9).fit(X, y)
+    truth = ['z', 'z', '-1', '-1', 'z', '-1', 'z']
+    model = training.SelfTrainingClassifier(estimator, threshold=.9).fit(X, y)
     assert model.labeled_iter_.tolist() == [0, 0, 0, 0, 1, 1, -1]
 
     def strings(values):
@@ -224,12 +224,8 @@ def string_classifier_adapter_case(training, lda):
             for value in values
         ) + ']'
 
-    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
-    lines += [
-        '    comptime Estimator = LinearDiscriminantAnalysis[DType.float64, String]',
-        '    def read_classes(estimator: Estimator) -> List[String]:',
-        '        return estimator.classes_.copy()',
-        '    var base = ClassifierAdapter(Estimator(), read_classes)',
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
+    lines += adapter + [
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = base.classes()',
         '    var model = SelfTrainingClassifier(base^, threshold=.9)',
@@ -242,14 +238,16 @@ def string_classifier_adapter_case(training, lda):
         f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
         f'    assert_equal(model.predict(X), {strings(model.predict(X))})',
         f'    assert_equal(model.score(X, {strings(truth)}), {literal(model.score(X, truth))})',
+        '    var classes = model.estimator_.value().classes()',
+        '    classes[0] = "changed"',
+        f'    assert_equal(model.estimator_.value().classes(), {strings(model.classes_)})',
     ]
     for i, label in enumerate(model.transduction_):
         if label == -1:
             lines.append(f'    assert_true(not model.transduction_[{i}])')
         else:
             lines.append(f'    assert_equal(model.transduction_[{i}].value(), {json.dumps(label)})')
-    lines += check_array('model.predict_proba(X)', model.predict_proba(X),
-                         LDA_PROBABILITY_TOLERANCE)
+    lines += check_array('model.predict_proba(X)', model.predict_proba(X), tolerance)
     lines += [
         '    var cloned = model.__sklearn_clone__()',
         '    assert_true(not cloned.__sklearn_is_fitted__())',
@@ -975,11 +973,30 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             training, lda(), 'NumericClassifierAdapter(LinearDiscriminantAnalysis())',
             'numeric_adapter_iris_lda', LDA_PROBABILITY_TOLERANCE,
         ),
-        string_classifier_adapter_case(training, lda),
+        string_classifier_adapter_case(
+            training, lda(), 'classifier_adapter_string_lda', [
+                '    comptime Estimator = LinearDiscriminantAnalysis[DType.float64, String]',
+                '    def read_classes(estimator: Estimator) -> List[String]:',
+                '        return estimator.classes_.copy()',
+                '    var base = ClassifierAdapter(Estimator(), read_classes)',
+            ], 'float64', LDA_PROBABILITY_TOLERANCE,
+        ),
     ]:
         source.append(code)
         cases.append(name)
     batches['self_training'] = len(cases)
+    for dtype, tolerance in (('float64', 2e-9), ('float32', 5e-5)):
+        name, code = string_classifier_adapter_case(
+            training, make_pipeline(StandardScaler(), nb.GaussianNB()),
+            f'classifier_adapter_string_pipeline_{dtype}', [
+                f'    var scaler = StandardScaler[DType.{dtype}]()',
+                f'    var classifier = GaussianNB[StringDomain, DType.{dtype}]()',
+                '    var base = ClassifierAdapter(make_pipeline(scaler^, classifier^))',
+            ], dtype, tolerance,
+        )
+        source.append(code)
+        cases.append(name)
+    batches['pipeline_base'] = len(cases)
     for name, code in (*calibrated_svc_cases(training, calibration, svc), *direct_svc_cases(training, svc)):
         source.append(code)
         cases.append(name)
@@ -1003,8 +1020,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             imports = (
                 '\nfrom moxie.pipeline import make_pipeline\n'
                 'from moxie.preprocessing import StandardScaler\n'
-                if name == 'graph_routing' else ''
+                if name in ('graph_routing', 'pipeline_base') else ''
             )
+            if name == 'pipeline_base':
+                imports += 'from moxie.naive_bayes import StringDomain\n'
             result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)
             if result.returncode:

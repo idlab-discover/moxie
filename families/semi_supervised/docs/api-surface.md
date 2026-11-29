@@ -250,8 +250,8 @@ and `GridSearchCV`. Search takes a typed parameter callback that can update
 checks Pipeline, explicit KFold scores and threshold search against sklearn.
 
 Use `ClassifierAdapter` for a native classifier that implements
-`NumericClassifierClasses` and `ProbabilityPredictor`, such as logistic regression
-or linear discriminant analysis:
+`ClassifierClasses` and `ProbabilityPredictor`, such as logistic regression
+or integer-label linear discriminant analysis.
 
 ```mojo
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
@@ -262,8 +262,9 @@ var model = SelfTrainingClassifier[type_of(base)](base^)
 _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
-The adapter accepts dense Float32 or Float64 features and list targets, or
-rank-one `NDArray[DType.int64]` targets for integer labels. The adapter uses
+The adapter accepts dense Float32 or Float64 features. Its base may use list
+targets, rank-one `NDArray[DType.int64]` targets for integer labels, or
+rank-one `StringTarget` targets for string labels. The adapter uses
 `get_classes()` to preserve probability-column order. It returns predictions
 as a list of labels and widens Float32 probabilities to Float64, materializing
 strided views before conversion. Score delegates to the classifier without
@@ -273,6 +274,23 @@ outputs.
 The adapter can pass an empty optional weight in the feature array type or
 `List[Float64]`, depending on the base classifier's score signature.
 `NumericClassifierAdapter` selects the integer-label specialization.
+
+The base can also be a pipeline whose final estimator exposes probabilities
+and ordered classes. For example, this pipeline scales the currently labeled
+rows on each fit before training a GaussianNB with string labels.
+
+```mojo
+from moxie.naive_bayes import GaussianNB, StringDomain
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from moxie.semi_supervised import ClassifierAdapter, SelfTrainingClassifier
+
+# X has five Float64 feature rows.
+var estimator = make_pipeline(StandardScaler(), GaussianNB[StringDomain]())
+var model = SelfTrainingClassifier(ClassifierAdapter(estimator^))
+var y: List[Optional[String]] = [String("z"), String("z"), String("-1"), String("-1"), None]
+_ = model.fit(X, y)
+```
 
 For a classifier that implements `ClassifierMixin` and `ProbabilityPredictor`
 and exposes its classes directly, pass a non-capturing class reader. The reader
@@ -292,7 +310,7 @@ var model = SelfTrainingClassifier[type_of(base)](base^)
 _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
-The adapter infers `String` from a `List[String]` target. Use
+The adapter infers `String` from a `List[String]` or `StringTarget` target. Use
 `List[Optional[String]]` to fit the self-training wrapper. `None` denotes an
 unlabeled row, so the string `"-1"` can be used as a class label.
 
@@ -363,6 +381,11 @@ The BernoulliNB composition checks Float64 probabilities and log probabilities
 within 2e-9 absolute to allow for differences in log normalization and
 reduction order. Learned labels, iterations, predictions, and score match
 the pinned oracle on the fixture.
+
+The scaled GaussianNB pipelines check string class order, pseudo-labels,
+iteration counts, termination, predictions, and score against the pinned oracle
+for both feature dtypes. Probabilities use the GaussianNB tolerances above.
+The fixtures also check class-list ownership, cloning, and named-table refits.
 
 The calibrated SVC composition checks probabilities to an absolute tolerance
 of 3e-5 for the binary and multiclass Float64 fixtures, allowing for

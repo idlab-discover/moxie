@@ -390,6 +390,20 @@ def test_token_pattern_lookbehind() raises:
         _ = CountVectorizer(token_pattern="(?<=(?:ab){4294967294})").build_tokenizer()
 
 
+def test_token_pattern_atomic_groups() raises:
+    var commit = CountVectorizer(token_pattern="(?>ab|a)b").build_tokenizer()
+    assert_equal(commit("ab abb"), ["abb"])
+    var capture = CountVectorizer(token_pattern="(?>((?:a|é)+))b").build_tokenizer()
+    assert_equal(capture("aéb aa ab"), ["aé", "a"])
+    var retry = CountVectorizer(token_pattern="(?>|a)b??").build_tokenizer()
+    assert_equal(retry("ab"), ["", "", "b", ""])
+    var repeated = CountVectorizer(token_pattern="(?>(?:(a)|é)){2,3}").build_tokenizer()
+    assert_equal(repeated("aé éa éé"), ["a", "a", ""])
+    for pattern in ["(?>ab", "(?>(a))(b)"]:
+        with assert_raises(contains="token"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_verbose_token_patterns() raises:
     var tokenize = CountVectorizer(
         token_pattern="(?x) # enable ASCII classes\n (?a) ([\\w# ] +?) \\s* :",
@@ -665,6 +679,7 @@ def main() raises:
     test_unbounded_group_repetition()
     test_token_pattern_lookahead()
     test_token_pattern_lookbehind()
+    test_token_pattern_atomic_groups()
     test_verbose_token_patterns()
     test_scoped_token_pattern_flags()
     test_position_assertions()

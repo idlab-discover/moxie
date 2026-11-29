@@ -60,6 +60,33 @@ own stream. Explicit `random_state=mutable_rng` overloads borrow and advance the
 provided stream; use the same stream for subsequent calls. Default-stream calls
 use the shared process RNG. Builds disable floating-point contraction.
 
+## Native persistence
+
+```mojo
+from moxie.cluster import MiniBatchKMeans, MiniBatchKMeansSchema
+from moxie.serialization import load_model, save_model
+
+var model = MiniBatchKMeans(2, random_state=42)
+_ = model.partial_fit(X)
+save_model[MiniBatchKMeansSchema](model, "minibatch.moxie")
+var restored = load_model[MiniBatchKMeansSchema]("minibatch.moxie")
+_ = restored.partial_fit(next_batch)
+```
+
+Use `MiniBatchKMeansSchema[DType.float32]` for Float32 models. The experimental
+archive restores fitted and unfitted models without training. It keeps current
+constructor settings independent of the learned state and restores arrays in
+owned contiguous storage. Learned labels retain the cluster range of the update
+that produced them, including after a labels-disabled refit. Configuration
+validation still runs at fit time.
+
+An estimator's owned partial-fit stream resumes from its saved MT19937 state.
+For models using a caller-supplied stream, pass that stream at its current
+position when continuing. Models using the process-wide stream continue using
+the active process stream. Loading does not seed or advance that stream.
+The loader checks fitted dimensions, label ranges, finite centers and counts,
+and the state needed to resume updates.
+
 ## Scope and validation
 
 Dense finite inputs only; no sparse conversion, callable initialization,
@@ -89,11 +116,12 @@ Run `pixi run build`, `pixi run test`, and `pixi run parity` at the family root.
 The differential suite uses unedited Python method bodies and compiled Cython
 kernels from local sklearn revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
 The test harness supplies dense validation plumbing; Python decorators and sparse
-paths are outside this comparison. Incremental batch states and fit prefixes
-compare centers, cumulative counts, labels, complete MT19937 state, step counts,
-reassignment clocks, smoothed inertia, and stopping decisions. Labels, RNG and
-integer state compare exactly. Unit/integer-weight counts compare exactly;
-fractional-weight counts allow four dtype epsilons of relative error.
+paths are outside this comparison. The driver restores the archive after each
+fit or partial fit before taking its comparison snapshot. Incremental batch
+states and fit prefixes compare centers, cumulative counts, labels, complete
+MT19937 state, step counts, reassignment clocks, smoothed inertia, and stopping
+decisions. Labels, RNG, integer state and unit/integer-weight counts compare exactly.
+Fractional-weight counts allow four dtype epsilons of relative error.
 Centers/inertia allow Float32 rtol 4e-5 and atol
 2e-6, Float64 rtol 2e-12 and atol 2e-13 for reduction order. Raw reports are stored
 in ignored `builds/minibatch-parity.json`.

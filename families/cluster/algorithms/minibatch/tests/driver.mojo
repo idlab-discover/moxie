@@ -1,7 +1,7 @@
 import numojo as nm
 from std.sys import argv
 from std.math import min
-from moxie.cluster import MiniBatchKMeans
+from moxie.cluster import MiniBatchKMeans, MiniBatchKMeansSchema
 from moxie.cluster._kmeans import KMeansInit, KMeansNInit
 from moxie._random import RandomState
 from moxie.cluster._centroid_selection import count_order
@@ -52,6 +52,7 @@ def run[dtype: DType]() raises:
     var n_init = KMeansNInit()
     if runs: n_init = KMeansNInit(runs)
     var model = MiniBatchKMeans[dtype](k, init=init^, n_init=n_init^, max_iter=maximum, batch_size=batch, tol=tolerance, init_size=init_size, max_no_improvement=patience, reassignment_ratio=ratio, compute_labels=labels, random_state=seed)
+    comptime Schema = MiniBatchKMeansSchema[dtype]
     var rng = RandomState(seed)
     if mode == "init":
         model._validate_params(x)
@@ -62,6 +63,7 @@ def run[dtype: DType]() raises:
             snapshot(model, rng)
     elif mode == "fit":
         _ = model.fit(x, random_state=rng, sample_weight=w.view())
+        model = Schema.decode(Schema.encode(model))
         snapshot(model, rng)
     elif mode == "prefix":
         # Refit from the same RNG for each prefix to inspect every fit update.
@@ -71,6 +73,7 @@ def run[dtype: DType]() raises:
             model.params.max_iter = step
             # Prefixes use n == effective batch; each epoch is one step.
             _ = model.fit(x, random_state=local, sample_weight=w.view())
+            model = Schema.decode(Schema.encode(model))
             snapshot(model, local)
     else:
         for step in range(maximum):
@@ -83,9 +86,11 @@ def run[dtype: DType]() raises:
                 weights.unsafe_set(i, w.item(row))
             if mode == "internal":
                 _ = model.partial_fit(data, sample_weight=weights.view())
+                model = Schema.decode(Schema.encode(model))
                 snapshot(model, model._random_state.value())
             else:
                 _ = model.partial_fit(data, random_state=rng, sample_weight=weights.view())
+                model = Schema.decode(Schema.encode(model))
                 snapshot(model, rng)
 
 

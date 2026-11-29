@@ -45,6 +45,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
     var n_steps_: Int
     var n_features_in_: Int
     var _counts: Self.Input
+    var _label_cluster_count: Int
     var _state: FittedState
     var _random_state: Optional[RandomState]
     var _uses_global_rng: Bool
@@ -63,6 +64,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
         self.cluster_centers_ = nm.zeros[Self.dtype](nm.Shape(0, 0))
         self.labels_ = nm.zeros[DType.int64](nm.Shape(0))
         self._counts = nm.zeros[Self.dtype](nm.Shape(0))
+        self._label_cluster_count = 0
         self.inertia_ = None
         self.n_iter_ = None
         self.n_steps_ = 0
@@ -296,6 +298,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
     def _label(mut self, X: Self.Input, weights: Self.Input) raises:
         var result = assign(X, self.cluster_centers_, weights)
         self.labels_ = result.labels.view()
+        self._label_cluster_count = self.cluster_centers_.shape[0]
         self.inertia_ = result.inertia
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:

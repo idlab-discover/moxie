@@ -15,6 +15,7 @@
       "k_means": "moxie.cluster._kmeans",
       "kmeans_plusplus": "moxie.cluster._kmeans",
       "MiniBatchKMeans": "moxie.cluster._mini_batch_kmeans",
+      "MiniBatchKMeansSchema": "moxie.cluster._mini_batch_serialization",
       "BisectingKMeans": "moxie.cluster._bisect_k_means",
       "HDBSCAN": "moxie.cluster._hdbscan",
       "DBSCAN": "moxie.cluster._dbscan",

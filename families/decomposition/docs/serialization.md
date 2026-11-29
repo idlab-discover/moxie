@@ -18,6 +18,7 @@ compile time. The schema dtype defaults to Float64.
 | LatentDirichletAllocation | `LatentDirichletAllocationSchema` |
 | SparseCoder | `SparseCoderSchema` |
 | DictionaryLearning | `DictionaryLearningSchema` |
+| MiniBatchDictionaryLearning | `MiniBatchDictionaryLearningSchema` |
 | SparsePCA | `SparsePCASchema` |
 | MiniBatchSparsePCA | `MiniBatchSparsePCASchema` |
 
@@ -69,6 +70,13 @@ zero-iteration fits. Optional `code_init` and `dict_init` arrays must be finite,
 nonempty matrices and are stored in logical row order as configuration. Clear
 `callback` before saving and assign a Mojo function to the restored model to use
 it on a future fit.
+MiniBatchDictionaryLearning stores the atoms, step and epoch counts, fitted
+solver, sufficient statistics, and owned MT19937 stream, including any cached
+normal. The restored model can continue `partial_fit` after ordinary fit,
+zero-iteration fit, or earlier partial fits. The current seed and fit solver
+remain configuration for the next ordinary fit. The optional `dict_init`
+is stored in logical row order and can have zero rows. Clear `callback` before
+saving and reattach the Mojo function after loading if a future fit needs it.
 SparsePCA and MiniBatchSparsePCA preserve the fitted mean, loadings,
 component count, feature count and iteration count, including fits with zero
 iterations. SparsePCA also stores its Float64 objective history and optional
@@ -91,12 +99,15 @@ pixi run python families/decomposition/tools/family.py serialization-check
 
 It checks raw file round trips, resumption, strided learned arrays and invalid
 state. The differential drivers pass restored models through the pinned
-scikit-learn comparisons. The IncrementalPCA, MiniBatchNMF and
-LatentDirichletAllocation drivers also restore state between partial-fit
-batches. Use `MOXIE_ESTIMATORS=sparse_pca` for the two SparsePCA schemas'
+scikit-learn comparisons. The IncrementalPCA, MiniBatchNMF,
+LatentDirichletAllocation and MiniBatchDictionaryLearning drivers also
+restore state between partial-fit batches.
+Use `MOXIE_ESTIMATORS=sparse_pca` for the two SparsePCA schemas'
 file contracts and pinned differential checks of restored models.
 Use `MOXIE_ESTIMATORS=dictionary` for the DictionaryLearning file contracts and
 the pinned comparison of restored estimators.
+Use `MOXIE_ESTIMATORS=online_dictionary` for MiniBatchDictionaryLearning file
+and continuation contracts and the pinned comparison, including atom resampling.
 Set `MOXIE_ESTIMATORS` to a
 comma-separated list of supported estimator names to select the differential
 runs.

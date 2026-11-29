@@ -50,6 +50,8 @@ limits.
 
 Runtime PCA, IncrementalPCA, TruncatedSVD, FactorAnalysis, FastICA, KernelPCA,
 NMF, MiniBatchNMF, LatentDirichletAllocation, SparseCoder, DictionaryLearning,
-SparsePCA and MiniBatchSparsePCA support fitted and unfitted native model files.
+MiniBatchDictionaryLearning, SparsePCA and MiniBatchSparsePCA support fitted and
+unfitted native model files.
 See [persistence](serialization.md) for the supported dtypes, schema selection,
-and resuming IncrementalPCA, MiniBatchNMF and LatentDirichletAllocation.
+and resuming IncrementalPCA, MiniBatchNMF, LatentDirichletAllocation and
+MiniBatchDictionaryLearning.

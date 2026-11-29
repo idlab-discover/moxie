@@ -70,6 +70,12 @@ Float64 measured before the update. The callback runs after the stopping
 check. A callback error aborts the fit before publishing its new state.
 `partial_fit` runs one update without stopping checks or a callback.
 
+Save with `MiniBatchDictionaryLearningSchema` from
+`moxie.decomposition_serialization`. The restored model can continue
+`partial_fit` from its saved statistics and random stream. Clear `callback`
+before saving and reattach it after loading if needed for a future `fit`.
+See the [model file guide](serialization.md) for schema selection.
+
 ## Numerical operations and validation
 
 Online fitting reuses the batch [dictionary atom update](dictionary.md),

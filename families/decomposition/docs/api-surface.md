@@ -42,6 +42,14 @@ pass a `DenseUnsupervisedSearchAdapter[PCA[dtype], dtype, Int]` to
 `n_components` and rejects unknown keys. Call `search.fit(X, None)` to
 fit without targets. The adapter defaults to the estimator's own `score(X)`
 and five unshuffled folds.
+
+Pass a configured splitter directly to targetless scoring. For example,
+`cross_val_score(fa, X, cv=GroupKFold(3), groups=group_ids.copy())` scores
+FactorAnalysis on held-out groups. Import `GroupKFold` from
+`moxie.model_selection` and pass group IDs as a rank-one Int64 NuMojo array.
+To stratify folds while keeping PCA fitting targetless, pass
+`cv=StratifiedKFold(3), split_target=labels.copy()` with Int64 labels.
+
 `tests/test_composition.mojo` covers PCA regression/classification
 pipelines, a PCA + TruncatedSVD union, clone with nested `set_params`, and the
 PCA/FactorAnalysis log-likelihood `cross_val_score` from
@@ -65,6 +73,7 @@ From the repository root, run
 to compile the composition contracts and compare targetless CV and grid
 search for standalone PCA and the three-step PCA pipeline against pinned
 scikit-learn. The checks cover default, integer and explicit folds,
+configured shuffled, grouped and stratified splitters,
 candidate order and ranking, fitted-state isolation and refitting the best
 PCA rank on all rows. Score and transform comparisons
 allow relative and absolute differences of `3e-4` for Float32 and `2e-8`

@@ -5,12 +5,13 @@ from moxie.decomposition import FactorAnalysis, LatentDirichletAllocation, PCA
 from moxie.decomposition._pca import ComponentCount
 from moxie.model_selection import (
     DenseUnsupervisedAdapter, DenseUnsupervisedSearchAdapter, ErrorPolicy,
-    GridSearchCV, IndexSplit, cross_val_score, cross_validate,
+    GridSearchCV, GroupKFold, IndexArray, IndexSplit, KFold, StratifiedKFold,
+    cross_val_score, cross_validate,
 )
 from moxie.neighbors import KernelDensity
 from moxie.pipeline import UnsupervisedPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
-from numojo import NDArray, Shape, zeros
+from numojo import Item, NDArray, Shape, zeros
 from decomposition_testing import emit, emit_scalar, read_matrix
 
 
@@ -88,6 +89,9 @@ def evaluate_pipeline_search[dtype: DType](X: NDArray[dtype]) raises:
         PCA[dtype](2, svd_solver="full"),
     )
     emit("pipeline_cv", cross_val_score(model, X))
+    emit("pipeline_shuffled_cv", cross_val_score(
+        model, X, cv=KFold(4, shuffle=True, random_state=42),
+    ))
     var grid = Dict[String, List[Int]]()
     grid["pca__n_components"] = [3, 1, 2]
     var search = GridSearchCV[Adapter](
@@ -145,7 +149,24 @@ def evaluate[dtype: DType](X: NDArray[dtype]) raises:
     assert_equal(detailed.estimators.value()[0].n_samples_, X.shape[0] - folds[3].test.size)
     assert_equal(detailed.indices.value()[0].test.item(0), folds[3].test.item(0))
 
-    emit("fa", cross_val_score(FactorAnalysis[dtype](2, svd_method="lapack"), X))
+    var fa = FactorAnalysis[dtype](2, svd_method="lapack")
+    emit("fa", cross_val_score(fa, X))
+    var groups = IndexArray(Shape(X.shape[0]))
+    for row in range(groups.size):
+        groups[Item(row)] = Int64(row % 6)
+    emit("fa_grouped", cross_val_score(fa, X, cv=GroupKFold(3), groups=groups.copy()))
+    emit("pca_stratified", cross_val_score(
+        model, X, cv=StratifiedKFold(3), split_target=groups.copy(),
+    ))
+    assert_false(fa.__sklearn_is_fitted__())
+    assert_equal(model.score(X), previous_score)
+    with assert_raises(contains="groups are required"):
+        _ = cross_val_score(fa, X, cv=GroupKFold(3), error_score=ErrorPolicy(False, 0))
+    with assert_raises(contains="n_components"):
+        _ = cross_val_score(
+            PCA[dtype](X.shape[1] + 1, svd_solver="full"), X, cv=KFold(3),
+            error_score=ErrorPolicy(True, 0),
+        )
     emit("lda", cross_val_score(
         LatentDirichletAllocation[dtype](n_components=2, random_state=0, max_iter=3), X, cv=3,
     ))

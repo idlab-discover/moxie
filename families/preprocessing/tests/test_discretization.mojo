@@ -2,7 +2,7 @@
 from numojo import NDArray, Shape, zeros
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose._table import ColumnTable
 from moxie._random import RandomState
 from moxie.preprocessing import Preprocessor, KBinsDiscretizer
@@ -53,8 +53,8 @@ def test_params_and_clone() raises:
     _ = fresh.set_params(KBinsDiscretizerParams(5, None, "onehot-dense", "kmeans", "inverted_cdf", Optional[Int](10), None))
     assert_equal(fresh.encode, "onehot-dense")
     assert_false(Bool(fresh.n_bins_per_feature))
-    with assert_raises(contains="only 'default'"):
-        model.set_output(transform=String("pandas"))
+    with assert_raises(contains="output must be"):
+        _ = model.set_output(transform=String("pandas"))
 
 
 def test_defaults_and_sparse() raises:
@@ -259,7 +259,45 @@ def test_labeled_output() raises:
         _ = sparse.fit_transform_table(table)
 
 
+def fit_selected[P: ConfigurableTransformOutput](
+    mut model: P, X: P.Input, y: Optional[P.Target],
+) raises -> P.TransformOutput:
+    return model.fit_transform_output(X, y)
+
+
+def test_selected_output() raises:
+    comptime Array = NDArray[DType.float32]
+    comptime Table = ColumnTable[DType.float32]
+    var model = KBinsDiscretizer[DType.float64, DType.float32](
+        3, encode="ordinal", strategy="uniform",
+    )
+    var X = data(8, 2)
+    var named = ColumnTable(X, ["mass", "height"])
+    var reordered = ColumnTable(X, ["height", "mass"])
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_output(named)
+    var default_output = fit_selected(model, X, None)
+    assert_true(default_output.isa[Array]())
+    var selected = model.set_output(transform="table").set_output().transform_output(X)
+    assert_equal(selected[Table].schema().names, ["x0", "x1"])
+    assert_equal(selected[Table].values().item(1, 0), default_output[Array].item(1, 0))
+
+    var trained = model.fit_transform_output(named)
+    assert_equal(trained[Table].schema().names, ["mass", "height"])
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_true(fresh.fit_transform_output(named).isa[Table]())
+    _ = model.set_output(transform="default")
+    with assert_raises(contains="feature names must match"):
+        _ = model.transform_output(reordered)
+    var inferred = model.transform_output(named)
+    assert_equal(inferred[Array].item(1, 0), trained[Table].values().item(1, 0))
+    assert_true(fresh.transform_output(named).isa[Table]())
+    assert_equal(model.transform_table(named).schema().names, ["mass", "height"])
+
+
 def main() raises:
+    test_selected_output()
     test_params_and_clone()
     test_defaults_and_sparse()
     test_unfitted_and_validation()

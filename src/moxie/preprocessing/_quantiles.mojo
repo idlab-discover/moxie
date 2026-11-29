@@ -19,12 +19,13 @@ from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isinf, abs, inf
 from numojo import NDArray, Shape, NDArrayStrides
 from moxie._random import RandomState, check_random_state
-from moxie.base import LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer
+from std.utils import Variant
 from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import InvertiblePreprocessor
 from moxie.preprocessing._common import (
     at, put, matrix, vector, check_matrix, check_fitted, check_n_features,
-    check_set_output, check_names_length, feature_names_in, check_writable,
+    check_names_length, feature_names_in, check_writable,
 )
 from moxie.preprocessing._special_math import (
     flog, fexp, fpow, flog1p, fexpm1, sign, ndtr, ndtri, boxcox, inv_boxcox,
@@ -32,7 +33,7 @@ from moxie.preprocessing._special_math import (
     linear_percentile, InterpTable, F64_EPS, F32_EPS,
 )
 from moxie.preprocessing._optimize import ScalarObjective, brent, fminbound
-from moxie.preprocessing._scalers import StandardScaler, _check_table_names
+from moxie.preprocessing._scalers import StandardScaler, _check_table_names, _table_output_mode
 from moxie.warnings import FitWarning
 
 comptime BOUNDS_THRESHOLD = 1e-7
@@ -205,7 +206,7 @@ def _quantile_into[d: DType](
 
 
 struct QuantileTransformer[dtype: DType = DType.float64](
-    InvertiblePreprocessor, NativeFeatureNamesOut, Copyable, LabeledTransformer,
+    InvertiblePreprocessor, NativeFeatureNamesOut, Copyable, LabeledTransformer, ConfigurableTransformOutput,
 ):
     """Map each feature to a uniform or normal distribution through its quantiles.
 
@@ -220,6 +221,8 @@ struct QuantileTransformer[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    var _table_output: Bool
     var n_quantiles: Int
     var output_distribution: String
     var ignore_implicit_zeros: Bool
@@ -248,6 +251,7 @@ struct QuantileTransformer[dtype: DType = DType.float64](
         self.n_features_in_ = 0
         self.feature_names_in_ = None
         self.fit_warnings = []
+        self._table_output = False
         self._fitted = False
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -296,13 +300,18 @@ struct QuantileTransformer[dtype: DType = DType.float64](
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(n_quantiles=self.n_quantiles, output_distribution=self.output_distribution, ignore_implicit_zeros=self.ignore_implicit_zeros, subsample=self.subsample, random_state=self.random_state, copy=self.copy_input)
+        var result = Self(n_quantiles=self.n_quantiles, output_distribution=self.output_distribution, ignore_implicit_zeros=self.ignore_implicit_zeros, subsample=self.subsample, random_state=self.random_state, copy=self.copy_input)
+        result._table_output = self._table_output
+        return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _table_output_mode(transform, self._table_output, "QuantileTransformer")
+        return self
 
     # -- fitting ------------------------------------------------------------
 
@@ -427,9 +436,35 @@ struct QuantileTransformer[dtype: DType = DType.float64](
         return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        check_fitted(self._fitted, "QuantileTransformer")
+        return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
+
+    def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
+        check_fitted(self.__sklearn_is_fitted__(), "QuantileTransformer")
         _check_table_names(X, self.feature_names_in_)
-        return self.transform_table(X.values())
+        return self.transform(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        return self._selected_output(self._transform_named(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        var values = self.fit_transform(X, y)
+        return self._selected_output(values^)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self._selected_output(self.transform(X.values()))
+
+    def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(Self.LabeledOutput(values, self.get_feature_names_out()))
+        return Self.TransformOutput(values^)
 
     # -- transformation -------------------------------------------------------
 
@@ -746,7 +781,7 @@ struct PowerTransformerParams(Copyable, Movable):
 
 
 struct PowerTransformer[dtype: DType = DType.float64](
-    InvertiblePreprocessor, NativeFeatureNamesOut, Copyable, LabeledTransformer,
+    InvertiblePreprocessor, NativeFeatureNamesOut, Copyable, LabeledTransformer, ConfigurableTransformOutput,
 ):
     """Featurewise Yeo-Johnson / Box-Cox power transform, optionally standardized.
 
@@ -760,6 +795,8 @@ struct PowerTransformer[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    var _table_output: Bool
     var method: String
     var standardize: Bool
     var copy_input: Bool
@@ -778,6 +815,7 @@ struct PowerTransformer[dtype: DType = DType.float64](
         self.n_features_in_ = 0
         self.feature_names_in_ = None
         self._scaler = None
+        self._table_output = False
         self._fitted = False
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -813,13 +851,18 @@ struct PowerTransformer[dtype: DType = DType.float64](
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.method, standardize=self.standardize, copy=self.copy_input)
+        var result = Self(self.method, standardize=self.standardize, copy=self.copy_input)
+        result._table_output = self._table_output
+        return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _table_output_mode(transform, self._table_output, "PowerTransformer")
+        return self
 
     def _check_method(self) raises:
         if self.method != "yeo-johnson" and self.method != "box-cox":
@@ -958,21 +1001,51 @@ struct PowerTransformer[dtype: DType = DType.float64](
     def fit_transform_table(
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
+        return Self.LabeledOutput(self._fit_transform_named(X, y), self.get_feature_names_out())
+
+    def _fit_transform_named(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target],
+    ) raises -> Self.Transformed:
         var names = X.schema().names.copy()
         # PowerTransformer fit_transform preserves constant features directly.
         var result = self.fit_transform(X.values(), y)
-        var labeled = Self.LabeledOutput(result, names)
         self.feature_names_in_ = names^
-        return labeled^
+        return result^
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Transform to an owned dense table with fitted or generated column names."""
         return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        check_fitted(self._fitted, "PowerTransformer")
+        return Self.LabeledOutput(self._transform_named(X), self.get_feature_names_out())
+
+    def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Transformed:
+        check_fitted(self.__sklearn_is_fitted__(), "PowerTransformer")
         _check_table_names(X, self.feature_names_in_)
-        return self.transform_table(X.values())
+        return self.transform(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        return self._selected_output(self._transform_named(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        var values = self.fit_transform(X, y)
+        return self._selected_output(values^)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        var values = self._fit_transform_named(X, y)
+        return self._selected_output(values^)
+
+    def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(Self.LabeledOutput(values, self.get_feature_names_out()))
+        return Self.TransformOutput(values^)
 
     def _check(self, X: Self.Input) raises:
         check_fitted(self._fitted, "PowerTransformer")

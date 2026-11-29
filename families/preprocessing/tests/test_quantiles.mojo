@@ -2,7 +2,7 @@
 from numojo import NDArray, Shape, zeros
 from std.math import isnan, abs
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
 from moxie._random import RandomState, seed_global_random_state
 from moxie.preprocessing import (
@@ -128,8 +128,8 @@ def test_quantile_lifecycle() raises:
     assert_equal(model.get_feature_names_out()[2], "c")
     _ = model.fit(data(7, 3))
     assert_equal(model.get_feature_names_out()[0], "x0")
-    with assert_raises(contains="only 'default'"):
-        model.set_output(transform=String("pandas"))
+    with assert_raises(contains="output must be"):
+        _ = model.set_output(transform=String("pandas"))
 
 
 def test_quantile_fit_warnings() raises:
@@ -305,7 +305,63 @@ def test_power_edges() raises:
         assert_true(abs(Float64(back.item(i, 0)) - Float64(X32.item(i, 0))) < 1e-3)
 
 
+def fit_selected[P: ConfigurableTransformOutput](
+    mut model: P, X: P.Input, y: Optional[P.Target],
+) raises -> P.TransformOutput:
+    return model.fit_transform_output(X, y)
+
+
+def test_selected_output() raises:
+    comptime Array = NDArray[DType.float64]
+    comptime Table = ColumnTable[DType.float64]
+    var quantile = QuantileTransformer(n_quantiles=4)
+    var power = PowerTransformer()
+    var X = data(4, 2)
+    var named = Table(X, ["mass", "height"])
+    var reordered = Table(X, ["height", "mass"])
+    with assert_raises(contains="NotFittedError"):
+        _ = quantile.transform_output(named)
+    with assert_raises(contains="NotFittedError"):
+        _ = power.transform_output(named)
+    var default_quantile = fit_selected(quantile, X, None)
+    var default_power = fit_selected(power, X, None)
+    var selected_quantile = quantile.set_output(transform="table").set_output().transform_output(X)
+    var selected_power = power.set_output(transform="table").set_output().transform_output(X)
+    assert_equal(selected_quantile[Table].schema().names, ["x0", "x1"])
+    assert_equal(selected_power[Table].schema().names, ["x0", "x1"])
+    assert_same(selected_quantile[Table].values(), default_quantile[Array])
+    assert_same(selected_power[Table].values(), default_power[Array])
+
+    with assert_raises(contains="output must be"):
+        _ = power.set_output(transform="pandas")
+    var trained_quantile = quantile.fit_transform_output(named)
+    var trained_power = power.fit_transform_output(named)
+    assert_equal(trained_quantile[Table].schema().names, ["mass", "height"])
+    assert_equal(trained_power[Table].schema().names, ["mass", "height"])
+
+    var fresh_quantile = clone(quantile)
+    var fresh_power = clone(power)
+    assert_false(fresh_quantile.__sklearn_is_fitted__())
+    assert_false(fresh_power.__sklearn_is_fitted__())
+    assert_true(fresh_quantile.fit_transform_output(named).isa[Table]())
+    assert_true(fresh_power.fit_transform_output(named).isa[Table]())
+    _ = quantile.set_output(transform="default")
+    _ = power.set_output(transform="default")
+    with assert_raises(contains="feature names must match"):
+        _ = quantile.transform_output(reordered)
+    with assert_raises(contains="feature names must match"):
+        _ = power.transform_output(reordered)
+    var named_quantile = quantile.fit_transform_output(named)
+    var named_power = power.fit_transform_output(named)
+    assert_same(named_quantile[Array], trained_quantile[Table].values())
+    assert_same(named_power[Array], trained_power[Table].values())
+    assert_equal(power.get_feature_names_out(), ["mass", "height"])
+    assert_true(fresh_quantile.transform_output(named).isa[Table]())
+    assert_true(fresh_power.transform_output(named).isa[Table]())
+
+
 def main() raises:
+    test_selected_output()
     test_labeled_output()
     test_quantile_lifecycle()
     test_quantile_fit_warnings()

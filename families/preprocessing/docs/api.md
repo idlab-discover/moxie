@@ -124,8 +124,10 @@ same steps give by hand.
   Float64 labeled output for cross-fitted training and inference.
   [FunctionTransformer](api/function.md#labeled-output) exposes labeled
   output using its configured names rule and the callable's output dtype.
-* The four scalers select a [native output container at runtime](api/scalers.md#runtime-output-selection)
-  with `set_output(transform="table")`.
+* Select a native output container at runtime with `set_output(transform="table")`
+  on the [four scalers](api/scalers.md#runtime-output-selection),
+  [QuantileTransformer and PowerTransformer](api/quantiles.md#runtime-output-selection),
+  and [KBinsDiscretizer](api/discretization.md#runtime-output-selection).
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline

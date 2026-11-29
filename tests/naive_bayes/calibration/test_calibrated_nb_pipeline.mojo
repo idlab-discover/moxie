@@ -74,3 +74,85 @@ def main() raises:
         method="isotonic", cv=3, ensemble=False,
     )
     check_model(multinomial, "multinomial", X, y, query)
+
+    var count_classifier = MultinomialNB()
+    _ = count_classifier.set_fit_request(sample_weight="training")
+    var count_model = CalibratedClassifierCV(
+        adapt_classifier(make_pipeline(MinMaxScaler(clip=True), count_classifier^)),
+        cv=3,
+    )
+    _ = count_model.fit(X, y, metadata={"training": weights.copy()})
+    print(String(
+        "result|list_weights|", encode("classes", count_model.classes_), "|",
+        encode("probabilities", count_model.predict_proba(query)), "|",
+        encode("predictions", count_model.predict(query)),
+    ))
+
+    check_routed[DType.float64, True](X, y, query, weights)
+    check_routed[DType.float32, False](X, y, query, weights)
+
+
+def check_routed[dtype: DType, ensemble: Bool](
+    X: Array, y: Array, query: Array, weights: Array,
+) raises:
+    var base = make_pipeline(
+        StandardScaler[dtype](), GaussianNB[NumericDomain[DType.int64], dtype](),
+    )
+    var backing = Array(nm.Shape(2 * weights.size))
+    var training = backing.view_with_layout(
+        nm.Shape(weights.size), nm.NDArrayStrides(-2), 2 * (weights.size - 1),
+    )
+    var scaling = Array(nm.Shape(weights.size))
+    for i in range(weights.size):
+        training[nm.Item(i)] = Float64(2 + i % 7) / 2
+        scaling[nm.Item(i)] = Float64(1 + i % 3)
+    comptime if ensemble:
+        _ = base.transformer.set_fit_request(sample_weight="scaling")
+    else:
+        _ = base.transformer.set_fit_request(sample_weight=True)
+    var model = CalibratedClassifierCV(
+        adapt_classifier(base.copy()), cv=3, n_jobs=2, ensemble=ensemble,
+    )
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.fit(X, y, metadata={"sample_weight": weights.copy()})
+    assert_false(model.__sklearn_is_fitted__())
+
+    comptime if ensemble:
+        _ = base.estimator.set_fit_request(sample_weight="training")
+    else:
+        _ = base.estimator.set_fit_request(sample_weight=True)
+    _ = model.set_params(estimator=adapt_classifier(base^))
+    var metadata = {"sample_weight": weights.copy()}
+    comptime if ensemble:
+        metadata["scaling"] = scaling.copy()
+        metadata["training"] = training.copy()
+        with assert_raises(contains="inconsistent classifier sample weights"):
+            _ = model.fit(X, y, metadata={"training": X.copy()})
+    metadata["typo"] = weights.copy()
+    with assert_raises(contains="unexpected metadata"):
+        _ = model.fit(X, y, metadata=metadata)
+    _ = metadata.pop("typo")
+    var cloned = clone(model)
+    _ = cloned.fit(X, y, metadata=metadata)
+    var classes = cloned.classes_.copy()
+    var probabilities = cloned.predict_proba(query)
+    var predictions = cloned.predict(query)
+    var means = Array(nm.Shape(len(cloned.calibrated_classifiers_), X.shape[1]))
+    var counts = Array(nm.Shape(means.shape[0], 2))
+    for i in range(means.shape[0]):
+        ref fitted = cloned.calibrated_classifiers_[i].estimator.estimator()
+        for j in range(means.shape[1]):
+            means[nm.Item(i, j)] = fitted.transformer.mean_.value().item(j)
+            counts[nm.Item(i, j)] = fitted.estimator.class_count_[nm.Item(j)].cast[DType.float64]()
+    var weight_key = "training" if ensemble else "sample_weight"
+    with assert_raises(contains="inconsistent classifier sample weights"):
+        _ = cloned.fit(X, y, metadata={weight_key: Array(nm.Shape(1))})
+    assert_equal(cloned.predict_proba(query).tolist(), probabilities.tolist())
+    _ = cloned.fit(X, y + 2.0, metadata=metadata)
+    assert_equal(cloned.predict(query).tolist(), (predictions + 2.0).tolist())
+    var name = "aliased_ensemble" if ensemble else "shared_pooled"
+    print(String(
+        "result|", name, "|", encode("classes", classes),
+        "|", encode("probabilities", probabilities), "|", encode("predictions", predictions),
+        "|", encode("means", means), "|", encode("counts", counts),
+    ))

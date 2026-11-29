@@ -166,8 +166,9 @@ children can implement `FitWeightRouter`. Its `get_fit_weight_requests()`
 returns owned snapshots for all consumers. A parent checks the combined
 request list and rejects unused keys and unset requests before fitting.
 `fit_with_routed_weights` borrows that validated dictionary. The child reads
-only its own requested keys and validates their values. Pipeline supports
-this contract for its terminal estimator, including through nested
+only its own requested keys and validates their values. Pipeline implements
+the router when its fit metadata weight type is copyable. Its request list
+includes the prefix and terminal consumers, including those in nested
 predictive pipelines.
 
 ## Transform copy requests

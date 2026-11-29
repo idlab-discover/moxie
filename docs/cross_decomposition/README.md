@@ -112,8 +112,8 @@ var learned_names = model.feature_names_in_.copy()
 
 All four estimators accept a `ColumnTable` with the estimator's input dtype
 in `fit`, `fit_transform` and both `transform` forms. PLSRegression,
-PLSCanonical and CCA also accept it in `predict` and `score`. Targets remain
-NuMojo arrays. Table column names are unique strings under the
+PLSCanonical and CCA also accept it in `predict` and `score`. Table column
+names are unique strings under the
 [named table contract](../compose/named-columns.md).
 
 A named fit stores an owned `Optional[List[String]]` in `feature_names_in_`.
@@ -151,6 +151,21 @@ normalizes the table's constructor matrix in place, and predict centers it.
 A table with individually added columns uses a gathered workspace and preserves
 its column storage and dtypes. Paired projection still normalizes the target
 in place. `True` and `None` preserve both inputs. The table keeps its column names.
+
+### Named targets
+
+Pass a numeric `ColumnTable` with the estimator's input dtype as `y` to
+`fit(X, y)`, paired `fit_transform(X, y)`, or paired `transform(X, y)`.
+PLSRegression, PLSCanonical and CCA also accept a target table in
+`score(X, y, sample_weight=...)`. These overloads accept either a dense
+array or a table for X and borrow both inputs.
+
+Targets are read in table column order, and their names serve as labels for
+the caller. Only X contributes to `feature_names_in_`. A one-column target
+table is a two-dimensional target, so PLS predictions keep the column
+dimension. Paired scores are Float64 arrays, with one row per row of the
+respective input block. Use a NuMojo target array for in-place operations
+and for the explicit X-only or output-container overloads.
 
 ## X-only training projections
 
@@ -421,6 +436,18 @@ fit-transform results and post-fit inputs with both copy settings.
 ```sh
 mojo build -O3 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/serialization.mojo -o builds/cross_decomposition_serialization
 python tests/cross_decomposition/named_input_parity.py builds/cross_decomposition_serialization
+```
+
+The named-target check compares training and paired inference with pandas
+targets on pinned scikit-learn. It covers mixed numeric columns in table
+order, different X and y row counts at inference, weighted scores and
+the prediction shape after a one-column target fit. The Float64 comparisons
+use a tolerance of `1e-10` for floating-point differences in the underlying
+dense computations.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_target.mojo -o builds/cross_decomposition_named_target
+python tests/cross_decomposition/named_target_parity.py builds/cross_decomposition_named_target
 ```
 
 The X-only training check compares component names and scores against the

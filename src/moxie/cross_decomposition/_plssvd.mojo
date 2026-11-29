@@ -205,6 +205,18 @@ struct PLSSVD[dtype: DType = DType.float64](
         _ = self._fit_named(X, y)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> ref[self] Self:
+        """Fit with target columns in table order."""
+        return self.fit(X, y._numeric_input())
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> ref[self] Self:
+        """Fit with target columns in table order."""
+        return self.fit(X, y._numeric_input())
+
     def _fit_named(mut self, X: ColumnTable[Self.dtype], y: Self.Target) raises -> Self.Input:
         var values = X._numeric_input()
         var names = X.schema().names.copy()
@@ -394,6 +406,18 @@ struct PLSSVD[dtype: DType = DType.float64](
         self._check_named_input(X)
         return self.transform(X._numeric_input(), y)
 
+    def transform(
+        self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Use the target columns in table order."""
+        return self.transform(X, y._numeric_input())
+
+    def transform(
+        self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Use the target columns in table order."""
+        return self.transform(X, y._numeric_input())
+
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """((X - x_mean) / x_std) @ x_weights_, shape (n, n_components)."""
         if not self._fitted:
@@ -450,6 +474,18 @@ struct PLSSVD[dtype: DType = DType.float64](
         """fit(X, y) followed by the paired transform(X, y)."""
         _ = self.fit(X, y)
         return self.transform(X, y)
+
+    def fit_transform(
+        mut self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Use the target columns in table order."""
+        return self.fit_transform(X, y._numeric_input())
+
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Use the target columns in table order."""
+        return self.fit_transform(X, y._numeric_input())
 
     def fit_transform_x_inplace(
         mut self, mut X: Self.Input, mut y: Self.Target,

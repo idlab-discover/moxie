@@ -311,6 +311,36 @@ def test_targets() raises:
     assert_equal(E.item(2, 0), E.item(5, 0))
 
 
+def test_target_mean_shape_and_ownership() raises:
+    comptime MeanVector = NDArray[DType.float64]
+    var X = table()
+    var encoder = TargetEncoder(random_state=0)
+    with assert_raises(contains="NotFittedError"):
+        _ = encoder.get_target_mean()
+
+    _ = encoder.fit(X, target())
+    var continuous = encoder.get_target_mean()
+    assert_true(continuous.isa[Float64]())
+    assert_equal(continuous[Float64], encoder.target_mean_.item(0))
+
+    _ = encoder.fit(X, floats([2.0, 0.0, 1.0, 2.0, 0.0, 1.0, 2.0, 0.0, 1.0, 1.0]))
+    var multiclass = encoder.get_target_mean()
+    assert_true(multiclass.isa[MeanVector]())
+    assert_same(multiclass[MeanVector], encoder.target_mean_)
+    multiclass[MeanVector].unsafe_set(0, 0.0)
+    assert_equal(encoder.target_mean_.item(0), 0.3)
+
+    _ = encoder.set_params(target_type="binary")
+    assert_true(encoder.get_target_mean().isa[MeanVector]())
+    _ = encoder.fit(X, floats([1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0]))
+    var binary = encoder.get_target_mean()
+    assert_true(binary.isa[Float64]())
+    assert_equal(binary[Float64], 0.4)
+    var unfitted = clone(encoder)
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.get_target_mean()
+
+
 def test_folds_and_rng() raises:
     var plain = kfold_test_folds(7, 3, False, None)
     var expected: List[Int] = [0, 0, 0, 1, 1, 2, 2]
@@ -646,6 +676,7 @@ def main() raises:
     test_runtime_output()
     test_params()
     test_targets()
+    test_target_mean_shape_and_ownership()
     test_folds_and_rng()
     test_cv_configuration()
     test_explicit_splits()

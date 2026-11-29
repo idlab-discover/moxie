@@ -2347,10 +2347,10 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
             return pred.reshape(Shape(pred.shape[0]))
         return pred^
 
-    def score(
+    def score[y_dtype: DType](
         self,
         X: ColumnTable[Self.dtype],
-        y: Self.Target,
+        y: NDArray[y_dtype],
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
         return r2_score(y, self.predict(X), sample_weight)
@@ -2361,24 +2361,30 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
-        """Uniform-average R^2 of predict(X) against y (RegressorMixin.score).
-        """
-        var pred = self.predict(X)
-        return r2_score(y, pred, sample_weight)
+        """Uniform-average R^2 of predict(X) against y (RegressorMixin.score)."""
+        return self.score[Self.dtype](X, y, sample_weight)
 
-    def score(
+    def score[y_dtype: DType](
         self,
         X: Self.Input,
-        y: ColumnTable[Self.dtype],
+        y: NDArray[y_dtype],
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return r2_score(y, self.predict(X), sample_weight)
+
+    def score[y_dtype: DType](
+        self,
+        X: Self.Input,
+        y: ColumnTable[y_dtype],
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
         """Score against targets in table order."""
         return r2_score(y, self.predict(X), sample_weight)
 
-    def score(
+    def score[y_dtype: DType](
         self,
         X: ColumnTable[Self.dtype],
-        y: ColumnTable[Self.dtype],
+        y: ColumnTable[y_dtype],
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
         """Score against targets in table order."""

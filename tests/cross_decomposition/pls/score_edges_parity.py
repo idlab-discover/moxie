@@ -26,6 +26,36 @@ def load_pinned(name, path):
     return module
 
 
+def check_mixed_score(estimator, name, records):
+    rows = np.arange(4)
+    for x_dtype, y_dtype in ((np.float32, np.float64), (np.float64, np.float32)):
+        X = (rows - 1).astype(x_dtype).reshape(-1, 1)
+        y = np.column_stack((0.7 * rows, rows**2 / 3.0)).astype(y_dtype)
+        model = estimator(n_components=1).fit(X, y)
+        y[0, 0], y[1, 1] = 0.2, -0.5
+        features = pd.DataFrame(X, columns=["x"])
+        targets = pd.DataFrame(y.copy(), columns=["one", "two"])
+        weights = np.arange(1.0, 5.0)
+        for case, query, target, weight in (
+            ("array", X, y, None),
+            ("tables", features, targets, weights),
+            ("target_table", X, targets, None),
+            ("feature_table", features, y, weights),
+        ):
+            actual = float(records.pop((name, f"{x_dtype.__name__}_{case}")))
+            expected = model.score(query, target, sample_weight=weight)
+            # Both implementations score in Float64. Allow for reduction order.
+            np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+        y[0, 0] = np.nan
+        actual = records.pop((name, f"{x_dtype.__name__}_invalid_target"))
+        try:
+            model.score(X, y)
+        except ValueError as error:
+            assert actual == f"ValueError: {error}", (name, actual)
+        else:
+            raise AssertionError(f"{name}.score accepted a NaN target")
+
+
 def main(runner):
     verify_reference()
     estimators = load_reference()
@@ -92,8 +122,11 @@ def main(runner):
         warnings.catch_warnings(),
     ):
         warnings.simplefilter("ignore", UndefinedMetricWarning)
+        warnings.filterwarnings("ignore", message="X has feature names, but .* was fitted")
         for name in ("PLSRegression", "PLSCanonical", "CCA"):
-            model = getattr(estimators, name)(n_components=1)
+            estimator = getattr(estimators, name)
+            check_mixed_score(estimator, name, records)
+            model = estimator(n_components=1)
             for case, features, target in [
                 ("unfitted_invalid_target", X, invalid_target),
                 ("unfitted_named_target", X, text),

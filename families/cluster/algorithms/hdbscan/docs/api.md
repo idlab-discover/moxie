@@ -173,7 +173,11 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   from the shared covariance solver. Brute linkage and medoid calculation
   infer precision when no matrix is supplied and accept explicit `VI`. The
   reference's SciPy pairwise path rejects a covariance argument, and Moxie
-  reports that restriction as a `ValueError`.
+  reports that restriction as a `ValueError`. A finite indefinite `VI` can
+  give a negative quadratic form and an undefined distance. Brute linkage
+  skips these pairs during core selection and uses the larger core distance
+  for their reachability. The fit raises `ValueError` if any row has fewer
+  than `min_samples` defined distances.
 - Brute standardized Euclidean distance (`metric="seuclidean"`) uses inferred
   sample variances or a supplied Float64 `Metric("seuclidean", V=variances)`.
   With a zero variance, equal coordinates yield an undefined pair and unequal
@@ -243,6 +247,8 @@ Large-offset cases cover brute Euclidean, `"l2"`, nan-Euclidean, and
 unweighted Minkowski with `p=2` across both input dtypes and layouts.
 Numeric missing marker cases cover masking, undefined pairs and cores,
 and centers with the original feature values.
+Brute Mahalanobis cases cover an indefinite precision matrix with defined and
+undefined cores in both dtypes and layouts, using one and two effective jobs.
 Unweighted correlation cases cover high offsets, widths around the pairwise
 reduction's lane and block boundaries, both input layouts, serial and sliced
 pairwise calls, and defined and undefined cores for constant rows.

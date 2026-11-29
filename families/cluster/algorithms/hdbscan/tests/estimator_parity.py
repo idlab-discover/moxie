@@ -297,6 +297,19 @@ def main():
         cases.append((f"inferred_{metric}", groups, {
             "metric": metric, "algorithm": "brute", "store_centers": "both",
         }))
+    # The final row has undefined distances to the first group, but has
+    # three defined distances to the second group in addition to its own.
+    indefinite_rows = np.array([
+        [0., 0.], [.125, 0.], [.375, 0.], [8., 0.], [8.25, 0.], [8.625, 0.],
+        [0., 1.],
+    ])
+    indefinite_precision = {"VI": [[1., 0.], [0., -1.]]}
+    for jobs, samples in itertools.product((1, 2), (1, 2, 3, 4)):
+        cases.append(("mahalanobis_defined_core", indefinite_rows, {
+            "metric": "mahalanobis", "metric_params": indefinite_precision,
+            "algorithm": "brute", "n_jobs": jobs,
+            "min_samples": samples, "min_cluster_size": 2, "store_centers": "both",
+        }))
     constant_feature = np.column_stack((np.zeros(len(tied)), tied[:, 0]))
     mixed_zero_variance = constant_feature.copy()
     # Cross-group pairs have infinite distance and supply defined sliced cores.
@@ -742,6 +755,7 @@ def main():
         ("nan_euclidean", disjoint, {"missing_values": marker}, (len(disjoint), len(disjoint) - 1)),
         ("nan_euclidean", all_missing, {"missing_values": marker}, (1, 1)),
         ("correlation", constant_correlation, {}, (2, 1)),
+        ("mahalanobis", indefinite_rows, indefinite_precision, (5, 5)),
         ("seuclidean", constant_feature, {}, (2, 1)),
         ("seuclidean", constant_feature, {"V": [0., 1.]}, (2, 1)),
         # One positive weight gives every centered row zero variance.

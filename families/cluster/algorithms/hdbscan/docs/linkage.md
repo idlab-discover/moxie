@@ -45,8 +45,9 @@ NaN and infinite feature rows raise at this kernel boundary. The [estimator](api
   standardized Euclidean, and the other weighted Boolean metrics use the
   computed self-distance when the effective job count exceeds one. Unweighted
   Dice and Sokal–Sneath reuse the neighbors metric. For Bray–Curtis, Dice,
-  Sokal–Sneath, correlation, and standardized Euclidean the core pass skips
-  undefined pairs, including those with zero correlation norm or zero variance.
+  Sokal–Sneath, correlation, standardized Euclidean, and Mahalanobis, the core
+  pass skips undefined pairs. These include pairs with zero correlation norm,
+  zero variance, or a negative Mahalanobis quadratic form.
   The pass uses the existing row scratch and raises if too few distances
   are defined. Prim uses the larger core distance for an undefined pair
   and follows the precomputed brute path's edge convention.

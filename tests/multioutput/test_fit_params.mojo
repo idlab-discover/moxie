@@ -17,7 +17,8 @@ struct RowFitParams(Movable):
     var last: Bool
 
 
-struct SelectRow[label: DType](Copyable, MultiOutputFitParameters, Predictor):
+# Exercise fitting and prediction without requiring a component copy.
+struct SelectRow[label: DType](Movable, MultiOutputFitParameters, Predictor):
     comptime Input = NDArray[DType.float64]
     comptime Target = NDArray[Self.label]
     comptime Prediction = Self.Target
@@ -113,8 +114,11 @@ def main() raises:
     assert_false(Bool(regressor.feature_names_in_))
 
     var classifier = MultiOutputClassifier(SelectRow[DType.int64]())
+    with assert_raises(contains="NotFittedError"):
+        _ = classifier.predict(X)
     _ = classifier.fit(X, labels, fit_params=params)
     emit("classifier", classifier.predict(X))
+    assert_equal(classifier.score(X, labels), 1.0 / 3.0)
     assert_equal(classifier.classes_[0].tolist(), [0, 1, 2])
     assert_equal(classifier.classes_[1].tolist(), [0, 1, 2])
     assert_false(classifier.estimator.__sklearn_is_fitted__())

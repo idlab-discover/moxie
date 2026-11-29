@@ -352,8 +352,9 @@ or the complete vectors passed to the first `partial_fit`.
 Moxie also records `classes_` after the first `partial_fit`.
 
 Wrappers are `Copyable` when their component is `Copyable`. A fitted copy owns
-separate component state under that component's copy contract; cloning remains
-unfitted. Copy support does not impose a requirement on move-only components.
+separate component state under that component's copy contract. A wrapper clone
+starts unfitted. The ordinary fit, predict and score methods support move-only
+components.
 
 ### Component-specific fit parameters
 

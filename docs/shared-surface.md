@@ -71,8 +71,10 @@ homogeneity, completeness, V-measure, Calinski–Harabasz, Davies–Bouldin,
 and silhouette coefficients. [Dense pairwise distances](metrics/pairwise.md)
 include Euclidean, Manhattan, cosine, haversine and missing-aware Euclidean,
 plus matching-row Euclidean, Manhattan and cosine distances.
+[Dense pairwise kernels](metrics/pairwise.md#kernel-matrices) include the eight
+named kernels, string dispatch, precomputed matrices, and native callbacks.
 Remaining work includes additional pairwise distances and silhouette options,
-pairwise kernels, `consensus_score`, and display objects.
+`consensus_score`, and display objects.
 
 ## `sklearn.datasets`
 

@@ -63,6 +63,10 @@ add('rank-deficient', X, y, Z)
 X[:, 3] += 1e-7 * rng.normal(size=20)
 add('ill-conditioned', X, y, Z)
 add('custom-init', X, y, Z, alpha_init=0.1, lambda_init=1e-3)
+# Zero singular values and coefficients isolate the logarithms in the evidence
+# calculation from differences between the native and reference SVDs.
+add('evidence-log', np.zeros((4, 1)), [0.5, -0.5, 1, -1], np.zeros((2, 1)),
+    fit_intercept=False, max_iter=1, alpha_init=0.3, lambda_init=0.7)
 
 folder = ROOT / 'builds/parity'
 folder.mkdir(parents=True, exist_ok=True)
@@ -105,7 +109,10 @@ for case in cases:
         # norm. The wide Float32 fixture differs by 0.19% from LAPACK.
         # Keep stricter tolerances for every observable array and prediction.
         precision_tol = 3e-3 if case['bits'] == 32 and key in ('alpha', 'lambda') else tol
-        errors[key] = io.close(got[key], value, precision_tol, tol, case['id'] + ' ' + key)
+        abs_tol = tol
+        if case['id'] == 'evidence-log-64' and key == 'scores':
+            precision_tol, abs_tol = 0, 2e-14
+        errors[key] = io.close(got[key], value, precision_tol, abs_tol, case['id'] + ' ' + key)
     # Independent posterior identity covers null-space directions in wide X.
     centered = arrays['X'].astype(np.float64) - got['offset']
     if 'sw' in arrays:

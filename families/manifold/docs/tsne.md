@@ -157,7 +157,18 @@ and `clone` returns an unfitted estimator. Use the record to reset optional
 parameters. `fit` and `set_params` return a mutable borrow. An NDArray
 carries no input column names. `get_feature_names_out` produces
 `tsne0`, `tsne1` and so on after fitting. Output uses native arrays.
-`n_jobs` retains the input configuration and the dense loops run serially.
+
+Exact t-SNE uses `n_jobs` for its pairwise distance calculation. `None` and
+`1` select one worker. Negative values count from the native logical CPU
+count (`-1` uses all available logical cores), and the number of workers
+is capped at the number of samples. Zero raises for computed metrics
+other than `euclidean`. As in sklearn, exact `euclidean` and `precomputed`
+skip worker selection. Parallel exact fits evaluate each unordered pair
+once, so native metric callbacks must be safe to call concurrently. The
+distance stage rounds to the input dtype before squaring, as sklearn does with
+its parallel pairwise matrix, except that SciPy's boolean metrics use
+Float64. The perplexity search and optimizer run serially. Barnes–Hut's
+dense neighbor search still runs serially.
 
 Both methods use a Gaussian perplexity search, symmetrized pair probabilities
 and a Student t KL objective. Distances enter the perplexity search as Float32
@@ -232,6 +243,11 @@ opening decisions from the metric comparison. All weighted boolean fits allow
 `1e-6` absolute KL error and `2e-5` absolute coordinate error, with `5e-5`
 for Float32 Barnes–Hut to account for neighbor distance and optimizer rounding.
 The tests also exercise sklearn's BallTree rejection on narrow inputs.
+
+Exact worker checks compare both input dtypes against pinned sklearn's
+pairwise calculation and fitted model, including a bit-for-bit Float32
+Canberra fixture that changes rounding when multiple jobs are requested.
+The native contracts exercise strided inputs and failed worker calls.
 SciPy, NumPy and scikit-learn are used in validation only.
 The estimator and perplexity oracle sources come from sklearn revision
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.

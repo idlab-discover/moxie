@@ -5,6 +5,8 @@ from numojo import NDArray, zeros, Shape
 from std.builtin.sort import sort
 from std.math import abs, sqrt, isfinite, inf, nan
 from std.utils import Variant
+from std.sys import num_logical_cores
+from max.algorithm import parallelize
 from numax.core.libm import exp, log
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._random import check_random_state
@@ -422,7 +424,9 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
             pairs = _neighbor_probabilities(X, self.metric, self.metric_params, self.perplexity, self.verbose)
             probabilities = zeros[DType.float64](Shape(0))
         else:
-            var distances = _squared_distances(X, self.metric, self.metric_params)
+            var distances = _squared_distances(
+                X, self.metric, self.metric_params, n_jobs=self.n_jobs,
+            )
             probabilities = _joint_probabilities(distances^, self.perplexity, self.verbose)
         var coordinates = self._initial_coordinates(X)
         var weights = zeros[DType.float64](Shape(probabilities.size))
@@ -757,22 +761,28 @@ def _weighted_hamming[dtype: DType](
 
 def _squared_distances[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
+    *, n_jobs: Optional[Int] = None,
 ) raises -> NDArray[DType.float32]:
+    var jobs = 1 if name in ["euclidean", "precomputed"] else n_jobs.or_else(1)
+    if jobs == 0:
+        raise Error("ValueError: n_jobs cannot be zero")
+    if jobs < 0:
+        jobs = max(1, num_logical_cores() + 1 + jobs)
     var callback = _metric_callback(name, options)
     if callback:
         return _symmetric_squared_distances(
-            _CallableDistance[dtype](callback.value()), X, name,
+            _CallableDistance[dtype](callback.value()), X, name, jobs,
         )
     var correlation = _weighted_correlation(name, options)
     if correlation:
         ref kernel = correlation.value()
         kernel.validate_features(X.shape[1])
-        return _symmetric_squared_distances(kernel, X, name)
+        return _symmetric_squared_distances(kernel, X, name, jobs)
     var boolean_distance = _weighted_boolean_distance(name, options)
     if boolean_distance:
         ref kernel = boolean_distance.value()
         kernel.validate_features(X.shape[1])
-        return _symmetric_squared_distances(kernel, X, name)
+        return _symmetric_squared_distances(kernel, X, name, jobs)
     var n = X.shape[0]
     if name == "precomputed":
         var squared = zeros[DType.float32](Shape(n, n))
@@ -797,7 +807,7 @@ def _squared_distances[dtype: DType](
         else:
             ratio = _ExactRatioDistance[dtype](name, None)
         ratio.validate_features(X.shape[1])
-        return _symmetric_squared_distances(ratio, X, name)
+        return _symmetric_squared_distances(ratio, X, name, jobs)
 
     # SciPy's exact pairwise path accepts "matching" as an alias for Hamming.
     # NearestNeighbors does not accept the alias in the Barnes–Hut path.
@@ -806,7 +816,7 @@ def _squared_distances[dtype: DType](
     if hamming:
         ref kernel = hamming.value()
         kernel.validate_features(X.shape[1])
-        return _symmetric_squared_distances(kernel, X, name)
+        return _symmetric_squared_distances(kernel, X, name, jobs)
     if (name == "chebyshev" or name == "sqeuclidean") and options:
         ref params = options.value()
         if params.w:
@@ -815,37 +825,72 @@ def _squared_distances[dtype: DType](
             if name == "chebyshev":
                 var chebyshev = Metric[dtype]("minkowski", p=inf[DType.float64](), w=params.w)
                 chebyshev.validate_features(X.shape[1])
-                return _symmetric_squared_distances(chebyshev, X, name)
+                return _symmetric_squared_distances(chebyshev, X, name, jobs)
             var squared_euclidean = _WeightedSquaredEuclidean[dtype](_feature_weights(params.w.value()))
             squared_euclidean.validate_features(X.shape[1])
-            return _symmetric_squared_distances(squared_euclidean, X, name)
+            return _symmetric_squared_distances(squared_euclidean, X, name, jobs)
     var kernel = _metric(metric_name, options, squared_euclidean=True)
     kernel.validate_features(X.shape[1])
     kernel = kernel.self_query_metric(X)
-    return _symmetric_squared_distances(kernel, X, name)
+    return _symmetric_squared_distances(kernel, X, name, jobs)
 
 
-def _symmetric_squared_distances[M: DenseMetric](
+def _squared_distance_rows[M: DenseMetric](
     kernel: M, X: NDArray[M.dtype], name: String,
-) raises -> NDArray[DType.float32]:
+    output: MutPointer[Float32, _], first: Int, step: Int,
+    round_before_squaring: Bool,
+) raises:
     var n = X.shape[0]
-    var squared = zeros[DType.float32](Shape(n, n))
-    var callable_metric = name == "callable"
-    var round_before_squaring = callable_metric or name == "l2" or name == "cosine" or name == "nan_euclidean"
-    for i in range(n):
-        for j in range(i if callable_metric else i + 1, n):
+    var include_diagonal = name == "callable"
+    for i in range(first, n, step):
+        for j in range(i if include_diagonal else i + 1, n):
             var distance = kernel.distance(X, i, X, j)
             var value = Float32(distance)
             if round_before_squaring:
-                # These sklearn kernels return Float32 for Float32 inputs.
                 var rounded = distance.cast[M.dtype]()
                 value = Float32(rounded * rounded)
             elif name != "euclidean":
                 value = Float32(distance * distance)
             if not isfinite(value) or distance < 0:
                 raise Error("ValueError: TSNE requires finite nonnegative squared distances")
-            squared.unsafe_set(i * n + j, value)
-            squared.unsafe_set(j * n + i, value)
+            output[unsafe_offset=i * n + j] = value
+            output[unsafe_offset=j * n + i] = value
+
+
+def _symmetric_squared_distances[M: DenseMetric](
+    kernel: M, X: NDArray[M.dtype], name: String, jobs: Int,
+) raises -> NDArray[DType.float32]:
+    var n = X.shape[0]
+    var squared = zeros[DType.float32](Shape(n, n))
+    var output = squared.unsafe_ptr()
+    var round_before_squaring = name in ["callable", "l2", "cosine", "nan_euclidean"]
+    if jobs > 1:
+        # sklearn's parallel pairwise matrix uses the input float dtype.
+        # Its SciPy boolean metrics first convert the inputs to bool.
+        round_before_squaring = name not in [
+            "dice", "jaccard", "rogerstanimoto", "russellrao", "sokalsneath", "yule",
+        ]
+    var workers = min(n, jobs)
+    if workers <= 1:
+        _squared_distance_rows(kernel, X, name, output, 0, 1, round_before_squaring)
+        return squared^
+
+    var errors = List[Optional[String]](length=workers, fill=None)
+    var error_slots = errors.unsafe_ptr()
+    # The smaller row index owns both cells of each pair. Interleaving
+    # rows balances the triangle without locks or per-worker matrices.
+    def work(worker: Int) {kernel, X, name, output, workers, round_before_squaring, error_slots}:
+        try:
+            _squared_distance_rows(
+                kernel, X, name, output, worker, workers, round_before_squaring,
+            )
+        except error:
+            error_slots[unsafe_offset=worker] = String(error)
+
+    parallelize(work, workers, workers)
+    for error in errors:
+        if error:
+            raise Error(error.value())
     return squared^
 
 

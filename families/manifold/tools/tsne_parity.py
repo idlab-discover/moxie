@@ -105,11 +105,15 @@ def native(*args):
 
 def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", max_iter=300,
                exaggeration=1, lr=2, min_grad=0, patience=300, seed=0, perplexity=4,
-               method="exact", angle=0.5, feature_weights=None):
+               method="exact", angle=0.5, feature_weights=None, n_jobs=None):
     path = matrix("X", X)
     dtype = init.dtype if isinstance(init, np.ndarray) else np.dtype("float32")
     init = matrix("init", init) if isinstance(init, np.ndarray) else init
     options = [] if feature_weights is None else [matrix("weights", feature_weights[None, :])]
+    if n_jobs is not None:
+        if not options:
+            options.append("-")
+        options.append(n_jobs)
     lines = native(operation, X.dtype, dtype, path, init, components, metric, max_iter,
                    exaggeration, lr, min_grad, patience, seed, perplexity, method, angle, *options).splitlines()
     if operation == "init":
@@ -210,6 +214,52 @@ def distance_checks():
             np.testing.assert_allclose(got.reshape(distances.shape), distances.astype(np.float32), atol=2e-7, rtol=4e-7)
             count += 1
     return count
+
+
+def pairwise_worker_checks(reference):
+    rng = np.random.RandomState(43)
+    X = rng.normal(size=(17, 5))
+    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    for dtype in (np.float32, np.float64):
+        for metric, oracle_metric, jobs in (
+            ("euclidean", "euclidean", 0),
+            ("precomputed", "precomputed", 0),
+            ("canberra", "canberra", 2),
+            ("jaccard", "jaccard", 2),
+            ("callable", weighted_distance, 2),
+        ):
+            data = X.astype(dtype)
+            if metric == "precomputed":
+                data = reference.pairwise_distances(data)
+            elif metric == "jaccard":
+                data = (data > 0).astype(dtype)
+                data[:, 0] = 1
+            if metric == "euclidean":
+                expected = reference.pairwise_distances(data, squared=True)
+            else:
+                expected = reference.pairwise_distances(data.copy(), metric=oracle_metric, n_jobs=jobs) ** 2
+            np.fill_diagonal(expected, 0)
+            got = np.fromstring(native(
+                "parallel_distances", data.dtype, matrix("X", data), metric, jobs,
+            ), sep="\n").reshape(expected.shape)
+            if dtype == np.float32 and metric == "canberra":
+                np.testing.assert_array_equal(got, expected)
+                serial = reference.pairwise_distances(data, metric=metric) ** 2
+                assert np.any(got != serial.astype(np.float32))
+            else:
+                np.testing.assert_allclose(got, expected.astype(np.float32), atol=2e-7, rtol=4e-7)
+            model = reference.TSNE(
+                method="exact", metric=oracle_metric, n_jobs=jobs, init=init.copy(),
+                perplexity=4, max_iter=275, early_exaggeration=1.0, learning_rate=2.0,
+                min_grad_norm=0, random_state=0,
+            )
+            expected = model.fit_transform(data.copy())
+            iteration, kl, rate, features, got = native_fit(
+                data, init, metric=metric, max_iter=275, n_jobs=jobs,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
+            np.testing.assert_allclose(got, expected, atol=2e-5, rtol=0)
 
 
 def fit_checks(reference):
@@ -603,6 +653,10 @@ def main():
     reference = reference_module()
     print(f"PASS: {objective_checks(reference)} exact P, KL and gradient comparisons")
     print(f"PASS: {distance_checks()} dense distance comparisons")
+    pinned_pairwise = imported("sklearn.metrics._moxie_tsne_pairwise", source("sklearn/metrics/pairwise.py"))
+    with patch.object(reference, "pairwise_distances", pinned_pairwise.pairwise_distances):
+        pairwise_worker_checks(reference)
+    print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)
     print(f"PASS: {callable_count} exact and Barnes–Hut callable metric fits")

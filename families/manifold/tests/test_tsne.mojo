@@ -192,6 +192,35 @@ def invalid_distance(
     return -1
 
 
+def pairwise_worker_contract() raises:
+    var X = points[DType.float64]()
+    var view = X.view_with_layout(Shape(6, 3), NDArrayStrides(-3, 1), 15)
+    var model = TSNE(
+        method="exact", metric="callable", init="random", perplexity=2,
+        random_state=17, max_iter=260, learning_rate=2.0,
+        metric_params=TSNEMetricParams[DType.float64](distance=first_feature_distance),
+    )
+    var serial = model.fit_transform(view)
+    for jobs in [2, -1, 20]:
+        var parallel = model.set_params(n_jobs=Optional[Int](jobs)).fit_transform(view)
+        for i in range(serial.size):
+            assert_equal(parallel.unsafe_get(i), serial.unsafe_get(i))
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.get_params().n_jobs.value(), 20)
+
+    var params = model.get_params()
+    params.n_jobs = 2
+    params.metric_params = TSNEMetricParams[DType.float64](distance=invalid_distance)
+    with assert_raises(contains="metric callback must return"):
+        _ = model.set_params(params).fit(view)
+    for i in range(serial.size):
+        assert_equal(model.embedding_.value().unsafe_get(i), serial.unsafe_get(i))
+    _ = model.set_params(n_jobs=Optional[Int](0))
+    with assert_raises(contains="n_jobs cannot be zero"):
+        _ = model.fit(view)
+
+
 def callable_metric_contract(method: String) raises:
     var X = points[DType.float64]()
     var view = X.view_with_layout(Shape(6, 1), NDArrayStrides(3, 1), 0)
@@ -565,6 +594,7 @@ def main() raises:
     weighted_correlation_contract[DType.float64]()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
+    pairwise_worker_contract()
     explicit_configuration()
     fit_validation()
     barnes_hut_bounds()

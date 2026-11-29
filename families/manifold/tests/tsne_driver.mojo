@@ -51,11 +51,14 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
         method = String(args[15])
         angle = Float64(String(args[16]))
     var params = callback_params[input_dtype](metric)
-    if len(args) > 17:
+    if len(args) > 17 and args[17] != "-":
         params = weight_params[input_dtype](String(args[17]))
+    var n_jobs: Optional[Int] = None
+    if len(args) > 18:
+        n_jobs = Int(String(args[18]))
     var model = TSNE[input_dtype, output_dtype](
         components, method=method, angle=angle, perplexity=perplexity, metric=metric,
-        metric_params=params^,
+        metric_params=params^, n_jobs=n_jobs,
         max_iter=Int(String(args[8])), early_exaggeration=Float64(String(args[9])),
         min_grad_norm=minimum_gradient, n_iter_without_progress=Int(String(args[12])),
         random_state=Int(String(args[13])),
@@ -80,12 +83,15 @@ def pairwise[input_dtype: DType]() raises:
     var X = read_matrix[input_dtype](String(args[3]))
     var metric = String(args[4])
     var params = callback_params[input_dtype](metric)
-    if len(args) > 5:
+    var n_jobs: Optional[Int] = None
+    if args[1] == "parallel_distances":
+        n_jobs = Int(String(args[5]))
+    elif len(args) > 5:
         if metric == "minkowski":
             params = TSNEMetricParams[input_dtype](p=Float64(String(args[5])))
         else:
             params = weight_params[input_dtype](String(args[5]))
-    write_array(_squared_distances(X, metric, params))
+    write_array(_squared_distances(X, metric, params, n_jobs=n_jobs))
 
 
 def objective[dtype: DType]() raises:
@@ -138,7 +144,7 @@ def main() raises:
     var args = argv()
     if args[1] == "descent":
         descent()
-    elif args[1] == "distances":
+    elif args[1] == "distances" or args[1] == "parallel_distances":
         if args[2] == "float32":
             pairwise[DType.float32]()
         else:

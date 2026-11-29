@@ -158,6 +158,59 @@ def test_standard_scaler_callback_errors[dtype: DType]() raises:
         _ = model.fit_transform_table(table)
 
 
+def lifecycle_error[dtype: DType, fail_at: String, cleanup: String](
+    model: StandardScaler[dtype], context: StandardScaler[dtype].FitContext,
+    X: NDArray[dtype], y: Optional[NDArray[dtype]],
+    sample_weight: Optional[NDArray[dtype]], scalar_weight: Optional[Float64],
+) raises:
+    if context.phase == fail_at:
+        raise Error("failed " + fail_at)
+    if context.phase == "teardown":
+        raise Error(cleanup)
+
+
+def test_standard_scaler_lifecycle_errors[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(3, 2))
+    var model = StandardScaler[dtype]()
+    _ = model.fit(X)
+    _ = model.set_lifecycle_callbacks(
+        lifecycle_error[dtype, "", "first cleanup"],
+        lifecycle_error[dtype, "setup", "failed setup cleanup"],
+        lifecycle_error[dtype, "setup", "unreachable cleanup"],
+    )
+    with assert_raises(
+        contains="failed setup\nCallback teardown: first cleanup\nCallback teardown: failed setup cleanup",
+    ):
+        _ = model.fit(zeros[dtype](Shape(3, 1)))
+    assert_equal(model.n_features_in_, 2)
+
+    _ = model.set_lifecycle_callbacks(lifecycle_error[dtype, "begin", "begin cleanup"])
+    with assert_raises(contains="failed begin\nCallback teardown: begin cleanup"):
+        _ = model.partial_fit(X)
+    assert_equal(model.n_samples_seen_.value(), 3.0)
+
+    _ = model.set_lifecycle_callbacks(lifecycle_error[dtype, "", "invalid weight cleanup"])
+    with assert_raises(contains="ValueError"):
+        _ = model.fit(zeros[dtype](Shape(0, 2)))
+    var invalid_weights = zeros[dtype](Shape(2))
+    with assert_raises(contains="\nCallback teardown: invalid weight cleanup"):
+        _ = model.fit(X, sample_weight=invalid_weights)
+    assert_equal(model.n_samples_seen_.value(), 3.0)
+
+    _ = model.set_lifecycle_callbacks(lifecycle_error[dtype, "end", "end cleanup"])
+    with assert_raises(contains="failed end\nCallback teardown: end cleanup"):
+        _ = model.partial_fit(X)
+    assert_equal(model.n_samples_seen_.value(), 6.0)
+
+    _ = model.set_lifecycle_callbacks(lifecycle_error[dtype, "", "only cleanup"])
+    with assert_raises(contains="only cleanup"):
+        _ = model.partial_fit(X)
+    assert_equal(model.n_samples_seen_.value(), 9.0)
+    _ = model.set_callbacks()
+    _ = model.fit(X)
+    assert_equal(model.n_samples_seen_.value(), 3.0)
+
+
 def test_standard_scaler_requests[dtype: DType]() raises:
     def resolve_fit[P: FitMetadataRequestProvider](
         model: P, metadata: Dict[String, Float64]
@@ -467,6 +520,8 @@ def main() raises:
     test_standard_scaler()
     test_standard_scaler_callback_errors[DType.float32]()
     test_standard_scaler_callback_errors[DType.float64]()
+    test_standard_scaler_lifecycle_errors[DType.float32]()
+    test_standard_scaler_lifecycle_errors[DType.float64]()
     test_standard_scaler_requests[DType.float32]()
     test_standard_scaler_requests[DType.float64]()
     test_standard_scaler_copy_requests[DType.float32]()

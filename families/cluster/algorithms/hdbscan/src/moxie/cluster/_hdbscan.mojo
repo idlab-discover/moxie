@@ -63,6 +63,7 @@ struct HDBSCANParams(Copyable, Movable):
     var store_centers: Optional[String]
     var copy_input: HDBSCANCopy
     var metric_function: Optional[HDBSCANDistance]
+    var correlation_centered: Bool
 
     def __init__(
         out self, min_cluster_size: Int, min_samples: Optional[Int],
@@ -72,6 +73,7 @@ struct HDBSCANParams(Copyable, Movable):
         var cluster_selection_method: String, allow_single_cluster: Bool,
         var store_centers: Optional[String], copy_input: HDBSCANCopy,
         metric_function: Optional[HDBSCANDistance] = None,
+        correlation_centered: Bool = True,
     ):
         self.min_cluster_size = min_cluster_size
         self.min_samples = min_samples
@@ -88,6 +90,7 @@ struct HDBSCANParams(Copyable, Movable):
         self.store_centers = store_centers^
         self.copy_input = copy_input
         self.metric_function = metric_function
+        self.correlation_centered = correlation_centered
 
 
 def _raw_tree(
@@ -136,6 +139,7 @@ def _validate_pairwise_metric(name: String) raises:
 def _weighted_centers[dtype: DType](
     X: nm.NDArray[dtype], flat: FlatClustering, metric: Optional[_Metric],
     store: String, metric_name: String, metric_function: Optional[HDBSCANDistance],
+    correlation_centered: Bool,
 ) raises -> _Centers:
     var d = X.shape[1]
     var n_clusters = 0
@@ -189,7 +193,7 @@ def _weighted_centers[dtype: DType](
                 ref named_metric = metric.value()
                 if named_metric.name == "mahalanobis" and named_metric.V:
                     raise Error("ValueError: Mahalanobis medoids accept VI, not covariance V")
-                prepared = BruteFeatureMetric(data, named_metric)
+                prepared = BruteFeatureMetric(data, named_metric, correlation_centered)
                 if named_metric.name == "cosine":
                     NormalizedCosine.normalize_rows(data)
             var best = Float64("inf")
@@ -237,13 +241,14 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         allow_single_cluster: Bool = False, store_centers: Optional[String] = None,
         copy: HDBSCANCopy = HDBSCANCopy(),
         *, metric_function: Optional[HDBSCANDistance] = None,
+        correlation_centered: Bool = True,
     ) raises:
         comptime assert Self.dtype == DType.float64 or Self.dtype == DType.float32
         self.params = Self.Params(
             min_cluster_size, min_samples, cluster_selection_epsilon, max_cluster_size,
             metric, metric_params.copy(), alpha, algorithm, leaf_size, n_jobs,
             cluster_selection_method, allow_single_cluster, store_centers.copy(), copy,
-            metric_function,
+            metric_function, correlation_centered,
         )
         self.labels_ = nm.empty[DType.int64](nm.Shape(0))
         self.probabilities_ = nm.empty[DType.float64](nm.Shape(0))
@@ -279,6 +284,7 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         store_centers: Optional[Optional[String]] = None,
         copy: Optional[HDBSCANCopy] = None,
         metric_function: Optional[Optional[HDBSCANDistance]] = None,
+        correlation_centered: Optional[Bool] = None,
     ) raises -> ref[self] Self:
         self.params.min_cluster_size = min_cluster_size.or_else(self.params.min_cluster_size)
         self.params.cluster_selection_epsilon = cluster_selection_epsilon.or_else(self.params.cluster_selection_epsilon)
@@ -286,6 +292,7 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         self.params.leaf_size = leaf_size.or_else(self.params.leaf_size)
         self.params.allow_single_cluster = allow_single_cluster.or_else(self.params.allow_single_cluster)
         self.params.copy_input = copy.or_else(self.params.copy_input)
+        self.params.correlation_centered = correlation_centered.or_else(self.params.correlation_centered)
         if min_samples:
             self.params.min_samples = min_samples.value()
         if max_cluster_size:
@@ -332,6 +339,8 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         if config.metric == "wminkowski":
             raise Error("ValueError: HDBSCAN does not support metric='wminkowski'")
         var metric_name = "minkowski" if config.metric == "p" else config.metric
+        if not config.correlation_centered and metric_name != "correlation":
+            raise Error("TypeError: correlation_centered=False requires metric='correlation'")
         var backend = config.algorithm
         if metric_name == "matching":
             if backend != "auto" and backend != "brute":
@@ -400,11 +409,13 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
                 tree = dense_feature_hierarchy(
                     X, min_samples, metric.value(), alpha=config.alpha,
                     algorithm=backend, leaf_size=config.leaf_size, n_jobs=n_jobs,
+                    correlation_centered=config.correlation_centered,
                 )
             else:
                 tree = dense_feature_hierarchy(
                     _row_subset(X, finite_rows), min_samples, metric.value(), alpha=config.alpha,
                     algorithm=backend, leaf_size=config.leaf_size, n_jobs=n_jobs,
+                    correlation_centered=config.correlation_centered,
                 )
 
         var flat = tree_to_labels(
@@ -445,7 +456,7 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         var centers = _Centers(None, None)
         if config.store_centers:
             centers = _weighted_centers(
-                X, flat, metric, store, config.metric, config.metric_function,
+                X, flat, metric, store, config.metric, config.metric_function, config.correlation_centered,
             )
         swap(self.labels_, flat.labels)
         swap(self.probabilities_, flat.probabilities)

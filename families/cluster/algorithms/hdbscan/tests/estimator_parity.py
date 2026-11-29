@@ -62,7 +62,7 @@ def native(X, layout, options, cuts=()):
         int(get("allow_single_cluster", False)), get("leaf_size", 40),
         params.get("p", 2), layout,
         str(get("copy", "warn")).lower(), get("n_jobs", 1),
-        parameter, len(values), *values,
+        parameter, len(values), *values, int(params.get("centered", True)),
         *X.ravel(), *(v for pair in cuts for v in pair),
     ]
     return subprocess.run(list(map(str, args)), capture_output=True, text=True)
@@ -312,19 +312,23 @@ def main():
         for profile in ([3., 0., -3., 1., 0.], [-3., 2., 0., 1., 0.], [0., -1., 3., -4., 0.])
     ]))
     correlation_weights = [1., 4., .5, 3., 0.]
-    for backend, jobs, method in itertools.product(("auto", "brute"), (1, 2), ("eom", "leaf")):
+    for backend, jobs, method, centered in itertools.product(
+        ("auto", "brute"), (1, 2), ("eom", "leaf"), (True, False),
+    ):
+        params = {"w": correlation_weights} if centered else {"w": correlation_weights, "centered": False}
         cases.append(("weighted_correlation", correlation_rows, {
-            "metric": "correlation", "metric_params": {"w": correlation_weights},
+            "metric": "correlation", "metric_params": params,
             "algorithm": backend, "n_jobs": jobs, "min_samples": 3,
             "cluster_selection_method": method, "store_centers": "both", "alpha": 1.25,
         }))
     correlation_nonfinite = correlation_rows.copy()
     correlation_nonfinite[0, 0] = np.nan
     correlation_nonfinite[1, 0] = np.inf
-    cases.append(("weighted_correlation_nonfinite", correlation_nonfinite, {
-        "metric": "correlation", "metric_params": {"w": correlation_weights},
-        "n_jobs": 2, "min_samples": 3,
-    }))
+    for params in ({"w": correlation_weights}, {"w": correlation_weights, "centered": False}):
+        cases.append(("weighted_correlation_nonfinite", correlation_nonfinite, {
+            "metric": "correlation", "metric_params": params,
+            "n_jobs": 2, "min_samples": 3,
+        }))
     boolean_rows = _boolean_rows(314, .10)
     boolean_weights = [1., 3., 7., 2., 6., 8., 4., 5., 0., .5]
     for metric, jobs in itertools.product(BOOLEAN_METRICS, (1, 2)):
@@ -491,6 +495,20 @@ def main():
          ValueError, "does not support correlation")
         for backend in ("kd_tree", "ball_tree")
     )
+    metric_errors += tuple(
+        ({"metric": "correlation", "algorithm": backend, "n_jobs": jobs,
+          "metric_params": {"centered": False}},
+         TypeError, "uncentered correlation requires feature weights")
+        for backend, jobs in itertools.product(("auto", "brute"), (1, 2))
+    ) + tuple(
+        ({"metric": "correlation", "algorithm": backend,
+          "metric_params": {"w": [1., 2., 3.], "centered": False}},
+         ValueError, "does not support correlation")
+        for backend in ("kd_tree", "ball_tree")
+    ) + (
+        ({"metric": "euclidean", "algorithm": "brute", "metric_params": {"centered": False}},
+         TypeError, "correlation_centered=False requires metric='correlation'"),
+    )
     tree_boolean_metrics = (*BOOLEAN_METRICS[:-1], "sokalmichener")
     metric_errors += tuple(
         ({"metric": metric, "algorithm": algorithm, "metric_params": {"w": [1., 2., 3.]}},
@@ -528,6 +546,13 @@ def main():
             "metric": metric, "metric_params": {"w": weights},
         })
         assert result.returncode and message in result.stderr + result.stdout, result
+    for dtype in float32_and_float64:
+        zero_norm = groups.astype(dtype)
+        zero_norm[0, :2] = 0
+        result = native(zero_norm, "strided", {
+            "metric": "correlation", "metric_params": {"w": [1., 2., 0.], "centered": False},
+        })
+        assert result.returncode and "undefined or negative distance" in result.stderr + result.stdout, result
     boolean_undefined = [
         (metric, weights, message)
         for metric, (weights, message) in itertools.product(BOOLEAN_METRICS, undefined_weights[2:])
@@ -545,7 +570,7 @@ def main():
         "reference": REVISION, "source_hashes": hashes, "cases": checked,
         "cuts_per_case": len(cuts),
         "rejections": (len(rejected) + len(metric_errors)) * len(float32_and_float64),
-        "undefined_weight_rejections": (len(undefined_cases) + len(boolean_undefined)) * len(float32_and_float64),
+        "undefined_weight_rejections": (len(undefined_cases) + len(boolean_undefined) + 1) * len(float32_and_float64),
     }
     (BUILD / "hdbscan-estimator-parity.json").write_text(json.dumps(report, indent=2, default=np.ndarray.tolist) + "\n")
     print(

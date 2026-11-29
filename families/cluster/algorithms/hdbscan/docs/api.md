@@ -74,16 +74,21 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   one finite, nonnegative entry per feature. For Chebyshev, a positive
   weight includes that coordinate in the maximum and a zero weight excludes
   it. Brute linkage and medoid selection both use the supplied weights.
-- For weighted centered correlation, use `metric="correlation"` with
+- For weighted correlation, use `metric="correlation"` with
   `metric_params=Metric[DType.float64]("correlation", w=weights)`.
   Both `"auto"` and `"brute"` use the same weighted distance for linkage and
   medoid selection. The weight vector has one finite, nonnegative entry
   per feature and a finite positive sum. Zero weights exclude coordinates
-  from centering and distance. A row with zero weighted variance fails
-  the fit with a `ValueError`. The native distance evaluates both directions
-  of a pair in the same operand order. SciPy's sliced pairwise calls can
-  round the two directions differently, which can change the cluster ID
-  order at a DBSCAN* cut when reachability weights tie.
+  from centering and distance. Pass the HDBSCAN keyword
+  `correlation_centered=False` to match sklearn's
+  `metric_params={"w": weights, "centered": False}`. The keyword defaults
+  to `True` and is available in `get_params` and `set_params`. As in the
+  pinned pairwise backend, uncentered correlation requires explicit weights.
+  The fit raises `ValueError` for zero weighted variance in centered mode
+  or a zero weighted norm in uncentered mode. The native distance evaluates
+  both directions of a pair in the same operand order. SciPy's sliced
+  pairwise calls can round the two directions differently and change the
+  cluster ID order at a DBSCAN* cut when reachability weights tie.
 - For weighted `"dice"`, `"jaccard"`, `"rogerstanimoto"`, `"russellrao"`,
   `"sokalsneath"`, and `"yule"`, pass
   `metric_params=Metric[DType.float64](name, w=weights)` with the matching metric
@@ -175,8 +180,10 @@ and the tree dispatch restrictions.
 Cosine cases cover zero and near-zero rows, core distances for `n_jobs=1`
 and `n_jobs=2`, and medoids returned in their original feature units.
 Weighted correlation cases cover excluded coordinates, signed-stride weight
-views, both selection methods, serial and sliced pairwise calls, nonfinite
-row filtering, and zero weighted variance.
+views, centered and uncentered distances, both selection methods, serial and
+sliced pairwise calls, nonfinite row filtering, and zero weighted variance or
+norm. Lifecycle tests change the centering option, clone it, and verify that a
+failed refit preserves learned labels.
 Weighted Boolean cases cover signed features, zero and reversed-stride
 weights, medoids, serial and sliced pairwise calls, and invalid weights
 and backend selections.

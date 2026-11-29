@@ -33,9 +33,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `medoids_` are optional Float64 arrays of shape
   `(n_clusters, n_features)`. Centroids average rows weighted by membership,
   and medoids minimize membership-weighted distance to the cluster. Medoid
-  search evaluates distances one row at a time, retaining no pairwise matrix.
-  It reuses the neighbors metric and brute Bray–Curtis distance. Numax dense
-  row sums would require a pairwise distance matrix or additional row buffers.
+  search reuses the brute feature distances and stores one weighted distance
+  row per cluster. It sums that row in NumPy's contiguous Float64 pairwise
+  order so that nearly equal sums select the same sample for the same input
+  distances. If the sums are equal, the first sample wins.
   Centers require feature input. The pinned reference indexes a filtered array
   with a raw-row mask when a center is requested after excluding feature rows.
   Where that reference raises `IndexError`, the native estimator raises a
@@ -223,6 +224,8 @@ and centers with the original feature values.
 Unweighted correlation cases cover high offsets, widths around the pairwise
 reduction's lane and block boundaries, both input layouts, serial and sliced
 pairwise calls, and defined and undefined cores for constant rows.
+Manhattan medoid cases cover nearly equal row sums, cluster sizes around
+the reduction's lane and block boundaries, both dtypes, and both layouts.
 Weighted correlation cases cover excluded coordinates, signed-stride weight
 views, centered and uncentered distances, both selection methods, serial and
 sliced pairwise calls, nonfinite row filtering, and zero weighted variance or

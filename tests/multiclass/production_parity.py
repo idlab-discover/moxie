@@ -13,7 +13,7 @@ wraps real Moxie estimators and their sklearn counterparts:
   `moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
   `QuadraticDiscriminantAnalysis`, and
   `moxie.naive_bayes.GaussianNB` through `BinaryAdapter` for the native List
-  targets, `StringTarget`, or Boolean, signed integer and floating-point
+  targets, `StringTarget`, or Boolean, integer and floating-point
   array targets. GaussianNB also exercises unweighted and weighted incremental
   OvR and OvO updates.
 - Dense MultinomialNB, ComplementNB, BernoulliNB and CategoricalNB with
@@ -136,6 +136,10 @@ GAUSSIAN_NB_DOMAIN = {
     "gaussian-nb-int8-labels": "NumericDomain[DType.int8]",
     "gaussian-nb-int16-labels": "NumericDomain[DType.int16]",
     "gaussian-nb-int64-labels": "NumericDomain[DType.int64]",
+    "gaussian-nb-uint8-labels": "NumericDomain[DType.uint8]",
+    "gaussian-nb-uint16-labels": "NumericDomain[DType.uint16]",
+    "gaussian-nb-uint32-labels": "NumericDomain[DType.uint32]",
+    "gaussian-nb-uint64-labels": "NumericDomain[DType.uint64]",
     "gaussian-nb-float32-labels": "NumericDomain[DType.float32]",
     "gaussian-nb-float64-labels": "NumericDomain[DType.float64]",
 }

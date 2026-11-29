@@ -48,7 +48,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
 
     Use codes 0/1 for class indicators or -1/+1 for signed margins. Input
     features, sample weights, decisions and probabilities use the component's
-    native types. Boolean targets represent 0/1 as False/True.
+    native types. Boolean and unsigned integer targets require 0/1 codes.
     The component is available as `estimator`.
     """
 
@@ -78,7 +78,14 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         DType.int16 if Self.E.Target == nm.NDArray[DType.int16] else
         DType.int32 if Self.E.Target == nm.NDArray[DType.int32] else
         DType.int64 if Self.E.Target == nm.NDArray[DType.int64] else
+        DType.uint8 if Self.E.Target == nm.NDArray[DType.uint8] else
+        DType.uint16 if Self.E.Target == nm.NDArray[DType.uint16] else
+        DType.uint32 if Self.E.Target == nm.NDArray[DType.uint32] else
+        DType.uint64 if Self.E.Target == nm.NDArray[DType.uint64] else
         DType.float32 if Self.E.Target == nm.NDArray[DType.float32] else DType.float64
+    )
+    comptime _uses_unsigned_array = Self._array_dtype in (
+        DType.uint8, DType.uint16, DType.uint32, DType.uint64,
     )
     comptime _uses_numeric_array = Self.E.Target == nm.NDArray[Self._array_dtype]
     comptime _label = (
@@ -101,7 +108,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         ), (
             "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], "
             "List[Float64], List[String], List[moxie.dummy.Label], StringTarget, "
-            "or NDArray targets with Boolean, signed integer, Float32, or Float64 labels"
+            "or NDArray targets with Boolean, 8–64-bit integer, Float32, or Float64 labels"
         )
         comptime assert Self.E.Prediction == Self.E.Target, (
             "BinaryAdapter requires prediction and target types to match"
@@ -144,9 +151,12 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
 
     @staticmethod
     def _check_input_code(code: Int64, mut signed: Bool, mut zero: Bool) raises:
-        comptime if Self._array_dtype == DType.bool:
+        comptime if Self._array_dtype == DType.bool or Self._uses_unsigned_array:
             if code != 0 and code != 1:
-                raise Error("ValueError: Boolean component targets require binary codes 0/1")
+                comptime if Self._array_dtype == DType.bool:
+                    raise Error("ValueError: Boolean component targets require binary codes 0/1")
+                else:
+                    raise Error("ValueError: unsigned component targets require binary codes 0/1")
         else:
             signed = signed or code == -1
             zero = zero or code == 0

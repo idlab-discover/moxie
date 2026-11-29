@@ -35,12 +35,15 @@ Moxie uses an explicit adapter where sklearn accepts a classifier's numeric
 targets directly. `BinaryAdapter` infers the component's `List[Int]`,
 `List[Int32]`, `List[Int64]`, `List[Float32]`, `List[Float64]`,
 `List[String]`, `List[moxie.dummy.Label]`, rank-one `StringTarget`, or
-`NDArray` with Boolean, Int8, Int16, Int32, Int64, Float32 or Float64 elements.
+`NDArray` with Boolean, signed or unsigned 8-, 16-, 32- or 64-bit integer,
+Float32 or Float64 elements.
 It converts each rank-one Int64 component target to an owned native target and
 converts the component's predictions back to a rank-one Int64 array. It
 accepts 0/1 codes for class indicators and -1/+1 codes for signed output codes.
-Boolean targets represent 0/1 as `False`/`True`. Passing a signed code to a
-Boolean target raises before fitting or updating the component.
+Boolean targets represent 0/1 as `False`/`True`. Boolean and unsigned integer
+targets accept only 0/1. A `-1` in the target or incremental class declaration
+raises before fitting or updating the component. These dtypes work with
+probability-based OutputCode components such as GaussianNB, which use 0/1 codes.
 The outer wrapper encodes and restores arbitrary supported labels, including
 strings. Any class weights configured on the underlying estimator refer to
 the binary codes.
@@ -122,8 +125,9 @@ binary labels and incremental class declarations as rank-one `StringTarget`
 values, preserving the probability column order. The wrapper's outer target
 domain is independent of this choice. Use
 `BinaryAdapter(GaussianNB[NumericDomain[DType.bool]]())` to train the component
-with a native Boolean array. OvR and OvO can fit incrementally with these
-label representations. For weighted updates, set the
+with a native Boolean array, or substitute `DType.uint8`, `DType.uint16`,
+`DType.uint32`, or `DType.uint64` for an unsigned array. OvR and OvO can fit
+incrementally with these label representations. For weighted updates, set the
 request on the underlying GaussianNB with
 `set_partial_fit_request(sample_weight=String("batch_weight"))` and pass the
 batch's `List[Float64]` as `metadata["batch_weight"]` to the wrapper's

@@ -17,6 +17,7 @@ from count_parity import (
     FIXED_GROUP_DOCS,
     GROUPED_ALTERNATION_DOCS,
     LITERAL_ESCAPE_DOCS,
+    LOOKAHEAD_DOCS,
     OPTIONAL_GROUP_DOCS,
     ORDINAL_PATTERN,
     ORDINAL_QUERY,
@@ -211,6 +212,17 @@ def unbounded_group_vectorizer_cases(reference, start):
     ]
 
 
+def lookahead_vectorizer_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, LOOKAHEAD_DOCS, LOOKAHEAD_DOCS[::-1],
+                  token_pattern=pattern, dtype=dtype, lowercase=False, sublinear_tf=True)
+        for i, (pattern, dtype) in enumerate((
+            (r"(?=([a-z]{2}))", np.float32), (r"\b(?!skip:)[a-z]+(?=:)", np.float64),
+            (r"(?:(?=(a))a|é)+", np.float32), (r"(?=(a+))|a", np.float64),
+        ))
+    ]
+
+
 def verbose_vectorizer_cases(reference, start):
     return [
         mojo_case(start + i, reference, VERBOSE_DOCS, VERBOSE_DOCS[::-1],
@@ -352,6 +364,7 @@ def main():
     cases.extend(fixed_group_vectorizer_cases(reference, len(cases)))
     cases.extend(bounded_group_vectorizer_cases(reference, len(cases)))
     cases.extend(unbounded_group_vectorizer_cases(reference, len(cases)))
+    cases.extend(lookahead_vectorizer_cases(reference, len(cases)))
     cases.extend(verbose_vectorizer_cases(reference, len(cases)))
     cases.extend(scoped_flag_vectorizer_cases(reference, len(cases)))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))

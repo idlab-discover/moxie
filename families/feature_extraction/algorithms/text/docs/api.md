@@ -225,6 +225,14 @@ example, this Mojo string matches ordinals and extracts only the following word.
 var pattern = "[0-9]{1,3}(?:st|nd|rd|th)\\s\\b(\\w{2,})\\b"
 ```
 
+Use `(?=...)` to require a match at the current position or `(?!...)`
+to require that no match starts there. Neither assertion consumes text.
+For example, `[a-z]+(?=:)` extracts words immediately followed by a colon.
+A positive lookahead can supply the single capture even when the outer
+match is empty. On `"abc"`, `(?=([a-z]{2}))` produces `["ab", "bc"]`.
+A successful negative lookahead leaves any capture inside it unmatched,
+which gives an empty token.
+
 Use `?`, `{0,1}`, or `{,1}` on a capturing or noncapturing group to make
 it optional. A greedy optional group tries its body before skipping it.
 Append `?` to try skipping it first. For example, `"(ab)?b"` extracts
@@ -251,11 +259,12 @@ backspace. For example, the Mojo string `"[\\u00E9-\\u00EB]+"` matches runs
 of é, ê, and ë. Named Unicode escapes and backreferences raise.
 The default tokenizer scans code points directly. Custom patterns use
 scratch storage proportional to the document's code-point count for each
-level of nested alternation or quantified grouping. Group repetition reuses
-that storage for successive passes over the body and stops early if another
-pass would leave all matches unchanged. Variable ranges have at most one pass
-per document code point. Each pass evaluates the body over the document, so
-even a simple group can take quadratic time with a long run of repetitions.
+level of nested alternation, lookahead or quantified grouping. Group
+repetition reuses that storage for successive passes over the body and stops
+early if another pass would leave all matches unchanged. Variable ranges have
+at most one pass per document code point. Each pass evaluates the body over
+the document, so even a simple group can take quadratic time with a long run of
+repetitions.
 
 A bracket class can contain ranges and take a quantifier, as in
 `[A-Za-zé]+`, `[β-δ]{2,4}` or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending

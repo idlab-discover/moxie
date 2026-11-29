@@ -588,6 +588,29 @@ def unbounded_group_count_cases(reference, start):
     ]
 
 
+LOOKAHEAD_DOCS = [
+    "", "abc ab ac aaa aa a", "éa éé a😀 😀é", "a\na\nb\n",
+    "skip: keep: omit", "aé éa é", "a ab b", "c cat catch",
+]
+
+
+def lookahead_count_cases(reference, start):
+    patterns = (
+        r"\b(?!skip:)[a-z]+(?=:)", r"(?=([a-z]{2}))", r"(?=(a+))a",
+        r"(?=(a+))|a", r"(?!(a)b)a|b", r"(?=(a))b|a", r"(?!(a))a|a",
+        r"(?:(?=(a))a|é)+", r"((?=a)a|é)+", r"(?:(?=(a))|é){2}",
+        r"(?=(?:a|é))(?!(?:ab|éé)).", r"(?m)(?=^a$)a", r"(?=)|a",
+        r"(?x)(?= (?a:\w) | é) .", r"(?!(?=ab))a", r"(?=a)?é",
+        r"(?=a|b)(?!a)b", r"(?=(a*?))a",
+    )
+    return [
+        mojo_case(start + i, reference, LOOKAHEAD_DOCS, LOOKAHEAD_DOCS[::-1],
+                  inspect=LOOKAHEAD_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(patterns)
+    ]
+
+
 VERBOSE_DOCS = [
     "", "aaa b a", "a # bbb a#b", "猫ab# : cd:", "# # # ", "abbb abc",
     "éé 42 é", "éé\nx # \n𐐀", "a\tb\na\rb", "a\u00a0b", "a  b", "x\ny",
@@ -793,6 +816,7 @@ def main():
     cases.extend(fixed_group_count_cases(reference, len(cases)))
     cases.extend(bounded_group_count_cases(reference, len(cases)))
     cases.extend(unbounded_group_count_cases(reference, len(cases)))
+    cases.extend(lookahead_count_cases(reference, len(cases)))
     cases.extend(verbose_count_cases(reference, len(cases)))
     cases.extend(scoped_flag_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]

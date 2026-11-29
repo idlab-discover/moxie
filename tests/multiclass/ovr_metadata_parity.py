@@ -47,6 +47,10 @@ def main():
         check_nested_fit(Path(sys.argv[1]).resolve())
         return
 
+    if sys.argv[2:] == ["--target-warnings"]:
+        check_target_warnings(Path(sys.argv[1]).resolve())
+        return
+
     if sys.argv[2:] == ["--feature-names"]:
         check_feature_names(Path(sys.argv[1]).resolve())
         return
@@ -134,6 +138,37 @@ def main():
     print(f"PASS: 17 {state}OvR/MultinomialNB target checkpoints match pinned sklearn. Max probability error {error:.3g}.")
     if not serialized:
         check_verbose(Path(sys.argv[1]).resolve())
+
+
+def check_target_warnings(binary):
+    lines = iter(subprocess.check_output([binary], text=True).splitlines())
+    rows = np.arange(6)
+    X = np.column_stack((rows, (rows * 3) % 5)).astype(np.float64)
+    labels = -7 + 5 * (rows % 2)
+    indicators = np.column_stack((np.ones_like(rows), np.zeros_like(rows), rows % 2, np.ones_like(rows)))
+    model = multiclass.OneVsRestClassifier(naive_bayes.GaussianNB())
+
+    def fit_check(y):
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            model.fit(X, y)
+        observed = [(next(lines), next(lines)) for _ in range(int(next(lines)))]
+        expected = [(warning.category.__name__, str(warning.message)) for warning in recorded]
+        assert observed == expected, (observed, expected)
+
+    fit_check(indicators)
+    np.testing.assert_array_equal(literal_eval(next(lines)), model.classes_)
+    np.testing.assert_array_equal(literal_eval(next(lines)), model.predict(X).ravel())
+    probabilities = np.array(literal_eval(next(lines)))
+    expected = model.predict_proba(X).ravel()
+    np.testing.assert_allclose(probabilities, expected, rtol=1e-12, atol=1e-14)
+    fit_check(labels)
+    fit_check(np.full((6, 1), -7, dtype=np.int64))
+    fit_check(np.full(6, -7.0, dtype=np.float32))
+    fit_check(indicators.astype(np.float32))
+    fit_check(np.full(6, "é"))
+    assert next(lines, None) is None
+    print(f"PASS: six GaussianNB OvR warning checkpoints, max probability error {np.max(np.abs(probabilities - expected)):.3g}")
 
 
 def check_nested_fit(binary):

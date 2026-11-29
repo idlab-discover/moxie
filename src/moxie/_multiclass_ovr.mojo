@@ -27,6 +27,7 @@ from moxie.base import (
     clone,
 )
 from moxie.compose._table import ColumnTable
+from moxie.warnings import FitWarning
 from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider, FitWeightRouter,
     PartialFitMetadataRequestProvider, SampleWeightRequest,
@@ -55,6 +56,17 @@ comptime _NOT_FITTED = (
     "NotFittedError: This OneVsRestClassifier instance is not fitted yet."
     " Call 'fit' with appropriate arguments before using this estimator."
 )
+
+
+def _constant_label_warning(label: String, present: Bool) -> FitWarning:
+    return FitWarning(
+        "UserWarning",
+        String(
+            "Label ", "" if present else "not ", label,
+            " is present in all training examples.",
+        ),
+    )
+
 
 comptime _RoutesLeafFitWeight[E: SupervisedEstimator] = conforms_to(
     E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider
@@ -220,6 +232,7 @@ struct OneVsRestClassifier[
     var classes_: Self.ClassValues
     var n_features_in_: Optional[Int]
     var feature_names_in_: Optional[List[String]]
+    var fit_warnings: List[FitWarning]
     var _encoding: Optional[Self.Domain]
     var _multilabel: Bool
     var _label_binarizer: Optional[Self.Binarizer]
@@ -253,6 +266,7 @@ struct OneVsRestClassifier[
         self.classes_ = rebind_var[Self.ClassValues](Self.kind.empty())
         self.n_features_in_ = None
         self.feature_names_in_ = None
+        self.fit_warnings = List[FitWarning]()
         self._encoding = None
         self._multilabel = False
         self._label_binarizer = None
@@ -478,12 +492,22 @@ struct OneVsRestClassifier[
         # Commit learned state only after every component fitted successfully.
         var classes = Self.kind.classes(encoding)
         var binarizer = self._binarizer_from_classes(classes)
+        var warnings = List[FitWarning]()
+        if n_classes == 1:
+            comptime if Self.kind == NumericLabels[Self.label]:
+                var label = rebind[NDArray[Self.label]](classes)[Item(0)]
+                warnings.append(_constant_label_warning(
+                    BinarizerNumericLabels[Self.label].python_str(label), False,
+                ))
+            elif Self.kind == StringLabels:
+                warnings.append(_constant_label_warning(rebind[List[String]](classes)[0], False))
         self.classes_ = rebind_var[Self.ClassValues](classes^)
         self.estimators_ = components^
         self.n_features_in_ = n_features
         self._encoding = rebind_var[Self.Domain](encoding^)
         self._multilabel = False
         self._label_binarizer = binarizer^
+        self.fit_warnings = warnings^
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -644,6 +668,7 @@ struct OneVsRestClassifier[
         self.classes_ = rebind_var[Self.ClassValues](learned_classes^)
         self._encoding = rebind_var[Self.Domain](encoding^)
         self.n_features_in_ = X.shape[1] if X.ndim == 2 else None
+        self.fit_warnings.clear()
 
     def _validate_indicator(self, y: NDArray[Self.label]) raises:
         if y.ndim != 2 or y.shape[0] == 0 or y.shape[1] < 2:
@@ -687,12 +712,18 @@ struct OneVsRestClassifier[
         )
         var binarizer = LabelBinarizer[BinarizerNumericLabels[Self.label]]()
         _ = binarizer.fit(y)
+        var warnings = List[FitWarning]()
+        for column in range(n_labels):
+            ref component = components[column]
+            if component.is_constant():
+                warnings.append(_constant_label_warning(String(column), component.constant() == 1))
         self.classes_ = rebind_var[Self.ClassValues](binarizer.classes_.copy())
         self.estimators_ = components^
         self.n_features_in_ = n_features
         self._encoding = None
         self._multilabel = True
         self._label_binarizer = rebind_var[Self.Binarizer](binarizer^)
+        self.fit_warnings = warnings^
 
     # ----- inference -------------------------------------------------------
 

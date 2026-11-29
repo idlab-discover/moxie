@@ -27,6 +27,8 @@ Dense [Birch](algorithms/birch/docs/api.md) builds and incrementally updates a C
 with optional Ward clustering of its subcenters; see [the example](examples/birch.mojo).
 Dense [spectral clustering](algorithms/spectral/docs/api.md) supports
 named kernels, callable affinities and precomputed graphs with k-means, discretization and cluster QR.
+Dense [spectral biclustering and co-clustering](algorithms/bicluster/docs/api.md)
+find checkerboard and paired partitions of both matrix axes.
 
 ```sh
 # From the Moxie repository root:

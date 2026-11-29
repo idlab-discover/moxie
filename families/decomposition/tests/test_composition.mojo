@@ -160,11 +160,14 @@ def chained_pca[dtype: DType]() raises:
     var held_scores = pca.transform(scaler.transform(held_out))
 
     var reduction = make_pipeline(StandardScaler[dtype](), PCA[dtype](2, svd_solver="full"))
+    with assert_raises(contains="AttributeError: StandardScaler has no n_features_in_ before fit"):
+        _ = reduction.n_features_in_()
     var reduced = reduction.fit_transform(x)
     assert_equal(reduced.shape, Shape(30, 2))
     same(reduced, scores)
     same(reduction.transform(held_out), held_scores)
-    assert_equal(reduction.transformer.get_n_features_in(), 5)
+    assert_equal(reduction.n_features_in_(), 5)
+    assert_equal(reduction.estimator.get_n_features_in(), 5)
     same(reduction.inverse_transform(held_scores),
         scaler.inverse_transform(pca.inverse_transform(held_scores)))
     var names = reduction.get_feature_names_out()
@@ -186,6 +189,14 @@ def chained_pca[dtype: DType]() raises:
     _ = regression.fit(scores, y)
     same(pcr.predict(held_out), regression.predict(held_scores))
     assert_equal(pcr.n_features_in_(), 5)
+
+    # A reducing pipeline can also be the prefix of a supervised pipeline.
+    var prefix = make_pipeline(StandardScaler[dtype](), PCA[dtype](2, svd_solver="full"))
+    var nested = make_pipeline(prefix^, LinearRegression[dtype]())
+    _ = nested.fit(x, y)
+    assert_equal(nested.n_features_in_(), 5)
+    assert_equal(nested.transformer.get_n_features_in(), 5)
+    same(nested.predict(held_out), regression.predict(held_scores))
 
 
 struct PCALogLikelihood(SearchScorer):

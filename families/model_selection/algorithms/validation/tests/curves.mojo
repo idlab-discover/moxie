@@ -1,6 +1,6 @@
 from evaluation import Adapter, Scorer, Dense
 from moxie.dummy import DummyRegressor as _DummyRegressor
-from moxie.model_selection import validation_curve, KFold, IndexSplit, ErrorPolicy
+from moxie.model_selection import validation_curve, GroupKFold, KFold, IndexArray, IndexSplit, ErrorPolicy
 from numojo import Shape, Item, zeros
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
@@ -21,9 +21,11 @@ def main() raises:
     var X = zeros[DType.float64](Shape(8, 2))
     var y = Dense(Shape(8))
     var weights = Dense(Shape(8))
+    var groups = IndexArray(Shape(8))
     for i in range(8):
         y[Item(i)] = Float64(i * i)
         weights[Item(i)] = Float64(i + 1)
+        groups[Item(i)] = Int64(i % 4)
     var splits = List[IndexSplit]()
     var cursor = KFold(4).split(8)
     while True:
@@ -57,6 +59,23 @@ def main() raises:
         assert_true(isnan(nan_failed[1][Item(0, fold)]))
     emit("nan_failed", nan_failed[0], nan_failed[1])
     var valid: List[String] = ["mean"]
+    var grouped = validation_curve[Adapter](
+        model, X, y, Adapter(), param_name="strategy", param_range=values,
+        cv=GroupKFold(4), groups=groups^, scoring=Scorer(False),
+        fit_metadata=weights.copy(), score_metadata=None,
+        error_score=ErrorPolicy(False, -123),
+    )
+    emit("grouped", grouped[0], grouped[1])
+    var splitter = validation_curve[Adapter](
+        model, X, y, Adapter(n_splits=3), param_name="strategy", param_range=values,
+        cv=KFold(4), error_score=ErrorPolicy(False, -123),
+    )
+    emit("splitter", splitter[0], splitter[1])
+    with assert_raises(contains="groups are required"):
+        _ = validation_curve[Adapter](
+            model, X, y, Adapter(), param_name="strategy", param_range=valid,
+            cv=GroupKFold(4),
+        )
     var scoring_failed = validation_curve[Adapter](model, X, y, Adapter(), Scorer(True), splits, None, None, param_name="strategy", param_range=valid, error_score=ErrorPolicy(False, -456))
     emit("scoring_failed", scoring_failed[0], scoring_failed[1])
     with assert_raises():

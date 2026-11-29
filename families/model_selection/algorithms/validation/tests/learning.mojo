@@ -2,7 +2,7 @@
 from evaluation import Adapter, Scorer, Dense
 from moxie.dummy import DummyRegressor as _DummyRegressor
 from moxie._random import RandomState
-from moxie.model_selection import learning_curve, LearningCurveResult, KFold, IndexArray, IndexSplit, ErrorPolicy
+from moxie.model_selection import learning_curve, LearningCurveResult, KFold, StratifiedKFold, IndexArray, IndexSplit, ErrorPolicy
 from numojo import Shape, Item, Strides, zeros
 from std.memory import bitcast
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
@@ -64,6 +64,18 @@ def main() raises:
     assert_false(Bool(default_result.fit_times))
     emit("default", default_result)
     var sizes = counts([6, 2, 4, 2])
+    var split_labels = counts([0, 1, 0, 1, 0, 1, 0, 1])
+    var stratified = learning_curve[Adapter, DType.int64](
+        model, X, y, Adapter(), cv=StratifiedKFold(4, shuffle=True, random_state=13),
+        split_target=split_labels^, train_sizes=sizes.copy(),
+        shuffle=True, random_state=42, return_times=True,
+    )
+    emit("stratified", stratified)
+    var weighted_splitter = learning_curve[Adapter](
+        model, X, y, Adapter(n_splits=3), cv=KFold(4), train_sizes=sizes.copy(),
+        fit_metadata=weights.copy(), score_metadata=None, scoring=Scorer(False),
+    )
+    emit("weighted_splitter", weighted_splitter)
     var absolute = learning_curve[Adapter, DType.int64](model, X, y, Adapter(), Scorer(False), splits, None, None, train_sizes=sizes.copy(), return_times=True)
     emit("absolute", absolute)
     var fractions_input = fractions([1.0, 0.01, 0.5, 0.1, 0.99])

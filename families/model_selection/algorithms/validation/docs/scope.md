@@ -192,12 +192,15 @@ Pass one typed `scoring` value, explicit materialized `cv` splits, fit metadata
 and score metadata positionally after the adapter, plus keyword-only
 `param_name` and `param_range`. With a `DefaultCVAdapter`, both curve functions
 also accept `scoring=` and `cv=` overrides by keyword. Omitted values come
-from the adapter. `DenseSupervisedAdapter` uses the estimator's score and five
+from the adapter. Pass a materialized fold list or a sample-count
+`CrossValidator` as `cv=`. A splitter generates one fold list on the current
+dataset for all parameter values or training sizes. It follows the same
+`groups=` and `split_target=` conventions as cross-validation scoring.
+`DenseSupervisedAdapter` uses the estimator's score and five
 unshuffled folds, stratified for binary and multiclass classifiers. The keyword
 form accepts `fit_metadata=` and `score_metadata=` together or constructs both
 when the metadata type is default-constructible. Transfer a materialized fold
-list with `cv=folds^` if you have an owned list. Pass groups to the splitter
-when preparing grouped folds.
+list with `cv=folds^` if you have an owned list.
 
 The result is `(train_scores, test_scores)`, two owned Float64 arrays shaped
 `(len(param_range), len(cv))`. Values retain their input order, including
@@ -236,6 +239,7 @@ With a dense adapter configured to apply the strategy parameter, use:
 ```mojo
 var scores = validation_curve[DenseAdapter](
     estimator, X, y, adapter, param_name="strategy", param_range=strategies,
+    cv=GroupKFold(3), groups=group_ids.copy(),
 )
 ```
 

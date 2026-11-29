@@ -395,6 +395,47 @@ def check_mutable_prefix_output(output):
                 np.testing.assert_array_equal(query, X[45:])
     print('PASS: pinned sklearn frozen PLS → LDA copy routing, 24 projection and 4 query comparisons')
     check_union_lda_projection(output, pls, frozen)
+    check_training_copy_output(output, frozen)
+
+
+def check_training_copy_output(output, frozen):
+    """Compare nested copy routing in native training projections against sklearn."""
+    projections = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('training_copy_output '):
+            _, dtype, copy, *values = line.split()
+            projections[dtype, int(copy)].append([float(value) for value in values])
+    assert set(projections) == {
+        (dtype, copy) for dtype in ('float32', 'float64') for copy in (0, 1)
+    }
+    with config_context(enable_metadata_routing=True):
+        # Scale the tolerance by the projection norm so near-zero scores
+        # allow Float32 rounding from scaling and factorization.
+        for dtype, tolerance in ((np.float32, 2e-6), (np.float64, 1e-10)):
+            train = composition_features(45).astype(dtype)
+            scaler = ORACLE['data'].StandardScaler
+            first = scaler(with_std=False).fit(train).set_transform_request(copy='center_copy')
+            second = scaler(with_mean=False).fit(first.transform(train)).set_transform_request(copy='scale_copy')
+            lda = DA.LinearDiscriminantAnalysis(n_components=1).set_output(transform='pandas')
+            tail = ORACLE['pipeline'].make_pipeline(frozen(second), lda)
+            pipe = ORACLE['pipeline'].make_pipeline(frozen(first), tail)
+            for copy in (False, True):
+                # sklearn may mutate the supplied input. Native training borrows it.
+                expected = pipe.fit_transform(
+                    train.copy(), np.arange(45) % 3, center_copy=not copy, scale_copy=copy,
+                )
+                assert expected.columns.tolist() == ['lineardiscriminantanalysis0']
+                reference = expected.to_numpy().ravel()
+                actual = np.asarray(projections[dtype.__name__, int(copy)])
+                assert actual.shape == (len(train), 3)
+                for method, values in zip(('table', 'dense output', 'table output'), actual.T):
+                    if np.dot(values, reference) < 0:
+                        values = -values
+                    np.testing.assert_allclose(
+                        values, reference, rtol=0, atol=tolerance * np.max(np.abs(reference)),
+                        err_msg=f'{method}, {dtype.__name__}, scale_copy={copy}',
+                    )
+    print('PASS: pinned sklearn nested frozen prefixes → LDA, 12 training output comparisons')
 
 
 def check_union_lda_projection(output, pls, frozen):

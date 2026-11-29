@@ -714,6 +714,15 @@ nested supervised pipeline. Intermediate steps exchange their statically
 typed arrays or other configured input types. The final estimator's clone
 preserves the selection, so an unfitted pipeline clone uses it on the next fit.
 
+Pass `metadata: Dict[String, Bool]` to supervised `fit_transform_table`
+or `fit_transform_output` to route copy requests through training prefixes,
+including prefixes in nested supervised pipelines. As with `fit`, a prefix
+can consume requests during its separate transform or through its own
+training router. The pipeline validates all keys before fitting and calls
+the final estimator's native training output method. When a mutable dense
+prefix receives `copy=False`, it works on an owned copy because the training
+input is borrowed.
+
 When a prefix implements `TransformCopyRequestProvider`, the pipeline can route
 its `copy` request through `metadata: Dict[String, Bool]`. With LDA as the final
 estimator, `transform`, `transform_table`, and `transform_output` accept this

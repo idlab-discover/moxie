@@ -179,8 +179,50 @@ def check_union_projection() raises:
             print("union_lda_projection", Int(copy), values.item(row, 0))
 
 
+def check_training_output[dtype: DType]() raises:
+    comptime Array = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var train = blobs[dtype](45, 4)
+    var before = train.copy()
+    var y = labels(45)
+    var first = StandardScaler[dtype](with_std=False)
+    _ = first.set_transform_request(copy="center_copy")
+    _ = first.fit(train)
+    var centered = first.transform(train)
+    var second = StandardScaler[dtype](with_mean=False)
+    _ = second.set_transform_request(copy="scale_copy")
+    _ = second.fit(centered)
+    var pipe = Pipeline(
+        FrozenEstimator(first^),
+        Pipeline(FrozenEstimator(second^), LinearDiscriminantAnalysis[dtype](n_components=1)),
+    )
+    for copy in [True, False]:
+        var metadata = {"center_copy": not copy, "scale_copy": copy}
+        var expected = pipe.fit_transform(train, y.copy(), metadata=metadata)
+        var table = pipe.fit_transform_table(train, y.copy(), metadata=metadata)
+        assert_equal(table.schema().names, ["lineardiscriminantanalysis0"])
+        assert_equal(table.schema().dtypes, [String(dtype)])
+        same(table.values(), expected)
+        _ = pipe.set_output(transform="default")
+        var dense = pipe.fit_transform_output(train, y.copy(), metadata=metadata)
+        same(dense[Array], expected)
+        _ = pipe.set_output(transform="table")
+        var selected = pipe.fit_transform_output(train, y.copy(), metadata=metadata)
+        same(selected[Table].values(), expected)
+        assert_equal(selected[Table].schema().names, table.schema().names)
+        assert_equal(selected[Table].schema().dtypes, table.schema().dtypes)
+        same(train, before)
+        for row in range(train.shape[0]):
+            print("training_copy_output", String(dtype), Int(copy),
+                  table.values().item(row, 0), dense[Array].item(row, 0),
+                  selected[Table].values().item(row, 0))
+
+
 def main() raises:
     check_projection[DType.float32]()
     check_projection[DType.float64]()
     check_union_projection()
+    check_training_output[DType.float32]()
+    check_training_output[DType.float64]()
+    print("PASS: nested copy routing for LDA training output")
     print("PASS: borrowed and in-place copy routing for LDA, including FeatureUnion")

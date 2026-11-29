@@ -269,6 +269,13 @@ native table input, use `columns.as_table_transformer()` as the prefix.
 The pipeline passes the class labels to LDA. An unsupervised column prefix
 whose target type differs from the label type receives an empty optional target.
 
+For LDA training output, pass Boolean copy aliases to
+`fit_transform_table` or `fit_transform_output` when the pipeline has
+prefixes that route copy during training. For example, a fitted StandardScaler prefix
+wrapped in `FrozenEstimator` can receive `metadata={"scale_copy": False}`
+when its transform request uses that alias. The pipeline borrows the
+training input and returns the component names with native table output.
+
 ## Native model persistence
 
 Use the experimental [Moxie archive format](../serialization.md) to save fitted

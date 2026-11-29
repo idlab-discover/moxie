@@ -18,9 +18,13 @@ comptime HDBSCANDistance = def(nm.NDArray[DType.float64], Int, Int) thin raises 
 
 def callable_feature_distance(
     X: nm.NDArray[DType.float64], metric: HDBSCANDistance, i: Int, j: Int,
+    *, mirror: Bool = True,
 ) raises -> Float64:
-    # The reference mirrors the upper triangle and evaluates the diagonal.
-    var distance = metric(X, min(i, j), max(i, j))
+    var distance: Float64
+    if mirror and j < i:
+        distance = metric(X, j, i)
+    else:
+        distance = metric(X, i, j)
     if isnan(distance) or distance < 0:
         raise Error("ValueError: HDBSCAN metric produced an undefined or negative distance")
     return distance
@@ -154,12 +158,15 @@ def dense_brute_hierarchy[dtype: DType](
 
 def dense_callable_hierarchy(
     X: nm.NDArray[DType.float64], min_samples: Int, alpha: Float64,
-    metric: HDBSCANDistance,
+    metric: HDBSCANDistance, *, n_jobs: Int,
 ) raises -> MergeTree:
     _validate_linkage_options(X.shape[0], min_samples, alpha)
 
-    def distance(i: Int, j: Int) raises {imm X, imm metric, imm alpha} -> Float64:
-        return callable_feature_distance(X, metric, i, j) / alpha
+    # Sliced pairwise queries pass distinct X and Y arrays to the callable
+    # backend and evaluate both orientations, even during the core-distance pass.
+    var mirror = n_jobs <= 1
+    def distance(i: Int, j: Int) raises {imm X, imm metric, imm alpha, imm mirror} -> Float64:
+        return callable_feature_distance(X, metric, i, j, mirror=mirror) / alpha
 
     var core = _core_distances(X.shape[0], min_samples, distance)
     return _single_linkage(_prim_edges[False](core, distance))

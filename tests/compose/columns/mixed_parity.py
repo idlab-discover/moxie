@@ -40,7 +40,7 @@ for method, source in [
 ]:
     io.pinned_code(method, source)
 
-def check_mixed(case, column, train_categories, test_categories, *, extra_outputs=()):
+def check_mixed(case, column, train_categories, test_categories):
     train = pd.DataFrame({
         column: pd.Categorical(train_categories),
         "age": [10.0, np.nan, 30.0, 40.0, 20.0],
@@ -55,12 +55,24 @@ def check_mixed(case, column, train_categories, test_categories, *, extra_output
         ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
          compose.make_column_selector(dtype_include="category")),
     ])
-    check_composition(case, model, train, test, extra_outputs)
+    check_composition(case, model, train, test, ("labeled_transform",), labeled=True)
 
 
-def check_composition(case, model, train, test, extra_outputs=(), *, numeric_width=1, extra_sources=None):
+def check_composition(case, model, train, test, extra_outputs=(), *,
+                      numeric_width=1, extra_sources=None, labeled=False):
+    if labeled:
+        io.pinned_code(model.set_output, COMPOSE)
+        io.pinned_code(model._hstack, COMPOSE)
+        model.set_output(transform="pandas")
     expected_fit = model.fit_transform(train)
     expected_transform = model.transform(test)
+    if labeled:
+        for output in [expected_fit, expected_transform]:
+            assert isinstance(output, pd.DataFrame)
+            assert output.columns.tolist() == model.get_feature_names_out().tolist()
+            assert all(dtype == np.dtype("float64") for dtype in output.dtypes)
+        expected_fit = expected_fit.to_numpy()
+        expected_transform = expected_transform.to_numpy()
     output = io.run(ROOT, BUILD / case, capture=True).stdout
     actual = io.parse_results(output)[case]
     errors = {}

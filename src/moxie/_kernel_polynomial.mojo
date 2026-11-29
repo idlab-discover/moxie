@@ -51,7 +51,7 @@ struct PolynomialCountSketchParams(Copyable, Movable):
 
 struct PolynomialCountSketch[
     dtype: DType = DType.float64, output_dtype: DType = DType.float64,
-](KernelFeatureMap, FeatureNamesOut, InputFeatureCount):
+](Copyable, KernelFeatureMap, FeatureNamesOut, InputFeatureCount):
     """Polynomial kernel approximation via Tensor Sketch (dense input).
 
     Learned `indexHash_` and `bitHash_` are Int64 `(degree, p + (coef0 != 0))`

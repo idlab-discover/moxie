@@ -3,7 +3,7 @@ import numojo as nm
 from numojo import NDArray, Shape
 from std.math import nan
 from std.testing import assert_equal, assert_raises
-from moxie.base import WeightedIncrementalClassifier, clone
+from moxie.base import IncrementalClassifier, WeightedIncrementalClassifier, clone
 from moxie.compose import ColumnTable
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.dummy import DummyClassifier, Label
@@ -12,7 +12,7 @@ from moxie.neighbors import KNeighborsClassifier
 from moxie.svm import SVC
 from moxie.tree import DecisionTreeClassifier
 from moxie.multioutput import ClassifierChain, MultiOutputClassifier
-from moxie.metadata_routing import PartialFitMetadataRequestProvider
+from moxie.metadata_routing import PartialFitClassesRequestProvider, PartialFitMetadataRequestProvider
 from test_estimators import fit_from_parent
 
 
@@ -21,6 +21,12 @@ def update_request[E: WeightedIncrementalClassifier & PartialFitMetadataRequestP
 ) -> Optional[String]:
     return estimator.get_partial_fit_request().requested_name()
 
+
+def classes_from_parent[E: IncrementalClassifier & PartialFitClassesRequestProvider](
+    mut estimator: E, X: E.Input, y: E.Target, metadata: Dict[String, E.Classes],
+) raises where conforms_to(E.Classes, Copyable & Deinitable):
+    var classes = estimator.get_partial_fit_classes_request().route(metadata)
+    _ = estimator.partial_fit(X, y, classes)
 
 
 def features() raises -> NDArray[DType.float64]:
@@ -177,12 +183,51 @@ def main() raises:
         for j in range(2):
             first_y.unsafe_set(2 * i + j, integer_targets.item(i, j))
             second_y.unsafe_set(2 * i + j, integer_targets.item(6 + i, j))
-    _ = incremental.partial_fit(first_X, first_y, classes=list_bayes.classes_.copy())
+    var class_metadata = Dict[String, List[NDArray[DType.int64]]]()
+    with assert_raises(contains="first partial_fit requires classes"):
+        _ = incremental.partial_fit(first_X, first_y, classes_metadata=class_metadata)
+    class_metadata["classes"] = list_bayes.classes_.copy()
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = incremental.partial_fit(first_X, first_y, classes_metadata=class_metadata)
+    _ = incremental.estimator.set_partial_fit_request(classes=False)
+    with assert_raises(contains="unexpected classes metadata keys"):
+        _ = incremental.partial_fit(first_X, first_y, classes_metadata=class_metadata)
+    _ = incremental.estimator.set_partial_fit_request(classes="batch_classes")
+    with assert_raises(contains="unexpected classes metadata keys"):
+        _ = incremental.partial_fit(first_X, first_y, classes_metadata=class_metadata)
+    class_metadata["batch_classes"] = list_bayes.classes_.copy()
+    with assert_raises(contains="unexpected classes metadata keys"):
+        _ = incremental.partial_fit(first_X, first_y, classes_metadata=class_metadata)
+    _ = class_metadata.pop("classes")
+    class_metadata["batch_classes"] = List[NDArray[DType.int64]]()
+    with assert_raises(contains="supply one class vector per output"):
+        _ = incremental.partial_fit(first_X, first_y, classes_metadata=class_metadata)
+    assert_equal(incremental.__sklearn_is_fitted__(), False)
+    class_metadata["batch_classes"] = list_bayes.classes_.copy()
+    _ = incremental.partial_fit(first_X, first_y, classes_metadata=class_metadata)
+    assert_equal(incremental.classes_[0].shape, Shape(2))
+    assert_equal(incremental.classes_[1].shape, Shape(3))
+    assert_equal(incremental.classes_[0].item(1), 4)
+    assert_equal(incremental.classes_[1].item(2), 19)
+    var parent_child = clone(incremental)
+    assert_equal(parent_child.__sklearn_is_fitted__(), False)
+    classes_from_parent(parent_child, first_X, first_y, class_metadata)
+    assert_equal(parent_child.classes_[1].item(2), 19)
+    var classes_snapshot = incremental.get_partial_fit_classes_request()
+    _ = incremental.estimator.set_partial_fit_request(classes=True)
+    assert_equal(classes_snapshot.requested_name().value(), "batch_classes")
+    assert_equal(incremental.get_partial_fit_classes_request().requested_name().value(), "classes")
     _ = incremental.partial_fit(
-        second_X, second_y, metadata=Dict[String, NDArray[DType.float64]](),
+        second_X, second_y, classes_metadata=Dict[String, List[NDArray[DType.int64]]](),
     )
     parity["ComponentsGaussianNBListIncrementalLabels"](incremental.predict(X))
     parity["ComponentsGaussianNBListIncrementalProba"](incremental.predict_proba(X)[1])
+    parity["ComponentsGaussianNBRoutedClassesFirstLabels"](
+        incremental.classes_[0].reshape(Shape(1, 2)),
+    )
+    parity["ComponentsGaussianNBRoutedClassesSecondLabels"](
+        incremental.classes_[1].reshape(Shape(1, 3)),
+    )
 
     var weighted = MultiOutputClassifier(GaussianNB(), n_jobs=2)
     var first_weights = nm.array[DType.float64]([1, 2, 3, 1, 2, 3], [6])
@@ -232,9 +277,19 @@ def main() raises:
         )
     assert_equal(routed_update.__sklearn_is_fitted__(), False)
     assert_equal(Bool(routed_update.feature_names_in_), False)
-    _ = routed_update.estimator.set_partial_fit_request(sample_weight=True)
+    _ = routed_update.estimator.set_partial_fit_request(classes=True, sample_weight=True)
+    var standard_classes = Dict[String, List[NDArray[DType.int64]]]()
+    standard_classes["classes"] = list_bayes.classes_.copy()
+    update_metadata["unexpected_weights"] = first_weights.copy()
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = routed_update.partial_fit(
+            first_table, first_y, classes_metadata=standard_classes, metadata=update_metadata,
+        )
+    assert_equal(routed_update.__sklearn_is_fitted__(), False)
+    assert_equal(Bool(routed_update.feature_names_in_), False)
+    _ = update_metadata.pop("unexpected_weights")
     _ = routed_update.partial_fit(
-        first_table, first_y, list_bayes.classes_.copy(), metadata=update_metadata,
+        first_table, first_y, classes_metadata=standard_classes, metadata=update_metadata,
     )
     assert_equal(routed_update.feature_names_in_.value()[0], "time")
 
@@ -252,6 +307,12 @@ def main() raises:
     assert_equal(routed_update.estimators_[0].class_count_.item(1), 0.0)
     update_metadata = Dict[String, NDArray[DType.float64]]()
     update_metadata["batch_weights"] = signed_weights^
+    standard_classes["unexpected_classes"] = list_bayes.classes_.copy()
+    with assert_raises(contains="unexpected classes metadata keys"):
+        _ = routed_update.partial_fit(
+            second_X, second_y, classes_metadata=standard_classes, metadata=update_metadata,
+        )
+    assert_equal(routed_update.estimators_[0].class_count_.item(1), 0.0)
     _ = routed_update.partial_fit(second_X, second_y, metadata=update_metadata)
     assert_equal(routed_update.estimators_[0].class_count_.item(1), 8.0)
     parity["ComponentsGaussianNBRoutedIncrementalLabels"](routed_update.predict(table))

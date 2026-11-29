@@ -416,6 +416,7 @@ def classifier_components(module, np, *, named=False):
             'passthrough', module.ClassifierChain(requested, chain_method='predict_proba', cv=3),
         ).fit(X, binary.astype(np.int64), row_weights=weights)
     incremental = module.MultiOutputClassifier(GaussianNB(), n_jobs=2)
+    # Mojo resolves the alias into sklearn's explicit per-output declarations.
     incremental.partial_fit(X[:6], integer_targets[:6], classes=list_bayes.classes_)
     incremental.partial_fit(X[6:], integer_targets[6:])
     weighted = module.MultiOutputClassifier(GaussianNB(), n_jobs=2)
@@ -432,7 +433,7 @@ def classifier_components(module, np, *, named=False):
     weighted_probabilities = weighted.predict_proba(weighted_X)
     with config_context(enable_metadata_routing=True):
         routed_update = module.MultiOutputClassifier(
-            GaussianNB().set_partial_fit_request(sample_weight=True), n_jobs=2,
+            GaussianNB().set_partial_fit_request(classes=True, sample_weight=True), n_jobs=2,
         )
         routed_update.partial_fit(
             weighted_X[:6], integer_targets[:6], classes=list_bayes.classes_, sample_weight=weights[:6],
@@ -479,6 +480,8 @@ def classifier_components(module, np, *, named=False):
         'ComponentsGaussianNBChainParentProba': nested_chain.predict_proba(X).ravel().tolist(),
         'ComponentsGaussianNBListIncrementalLabels': incremental.predict(X).ravel().tolist(),
         'ComponentsGaussianNBListIncrementalProba': incremental.predict_proba(X)[1].ravel().tolist(),
+        'ComponentsGaussianNBRoutedClassesFirstLabels': incremental.estimators_[0].classes_.tolist(),
+        'ComponentsGaussianNBRoutedClassesSecondLabels': incremental.estimators_[1].classes_.tolist(),
         'ComponentsGaussianNBWeightedIncrementalLabels': weighted.predict(weighted_X).ravel().tolist(),
         'ComponentsGaussianNBWeightedIncrementalFirstProba': weighted_probabilities[0].ravel().tolist(),
         'ComponentsGaussianNBWeightedIncrementalSecondProba': weighted_probabilities[1].ravel().tolist(),

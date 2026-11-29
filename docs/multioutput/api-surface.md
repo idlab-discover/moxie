@@ -400,6 +400,14 @@ This overload adapts scikit-learn's routed fit keywords to a
 component-defined Mojo record. The component decides how to represent
 heterogeneous caller values and how to resolve absent fields.
 
+A generic parent can constrain its child to `MultiOutputFitMetadata`.
+Each wrapper implements the trait when its component does, using the
+component's record types. Call `child.route_fit_metadata(metadata)`
+before fitting, then pass the resulting record to
+`child.fit_with_params(X, Y, params)`. The latter borrows the already
+resolved record and accepts the child's native dense input. A parent that
+already has a resolved record can use `MultiOutputFitParameters` alone.
+
 ### Component-specific incremental parameters
 
 Both independent wrappers also accept

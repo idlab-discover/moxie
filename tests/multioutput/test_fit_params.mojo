@@ -106,6 +106,13 @@ struct SelectRow[label: DType](Movable, MultiOutputFitMetadata, Predictor):
         return result^
 
 
+def fit_from_parent[E: MultiOutputFitMetadata](
+    mut model: E, X: E.Input, y: E.Target, metadata: E.FitMetadata,
+) raises:
+    var params = model.route_fit_metadata(metadata)
+    model.fit_with_params(X, y, params)
+
+
 def emit[label: DType](name: String, values: NDArray[label]) raises:
     for value in values.reshape(Shape(values.size)).tolist():
         print(name, value)
@@ -225,6 +232,27 @@ def main() raises:
     var routed_cls_chain = ClassifierChain(requesting[DType.int64](), cv=KFold(3), order=order.copy())
     emit("routed_classifier_chain", routed_cls_chain.fit(table, labels, fit_metadata=metadata).predict(table))
     print("routed_classifier_chain_cv_prefix", routed_cls_chain.estimators_[1].first_prefix)
+
+    var parent_reg = clone(routed_reg)
+    fit_from_parent(parent_reg, X, y, metadata)
+    emit("parent_regressor", parent_reg.predict(X))
+    with assert_raises(contains="unexpected fit metadata"):
+        fit_from_parent(parent_reg, X, y, RowFitMetadata({"rows": [1]}, {}))
+    assert_equal(parent_reg.predict(X).tolist(), routed_predictions.tolist())
+
+    var parent_cls = clone(routed_cls)
+    fit_from_parent(parent_cls, X, labels, metadata)
+    emit("parent_classifier", parent_cls.predict(X))
+
+    var parent_reg_chain = clone(routed_reg_chain)
+    fit_from_parent(parent_reg_chain, X, y, metadata)
+    emit("parent_regressor_chain", parent_reg_chain.predict(X))
+    print("parent_regressor_chain_cv_prefix", parent_reg_chain.estimators_[1].first_prefix)
+
+    var parent_cls_chain = clone(routed_cls_chain)
+    fit_from_parent(parent_cls_chain, X, labels, metadata)
+    emit("parent_classifier_chain", parent_cls_chain.predict(X))
+    print("parent_classifier_chain_cv_prefix", parent_cls_chain.estimators_[1].first_prefix)
 
     var unset = MultiOutputRegressor(SelectRow[DType.float64]())
     with assert_raises(contains="UnsetMetadataPassedError: rows"):

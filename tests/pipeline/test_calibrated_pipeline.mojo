@@ -31,7 +31,9 @@ def main() raises:
 
     for ensemble in [True, False]:
         var estimator = make_pipeline(StandardScaler(), SVC(tol=1e-8))
-        var model = CalibratedClassifierCV(adapt_classifier(estimator^), cv=3, ensemble=ensemble)
+        var model = CalibratedClassifierCV(
+            adapt_classifier(estimator^), cv=3, n_jobs=2, ensemble=ensemble,
+        )
         with assert_raises():
             _ = model.predict_proba(query)
         _ = model.fit(X, y)

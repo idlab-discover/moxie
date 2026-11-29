@@ -780,7 +780,7 @@ def main() raises:
     _ = model.fit(X, y)
     _ = model.set_params(
         estimator=adapt_classifier(LinearSVC(C=3.0, random_state=17)),
-        method="temperature", cv=CalibrationCV(Int(2)), n_jobs=1,
+        method="temperature", cv=CalibrationCV(Int(2)), n_jobs=2,
         ensemble=Variant[Bool, String](False),
     )
     save_model[Schema](model, file)
@@ -789,7 +789,7 @@ def main() raises:
     assert_equal(restored.n_features_in_, 2)
     assert_equal(restored.method, "temperature")
     assert_equal(restored.cv[Int], 2)
-    assert_equal(restored.n_jobs.or_else(0), 1)
+    assert_equal(restored.n_jobs.or_else(0), 2)
     assert_false(restored.ensemble[Bool])
     assert_equal(restored.estimator.estimator().C, 3.0)
     assert_equal(restored.estimator.estimator().random_state, 17)

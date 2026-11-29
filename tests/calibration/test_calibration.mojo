@@ -4,7 +4,7 @@ import numojo as nm
 from moxie.calibration import CalibratedClassifierCV, adapt_classifier, calibration_curve
 from moxie.base import clone
 from moxie.svm import LinearSVC
-from moxie.calibration import CalibrationCV
+from moxie.calibration import CalibrationCV, CalibrationSplit
 from moxie._calibration_cv import _clip_rounding
 from std.utils import Variant
 from moxie._calibration_algorithms import (
@@ -83,9 +83,47 @@ def check_strided_cv_targets() raises:
                 assert_equal(actual.item(i, j), expected.item(i, j))
 
 
+def check_parallel_folds() raises:
+    var X = array([-3.0, 1.0, -2.0, 2.0, -1.0, 3.0]).reshape(nm.Shape(6, 1))
+    var y = array([-7.0, 4.0, -7.0, 4.0, -7.0, 4.0])
+    var w = array([1.0, 2.0, 3.0, 1.0, 2.0, 3.0])
+    for ensemble in [False, True]:
+        var model = CalibratedClassifierCV(Centroid(), cv=3, ensemble=ensemble)
+        _ = model.fit(X, y, w.copy())
+        var expected = model.predict_proba(X)
+        for jobs in [2, 99, -1, -99]:
+            _ = model.set_params(n_jobs=jobs)
+            assert_equal(clone(model).n_jobs.value(), jobs)
+            _ = model.fit(X, y, w.copy())
+            var actual = model.predict_proba(X)
+            assert_equal(len(model.calibrated_classifiers_), 3 if ensemble else 1)
+            for i in range(y.size):
+                for j in range(2):
+                    assert_equal(actual.item(i, j), expected.item(i, j))
+
+    var model = CalibratedClassifierCV(Centroid(), cv=3, n_jobs=2)
+    _ = model.fit(X, y, w.copy())
+    var expected = model.predict_proba(X)
+    var splits: List[CalibrationSplit] = [
+        CalibrationSplit([0, 1], [4, 5]),
+        CalibrationSplit([2, 3], [4, 5]),
+    ]
+    model.cv = splits^
+    var invalid_weights = array([0.0, 0.0, 1.0, 0.0, 1.0, 1.0])
+    # The second fold raises a different error. Report the first in split order.
+    with assert_raises(contains="sample weights must have positive finite sum"):
+        _ = model.fit(X, y, invalid_weights^)
+    assert_equal(len(model.calibrated_classifiers_), 3)
+    var actual = model.predict_proba(X)
+    for i in range(y.size):
+        for j in range(2):
+            assert_equal(actual.item(i, j), expected.item(i, j))
+
+
 def main() raises:
     check_float32_list_targets()
     check_strided_cv_targets()
+    check_parallel_folds()
     var x = array([5.0, -4.0, 1.0])
     var y = array([1.0, -1.0, -1.0])
     var sigmoid = _SigmoidCalibration()
@@ -215,8 +253,8 @@ def main() raises:
     with assert_raises():
         _ = model.fit(X, Y)
     Y = saved_y^
-    model.n_jobs = 2
-    with assert_raises():
+    model.n_jobs = 0
+    with assert_raises(contains="n_jobs == 0"):
         _ = model.fit(X, Y)
     model.n_jobs = None
     model.cv = 1

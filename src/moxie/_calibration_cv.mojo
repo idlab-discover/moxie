@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Typed native classifier calibration with deterministic stratified folds."""
 import numojo as nm
+from max.algorithm import parallelize
+from std.sys import num_logical_cores
 from std.utils import Variant
 from ._calibration_splits import (
     CalibrationCV,
+    CalibrationSplit,
     validate_splits,
     resolve_splits,
 )
@@ -264,6 +267,13 @@ struct _CalibratedClassifier[E: CalibrationEstimator](Copyable, Movable):
 comptime _DefaultCalibrationEstimator = ClassifierCalibrationAdapter[LinearSVC[]]
 
 
+@fieldwise_init
+struct _FoldResult[E: CalibrationEstimator](Copyable, Movable):
+    var pair: Optional[_CalibratedClassifier[Self.E]]
+    var predictions: Optional[Array]
+    var error: Optional[String]
+
+
 def _widen_features(X: nm.NDArray[DType.float32]) raises -> Array:
     if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
         raise Error("ValueError: expected a nonempty matrix")
@@ -464,10 +474,11 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             raise Error(
                 "ValueError: method must be sigmoid, isotonic or temperature"
             )
-        if self.n_jobs and self.n_jobs.value() != 1:
-            raise Error(
-                "NotImplementedError: only serial n_jobs=None or 1 is supported"
-            )
+        var jobs = self.n_jobs.or_else(1)
+        if jobs == 0:
+            raise Error("ValueError: n_jobs == 0 in Parallel has no meaning")
+        if jobs < 0:
+            jobs = max(1, num_logical_cores() + 1 + jobs)
         var use_ensemble = not self.estimator.is_frozen()
         if self.ensemble.isa[Bool]():
             use_ensemble = self.ensemble[Bool]
@@ -480,6 +491,24 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         var labels = encoded(y, classes)
         var splits = resolve_splits(self.cv, labels, classes.size)
         validate_splits(splits, y.size, not use_ensemble)
+        var workers = min(jobs, len(splits))
+        var results = List[_FoldResult[Self.E]](
+            length=len(splits), fill=_FoldResult[Self.E](None, None, None)
+        )
+        if workers > 1:
+            var slots = results.unsafe_ptr()
+
+            # Each worker borrows the inputs and owns one fold's result slot.
+            def work(fold: Int) {self, X, y, w, estimator_weight, classes, splits, use_ensemble, slots}:
+                try:
+                    slots[unsafe_offset=fold] = self._fit_fold(
+                        X, y, w, estimator_weight, classes, splits[fold], use_ensemble
+                    )
+                except error:
+                    slots[unsafe_offset=fold].error = String(error)
+
+            parallelize(work, len(splits), workers)
+
         var fitted = List[_CalibratedClassifier[Self.E]]()
         var columns = classes.size
         if classes.size == 2 and (
@@ -488,29 +517,18 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         ):
             columns = 1
         var oof = nm.zeros[DType.float64](nm.Shape(y.size, columns))
-        for split in splits:
-            var train = split.train.copy()
-            var test = split.test.copy()
-            var estimator = self.estimator.__sklearn_clone__()
-            var train_x = rows(X, train)
-            var train_y = rows(y, train)
-            var train_w: Optional[Array] = None
-            if estimator_weight:
-                train_w = rows(estimator_weight.value(), train)
-            estimator.fit(train_x, train_y, train_w)
-            var test_x = rows(X, test)
-            var predictions = response(
-                estimator, test_x, classes, self.method, pooled=not use_ensemble
-            )
-            if use_ensemble:
-                var pair = _CalibratedClassifier[Self.E](
-                    estimator^, classes.copy(), self.method.copy()
+        for fold in range(len(splits)):
+            if workers == 1:
+                results[fold] = self._fit_fold(
+                    X, y, w, estimator_weight, classes, splits[fold], use_ensemble
                 )
-                var test_y = rows(y, test)
-                var test_w = rows(w, test)
-                pair.fit_calibrators(predictions, test_y, test_w)
-                fitted.append(pair^)
+            if results[fold].error:
+                raise Error(results[fold].error.value())
+            if use_ensemble:
+                fitted.append(results[fold].pair.take())
             else:
+                ref test = splits[fold].test
+                var predictions = results[fold].predictions.take()
                 for i in range(len(test)):
                     for j in range(columns):
                         oof[nm.Item(test[i], j)] = predictions.item(i, j)
@@ -525,6 +543,29 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         self.classes_ = classes^
         self.n_features_in_ = X.shape[1]
         self.calibrated_classifiers_ = fitted^
+
+    def _fit_fold(
+        self, X: Array, y: Array, w: Array, estimator_weight: Optional[Array],
+        classes: Array, split: CalibrationSplit, use_ensemble: Bool,
+    ) raises -> _FoldResult[Self.E]:
+        var estimator = self.estimator.__sklearn_clone__()
+        var train_x = rows(X, split.train)
+        var train_y = rows(y, split.train)
+        var train_w: Optional[Array] = None
+        if estimator_weight:
+            train_w = rows(estimator_weight.value(), split.train)
+        estimator.fit(train_x, train_y, train_w)
+        var test_x = rows(X, split.test)
+        var predictions = response(
+            estimator, test_x, classes, self.method, pooled=not use_ensemble
+        )
+        if use_ensemble:
+            var pair = _CalibratedClassifier[Self.E](
+                estimator^, classes.copy(), self.method.copy()
+            )
+            pair.fit_calibrators(predictions, rows(y, split.test), rows(w, split.test))
+            return _FoldResult[Self.E](pair^, None, None)
+        return _FoldResult[Self.E](None, predictions^, None)
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         self._require_fitted()

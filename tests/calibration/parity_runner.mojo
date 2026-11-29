@@ -112,6 +112,8 @@ def compare_production[E: CalibrationEstimator, origin: ImmOrigin](
     expected: Array,
     fields: List[StringSpan[origin]],
     context: String,
+    *,
+    n_jobs: Optional[Int] = None,
 ) raises:
     var use_auto = String(fields[7]) == "auto"
     var ensemble: Variant[Bool, String] = "auto"
@@ -122,10 +124,15 @@ def compare_production[E: CalibrationEstimator, origin: ImmOrigin](
     else:
         ensemble = String(fields[7]) == "true"
     var model = CalibratedClassifierCV(
-        estimator^, cv=3, method=String(fields[6]), ensemble=ensemble^
+        estimator^, cv=3, method=String(fields[6]), ensemble=ensemble^, n_jobs=n_jobs
     )
     _ = model.fit(x, y, w)
     compare_estimator_result(model, q, expected, fields, context)
+    if n_jobs:
+        var parallel = model.predict_proba(q)
+        _ = model.set_params(n_jobs=1)
+        _ = model.fit(x, y, w)
+        compare(model.predict_proba(q), parallel, 0, context + ": serial refit")
     if use_auto and len(model.calibrated_classifiers_) != 1:
         raise Error(context + ": frozen calibration must fit a single calibrator")
 
@@ -378,6 +385,17 @@ def main() raises:
                 adapt_classifier(GaussianNB()),
                 x, y, w, q, expected, fields, context,
             )
+        elif kind == "parallel_gaussian":
+            compare_production(
+                adapt_classifier(GaussianNB()), x, y, w, q, expected, fields,
+                context, n_jobs=Int(String(fields[10])),
+            )
+        elif kind == "parallel_linear_svc":
+            compare_production(
+                adapt_classifier(LinearSVC(dual=False, random_state=0, tol=1e-10)),
+                x, y, w, q, expected, fields, context,
+                n_jobs=Int(String(fields[10])),
+            )
         elif kind == "routed_gaussian":
             var estimator = GaussianNB()
             var request = String(fields[10])
@@ -387,7 +405,7 @@ def main() raises:
                 _ = estimator.set_fit_request(sample_weight=request)
             var model = CalibratedClassifierCV(
                 adapt_classifier(estimator^), cv=3, method=String(fields[6]),
-                ensemble=String(fields[7]) == "true",
+                ensemble=String(fields[7]) == "true", n_jobs=2,
             )
             var metadata = Dict[String, Array]()
             if w:

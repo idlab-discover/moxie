@@ -1004,9 +1004,24 @@ var log_likelihood = density.score(X_query)
 Training prefers the prefix's `fit_transform` and otherwise calls its
 `fit` and `transform`. The `fit(X, metadata=...)` sample-weight overload
 also applies here, including when only the prefixes request weights.
-`fit_predict` delegates through `FitPredictor` and
-returns the final estimator's labels directly. Prediction on unseen rows
-requires `Predictor`, independently of `FitPredictor`. The pipeline also
+`fit_predict` delegates through `FitPredictor` and returns the final
+estimator's training labels directly. Use `metadata` to pass sample weights
+to requesting training prefixes, including prefixes inside nested pipelines.
+
+```mojo
+var scaler = StandardScaler()
+_ = scaler.set_fit_request(sample_weight="scale_weight")
+var clusters = make_pipeline(scaler^, DBSCAN(eps=0.5))
+var labels = clusters.fit_predict(X, metadata={"scale_weight": weights})
+```
+
+The typed `Dict[String, Weight]` uses one weight type across the prefixes.
+An empty dictionary uses ordinary `fit_predict`. Unexpected keys and unset
+requests raise before any step fits.
+Terminal sample weights require a separate `fit_predict` request contract.
+
+Prediction on unseen rows requires `Predictor`, independently of
+`FitPredictor`. The pipeline also
 preserves the final estimator's `ClusterIdentity`, including a frozen final
 step. Use `moxie.base.is_clusterer(pipe)` to query it before or after fit.
 The pipeline forwards transformation, per-sample scoring, and decision values
@@ -1087,14 +1102,20 @@ DBSCAN labels, Float64 nested KMeans labels and distances, KDE log densities
 and their sum, and LocalOutlierFactor novelty predictions and scores against
 the pinned reference. Labels and predictions compare exactly. Distances and
 scores use an absolute tolerance of `1e-12` for floating-point rounding.
+The check also exercises nested scaler weight aliases before DBSCAN in
+Float32 and Float64. It compares weighted and unweighted
+refit labels exactly and allows absolute errors of `2e-7` and `1e-12` in
+the learned scaler means to account for rounding in the prefix transforms.
 Run the script with Python from an environment where scikit-learn is built
 from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 `test_pipeline_density.mojo` into `builds/tests/pipeline/`.
+Use `--cluster-only` to run the clustering comparisons with just
+`test_pipeline_cluster.mojo`.
 
 ## Current boundary
 
 This implementation exposes fit, final-step weighted fit, fit sample-weight
-routing, conditional fit_predict,
+routing, conditional fit_predict with prefix sample-weight routing,
 predict, conditional transforms, final-step output selection and score, per-sample scores, decision and probability methods,
 ordered class labels, feature names, input feature counts, configuration,
 typed step access, a typed `named_steps()` view, read-only slicing, length,

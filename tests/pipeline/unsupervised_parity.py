@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 import numpy as np
+from sklearn import config_context
 from sklearn.base import clone, is_clusterer
 from sklearn.cluster import DBSCAN, KMeans
 from sklearn.frozen import FrozenEstimator
@@ -30,7 +31,7 @@ def main():
         is_clusterer: "sklearn/base.py",
     }
     binaries = ["test_pipeline_cluster"]
-    expected_cases = {"dbscan", "kmeans"}
+    expected_cases = {"dbscan", "kmeans", "weighted_dbscan_f32", "weighted_dbscan_f64"}
     if not args.cluster_only:
         sources.update({
             KernelDensity: "sklearn/neighbors/_kde.py",
@@ -65,6 +66,32 @@ def main():
     refit = clone(dbscan).set_params(estimator__eps=0.15).fit(train)
     np.testing.assert_array_equal(native["refit"], refit[-1].labels_)
     print("PASS: DBSCAN Float32 labels, clone independence and refit labels match exactly")
+
+    with config_context(enable_metadata_routing=True):
+        for dtype, suffix, atol in [(np.float32, "f32", 2e-7), (np.float64, "f64", 1e-12)]:
+            train = X.astype(dtype)
+            outer = np.ones(len(train), dtype=dtype)
+            inner = np.ones(len(train), dtype=dtype)
+            outer[8] = 20
+            inner[4] = 20
+            weighted = make_pipeline(
+                StandardScaler().set_fit_request(sample_weight="outer_weight"),
+                make_pipeline(
+                    StandardScaler().set_fit_request(sample_weight="inner_weight"),
+                    DBSCAN(eps=0.55, min_samples=2),
+                ),
+            )
+            native = actual[f"weighted_dbscan_{suffix}"]
+            labels = weighted.fit_predict(train, outer_weight=outer, inner_weight=inner)
+            np.testing.assert_array_equal(native["labels"], labels)
+            error = max(
+                io.close(native["outer_mean"], weighted[0].mean_, 0, atol, "outer weighted mean"),
+                io.close(native["inner_mean"], weighted[1][0].mean_, 0, atol, "inner weighted mean"),
+            )
+            refit = weighted.fit_predict(train)
+            np.testing.assert_array_equal(native["refit"], refit)
+            assert np.any(labels != refit)
+            print(f"PASS: nested weighted DBSCAN {suffix} labels and refit exact, max mean error {error:.3g}")
 
     centers = np.array([[-1, -1], [1, 1]], dtype=np.float64)
     kmeans = make_pipeline(StandardScaler(), make_pipeline(

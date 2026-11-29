@@ -170,6 +170,12 @@ Both estimators support keyword `sample_weight`, an explicit mutable
 call. An explicit RNG advances as training draws from it, including if a
 later minibatch raises. Failed updates preserve learned state and fit warnings.
 
+For routed regressor updates, configure
+`regressor.set_partial_fit_request(sample_weight=True)` or pass a string alias.
+Parent estimators can inspect the request through
+`get_partial_fit_request()`, which returns a copy. Cloning preserves the
+request and starts with unfitted training state.
+
 Mojo exposes the method through the incremental traits for every constructor
 configuration. Calling it with L-BFGS, L-BFGS fitted state or
 `early_stopping=True` raises `ValueError`. The pinned Python regressor can

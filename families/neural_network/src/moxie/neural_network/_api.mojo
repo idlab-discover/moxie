@@ -9,6 +9,9 @@ from moxie._random import RandomState
 from moxie.base import (
     ClassifierClasses, WeightedIncrementalRegressor, WeightedSupervisedEstimator,
 )
+from moxie.metadata_routing import (
+    PartialFitMetadataRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie.warnings import FitWarning
 from ._base import MLPClassifierAPI, MLPRegressorAPI
 from ._mlp_engine import _log, _weight_sum
@@ -518,7 +521,7 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
 
 struct MLPRegressor[dtype: DType = DType.float64](
     MLPRegressorAPI, WeightedSupervisedEstimator, WeightedIncrementalRegressor,
-    InputFeatureCount, Copyable, Movable,
+    PartialFitMetadataRequestProvider, InputFeatureCount, Copyable, Movable,
 ):
     """Multilayer perceptron for dense single- and multi-output regression."""
 
@@ -530,6 +533,7 @@ struct MLPRegressor[dtype: DType = DType.float64](
     comptime PartialFitWeight = Self.SampleWeight
 
     var _params: Self.Params
+    var _partial_fit_request: SampleWeightRequest
     var _state: Optional[_MLPState[Self.dtype]]
     var fit_warnings: List[FitWarning]
 
@@ -591,6 +595,7 @@ struct MLPRegressor[dtype: DType = DType.float64](
     def __init__(out self, params: Self.Params) raises:
         comptime assert Self.dtype in (DType.float32, DType.float64)
         self._params = params.copy()
+        self._partial_fit_request = SampleWeightRequest()
         self._state = None
         self.fit_warnings = []
 
@@ -663,8 +668,20 @@ struct MLPRegressor[dtype: DType = DType.float64](
             self._params.loss = loss.value().copy()
         return self
 
+    def set_partial_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure the sample-weight request read by a parent estimator."""
+        self._partial_fit_request.set(sample_weight)
+        return self
+
+    def get_partial_fit_request(self) -> SampleWeightRequest:
+        return self._partial_fit_request.copy()
+
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self._params)
+        var cloned = Self(self._params)
+        cloned._partial_fit_request = self._partial_fit_request.copy()
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._state)

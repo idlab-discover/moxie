@@ -2,7 +2,7 @@
 """Serial typed grid/random search, shared candidate evaluation and refitting."""
 from moxie._feature_metadata import InputFeatureCount
 from moxie.base import (
-    BaseEstimator, ClassifierMixin, DecisionFunction, InputEstimator,
+    BaseEstimator, ClassifierClasses, ClassifierMixin, DecisionFunction, InputEstimator,
     InverseTransformer, LogProbabilityPredictor, NumericClassifierClasses,
     Predictor, ProbabilityPredictor, RegressorMixin, SampleScorer,
     SupervisedEstimator, SupervisedScorer, TransformerMixin, UnsupervisedScorer,
@@ -658,8 +658,8 @@ def _domains[D: ParameterDistribution & Copyable & Deinitable](grid: ParameterGr
     return spaces^
 
 
-comptime _NumericClassTarget[E: BaseEstimator] = (
-    E.Target if conforms_to(E, NumericClassifierClasses) else NoneType
+comptime _ClassTarget[E: BaseEstimator] = (
+    E.Target if conforms_to(E, ClassifierClasses) else NoneType
 )
 
 
@@ -669,9 +669,12 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     SupervisedEstimator where conforms_to(A.Scorer.Metadata, Defaultable),
     SupervisedScorer where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, SupervisedScorer),
     ClassifierMixin where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, ClassifierMixin),
+    ClassifierClasses where conforms_to(A.Scorer.Metadata, Defaultable)
+        and conforms_to(A.Scorer.Estimator, ClassifierClasses)
+        and A.Scorer.Target == _ClassTarget[A.Scorer.Estimator],
     NumericClassifierClasses where conforms_to(A.Scorer.Metadata, Defaultable)
         and conforms_to(A.Scorer.Estimator, NumericClassifierClasses)
-        and A.Scorer.Target == _NumericClassTarget[A.Scorer.Estimator],
+        and A.Scorer.Target == _ClassTarget[A.Scorer.Estimator],
     InputFeatureCount where conforms_to(A.Scorer.Estimator, InputFeatureCount),
     RegressorMixin where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, RegressorMixin),
     Predictor where conforms_to(A.Scorer.Estimator, Predictor),
@@ -803,18 +806,18 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         self._core.check_refit()
         return self._core.best_estimator.value()
 
-    def classes_(self) raises -> _NumericClassTarget[Self.E] where conforms_to(
-        Self.E, NumericClassifierClasses
+    def classes_(self) raises -> _ClassTarget[Self.E] where conforms_to(
+        Self.E, ClassifierClasses
     ):
         """Return the refitted classifier's owned class labels in column order."""
         self._core.check_refit_attribute("classes_")
-        return rebind_var[_NumericClassTarget[Self.E]](
+        return rebind_var[_ClassTarget[Self.E]](
             self._core.best_estimator.value().get_classes()
         )
 
     def get_classes(self) raises -> Self.Target where conforms_to(
-        Self.E, NumericClassifierClasses
-    ) and Self.Target == _NumericClassTarget[Self.E]:
+        Self.E, ClassifierClasses
+    ) and Self.Target == _ClassTarget[Self.E]:
         return rebind_var[Self.Target](self.classes_())
 
     def n_features_in_(self) raises -> Int where conforms_to(Self.E, InputFeatureCount):
@@ -904,9 +907,12 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
     SupervisedEstimator where conforms_to(A.Scorer.Metadata, Defaultable),
     SupervisedScorer where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, SupervisedScorer),
     ClassifierMixin where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, ClassifierMixin),
+    ClassifierClasses where conforms_to(A.Scorer.Metadata, Defaultable)
+        and conforms_to(A.Scorer.Estimator, ClassifierClasses)
+        and A.Scorer.Target == _ClassTarget[A.Scorer.Estimator],
     NumericClassifierClasses where conforms_to(A.Scorer.Metadata, Defaultable)
         and conforms_to(A.Scorer.Estimator, NumericClassifierClasses)
-        and A.Scorer.Target == _NumericClassTarget[A.Scorer.Estimator],
+        and A.Scorer.Target == _ClassTarget[A.Scorer.Estimator],
     InputFeatureCount where conforms_to(A.Scorer.Estimator, InputFeatureCount),
     RegressorMixin where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, RegressorMixin),
     Predictor where conforms_to(A.Scorer.Estimator, Predictor),
@@ -1062,18 +1068,18 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         self._core.check_refit()
         return self._core.best_estimator.value()
 
-    def classes_(self) raises -> _NumericClassTarget[Self.E] where conforms_to(
-        Self.E, NumericClassifierClasses
+    def classes_(self) raises -> _ClassTarget[Self.E] where conforms_to(
+        Self.E, ClassifierClasses
     ):
         """Return the refitted classifier's owned class labels in column order."""
         self._core.check_refit_attribute("classes_")
-        return rebind_var[_NumericClassTarget[Self.E]](
+        return rebind_var[_ClassTarget[Self.E]](
             self._core.best_estimator.value().get_classes()
         )
 
     def get_classes(self) raises -> Self.Target where conforms_to(
-        Self.E, NumericClassifierClasses
-    ) and Self.Target == _NumericClassTarget[Self.E]:
+        Self.E, ClassifierClasses
+    ) and Self.Target == _ClassTarget[Self.E]:
         return rebind_var[Self.Target](self.classes_())
 
     def n_features_in_(self) raises -> Int where conforms_to(Self.E, InputFeatureCount):

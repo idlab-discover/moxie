@@ -82,6 +82,37 @@ if fit_time_cv:
     raise SystemExit()
 
 
+if '--class-metadata' in sys.argv:
+    sys.path.insert(0, str(ROOT.parents[3] / 'tests/discriminant_analysis'))
+    from oracle import load
+
+    oracle = load()
+    reference.check_cv = oracle['split'].check_cv
+    lda = oracle['da'].LinearDiscriminantAnalysis
+    X = np.r_[np.arange(-6., 0.), np.arange(1., 7.)].reshape(-1, 1)
+    space = {'tol': [0.0001, 0.01]}
+    searches = {
+        'grid': reference.GridSearchCV(lda(), space, cv=3),
+        'random': reference.RandomizedSearchCV(lda(), space, cv=3, n_iter=2, random_state=42),
+    }
+    binary = Path(sys.argv[sys.argv.index('--class-metadata') + 1]).resolve()
+    actual = {}
+    for line in subprocess.check_output([str(binary)], text=True).splitlines():
+        case, width, first, second, *predictions = line.split()
+        assert case not in actual, case
+        actual[case] = (int(width), [first, second], predictions)
+    for suffix, labels in (('', ['zebra', 'ant']), ('-refit', ['bee', 'owl'])):
+        y = np.repeat(labels, 6)
+        for kind, search in searches.items():
+            search.fit(X, y)
+            assert actual.pop(kind + suffix) == (
+                search.n_features_in_, search.classes_.tolist(), search.predict(X).tolist(),
+            )
+    assert not actual, actual
+    print('PASS 12 exact pinned sklearn comparisons for string-label search metadata and predictions')
+    raise SystemExit()
+
+
 class Discrete:
     def __init__(self, values):
         self.values = values

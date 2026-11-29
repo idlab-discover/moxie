@@ -13,7 +13,8 @@ fit heterogeneous native estimators over dense arrays.
 [StackingRegressor](stacking-regressor.md) use native out-of-fold predictions.
 [AdaBoostClassifier](adaboost-classifier.md) implements dense SAMME boosting.
 [AdaBoostRegressor](adaboost-regressor.md) implements dense AdaBoost.R2.
-[BaggingRegressor](bagging-regressor.md) implements dense bootstrap aggregation.
+[BaggingClassifier](bagging-classifier.md) and [BaggingRegressor](bagging-regressor.md)
+implement dense bootstrap aggregation.
 The remaining public names and callable parameter names/defaults follow the local
 scikit-learn checkout as declarations. Their constructors and operations raise `NotImplementedError`
 through Mojo `Error`; they do not perform numerical work. Existing implementations

@@ -8,7 +8,7 @@ import numojo as nm
 from numojo import Item, NDArray, Shape
 
 from moxie._random import RandomState, check_random_state
-from moxie.base import RegressorMixin, WeightedSupervisedEstimator, clone
+from moxie.base import RegressorMixin, SupervisedEstimator, WeightedSupervisedEstimator, clone
 from moxie.compose import ColumnTable
 from moxie.metrics import r2_score
 from moxie.model_selection import select_rows
@@ -89,6 +89,77 @@ def _draw_seeds(mut rng: RandomState, prior: Int, count: Int) raises -> List[Int
     for _ in range(count):
         seeds.append(next_estimator_seed(rng))
     return seeds^
+
+
+def _validate_bagging_X[dtype: DType](X: NDArray[dtype]) raises:
+    if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
+        raise Error("ValueError: X must be a nonempty feature matrix")
+
+
+def _prepare_bagging_draws(
+    max_samples: MaxSamples, max_features: _FeatureCount,
+    bootstrap: Bool, bootstrap_features: Bool, n_jobs: Optional[Int], verbose: Int,
+    n: Int, width: Int, weights: Optional[Values], name: String,
+    mut warnings: List[String],
+) raises -> _BaggingDraws:
+    if n_jobs.or_else(1) == 0 or verbose < 0:
+        raise Error("ValueError: n_jobs must be nonzero and verbose nonnegative")
+    if max_samples.isa[Float64]() and max_samples[Float64] > 1:
+        raise Error("ValueError: max_samples fraction must be in (0, 1]")
+
+    var owned_weights: Optional[Values] = None
+    if weights:
+        ref weight = weights.value()
+        check_sample_weight(weight, n)
+        # Replay must see the original values even after the caller edits its weights.
+        owned_weights = weight.copy()
+        if not bootstrap:
+            warn(
+                warnings,
+                String(t"UserWarning: When fitting {name} with sample_weight ")
+                + "it is recommended to use bootstrap=True, got False.",
+            )
+    var draw_count = get_n_samples_bootstrap(n, max_samples, owned_weights, warnings)
+    var columns = _feature_count(max_features, width)
+    var plan = SamplingPlan(n, width, draw_count, columns, bootstrap, bootstrap_features)
+    validate_sampling(plan)
+    return _BaggingDraws(plan^, owned_weights^, [])
+
+
+def _bagging_seeds[rng_origin: MutOrigin](
+    stream: Optional[Pointer[RandomState, rng_origin]], seed: Optional[Int],
+    prior: Int, count: Int,
+) raises -> List[Int]:
+    if stream:
+        return _draw_seeds(stream.value()[], prior, count)
+    with check_random_state(seed) as rng:
+        return _draw_seeds(rng[], prior, count)
+
+
+def _fit_weighted_bagging_member[dtype: DType, E: SupervisedEstimator](
+    mut member: E, X: NDArray[dtype], y: E.Target, sample: SampleSelection, use_all: Bool,
+) raises -> Bool:
+    comptime assert E.Input == NDArray[dtype]
+    comptime if conforms_to(E, WeightedSupervisedEstimator):
+        comptime if E.SampleWeight == Values or E.SampleWeight == NDArray[DType.float32]:
+            var counts = count_weights(sample.multiplicities)
+            var features = (
+                X.view_with_layout(X.shape, X.strides, X.offset) if use_all
+                else _select_features(X, sample.features)
+            )
+            comptime if E.SampleWeight == Values:
+                _ = member.fit(
+                    rebind[E.Input](features), y,
+                    sample_weight=rebind[E.SampleWeight](counts),
+                )
+            else:
+                var narrow = counts.astype[DType.float32]()
+                _ = member.fit(
+                    rebind[E.Input](features), y,
+                    sample_weight=rebind[E.SampleWeight](narrow),
+                )
+            return True
+    return False
 
 
 @fieldwise_init
@@ -302,16 +373,11 @@ struct BaggingRegressor[
         self._fit(X, y, sample_weight, None, Pointer(to=rng))
         return self
 
-    @staticmethod
-    def _validate_X(X: Self.Input) raises:
-        if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
-            raise Error("ValueError: X must be a nonempty feature matrix")
-
     def _fit[rng_origin: MutOrigin](
         mut self, X: Self.Input, y: Values, weights: Optional[Values],
         names: Optional[List[String]], stream: Optional[Pointer[RandomState, rng_origin]],
     ) raises:
-        Self._validate_X(X)
+        _validate_bagging_X(X)
         var next_state = FittedState()
         if y.ndim != 1 and y.ndim != 2:
             raise Error("ValueError: y must be a vector or matrix")
@@ -326,28 +392,11 @@ struct BaggingRegressor[
             validate_oob(p.bootstrap, p.warm_start, bagging=True)
             if outputs != 1:
                 raise Error("ValueError: bagging OOB requires a single regression output")
-        if p.n_jobs.or_else(1) == 0 or p.verbose < 0:
-            raise Error("ValueError: n_jobs must be nonzero and verbose nonnegative")
-        if p.max_samples.isa[Float64]() and p.max_samples[Float64] > 1:
-            raise Error("ValueError: max_samples fraction must be in (0, 1]")
-
         var warnings = List[String]()
-        var owned_weights: Optional[Values] = None
-        if weights:
-            ref weight = weights.value()
-            check_sample_weight(weight, n)
-            # Replay must see the original values even after the caller edits its weights.
-            owned_weights = weight.copy()
-            if not p.bootstrap:
-                warn(
-                    warnings,
-                    "UserWarning: When fitting BaggingRegressor with sample_weight "
-                    "it is recommended to use bootstrap=True, got False.",
-                )
-        var draw_count = get_n_samples_bootstrap(n, p.max_samples, owned_weights, warnings)
-        var columns = _feature_count(p.max_features, width)
-        var plan = SamplingPlan(n, width, draw_count, columns, p.bootstrap, p.bootstrap_features)
-        validate_sampling(plan)
+        var draws = _prepare_bagging_draws(
+            p.max_samples, p.max_features, p.bootstrap, p.bootstrap_features,
+            p.n_jobs, p.verbose, n, width, weights, "BaggingRegressor", warnings,
+        )
 
         var prior = len(self) if p.warm_start else 0
         if prior > 0:
@@ -372,17 +421,10 @@ struct BaggingRegressor[
             self.warnings_ = warnings^
             return
 
-        var seeds: List[Int]
-        if stream:
-            seeds = _draw_seeds(stream.value()[], prior, count)
-        else:
-            with check_random_state(p.random_state) as rng:
-                seeds = _draw_seeds(rng[], prior, count)
-
-        var draws = _BaggingDraws(plan^, owned_weights^, seeds^)
+        draws.seeds = _bagging_seeds(stream, p.random_state, prior, count)
         var members = List[Self.E](capacity=count)
         var features = List[Indices](capacity=count)
-        var use_all = not p.bootstrap_features and columns == width
+        var use_all = not draws.plan.bootstrap_features and draws.plan.max_features == width
         var target: Values
         if y.ndim == 2 and outputs == 1:
             target = y.reshape(Shape(n))
@@ -473,29 +515,10 @@ struct BaggingRegressor[
     def _fit_member(
         mut member: Self.E, X: Self.Input, y: Values, sample: SampleSelection, use_all: Bool,
     ) raises:
-        comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
-            comptime if Self.E.SampleWeight == Values:
-                var counts = count_weights(sample.multiplicities)
-                var features = (
-                    X.view_with_layout(X.shape, X.strides, X.offset) if use_all
-                    else _select_features(X, sample.features)
-                )
-                _ = member.fit(
-                    rebind[Self.E.Input](features), rebind[Self.E.Target](y),
-                    sample_weight=rebind[Self.E.SampleWeight](counts),
-                )
-                return
-            elif Self.E.SampleWeight == NDArray[DType.float32]:
-                var counts = count_weights(sample.multiplicities).astype[DType.float32]()
-                var features = (
-                    X.view_with_layout(X.shape, X.strides, X.offset) if use_all
-                    else _select_features(X, sample.features)
-                )
-                _ = member.fit(
-                    rebind[Self.E.Input](features), rebind[Self.E.Target](y),
-                    sample_weight=rebind[Self.E.SampleWeight](counts),
-                )
-                return
+        if _fit_weighted_bagging_member(
+            member, X, rebind[Self.E.Target](y), sample, use_all,
+        ):
+            return
         var row_view = sample.rows.view_with_layout(
             sample.rows.shape, sample.rows.strides, sample.rows.offset,
         )
@@ -512,7 +535,7 @@ struct BaggingRegressor[
 
     def predict(self, X: Self.Input) raises -> Values:
         check_is_fitted(self)
-        Self._validate_X(X)
+        _validate_bagging_X(X)
         self._state.check_features(X.shape[1])
         var n = X.shape[0]
         var aggregator = ForestAggregator()

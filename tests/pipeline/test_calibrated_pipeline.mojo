@@ -13,6 +13,45 @@ comptime Dense = NDArray[DType.float64]
 comptime ScaledSVC = Pipeline[StandardScaler[], SVC[]]
 
 
+def check_routed_score(X: Dense, y: Dense, query: Dense) raises:
+    var model = CalibratedClassifierCV(cv=3, ensemble=False)
+    _ = model.set_score_request(sample_weight=String("evaluation_weight"))
+    var snapshot = model.get_metadata_routing()
+    assert_false(Bool(snapshot.fit.requested_name()))
+    snapshot.score.set(False)
+    assert_equal(model.get_metadata_routing().score.requested_name().value(), "evaluation_weight")
+    var parent = make_pipeline(StandardScaler(), clone(model))
+    assert_false(parent.__sklearn_is_fitted__())
+    _ = parent.fit(X, y)
+    var predicted = parent.predict(query)
+    var labels = predicted.copy()
+    labels[Item(0)] = 9.0 if predicted.item(0) == -3.0 else -3.0
+    var weights = ones[DType.float64](Shape(labels.size))
+    weights[Item(0)] = 8.0
+    var aliased = {"evaluation_weight": weights.copy()}
+    var standard = {"sample_weight": weights.copy()}
+    var weighted = parent.score(query, labels, sample_weight=weights.copy())
+    assert_equal(weighted, parent.score(query, labels, metadata=aliased))
+    assert_true(weighted < parent.score(query, labels))
+    with assert_raises(contains="unexpected metadata"):
+        _ = parent.score(query, labels, metadata=standard)
+    with assert_raises(contains="ASCII identifier"):
+        _ = parent.estimator.set_score_request(sample_weight=String("invalid alias"))
+    assert_equal(weighted, parent.score(query, labels, metadata=aliased))
+
+    _ = parent.estimator.set_score_request(sample_weight=True)
+    assert_equal(weighted, parent.score(query, labels, metadata=standard))
+    _ = parent.estimator.set_score_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = parent.score(query, labels, metadata=standard)
+    _ = parent.estimator.set_score_request(sample_weight=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = parent.score(query, labels, metadata=standard)
+    print(String("result|routed_score|weighted=", weighted, "|",
+                 encode("predictions", predicted), "|", encode("labels", labels), "|",
+                 encode("weights", weights)))
+
+
 def main() raises:
     comptime assert conforms_to(ScaledSVC, ClassifierMixin)
     comptime assert conforms_to(Pipeline[StandardScaler[], ScaledSVC], ClassifierMixin)
@@ -29,6 +68,7 @@ def main() raises:
         query[Item(i, 0)] = Float64(i) / 2
         query[Item(i, 1)] = Float64((i * 7) % 9) / 2
 
+    check_routed_score(X, y, query)
     for ensemble in [True, False]:
         var estimator = make_pipeline(StandardScaler(), SVC(tol=1e-8))
         var model = CalibratedClassifierCV(

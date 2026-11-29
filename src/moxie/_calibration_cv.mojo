@@ -21,7 +21,12 @@ from ._calibration_estimator import (
 )
 from .base import ClassifierMixin, ProbabilityPredictor
 from .compose._table import ColumnTable
-from .metadata_routing import SampleWeightRequest
+from .metadata_routing import (
+    FitScoreMetadataRequest,
+    FitScoreMetadataRequestProvider,
+    SampleWeightRequest,
+    SampleWeightUpdate,
+)
 from .svm._linear import LinearSVC
 from ._calibration_algorithms import (
     Array,
@@ -291,7 +296,8 @@ def _table_features[dtype: DType](X: ColumnTable[dtype]) raises -> Array:
 
 
 struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstimator](
-    CalibratedClassifier, CalibrationDisplayEstimator, Copyable, Movable
+    CalibratedClassifier, CalibrationDisplayEstimator,
+    FitScoreMetadataRequestProvider, Copyable, Movable,
 ):
     comptime Input = Array
     comptime Target = Array
@@ -308,6 +314,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
     var calibrated_classifiers_: List[_CalibratedClassifier[Self.E]]
+    var _score_request: SampleWeightRequest
 
     def __init__(
         out self,
@@ -327,6 +334,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         self.n_features_in_ = 0
         self.feature_names_in_ = None
         self.calibrated_classifiers_ = List[_CalibratedClassifier[Self.E]]()
+        self._score_request = SampleWeightRequest()
 
     def __init__(
         out self,
@@ -388,13 +396,15 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(
+        var cloned = Self(
             self.estimator.__sklearn_clone__(),
             method=self.method.copy(),
             cv=self.cv.copy(),
             n_jobs=self.n_jobs,
             ensemble=self.ensemble.copy(),
         )
+        cloned._score_request = self._score_request.copy()
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return len(self.calibrated_classifiers_) > 0
@@ -426,6 +436,19 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
         """Return the current base adapter's independent fit request."""
         return self.estimator.get_fit_request()
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Request weights from a parent that routes score metadata."""
+        self._score_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest:
+        """Return the requests exposed to typed parents."""
+        return FitScoreMetadataRequest(SampleWeightRequest(), self._score_request.copy())
 
     def fit[dtype: DType](
         mut self, X: ColumnTable[dtype], y: Self.Target,

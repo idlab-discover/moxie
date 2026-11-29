@@ -24,6 +24,7 @@ from .discriminant_analysis_serialization import (
 )
 from .frozen import FrozenEstimator
 from .isotonic_serialization import IsotonicRegressionSchema
+from .metadata_routing import SampleWeightRequest
 from .model_selection import KFold, LeaveOneOut, StratifiedKFold
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB
 from .naive_bayes_serialization import (
@@ -49,6 +50,31 @@ def _read_optional_int(mut reader: BinaryReader[_]) raises -> Optional[Int]:
     if reader.boolean():
         return reader.integer()
     return None
+
+
+def _write_score_request(mut writer: BinaryWriter, request: SampleWeightRequest):
+    var value = request.value()
+    if value.isa[Bool]():
+        writer.boolean(False)
+        writer.boolean(value[Bool])
+    else:
+        writer.boolean(True)
+        writer.string(value[String])
+
+
+def _read_score_request(mut reader: BinaryReader[_]) raises -> SampleWeightRequest:
+    var request = SampleWeightRequest()
+    if reader.boolean():
+        var alias_name = reader.string(reader.remaining())
+        try:
+            request.set(alias_name)
+        except:
+            raise Error("ModelSchemaError: invalid calibration score-weight alias")
+        if not request.value().isa[String]():
+            raise Error("ModelSchemaError: invalid calibration score-weight alias")
+    else:
+        request.set(reader.boolean())
+    return request^
 
 
 def _write_indices(mut writer: BinaryWriter, indices: List[Int]):
@@ -745,6 +771,7 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
     comptime TypeId = Self.Codec.TypeId
     comptime StateVersion = 1
     comptime _NamedStateVersion = 2
+    comptime _ScoreRequestStateVersion = 3
 
     @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
@@ -771,10 +798,15 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             ref pair = model.calibrated_classifiers_[i]
             _check_pair[Self.Codec](pair, model.classes_, model.n_features_in_)
             _write_pair[Self.Codec](writer, archive, pair, "fold/" + String(i) + "/")
+        if not model._score_request.value().isa[NoneType]():
+            archive.schema_version = Self._ScoreRequestStateVersion
+            _write_score_request(writer, model._score_request)
+            writer.boolean(Bool(model.feature_names_in_))
+        elif model.feature_names_in_:
+            archive.schema_version = Self._NamedStateVersion
         if model.feature_names_in_:
             ref names = model.feature_names_in_.value()
             Self._check_feature_names(names, model.n_features_in_)
-            archive.schema_version = Self._NamedStateVersion
             for name in names:
                 writer.string(name)
         archive.manifest = writer^.finish()
@@ -783,7 +815,11 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var named = archive.schema_version == Self._NamedStateVersion
-        archive.expect(Self.TypeId, Self._NamedStateVersion if named else Self.StateVersion)
+        var has_score_request = archive.schema_version == Self._ScoreRequestStateVersion
+        var version = Self._NamedStateVersion if named else Self.StateVersion
+        if has_score_request:
+            version = Self._ScoreRequestStateVersion
+        archive.expect(Self.TypeId, version)
         archive.validate()
         var array_index = 0
         var classes = _read_classes(archive, "classes_", array_index)
@@ -812,6 +848,9 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             )
             _check_pair[Self.Codec](pair, classes, features)
             model.calibrated_classifiers_.append(pair^)
+        if has_score_request:
+            model._score_request = _read_score_request(reader)
+            named = reader.boolean()
         if named:
             # Each name needs at least its length word.
             if features < 1 or features > reader.remaining() // 8:

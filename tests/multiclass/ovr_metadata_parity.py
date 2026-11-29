@@ -40,9 +40,11 @@ def main():
         check_feature_names(Path(sys.argv[1]).resolve())
         return
 
-    lines = iter(subprocess.check_output(
-        [Path(sys.argv[1]).resolve()], text=True,
-    ).splitlines())
+    serialized = sys.argv[2:] == ["--serialized"]
+    command = [Path(sys.argv[1]).resolve()]
+    if serialized:
+        command.append("serialized")
+    lines = iter(subprocess.check_output(command, text=True).splitlines())
     classes = np.array([-7, -2, 3])
     rows = np.arange(6)
     labels = rows % 3
@@ -114,8 +116,10 @@ def main():
         model = multiclass.OneVsRestClassifier(naive_bayes.MultinomialNB()).fit(3 * np.eye(3), y)
         check_binarizer(lines, model.label_binarizer_, y)
     assert next(lines, None) is None
-    print(f"PASS: 17 OvR/MultinomialNB target checkpoints match pinned sklearn. Max probability error {error:.3g}.")
-    check_verbose(Path(sys.argv[1]).resolve())
+    state = "restored " if serialized else ""
+    print(f"PASS: 17 {state}OvR/MultinomialNB target checkpoints match pinned sklearn. Max probability error {error:.3g}.")
+    if not serialized:
+        check_verbose(Path(sys.argv[1]).resolve())
 
 
 def check_verbose(binary):

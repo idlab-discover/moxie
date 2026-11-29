@@ -269,6 +269,50 @@ component tasks, including constant columns, and elapsed seconds. Levels 1
 through 49 write to stderr, and levels 50 and above write to stdout. Level 0
 and every `partial_fit` are quiet.
 
+## Native model files
+
+Use `OneVsRestClassifierSchema` with Moxie's [experimental model format](../serialization.md).
+Choose the component schema and the wrapper's feature and label types at
+compile time.
+
+```mojo
+from moxie.multiclass_serialization import OneVsRestClassifierSchema
+from moxie.naive_bayes import NumericDomain
+from moxie.naive_bayes_serialization import MultinomialNBSchema
+from moxie.serialization import load_model, save_model
+
+comptime Child = MultinomialNBSchema[NumericDomain[DType.int64]]
+comptime Schema = OneVsRestClassifierSchema[Child.Model, Child]
+var model = Schema.Model(Child.Model(alpha=0.5), n_jobs=2)
+_ = model.fit(X, y)
+save_model[Schema](model, "ovr.moxie")
+var restored = load_model[Schema]("ovr.moxie")
+var predictions = restored.predict(X)
+```
+
+Fitted and unfitted round trips preserve the current estimator template,
+`n_jobs` and `verbose`. A fitted model also retains its binary components,
+constant outputs, class order and optional feature names. The loader restores
+the dense `label_binarizer_()` from ordered classes and target kind. It
+restores each component through its schema without refitting. Incremental
+components can resume `partial_fit` with their fitted counts and template
+metadata requests when their schema preserves them.
+
+Set `dtype` to match the component's feature dtype. Pass `label` for a numeric
+target dtype or `kind=StringLabels` for string targets. For numeric List
+components, pass the matching
+[`BinaryAdapterSchema`](one_vs_one.md#native-model-files) as the component schema.
+
+The focused contract and parity check use MultinomialNB in both feature dtypes.
+They compare class order, binary class counts, predictions and binarizer
+round trips exactly. The probability comparison allows absolute error `1e-14`
+and relative error `1e-12` for floating-point rounding.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/multiclass tests/multiclass/test_discrete_nb_component.mojo -o builds/ovr_serialization
+builds/reference-env/bin/python tests/multiclass/ovr_metadata_parity.py builds/ovr_serialization --serialized
+```
+
 ## Differences from scikit-learn
 
 - `n_jobs` runs components on threads that share memory, not in loky worker

@@ -66,7 +66,7 @@ struct RBFSamplerParams(Copyable, Movable):
         self.gamma_mode = "numeric"
 
 
-struct RBFSampler[dtype: DType = DType.float64](KernelFeatureMap, FeatureNamesOut, InputFeatureCount):
+struct RBFSampler[dtype: DType = DType.float64](KernelFeatureMap, Copyable, FeatureNamesOut, InputFeatureCount):
     comptime Params = RBFSamplerParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
@@ -197,7 +197,7 @@ struct SkewedChi2SamplerParams(Copyable, Movable):
         self.random_state = random_state
 
 
-struct SkewedChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, FeatureNamesOut, InputFeatureCount):
+struct SkewedChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, Copyable, FeatureNamesOut, InputFeatureCount):
     comptime Params = SkewedChi2SamplerParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]

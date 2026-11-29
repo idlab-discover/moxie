@@ -379,6 +379,46 @@ def check_mixed_feature_union():
     )
 
 
+def check_mixed_fourier():
+    source = "sklearn/kernel_approximation.py"
+    base_source = "sklearn/base.py"
+    reference = io.verify_reference([source, base_source])
+    kernels = io.load_pinned(source)
+    base = io.load_pinned(base_source)
+    for sampler in [kernels.RBFSampler, kernels.SkewedChi2Sampler]:
+        sampler.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+        io.pinned_code(sampler.fit, source)
+        io.pinned_code(sampler.transform, source)
+        io.pinned_code(sampler.get_feature_names_out, base_source)
+    train = pd.DataFrame({
+        "age": [1.0, np.nan, 3.0, 4.0, 2.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue"]),
+        "visits": [2.0, 7.0, 4.0, 6.0, np.nan],
+    })
+    test = pd.DataFrame({
+        "color": pd.Categorical(["green", None, "red"]),
+        "visits": [8.0, np.nan, 4.0],
+        "age": [3.5, np.nan, 1.5],
+    })
+    numeric = pipeline.make_pipeline(
+        impute.SimpleImputer(strategy="median"),
+        pipeline.make_union(
+            kernels.RBFSampler(n_components=2, random_state=17),
+            kernels.SkewedChi2Sampler(n_components=2, random_state=23),
+        ),
+    )
+    model = compose.ColumnTransformer([
+        ("num", numeric, compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"), ["color"]),
+    ])
+    # The fixed seeds and bounded inputs keep the Fourier phases small enough
+    # for the usual mixed-case tolerance.
+    check_composition(
+        "mixed_fourier", model, train, test, numeric_width=4, extra_sources=reference,
+        labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -391,3 +431,4 @@ if __name__ == "__main__":
     check_mixed_boolean_columns()
     check_mixed_cluster_names()
     check_mixed_feature_union()
+    check_mixed_fourier()

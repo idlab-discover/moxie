@@ -148,6 +148,11 @@ after a failed fit. The [pinned comparison](../../../tests/compose/columns/mixed
 checks output names, spans, and one-hot values exactly and allows `1e-12`
 absolute and relative error for numeric reductions and PCA.
 
+The [mixed Fourier contract](../../../tests/compose/columns/mixed_fourier.mojo)
+uses a median imputer followed by a union of `RBFSampler` and
+`SkewedChi2Sampler` alongside a dense one-hot branch. The pinned comparison
+checks both levels of feature-name prefixes and output spans exactly.
+
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in
 declaration order. Negative `n_jobs` uses logical CPUs, not joblib affinity/quota

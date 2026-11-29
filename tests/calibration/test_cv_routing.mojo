@@ -273,17 +273,23 @@ def check_strings[feature_dtype: DType](
         "sample_weight": calibration.copy(),
         "training_weight": training.copy(),
     }
+    var predicted = cross_val_predict[Adapter](model, X, y, adapter, metadata=metadata)
+    var explicit = cross_val_predict[Adapter](
+        model, X, y, adapter, cv=adapter.default_cv(X, y), metadata=metadata,
+    )
     var fit_weights = adapter.route_fit_metadata(model, metadata)
-    var predicted = cross_val_predict[Adapter](model, X, y, adapter, fit_metadata=fit_weights)
+    var resolved = cross_val_predict[Adapter](model, X, y, adapter, fit_metadata=fit_weights)
     var shuffled = cross_val_predict[Adapter](
         model, X, y, adapter,
         cv=StratifiedKFold(3, shuffle=True, random_state=17), split_target=encode_prediction_target(y),
-        fit_metadata=fit_weights,
+        metadata=metadata,
     )
     assert_equal(predicted.rank(), 1)
     assert_equal(predicted.rows(), n)
     assert_false(model.__sklearn_is_fitted__())
     for i in range(n):
+        assert_equal(predicted.get(i), explicit.get(i))
+        assert_equal(predicted.get(i), resolved.get(i))
         print(predicted.get(i), shuffled.get(i))
 
     metadata["scoring_weight"] = scoring.copy()
@@ -303,18 +309,21 @@ def check_strings[feature_dtype: DType](
     assert_equal(routed[1]["training_weight"][Item(4)], training[Item(4)])
 
     with assert_raises(contains="unexpected metadata"):
-        _ = adapter.route_fit_metadata(model, metadata)
+        _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=metadata)
     with assert_raises(contains="unexpected metadata"):
         _ = cross_val_score[Adapter](model, X, y, adapter, metadata=metadata)
     with assert_raises(contains="consistent cross-validation sample weights"):
         _ = cross_val_predict[Adapter](
-            model, X, y, adapter, fit_metadata={"training_weight": Array(Shape(3))},
+            model, X, y, adapter, metadata={"training_weight": Array(Shape(3))},
         )
     with assert_raises(contains="expected a feature matrix and one label per row"):
         _ = cross_val_predict[Adapter](model, X, StringTarget(labels, n, 1), adapter)
     _ = model.set_score_request(sample_weight=None)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = cross_val_score[Adapter](model, X, y, adapter, metadata=shared)
+    _ = model.set_fit_request(sample_weight=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=shared)
 
 
 def check_search[A: SearchAdapter & RoutedScoringAdapter, *, curve: Bool = False](

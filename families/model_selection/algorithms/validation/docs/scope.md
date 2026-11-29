@@ -177,7 +177,8 @@ accepts the same sample-count, group and split-target conventions described
 above for scoring. An explicit splitter works with any prediction adapter.
 Its test indices must partition the input rows exactly once.
 Omitting metadata requires a default-constructible associated metadata type.
-An adapter that implements `RoutedPredictionAdapter` also accepts
+An adapter that implements `RoutedPredictionAdapter` or
+`RoutedStringPredictionAdapter` also accepts
 `metadata=Dict[String, A.FitMetadataValue]` in place of `fit_metadata=`.
 This is the typed counterpart of scikit-learn's `params` for the estimator's
 fit request. The adapter resolves the dictionary once using the original

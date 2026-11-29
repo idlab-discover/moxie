@@ -8,6 +8,7 @@ import sys
 
 import numpy as np
 from sklearn import config_context
+from sklearn.exceptions import UnsetMetadataPassedError
 from sklearn.utils import _metadata_requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -137,6 +138,18 @@ with config_context(enable_metadata_routing=True):
         expected = selection.cross_val_predict(model, X, string_y, params=params, **cv_kwargs)
         np.testing.assert_array_equal(native_strings[:, column], expected)
         print(f"PASS routed string labels ({column + 1}/2): {len(expected)} predictions")
+
+    unweighted = selection.cross_val_predict(model, X, string_y)
+    assert np.any(native_strings[:, 0] != unweighted), "routing must change a string prediction"
+    with np.testing.assert_raises_regex(TypeError, "scoring_weight"):
+        selection.cross_val_predict(model, X, string_y, params=scoring_params)
+    unset = calibration.CalibratedClassifierCV(
+        gaussian_nb().set_fit_request(sample_weight="training_weight"), cv=2,
+    )
+    unset.set_fit_request(sample_weight=None)
+    with np.testing.assert_raises_regex(UnsetMetadataPassedError, "sample_weight"):
+        selection.cross_val_predict(unset, X, string_y, params=params)
+    print("PASS string prediction fit requests reject score-only and unset keys")
 
     expected = selection.cross_val_score(
         model, X, string_y, params={**params, "scoring_weight": scoring_weights},

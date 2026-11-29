@@ -48,6 +48,7 @@ def main(executable):
         "sklearn/model_selection/_classification_threshold.py",
         "sklearn/metrics/_scorer.py",
         "sklearn/metrics/_classification.py",
+        "sklearn/metrics/_ranking.py",
         "sklearn/model_selection/_split.py",
         "sklearn/naive_bayes.py",
         "sklearn/svm/_base.py",
@@ -137,6 +138,30 @@ def main(executable):
                 model, model.predict_proba(X)[:, 0], model.predict(X) == 1
             )
 
+        for name in (
+            "roc_auc", "roc_auc_ovr", "roc_auc_ovo", "roc_auc_ovr_weighted",
+            "roc_auc_ovo_weighted", "average_precision",
+        ):
+            scorer = get_scorer(name).set_score_request(sample_weight="score_weights")
+            model = TunedThresholdClassifierCV(
+                GaussianNB(), scoring=scorer, cv=StratifiedKFold(3), thresholds=grid,
+                store_cv_results=True,
+            ).fit(X, binary_y, score_weights=score_weights)
+            column = 0 if name == "average_precision" else 1
+            cases["named_" + name] = (
+                model, model.predict_proba(X)[:, column], model.predict(X) == 1
+            )
+
+        with np.testing.assert_raises_regex(ValueError, "dtype='numeric'"):
+            TunedThresholdClassifierCV(
+                GaussianNB(), scoring="roc_auc", cv=3, thresholds=grid,
+            ).fit(X, y)
+        for invalid_y in (y, np.where(y == "ant", 2, 7)):
+            with np.testing.assert_raises_regex(ValueError, "pos_label"):
+                TunedThresholdClassifierCV(
+                    GaussianNB(), scoring="average_precision", cv=3, thresholds=grid,
+                ).fit(X, invalid_y)
+
         for invalid_y in (y, np.where(y == "ant", 2, 7)):
             with np.testing.assert_raises_regex(ValueError, "pos_label"):
                 TunedThresholdClassifierCV(
@@ -209,6 +234,7 @@ def main(executable):
     for name, scoring, response_method in (
         ("pairwise", "accuracy", "auto"),
         ("pairwise_f1", "f1_macro", "decision_function"),
+        ("pairwise_auc", "roc_auc", "decision_function"),
     ):
         model = TunedThresholdClassifierCV(
             IndexedPrecomputedSVC(X @ X.T), scoring=scoring, cv=folds,

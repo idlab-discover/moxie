@@ -862,6 +862,7 @@
             "normalized_mutual_info_score": "moxie.metrics._clustering_information",
             "pair_confusion_matrix": "moxie.metrics._clustering",
             "pairwise_distances": "moxie.metrics.pairwise",
+            "pairwise_kernels": "moxie.metrics.pairwise",
             "precision_recall_curve": "moxie.metrics._ranking",
             "precision_recall_fscore_support": "moxie.metrics._precision_recall",
             "precision_score": "moxie.metrics._precision_recall",

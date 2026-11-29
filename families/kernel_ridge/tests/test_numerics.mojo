@@ -98,6 +98,8 @@ def contracts[dtype: DType]() raises:
     negative.unsafe_set(0, -1)
     with assert_raises():
         _ = pairwise(negative, A, "chi2", 1.0)
+    with assert_raises(contains="nonfinite kernel result"):
+        _ = pairwise(negative, A, "poly", degree=1.5, coef0=0)
     var nonfinite = A.copy()
     nonfinite.unsafe_set(0, SIMD[dtype, 1](Float64("nan")))
     with assert_raises():

@@ -33,7 +33,10 @@ def pairwise[
     degree: Float64 = 3,
     coef0: Float64 = 1,
     same_data: Bool = False,
+    *,
+    check_finite_result: Bool = True,
 ) raises -> nm.NDArray[dtype]:
+    """Evaluate a dense kernel matrix with optional checks on arithmetic results."""
     comptime assert dtype.is_floating_point()
     validate(X, "X", True)
     validate(Y, "Y", True)
@@ -97,7 +100,7 @@ def pairwise[
                     value = llvm_intrinsic["llvm.pow", SIMD[dtype, 1]](
                         value, SIMD[dtype, 1](degree)
                     )
-            if not isfinite(value):
+            if check_finite_result and not isfinite(value):
                 raise Error("ValueError: nonfinite kernel result")
             product.unsafe_set(i, value)
         return product^
@@ -182,7 +185,7 @@ def pairwise[
                 )
             elif kernel == "additive_chi2":
                 value = SIMD[dtype, 1](chi)
-            if not isfinite(value):
+            if check_finite_result and not isfinite(value):
                 raise Error("ValueError: nonfinite kernel result")
             result.unsafe_set(i * other_rows + j, value)
     return result^

@@ -1,5 +1,7 @@
 """Compare dense logistic model selectors to pinned scikit-learn."""
+import argparse
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -13,8 +15,8 @@ from compiler_limits import compiler_command
 OUTPUT = ROOT / "builds/logistic-importance-parity"
 HEADER = """\
 import numojo as nm
-from moxie.feature_selection import DenseSupervisedCV, FeatureCount, LogisticRegressionImportance, RFE, RFECV, SelectFromModel, SequentialCV
-from moxie.linear_model import LogisticRegression
+from moxie.feature_selection import DenseSupervisedCV, FeatureCount, LogisticRegressionCVImportance, LogisticRegressionImportance, RFE, RFECV, SelectFromModel, SequentialCV
+from moxie.linear_model import LogisticRegression, LogisticRegressionCV
 from std.testing import assert_equal, assert_false
 
 def dump[dtype: DType](array: nm.NDArray[dtype]) raises:
@@ -50,13 +52,25 @@ def pinned_estimators():
     return logistic, (from_model.SelectFromModel, selectors.RFE, selectors.RFECV)
 
 
-def fixture(name, dtype, n_classes, solver, logistic, selector_type):
+def source_built_cv_estimators():
+    import sklearn
+    from sklearn.feature_selection import RFE, RFECV, SelectFromModel
+    from sklearn.linear_model import LogisticRegressionCV
+
+    oracle = ROOT / "families/ensemble/builds/oracle-env"
+    receipt = ROOT / "families/ensemble/docs/private/forest_engine/oracle-build.json"
+    assert oracle in Path(sklearn.__file__).parents, sklearn.__file__
+    assert json.loads(receipt.read_text())["revision"] == "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
+    return LogisticRegressionCV, (SelectFromModel, RFE, RFECV)
+
+
+def fixture(name, dtype, n_classes, solver, logistic, selector_type, *, cv, l1):
     rng = np.random.default_rng(842)
     groups = rng.permutation(np.tile(np.arange(n_classes), 10))
     X = rng.normal(0, 0.55, (len(groups), 5)).astype(dtype)
     X[:, 0] += 2 * groups
     X[:, 2] += 1.5 * (groups == 1)
-    X[:, 4] -= 0.75 * (groups >= 1)
+    X[:, 4] -= (1.5 if l1 else 0.75) * (groups >= 1)
     y = 2**53 + groups.astype(np.int64)
     weights = np.linspace(0.5, 2, len(y), dtype=dtype)
     weighted = name != "RFECV"
@@ -67,14 +81,26 @@ def fixture(name, dtype, n_classes, solver, logistic, selector_type):
         "RFECV": {"cv": 3},
     }
     getter = "auto" if n_classes == 2 else "coef_"
-    model = logistic(C=0.5, solver=solver, tol=1e-9, max_iter=500)
+    model_name = "LogisticRegressionCV" if cv else "LogisticRegression"
+    solver_tol = 1e-7 if cv else 1e-9
+    params = dict(solver=solver, tol=solver_tol, max_iter=500)
+    if cv:
+        ratio = 1.0 if l1 else 0.0
+        params.update(Cs=[0.5, 1.0], cv=2, use_legacy_attributes=False,
+                      l1_ratios=[ratio], scoring="accuracy")
+        native_options = "Cs=[0.5, 1.0], cv=2, l1_ratios=ratios^"
+    else:
+        params["C"] = 0.5
+        native_options = "C=0.5"
+    native_options += f', solver="{solver}", tol={solver_tol}, max_iter=500'
+    model = logistic(**params)
     ref = selector_type(model, importance_getter=getter, **options[name])
     ref.fit(X, y, **weight_kw)
 
     lines = [
         HEADER,
         f"comptime dtype = DType.{dtype}",
-        "comptime E = LogisticRegressionImportance[dtype]",
+        f"comptime E = {model_name}Importance[dtype]",
         "def main() raises:",
     ]
     numeric = []
@@ -114,7 +140,9 @@ def fixture(name, dtype, n_classes, solver, logistic, selector_type):
         add(f"var weights = nm.zeros[dtype](nm.Shape({len(y)}))")
         for i, value in enumerate(weights):
             add(f"weights[nm.Item({i})] = {float(value)}")
-    add(f'var est = E(LogisticRegression[dtype](C=0.5, solver="{solver}", tol=1e-9, max_iter=500))')
+    if cv:
+        add(f"var ratios: List[Float64] = [{ratio}]")
+    add(f"var est = E({model_name}[dtype]({native_options}))")
     selector = {
         "SelectFromModel": "SelectFromModel(est^",
         "RFE": "RFE(est^, n_features_to_select=FeatureCount(2)",
@@ -136,6 +164,20 @@ def fixture(name, dtype, n_classes, solver, logistic, selector_type):
     if name == "SelectFromModel":
         add("print(selector.threshold_())")
         numeric.append(ref.threshold_)
+        if cv:
+            # sklearn uses the constructor model for threshold_ but the
+            # fitted model for the support mask. Check both paths for L1.
+            if l1:
+                mean_mask = np.abs(ref.estimator_.coef_[0]) >= ref.threshold_
+                assert np.any(ref.get_support() != mean_mask)
+            exact("fitted.uses_l1_threshold()", l1)
+            add("var prefit = SelectFromModel(fitted.copy(), prefit=True)")
+            add("var prefit_support = prefit.get_support()[List[Bool]].copy()")
+            exact_list("prefit_support", ref.get_support())
+            add("_ = prefit.fit(X)")
+            add("print(prefit.threshold_())")
+            prefitted = selector_type(ref.estimator_, prefit=True).fit(X)
+            numeric.append(prefitted.threshold_)
     else:
         add("var ranking = selector.ranking_()")
         exact_list("ranking", ref.ranking_)
@@ -167,20 +209,30 @@ def fixture(name, dtype, n_classes, solver, logistic, selector_type):
 
 
 def main():
-    logistic, selectors = pinned_estimators()
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cv", action="store_true", help="check LogisticRegressionCV selectors")
+    args = parser.parse_args()
+    logistic, selectors = source_built_cv_estimators() if args.cv else pinned_estimators()
+    output = ROOT / "builds/logistic-cv-importance" if args.cv else OUTPUT
+    output.mkdir(parents=True, exist_ok=True)
+    cases = (
+        (("float32", 3, "newton-cholesky", False), ("float64", 2, "newton-cd", True))
+        if args.cv else
+        (("float32", 2, "newton-cholesky", False), ("float64", 3, "lbfgs", False))
+    )
     count = 0
-    for dtype, classes, solver in (
-        ("float32", 2, "newton-cholesky"), ("float64", 3, "lbfgs")
-    ):
+    for dtype, classes, solver, l1 in cases:
         for selector_type in selectors:
             name = selector_type.__name__
-            code, expected, exact = fixture(name, dtype, classes, solver, logistic, selector_type)
-            source = OUTPUT / f"{name}-{dtype}.mojo"
+            code, expected, exact = fixture(
+                name, dtype, classes, solver, logistic, selector_type, cv=args.cv, l1=l1,
+            )
+            source = output / f"{name}-{dtype}.mojo"
             binary = source.with_suffix("")
             source.write_text(code)
+            flags = ["-O1", "--fp-mode=contract=off"] if args.cv else ["-O3"]
             command = compiler_command(
-                ["mojo", "build", "-O3", "-I", ROOT / "builds/deps", source, "-o", binary]
+                ["mojo", "build", *flags, "-I", ROOT / "builds/deps", source, "-o", binary]
             )
             with source.with_suffix(".log").open("w") as log:
                 result = subprocess.run(command, stdout=log, stderr=log)
@@ -194,7 +246,7 @@ def main():
             total = len(expected) + exact
             count += total
             print(f"PASS {name}/{dtype}/{classes} classes/{solver} ({total} comparisons)", flush=True)
-    print(f"PASS LogisticRegression selector parity ({count} comparisons)")
+    print(f"PASS {logistic.__name__} selector parity ({count} comparisons)")
 
 
 if __name__ == "__main__":

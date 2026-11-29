@@ -5,7 +5,7 @@ features by their importances. It delegates optimization to the wrapped model.
 The family supplies adapters for the live dense Lasso, ElasticNet, LinearRegression,
 BayesianRidge, Ridge, RidgeClassifier, MultiTaskLasso, MultiTaskElasticNet,
 LinearSVC, linear-kernel SVC,
-LogisticRegression, DecisionTreeClassifier, RandomForest and ExtraTrees classifiers
+LogisticRegression, LogisticRegressionCV, DecisionTreeClassifier, RandomForest and ExtraTrees classifiers
 and regressors, and IncrementalPCA implementations.
 Both Float32 and Float64 features are supported.
 
@@ -107,6 +107,31 @@ models and both dtypes. It also checks strided inputs, weighted fits and
 scores, and serial and parallel RFECV. It compares numerical outputs with
 `rtol=5e-5, atol=3e-6` for Float32 and `rtol=3e-8, atol=2e-9` for Float64
 to account for solver and reduction rounding.
+
+### Cross-validated logistic regression
+
+Wrap `LogisticRegressionCV` in `LogisticRegressionCVImportance(model)` for
+SelectFromModel, RFE, or `RFECV[DenseSupervisedCV[Adapter, Adapter.dtype]]`.
+Each selector fit uses the model's configured inner CV. Use Float32 or Float64
+features and weights, with the model's native numeric label dtype. The adapter
+reads an owned coefficient matrix through `"auto"` or `"coef_"`. RFE and RFECV
+forward class labels, decisions, probabilities, log probabilities, and scores.
+
+With the default threshold, the support mask uses `1e-5` if the fitted model's
+`l1_ratio_` is close to one and the mean importance otherwise. Like pinned
+scikit-learn, `threshold_()` uses the constructor estimator's fitted ratio
+when available. After an ordinary fit with an unfitted constructor estimator,
+the reported threshold is the mean even when the fitted model's mask uses
+`1e-5`. The typed adapter reads Moxie's scalar `l1_ratio_`.
+
+After assembling `builds/deps`, run
+`python tests/feature_selection/parity_logistic_importance.py --cv` in the
+source-built oracle environment described below. The runner checks Float32
+multinomial L2 and Float64 binary L1 selection, weighted fitting and scoring,
+and nested RFECV results. Masks, rankings, dimensions, and class labels compare
+exactly. Coefficients and prediction responses use absolute and relative
+tolerances of `1e-5` for Float32 and `1e-6` for Float64 to allow for arithmetic
+and solver termination differences.
 
 ### Feature-importance providers
 

@@ -285,9 +285,6 @@ struct SparseCoder[dtype: DType = DType.float64](
             self.transform_algorithm, self.transform_alpha, self.transform_n_nonzero_coefs,
             self.transform_max_iter, self.n_jobs,
         )
-        comptime if Self.dtype == DType.float32:
-            if self.split_sign:
-                raise Error("NotImplementedError: Float32 split_sign requires a Float64 output; use SparseCoder[float64] for split_sign")
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self._validate()

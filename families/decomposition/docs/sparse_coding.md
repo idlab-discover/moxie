@@ -39,9 +39,7 @@ vector of length `atoms` for one sample. The solver borrows `gram` and `init`
 and works on owned buffers. With `max_iter=0`, the call returns zeros without
 `init`. With `init`, the solver checks the initial dual gap and can screen
 out coefficients before returning, as scikit-learn does. At the iteration
-limit the call returns the last code without a convergence warning. The pinned
-serial Lasso branch can return a rank-1 coefficient vector in the single-sample
-case.
+limit the call returns the last code without a convergence warning.
 
 The `omp` algorithm selects atoms by absolute residual correlation and refits
 their coefficients jointly. Its default count is one tenth of the input
@@ -82,13 +80,13 @@ the dimensions used to generate feature names. A clone starts with empty fit
 metadata and can still transform with its dictionary. `set_params` accepts a
 typed record or named updates. All five algorithms are deterministic.
 
-Float64 supports split_sign=True: output concatenates positive and negative
-parts, and inverse_transform subtracts them before multiplication. Float32
-split_sign=True raises explicitly because sklearn promotes this output to
-Float64 whereas the native transform trait has a fixed output dtype. Use a
-Float64 dictionary/input for this mode. Unsplit outputs preserve input dtype.
-Feature-name behavior follows the reference, including its atom-count names
-for split-sign output. Fit/set_params mutate in place and return a mutable reference to self.
+With `split_sign=True`, output concatenates the positive part and the absolute
+value of the negative part. `inverse_transform` subtracts the second half
+from the first before multiplying by the dictionary. Both modes retain the
+estimator's dtype, including Float32 split codes. Scikit-learn allocates
+Float64 split codes for both input dtypes. Feature names follow scikit-learn
+and contain one name per atom with either setting. Fit and set_params mutate
+in place and return a mutable reference to self.
 
 `SparseCoder(dictionary)` defaults to OMP and `sparse_encode(X, dictionary)`
 defaults to Lasso LARS.
@@ -96,7 +94,8 @@ defaults to Lasso LARS.
 Parity runs pinned sklearn's decomposition, Lasso, Cython Gram solver and
 `orthogonal_mp_gram`. The threshold, Lasso CD and OMP cases compare functional
 codes, stateless transforms, fit_transform and reconstructions, including transforms after
-fitted and unfitted serialization. Threshold tolerances are
+fitted and unfitted serialization. Parity includes split codes in both dtypes
+for all five algorithms. Threshold tolerances are
 2e-12 in Float64 and 2e-6 in Float32. Lasso CD tolerances are 3e-8 in Float64
 and 2e-5 in Float32, allowing for solver stopping and BLAS reduction order.
 Zero-sweep Lasso CD checks require exact agreement with cold and warm starts.

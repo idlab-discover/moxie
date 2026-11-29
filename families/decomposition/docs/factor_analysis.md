@@ -33,9 +33,11 @@ Language adaptations, each covered by contract tests:
 
 - As in the reference (`validate_data(dtype=np.float64)`), fitting and all
   learned/returned arrays are Float64 for Float32 or Float64 input.
-- `copy=False` needs `fit_inplace(mut X)`; for Float64 input it leaves X
-  centered like sklearn. `fit` with `copy=False` raises instead of mutating an
-  immutable borrow.
+- `copy=False` uses `fit_inplace(mut X)` or `fit_transform_inplace(mut X)`.
+  Both leave Float64 input centered and preserve Float32 input, which is
+  converted to a private Float64 buffer. Like sklearn's fit-then-transform
+  sequence, `fit_transform_inplace` projects the matrix as left by fitting.
+  Borrowed-input `fit` and `fit_transform` raise with `copy=False`.
 - Read the input-copy setting as `model.copy_input` or
   `model.get_params().copy_input`. The constructor and keyword
   `set_params(copy=...)` use scikit-learn's parameter name. The Mojo
@@ -52,12 +54,15 @@ Language adaptations, each covered by contract tests:
 
 ## Validation
 
-The FactorAnalysis parity driver runs 190 cases against the pinned source. It
+The FactorAnalysis parity driver runs 196 cases against the pinned source. It
 covers tall and wide shapes, both SVD methods, `n_components` None/0/1/2/3, both rotations, tight
 `tol`, truncated `max_iter`, custom `noise_variance_init`, several
 `iterated_power`/seeds, a constant feature (SMALL floor) and scaled data, in
 Float64 and Float32 input. The driver checks transforms on training and held-out
-rows. The EM iteration and convergence warning counts must match exactly.
+rows, plus mutable fit-and-transform with both copy settings. The EM iteration
+and convergence warning counts must match exactly. The Float64 centered input
+uses a 2e-14 absolute tolerance for reduction rounding. Other input buffers
+must match exactly.
 Values use relative/absolute tolerance 1e-7 (scaled by the data magnitude), 1e-6 for
 precision and latent scores. Component rows and latent columns are compared
 up to one sign per factor because the reference keeps LAPACK's arbitrary

@@ -193,14 +193,12 @@ struct FactorAnalysis[dtype: DType = DType.float64](
         """Fit by EM on a private Float64 copy of X; X is never modified."""
         if not self.copy_input:
             raise Error("ValueError: FactorAnalysis copy=False requires fit_inplace with a mutable input")
-        var work = as_float64(X)
-        self._fit(X, work)
+        _ = self._fit(X)
         return self
 
     def fit_inplace(mut self, mut X: Self.Input, y: Optional[Self.Target] = None) raises:
         """Fit; with copy=False and Float64 input, X is left centered like sklearn."""
-        var work = as_float64(X)
-        self._fit(X, work)
+        var work = self._fit(X)
         comptime if Self.dtype == DType.float64:
             if not self.copy_input:
                 for i in range(X.shape[0]):
@@ -208,12 +206,21 @@ struct FactorAnalysis[dtype: DType = DType.float64](
                         set2(X, i, j, get2(work, i, j))
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
-        self.fit(X)
+        if not self.copy_input:
+            raise Error("ValueError: FactorAnalysis copy=False requires fit_transform_inplace with a mutable input")
+        _ = self.fit(X, y)
         return self.transform(X)
 
-    def _fit(mut self, X: Self.Input, mut work: NDArray[DType.float64]) raises:
+    def fit_transform_inplace(mut self, mut X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
+        """Fit, then transform the input as left by fit_inplace."""
+        self.fit_inplace(X, y)
+        return self.transform(X)
+
+    def _fit(mut self, X: Self.Input) raises -> NDArray[DType.float64]:
+        """Fit on private Float64 storage and return the centered work array."""
         self._validate_params()
         validate_matrix(X)
+        var work = as_float64(X)
         var n = work.shape[0]
         var p = work.shape[1]
         var k_requested = self.n_components.value() if self.n_components else p
@@ -314,6 +321,7 @@ struct FactorAnalysis[dtype: DType = DType.float64](
         self.fit_warnings = warnings^
         self.n_iter_ = iterations
         self.n_features_in_ = p
+        return work^
 
     def _check(self) raises:
         if not self.components_:

@@ -98,6 +98,37 @@ def inplace() raises:
         assert_true(abs(total) < 1e-10)
 
 
+def fit_transform_inplace[dtype: DType]() raises:
+    var backing = matrix[dtype](12, 4)
+    var before = backing.copy()
+    var x = backing.view_with_layout(Shape(6, 4), NDArrayStrides(-8, 1), 44)
+    var model = FactorAnalysis[dtype](2, copy=False)
+    with assert_raises(contains="copy=False requires fit_transform_inplace"):
+        _ = model.fit_transform(x)
+    assert_false(model.__sklearn_is_fitted__())
+
+    var projected: NDArray[DType.float64] = model.fit_transform_inplace(x)
+    assert_equal(projected.shape, Shape(6, 2))
+    var expected = model.transform(x)
+    for i in range(projected.size):
+        assert_equal(projected.unsafe_get(i), expected.unsafe_get(i))
+    for i in range(12):
+        for j in range(4):
+            var index = i * 4 + j
+            var original = Float64(before.unsafe_get(index))
+            var expected_input = original
+            comptime if dtype == DType.float64:
+                if i % 2 == 1:
+                    expected_input -= model.mean_.value().unsafe_get(j)
+            assert_equal(Float64(backing.unsafe_get(index)), expected_input)
+
+    var rank_one = zeros[dtype](Shape(4))
+    with assert_raises(contains="expected a dense rank-2 matrix"):
+        _ = model.fit_transform_inplace(rank_one)
+    assert_true(model.__sklearn_is_fitted__())
+    assert_equal(model.transform(x).unsafe_get(0), projected.unsafe_get(0))
+
+
 def warnings[dtype: DType]() raises:
     comptime Schema = FactorAnalysisSchema[dtype]
     var x = matrix[dtype](12, 4)
@@ -155,6 +186,8 @@ def main() raises:
     check[DType.float32]()
     check[DType.float64]()
     inplace()
+    fit_transform_inplace[DType.float32]()
+    fit_transform_inplace[DType.float64]()
     warnings[DType.float32]()
     warnings[DType.float64]()
     print("PASS: FactorAnalysis contracts in Float32 and Float64")

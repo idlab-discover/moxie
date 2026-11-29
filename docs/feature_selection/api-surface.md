@@ -50,8 +50,10 @@ and do not undo successful earlier calls when a later fit fails.
 
 Native adaptations include typed scorer configuration and parameter records,
 learned-attribute accessors such as `scores_()`, fitting that returns a mutable estimator borrow, `ScoreResult` rather than Python tuples, and `f_oneway(groups)` rather
-than Python variadic arrays. Python metadata routing, container output settings,
-Python warning transport and reflection remain unavailable. [RFE](rfe.md) and
+than Python variadic arrays. [VarianceThreshold](variance.md) supports native
+configurable array and labeled table output. Output configuration for the
+other selectors, Python metadata routing, Python warning transport and
+reflection remain unavailable. [RFE](rfe.md) and
 [RFECV](rfecv.md) record oversized feature-count warnings in the native
 `fit_warnings` list. Sparse support is explicitly deferred by the accepted
 project scope.

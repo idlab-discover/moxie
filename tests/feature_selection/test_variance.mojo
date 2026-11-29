@@ -1,9 +1,11 @@
 import numojo as nm
-from moxie.compose import ColumnEntry, ColumnTransformer
+from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer
 from std.math import nan, inf, isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.feature_selection import VarianceThreshold
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import MinMaxScaler
 
 def check[dtype: DType]() raises:
     var X = nm.zeros[dtype](nm.Shape(3, 4))
@@ -90,7 +92,64 @@ def check[dtype: DType]() raises:
     _ = equality.set_params(threshold=0.24)
     assert_equal(equality.fit_transform(two).shape[1], 1)
 
+def fit_configured[E: ConfigurableTransformOutput](
+    mut selector: E, X: E.Input,
+) raises -> E.TransformOutput where conforms_to(E.Target, Deinitable):
+    _ = selector.set_output(transform="table")
+    return selector.fit_transform_output(X)
+
+def labeled[E: LabeledTransformer](selector: E, X: E.Input) raises -> E.LabeledOutput:
+    return selector.transform_table(X)
+
+def check_output[dtype: DType]() raises:
+    comptime Matrix = nm.NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var X = nm.array[dtype]([0, 2, 0, 3, 0, 1, 4, 3, 0, 1, 1, 3], [3, 4])
+    var named = Table(X, ["a", "b", "c", "d"])
+    var renamed = Table(X, ["a", "c", "b", "d"])
+    var selector = VarianceThreshold[dtype]()
+    with assert_raises(contains="NotFittedError"):
+        _ = selector.transform_output(named)
+    var raw = selector.fit_transform_output(X)
+    assert_true(raw.isa[Matrix]())
+    var generated = fit_configured(selector, X)
+    assert_equal(generated[Table].schema().names, ["x1", "x2"])
+    assert_equal(selector.fit_transform_table(X).schema().names, ["x1", "x2"])
+    assert_equal(labeled(selector, X).schema().names, ["x1", "x2"])
+    var output = selector.fit_transform_output(named)
+    assert_equal(output[Table].schema().names, ["b", "c"])
+    assert_equal(selector.feature_names_in_(), ["a", "b", "c", "d"])
+    assert_equal(selector.fit_transform_table(named).schema().names, ["b", "c"])
+    assert_equal(selector.transform_table(named).values().unsafe_get(3), 4)
+    assert_equal(selector.transform(X).unsafe_get(3), 4)
+    with assert_raises(contains="feature names"):
+        _ = selector.transform_output(renamed)
+    with assert_raises(contains="output must be"):
+        _ = selector.set_output(transform="pandas")
+    _ = selector.set_output()
+    assert_true(selector.transform_output(X).isa[Table]())
+    var cloned = clone(selector)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(cloned.fit_transform_output(named)[Table].schema().names, ["b", "c"])
+    _ = selector.set_params(threshold=100)
+    var empty = selector.transform_output(named)
+    assert_equal(empty[Table].rows(), 3)
+    assert_equal(len(empty[Table].schema().names), 0)
+    assert_equal(empty[Table].values().shape[1], 0)
+    _ = selector.set_output(transform="default")
+    with assert_raises(contains="feature names"):
+        _ = selector.transform_output(renamed)
+    assert_true(selector.transform_output(named).isa[Matrix]())
+    assert_equal(output[Table].schema().names, ["b", "c"])
+
+    var pipeline = make_pipeline(MinMaxScaler[dtype](), VarianceThreshold[dtype]())
+    var training = pipeline.set_output(transform="table").fit_transform_output(X)
+    assert_equal(training[Table].schema().names, ["x1", "x2"])
+    assert_equal(pipeline.transform_output(X)[Table].values().shape[1], 2)
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_output[DType.float32]()
+    check_output[DType.float64]()
     print("variance selector contracts passed")

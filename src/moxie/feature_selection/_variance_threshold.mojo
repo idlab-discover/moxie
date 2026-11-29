@@ -3,7 +3,9 @@
 import numojo as nm
 from moxie._feature_metadata import FeatureNamesOut
 from std.math import isnan, isfinite, nan, inf
-from moxie.base import FitTransformer
+from std.utils import Variant
+from moxie.base import ConfigurableTransformOutput, FitTransformer, LabeledTransformer
+from moxie.compose._table import ColumnTable
 from ._base import UnsupervisedSelector
 from ._selection import SelectionState, SupportResult
 
@@ -21,25 +23,38 @@ def _validate[dtype: DType](X: nm.NDArray[dtype], allow_nan: Bool = True) raises
             if not isfinite(value) and not (allow_nan and isnan(value)):
                 raise Error("ValueError: X contains infinity or disallowed NaN")
 
-struct VarianceThreshold[dtype: DType = DType.float64](UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut):
+struct VarianceThreshold[dtype: DType = DType.float64](
+    UnsupervisedSelector, FitTransformer, Copyable, FeatureNamesOut,
+    LabeledTransformer, ConfigurableTransformOutput,
+):
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.Input
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = VarianceThresholdParams
     var threshold: Float64
     var _selection: SelectionState
     var _variances: Optional[nm.NDArray[DType.float64]]
     var _names: List[String]
+    var _table_output: Bool
 
     def __init__(out self, threshold: Float64 = 0.0):
         self.threshold = threshold
         self._selection = SelectionState()
         self._variances = None
         self._names = List[String]()
+        self._table_output = False
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self.fit_named(X, y, List[String]())
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self.fit_named(X.values(), y, X.schema().names)
         return self
 
     def fit_named(mut self, X: Self.Input, y: Optional[Self.Target], names: List[String]) raises:
@@ -110,6 +125,65 @@ struct VarianceThreshold[dtype: DType = DType.float64](UnsupervisedSelector, Fit
         _ = self.fit(X, y)
         return self.transform(X)
 
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        if transform:
+            ref mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error("ValueError: VarianceThreshold output must be 'default' or 'table'")
+            self._table_output = mode == "table"
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        _validate(X)
+        var selection = self._selected()
+        return Self.LabeledOutput(selection.transform(X), selection.get_feature_names_out())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        self._check_table_names(X)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        self._check_table_names(X)
+        return Self.TransformOutput(self.transform(X.values()))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y)
+        return self.transform_output(X.values())
+
+    def _check_table_names(self, X: Self.LabeledOutput) raises:
+        self._selection.check()
+        if len(self._names) != 0 and X.schema().names != self._names:
+            raise Error("ValueError: feature names must match feature_names_in_ in order")
+
     def get_feature_names_out(self, input_features: List[String]) raises -> List[String]:
         return self._selected().get_feature_names_out(input_features)
 
@@ -139,7 +213,9 @@ struct VarianceThreshold[dtype: DType = DType.float64](UnsupervisedSelector, Fit
         return self
 
     def __sklearn_clone__(self) -> Self:
-        return Self(self.threshold)
+        var cloned = Self(self.threshold)
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._selection.is_fitted()

@@ -3,6 +3,7 @@ from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from moxie._random import seed_global_random_state
 from moxie.base import clone
+from moxie.decomposition._matrix import machine_epsilon
 from moxie.manifold import TSNE, TSNEMetricParams
 from moxie.manifold._t_sne import _neighbor_probabilities, _squared_distances
 from moxie.neighbors._distance import at
@@ -889,6 +890,33 @@ def cosine_contract[dtype: DType](tiny: Scalar[dtype]) raises:
     assert_equal(at(X, 1, 0), Float64(4))
 
 
+def barnes_hut_cosine_self_query_contract() raises:
+    var tiny = Float32(9 * machine_epsilon[DType.float32]())
+    var packed = zeros[DType.float32](Shape(12, 2))
+    var backing = zeros[DType.float32](Shape(12, 4))
+    var view = backing.view_with_layout(packed.shape, NDArrayStrides(-4, 2), 45)
+    packed.unsafe_set(0, tiny)
+    view.unsafe_set(0, tiny)
+    for i in range(1, 12):
+        packed.unsafe_set(i * 2, 1)
+        packed.unsafe_set(i * 2 + 1, Float32(i))
+        view.unsafe_set(-i * 4, 1)
+        view.unsafe_set(-i * 4 + 2, Float32(i))
+    # Row zero's candidate set is strictly closer than its actual self-distance.
+    var serial = _neighbor_probabilities(packed, "cosine", None, 2, n_jobs=1)
+    var parallel = _neighbor_probabilities(packed, "cosine", None, 2, n_jobs=2)
+    var strided = _neighbor_probabilities(view, "cosine", None, 2, n_jobs=2)
+    assert_equal(len(strided), len(parallel))
+    for i in range(len(strided)):
+        assert_equal(strided[i][0], parallel[i][0])
+        assert_equal(strided[i][1], parallel[i][1])
+        assert_equal(strided[i][2], parallel[i][2])
+    assert_equal(serial[0][0], 0)
+    assert_equal(serial[0][1], 1)
+    assert_equal(parallel[0][0], 0)
+    assert_equal(parallel[0][1], 2)
+
+
 def barnes_hut_euclidean_precision_contract() raises:
     var X = points[DType.float32]()
     var backwards = X.view_with_layout(Shape(6, 3), NDArrayStrides(-3, 1), 15)
@@ -1425,6 +1453,7 @@ def main() raises:
         barnes_hut_nan_euclidean_contract[DType.float64](squared)
     cosine_contract[DType.float32](1e-7)
     cosine_contract[DType.float64](1e-16)
+    barnes_hut_cosine_self_query_contract()
     barnes_hut_euclidean_precision_contract()
     barnes_hut_float32_neighbor_layout_contract()
     barnes_hut_standardized_euclidean_layout_contract()

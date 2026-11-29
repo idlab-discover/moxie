@@ -36,6 +36,10 @@ def main() raises:
     var bernoulli = BernoulliNB()
     var categorical = CategoricalNB()
     assert_equal(incremental(gaussian, dense, y, classes.copy()), y)
+    var fitted_classes = gaussian.get_classes()
+    assert_equal(fitted_classes, classes)
+    fitted_classes[0] = 0
+    assert_equal(gaussian.get_classes(), classes)
     assert_equal(configured_fit(gaussian, gaussian.get_params(), dense, y, weights), y)
     _ = gaussian.predict_proba(X)
     _ = gaussian.predict_log_proba(X)

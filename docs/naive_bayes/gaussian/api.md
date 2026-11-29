@@ -24,6 +24,9 @@ The domain is a compile-time choice; predictions and `classes_` retain that
 target representation. String classes use StringTarget. Classes are sorted;
 probability columns follow their order. Annotate the default concrete type as
 `GaussianNB[]`; a bare generic annotation does not fix its label domain.
+`get_classes()` implements `ClassifierClasses` and returns an owned copy of the
+fitted labels. It raises a `NotFittedError` before fit. A pipeline ending in
+GaussianNB exposes the same labels through `pipe.classes_()`.
 
 In generic code, `Input` and `Probabilities` are both `NDArray[dtype]`.
 The default dtype is Float64. This lets `GaussianNB` follow an NDArray

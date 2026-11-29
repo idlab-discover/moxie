@@ -2,8 +2,9 @@
 from numojo import Item, NDArray, Shape, zeros
 from std.testing import assert_equal, assert_false, assert_raises
 
-from moxie.base import ClassifierMixin, clone
-from moxie.naive_bayes import GaussianNB, NumericDomain
+from moxie._labels import StringTarget
+from moxie.base import ClassifierClasses, ClassifierMixin, clone
+from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.tree import DecisionTreeClassifier
@@ -75,15 +76,21 @@ def check_gaussian(
 ) raises:
     var pipe = make_pipeline(StandardScaler(), GaussianNB[NumericDomain[DType.int64]]())
     check_unfitted(pipe, query)
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.classes_()
     _ = pipe.fit(X, y)
     with assert_raises(contains="ValueError"):
         _ = pipe.predict(zeros[DType.float64](Shape(1, 1)))
     var fresh = clone(pipe)
     check_unfitted(fresh, query)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.classes_()
     assert_equal(fresh.get_params().estimator.var_smoothing, 1e-9)
 
     var result = ResultLine("gaussian")
-    result.add("classes", pipe.estimator.classes_)
+    var classes = pipe.classes_()
+    classes[Item(0)] = 100
+    result.add("classes", pipe.classes_())
     result.add("prediction", pipe.predict(query))
     result.add("probability", pipe.predict_proba(query))
     result.scalar("score", pipe.score(query, expected))
@@ -91,10 +98,38 @@ def check_gaussian(
     var params = pipe.get_params()
     params.estimator.var_smoothing = 0.05
     _ = pipe.set_params(params).fit(X, y + 10)
-    result.add("refit_classes", pipe.estimator.classes_)
+    result.add("refit_classes", pipe.classes_())
     result.add("refit_prediction", pipe.predict(query))
     result.add("refit_probability", pipe.predict_proba(query))
     result.emit()
+
+
+def fitted_classes[E: ClassifierClasses](model: E) raises -> E.Target:
+    return model.get_classes()
+
+
+def check_nested_gaussian_strings(X: NDArray[DType.float64]) raises:
+    var labels = List[String]()
+    var refit_labels = List[String]()
+    for row in range(X.shape[0]):
+        labels.append("zebra" if row % 2 == 0 else "ant")
+        refit_labels.append("bee" if row % 2 == 0 else "yak")
+
+    var pipe = make_pipeline(
+        StandardScaler(), make_pipeline(StandardScaler(), GaussianNB[StringDomain]()),
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = fitted_classes(pipe)
+    _ = pipe.fit(X, StringTarget(labels))
+    var classes = fitted_classes(pipe)
+    assert_equal(classes.rank(), 1)
+    assert_equal(classes.rows(), 2)
+    classes.set(0, "changed")
+    var original = pipe.classes_()
+    print("gaussian_string_classes", original.get(0), original.get(1))
+    _ = pipe.fit(X, StringTarget(refit_labels))
+    var refitted = fitted_classes(pipe)
+    print("gaussian_string_refit", refitted.get(0), refitted.get(1))
 
 
 def main() raises:
@@ -105,4 +140,5 @@ def main() raises:
     ref expected = data[3]
     check_tree(X.astype[DType.float32](), y, query.astype[DType.float32](), expected)
     check_gaussian(X, y, query, expected)
+    check_nested_gaussian_strings(X)
     print("PASS: dense tree and GaussianNB pipeline contracts")

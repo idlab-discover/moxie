@@ -64,6 +64,29 @@ def check_x_only(records, reference, x, y):
     return comparisons
 
 
+def check_mutable_inference(records, reference, x, y):
+    comparisons = 0
+    for name in ("PLSRegression", "PLSCanonical", "CCA"):
+        dtypes = ("float64", "float32") if name == "PLSRegression" else ("float64",)
+        for dtype in dtypes:
+            model = getattr(reference, name)(n_components=2).fit(x.astype(dtype), y.astype(dtype))
+            # Float32 normalization rounds after subtraction and division.
+            tolerance = 1e-7 if dtype == "float32" else 1e-10
+            for layout in ("matrix", "mixed"):
+                visible_x = x.astype(dtype)
+                visible_y = y[:4].astype(dtype)
+                # A mixed table supplies a gathered buffer for sklearn's no-copy transform.
+                workspace_y = visible_y.copy() if layout == "mixed" else visible_y
+                scores = model.transform(visible_x, workspace_y, copy=False)
+                case = f"mutable_transform,{dtype},{layout}"
+                for encoded, block in zip(
+                    records.pop((name, case)), (*scores, visible_x, visible_y), strict=True,
+                ):
+                    check_values(encoded, block, tolerance, f"{name},{case}")
+                comparisons += 1
+    return comparisons
+
+
 def main(runner):
     verify_reference()
     reference = load_reference()
@@ -106,6 +129,7 @@ def main(runner):
 
     comparisons += check_inplace(records, reference, x, y)
     comparisons += check_x_only(records, reference, x, y)
+    comparisons += check_mutable_inference(records, reference, x, y)
 
     i = np.arange(6)
     single = pd.DataFrame({"single": ((i * i + 2 * i) % 13 - 6).astype(np.float32)})

@@ -1613,6 +1613,30 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     ) raises -> Self.PairedTransformOutput:
         return _selected_output(self, self._table_output, self.transform(X, y, copy=copy))
 
+    def transform_output(
+        self, X: Self.Input,
+        y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y))
+
+    def transform_output(
+        self, X: ColumnTable[Self.dtype],
+        y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y))
+
+    def transform_output(
+        self, mut X: Self.Input,
+        mut y: ColumnTable[Self.dtype], *, copy: Optional[Bool],
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y, copy=copy))
+
+    def transform_output(
+        self, mut X: ColumnTable[Self.dtype],
+        mut y: ColumnTable[Self.dtype], *, copy: Optional[Bool],
+    ) raises -> Self.PairedTransformOutput:
+        return _selected_output(self, self._table_output, self.transform(X, y, copy=copy))
+
     def transform_table(self, X: Self.Input) raises -> ColumnTable[DType.float64]:
         """Transform X and label the projected columns with component names."""
         return ColumnTable(self.transform(X), self.get_feature_names_out())
@@ -1650,6 +1674,30 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
 
     def transform_table(
         self, mut X: ColumnTable[Self.dtype], mut y: Self.Target, *, copy: Optional[Bool]
+    ) raises -> PairedTableScores:
+        return _as_table_scores(self.transform(X, y, copy=copy), self.get_feature_names_out())
+
+    def transform_table(
+        self, X: Self.Input,
+        y: ColumnTable[Self.dtype],
+    ) raises -> PairedTableScores:
+        return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
+
+    def transform_table(
+        self, X: ColumnTable[Self.dtype],
+        y: ColumnTable[Self.dtype],
+    ) raises -> PairedTableScores:
+        return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
+
+    def transform_table(
+        self, mut X: Self.Input,
+        mut y: ColumnTable[Self.dtype], *, copy: Optional[Bool],
+    ) raises -> PairedTableScores:
+        return _as_table_scores(self.transform(X, y, copy=copy), self.get_feature_names_out())
+
+    def transform_table(
+        self, mut X: ColumnTable[Self.dtype],
+        mut y: ColumnTable[Self.dtype], *, copy: Optional[Bool],
     ) raises -> PairedTableScores:
         return _as_table_scores(self.transform(X, y, copy=copy), self.get_feature_names_out())
 
@@ -1772,6 +1820,35 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         var yr = self._normalized_y(y)
         write_back(y, yr)
         return PairedScores(x_scores^, compact_float64(yr) @ self.y_rotations_)
+
+    def transform(
+        self, mut X: Self.Input, mut y: ColumnTable[Self.dtype], *, copy: Optional[Bool],
+    ) raises -> Self.PairedTransform:
+        if copy.or_else(True):
+            return self.transform(X, y)
+        return self.transform_inplace(X, y)
+
+    def transform(
+        self, mut X: ColumnTable[Self.dtype],
+        mut y: ColumnTable[Self.dtype], *, copy: Optional[Bool],
+    ) raises -> Self.PairedTransform:
+        if copy.or_else(True):
+            return self.transform(X, y)
+        return self.transform_inplace(X, y)
+
+    def transform_inplace(
+        self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Project both blocks and normalize matrix-backed targets in place."""
+        var target_values = _mutable_table_workspace(y)
+        return self.transform_inplace(X, target_values)
+
+    def transform_inplace(
+        self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.PairedTransform:
+        """Normalize matrix-backed tables in place and gather mixed columns."""
+        var feature_values = self._named_workspace(X)
+        return self.transform_inplace(feature_values, y)
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

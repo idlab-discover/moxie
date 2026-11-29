@@ -1,6 +1,6 @@
 from std.testing import assert_equal, assert_raises, assert_true
 from moxie.compose import ColumnTable
-from moxie.cross_decomposition import CCA, PLSCanonical, PLSParams, PLSRegression, PLSSVD
+from moxie.cross_decomposition import CCA, PLSCanonical, PLSParams, PLSRegression, PLSSVD, PairedTableScores
 from moxie.cross_decomposition._contracts import Matrix, PairedScores
 from moxie.cross_decomposition._pls import _CANONICAL, _CCA, _REGRESSION, _PLS
 from numojo import NDArray, Shape, ones, zeros
@@ -28,6 +28,15 @@ def emit(name: String, operation: String, scores: PairedScores, x_rows: Int, y_r
     print(name + "|" + operation + "|" + encode_values(scores.x_scores) + "|" + encode_values(scores.y_scores))
 
 
+def check_paired_table(
+    scores: PairedTableScores, expected: PairedScores, components: List[String],
+) raises:
+    assert_equal(scores.x_scores.schema().names, components)
+    assert_equal(scores.x_scores.schema().dtypes, ["float64", "float64"])
+    same_array(scores.x_scores.values(), expected.x_scores)
+    same_array(scores.y_scores, expected.y_scores)
+
+
 @no_inline
 def check_pls[flavor: Int](var model: _PLS[flavor, F64]) raises:
     var x = inputs[F64]()
@@ -45,6 +54,14 @@ def check_pls[flavor: Int](var model: _PLS[flavor, F64]) raises:
     _ = model.fit(x_table, mixed_target(y))
     assert_equal(model.feature_names_in_.value(), ["x0", "x1", "x2"])
     var projection = model.transform(x_table, query)
+    var components = model.get_feature_names_out()
+    check_paired_table(model.transform_table(x, query), projection, components)
+    check_paired_table(model.transform_table(x_table, query), projection, components)
+    same_scores(model.transform_output(x, query)[PairedScores], projection)
+    same_scores(model.transform_output(x_table, query)[PairedScores], projection)
+    _ = model.set_output(transform="table")
+    check_paired_table(model.transform_output(x, query)[PairedTableScores], projection, components)
+    check_paired_table(model.transform_output(x_table, query)[PairedTableScores], projection, components)
     var weights = ones[F64](Shape(6))
     weights.unsafe_set(0, 2.0)
     var score = model.score(x_table, y_table, weights.copy())
@@ -83,7 +100,91 @@ def check_plssvd() raises:
     same_array(x_table.values(), x)
     same_array(y_table.values(), y)
     emit(model.name(), "fit_transform", training, 6, 6)
-    emit(model.name(), "transform", model.transform(x_table, query), 6, 4)
+    var projection = model.transform(x_table, query)
+    var components = model.get_feature_names_out()
+    check_paired_table(model.transform_table(x, query), projection, components)
+    check_paired_table(model.transform_table(x_table, query), projection, components)
+    same_scores(model.transform_output(x, query)[PairedScores], projection)
+    same_scores(model.transform_output(x_table, query)[PairedScores], projection)
+    _ = model.set_output(transform="table")
+    check_paired_table(model.transform_output(x, query)[PairedTableScores], projection, components)
+    check_paired_table(model.transform_output(x_table, query)[PairedTableScores], projection, components)
+    same_array(x_table.values(), x)
+    same_array(query._numeric_input(), targets[F64](False, rows=4))
+    emit(model.name(), "transform", projection, 6, 4)
+
+
+@no_inline
+def check_mutable_inference[flavor: Int, dtype: DType]() raises:
+    var params = PLSParams(2, True, "nipals", 500, 1e-6, True)
+    var model = _PLS[flavor, dtype](params=params)
+    var x = inputs[dtype]()
+    var y = targets[dtype](False, rows=4)
+    var feature_names: List[String] = ["x0", "x1", "x2"]
+    var target_names: List[String] = ["zeta", "alpha"]
+    _ = model.fit(ColumnTable(x, feature_names), targets[dtype](False))
+    var expected = model.transform(x, y)
+    var components = model.get_feature_names_out()
+    for mixed in [False, True]:
+        var dense_x = x.copy()
+        var query = mixed_target(y) if mixed else ColumnTable(y, target_names)
+        var schema = query.schema().dtypes.copy()
+        var features = split_columns(x, feature_names) if mixed else ColumnTable(x, feature_names)
+        var feature_dtypes = features.schema().dtypes.copy()
+        for copy in [Optional(True), Optional[Bool]()]:
+            same_scores(model.transform(dense_x, query, copy=copy), expected)
+            same_scores(model.transform(features, query, copy=copy), expected)
+            check_paired_table(model.transform_table(dense_x, query, copy=copy), expected, components)
+            same_scores(model.transform_output(features, query, copy=copy)[PairedScores], expected)
+            same_array(dense_x, x)
+            same_array(features._numeric_input(), x)
+            same_array(query._numeric_input(), y)
+
+        var dense_scores = model.transform(dense_x, query, copy=False)
+        same_scores(dense_scores, expected)
+        var visible_y = query._numeric_input()
+        assert_equal(query.schema().dtypes, schema)
+        var layout = "mixed" if mixed else "matrix"
+        print(
+            model.name() + "|mutable_transform," + String(dtype) + "," + layout
+            + "|" + encode_values(dense_scores.x_scores) + "|" + encode_values(dense_scores.y_scores)
+            + "|" + encode_values(dense_x.astype[F64]()) + "|" + encode_values(visible_y.astype[F64]())
+        )
+        var labeled_query = mixed_target(y) if mixed else ColumnTable(y, target_names)
+        check_paired_table(model.transform_table(features, labeled_query, copy=False), expected, components)
+        same_array(labeled_query._numeric_input(), visible_y)
+        same_array(features._numeric_input(), x if mixed else dense_x)
+        assert_equal(features.schema().dtypes, feature_dtypes)
+
+        _ = model.set_output(transform="table")
+        var runtime_query = ColumnTable(y, target_names)
+        var runtime_x = x.copy()
+        check_paired_table(
+            model.transform_output(runtime_x, runtime_query, copy=False)[PairedTableScores],
+            expected, components,
+        )
+        same_array(runtime_x, dense_x)
+        var runtime_features = ColumnTable(x, feature_names)
+        runtime_query = ColumnTable(y, target_names)
+        check_paired_table(
+            model.transform_output(runtime_features, runtime_query, copy=False)[PairedTableScores],
+            expected, components,
+        )
+        same_array(runtime_features.values(), dense_x)
+        _ = model.set_output(transform="default")
+
+    var renamed = ColumnTable(x, ["x1", "x0", "x2"])
+    var query = ColumnTable(y, target_names)
+    with assert_raises(contains="feature names"):
+        _ = model.transform_inplace(renamed, query)
+    same_array(renamed.values(), x)
+    same_array(query.values(), y)
+
+    var invalid = ColumnTable(zeros[dtype](Shape(4, 0)), List[String]())
+    invalid.add_strings("label", ["a", "b", "c", "d"])
+    with assert_raises(contains="TypeError"):
+        _ = model.transform_inplace(x, invalid)
+    same_array(x, inputs[dtype]())
 
 
 def emit_inplace[dtype: DType](
@@ -279,6 +380,10 @@ def main() raises:
     check_pls(PLSCanonical(n_components=2, algorithm="svd", copy=False))
     check_pls(CCA(n_components=2, copy=False))
     check_plssvd()
+    check_mutable_inference[_REGRESSION, F64]()
+    check_mutable_inference[_CANONICAL, F64]()
+    check_mutable_inference[_CCA, F64]()
+    check_mutable_inference[_REGRESSION, DType.float32]()
     check_pls_inplace[_REGRESSION, F64]()
     check_pls_inplace[_CANONICAL, F64]()
     check_pls_inplace[_CCA, F64]()

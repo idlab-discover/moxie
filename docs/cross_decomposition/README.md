@@ -166,6 +166,16 @@ table is a two-dimensional target, so PLS predictions keep the column
 dimension. Paired scores are Float64 arrays, with one row per row of the
 respective input block.
 
+For paired inference with a target table, `transform_table(X, y)` labels the
+X scores with the fitted component names, and `transform_output(X, y)` uses
+the current `set_output` choice. Both retain dense Y scores. PLSRegression,
+PLSCanonical and CCA also accept `copy=` on these methods and on
+`transform(X, y)`. With `copy=False` or `transform_inplace(X, y)`,
+arrays and matrix-backed tables are normalized in their input dtype.
+Tables with individually stored columns use a gathered workspace and
+retain their values and storage dtypes. Passing `copy=True` or `copy=None`
+preserves both inputs. PLSSVD borrows both inputs for paired inference.
+
 `fit_inplace(X, y)`, paired `fit_transform_inplace(X, y)`, and X-only
 `fit_transform_x_inplace(X, y)` also accept a mutable target table with
 either feature input. With `copy=False` and Float64 input, a matrix-backed
@@ -457,10 +467,12 @@ scikit-learn. It covers mixed numeric columns in table order, different X and
 y row counts at inference, weighted scores, the prediction shape after a
 one-column target fit, and in-place workspaces. For borrowing X-only training,
 it compares the X scores and component names with the first element and feature
-names of the reference's paired fit-transform. It checks input preservation
-with both copy settings and native dense, labeled, and runtime-selected
-results. Float64 comparisons use `1e-10` tolerances. Float32 workspaces and
-X-only scores use `1e-7` to account for normalization in the input dtype.
+names of the reference's paired fit-transform. For paired PLS and CCA
+inference it compares scores and caller-visible input buffers with the
+reference's `copy=False` transform. Native checks cover input preservation
+and dense, labeled, and runtime-selected results. Float64 comparisons use
+`1e-10` tolerances. Float32 workspaces and scores use `1e-7` to account for
+normalization in the input dtype.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_target.mojo -o builds/cross_decomposition_named_target

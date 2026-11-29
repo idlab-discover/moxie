@@ -128,8 +128,9 @@ LinearSVC composition test, then run
 scikit-learn build on the Python import path. It uses the adjacent Int64
 labels `2**53` and `2**53 + 1` for array, named, table, and callable fits.
 It also checks adjacent UInt64 labels above Int64's range, Boolean labels in
-a named table fit, and signed Int16 labels. Classes and predictions compare
-exactly. Weighted accuracy allows `atol=1e-15` for Float64 division.
+a named table fit, and signed Int16 labels after saving and loading fitted
+models with their typed schemas. Classes and predictions compare exactly.
+Weighted accuracy allows `atol=1e-15` for Float64 division.
 
 ```mojo
 from moxie.model_selection import FixedThresholdClassifier

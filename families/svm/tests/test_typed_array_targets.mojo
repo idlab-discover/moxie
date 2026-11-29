@@ -3,9 +3,12 @@
 import numojo as nm
 from moxie.base import clone
 from moxie.compose import ColumnTable
+from moxie.serialization import ModelSchema, load_model, save_model
 from moxie.svm import LinearSVC, NuSVC, SVC
 from moxie.svm._contracts import Dense, KernelProvider
-from std.testing import assert_equal, assert_raises
+from moxie.svm.kernel_serialization import NuSVCSchema, SVCSchema
+from moxie.svm.linear_serialization import LinearSVCSchema
+from std.testing import assert_equal, assert_raises, assert_true
 
 
 struct LinearKernel(KernelProvider):
@@ -24,6 +27,13 @@ def report[Label: Copyable & Deinitable & Writable](
         print(label)
 
 
+def round_trip[Schema: ModelSchema](
+    model: Schema.Model, path: String,
+) raises -> Schema.Model where conforms_to(Schema.Model, Deinitable):
+    save_model[Schema](model, path)
+    return load_model[Schema](path)
+
+
 def check_discrete_labels(
     X: Dense, table: ColumnTable[DType.float32], weights: Optional[Dense],
 ) raises:
@@ -39,26 +49,48 @@ def check_discrete_labels(
         signed[nm.Item(i)] = 25 if i < 4 else -12
         boolean[nm.Item(i)] = Scalar[DType.bool](i < 4)
 
-    var svc = SVC[UInt64](kernel="linear", tol=1e-9)
+    var svc = round_trip[SVCSchema[UInt64]](
+        SVC[UInt64](kernel="linear", tol=1e-9), "builds/svc-uint64.moxie",
+    )
+    assert_true(not svc.__sklearn_is_fitted__())
     _ = svc.fit(X, unsigned, weights)
+    var restored_svc = round_trip[SVCSchema[UInt64]](svc, "builds/svc-uint64.moxie")
+    assert_equal(restored_svc.classes_, svc.classes_)
+    assert_equal(restored_svc.predict(X), svc.predict(X))
+    with assert_raises(contains="label type mismatch"):
+        _ = load_model[SVCSchema[Int64]]("builds/svc-uint64.moxie")
+
     var nu_svc = NuSVC[Bool](kernel="linear", nu=0.25, tol=1e-9)
     _ = nu_svc.fit(table, boolean, sample_weight=weights)
+    var restored_nu_svc = round_trip[NuSVCSchema[Bool]](
+        nu_svc, "builds/nu-svc-bool.moxie",
+    )
+    assert_equal(restored_nu_svc.classes_, nu_svc.classes_)
+    assert_equal(restored_nu_svc.predict(table), nu_svc.predict(table))
+    assert_equal(restored_nu_svc.feature_names_in_.value(), table.schema().names)
+
     var linear = LinearSVC[Int16](dual=False, random_state=0, tol=1e-9)
     _ = linear.fit(X, signed, weights)
+    var restored_linear = round_trip[LinearSVCSchema[Int16]](
+        linear, "builds/linear-svc-int16.moxie",
+    )
+    assert_equal(restored_linear.classes_, linear.classes_)
+    assert_equal(restored_linear.predict(X), linear.predict(X))
 
     unsigned[nm.Item(1)] = low
     boolean[nm.Item(1)] = Scalar[DType.bool](False)
     signed[nm.Item(1)] = -12
     report(
-        "svc-uint64", svc.classes_, svc.predict(X), svc.score(X, unsigned, weights),
+        "svc-uint64", restored_svc.classes_, restored_svc.predict(X),
+        restored_svc.score(X, unsigned, weights),
     )
     report(
-        "nu-svc-bool", nu_svc.classes_, nu_svc.predict(table),
-        nu_svc.score(table, boolean, weights),
+        "nu-svc-bool", restored_nu_svc.classes_, restored_nu_svc.predict(table),
+        restored_nu_svc.score(table, boolean, weights),
     )
     report(
-        "linear-svc-int16", linear.classes_, linear.predict(X),
-        linear.score(X, signed, weights),
+        "linear-svc-int16", restored_linear.classes_, restored_linear.predict(X),
+        restored_linear.score(X, signed, weights),
     )
 
 

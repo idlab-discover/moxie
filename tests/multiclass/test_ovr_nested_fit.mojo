@@ -1,4 +1,4 @@
-"""Route distinct fit weights through both sides of an OvR pipeline."""
+"""Route distinct fit weights through a binary target adapter around a pipeline."""
 
 from numojo import Item, NDArray, Shape
 from std.testing import assert_equal, assert_false, assert_raises
@@ -29,9 +29,9 @@ def main() raises:
 
     var gaussian = GaussianNB()
     _ = gaussian.set_fit_request(sample_weight="train")
-    var component = make_pipeline(StandardScaler(), BinaryAdapter(gaussian^))
+    var component = make_pipeline(StandardScaler(), gaussian^)
     _ = component.transformer.set_fit_request(sample_weight="scale")
-    var model = OneVsRestClassifier(component^, n_jobs=2)
+    var model = OneVsRestClassifier(BinaryAdapter(component^), n_jobs=2)
     var fresh = clone(model)
     var requests = fresh.get_fit_weight_requests()
     assert_equal(len(requests), 2)
@@ -53,12 +53,14 @@ def main() raises:
     var binary_classes: List[Int64] = [0, 1]
     assert_equal(model.classes_.tolist(), expected_classes)
     assert_false(model.estimator.__sklearn_is_fitted__())
+    print(model.classes_.tolist())
+    print(model.predict(table).tolist())
     var fitted = model.predict_proba(table)
     print(fitted.reshape(Shape(fitted.size)).tolist())
     for item in model.estimators_:
         ref child = item.estimator()
         assert_equal(child.get_classes().tolist(), binary_classes)
-        print(child.transformer.mean_.value().tolist())
+        print(child.estimator.transformer.mean_.value().tolist())
         print(child.estimator.estimator.class_count_.tolist())
 
     with assert_raises(contains="sample_weight"):
@@ -71,6 +73,7 @@ def main() raises:
     metadata["outer"] = outer.copy()
     _ = parent.fit(X, y, metadata=metadata)
     var nested = parent.predict_proba(X)
+    print(parent.predict(X).tolist())
     print(nested.reshape(Shape(nested.size)).tolist())
     print(parent.transformer.mean_.value().tolist())
     for item in parent.estimator.estimators_:

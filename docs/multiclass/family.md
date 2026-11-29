@@ -49,6 +49,29 @@ weight types for scoring and weighted batch fitting. Weighted fit and
 `FitScoreMetadataRequestProvider` conformances are conditional on the component.
 Configure requests on the inner estimator before wrapping it or through the
 adapter's `estimator` field.
+If the component implements `FitWeightRouter`, `BinaryAdapter` forwards all
+of its fit-weight requests and converts only the target when a parent routes
+metadata. This composition supplies separate weights to StandardScaler and
+GaussianNB in each nonconstant OvR column.
+
+```mojo
+from moxie.multiclass import BinaryAdapter, OneVsRestClassifier
+from moxie.naive_bayes import GaussianNB
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+var gaussian = GaussianNB()
+_ = gaussian.set_fit_request(sample_weight="train")
+var component = make_pipeline(StandardScaler(), gaussian^)
+_ = component.transformer.set_fit_request(sample_weight="scale")
+var model = OneVsRestClassifier(BinaryAdapter(component^))
+_ = model.fit(X, y, metadata={"scale": scale_weights.copy(), "train": train_weights.copy()})
+```
+
+Both aliases use the pipeline's common weight type, `NDArray[DType.float64]`
+with these defaults. A parent pipeline can route the same aliases alongside
+its own fit-weight requests.
+
 For an incremental classifier whose class declarations use the native target
 type, the adapter also forwards `partial_fit`. Pass optional `classes` as
 rank-one Int64 binary codes. The component validates the declared class set

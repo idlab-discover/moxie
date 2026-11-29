@@ -67,7 +67,8 @@ such an epoch, and that epoch cannot replace the best checkpoint.
 - `hidden_layer_sizes` is a `List[Int]`. An empty list selects a network with no
   hidden layer. `batch_size=None` means automatic batch sizing.
   `n_iter_no_change=None` corresponds to infinite patience.
-- `fit(X, y, sample_weight=weights)` borrows a weight vector. Without an integer
+- `fit(X, y, sample_weight=weights)` borrows a weight vector. Training requires
+  a finite, nonzero weight sum in the weight dtype. Without an integer
   seed, use `fit(X, y, rng)` or its weighted overload with an explicit mutable
   `RandomState`. A seeded ordinary fit starts a new stream for each call.
 - `get_params()` returns an owned `MLPParams` record. Pass an edited record to

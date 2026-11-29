@@ -333,6 +333,36 @@ def dump_float32_regularized_loss() raises:
     print(ordinary[0], weighted[0])
 
 
+def dump_weight_normalization[dtype: DType]() raises:
+    comptime large = 16777216.0 if dtype == DType.float32 else 9007199254740992.0
+    var pattern: List[Scalar[dtype]] = [Scalar[dtype](large), 1, Scalar[dtype](-large), 1]
+    var sizes: List[Int] = [7, 8, 127, 128, 129, 173]
+    var strides: List[Int] = [1, -1]
+    var params = allocate[dtype](LayerLayout([1, 1]))
+    params.coefs[0].unsafe_set(0, 1)
+    for rows in sizes:
+        var X = zeros[dtype](Shape(rows, 1))
+        var y = zeros[dtype](Shape(rows, 1))
+        X.unsafe_set(1, 1)
+        y.unsafe_set(1, 2)
+        for stride in strides:
+            var storage = zeros[dtype](Shape(rows + 2))
+            var weights = storage.view_with_layout(
+                Shape(rows), NDArrayStrides(stride), 1 if stride == 1 else rows,
+            )
+            for row in range(rows):
+                weights.unsafe_set(row * stride, pattern[row % 4])
+            if rows == 7:
+                with assert_raises(contains="sample weights need a finite nonzero sum"):
+                    _ = loss_gradient(X, y, params, "identity", "identity", "squared_error", 0.5, weights)
+            else:
+                var result = loss_gradient(
+                    X, y, params, "identity", "identity", "squared_error", 0.5, weights,
+                )
+                var gradient = pack(result[1])
+                print(result[0], gradient.unsafe_get(0), gradient.unsafe_get(1))
+
+
 def main() raises:
     check_errors_and_extremes[DType.float32]()
     check_errors_and_extremes[DType.float64]()
@@ -355,3 +385,5 @@ def main() raises:
     dump_regression_loss_reductions[DType.float64](["squared_error", "poisson"])
     dump_regression_loss_reductions[DType.float32](["squared_error", "poisson"])
     dump_float32_regularized_loss()
+    dump_weight_normalization[DType.float32]()
+    dump_weight_normalization[DType.float64]()

@@ -107,7 +107,7 @@ struct _MLPState[dtype: DType](Copyable, Movable):
         validate_matrix(y)
         if X.shape[0] != y.shape[0]:
             raise Error("ValueError: X and y must have the same number of rows")
-        _ = _weight_sum(weights, X.shape[0])
+        _ = _weight_sum[batch_objective=True](weights, X.shape[0])
 
         var units = List[Int](capacity=len(params.hidden_layer_sizes) + 2)
         units.append(X.shape[1])

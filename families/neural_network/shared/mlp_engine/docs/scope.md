@@ -52,6 +52,11 @@ single and multiple outputs, including batches on both sides of the
 contiguous reduction boundaries at eight and 128 samples. Two exact
 Float32 objectives also check the L2 penalty with and without weights.
 The coefficients make forward layer order and Float32 rounding observable.
+Twenty exact weighted-objective probes compare loss, coefficient gradient,
+and bias gradient against pinned sklearn in both dtypes. They use signed
+weights and offset views with unit and reversed strides around the pairwise
+reduction boundaries. Tests also check rejection when cancellation makes the
+weight total zero in the working dtype.
 
 Cross-entropy probes compare the loss and residual exactly against the
 pinned reference in both dtypes for clipped binary probabilities, NaN,

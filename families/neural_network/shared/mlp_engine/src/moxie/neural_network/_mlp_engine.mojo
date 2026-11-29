@@ -211,7 +211,7 @@ def forward[dtype: DType](
     return output^
 
 
-def _weight_sum[dtype: DType, weight_origin: ImmOrigin](
+def _weight_sum[dtype: DType, weight_origin: ImmOrigin, batch_objective: Bool = False](
     sample_weight: Optional[ImmPointer[NDArray[dtype], weight_origin]], rows: Int,
 ) raises -> Float64:
     if not sample_weight:
@@ -219,12 +219,21 @@ def _weight_sum[dtype: DType, weight_origin: ImmOrigin](
     ref weights = sample_weight.value()[]
     if weights.ndim != 1 or weights.shape[0] != rows:
         raise Error("ValueError: sample weights must be a vector with one entry per row")
+    var stride = Int(weights.strides[0])
     var total: Float64 = 0
     for i in range(rows):
-        var weight = weights.unsafe_get(i * Int(weights.strides[0]))
+        var weight = weights.unsafe_get(i * stride)
         if not isfinite(weight):
             raise Error("ValueError: sample weights must be finite")
-        total += Float64(weight)
+        comptime if not batch_objective:
+            total += Float64(weight)
+    comptime if batch_objective:
+        # sklearn compacts weights before fit and sums them in their dtype.
+        if stride == 1:
+            total = Float64(_sum_contiguous(weights, 0, rows))
+        else:
+            var contiguous = weights.contiguous()
+            total = Float64(_sum_contiguous(contiguous, 0, rows))
     if total == 0 or not isfinite(total):
         raise Error("ValueError: sample weights need a finite nonzero sum")
     return total
@@ -374,7 +383,7 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         raise Error("ValueError: categorical targets require at least two columns")
     if not isfinite(alpha) or alpha < 0:
         raise Error("ValueError: alpha must be finite and nonnegative")
-    var normalizer = _weight_sum(sample_weight, X.shape[0])
+    var normalizer = _weight_sum[batch_objective=True](sample_weight, X.shape[0])
 
     var activations = List[NDArray[dtype]]()
     activations.append(_layer(

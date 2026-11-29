@@ -113,6 +113,24 @@ def expected_float32_regularized_loss(reference, weights):
     return loss
 
 
+def expected_weighted_batch(reference, dtype, weights):
+    X = np.zeros((len(weights), 1), dtype=dtype)
+    y = np.zeros_like(X)
+    X[1, 0] = 1
+    y[1, 0] = 2
+    model = SimpleNamespace(
+        activation="identity", out_activation_="identity", loss="squared_error",
+        n_layers_=2, alpha=0.5, coefs_=[np.ones((1, 1), dtype=dtype)],
+        intercepts_=[np.zeros(1, dtype=dtype)],
+    )
+    for name in ("_forward_pass", "_compute_loss_grad"):
+        setattr(model, name, reference[name].__get__(model))
+    loss, coefs, biases = reference["_backprop"](
+        model, X, y, weights, [X, None], [None], [None], [None],
+    )
+    return [float(loss), *reference["_pack"](coefs, biases)]
+
+
 def main():
     actual = np.fromstring(
         subprocess.check_output([str(ROOT / "builds/objective_dump")], text=True), sep="\n"
@@ -252,6 +270,19 @@ def main():
     expected = [expected_float32_regularized_loss(reference, w) for w in (None, weights)]
     np.testing.assert_array_equal(actual[offset:offset + 2], expected)
     offset += 2
+    for dtype, precision in ((np.float32, 24), (np.float64, 53)):
+        large = 2**precision
+        pattern = np.array([large, 1, -large, 1], dtype=dtype)
+        with np.testing.assert_raises(ZeroDivisionError):
+            expected_weighted_batch(reference, dtype, np.resize(pattern, 7))
+        for rows in (8, 127, 128, 129, 173):
+            weights = np.resize(pattern, rows)
+            expected = expected_weighted_batch(reference, dtype, weights)
+            for stride in (1, -1):
+                np.testing.assert_array_equal(
+                    actual[offset:offset + 3], expected, err_msg=f"{dtype=}, {rows=}, {stride=}",
+                )
+                offset += 3
     assert offset == len(actual)
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
@@ -262,6 +293,7 @@ def main():
     print("PASS 12 single-output Float64 bias gradient reduction cases against pinned sklearn")
     print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
     print("PASS 2 Float32 regularized loss reductions against pinned sklearn")
+    print("PASS 20 weighted objectives and 2 zero-sum cases against pinned sklearn")
 
 
 if __name__ == "__main__":

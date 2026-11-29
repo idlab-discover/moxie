@@ -2111,6 +2111,29 @@ trait _OptionalRoutedFitTransformer(FitTransformer):
         ...
 
 
+def _validate_training_weight_keys(method: String, supplied: Int, used: Int, unset: Bool) raises:
+    if used != supplied:
+        raise Error("TypeError: Pipeline." + method + " got unexpected metadata keys")
+    if unset:
+        raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+
+
+trait _OptionalRoutedFitPredictor(FitPredictor):
+    comptime FitPredictMetadataWeight: AnyType
+
+    def _resolve_fit_predict_weights[W: Copyable & Deinitable](
+        self, metadata: Dict[String, W], mut used: Set[String],
+        mut keys: List[Optional[String]],
+    ) raises -> Bool:
+        ...
+
+    def _fit_predict_optional_routed[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        keys: List[Optional[String]], mut index: Int,
+    ) raises -> Self.Labels:
+        ...
+
+
 trait _OptionalRoutedTrainingTransformOutput(ConfigurableTransformOutput):
     def _fit_transform_output_optional_routed[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
@@ -2313,6 +2336,9 @@ struct TransformerPipeline[
         _RoutesOptionalFitWeight[P] or _RoutesOptionalFitWeight[E] or _RoutesOptionalFitWeight[E, True]
     ),
     FitPredictor where conforms_to(E, FitPredictor),
+    _OptionalRoutedFitPredictor where conforms_to(E, FitPredictor) and (
+        _RoutesOptionalFitWeight[P] or conforms_to(E, _OptionalRoutedFitPredictor)
+    ),
     ClusterIdentity where conforms_to(E, ClusterIdentity),
     ClusterMixin where conforms_to(E, ClusterMixin),
     SampleScorer where conforms_to(E, SampleScorer),
@@ -2350,6 +2376,10 @@ struct TransformerPipeline[
         Self.E, TransformerMixin
     ) = _OptionalStepTransformed[Self.E]
     comptime Labels where conforms_to(Self.E, FitPredictor) = Self.E.Labels
+    comptime FitPredictMetadataWeight = (
+        _OptionalStepFitWeight[Self.P] if _RoutesOptionalFitWeight[Self.P]
+        else (Self.E.FitPredictMetadataWeight if conforms_to(Self.E, _OptionalRoutedFitPredictor) else Int)
+    )
     comptime LabeledOutput where conforms_to(Self.E, LabeledTransformer) = Self.E.LabeledOutput
     comptime TransformOutput where conforms_to(
         Self.E, ConfigurableTransformOutput
@@ -2568,6 +2598,49 @@ struct TransformerPipeline[
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.FitPredictMetadataWeight],
+    ) raises -> Self.Labels where conforms_to(Self, _OptionalRoutedFitPredictor) and conforms_to(
+        Self.FitPredictMetadataWeight, Copyable & Deinitable
+    ):
+        """Route sample weights to the prefixes that produce training features."""
+        if len(metadata) == 0:
+            return self.fit_predict(X, y)
+        var used = Set[String]()
+        var keys = List[Optional[String]]()
+        var unset = self._resolve_fit_predict_weights(metadata, used, keys)
+        _validate_training_weight_keys("fit_predict", len(metadata), len(used), unset)
+        var index = 0
+        return self._fit_predict_optional_routed(X, y, metadata, keys, index)
+
+    def _resolve_fit_predict_weights[W: Copyable & Deinitable](
+        self, metadata: Dict[String, W], mut used: Set[String],
+        mut keys: List[Optional[String]],
+    ) raises -> Bool where conforms_to(Self, _OptionalRoutedFitPredictor):
+        self._validate_names()
+        var prefix_unset = _resolve_optional_step_weights[Self.P, False, W](
+            self.transformer, metadata, used, keys,
+        )
+        comptime if conforms_to(Self.E, _OptionalRoutedFitPredictor):
+            var final_unset = self.estimator._resolve_fit_predict_weights(metadata, used, keys)
+            return prefix_unset or final_unset
+        return prefix_unset
+
+    def _fit_predict_optional_routed[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        keys: List[Optional[String]], mut index: Int,
+    ) raises -> Self.Labels where conforms_to(Self, _OptionalRoutedFitPredictor):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = _fit_optional_routed_step(self.transformer, X, y, metadata, keys, index)
+            ref final_input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _OptionalRoutedFitPredictor):
+                return self.estimator._fit_predict_optional_routed(final_input, y, metadata, keys, index)
+            else:
+                return self.estimator.fit_predict(final_input, y)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed where conforms_to(Self.E, FitTransformer) or conforms_to(
@@ -2664,10 +2737,7 @@ struct TransformerPipeline[
         # Keep one slot per leaf, in the order the training calls visit them.
         var keys = List[Optional[String]]()
         var unset = self._resolve_training_weights[projection, W](metadata, used, keys)
-        if len(used) != len(metadata):
-            raise Error("TypeError: Pipeline." + method + " got unexpected metadata keys")
-        if unset:
-            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        _validate_training_weight_keys(method, len(metadata), len(used), unset)
         return keys^
 
     def _append_training_weight_requests(self, mut requests: List[SampleWeightRequest]):

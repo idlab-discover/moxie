@@ -91,6 +91,40 @@ def check_kmeans() raises:
     line.emit()
 
 
+def check_weighted_dbscan[dtype: DType]() raises:
+    var pipe = make_pipeline(
+        StandardScaler[dtype](), make_pipeline(StandardScaler[dtype](), DBSCAN[dtype](eps=0.55, min_samples=2)),
+    )
+    var X = training_data[dtype]()
+    var outer = zeros[dtype](Shape(X.shape[0]))
+    var inner = zeros[dtype](Shape(X.shape[0]))
+    for row in range(X.shape[0]):
+        outer.unsafe_set(row, 1)
+        inner.unsafe_set(row, 1)
+    outer.unsafe_set(8, 20)
+    inner.unsafe_set(4, 20)
+    _ = pipe.transformer.set_fit_request(sample_weight="outer_weight")
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_predict(X, metadata={"sample_weight": inner.copy()})
+    _ = pipe.estimator.transformer.set_fit_request(sample_weight="inner_weight")
+    with assert_raises(contains="Pipeline.fit_predict got unexpected metadata keys"):
+        _ = pipe.fit_predict(X, metadata={"outer_weight": outer.copy(), "unknown": inner.copy()})
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.__sklearn_is_fitted__())
+
+    var labels = pipe.fit_predict(X, metadata={"outer_weight": outer^, "inner_weight": inner^})
+    assert_true(pipe.__sklearn_is_fitted__())
+    var line = ResultLine("weighted_dbscan_f32" if dtype == DType.float32 else "weighted_dbscan_f64")
+    line.add("labels", labels)
+    line.add("outer_mean", pipe.transformer.mean_.value())
+    line.add("inner_mean", pipe.estimator.transformer.mean_.value())
+    line.add("refit", pipe.fit_predict(X, metadata=Dict[String, NDArray[dtype]]()))
+    line.emit()
+
+
 def main() raises:
     check_dbscan()
     check_kmeans()
+    check_weighted_dbscan[DType.float32]()
+    check_weighted_dbscan[DType.float64]()

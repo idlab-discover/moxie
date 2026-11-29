@@ -62,6 +62,19 @@ to make the example runnable offline. Run it with
 Toolchain compatibility remains Mojo 1.0.0 and MAX 26.5.0 through Moxie's Pixi
 lock. Shared numerical and random sources are assembled live.
 
+## Estimator tags
+
+Call `get_tags(model)` from `moxie.base` on any of the four wrappers,
+before or after fit. The result is a value snapshot. All four wrappers
+report two-dimensional input support and set the one-dimensional input
+tag to false. The classifier wrappers set `_skip_test=True`, matching
+scikit-learn's generic estimator-check flag. The parity runner compares
+all three fields exactly.
+
+The shared Mojo tag record covers input rank and `_skip_test`. The
+classifier and regressor capability traits identify the estimator kind,
+and the multioutput fit methods require a target matrix.
+
 ## Capability contracts
 
 | Contract | Shared capabilities |

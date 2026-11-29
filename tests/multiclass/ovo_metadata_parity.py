@@ -1,5 +1,6 @@
 """Compare weighted OvO production batch and incremental fits with pinned sklearn."""
 
+from ast import literal_eval
 from copy import deepcopy
 import inspect
 from pathlib import Path
@@ -7,7 +8,7 @@ import subprocess
 import sys
 
 import numpy as np
-from sklearn import config_context, isotonic, multiclass, naive_bayes, svm
+from sklearn import config_context, isotonic, multiclass, naive_bayes, pipeline, preprocessing, svm
 from sklearn.utils import _metadata_requests, validation
 from sklearn.utils._metadata_requests import UnsetMetadataPassedError
 
@@ -48,6 +49,9 @@ def main():
         )
         assert Path(inspect.getfile(module)).read_bytes() == source, path
     binary = Path(sys.argv[1]).resolve()
+    if sys.argv[2:] == ["--nested-fit"]:
+        check_nested_fit(binary)
+        return
     if sys.argv[2:] == ["--serialized"]:
         check_serialized(binary)
         return
@@ -127,6 +131,74 @@ def main():
     print(f"Max decision errors: MultinomialNB {nb_error:.3g}, SVC {svc_error:.3g}, "
           f"IsotonicRegression {isotonic_error:.3g}, incremental MultinomialNB "
           f"{incremental_error:.3g}.")
+
+
+def check_nested_fit(binary):
+    for module, path in (
+        (pipeline, "sklearn/pipeline.py"),
+        (preprocessing._data, "sklearn/preprocessing/_data.py"),
+    ):
+        source = subprocess.check_output(
+            ["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"]
+        )
+        assert Path(inspect.getfile(module)).read_bytes() == source, path
+
+    lines = iter(map(literal_eval, subprocess.check_output([binary], text=True).splitlines()))
+    i = np.arange(9)
+    X = np.column_stack((i % 3 * 2 + i // 3, i * 5 % 7)).astype(np.float64)
+    y = -7 + 5 * (i % 3)
+    training = np.empty(17)[::-2]
+    training[:] = i + 1
+    metadata = {"scale": 1 + i % 4, "train": training}
+
+    def component_pipeline():
+        return pipeline.make_pipeline(
+            preprocessing.StandardScaler().set_fit_request(sample_weight="scale"),
+            naive_bayes.GaussianNB().set_fit_request(sample_weight="train"),
+        )
+
+    def check_close(expected):
+        actual = np.asarray(next(lines))
+        np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-14)
+        return float(np.max(np.abs(actual - expected)))
+
+    def check(model, features):
+        np.testing.assert_array_equal(next(lines), model.classes_)
+        np.testing.assert_array_equal(next(lines), model.predict(features))
+        errors = [check_close(model.decision_function(features).ravel())]
+        for child in model.estimators_:
+            np.testing.assert_array_equal(child.classes_, [0, 1])
+            errors.append(check_close(child[0].mean_))
+            np.testing.assert_array_equal(next(lines), child[1].class_count_)
+        return max(errors)
+
+    with config_context(enable_metadata_routing=True):
+        invalid = component_pipeline()
+        model = multiclass.OneVsOneClassifier(invalid)
+        np.testing.assert_raises(TypeError, model.fit, X, y, scale=metadata["scale"], typo=training)
+        invalid[-1].set_fit_request(sample_weight=None)
+        np.testing.assert_raises(
+            UnsetMetadataPassedError, model.fit, X, y,
+            scale=metadata["scale"], sample_weight=training,
+        )
+        np.testing.assert_raises(
+            ValueError, multiclass.OneVsOneClassifier(component_pipeline()).fit, X, y,
+            scale=metadata["scale"], train=X,
+        )
+
+        model = multiclass.OneVsOneClassifier(component_pipeline()).fit(X, y, **metadata)
+        errors = [check(model, X)]
+        parent = pipeline.make_pipeline(
+            preprocessing.StandardScaler().set_fit_request(sample_weight="outer"),
+            multiclass.OneVsOneClassifier(component_pipeline()),
+        ).fit(X, y, outer=9 - i, **metadata)
+        errors.append(check_close(parent[0].mean_))
+        errors.append(check(parent[1], parent[0].transform(X)))
+        model.fit(X, y, scale=metadata["scale"], train=np.arange(2, 8))
+        errors.append(check(model, X))
+
+    assert next(lines, None) is None
+    print(f"PASS: 3 nested OvO checkpoints match pinned sklearn. Max error {max(errors):.3g}.")
 
 
 def check_incremental(lines, dtype, weights):

@@ -74,9 +74,21 @@ The explicit in-place helper methods retain their existing return conventions. `
 caller's data by batch. As in sklearn, `fit_transform_inplace(copy=False)` then
 projects that modified input; use `copy=True` to project the original data.
 `check_input=False` is accepted on partial fitting but native shape/finiteness
-validation is always retained. Sparse input, implicit dtype conversion, labeled
-input, Python metadata routing, pandas/polars output, and GPU execution are not
-implemented. No performance improvement is claimed.
+validation is always retained.
+
+`fit`, `fit_transform`, `partial_fit`, and `transform` also accept numeric
+`ColumnTable[dtype]` inputs. A named fit or first named partial fit records the
+column names in order in `feature_names_in_`. Later named batches and named
+transforms must use that order, including when a partial fit passes
+`check_input=False`. Switching between table and array inputs during
+incremental updates or inference uses positional behavior without a warning.
+An ordinary array refit clears the names. Saved models keep the names for
+resumed training and inference. `get_feature_names_out` checks any explicitly
+supplied input names against the learned names. Table fitting requires
+`copy=True`. For `copy=False`, use the explicit mutable array methods.
+
+Sparse inputs, implicit array dtype conversion, Python metadata routing,
+pandas/polars output, and GPU execution are outside this implementation.
 
 The differential runner executes the actual local sklearn IncrementalPCA and
 incremental-moment methods at revision
@@ -88,5 +100,8 @@ compared through reconstruction/covariance rather than arbitrary null vectors.
 
 Validation passed 318 differential cases, native lifecycle/ownership contracts,
 and two isolated assembled consumers. The shared inference refactor also passed
-the existing 290-case Numax PCA differential suite. These bounded checks do not
-claim complete sklearn parity or arbitrary-conditioning guarantees.
+the existing 290-case Numax PCA differential suite. Run
+`python families/decomposition/tests/incremental_pca/parity.py --named` from
+the repository root with the runtime driver and root Pixi environment. This
+adds eight named fits and streaming sequences across both dtypes and whitening
+settings, including exact feature names after serialization.

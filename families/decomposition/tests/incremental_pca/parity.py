@@ -17,6 +17,8 @@ exec(compile(path.read_text().split('\ncount = 0\n')[0], str(path), 'exec'), plu
 ns, load = plumbing['namespace'], plumbing['load']
 
 def validate_data(estimator, x, reset=True, copy=False, **kwargs):
+    if "_check_feature_names" in ns:
+        ns["_check_feature_names"](estimator, x, reset=reset)
     a = np.array(x, copy=True) if copy else np.asarray(x)
     if reset: estimator.n_features_in_ = a.shape[1]
     else: assert a.shape[1] == estimator.n_features_in_
@@ -42,9 +44,12 @@ assert IPCA.partial_fit.__code__.co_filename == str(source)
 def compare(x, k, batch, whiten=False, copy=True, mode='fit', degenerate=False):
     reference = IPCA(k, batch_size=batch, whiten=whiten, copy=copy)
     work = x.copy()
+    named = mode.startswith("named_")
+    if named:
+        work = pd.DataFrame(work, columns=[f"feature{i}" for i in range(x.shape[1])])
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
-        if mode == 'fit':
+        if mode in ('fit', 'named_fit'):
             reference.fit(work)
             fitted = reference.transform(work)
         else:
@@ -53,18 +58,21 @@ def compare(x, k, batch, whiten=False, copy=True, mode='fit', degenerate=False):
                         variance=reference.explained_variance_, ratio=reference.explained_variance_ratio_,
                         singular=reference.singular_values_, noise=reference.noise_variance_,
                         covariance=reference.get_covariance(), input=work)
-        projected = reference.transform(x)
+        projected = reference.transform(work if named else x)
         expected['inverse'] = reference.inverse_transform(projected)
         if not degenerate:
             expected.update(components=reference.components_, transform=projected)
-            if mode == 'fit': expected['fit_transform'] = fitted
+            if mode in ('fit', 'named_fit'): expected['fit_transform'] = fitted
     args = [DRIVER, 'f32' if x.dtype == np.float32 else 'f64',
             *x.shape, k or 0, batch or 0, int(whiten), int(copy), mode, *x.ravel()]
     result = subprocess.run(list(map(str, args)), text=True, capture_output=True, check=True)
     got = {}
     for line in result.stdout.splitlines():
         name, value = line.split()
-        got.setdefault(name, []).append(float(value))
+        got.setdefault(name, []).append(value if name in ("name", "output_name") else float(value))
+    if named:
+        assert got["name"] == reference.feature_names_in_.tolist()
+        assert got["output_name"] == reference.get_feature_names_out().tolist()
     assert got['seen'] == [len(x)] and got['k'] == [reference.n_components_]
     tol = 8e-4 if x.dtype == np.float32 else 3e-9
     for key, value in expected.items():
@@ -93,4 +101,19 @@ for dtype in (np.float64, np.float32):
               np.arange(9, dtype=dtype)[:, None] * np.ones((1, 3), dtype=dtype)]:
         compare(x, 2, 4, degenerate=True)
         count += 1
+if "--named" in sys.argv:
+    import narwhals.stable.v2 as nw
+    import pandas as pd
+
+    ns["nw"] = nw
+    load("sklearn/utils/validation.py", ("_get_feature_names", "_check_feature_names",
+                                        "_check_feature_names_in", "_generate_get_feature_names_out"))
+    load("sklearn/base.py", classes=("ClassNamePrefixFeaturesOutMixin",))
+    IPCA.get_feature_names_out = ns["ClassNamePrefixFeaturesOutMixin"].get_feature_names_out
+    for dtype in (np.float32, np.float64):
+        x = rng.normal(size=(11, 4)).astype(dtype)
+        for mode in ("named_fit", "named_partial"):
+            for whiten in (False, True):
+                compare(x, 2, 4, whiten=whiten, mode=mode)
+                count += 1
 print(f'PASS: {count} dense IncrementalPCA cases against local sklearn {plumbing["REVISION"]}')

@@ -269,9 +269,12 @@ def main() raises:
     _ = routed.fit(5, 7)
     routed.transformer.copy_request.set(True)
     assert_equal(routed.transform(5, metadata={"copy": True}), 112)
+    assert_equal(routed.predict(5, metadata={"copy": True}), 112)
     routed.transformer.copy_request.set(String("scaler_copy"))
     assert_equal(routed.transform(5, metadata={"scaler_copy": False}), 212)
+    assert_equal(routed.predict(5, metadata={"scaler_copy": False}), 212)
     assert_equal(routed.transform(5, metadata=Dict[String, Bool]()), 12)
+    assert_equal(routed.predict(5, metadata=Dict[String, Bool]()), 12)
     var pipe = Pipeline(Shift(), Recorder(), transformer_name="shift", estimator_name="record")
     comptime assert not conforms_to(type_of(pipe), Copyable)
     with assert_raises():

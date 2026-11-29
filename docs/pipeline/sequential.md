@@ -450,10 +450,16 @@ Set the request on the prefix and supply the matching key.
 ```mojo
 _ = pipe.transformer.set_transform_request(copy=String("scaler_copy"))
 var labeled_query = pipe.transform_table(X_query, metadata={"scaler_copy": False})
+var predictions_with_metadata = pipe.predict(X_query, metadata={"scaler_copy": False})
 ```
 
+The same dictionary routes the prefix's `copy` request through `predict`,
+`predict_proba`, `predict_log_proba` and `decision_function` when the final
+estimator supports the corresponding method. The final estimator receives
+the transformed features.
+
 A request of `True` uses the standard key `"copy"`. An empty dictionary uses
-ordinary projection. Supplying `"copy"` with an unset request raises
+the ordinary method. Supplying `"copy"` with an unset request raises
 `UnsetMetadataPassedError`, and unconsumed keys raise `TypeError`.
 StandardScaler's borrowed-input transform always produces a separate result.
 Use its explicit `transform_inplace` method for mutation.

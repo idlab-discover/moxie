@@ -357,6 +357,20 @@ struct Pipeline[
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
+    def predict(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Prediction where conforms_to(Self.P, TransformCopyRequestProvider):
+        """Route the prefix's transform copy argument before final inference."""
+        if len(metadata) == 0:
+            return self.predict(X)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self._transform_prefix_with_copy(
+                X, metadata, "predict",
+            )
+            return self.estimator.predict(rebind[Self.E.Input](transformed))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
     def transform(
         self, X: Self.Input,
     ) raises -> Self.Transformed where conforms_to(Self.E, TransformerMixin):
@@ -572,6 +586,24 @@ struct Pipeline[
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
+    def predict_proba(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Probabilities where conforms_to(
+        Self.P, TransformCopyRequestProvider,
+    ) and conforms_to(Self.E, ProbabilityPredictor):
+        """Route the prefix's transform copy argument before final inference."""
+        if len(metadata) == 0:
+            return self.predict_proba(X)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self._transform_prefix_with_copy(
+                X, metadata, "predict_proba",
+            )
+            return rebind_var[Self.Probabilities](
+                self.estimator.predict_proba(rebind[Self.E.Input](transformed))
+            )
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityPredictor):
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
@@ -580,11 +612,47 @@ struct Pipeline[
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
+    def predict_log_proba(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Probabilities where conforms_to(
+        Self.P, TransformCopyRequestProvider,
+    ) and conforms_to(Self.E, LogProbabilityPredictor):
+        """Route the prefix's transform copy argument before final inference."""
+        if len(metadata) == 0:
+            return self.predict_log_proba(X)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self._transform_prefix_with_copy(
+                X, metadata, "predict_log_proba",
+            )
+            return rebind_var[Self.Probabilities](
+                self.estimator.predict_log_proba(rebind[Self.E.Input](transformed))
+            )
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
     def decision_function(self, X: Self.Input) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
             var transformed = self.transformer.transform(X)
             return rebind_var[Self.Decision](self.estimator.decision_function(rebind[Self.E.Input](transformed)))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def decision_function(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Decision where conforms_to(
+        Self.P, TransformCopyRequestProvider,
+    ) and conforms_to(Self.E, DecisionFunction):
+        """Route the prefix's transform copy argument before final inference."""
+        if len(metadata) == 0:
+            return self.decision_function(X)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self._transform_prefix_with_copy(
+                X, metadata, "decision_function",
+            )
+            return rebind_var[Self.Decision](
+                self.estimator.decision_function(rebind[Self.E.Input](transformed))
+            )
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 

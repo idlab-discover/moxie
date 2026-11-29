@@ -565,9 +565,7 @@ var union = make_union(PCA(n_components=1), StandardScaler(), PCA(n_components=2
 The three-argument overload takes two transformers and a supervised predictor.
 It assigns automatic names across all three arguments and returns a
 `Pipeline[A, Pipeline[B, E]]`. The inner pipeline is the outer step named
-`tail` (or `tail-1` if the first step is named `tail`). In the example,
-`pcr.estimator.named_step[PCA[]]("pca")` borrows PCA and
-`params.estimator.transformer.n_components` accesses its typed parameter.
+`tail` (or `tail-1` if the first step is named `tail`).
 Use `pcr.flat_steps()` for a read-only view of the three estimators in execution
 order. `len(steps)` is three, `steps.names()` returns the automatic names, and
 `steps.step[1]()` and `steps.named_step[PCA[]]("pca")` both borrow the fitted
@@ -585,6 +583,23 @@ Nonempty slices expose `transform`, `predict`, `predict_proba` and
 `pcr.flat_slice[stop=-1]().transform(X)` returns the scaled PCA scores. Fitted
 status follows the last selected step other than passthrough. Empty slices
 and slices containing only passthrough steps report fitted status.
+
+Use the flat step name to read and update its constructor configuration.
+
+```mojo
+var params = pcr.get_flat_step_params[PCA[]]("pca")
+params.n_components = ComponentCount(1)
+_ = pcr.set_flat_step_params[PCA[]]("pca", params).fit(X, y)
+```
+
+Import `ComponentCount` from `moxie.decomposition._pca`. This typed record update
+corresponds to sklearn's `set_params(pca__n_components=1)`. The getter returns
+an owned record and forwards `deep` to the selected child. The setter applies
+the record only to that child, following its state-reset rules. Missing names
+raise `KeyError` and a mismatched estimator type raises `TypeError`. If direct
+field edits introduce a duplicate name, both methods resolve the last matching
+step in execution order.
+
 The [PCR parity test](../../tests/pipeline/three_step_parity.py) compares held-out
 predictions, training scores, a clone refitted with one component, slice
 outputs, leaf names and input feature counts against pinned scikit-learn in
@@ -596,12 +611,11 @@ an unsupervised final estimator. For example,
 returns an `UnsupervisedPipeline[A, UnsupervisedPipeline[B, E]]`. Pass only
 `X` or pass `None` as the target. In this example the scalers are named
 `standardscaler-1` and `standardscaler-2`, and the PCA step is available
-through `pipe.flat_steps().named_step[PCA[]]("pca")`. Update its typed configuration
-through `params.estimator.estimator.n_components`. Both three-step factory
-forms support `flat_slice`. The regular `slice` method, immediate step access
-and qualified parameter keys follow the typed nesting. The same parity test
-checks training and held-out projections, inverse transforms, scores and clone
-refits.
+through `pipe.flat_steps().named_step[PCA[]]("pca")`. Both three-step factory
+forms support `flat_slice` and the flat parameter methods. The regular `slice`
+method, immediate step access and pipeline-wide `get_params` and `set_params`
+follow the typed nesting. The same parity test checks training and held-out
+projections, inverse transforms, scores and clone refits.
 
 Mojo uses fixed-arity overloads because each step has its own static type.
 Other sequences can nest typed pipelines explicitly. Pipeline does not implement

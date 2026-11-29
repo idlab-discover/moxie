@@ -91,6 +91,46 @@ trait PipelineSteps(BaseEstimator, Sized):
         raise Error(t"TypeError: pipeline step '{name}' has a different type")
 
 
+trait _ConfigurablePipelineSteps(PipelineSteps):
+    """Update child configurations through the pipeline that owns them."""
+
+    def _set_named_step_params[Step: BaseEstimator](
+        mut self, name: StringSpan, params: Step.Params,
+    ) raises:
+        ...
+
+
+def _set_named_step_params[Prefix: BaseEstimator, Final: BaseEstimator, //, Step: BaseEstimator](
+    mut prefix: Prefix, mut final: Final, index: Int, name: StringSpan, params: Step.Params,
+) raises:
+    if index == 0:
+        _set_step_params[Step](prefix, name, params)
+    else:
+        _set_step_params[Step](final, name, params)
+
+
+def _set_flat_step_params[Prefix: BaseEstimator, Tail: _ConfigurablePipelineSteps, //, Step: BaseEstimator](
+    mut prefix: Prefix, mut tail: Tail, prefix_name: StringSpan, name: StringSpan, params: Step.Params,
+) raises:
+    if name == tail._step_name(0) or name == tail._step_name(1):
+        tail._set_named_step_params[Step](name, params)
+    elif name == prefix_name:
+        _set_step_params[Step](prefix, name, params)
+    else:
+        raise Error(t"KeyError: no pipeline step named '{name}'")
+
+
+def _set_step_params[Child: BaseEstimator, //, Step: BaseEstimator](
+    mut child: Child, name: StringSpan, params: Step.Params,
+) raises:
+    comptime if Child == Step:
+        _ = child.set_params(
+            rebind[Pointer[Child.Params, origin=origin_of(params)]](Pointer(to=params))[]
+        )
+    else:
+        raise Error(t"TypeError: pipeline step '{name}' has a different type")
+
+
 @fieldwise_init
 struct NamedPipelineSteps[Parent: PipelineSteps, parent_origin: ImmOrigin](Sized):
     """Read-only, typed name lookup tied to the owning pipeline."""

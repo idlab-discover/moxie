@@ -160,6 +160,16 @@ and records its column names. The optional argument must contain a target.
 Passing y directly selects the paired projection. Both overloads borrow X
 and preserve its values, including with `copy=False`.
 
+For writable inputs, use `fit_transform_x_inplace(X, y)` to honor the
+estimator's fit `copy` setting and return only X scores. Both the dense
+array and named table overloads project the values visible in X after fit.
+With `copy=False`, Float64 arrays and matrix-backed Float64 tables can be
+updated during fit, along with the Float64 target. Float32 inputs are
+converted for fitting, and tables with separately stored columns gather
+an independent X workspace. The named overloads retain the input feature
+names. `fit_transform_x_table_inplace(X, y)` returns a labeled table, and
+`fit_transform_x_output_inplace(X, y)` uses the current `set_output` choice.
+
 A Float64 `ColumnTransformer` can use these estimators directly. It passes
 the selected feature block and the supplied target to the X-only overload.
 For named inputs, the parent resolves column names before passing a dense
@@ -425,6 +435,16 @@ labeled and runtime-selected projections, target validation and cloning.
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_output.mojo -o builds/cross_decomposition_named_output
 python tests/cross_decomposition/named_output_parity.py builds/cross_decomposition_named_output
+```
+
+The in-place X-only check compares scores, component names and post-fit
+inputs with pinned scikit-learn for both copy settings on all four estimators.
+It also checks matrix-backed and mixed-column tables, Float32 conversion,
+and both native runtime output modes.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/x_only_inplace.mojo -o builds/cross_decomposition_x_only_inplace
+python tests/cross_decomposition/x_only_inplace_parity.py builds/cross_decomposition_x_only_inplace
 ```
 
 The parity suites cover 133 PLS/CCA and 93 PLSSVD cases against scikit-learn

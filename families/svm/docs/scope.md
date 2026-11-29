@@ -38,8 +38,8 @@ class/weight handling, and `l1_min_c` bounds. Their restrictions are in the
   [linear](../algorithms/linear/docs/api.md#sample-weight-requests) estimators expose
   sample-weight requests for fit and for score where supported.
   Multioutput classifiers and regressors forward fit weights to supervised
-  SVMs from a typed metadata map. OneClassSVM exposes its fit request through
-  the shared fit-only provider. Support for forwarding depends on the parent.
+  SVMs from a typed metadata map. Unsupervised Pipeline forwards OneClassSVM
+  weights for both fit and fit_predict through the same fit request.
 - [Kernel](../algorithms/c_svm/docs/api.md#feature-names) and
   [linear](../algorithms/linear/docs/api.md#feature-names) estimators accept
   explicit feature names for dense arrays and learn names from native

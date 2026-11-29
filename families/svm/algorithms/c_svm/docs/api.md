@@ -90,10 +90,9 @@ All kernel estimators expose the shared [sample-weight request API](../../../../
 SVC, NuSVC, SVR, and NuSVR implement `FitScoreMetadataRequestProvider` and
 `WeightedSupervisedEstimator`. Generic parents can read separate fit and
 score requests and pass a Float64 weight vector to weighted fit. OneClassSVM
-implements `FitMetadataRequestProvider` and returns a single
-`SampleWeightRequest` from `get_metadata_routing()`. A generic parent can
-resolve this request from its typed metadata map and pass the Float64 vector
-to fit.
+implements `WeightedUnsupervisedEstimator` and `FitPredictWeightRequestProvider`.
+Its `get_metadata_routing()` returns the single `SampleWeightRequest` used
+for both `fit` and `fit_predict`.
 
 ```mojo
 var model = SVC()
@@ -109,6 +108,28 @@ keyword retains the current request. The getter returns an owned copy, and an
 unfitted clone preserves the configured requests. Native setters are always
 available. Direct calls to fit and score accept explicit weights independently
 of requests. Composition parents own automatic forwarding.
+
+An unsupervised pipeline can route separate weights to the scaler and
+OneClassSVM using a typed metadata dictionary.
+
+```mojo
+var scaler = StandardScaler()
+_ = scaler.set_fit_request(sample_weight="scale_weight")
+var detector = OneClassSVM()
+_ = detector.set_fit_request(sample_weight="svm_weight")
+var pipe = make_pipeline(scaler^, detector^)
+var labels = pipe.fit_predict(
+    X, metadata={"scale_weight": scale_weights^, "svm_weight": svm_weights^},
+)
+```
+
+Use the same metadata keys with `pipe.fit(X, metadata=...)`. Both weights
+are rank-one Float64 arrays. Build `test_one_class_weight_routing.mojo`
+using the [SVM composition build commands](../../../docs/api-surface.md#linearsvc-composition),
+then run `python families/svm/tests/one_class_weight_routing_parity.py`
+with pinned scikit-learn on the Python import path. Labels and support
+indices compare exactly. The offset allows `rtol=2e-7` and `atol=2e-8`
+for scaling reduction order and solver stopping.
 
 The public kernel parity driver resolves OneClassSVM's weight alias through
 the provider trait before fit. Run `public_kernel_parity.py --estimator OneClassSVM`

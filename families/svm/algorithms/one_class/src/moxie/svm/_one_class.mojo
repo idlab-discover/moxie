@@ -2,7 +2,7 @@
 """Dense kernel estimators using the family LIBSVM engine."""
 import numojo as nm
 from moxie.compose._table import ColumnTable
-from moxie.base import FitPredictor
+from moxie.base import WeightedUnsupervisedEstimator
 from moxie._feature_metadata import InputFeatureCount
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (
@@ -15,7 +15,7 @@ from moxie.svm._base import ProbabilisticSVC, SupportVectorRegressor, OneClassSu
 from moxie._random import RandomState, entropy_state
 from moxie.warnings import FitWarning
 from moxie.metadata_routing import (
-    FitMetadataRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+    FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
 )
 
 @fieldwise_init
@@ -33,11 +33,14 @@ struct OneClassSVMParams(Copyable, Movable):
 
 
 struct OneClassSVM(
-    OneClassSupportVector, FitPredictor, FitMetadataRequestProvider, InputFeatureCount,
+    OneClassSupportVector, WeightedUnsupervisedEstimator,
+    FitPredictWeightRequestProvider, InputFeatureCount,
 ):
     comptime Params = OneClassSVMParams
     comptime Input = Dense
     comptime SampleWeight = Dense
+    comptime FitWeight = Dense
+    comptime FitPredictWeight = Dense
     comptime Target = Dense
     comptime Prediction = Indices
     comptime Labels = Self.Prediction
@@ -149,7 +152,7 @@ struct OneClassSVM(
         *,
         sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
     ) raises -> ref[self] Self:
-        """Configure the sample weights requested from a parent during fit."""
+        """Configure the sample-weight request for fit and fit_predict."""
         self._fit_request.set(sample_weight)
         return self
 
@@ -358,6 +361,15 @@ struct OneClassSVM(
         return self.fit_predict(X, None, sample_weight)
 
     def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Self.FitPredictWeight,
+    ) raises -> Self.Labels:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit_predict(X, y, Optional[Dense](weights^))
+
+    def fit_predict(
         mut self, X: Self.Input, y: Optional[Self.Target],
         sample_weight: Optional[Self.SampleWeight],
     ) raises -> Self.Labels:
@@ -433,6 +445,17 @@ struct OneClassSVM(
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, *, sample_weight: Optional[Dense]) raises -> ref[self] Self:
         _ = self.fit(X, None, sample_weight)
         return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, sample_weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        *, ref[sample_weight_origin] sample_weight: Self.FitWeight,
+    ) raises -> ref[self] Self:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit(X, None, Optional[Dense](weights^))
 
     def fit_predict(mut self, X: nm.NDArray[DType.float32], y: Optional[Dense] = None, sample_weight: Optional[Dense] = None) raises -> Indices:
         _ = self.fit(X, y, sample_weight)

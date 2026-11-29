@@ -14,8 +14,8 @@ from moxie.base import (
     NumericClassifierClasses,
     RegressorMixin,
     TransformerMixin,
-    LabeledTransformer,
-    ConfigurableTransformOutput,
+    LabeledTransform,
+    TransformOutputProvider,
     InverseTransformer,
     ProbabilityAvailability,
     ProbabilityPredictor,
@@ -46,16 +46,16 @@ from moxie.metadata_routing import (
     InverseTransformCopyRequestProvider,
     MetadataRequest,
     MutableTransformCopyRequestProvider,
-    MutableTransformOutputCopyRequestProvider,
-    MutableTransformTableCopyRequestProvider,
+    MutableTransformOutputCopyRequest,
+    MutableTransformTableCopyRequest,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
     PredictCopyRequestProvider,
     SampleWeightRequest,
     ScoreMetadataRequestProvider,
     TransformCopyRequestProvider,
-    TransformOutputCopyRequestProvider,
-    TransformTableCopyRequestProvider,
+    TransformOutputCopyRequest,
+    TransformTableCopyRequest,
 )
 from moxie.utils.validation import check_is_fitted
 from ._base import FrozenEstimatorAPI
@@ -161,10 +161,21 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     InputFeatureCount where conforms_to(E, InputFeatureCount),
     InverseTransformCopyRequestProvider where conforms_to(E, InverseTransformCopyRequestProvider),
     InverseTransformer where conforms_to(E, InverseTransformer),
+    LabeledTransform where conforms_to(E, LabeledTransform),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     # Mojo considers the borrowed overload a candidate for the mutable witness.
     MutableTransformCopyRequestProvider where (
         conforms_to(E, MutableTransformCopyRequestProvider)
+        and not conforms_to(E, TransformCopyRequestProvider)
+    ),
+    MutableTransformOutputCopyRequest where (
+        conforms_to(E, MutableTransformOutputCopyRequest)
+        and not conforms_to(E, TransformOutputCopyRequest)
+        and not conforms_to(E, TransformCopyRequestProvider)
+    ),
+    MutableTransformTableCopyRequest where (
+        conforms_to(E, MutableTransformTableCopyRequest)
+        and not conforms_to(E, TransformTableCopyRequest)
         and not conforms_to(E, TransformCopyRequestProvider)
     ),
     NamedColumnTransformers where conforms_to(E, NamedColumnTransformers),
@@ -183,6 +194,9 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     SupervisedEstimator where conforms_to(E, SupervisedEstimator),
     SupervisedScorer where conforms_to(E, SupervisedScorer),
     TransformCopyRequestProvider where conforms_to(E, TransformCopyRequestProvider),
+    TransformOutputCopyRequest where conforms_to(E, TransformOutputCopyRequest),
+    TransformOutputProvider where conforms_to(E, TransformOutputProvider),
+    TransformTableCopyRequest where conforms_to(E, TransformTableCopyRequest),
     TransformerMixin where conforms_to(E, TransformerMixin),
     UnsupervisedEstimator where conforms_to(E, UnsupervisedEstimator),
     UnsupervisedScorer where conforms_to(E, UnsupervisedScorer),
@@ -239,10 +253,10 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         Self.E, TransformerMixin
     ) = Self.E.Transformed
     comptime LabeledOutput where conforms_to(
-        Self.E, LabeledTransformer
+        Self.E, LabeledTransform
     ) = Self.E.LabeledOutput
     comptime TransformOutput where conforms_to(
-        Self.E, ConfigurableTransformOutput
+        Self.E, TransformOutputProvider
     ) = Self.E.TransformOutput
     comptime Probabilities where conforms_to(
         Self.E, ProbabilityPredictor
@@ -616,14 +630,14 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
 
     def transform_table(
         self, X: Self.Input,
-    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransformer):
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransform):
         """Return the child's labeled inference result."""
         return self._estimator[].transform_table(X)
 
     def transform_table(
         self, X: Self.Input, *, copy: Optional[Bool],
     ) raises -> Self.LabeledOutput where conforms_to(
-        Self.E, TransformTableCopyRequestProvider
+        Self.E, TransformTableCopyRequest
     ):
         """Forward the resolved copy argument with a borrowed input."""
         return self._estimator[].transform_table(X, copy=copy)
@@ -631,8 +645,8 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     def transform_table(
         self, mut X: Self.Input, *, copy: Optional[Bool],
     ) raises -> Self.LabeledOutput where (
-        conforms_to(Self.E, MutableTransformTableCopyRequestProvider)
-        and not conforms_to(Self.E, TransformTableCopyRequestProvider)
+        conforms_to(Self.E, MutableTransformTableCopyRequest)
+        and not conforms_to(Self.E, TransformTableCopyRequest)
     ):
         """Forward the resolved copy argument with a mutable input borrow."""
         return self._estimator[].transform_table(X, copy=copy)
@@ -640,7 +654,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     def transform_output(
         self, X: Self.Input,
     ) raises -> Self.TransformOutput where conforms_to(
-        Self.E, ConfigurableTransformOutput
+        Self.E, TransformOutputProvider
     ):
         """Return the inference result in the child's configured container."""
         return self._estimator[].transform_output(X)
@@ -648,7 +662,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     def transform_output(
         self, X: Self.Input, *, copy: Optional[Bool],
     ) raises -> Self.TransformOutput where conforms_to(
-        Self.E, TransformOutputCopyRequestProvider
+        Self.E, TransformOutputCopyRequest
     ):
         """Forward the resolved copy argument with a borrowed input."""
         return self._estimator[].transform_output(X, copy=copy)
@@ -656,8 +670,8 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     def transform_output(
         self, mut X: Self.Input, *, copy: Optional[Bool],
     ) raises -> Self.TransformOutput where (
-        conforms_to(Self.E, MutableTransformOutputCopyRequestProvider)
-        and not conforms_to(Self.E, TransformOutputCopyRequestProvider)
+        conforms_to(Self.E, MutableTransformOutputCopyRequest)
+        and not conforms_to(Self.E, TransformOutputCopyRequest)
     ):
         """Forward the resolved copy argument with a mutable input borrow."""
         return self._estimator[].transform_output(X, copy=copy)

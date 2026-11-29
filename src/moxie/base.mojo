@@ -193,14 +193,19 @@ trait FitTransformer(InputEstimator):
         ...
 
 
-trait LabeledTransformer(InputEstimator):
-    """Optional statically typed labeled output for training and inference."""
+trait LabeledTransform(InputEstimator):
+    """Inference with statically typed labeled output."""
 
-    comptime Target: Movable
     comptime LabeledOutput: Movable
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         ...
+
+
+trait LabeledTransformer(LabeledTransform):
+    """Optional statically typed labeled output for training and inference."""
+
+    comptime Target: Movable
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None
@@ -208,18 +213,23 @@ trait LabeledTransformer(InputEstimator):
         ...
 
 
-trait ConfigurableTransformOutput(InputEstimator):
+trait TransformOutputProvider(InputEstimator):
+    """Inference in the currently selected transform result container."""
+
+    comptime TransformOutput: Movable
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        ...
+
+
+trait ConfigurableTransformOutput(TransformOutputProvider):
     """Optional runtime selection of the public transform result container."""
 
     comptime Target: Movable
-    comptime TransformOutput: Movable
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
     ) raises -> ref[self] Self:
-        ...
-
-    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
         ...
 
     def fit_transform_output(

@@ -13,6 +13,7 @@ import pandas as pd
 import sklearn.compose  # Load wheel support modules before replacing pinned modules.
 import sklearn.impute
 from sklearn import config_context
+from sklearn.exceptions import UnsetMetadataPassedError
 from sklearn.utils import _array_api
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -222,12 +223,21 @@ def check_mixed_integer_columns():
         scaler = (data.StandardScaler()
                   .set_transform_request(copy="scale_copy")
                   .set_fit_request(sample_weight="scale_weight"))
+        remainder = (data.StandardScaler().set_transform_request(copy="remainder_copy")
+                     .set_fit_request(sample_weight=False))
     model = compose.ColumnTransformer([
         ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"), scaler),
          compose.make_column_selector(dtype_include="number")),
         ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
          compose.make_column_selector(dtype_include="category")),
-    ])
+    ], remainder=remainder)
+    io.pinned_code(model.get_metadata_routing, COMPOSE)
+    with config_context(enable_metadata_routing=True):
+        unset_remainder = compose.ColumnTransformer(model.transformers, remainder=data.StandardScaler())
+        unset_remainder.fit(train)
+        assert "remainder" not in unset_remainder.named_transformers_
+        with np.testing.assert_raises(UnsetMetadataPassedError):
+            unset_remainder.transform(test, copy=False)
     check_composition(
         "mixed_integer_columns", model, train, test,
         ("after_fit", "after_dtype_change", "typed_array", "adapted", "reset"),
@@ -238,7 +248,8 @@ def check_mixed_integer_columns():
             "routed_parallel": {"scale_copy": True},
             "routed_adapter": {"scale_copy": False},
             "routed_table": {"scale_copy": False},
-            "routed_selected": {"scale_copy": True},
+            "routed_selected": {"scale_copy": True, "remainder_copy": False},
+            "routed_unused_remainder": {"remainder_copy": False},
             "routed_adapter_table": {"scale_copy": False},
             "routed_adapter_default": {"scale_copy": True},
         },

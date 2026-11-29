@@ -1327,6 +1327,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     var output_indices_: Optional[Dict[String, OutputSpan]]
     var _fitted_transformers: Optional[Self.L]
     var _remainder_entry: Optional[ColumnEntry[Self.R, Self.dtype]]
+    var _unused_remainder: Optional[Self.R]
 
     def __init__(
         out self,
@@ -1354,6 +1355,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         self.output_indices_ = None
         self._fitted_transformers = None
         self._remainder_entry = None
+        self._unused_remainder = None
 
     def __init__(out self, params: Self.Params) raises:
         self = Self(params.transformers.unfitted(), remainder=params.remainder.cloned(),
@@ -1895,8 +1897,10 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         self._fitted_transformers = fitted^
         if included:
             self._remainder_entry = remainder^
+            self._unused_remainder = None
         else:
             self._remainder_entry = None
+            swap(self._unused_remainder, remainder.transformer.estimator)
         self.n_features_in_ = n_features
         self.feature_names_in_ = schema.value().names.copy() if schema else Optional[List[String]](None)
         self.sparse_output_ = False
@@ -2068,6 +2072,13 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         if self._remainder_entry:
             var remainder_unset = self._remainder_entry.value().resolve_transform_copy(
                 metadata, accepted, requests,
+            )
+            unset = unset or remainder_unset
+        elif self._unused_remainder:
+            # sklearn checks requests even when the remainder has no columns.
+            var unused = List[Optional[Bool]]()
+            var remainder_unset = _resolve_projection_step(
+                self._unused_remainder.value(), metadata, accepted, unused,
             )
             unset = unset or remainder_unset
         return unset

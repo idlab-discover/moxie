@@ -365,6 +365,13 @@ comptime NumericClassifierAdapter[
 ] = ClassifierAdapter[E, Int, probability_dtype]
 
 
+def adapt_boolean_classifier[
+    E: ClassifierClasses & ProbabilityPredictor & Copyable & Deinitable,
+](var estimator: E) -> ClassifierAdapter[E, Bool, tagged_targets=True]:
+    """Adapt a classifier using Boolean labels and None for unlabeled rows."""
+    return ClassifierAdapter[E, Bool, tagged_targets=True](estimator^)
+
+
 def adapt_floating_classifier[
     E: NumericClassifierClasses & ProbabilityPredictor & Copyable & Deinitable,
 ](var estimator: E) -> ClassifierAdapter[E, Scalar[E.ClassLabelDType]]:

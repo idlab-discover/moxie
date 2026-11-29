@@ -8,6 +8,7 @@ from ._calibrated_adapter import CalibratedClassifierAdapter
 from ._svc_adapter import CallableSVCAdapter, SVCAdapter, adapt_floating_svc
 from ._numeric_adapter import (
     ClassifierAdapter,
+    adapt_boolean_classifier,
     NumericClassifierAdapter,
     adapt_floating_classifier,
     adapt_integral_classifier,

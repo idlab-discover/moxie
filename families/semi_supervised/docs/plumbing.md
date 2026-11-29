@@ -109,8 +109,10 @@ labels. It materializes dense vectors in the base's target dtype and rank-one
 `StringTarget` values for classifiers that use the shared string storage.
 It infers `Int` or `String` from supported target types and `Bool` from
 `NDArray[DType.bool]`. The Boolean array path converts directly between
-Boolean scalars and `Bool` lists. For other list
-element types, specify the label type explicitly.
+Boolean scalars and `Bool` lists. `adapt_boolean_classifier` selects `Bool`
+and tagged targets explicitly so the locked compiler can resolve nested
+Boolean compositions.
+For other list element types, specify the label type explicitly.
 `NumericClassifierAdapter` selects `Int` explicitly.
 `adapt_floating_classifier` derives `Float32` or `Float64` from the base's
 `NumericClassifierClasses.ClassLabelDType` and uses its ordered class getter.

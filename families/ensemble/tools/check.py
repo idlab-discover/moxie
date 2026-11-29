@@ -181,7 +181,7 @@ def public_forests():
 
 def main():
     try:
-        if sys.argv[1] in ('gb-regressor', 'gb-classifier', 'adaboost-classifier'):
+        if sys.argv[1] in ('gb-regressor', 'gb-classifier', 'adaboost-classifier', 'adaboost-regressor'):
             check_component(sys.argv[1].replace('-', '_'))
             return
         if sys.argv[1] in ('hgb-named', 'gb-named', 'voting-regressor', 'voting-classifier', 'stacking-regressor', 'stacking-classifier'):

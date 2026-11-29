@@ -674,6 +674,9 @@
         "moxie.ensemble._adaboost_classifier": {
           "file": "src/moxie/ensemble/_adaboost_classifier.mojo"
         },
+        "moxie.ensemble._adaboost_regressor": {
+          "file": "src/moxie/ensemble/_adaboost_regressor.mojo"
+        },
         "moxie.ensemble._aggregation": {
           "file": "src/moxie/ensemble/_aggregation.mojo"
         },
@@ -1210,7 +1213,8 @@
             "DenseForestInspection": "moxie.ensemble._engine_api",
             "AdaBoostClassifier": "moxie.ensemble._adaboost_classifier",
             "AdaBoostClassifierParams": "moxie.ensemble._adaboost_classifier",
-            "AdaBoostRegressor": "moxie.ensemble._api",
+            "AdaBoostRegressor": "moxie.ensemble._adaboost_regressor",
+            "AdaBoostRegressorParams": "moxie.ensemble._adaboost_regressor",
             "BaggingClassifier": "moxie.ensemble._api",
             "BaggingRegressor": "moxie.ensemble._api",
             "BaseEnsemble": "moxie.ensemble._forest_engine",

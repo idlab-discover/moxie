@@ -18,8 +18,8 @@ boosting. [VotingClassifier](voting-classifier.md) and
 [StackingClassifier](stacking-classifier.md) and
 [StackingRegressor](stacking-regressor.md) support native dense stacks.
 [AdaBoostClassifier](adaboost-classifier.md) supports dense SAMME boosting.
-AdaBoostRegressor, bagging, isolation, and random embedding remain declarations
-that raise.
+[AdaBoostRegressor](adaboost-regressor.md) supports dense AdaBoost.R2.
+Bagging, isolation, and random embedding remain declarations that raise.
 
 Deferred sparse branches: all CSR/CSC/COO inputs, conversions, sparse passthrough,
 and tree/forest decision_path. Reference: sklearn/ensemble/_forest.py decision_path,

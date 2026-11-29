@@ -7,6 +7,7 @@ from moxie.base import (
     ClassifierMixin,
     DecisionFunction,
     LogProbabilityPredictor,
+    NumericClassifierClasses,
     ProbabilityPredictor,
 )
 from moxie.metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
@@ -247,3 +248,13 @@ struct ClassifierAdapter[
 comptime NumericClassifierAdapter[
     E: ClassifierMixin & ProbabilityPredictor & Copyable & Deinitable,
 ] = ClassifierAdapter[E, Int]
+
+
+def adapt_floating_classifier[
+    E: NumericClassifierClasses & ProbabilityPredictor & Copyable & Deinitable,
+](var estimator: E) -> ClassifierAdapter[E, Scalar[E.ClassLabelDType]]:
+    """Adapt a classifier using the Float32 or Float64 label dtype it declares."""
+    comptime assert E.ClassLabelDType in (DType.float32, DType.float64), (
+        "expected a classifier with Float32 or Float64 class labels"
+    )
+    return ClassifierAdapter[E, Scalar[E.ClassLabelDType]](estimator^)

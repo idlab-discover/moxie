@@ -103,6 +103,7 @@ comptime _DistanceCallback[dtype: DType] = def(
 struct _CallableDistance[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var callback: _DistanceCallback[Self.dtype]
+    var round_distance: Bool
 
     def validate_features(self, n_features: Int) raises:
         pass
@@ -113,6 +114,8 @@ struct _CallableDistance[input_dtype: DType](DenseMetric):
         var distance = self.callback(x, i, y, j)
         if not isfinite(distance) or distance < 0:
             raise Error("ValueError: TSNE metric callback must return a finite nonnegative distance")
+        if self.round_distance:
+            return Float64(distance.cast[Self.dtype]())
         return distance
 
 
@@ -1184,7 +1187,7 @@ def _squared_distances[dtype: DType](
         return _exact_euclidean_distances(X, name, options, jobs)
     var callback = _metric_callback(name, options)
     if callback:
-        var kernel = _CallableDistance[dtype](callback.value())
+        var kernel = _CallableDistance[dtype](callback.value(), False)
         # The reference's parallel cross-queries evaluate ordered pairs.
         if jobs > 1:
             return _dense_squared_distances[symmetric=False](kernel, X, name, jobs)
@@ -1407,10 +1410,16 @@ def _neighbor_probabilities[dtype: DType](
         raise Error(_NORM_OPTION_ERROR)
     var jobs = _distance_jobs(n_jobs)
     var workers = 1 if name == "precomputed" else jobs
+    var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
+    var tree_eligible = X.shape[1] <= 15 and k < X.shape[0] // 2
     var callback = _metric_callback(name, options)
     if callback:
+        # Brute force rounds callback results before ranking. BallTree
+        # ranks and returns Float64 distances for either input dtype.
         return _metric_neighbor_probabilities(
-            _CallableDistance[dtype](callback.value()), X, False, perplexity, verbose, workers,
+            _CallableDistance[dtype](callback.value(), not tree_eligible),
+            X, False, perplexity, verbose, workers,
+            recompute_before_squaring=dtype == DType.float32 and tree_eligible,
         )
     var correlation = _correlation_metric[squared_neighbors=True](
         name, options, X.shape[1], round_neighbor_distance=jobs > 1,
@@ -1434,8 +1443,6 @@ def _neighbor_probabilities[dtype: DType](
     var precomputed = name == "precomputed"
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)
-    var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
-    var tree_eligible = X.shape[1] <= 15 and k < X.shape[0] // 2
     var kernel = _metric("euclidean" if precomputed else name, options, allow_covariance=tree_eligible)
     if name in ["hamming", "jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule"]:
         # SciPy's parallel boolean path uses Float64 after bool conversion.
@@ -1583,6 +1590,7 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     *, allow_nan: Bool = False, root_reduced_distance: Bool = False,
     round_squared_to_float32: Bool = False, minkowski_p: Optional[Float64] = None,
     haversine_reduced: Bool = False, distance_is_squared: Bool = False,
+    recompute_before_squaring: Bool = False,
 ) raises -> List[_Pair]:
     var n = X.shape[0]
     var k = min(n - 1, Int(3 * perplexity + 1))
@@ -1616,7 +1624,13 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
                 continue
             var distance = distances.unsafe_get(offset)
             var value: Float32
-            if distance_is_squared:
+            if recompute_before_squaring:
+                # Selection ranked the original Float64 callback results.
+                # Recover that precision from the pure callback after top-k
+                # storage rounded the selected distances to Float32.
+                var wide_distance = kernel.distance(X, i, X, neighborhood.indices[offset])
+                value = Float32(wide_distance * wide_distance)
+            elif distance_is_squared:
                 value = Float32(distance)
             elif root_reduced_distance:
                 # Take the root only after ranking the reduced distances.

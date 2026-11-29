@@ -1062,6 +1062,49 @@ def barnes_hut_correlation_checks(reference):
     return checks
 
 
+def barnes_hut_callable_checks(reference):
+    rng = np.random.RandomState(127)
+    X = rng.normal(size=(48, 16))
+    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    checks = 0
+    for dtype, jobs, (width, perplexity, backend) in product(
+        (np.float32, np.float64), (1, 2),
+        ((5, 2, "ball_tree"), (5, 8, "brute"), (16, 2, "brute")),
+    ):
+        data = np.ascontiguousarray(X[:, :width], dtype=dtype)
+        nearest = reference.NearestNeighbors(
+            n_neighbors=int(3 * perplexity + 1), metric=weighted_distance, n_jobs=jobs,
+        ).fit(data)
+        assert nearest._fit_method == backend
+        distances = nearest.kneighbors_graph(mode="distance")
+        assert distances.dtype == (np.dtype(np.float64) if backend == "ball_tree" else data.dtype)
+        distances.data **= 2
+        expected = reference._joint_probabilities_nn(distances, perplexity, 0).toarray()
+        lines = native(
+            "barnes_hut_objective", data.dtype, matrix("X", data), matrix("Y", init),
+            "callable", perplexity, 0, jobs,
+        ).splitlines()
+        actual = read_barnes_hut_probabilities(lines[1 + init.size:], len(data))
+        np.testing.assert_allclose(
+            actual, expected, atol=5e-12, rtol=5e-10, err_msg=f"{dtype}, {backend}, {width=}, {jobs=}",
+        )
+        model = reference.TSNE(
+            method="barnes_hut", metric=weighted_distance, n_jobs=jobs, init=init.copy(),
+            perplexity=perplexity, max_iter=275, early_exaggeration=1,
+            learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+        )
+        coordinates = model.fit_transform(data)
+        iteration, kl, rate, features, actual = native_fit(
+            data, init, method="barnes_hut", metric="callable", max_iter=275,
+            perplexity=perplexity, lr=0.125, angle=0, n_jobs=jobs,
+        )
+        assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+        np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+        np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+        checks += 1
+    return checks
+
+
 def barnes_hut_discrete_metric_checks(reference):
     source("sklearn/metrics/_pairwise_distances_reduction/_dispatcher.py")
     source("sklearn/neighbors/_ball_tree.pyx.tp")
@@ -1772,6 +1815,7 @@ def main():
         haversine_checks = barnes_hut_haversine_checks(reference)
         correlation_checks = barnes_hut_correlation_checks(reference)
         discrete_checks = barnes_hut_discrete_metric_checks(reference)
+        callable_checks = barnes_hut_callable_checks(reference)
         ratio_checks = barnes_hut_ratio_checks(reference)
         barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
@@ -1785,6 +1829,7 @@ def main():
     print(f"PASS: {haversine_checks} Barnes–Hut Haversine probability matrices and fits")
     print(f"PASS: {correlation_checks} Barnes–Hut correlation probability matrices and fits")
     print(f"PASS: {discrete_checks} Barnes–Hut Hamming and boolean probability matrices and fits")
+    print(f"PASS: {callable_checks} Barnes–Hut callable probability matrices and fits")
     print(f"PASS: {ratio_checks} Barnes–Hut Canberra/Bray–Curtis probability matrices and fits")
     print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")

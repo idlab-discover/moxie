@@ -1,6 +1,8 @@
 """Dense model-selection adapters for SVC and StandardScaler/SVC."""
 import numojo as nm
-from moxie.metrics import ClassificationScorer, get_scorer
+from moxie.metrics import (
+    ClassificationScorer, MetricScorer, get_scorer, make_scorer, roc_auc_score,
+)
 from moxie.model_selection import (
     DenseSupervisedAdapter, IndexArray, IndexSplit, SearchAdapter, select_rows,
 )
@@ -15,6 +17,9 @@ comptime SVCSearch = DenseSupervisedAdapter[SVC[], Labels]
 comptime ScaledSVCSearch = DenseSupervisedAdapter[ScaledSVC, Labels]
 comptime NamedScaledSVCSearch = DenseSupervisedAdapter[
     ScaledSVC, Labels, S=ClassificationScorer[ScaledSVC],
+]
+comptime ScaledSVCROCAUCSearch = DenseSupervisedAdapter[
+    ScaledSVC, Labels, S=MetricScorer[ScaledSVC, Dense, Labels, Dense, Optional[Dense]],
 ]
 
 
@@ -99,3 +104,22 @@ def scaled_svc_search_adapter(scoring: String) raises -> NamedScaledSVCSearch:
     return NamedScaledSVCSearch(
         _configure_pipeline, classifier=True, scoring=get_scorer[ScaledSVC](scoring),
     )
+
+
+def _binary_margins(pipeline: ScaledSVC, X: Dense) raises -> Dense:
+    var margins = pipeline.decision_function(X)
+    if margins.ndim != 1:
+        raise Error("ValueError: the decision-margin ROC AUC scorer requires binary SVC")
+    return margins^
+
+
+def _roc_auc(y: Labels, margins: Dense, weights: Optional[Dense]) raises -> Float64:
+    return roc_auc_score(nm.array(y, shape=[len(y)]), margins, sample_weight=weights)
+
+
+def scaled_svc_roc_auc_adapter() -> ScaledSVCROCAUCSearch:
+    """Evaluate binary SVC margins with optional per-fold score weights."""
+    var scorer = make_scorer[ScaledSVC, Labels, Dense, Optional[Dense]](
+        _roc_auc, response_method=_binary_margins,
+    )
+    return ScaledSVCROCAUCSearch(_configure_pipeline, classifier=True, scoring=scorer^)

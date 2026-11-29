@@ -190,6 +190,15 @@ The same BIC grid runs in Float32 and Float64. Search score tables use Float64
 for either input dtype. The refitted Float32 pipeline returns Float32
 probabilities and per-row log likelihoods.
 
+Use `cross_val_score(refitted, X, scoring=scaled_bic_score[dtype])` to
+evaluate the selected configuration with fresh fits and no target argument.
+Pass a noncapturing Mojo function that takes the fitted pipeline and validation
+array and returns Float64. The notebook passes the same BIC function used by
+the grid-search wrapper directly to cross-validation. It compares fold scores
+with scikit-learn on Float32 and Float64 inputs for the default and seeded
+shuffled splitters. The default scores exactly reproduce the winning grid-search
+row within each implementation.
+
 The same shared adapter tunes `BayesianGaussianMixture` by held-out mean log
 likelihood. A `Variant[Float64, String]` grid carries the concentration and
 prior family. The notebook checks the scores and ranks for Dirichlet process

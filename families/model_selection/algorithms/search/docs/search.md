@@ -375,10 +375,11 @@ With defaultable metadata, searches also forward the underlying estimator's
 classifier/regressor kind and supervised scoring capability. `score(X, y)` uses
 the selected refit scorer, which may differ from accuracy or R2 when configured,
 as in sklearn. `score(X, y, metadata=request)` supplies typed score metadata.
-With a `RoutedSearchScoringAdapter`, single-scorer searches also accept a typed
-dictionary on this keyword. The adapter resolves the configured estimator's
-default score request or the explicit scorer's request. The search validates
-resolved weights against the evaluation rows and scores the refitted estimator.
+With a `RoutedSearchScoringAdapter`, searches also accept a typed dictionary
+on this keyword. The adapter resolves the configured estimator's default score
+request or the explicit scorer's request. In multimetric search, the named
+refit scorer supplies the request. The search validates resolved weights
+against the evaluation rows and scores the refitted estimator.
 The metadata keyword is required to distinguish it from the shared
 `sample_weight` argument, whose type may be identical. A nonempty
 `sample_weight=` raises with guidance to use the metadata keyword.
@@ -425,8 +426,8 @@ excluding slicing and cloning; score time measures test scoring. Failed fits hav
 zero score time. Timing values are checked for validity, not equality with Python.
 
 Sparse inputs/outputs remain deferred without densification. Python reflection,
-`n_jobs`/`pre_dispatch`, verbosity, callbacks and named metadata after multimetric
-refit are outside the current API. Adapters that opt into multimetric CV routing
+`n_jobs`/`pre_dispatch`, verbosity and callbacks are outside the current API.
+Adapters that opt into multimetric CV routing
 with defaultable metadata, such as `IsotonicCVAdapter`, also support
 `fit(X, y, metadata=...)` with independent named scorer requests during search.
 Typed configuration, accessors, explicit adapters and

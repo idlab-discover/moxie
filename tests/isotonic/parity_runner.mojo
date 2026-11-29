@@ -188,6 +188,9 @@ def check_multimetric_search[dtype: DType, list_inputs: Bool](
     y: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
     fit_weights: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
     score_weights: Optional[IsotonicCVAdapter[dtype, list_inputs].Scorer.Target],
+    X_eval: IsotonicCVAdapter[dtype, list_inputs].Scorer.Input,
+    y_eval: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
+    eval_weights: Optional[IsotonicCVAdapter[dtype, list_inputs].Scorer.Target],
     expected: List[List[Float64]], predictions: List[List[Scalar[dtype]]], context: String,
 ) raises:
     comptime Adapter = IsotonicCVAdapter[dtype, list_inputs]
@@ -210,24 +213,32 @@ def check_multimetric_search[dtype: DType, list_inputs: Bool](
         var names: List[String] = ["mse", "weighted_r2", "mae"]
         grid = Grid(
             model, space, Adapter(), scoring=scorers.copy(), metric_names=names.copy(),
-            refit=String("mse"), return_train_score=True,
+            refit=String("weighted_r2"), return_train_score=True,
         )
         random = Random(
             model, ParameterGrid[IsotonicSearchValue](space), Adapter(),
-            scoring=scorers^, metric_names=names^, refit=String("mse"),
+            scoring=scorers^, metric_names=names^, refit=String("weighted_r2"),
             n_iter=2, random_state=7, return_train_score=True,
         )
     else:
         var names: List[String] = ["neg_mean_absolute_error", "r2"]
         grid = Grid(
-            model, space, Adapter(), scoring=names, refit=names[0], return_train_score=True,
+            model, space, Adapter(), scoring=names, refit=names[1], return_train_score=True,
         )
         random = Random(
             model, ParameterGrid[IsotonicSearchValue](space), Adapter(),
-            scoring=names, refit=names[0], n_iter=2, random_state=7, return_train_score=True,
+            scoring=names, refit=names[1], n_iter=2, random_state=7, return_train_score=True,
         )
     _ = grid.fit(X, y, metadata=metadata)
     _ = random.fit(X, y, metadata=metadata, cv=KFold())
+    var evaluation = Dict[String, Adapter.Scorer.Target]()
+    if eval_weights:
+        evaluation["training"] = eval_weights.value().copy()
+    compare(
+        [grid.score(X_eval, y_eval, metadata=evaluation),
+         random.score(X_eval, y_eval, metadata=evaluation)],
+        expected[6], context + " evaluation scores", tolerance,
+    )
     var results: List[SearchResults[IsotonicSearchValue]] = [grid.cv_results_(), random.cv_results_()]
     for i in range(len(results)):
         compare(results[i].scores.test_scores.tolist(), expected[i * 3],
@@ -527,13 +538,23 @@ def run_cases[dtype: DType]() raises:
                 for offset in range(3):
                     expected.append(vector[DType.float64](String(fields[base + offset])))
                 predictions.append(vector[dtype](String(fields[base + 3])))
-            check_multimetric_search[dtype, True](x, y, fit, score, expected, predictions, context)
+            var x_eval = vector[dtype](String(fields[13]))
+            var y_eval = vector[dtype](String(fields[14]))
+            var eval_weights = optional_vector[dtype](String(fields[15]))
+            expected.append(vector[DType.float64](String(fields[16])))
+            check_multimetric_search[dtype, True](
+                x, y, fit, score, x_eval, y_eval, eval_weights, expected, predictions, context,
+            )
             var dense_score: Optional[NDArray[dtype]] = None
             if score:
                 dense_score = array(score.value(), [len(score.value())])
+            var dense_eval: Optional[NDArray[dtype]] = None
+            if eval_weights:
+                dense_eval = array(eval_weights.value(), [len(eval_weights.value())])
             check_multimetric_search[dtype, False](
                 array(x, [len(x), 1]), array(y, [len(y)]), array(fit, [len(fit)]),
-                dense_score, expected, predictions, context,
+                dense_score, array(x_eval, [len(x_eval), 1]), array(y_eval, [len(y_eval)]),
+                dense_eval, expected, predictions, context,
             )
         elif kind == "model_selection_named":
             var x = vector[dtype](String(fields[1]))

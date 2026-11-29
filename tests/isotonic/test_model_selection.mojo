@@ -524,15 +524,31 @@ def test_search_named_metadata() raises:
     _ = multi.fit(X, y, metadata=fit_only, groups=groups.copy())
     assert_equal(multi.n_splits_(), 3)
     assert_equal(multi.cv_results_().scores.metric_names, names)
+    assert_equal(multi.score(X, y, metadata=empty), multi.score(X, y, metadata=Optional[List[Float64]]()))
+    with assert_raises(contains="unexpected metadata training"):
+        _ = multi.score(X, y, metadata=fit_only)
     var r2 = Adapter.Scorer("r2")
     _ = r2.set_score_request(sample_weight="scoring")
-    var scorers: List[Adapter.Scorer] = [r2^, Adapter.Scorer("neg_mean_absolute_error")]
+    var mae = Adapter.Scorer("neg_mean_absolute_error")
+    _ = mae.set_score_request(sample_weight="other_metric")
+    var scorers: List[Adapter.Scorer] = [r2^, mae^]
     var weighted_multi = GridSearchCV[Adapter](
         model, grid, adapter, scoring=scorers^, metric_names=names^,
         refit=String("r2"), error_score=ErrorPolicy(False, -123.0),
     )
     fit_only["scoring"] = weights.copy()
     _ = weighted_multi.fit(X, y, metadata=fit_only, cv=KFold(3))
+    var evaluation_weights: List[Float64] = [1, 7, 2]
+    var evaluation = {"scoring": evaluation_weights.copy()}
+    assert_equal(
+        weighted_multi.score(X_eval, y_eval, metadata=evaluation),
+        weighted_multi.score(X_eval, y_eval, metadata=Optional(evaluation_weights.copy())),
+    )
+    with assert_raises(contains="unexpected metadata other_metric"):
+        _ = weighted_multi.score(X_eval, y_eval, metadata={"other_metric": evaluation_weights^})
+    with assert_raises(contains="one value per sample"):
+        _ = weighted_multi.score(X_eval, y_eval, metadata={"scoring": weights.copy()})
+    assert_true(weighted_multi.__sklearn_is_fitted__())
     fit_only["scoring"] = [1.0]
     with assert_raises(contains="one value per sample"):
         _ = weighted_multi.fit(X, y, metadata=fit_only, cv=KFold(3))

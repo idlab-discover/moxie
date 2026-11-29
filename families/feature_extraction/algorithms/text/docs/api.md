@@ -121,9 +121,9 @@ UTF-32 (`"utf-32"` or `"utf32"`),
 explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
 explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
 ASCII (`"ascii"` or `"us-ascii"`), Latin-1
-(`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`),
-Windows-1251 (`"cp1251"`, `"windows-1251"` or `"1251"`), and
-Windows-1252 (`"cp1252"`, `"windows-1252"` or `"1252"`).
+(`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`), and Windows-1250
+through Windows-1258. Each Windows code page accepts all three name forms,
+such as `"cp1250"`, `"windows-1250"` or `"1250"`.
 These names are case-insensitive and accept underscores in place of hyphens.
 UTF-8-SIG strips one leading byte-order mark per document. UTF-16 and UTF-32
 use and strip one leading byte-order mark if present. They use native byte
@@ -131,10 +131,9 @@ order otherwise. With an explicit byte order, a leading U+FEFF is kept as text.
 The error modes are `"strict"`, `"ignore"` and `"replace"`. Every byte is valid
 in Latin-1. The Windows code pages follow Microsoft's version 2.01 mappings.
 For each undefined byte, `"strict"` raises at its byte offset, `"ignore"` skips
-it, and `"replace"` emits U+FFFD. Windows-1251 leaves 0x98 undefined.
-Windows-1252 leaves 0x81, 0x8D, 0x8F, 0x90 and 0x9D undefined.
-[Microsoft Windows-1251 mapping](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/CP1251.TXT)
-[Microsoft Windows-1252 mapping](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/CP1252.TXT)
+it, and `"replace"` emits U+FFFD. Windows-1258 combining marks are preserved
+by decoding. Configured preprocessing still applies afterward.
+[Microsoft Windows mapping tables](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/)
 Use `decode(Span(bytes))` to decode a single byte sequence. String content
 is already decoded and passes through unchanged.
 
@@ -368,6 +367,7 @@ After assembling the text consumer as above, run:
 
 ```sh
 python families/feature_extraction/algorithms/text/tests/count_parity.py
+python families/feature_extraction/algorithms/text/tests/windows_parity.py
 ```
 
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
@@ -376,8 +376,13 @@ transforms exactly, including Unicode and ASCII word patterns with greedy,
 lazy and possessive repetitions, wildcard and line modes, zero-length matches,
 stop words and n-grams. It checks both accent helpers across all Unicode scalar
 values and mixed combining sequences.
-It also checks all 256 byte values for Latin-1, Windows-1251 and Windows-1252,
-including all three error modes for both Windows code pages.
+The count comparator also checks all 256 Latin-1 byte values.
+The Windows comparator checks every byte and all three error modes for each
+Windows code page, as well as counts and TF-IDF from bytes, paths and open
+handles. The tables can be regenerated with
+`algorithms/text/tools/generate_windows_codepages.py` using a directory
+containing Microsoft's version 2.01 mapping files `CP1250.TXT` through
+`CP1258.TXT`. [Microsoft Windows mapping tables](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/)
 The family contract test `tests/test_count_vectorizer.mojo` checks
 refits, typed callbacks, invalid parameters, byte decoding, a strided inverse
 transform and native TF-IDF composition.

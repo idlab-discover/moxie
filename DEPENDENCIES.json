@@ -3428,6 +3428,9 @@
         "moxie.feature_extraction._validation": {
           "file": "src/moxie/feature_extraction/_validation.mojo"
         },
+        "moxie.feature_extraction._windows_codepages": {
+          "file": "algorithms/text/src/moxie/feature_extraction/_windows_codepages.mojo"
+        },
         "moxie.feature_extraction.text": {
           "file": "src/moxie/feature_extraction/text.mojo"
         }

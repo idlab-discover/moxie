@@ -7,7 +7,7 @@ from std.sys import stderr
 from moxie._labels import StringTarget, type_of_target
 from moxie.metrics._classification import _Weights, _check_rows
 from moxie.metrics._confusion import _Label, _numeric_labels, _validate_weights
-from numojo import Item, NDArray
+from numojo import Item, NDArray, Shape, zeros
 
 
 @fieldwise_init
@@ -241,6 +241,128 @@ def _list_counts[Label: _Label](
                 y_true, y_pred, labels, default_positive, average, sample_weight
             )
     return _single_label_counts(y_true, y_pred, labels, pos_label, average, sample_weight)
+
+
+def _confusion_cells[dtype: DType](
+    counts: List[_Counts],
+    rows: Int,
+    sample_weight: _Weights,
+    selected_columns: Optional[Int] = None,
+) raises -> NDArray[dtype]:
+    if len(counts) > Int.MAX // 32:
+        raise Error("ValueError: multilabel confusion matrix dimensions overflow")
+
+    var total = Float64(rows)
+    if sample_weight and not selected_columns:
+        total = 0
+        for row in range(rows):
+            total += _weight(sample_weight, row)
+
+    var result = zeros[dtype](Shape(len(counts), 2, 2))
+    for i in range(len(counts)):
+        if selected_columns:
+            total = Float64(selected_columns.value()) * _weight(sample_weight, i)
+        ref tally = counts[i]
+        var true_positive = tally.true_positive
+        var false_positive = tally.predicted - true_positive
+        var false_negative = tally.actual - true_positive
+        var true_negative = total - true_positive - false_positive - false_negative
+        result[Item(i, 0, 0)] = true_negative.cast[dtype]()
+        result[Item(i, 0, 1)] = false_positive.cast[dtype]()
+        result[Item(i, 1, 0)] = false_negative.cast[dtype]()
+        result[Item(i, 1, 1)] = true_positive.cast[dtype]()
+    return result^
+
+
+def _numeric_confusion_cells[dtype: DType, //, out_dtype: DType](
+    y_true: NDArray[dtype],
+    y_pred: NDArray[dtype],
+    labels: Optional[List[Scalar[dtype]]],
+    samplewise: Bool,
+    sample_weight: _Weights,
+) raises -> NDArray[out_dtype]:
+    var counts = _numeric_counts(
+        y_true, y_pred, labels, 1, "samples" if samplewise else "none", sample_weight,
+    )
+    var selected_columns = Optional[Int]()
+    if samplewise:
+        selected_columns = y_true.shape[1]
+        if labels:
+            selected_columns = len(labels.value())
+    return _confusion_cells[out_dtype](
+        counts, y_true.shape[0], sample_weight, selected_columns,
+    )
+
+
+def multilabel_confusion_matrix[dtype: DType](
+    y_true: NDArray[dtype], y_pred: NDArray[dtype], *,
+    labels: Optional[List[Scalar[dtype]]] = None,
+    samplewise: Bool = False,
+) raises -> NDArray[DType.int64]:
+    """Count true negatives, false positives, false negatives and true positives."""
+    return _numeric_confusion_cells[out_dtype=DType.int64](y_true, y_pred, labels, samplewise, None)
+
+
+def multilabel_confusion_matrix[dtype: DType](
+    y_true: NDArray[dtype], y_pred: NDArray[dtype], *,
+    sample_weight: _Weights,
+    labels: Optional[List[Scalar[dtype]]] = None,
+    samplewise: Bool = False,
+) raises -> NDArray[DType.float64]:
+    """Sum sample weights in each one-vs-rest or sample-wise confusion cell."""
+    return _numeric_confusion_cells[out_dtype=DType.float64](
+        y_true, y_pred, labels, samplewise, sample_weight,
+    )
+
+
+def multilabel_confusion_matrix(
+    y_true: StringTarget, y_pred: StringTarget, *,
+    labels: Optional[List[String]] = None,
+    samplewise: Bool = False,
+) raises -> NDArray[DType.int64]:
+    """Count one-vs-rest confusion cells for string targets."""
+    var counts = _string_counts(
+        y_true, y_pred, labels, None, "samples" if samplewise else "none", None,
+    )
+    return _confusion_cells[DType.int64](counts, y_true.rows(), None)
+
+
+def multilabel_confusion_matrix(
+    y_true: StringTarget, y_pred: StringTarget, *,
+    sample_weight: _Weights,
+    labels: Optional[List[String]] = None,
+    samplewise: Bool = False,
+) raises -> NDArray[DType.float64]:
+    """Sum sample weights in one-vs-rest confusion cells for string targets."""
+    var counts = _string_counts(
+        y_true, y_pred, labels, None, "samples" if samplewise else "none", sample_weight,
+    )
+    return _confusion_cells[DType.float64](counts, y_true.rows(), sample_weight)
+
+
+def multilabel_confusion_matrix[Label: _Label](
+    y_true: List[Label], y_pred: List[Label], *,
+    labels: Optional[List[Label]] = None,
+    samplewise: Bool = False,
+) raises -> NDArray[DType.int64]:
+    """Count one-vs-rest confusion cells for integer or string label lists."""
+    var counts = _list_counts(
+        y_true, y_pred, labels, None, "samples" if samplewise else "none", None,
+    )
+    return _confusion_cells[DType.int64](counts, len(y_true), None)
+
+
+def multilabel_confusion_matrix[Label: _Label](
+    y_true: List[Label], y_pred: List[Label], *,
+    sample_weight: _Weights,
+    labels: Optional[List[Label]] = None,
+    samplewise: Bool = False,
+) raises -> NDArray[DType.float64]:
+    """Sum sample weights in one-vs-rest confusion cells for label lists."""
+    var counts = _list_counts(
+        y_true, y_pred, labels, None, "samples" if samplewise else "none", sample_weight,
+    )
+    return _confusion_cells[DType.float64](counts, len(y_true), sample_weight)
 
 
 @fieldwise_init

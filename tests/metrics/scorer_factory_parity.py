@@ -14,10 +14,18 @@ from sklearn.metrics import (
     hinge_loss,
     log_loss,
     make_scorer,
+    multilabel_confusion_matrix,
 )
 from sklearn.model_selection import KFold, cross_validate
 
 from parity import REVISION, compare, native_output, verify_oracle
+
+
+def false_positive_rate(y, predicted, sample_weight=None):
+    cells = multilabel_confusion_matrix(y, predicted, labels=[1], sample_weight=sample_weight)
+    true_negatives, false_positives = cells[0, 0]
+    negatives = true_negatives + false_positives
+    return false_positives / negatives if negatives else 0.0
 
 
 def expected_scores():
@@ -26,6 +34,7 @@ def expected_scores():
     weights = np.arange(1, len(y) + 1, dtype=float)
     kappa = make_scorer(cohen_kappa_score, weights="quadratic")
     fbeta = make_scorer(fbeta_score, beta=2)
+    negative_fpr = make_scorer(false_positive_rate, greater_is_better=False)
     margin_loss = make_scorer(
         hinge_loss, response_method="decision_function", greater_is_better=False,
     )
@@ -42,6 +51,7 @@ def expected_scores():
             scoring={
                 "kappa": kappa.set_score_request(sample_weight=True),
                 "fbeta": fbeta.set_score_request(sample_weight=True),
+                "negative_fpr": negative_fpr.set_score_request(sample_weight=True),
                 "hinge": margin_loss.set_score_request(sample_weight=True),
                 "log_loss": loss.set_score_request(sample_weight=True),
                 "d2_log_loss": d2.set_score_request(sample_weight=True),
@@ -57,11 +67,13 @@ def expected_scores():
     return {
         "cv_kappa": result["test_kappa"],
         "cv_fbeta": result["test_fbeta"],
+        "cv_negative_fpr": result["test_negative_fpr"],
         "cv_hinge": result["test_hinge"],
         "cv_log_loss": result["test_log_loss"],
         "cv_d2_log_loss": result["test_d2_log_loss"],
         "checked_custom": [check_scoring(model, fbeta)(model, X, y, sample_weight=weights)],
         "checked_kappa": [kappa(model, X, y, sample_weight=weights)],
+        "checked_negative_fpr": [negative_fpr(model, X, y, sample_weight=weights)],
         "checked_hinge": [margin_loss(model, X, y, sample_weight=weights)],
         "checked_name": [check_scoring(model, "balanced_accuracy")(model, X, y)],
         "checked_default": [check_scoring(model)(model, X, y, sample_weight=weights)],
@@ -81,7 +93,7 @@ def main():
         np.testing.assert_allclose(actual.pop(key), expected.pop(key), atol=1e-9, rtol=0)
     compare(actual, expected)
     print(
-        f"Matched 5 direct scores and 15 weighted CV scores "
+        f"Matched 6 direct scores and 18 weighted CV scores "
         f"against sklearn {REVISION}. Unknown-name, unfitted, loss sign, cloning and metric-error assertions passed."
     )
 

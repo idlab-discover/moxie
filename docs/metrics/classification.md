@@ -138,6 +138,34 @@ and for multilabel or other multioutput targets. They follow the reference's
 numeric behavior for one-class results and suppressed NaN recalls without
 emitting Python warnings.
 
+## Multilabel confusion matrices
+
+`multilabel_confusion_matrix` returns an array of shape `(n_matrices, 2, 2)`.
+Each matrix has true negatives and false positives in its first row and false
+negatives and true positives in its second. Binary and multiclass targets
+produce one-vs-rest matrices for the sorted union of true and predicted labels.
+Dense multilabel targets produce one matrix per indicator column. Set
+`samplewise=True` on a multilabel target for one matrix per sample.
+
+Use a typed `labels` list to select or reorder the matrices. On a multilabel
+target the entries are integral column indices in the target's dtype. On a
+single-label target an absent class has only true negatives. Repeated entries
+are retained. In samplewise mode the selected columns, including repeated
+ones, determine each sample's counts.
+
+Omitting `sample_weight` always returns `NDArray[DType.int64]`, including on
+single-label inputs with no matching predictions where scikit-learn returns
+Float64. Supplying the keyword selects `NDArray[DType.float64]`, including
+when the optional weight is empty. Weights are a Float64 vector with one
+value per sample. In samplewise mode each matrix is scaled by its sample's
+weight. Strided numeric inputs and weights are read in logical order.
+
+A scorer must return a scalar. For example, a prediction-based callback can
+derive a false-positive rate from the matrix for class 1 and pass it to
+`make_scorer` with `greater_is_better=False`. Forward the callback's
+`sample_weight` to use the held-out weights during cross-validation.
+[Weighted scorer example](../../tests/metrics/scorer_factory.mojo)
+
 ## Matthews correlation coefficient
 
 `matthews_corrcoef` measures agreement between binary or multiclass labels
@@ -456,6 +484,23 @@ strided weights, undefined cases, and input validation. It uses a Float64
 absolute tolerance of `1e-14` for reduction-order differences and compares
 warning categories. The scorer factory probe also checks direct scoring and
 three cross-validation folds with held-out weights.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/metrics/multilabel_confusion.mojo -o builds/metrics/multilabel_confusion
+"$SKLEARN_PYTHON" tests/metrics/multilabel_confusion_parity.py builds/metrics/multilabel_confusion
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/metrics/scorer_factory.mojo -o builds/metrics/scorer_factory
+"$SKLEARN_PYTHON" tests/metrics/scorer_factory_parity.py builds/metrics/scorer_factory
+```
+
+The multilabel confusion probe checks class-wise and sample-wise shape,
+selection order, strided inputs, signed sample weights, and rejection cases.
+It uses a Float64 absolute tolerance of `1e-14` for reduction-order
+differences. The scorer probe checks a direct weighted false-positive-rate
+score and three folds with held-out weights. The implementation reuses the
+precision and recall tallies. Numax `bincount` needs encoded classes and
+separate inputs for the joint and marginal counts. Its `count_nonzero`
+reduces an entire tensor. The existing tallies avoid materializing a
+class-square table or an indicator-sized temporary for the count reduction.
 
 The implementation reuses `moxie._labels.type_of_target` for numeric target
 validation. Numax `not_equal` produces a separate mask on its row-major

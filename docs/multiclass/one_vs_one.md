@@ -137,6 +137,36 @@ the component targets, including for precomputed kernels. As in scikit-learn,
 weights whose length differs from the training set pass unchanged to the
 component for validation.
 
+Pass `groups_metadata=Dict[String, SplitLabels]` to route groups to a
+component that implements `FitGroupsRequestProvider` with `FitGroups =
+SplitLabels`. For example, use a grouped calibrator over GaussianNB.
+
+```mojo
+from moxie.calibration import CalibratedNumericClassifierCV
+from moxie.model_selection import GroupKFold, SplitLabels
+from moxie.multiclass import OneVsOneClassifier
+from moxie.naive_bayes import GaussianNB, NumericDomain
+
+var base = GaussianNB[NumericDomain[DType.int64]]()
+_ = base.set_fit_request(sample_weight="train_weight")
+var component = CalibratedNumericClassifierCV(base^, cv=GroupKFold(3))
+_ = component.set_fit_request(sample_weight="calibration_weight")
+var model = OneVsOneClassifier(component^)
+var groups = {"groups": SplitLabels(group_ids)}
+_ = model.fit(X, y, groups_metadata=groups)
+_ = model.fit(X, y, groups_metadata=groups, metadata={
+    "train_weight": train_weights.copy(),
+    "calibration_weight": calibration_weights.copy(),
+})
+```
+
+Groups and weights use separate typed dictionaries in Mojo. OvO subsets
+row-aligned groups in class-pair row order and preserves group equality and
+sort order. A group vector of a different length passes through for component
+validation, as in scikit-learn. With a joint-routing component, a parent
+pipeline can pass groups and weights to OvO alongside its own weight requests.
+The same keyword arguments work with numeric `ColumnTable` inputs.
+
 After assembling dependencies, the scoped production check is:
 
 ```sh
@@ -150,9 +180,20 @@ The check compares class order, predictions and decision values with pinned
 scikit-learn. It checks exact MultinomialNB class counts, exact precomputed SVC
 pair indices with strided weights, and native Float32 weights and targets
 with IsotonicRegression.
+
 The nested check compares predictions, decisions, scaler means and weighted
 GaussianNB class counts for a direct fit and a parent pipeline. It also checks
 weights supplied at the pair size.
+
+The grouped production check compares class order, predictions, decision
+values and fitted pair probabilities with pinned scikit-learn. It also
+exercises native named tables, string groups, pre-aligned groups, concurrent
+fits and state preservation after a failed fit.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/multiclass/test_ovo_grouped_fit.mojo -o builds/ovo_grouped
+builds/reference-env/bin/python tests/multiclass/ovo_grouped_fit_parity.py builds/ovo_grouped
+```
 
 ## Dense precomputed kernels
 

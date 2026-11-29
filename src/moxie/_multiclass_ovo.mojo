@@ -35,8 +35,10 @@ from moxie._multiclass_contracts import (
 )
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
-    FitWeightRouter, PartialFitMetadataRequestProvider, SampleWeightRequest,
+    FitGroupsRequestProvider, FitGroupsWeightRouter, FitWeightRouter,
+    GroupsRequest, PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
+from moxie.model_selection._split import SplitLabels
 from moxie._multiclass_ovr import (
     _FitMetadataWeight, _RoutesLeafFitWeight, _validate_fit_metadata,
 )
@@ -51,6 +53,9 @@ comptime _NOT_FITTED = (
 
 comptime _SupportsPairWeight[W: AnyType] = (
     W == List[Float64] or W == NDArray[DType.float32] or W == NDArray[DType.float64]
+)
+comptime _RoutesPairGroups[E: SupervisedEstimator] = (
+    E.FitGroups == SplitLabels if conforms_to(E, FitGroupsRequestProvider) else False
 )
 
 
@@ -151,6 +156,11 @@ struct OneVsOneClassifier[
     FitWeightRouter where (
         conforms_to(E, FitWeightRouter) or _RoutesLeafFitWeight[E]
     ) and _SupportsPairWeight[_FitMetadataWeight[E]],
+    FitGroupsRequestProvider where conforms_to(E, FitGroupsRequestProvider) and _RoutesPairGroups[E],
+    FitGroupsWeightRouter where (
+        _RoutesPairGroups[E] and conforms_to(E, FitGroupsWeightRouter)
+        and _SupportsPairWeight[_FitMetadataWeight[E]]
+    ),
 ):
     """One-vs-one (OvO) multiclass strategy: one binary classifier per class pair.
 
@@ -166,7 +176,7 @@ struct OneVsOneClassifier[
     Class labels are a rank-one `NDArray[label]` (or
     an `(n, 1)` column). `kind=StringLabels` selects StringTarget inputs.
     PairwiseInput components can consume dense precomputed kernels in fit.
-    Batch `fit` can route sample weights to the component and its children.
+    Batch `fit` can route sample weights and row groups to each class pair.
     `partial_fit` requires an IncrementalClassifier component and updates only
     pairs represented in the batch; untouched pairs can remain unfitted.
     """
@@ -179,6 +189,7 @@ struct OneVsOneClassifier[
     comptime SampleWeight = NDArray[DType.float64]
     comptime Decision = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
+    comptime FitGroups = SplitLabels
 
     comptime _PartialFitWeight = Self.E.PartialFitWeight if conforms_to(
         Self.E, WeightedIncrementalClassifier
@@ -307,6 +318,31 @@ struct OneVsOneClassifier[
         else:
             comptime assert False, "component must support fit-weight routing"
 
+    def _pair_weight_keys(
+        self, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Set[String] where conforms_to(Self, FitWeightRouter):
+        var keys = Set[String]()
+        for request in self.get_fit_weight_requests():
+            var key = request.requested_name()
+            if key and key.value() in metadata:
+                keys.add(key.value())
+        return keys^
+
+    @staticmethod
+    def _pair_weights(
+        metadata: Dict[String, Self.FitMetadataWeight],
+        keys: Set[String], rows: List[Int], n_samples: Int,
+    ) raises -> Dict[String, Self.FitMetadataWeight] where conforms_to(Self, FitWeightRouter):
+        var pair_metadata = Dict[String, Self.FitMetadataWeight]()
+        for key in keys:
+            ref weight = metadata[key]
+            var subset = _subset_pair_weight(weight, rows, n_samples)
+            if subset:
+                pair_metadata[key] = subset.take()
+            else:
+                pair_metadata[key] = weight.copy()
+        return pair_metadata^
+
     def fit_with_routed_weights(
         mut self, X: Self.Input, y: Self.Target,
         metadata: Dict[String, Self.FitMetadataWeight],
@@ -317,11 +353,7 @@ struct OneVsOneClassifier[
             return
         var n_samples = X.shape[0] if X.ndim else 0
         comptime if conforms_to(Self.E, FitWeightRouter):
-            var keys = Set[String]()
-            for request in self.get_fit_weight_requests():
-                var key = request.requested_name()
-                if key and key.value() in metadata:
-                    keys.add(key.value())
+            var keys = self._pair_weight_keys(metadata)
             if len(keys) == 0:
                 _ = self.fit(X, y)
                 return
@@ -329,15 +361,9 @@ struct OneVsOneClassifier[
             def fit_nested(
                 mut component: Self.E, X: Self.E.Input, codes: BinaryTarget, rows: List[Int],
             ) raises {imm metadata, imm keys, n_samples}:
-                var pair_metadata = Dict[String, Self.E.FitMetadataWeight]()
-                ref weights = rebind[Dict[String, Self.E.FitMetadataWeight]](metadata)
-                for key in keys:
-                    ref weight = weights[key]
-                    var subset = _subset_pair_weight(weight, rows, n_samples)
-                    if subset:
-                        pair_metadata[key] = subset.take()
-                    else:
-                        pair_metadata[key] = weight.copy()
+                var pair_metadata = rebind_var[Dict[String, Self.E.FitMetadataWeight]](
+                    Self._pair_weights(metadata, keys, rows, n_samples)
+                )
                 comptime if Self.E.Target == BinaryTarget:
                     component.fit_with_routed_weights(X, rebind[Self.E.Target](codes), pair_metadata)
                 else:
@@ -371,12 +397,127 @@ struct OneVsOneClassifier[
         else:
             comptime assert False, "component must support fit-weight routing"
 
+    def get_fit_groups_request(self) -> GroupsRequest where conforms_to(Self, FitGroupsRequestProvider):
+        """Return the configured component's batch-fit group request."""
+        return self.estimator.get_fit_groups_request()
+
+    def _route_fit_groups(
+        self, metadata: Dict[String, Self.FitGroups],
+    ) raises -> Optional[Self.FitGroups] where conforms_to(Self, FitGroupsRequestProvider):
+        var groups = self.get_fit_groups_request().route(metadata)
+        if len(metadata) != (1 if groups else 0):
+            raise Error(String("TypeError: ", _NAME, ".fit got unexpected metadata keys"))
+        return groups^
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsRequestProvider):
+        """Route row groups to each class pair."""
+        var groups = self._route_fit_groups(groups_metadata)
+        if groups:
+            self.fit_with_groups(X, y, groups=groups.take())
+            return self
+        return self.fit(X, y)
+
+    def fit_with_groups(
+        mut self, X: Self.Input, y: Self.Target, *, var groups: Self.FitGroups,
+    ) raises where conforms_to(Self, FitGroupsRequestProvider):
+        def fit_grouped(
+            mut component: Self.E, X: Self.E.Input, target: Self.E.Target,
+            rows: List[Int], var pair_groups: SplitLabels,
+        ) raises:
+            component.fit_with_groups(X, target, groups=rebind_var[Self.E.FitGroups](pair_groups^))
+
+        self._fit_grouped(X, y, groups, fit_grouped)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsWeightRouter):
+        """Route row groups and sample weights in the same batch fit."""
+        var groups = self._route_fit_groups(groups_metadata)
+        _validate_fit_metadata(self.get_fit_weight_requests(), metadata, _NAME)
+        self.fit_with_routed_groups_and_weights(X, y, metadata, groups=groups^)
+        return self
+
+    def fit_with_routed_groups_and_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+        *, var groups: Optional[Self.FitGroups],
+    ) raises where conforms_to(Self, FitGroupsWeightRouter):
+        if not groups:
+            self.fit_with_routed_weights(X, y, metadata)
+            return
+        var keys = self._pair_weight_keys(metadata)
+        if len(keys) == 0:
+            self.fit_with_groups(X, y, groups=groups.take())
+            return
+        var n_samples = X.shape[0] if X.ndim else 0
+
+        def fit_joint(
+            mut component: Self.E, X: Self.E.Input, target: Self.E.Target,
+            rows: List[Int], var pair_groups: SplitLabels,
+        ) raises {imm metadata, imm keys, n_samples}:
+            var pair_metadata = rebind_var[Dict[String, Self.E.FitMetadataWeight]](
+                Self._pair_weights(metadata, keys, rows, n_samples)
+            )
+            var component_groups = rebind_var[Self.E.FitGroups](pair_groups^)
+            component.fit_with_routed_groups_and_weights(
+                X, target, pair_metadata, groups=Optional[Self.E.FitGroups](component_groups^),
+            )
+
+        self._fit_grouped(X, y, groups.value(), fit_joint)
+
+    def _fit_grouped[
+        F: def(mut Self.E, Self.E.Input, Self.E.Target, List[Int], var SplitLabels) raises -> None,
+    ](
+        mut self, X: Self.Input, y: Self.Target, groups: SplitLabels, fit_component: F,
+    ) raises:
+        var group_codes: Optional[BinaryTarget] = None
+        if X.ndim and len(groups) == X.shape[0]:
+            group_codes = groups.group_codes()
+
+        def fit_pair(
+            mut component: Self.E, X: Self.E.Input, codes: BinaryTarget, rows: List[Int],
+        ) raises {imm groups, imm group_codes, fit_component}:
+            # Like weights, metadata with a different row count passes through.
+            var pair_groups = SplitLabels(group_codes.value()[rows]) if group_codes else groups.copy()
+            comptime if Self.E.Target == BinaryTarget:
+                fit_component(component, X, rebind[Self.E.Target](codes), rows, pair_groups^)
+            else:
+                comptime target_dtype = DType.float32 if Self.E.Target == NDArray[DType.float32] else DType.float64
+                var target = codes.astype[target_dtype]()
+                fit_component(component, X, rebind[Self.E.Target](target), rows, pair_groups^)
+
+        self._fit(X, y, fit_pair)
+
     def fit(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target,
     ) raises -> ref[self] Self:
         """Fit on named numeric columns in table order."""
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsRequestProvider):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, groups_metadata=groups_metadata)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsWeightRouter):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, groups_metadata=groups_metadata, metadata=metadata)
         self.feature_names_in_ = names^
         return self
 

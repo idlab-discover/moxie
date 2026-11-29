@@ -15,7 +15,7 @@ from moxie.model_selection import (
     GridSearchCV, IndexArray, IndexSplit, cross_val_score, select_rows,
 )
 from model_selection_adapter import (
-    Dense, Labels, SVCSearch, ScaledSVCSearch, scaled_svc_search_adapter, svc_search_adapter,
+    Dense, Labels, NamedScaledSVCSearch, SVCSearch, scaled_svc_search_adapter, svc_search_adapter,
 )
 
 
@@ -181,8 +181,10 @@ def cross_val_score_svc(template: SVC[], X: Dense, y: Labels, splits: List[Index
 
 
 def check_pipeline_search(X: Dense, y: Labels) raises:
-    comptime Search = ScaledSVCSearch
-    var adapter = scaled_svc_search_adapter()
+    comptime Search = NamedScaledSVCSearch
+    with assert_raises(contains="unknown scorer"):
+        _ = scaled_svc_search_adapter("typo")
+    var adapter = scaled_svc_search_adapter("accuracy")
     var template = make_pipeline(StandardScaler(), SVC(C=2.0, gamma=0.2))
     var invalid = Dict[String, Float64]()
     invalid["gamma"] = 1.0

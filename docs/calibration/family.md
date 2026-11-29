@@ -676,6 +676,31 @@ when they explicitly request the same name. The explicit `fit_metadata` and
 The [model-selection check](../../tests/calibration/check_cv_routing.py)
 compares outer predictions and scores against pinned scikit-learn.
 
+Use the same adapters with `GridSearchCV` and `validation_curve`. Mojo uses
+`CalibrationSearchValue` for heterogeneous candidates. Its alternatives are
+`String` for `method`, `Bool` or `"auto"` for `ensemble`, and `Int` or
+`None` for `cv` and `n_jobs`. The search keeps the configured base estimator;
+supported candidates update only these top-level parameters. For weighted
+search, split the full metadata dictionary using the adapter:
+
+```mojo
+from moxie.calibration import CalibrationSearchValue
+from moxie.model_selection import GridSearchCV
+
+var methods: List[CalibrationSearchValue] = [
+    CalibrationSearchValue("sigmoid"), CalibrationSearchValue("isotonic"),
+]
+var search = GridSearchCV[type_of(adapter)](model, {"method": methods^}, adapter)
+var routed = adapter.route_scoring_metadata(model, all_weights, None)
+_ = search.fit(X, y, routed[0], routed[1])
+var weighted_score = search.score(X, y, metadata=routed[1])
+```
+
+Search selects fit weights on the outer training rows, scoring weights on
+the scored rows, and uses the full fit vectors when refitting the best
+estimator. `validation_curve` takes the same two dictionaries as
+`fit_metadata` and `score_metadata`.
+
 ## Native model files
 
 Choose the schema from `moxie.calibration_serialization` that matches the

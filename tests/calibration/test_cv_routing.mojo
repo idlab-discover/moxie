@@ -2,17 +2,18 @@
 """Calibrated classifiers in model selection with independent fit weights."""
 
 from numojo import Item, NDArray, NDArrayStrides, Shape
-from std.testing import assert_equal, assert_false, assert_raises
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie._labels import StringTarget
 from moxie.calibration import (
     CalibratedClassifierCV, CalibratedCVAdapter, CalibratedNumericClassifierCV,
     CalibratedNumericCVAdapter, CalibratedStringClassifierCV, CalibratedStringCVAdapter,
-    adapt_classifier, make_numeric_calibrator,
+    CalibrationSearchValue, adapt_classifier, make_numeric_calibrator,
 )
 from moxie.base import ClassifierClasses
 from moxie.model_selection import (
-    ErrorPolicy, KFold, StratifiedKFold, encode_prediction_target,
-    cross_val_predict, cross_val_score, select_rows,
+    ErrorPolicy, GridSearchCV, KFold, RoutedScoringAdapter, SearchAdapter,
+    StratifiedKFold, encode_prediction_target,
+    cross_val_predict, cross_val_score, select_rows, validation_curve,
 )
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 
@@ -94,6 +95,28 @@ def main() raises:
         assert_equal(routed_scores[Item(fold_index)], score)
         print(scores[Item(fold_index)])
 
+    check_search[Adapter, curve=True](model, X, y, adapter, all_weights)
+    var configuration = model.__sklearn_clone__()
+    adapter.configure(configuration, {
+        "cv": CalibrationSearchValue(3), "n_jobs": CalibrationSearchValue(1),
+        "ensemble": CalibrationSearchValue(False),
+    })
+    assert_equal(configuration.cv[Int], 3)
+    assert_equal(configuration.n_jobs.value(), 1)
+    assert_false(configuration.ensemble[Bool])
+    adapter.configure(configuration, {
+        "cv": CalibrationSearchValue(None), "n_jobs": CalibrationSearchValue(None),
+        "ensemble": CalibrationSearchValue("auto"),
+    })
+    assert_true(configuration.cv.isa[type_of(None)]())
+    assert_false(Bool(configuration.n_jobs))
+    assert_equal(configuration.ensemble[String], "auto")
+    with assert_raises(contains="unsupported calibration search parameter or value type"):
+        adapter.configure(configuration, {"method": CalibrationSearchValue(1)})
+    with assert_raises(contains="unsupported calibration search parameter or value type"):
+        adapter.configure(configuration, {"unknown": CalibrationSearchValue("isotonic")})
+    assert_equal(configuration.method, "sigmoid")
+
     var unknown = {"scoring_weight": calibration.view()}
     with assert_raises(contains="unexpected metadata"):
         _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=unknown)
@@ -122,7 +145,7 @@ def main() raises:
     var int_base = GaussianNB[NumericDomain[DType.int64]]()
     _ = int_base.set_fit_request(sample_weight="training_weight")
     var int_model = make_numeric_calibrator(int_base^, cv=2)
-    check_numeric(int_model^, X, integer_labels, calibration, training, scoring)
+    check_numeric[run_search=True](int_model^, X, integer_labels, calibration, training, scoring)
 
     var list_base = GaussianNB()
     _ = list_base.set_fit_request(sample_weight="training_weight")
@@ -138,7 +161,9 @@ def main() raises:
     check_numeric(make_numeric_calibrator(double_base^, cv=2), X, y, calibration, training, scoring)
 
 
-def check_numeric[E: ClassifierClasses & Deinitable, label_dtype: DType](
+def check_numeric[
+    E: ClassifierClasses & Deinitable, label_dtype: DType, *, run_search: Bool = False,
+](
     var model: CalibratedNumericClassifierCV[E, label_dtype],
     X: Array, y: CalibratedNumericClassifierCV[E, label_dtype].Target,
     calibration: Array, training: Array, scoring: Array,
@@ -171,6 +196,8 @@ def check_numeric[E: ClassifierClasses & Deinitable, label_dtype: DType](
     assert_equal(scores.size, 5)
     for i in range(scores.size):
         print(scores[Item(i)])
+    comptime if run_search:
+        check_search[Adapter](model, X, y, adapter, all_weights)
     assert_false(model.__sklearn_is_fitted__())
 
     with assert_raises(contains="unexpected metadata"):
@@ -227,6 +254,7 @@ def check_strings(X: Array, calibration: Array, training: Array, scoring: Array)
     )
     for i in range(scores.size):
         print(scores[Item(i)])
+    check_search[Adapter](model, X, y, adapter, metadata)
 
     # One alias may feed both fit and score. Verify the score route retains it.
     _ = model.set_score_request(sample_weight="training_weight")
@@ -249,3 +277,42 @@ def check_strings(X: Array, calibration: Array, training: Array, scoring: Array)
     _ = model.set_score_request(sample_weight=None)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = cross_val_score[Adapter](model, X, y, adapter, metadata=shared)
+
+
+def check_search[A: SearchAdapter & RoutedScoringAdapter, *, curve: Bool = False](
+    model: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target, adapter: A,
+    weights: Dict[String, A.ScoringMetadataValue],
+) raises where A.Value == CalibrationSearchValue:
+    var routed = adapter.route_scoring_metadata(model, weights, None)
+    var methods: List[A.Value] = [
+        rebind_var[A.Value](CalibrationSearchValue("sigmoid")),
+        rebind_var[A.Value](CalibrationSearchValue("isotonic")),
+    ]
+    var inner_folds: List[A.Value] = [
+        rebind_var[A.Value](CalibrationSearchValue(2)),
+        rebind_var[A.Value](CalibrationSearchValue(3)),
+    ]
+    var grid = {
+        "method": methods.copy(),
+        "cv": inner_folds^,
+    }
+    var search = GridSearchCV[A](
+        model, grid, adapter, return_train_score=True, error_score=ErrorPolicy(True, 0.0),
+    )
+    _ = search.fit(X, y, routed[0], routed[1])
+    var results = search.cv_results_()
+    ref test_scores = results.scores.test_scores
+    ref train_scores = results.scores.train_scores.value()
+    for candidate in range(test_scores.shape[0]):
+        for fold in range(test_scores.shape[1]):
+            print(train_scores[Item(candidate, fold, 0)], test_scores[Item(candidate, fold, 0)])
+    print(search.best_index_(), search.score(X, y, metadata=routed[1]))
+
+    comptime if curve:
+        var scores = validation_curve[A](
+            model, X, y, adapter, param_name="method", param_range=methods^,
+            fit_metadata=routed[0], score_metadata=routed[1], error_score=ErrorPolicy(True, 0.0),
+        )
+        for candidate in range(scores[0].shape[0]):
+            for fold in range(scores[0].shape[1]):
+                print(scores[0][Item(candidate, fold)], scores[1][Item(candidate, fold)])

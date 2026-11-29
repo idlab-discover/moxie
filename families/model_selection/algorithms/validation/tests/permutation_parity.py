@@ -7,7 +7,6 @@ import numpy as np
 from sklearn import config_context
 from sklearn.base import BaseEstimator, RegressorMixin
 from sklearn.metrics import make_scorer, r2_score
-from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.svm import SVC
 
 
@@ -53,12 +52,12 @@ def check_svc_permutations(ns, stratified_kfold, oracle, binary):
               f"{n_permutations + 1} scores and exact p-value {pvalue}")
 
 
-def check_permutations(ns, dummy, root):
+def check_permutations(ns, split, dummy, root):
     X = np.zeros((8, 2))
     y = np.arange(8.) ** 2
     weights = np.arange(1., 9.)
     groups = np.array(['z' if i % 3 == 0 else 'a' for i in range(8)])
-    folds = list(KFold(4).split(X))
+    folds = list(split.KFold(4).split(X))
     actual = {}
     next_word = None
     for line in subprocess.check_output([str(root / 'builds/permutation')], text=True).splitlines():
@@ -84,13 +83,19 @@ def check_permutations(ns, dummy, root):
         scorer = make_scorer(r2_score).set_score_request(sample_weight=True)
         expected['both'] = ns['permutation_test_score'](model, X, y, cv=folds,
             n_permutations=7, random_state=42, scoring=scorer, params={'sample_weight': weights})
+    expected['direct_weighted'] = expected['both']
     rng = np.random.RandomState(42)
     for name in ['mutable_first', 'mutable_second']:
         expected[name] = ns['permutation_test_score'](dummy.DummyRegressor(), X, y,
             cv=folds, groups=groups, random_state=rng, n_permutations=7)
     assert next_word == rng.randint(2**32, dtype=np.uint32)
     expected['stratified'] = ns['permutation_test_score'](dummy.DummyRegressor(), X,
-        np.arange(8.) % 2, cv=StratifiedKFold(2), n_permutations=7)
+        np.arange(8.) % 2, cv=split.StratifiedKFold(2), n_permutations=7)
+    expected['direct_stratified'] = expected['stratified']
+    expected['group_split'] = ns['permutation_test_score'](
+        dummy.DummyRegressor(), X, y, cv=split.GroupKFold(2),
+        groups=groups, n_permutations=7, random_state=42,
+    )
     assert set(actual) == set(expected)
     for name, (score, scores, pvalue) in expected.items():
         np.testing.assert_allclose(actual[name][0], score, rtol=1e-12, atol=1e-12)

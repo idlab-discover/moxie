@@ -1,6 +1,6 @@
 # Gallery scenario adapted from scikit-learn; SPDX-License-Identifier: BSD-3-Clause
 from moxie.model_selection import (
-    DenseSupervisedAdapter, IndexArray, IndexSplit, PermutationCV, SplitLabels,
+    DenseSupervisedAdapter, IndexArray,
     StratifiedKFold, permutation_test_score,
 )
 from moxie.svm import SVC
@@ -16,30 +16,11 @@ comptime SVCAdapter = DenseSupervisedAdapter[Classifier, Labels]
 comptime Permutations = 1000
 
 
-struct ShuffledStratifiedCV(PermutationCV):
-    comptime Adapter = SVCAdapter
-    var calls: Int
-
-    def __init__(out self):
-        self.calls = 0
-
-    def split(
-        mut self, X: Dense, y: Labels, groups: Optional[SplitLabels],
-    ) raises -> List[IndexSplit]:
-        self.calls += 1
-        assert_false(Bool(groups))
-        var labels = IndexArray(Shape(len(y)))
-        for index in range(len(y)):
-            labels[Item(index)] = Int64(y[index])
-        var cursor = StratifiedKFold(2, shuffle=True, random_state=0).split(
-            X.shape[0], y=labels^,
-        )
-        var folds = List[IndexSplit](capacity=2)
-        while True:
-            var pair = cursor.next()
-            if not pair:
-                return folds^
-            folds.append(pair.take())
+def stratification_target(y: Labels) raises -> IndexArray:
+    var labels = IndexArray(Shape(len(y)))
+    for index in range(len(y)):
+        labels[Item(index)] = Int64(y[index])
+    return labels^
 
 
 def run(path: String) raises:
@@ -62,12 +43,10 @@ def run(path: String) raises:
 
     var model = Classifier(kernel="linear", random_state=7)
     var adapter = SVCAdapter()
-    var cv = ShuffledStratifiedCV()
-    var result = permutation_test_score[ShuffledStratifiedCV](
-        model, X, y, adapter, adapter.default_scorer(), cv, None, None,
-        n_permutations=Permutations, random_state=0,
+    var result = permutation_test_score[SVCAdapter](
+        model, X, y, adapter, cv=StratifiedKFold(2, shuffle=True, random_state=0),
+        split_target=stratification_target, n_permutations=Permutations, random_state=0,
     )
-    assert_equal(cv.calls, Permutations + 1)
     assert_false(model.__sklearn_is_fitted__())
     assert_equal(result.permutation_scores.size, Permutations)
     print(result.score)

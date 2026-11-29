@@ -39,6 +39,12 @@ if '--svc-permutations-only' in sys.argv:
     binary = Path(sys.argv[sys.argv.index('--svc-permutations-only') + 1]).resolve()
     check_svc_permutations(prediction_ns, split.StratifiedKFold, ORACLE, binary)
     raise SystemExit()
+if '--permutations-only' in sys.argv:
+    from permutation_parity import check_permutations
+
+    root = Path(sys.argv[sys.argv.index('--permutations-only') + 1]).resolve()
+    check_permutations(prediction_ns, split, dummy, root)
+    raise SystemExit()
 if '--splitter-cv-only' in sys.argv:
     from splitter_cv_parity import check_splitter_cv
 
@@ -79,7 +85,7 @@ curve_report=check_curves(prediction_ns,dummy,ROOT,split)
 from learning_parity import check_learning
 learning_report=check_learning(prediction_ns,dummy,ROOT,split)
 from permutation_parity import check_permutations
-permutation_report=check_permutations(ns,dummy,ROOT)
+permutation_report=check_permutations(prediction_ns,split,dummy,ROOT)
 from prediction_parity import check_predictions
 prediction_report=check_predictions(prediction_ns,dummy,split,ROOT)
 from incremental_display_parity import check_incremental_display

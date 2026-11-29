@@ -339,6 +339,28 @@ The short form uses default-constructed metadata. Pass both
 The short form takes an integer seed. The positional provider and fold-list
 forms also accept a borrowed mutable RNG.
 
+Pass a native splitter as `cv=KFold(4)`, `cv=GroupKFold(2)`, or
+`cv=StratifiedKFold(2)`. The splitter receives the original targets and then
+each shuffled target. A direct splitter uses an integer sample count and
+Int64 group codes. `groups=` accepts `SplitLabels` and supplies the same group
+memberships to the splitter and the shuffle.
+
+If the adapter and splitter use the same copyable target type, the splitter
+receives the current target automatically. For different target types, pass
+an optional `split_target=` conversion function. Mojo calls it on the original
+target and again on each shuffled target. In this API, `split_target=` takes
+a callable.
+
+```mojo
+def stratification_target(y: NDArray[DType.float64]) raises -> IndexArray:
+    return SplitLabels(y).class_codes()
+
+var result = permutation_test_score[Adapter](
+    estimator, X, y, adapter, cv=StratifiedKFold(2),
+    split_target=stratification_target, n_permutations=99, random_state=42,
+)
+```
+
 The returned `PermutationTestResult` contains `score` (the unweighted mean fold
 score), an owned Float64 `permutation_scores` vector, and `pvalue`. The latter
 is `(count(permutation_score >= score) + 1) / (n_permutations + 1)`. Ties count;
@@ -440,9 +462,9 @@ dataset, fold refits, ties, NaNs and early index failures. Score tolerances are
 rtol=atol=1e-12 for bounded Float64 reduction rounding.
 
 The focused SVC permutation check runs the gallery's Iris and seeded Gaussian
-noise cases, with 1,000 label permutations each. A typed `PermutationCV`
-rebuilds shuffled stratified folds for each target. It converts the SVC's
-`List[Int]` labels to Int64 indices for `StratifiedKFold`. The oracle uses
+noise cases, with 1,000 label permutations each. It passes
+`cv=StratifiedKFold(2, shuffle=True, random_state=0)` and a converter from the
+SVC's `List[Int]` target to the splitter's Int64 target. The oracle uses
 pinned validation and splitter code, the pinned Iris data, and the locked
 sklearn 1.9.1 SVC. Observed and null accuracies allow `atol=1e-15` and zero
 relative tolerance for Float64 averaging. P-values match exactly.

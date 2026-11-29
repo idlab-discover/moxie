@@ -18,9 +18,12 @@ SCORERS = (
     "f1", "f1_macro", "f1_micro", "f1_weighted", "precision", "precision_macro",
     "precision_micro", "precision_weighted", "recall", "recall_macro",
     "recall_micro", "recall_weighted",
+    "roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo",
+    "roc_auc_ovo_weighted", "average_precision",
 )
 BINARY_LABEL_SCORERS = (6, 10, 14)
-AVERAGED_LABEL_SCORERS = tuple(i for i in range(6, len(SCORERS)) if i not in BINARY_LABEL_SCORERS)
+AVERAGED_LABEL_SCORERS = tuple(i for i in range(6, 18) if i not in BINARY_LABEL_SCORERS)
+ROC_AUC, ROC_OVR, ROC_OVR_WEIGHTED, ROC_OVO, ROC_OVO_WEIGHTED, AP = range(18, 24)
 
 
 @dataclass
@@ -189,6 +192,29 @@ def cases():
         yield Case(X, X[:25], np.ones(len(X)), 1, weights, 0, 1, 0,
                    False, 17, scoring=scoring)
 
+    for low, high in ((0, 1), (1, 4)):
+        y = np.where(X[:, 0] + 0.5 * X[:, 2] > 0.7, high, low)
+        for scoring in (ROC_AUC, ROC_OVR, ROC_OVR_WEIGHTED, ROC_OVO, ROC_OVO_WEIGHTED, AP):
+            for mode, class_weight, initial in ((1, 0, 0), (2, 1, 0), (3, 2, 2)):
+                yield Case(X, X[:25], y, 2, weights, class_weight, mode, 0, True, 17,
+                           initial=initial, scoring=scoring)
+        for scoring in (ROC_AUC, ROC_OVR, AP):
+            for validation_class in (0, 1):
+                yield Case(X, X[:25], y, 2, weights, 0, 3, 0, False, 17,
+                           scoring=scoring, validation_class=validation_class)
+    for scoring in (ROC_AUC, ROC_OVR, AP):
+        yield Case(X, X[:25], np.ones(len(X)), 1, weights, 0, 1, 0,
+                   False, 17, scoring=scoring)
+
+    y = np.searchsorted([-0.6, 0.9], X[:, 0] + X[:, 2]) * 11 - 7
+    for scoring in (ROC_OVR, ROC_OVR_WEIGHTED, AP):
+        for mode, class_weight, initial in ((1, 0, 0), (2, 1, 0), (3, 2, 2)):
+            yield Case(X, X[:25], y, 3, weights, class_weight, mode, 0, True, 17,
+                       initial=initial, scoring=scoring)
+    for scoring in (ROC_OVO, ROC_OVO_WEIGHTED):
+        for mode in (1, 2):
+            yield Case(X, X[:25], y, 3, None, 0, mode, 0, True, 17, scoring=scoring)
+
     # Equal class counts exercise random tie-breaking in the subset allocation.
     for classes, rows, mode in ((2, 10_002, 1), (3, 11_400, 5)):
         X = rng.normal(size=(rows, 2))
@@ -196,7 +222,7 @@ def cases():
         y = np.empty(rows)
         y[order] = np.repeat(np.arange(classes) * 11 - 7, rows // classes)
         weights = rng.integers(1, 17, rows) / 8
-        for scoring in (1, 2, 3, 4, 5, 7):
+        for scoring in (1, 2, 3, 4, 5, 7, ROC_OVR_WEIGHTED):
             yield Case(X, X[:17], y, classes, weights, 0, mode, 0, False,
                        21, initial=2, scoring=scoring)
 

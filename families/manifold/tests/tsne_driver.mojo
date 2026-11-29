@@ -215,14 +215,14 @@ def barnes_hut_objective[dtype: DType]() raises:
                 params = TSNEMetricParams[dtype](VI=matrix^)
         elif args[5] in [
             "correlation", "hamming", "jaccard", "dice", "rogerstanimoto",
-            "russellrao", "sokalsneath", "yule",
+            "russellrao", "sokalsneath", "yule", "sqeuclidean",
         ]:
             n_jobs = Int(String(args[8]))
             if len(args) > 9:
                 params = weight_params[dtype](String(args[9]))
                 if args[5] == "correlation" and len(args) > 10:
                     params.value().centered = args[10] == "centered"
-        elif args[5] in ["callable", "cosine", "precomputed", "euclidean", "l2", "sqeuclidean",
+        elif args[5] in ["callable", "cosine", "precomputed", "euclidean", "l2",
                          "minkowski", "manhattan", "cityblock", "l1", "canberra", "braycurtis",
                          "chebyshev", "haversine"]:
             n_jobs = Int(String(args[8]))

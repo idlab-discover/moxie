@@ -1097,6 +1097,12 @@ the outermost pipeline even when the request comes from a nested prefix.
 As with `fit`, either flag preserves the borrowed training array, including
 strided views. A mutable-only transform receives an owned workspace.
 
+When both kinds of metadata are needed, pass weights in `metadata` and
+Boolean flags in `copy_metadata` to `fit` or `fit_predict`. Both dictionaries
+are validated before fitting begins, and a nested pipeline can receive
+requests of either kind. An empty dictionary uses the overload for the other
+dictionary.
+
 Prediction on unseen rows requires `Predictor`, independently of
 `FitPredictor`. The pipeline also
 preserves the final estimator's `ClusterIdentity`, including a frozen final

@@ -153,24 +153,31 @@ callable configuration snapshots. `get_stop_words()` returns a set, empty
 by default.
 
 Both vectorizers accept word token patterns formed by concatenating literal
-Unicode characters, character categories, bracket classes, word boundaries,
-document anchors, and groups as described below. Each pattern needs at least
+Unicode characters, wildcards, character categories, bracket classes, word
+boundaries, anchors, and groups as described below. Each pattern needs at least
 one character atom.
-A leading `(?u)` or no flag uses Unicode word
-characters. `(?a)` uses ASCII alphanumerics and underscore for word characters
-and boundaries. The flag only affects tokenization. Preprocessing still applies
+A leading `(?u)` or no character-mode flag uses Unicode word characters.
+`(?a)` uses ASCII alphanumerics and underscore for word characters and
+boundaries. `(?s)` lets the wildcard `.` consume U+000A. Without this
+flag, the wildcard consumes any other code point. `(?m)` enables line
+anchors. Flags may share a leading group or occupy consecutive leading
+groups, as in `(?usm)` or `(?u)(?sm)`. The `a` and `u` flags are mutually
+exclusive. These flags affect tokenization only. Preprocessing still applies
 Unicode lowercasing and any configured accent handling.
 
-Use `^` or `\A` to match the start of a document. Use `\Z` or `\z` to match its
-end. If the document ends in U+000A, `$` also matches immediately before that
-newline.
+Use `^` or `\A` to match the start of a document. Use `$`, `\Z`, or `\z` to
+match its end. If the document ends in U+000A, `$` also matches immediately
+before that newline.
+With `(?m)`, `^` also matches immediately after any U+000A, and `$` also
+matches immediately before any U+000A. `\A`, `\Z`, and `\z` always
+use document boundaries.
 `\b` matches a word boundary, and `\B` matches positions without a word boundary,
 including the single position in an empty document. Both follow the pattern's
 word character mode. These assertions consume no characters and cannot be
 quantified. Only the flags described above are accepted.
 
-Quantify a literal, category or bracket class with `+`, `?`, `*`, `{n}`,
-`{n,}`, `{n,m}`, `{,m}` or `{,}`. Bounds are decimal integers from zero
+Quantify a literal, wildcard, category or bracket class with `+`, `?`, `*`,
+`{n}`, `{n,}`, `{n,m}`, `{,m}` or `{,}`. Bounds are decimal integers from zero
 through 4,294,967,294, and lengths count code points. Append `?` to make a
 quantifier lazy. Greedy quantifiers try longer matches first and lazy
 quantifiers try shorter ones first. Both can adjust their length to match the
@@ -275,8 +282,9 @@ python families/feature_extraction/algorithms/text/tests/count_parity.py
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
 bodies and compares dense counts, feature names, analyzer output and inverse
 transforms exactly, including Unicode and ASCII word patterns with greedy and
-lazy repetitions, zero-length matches, stop words and n-grams. It checks both
-accent helpers across all Unicode scalar values and mixed combining sequences.
+lazy repetitions, wildcard and line modes, zero-length matches, stop words and
+n-grams. It checks both accent helpers across all Unicode scalar values and
+mixed combining sequences.
 It also checks all 256 byte values for Latin-1, Windows-1251 and Windows-1252,
 including all three error modes for both Windows code pages.
 The family contract test `tests/test_count_vectorizer.mojo` checks

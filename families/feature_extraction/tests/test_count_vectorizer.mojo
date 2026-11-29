@@ -265,6 +265,31 @@ def test_position_assertions() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
+def test_wildcard_and_line_modes() raises:
+    var model = CountVectorizer(token_pattern="^(.+?)$")
+    var single_line = model.build_tokenizer()
+    assert_equal(single_line("Aé😀\r\n"), ["Aé😀\r"])
+    assert_equal(len(single_line("A\nB")), 0)
+
+    var params = model.get_params()
+    params.token_pattern = String("(?m)^(.+?)$")
+    _ = model.set_params(params)
+    assert_equal(model.build_tokenizer()("\nÉ😀\n\nB\r\n"), ["É😀", "B\r"])
+    assert_equal(len(single_line("A\nB")), 0)
+    assert_equal(CountVectorizer(token_pattern="(?m)^.*$").build_tokenizer()("\n"), ["", ""])
+    assert_equal(len(CountVectorizer(token_pattern="(?m)\\A.+\\Z").build_tokenizer()("A\nB")), 0)
+
+    var dotall = CountVectorizer(token_pattern="(?a)(?ms)\\A(.{2})\\z").build_tokenizer()
+    assert_equal(dotall("é\n"), ["é\n"])
+    var literal = CountVectorizer(token_pattern="(?s)([.]\\.)").build_tokenizer()
+    assert_equal(literal("a..\n"), [".."])
+    with assert_raises(contains="incompatible"):
+        _ = CountVectorizer(token_pattern="(?a)(?us).").build_tokenizer()
+    for pattern in ["(?si).", "(?s:.)", "a(?m).", "(?m)"]:
+        with assert_raises(contains="unsupported word token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_bracket_class_snapshots_and_validation() raises:
     var model = CountVectorizer(token_pattern="\\b[A-Za-zÉé]+\\b")
     var docs: List[String] = ["ÉLAN abc A12 123"]
@@ -398,6 +423,7 @@ def main() raises:
     test_bracket_class_snapshots_and_validation()
     test_token_sequence_validation_and_snapshots()
     test_position_assertions()
+    test_wildcard_and_line_modes()
     test_byte_documents()
     test_utf8_signature()
     test_lexical_ties()

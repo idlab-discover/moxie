@@ -398,6 +398,25 @@ def windows1251_count_cases(reference, start):
     ]
 
 
+WILDCARD_DOCS = ["", "\n", "\n\n", "Aé😀\r\n", "x.y\nÉ😀\n", "\u2028", "é\n4z"]
+WILDCARD_PATTERNS = (
+    r".", r"(?s).", r"(.*?)", r"(?s)(.*?)", r"(.{2,3})",
+    r"^(.*?)$", r"(?m)^(.*?)$", r"(?sm)^(.+?)$",
+    r"(?m)(?s)\A(.*)\z", r"(?m)\A(.+)\Z", r"(?asm)(\w.+?)$",
+    r"(?u)(?sm)(\w.+?)$", r"(?s)[.]\.(.)",
+)
+
+
+def wildcard_count_cases(reference, start):
+    # Include literal dots followed by a newline so the last fixture can match.
+    docs = WILDCARD_DOCS + ["..\n"]
+    return [
+        mojo_case(start + i, reference, docs, docs[::-1], inspect=docs,
+                  token_pattern=pattern, lowercase=False, ngram_range=(1, 2))
+        for i, pattern in enumerate(WILDCARD_PATTERNS)
+    ]
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -520,6 +539,7 @@ def main():
             len(cases), reference, anchor_docs, anchor_docs[::-1], inspect=anchor_docs,
             token_pattern=pattern, lowercase=False, ngram_range=(1, 2),
         ))
+    cases.extend(wildcard_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

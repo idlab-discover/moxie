@@ -371,6 +371,28 @@ def check_nested_fit_transform_copy() raises:
     assert_equal(nested_prefix.estimator.seen, 108)
 
 
+def check_nested_training_output_copy() raises:
+    var first = Unsupervised()
+    first.copy_request.set("first_copy")
+    var pipe = Pipeline(first^, Pipeline(Unsupervised(), Shift()))
+    with assert_raises(contains="supervised pipeline fit_transform_table requires y"):
+        _ = pipe.fit_transform_table(3, metadata={"first_copy": True})
+    with assert_raises(contains="Pipeline.fit_transform_table got unexpected metadata keys"):
+        _ = pipe.fit_transform_table(3, 9, metadata={"first_copy": True, "unknown": False})
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform_output(3, 9, metadata={"first_copy": True, "copy": False})
+    assert_equal(pipe.transformer.seen_y, 0)
+    assert_equal(pipe.estimator.transformer.seen_y, 0)
+    assert_false(pipe.estimator.estimator.fitted)
+
+    pipe.estimator.transformer.copy_request.set("second_copy")
+    assert_equal(pipe.fit_transform_table(3, 9, metadata={"first_copy": False, "second_copy": True}), 1514)
+    assert_equal(pipe.fit_transform_output(3, 9, metadata={"first_copy": True, "second_copy": False}), 414)
+    assert_equal(pipe.estimator.estimator.seen_y, 9)
+    assert_equal(pipe.fit_transform_table(3, 9, metadata=Dict[String, Bool]()), 1014)
+    assert_equal(pipe.fit_transform_output(3, 9, metadata=Dict[String, Bool]()), 14)
+
+
 def check_nested_score_copy() raises:
     var pipe = Pipeline(Unsupervised(), Pipeline(Unsupervised(), Shift()))
     _ = pipe.fit(5, 7)
@@ -584,6 +606,7 @@ def check_mutable_output_projection() raises:
 def main() raises:
     check_nested_training_copy()
     check_nested_fit_transform_copy()
+    check_nested_training_output_copy()
     check_final_transformers()
     check_training_only_final()
     check_nested_score_copy()

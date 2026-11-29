@@ -3,7 +3,8 @@ from numojo import NDArray, Item, Shape, ones
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from moxie.base import ClassifierMixin, clone
-from moxie.calibration import CalibratedClassifierCV, adapt_classifier
+from moxie.calibration import CalibratedClassifierCV, adapt_classifier, make_numeric_calibrator
+from moxie.frozen import FrozenEstimator
 from moxie.pipeline import Pipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.svm import SVC
@@ -11,6 +12,72 @@ from parity_io import encode
 
 comptime Dense = NDArray[DType.float64]
 comptime ScaledSVC = Pipeline[StandardScaler[], SVC[]]
+comptime LabelOffset: Int64 = 9007199254740992
+
+
+def multiclass_fixture(start: Int, size: Int) raises -> Tuple[Dense, List[Int64]]:
+    var X = Dense(Shape(size, 2))
+    var y = List[Int64](capacity=size)
+    for row in range(size):
+        var i = start + row
+        var label = i % 3
+        X[Item(row, 0)] = Float64(8 * label + i % 11) / 4
+        X[Item(row, 1)] = Float64(3 * label + i * i % 17) / 4
+        y.append(LabelOffset + Int64(label))
+    return (X^, y^)
+
+
+def label_offsets(labels: List[Int64]) raises -> Dense:
+    var offsets = Dense(Shape(len(labels)))
+    for i in range(len(labels)):
+        offsets[Item(i)] = Float64(labels[i] - LabelOffset)
+    return offsets^
+
+
+def check_multiclass_pipeline() raises:
+    var train = multiclass_fixture(0, 45)
+    var calibration = multiclass_fixture(45, 30)
+    var query = multiclass_fixture(75, 12)
+    var base = make_pipeline(StandardScaler(), StandardScaler(), SVC[Int64](tol=1e-8))
+    _ = base.fit(train[0], train[1])
+    var model = make_numeric_calibrator(FrozenEstimator(base^), cv=3)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict_proba(query[0])
+    _ = model.fit(calibration[0], calibration[1])
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var classes = model.get_classes()
+    assert_equal(len(classes), 3)
+    for label in range(3):
+        assert_equal(classes[label], LabelOffset + Int64(label))
+    var predictions = model.predict(query[0])
+    print(String(
+        "result|frozen_multiclass|", encode("classes", label_offsets(classes)), "|",
+        encode("probabilities", model.predict_proba(query[0])), "|",
+        encode("predictions", label_offsets(predictions)), "|",
+        "accuracy=", model.score(query[0], query[1]),
+    ))
+
+    # Three pairwise columns can otherwise look like three class columns.
+    var flat = CalibratedClassifierCV(
+        adapt_classifier(make_pipeline(StandardScaler(), SVC(decision_function_shape="ovo"))),
+        cv=3,
+    )
+    with assert_raises(contains="multiclass SVC calibration requires ovr scores"):
+        _ = flat.fit(calibration[0], label_offsets(calibration[1]))
+
+    var bad_base = make_pipeline(
+        StandardScaler(), StandardScaler(), SVC[Int64](decision_function_shape="ovo"),
+    )
+    var bad_model = make_numeric_calibrator(bad_base.copy(), cv=3)
+    with assert_raises(contains="multiclass SVC calibration requires ovr scores"):
+        _ = bad_model.fit(calibration[0], calibration[1])
+    assert_false(bad_model.__sklearn_is_fitted__())
+    _ = bad_base.fit(train[0], train[1])
+    var bad_frozen = make_numeric_calibrator(FrozenEstimator(bad_base^), cv=3)
+    with assert_raises(contains="multiclass SVC calibration requires ovr scores"):
+        _ = bad_frozen.fit(calibration[0], calibration[1])
+    assert_false(bad_frozen.__sklearn_is_fitted__())
 
 
 def check_routed_score(X: Dense, y: Dense, query: Dense) raises:
@@ -69,8 +136,11 @@ def main() raises:
         query[Item(i, 1)] = Float64((i * 7) % 9) / 2
 
     check_routed_score(X, y, query)
+    check_multiclass_pipeline()
     for ensemble in [True, False]:
-        var estimator = make_pipeline(StandardScaler(), SVC(tol=1e-8))
+        var estimator = make_pipeline(
+            StandardScaler(), SVC(tol=1e-8, decision_function_shape="ovr" if ensemble else "ovo"),
+        )
         var model = CalibratedClassifierCV(
             adapt_classifier(estimator^), cv=3, n_jobs=2, ensemble=ensemble,
         )

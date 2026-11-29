@@ -242,6 +242,12 @@ wrapper around a clone of the component. As in sklearn, a negative `verbose`
 is accepted on assignment and rejected with `ValueError` when `fit` or
 `partial_fit` starts.
 
+Positive `verbose` reports batch fitting progress. A parallel fit first prints
+the number of native worker threads. Completed batches print the number of
+component tasks, including constant columns, and elapsed seconds. Levels 1
+through 49 write to stderr, and levels 50 and above write to stdout. Level 0
+and every `partial_fit` are quiet.
+
 ## Differences from scikit-learn
 
 - `n_jobs` runs components on threads that share memory, not in loky worker
@@ -250,7 +256,8 @@ is accepted on assignment and rejected with `ValueError` when `fit` or
   that mutates process-global state should be fitted with `n_jobs=None`. Negative values count
   `std.sys.num_logical_cores()`, which ignores the CPU-affinity and cgroup
   limits joblib honours, and `joblib.parallel_config` has no equivalent.
-- `verbose` is validated and cloned but prints nothing.
+- Verbose output uses native thread and batch completion messages. The message
+  format and frequency differ from joblib's per-task progress output.
 - `decision_function`/`predict_proba` availability is decided at compile time
   from `E`. When the first component is constant, sklearn may expose methods
   absent on the prototype (and fail on later nonconstant components); here
@@ -280,6 +287,9 @@ shape, class order, indicator values and inverse-transformed labels exactly.
 Numeric checkpoints also compare predictions and fitted component class counts
 exactly. The probability tolerance is `rtol=1e-12`, `atol=1e-14` for Float64
 accumulation and normalization in both feature dtypes.
+The same runner checks verbose stream selection, completion counts, and the
+fitted results for quiet, serial, parallel, weighted multilabel, binary,
+one-class, incremental, and failed fits.
 
 `tests/multiclass/test_parallel.mojo` checks joblib's `n_jobs` resolution, that parallel
 fits are bitwise identical to sequential ones across repeated runs, where the

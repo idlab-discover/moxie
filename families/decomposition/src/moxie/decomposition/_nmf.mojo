@@ -30,6 +30,15 @@ comptime EPSILON: Float64 = 1.1920928955078125e-07  # np.finfo(np.float32).eps
 comptime EPS64: Float64 = 2.220446049250313e-16
 
 
+def _reconstruct[dtype: DType](code: NDArray[dtype], components: NDArray[dtype]) raises -> NDArray[dtype]:
+    validate_matrix(code, min_samples=0)
+    if code.shape[1] != components.shape[0]:
+        raise Error("ValueError: inverse_transform expects " + String(components.shape[0]) + " columns")
+    if code.shape[0] == 0:
+        return zeros[dtype](Shape(0, components.shape[1]))
+    return contiguous(code) @ components
+
+
 def _beta_value(beta_loss: BetaLoss) raises -> Float64:
     if beta_loss.isa[Float64]():
         var beta = beta_loss[Float64]
@@ -745,10 +754,7 @@ struct NMF[dtype: DType = DType.float64](InvertibleDecomposition, UnsupervisedEs
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
         """W @ components_."""
         self._check()
-        validate_matrix(X)
-        if X.shape[1] != self.components_.value().shape[0]:
-            raise Error("ValueError: inverse_transform expects " + String(self.components_.value().shape[0]) + " columns")
-        return contiguous(X) @ self.components_.value()
+        return _reconstruct(X, self.components_.value())
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""
@@ -1184,10 +1190,7 @@ struct MiniBatchNMF[dtype: DType = DType.float64](
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
         self._check()
-        validate_matrix(X)
-        if X.shape[1] != self.components_.value().shape[0]:
-            raise Error("ValueError: inverse_transform expects " + String(self.components_.value().shape[0]) + " columns")
-        return contiguous(X) @ self.components_.value()
+        return _reconstruct(X, self.components_.value())
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""

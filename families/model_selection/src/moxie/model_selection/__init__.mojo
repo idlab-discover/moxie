@@ -70,6 +70,7 @@ from moxie.model_selection._split import StratifiedKFold
 from moxie.model_selection._split import StratifiedShuffleSplit
 from moxie.model_selection._validation import StringPredictionAdapter
 from moxie.model_selection._split import TimeSeriesSplit
+from moxie.model_selection._split import TrainTestPartition
 from moxie.model_selection._api import TunedThresholdClassifierCV
 from moxie.model_selection._evaluation import NegMeanSquaredError, NegMeanAbsoluteError, NegRootMeanSquaredError
 from moxie.model_selection._evaluation import TypedScorer

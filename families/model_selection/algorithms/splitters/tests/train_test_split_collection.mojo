@@ -1,5 +1,5 @@
 from moxie._random import RandomState
-from moxie.model_selection import SplitLabels, SplitSize, train_test_split
+from moxie.model_selection import SplitLabels, SplitSize, TrainTestPartition, train_test_split
 from numojo import Item, NDArray, NDArrayStrides, Shape
 from std.testing import assert_equal, assert_raises
 
@@ -179,6 +179,77 @@ def check_four() raises:
     emit_four("four_stream_second", train_test_split(X[0], y[1], weights[2], reversed_columns, stream))
 
 
+def emit_partition_pair[dtype: DType](
+    name: String, index: Int, partition: TrainTestPartition, array: NDArray[dtype],
+) raises:
+    var parts = partition.apply(array)
+    emit_part(name, index, parts[0])
+    emit_part(name, index + 1, parts[1])
+
+
+def emit_partition(name: String, partition: TrainTestPartition) raises:
+    var X = dataset[DType.float32]()
+    var y = dataset[DType.int64]()
+    var weights = dataset[DType.float64]()
+    var metadata = dataset[DType.int32]()
+    var reversed_columns = metadata[3].view_with_layout(
+        Shape(12, 4), NDArrayStrides(4, -1), 3,
+    )
+    var categories = dataset[DType.uint16]()
+    var offsets = dataset[DType.int16]()
+    emit_partition_pair(name, 0, partition, X[0])
+    emit_partition_pair(name, 2, partition, y[1])
+    emit_partition_pair(name, 4, partition, weights[2])
+    emit_partition_pair(name, 6, partition, reversed_columns)
+    emit_partition_pair(name, 8, partition, categories[1])
+    emit_partition_pair(name, 10, partition, offsets[0])
+
+
+def check_partition() raises:
+    var rng = RandomState(13)
+    var control = RandomState(13)
+    with assert_raises(contains="n_samples must be positive"):
+        _ = train_test_split(n_samples=0, rng=rng)
+    with assert_raises(contains="invalid train/test sizes"):
+        _ = train_test_split(12, rng, test_size=SplitSize(8), train_size=SplitSize(8))
+    with assert_raises(contains="invalid train/test sizes"):
+        # Individually valid counts can overflow Int when added.
+        _ = train_test_split(
+            9223372036854775807, rng,
+            test_size=SplitSize(11), train_size=SplitSize(9223372036854775800),
+        )
+    var short_labels: List[String] = ["a", "b"]
+    with assert_raises(contains="one entry per sample"):
+        _ = train_test_split(12, rng, stratify=SplitLabels(short_labels))
+    assert_equal(rng.next_uint32(), control.next_uint32())
+
+    var partition = train_test_split(
+        n_samples=12, shuffle=False, train_size=SplitSize(7), test_size=SplitSize(3),
+    )
+    with assert_raises(contains="inconsistent sample counts"):
+        _ = partition.apply(NDArray[DType.float32](Shape(13)))
+    with assert_raises(contains="rank-one or rank-two"):
+        _ = partition.apply(NDArray[DType.float32](Shape(12, 2, 2)))
+    var data = dataset[DType.float32]()
+    var parts = partition.apply(data[0])
+    parts[0][Item(0)] = -999
+    assert_equal(data[0][Item(0)], 11)
+    data[0][Item(7)] = -999
+    assert_equal(parts[1][Item(0)], 4)
+    var repeated = partition.apply(data[0])
+    assert_equal(repeated[0][Item(0)], 11)
+    assert_equal(repeated[1][Item(0)], -999)
+
+    emit_partition("partition_ordered", partition)
+    var labels: List[String] = ["z", "h", "z", "q", "h", "q", "h", "z", "q", "h", "q", "z"]
+    emit_partition("partition_stratified", train_test_split(
+        12, random_state=42, test_size=SplitSize(0.4), stratify=SplitLabels(labels),
+    ))
+    var stream = RandomState(13)
+    emit_partition("partition_stream_first", train_test_split(12, stream))
+    emit_partition("partition_stream_second", train_test_split(12, stream))
+
+
 def main() raises:
     check_errors()
     var single = dataset[DType.float32]()
@@ -193,3 +264,4 @@ def main() raises:
     emit("stream_second", train_test_split(indices, rng))
     check_mixed()
     check_four()
+    check_partition()

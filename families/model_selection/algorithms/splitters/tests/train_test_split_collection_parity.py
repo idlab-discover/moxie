@@ -25,6 +25,8 @@ def main():
     mixed_stream = np.random.RandomState(13)
     four = (*mixed, dataset(np.int32)[3][:, ::-1])
     four_stream = np.random.RandomState(13)
+    six = (*four, dataset(np.uint16)[1], dataset(np.int16)[0])
+    partition_stream = np.random.RandomState(13)
     cases = (
         ("ordered", dataset(np.float32), dict(shuffle=False, train_size=7, test_size=3)),
         ("seeded", dataset(np.float64), dict(random_state=42)),
@@ -39,6 +41,10 @@ def main():
         ("four_stratified", four, dict(random_state=42, test_size=0.4, stratify=groups)),
         ("four_stream_first", four, dict(random_state=four_stream)),
         ("four_stream_second", four, dict(random_state=four_stream)),
+        ("partition_ordered", six, dict(shuffle=False, train_size=7, test_size=3)),
+        ("partition_stratified", six, dict(random_state=42, test_size=0.4, stratify=groups)),
+        ("partition_stream_first", six, dict(random_state=partition_stream)),
+        ("partition_stream_second", six, dict(random_state=partition_stream)),
     )
     lines = iter(subprocess.check_output([sys.argv[1]], text=True).splitlines())
     for name, arrays, options in cases:

@@ -105,6 +105,25 @@ order. Each pair retains its input dtype and shape apart from the row count.
 The four arrays share one split, including when using `stratify=SplitLabels(labels)`
 or passing a mutable `RandomState` after the fourth array.
 
+For any number of mixed-dtype arrays, first create a reusable
+`TrainTestPartition` with the sample count, then apply it to each array.
+This Mojo overload keeps each train/test pair statically typed.
+
+```mojo
+var split = train_test_split(n_samples=X.shape[0], random_state=42)
+var X_parts = split.apply(X)
+var y_parts = split.apply(y)
+var weights_parts = split.apply(weights)
+var metadata_parts = split.apply(metadata)
+var offsets_parts = split.apply(offsets)
+```
+
+The partition draws its indices once, using the same size, shuffle and
+stratification options as the array overloads. Pass a mutable `RandomState`
+after the sample count to advance an existing stream when creating the partition.
+Each `apply` checks rank and sample count and returns two owned row copies.
+Repeated applications reuse the indices without consuming any random draws.
+
 For a collection of any size with a common dtype, call
 `train_test_split(arrays, random_state=42)` with a `List[NDArray[dtype]]`.
 This overload returns a list in sklearn's interleaved train/test order. Every
@@ -128,8 +147,8 @@ counterpart. The validation child's generic cross-validation still passes Int64
 `IndexArray` targets to splitters. Full sklearn compatibility is not claimed.
 
 Sparse matrices and sparse row slicing remain deferred. No implicit densification
-is performed. Mixed-dtype collections of more than three arrays, Python
-dynamic containers, metadata routing and warning delivery are unsupported.
+is performed. Python dynamic containers, metadata routing and warning
+delivery are unsupported.
 Reference: sklearn `_split.py` at
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b` (BSD-3-Clause).
 
@@ -158,5 +177,6 @@ The required-export acceptance gate remains enabled. No performance claim is mad
 After building the splitter tests, run the focused collection comparison with
 `pixi run python tests/train_test_split_collection_parity.py builds/train_test_split_collection`.
 It checks exact values, dtypes and shapes for ordered, shuffled and stratified
-splits of same-dtype collections and mixed-dtype triples and quadruples, including
-consecutive splits from one random stream.
+splits of same-dtype collections, mixed-dtype triples and quadruples, and reusable
+partitions applied to six mixed-dtype arrays. It compares consecutive splits
+from one random stream.

@@ -556,9 +556,31 @@ dtypes also include Float32. For example,
 
 The file retains the native class values, including adjacent Int64 labels
 above `2**53`, and loading rebuilds each fold's mapping to those classes.
-These schemas use numeric array targets.
-For default dtypes, pass `CalibratedNumericGaussianNBSchema[]` to
-`save_model` and `load_model`.
+These schemas use numeric array targets. For default dtypes, pass
+`CalibratedNumericGaussianNBSchema[]` to `save_model` and `load_model`.
+
+For a `CalibratedNumericClassifierCV` with native List targets, use the
+matching schema below. Each schema restores `classes_`, `get_classes()` and
+`predict()` with the base estimator's List element type.
+
+| Base estimator | Ordinary schema | Frozen schema |
+| --- | --- | --- |
+| GaussianNB | `CalibratedListGaussianNBSchema[dtype]` | `CalibratedFrozenListGaussianNBSchema[dtype]` |
+| MultinomialNB | `CalibratedListMultinomialNBSchema[dtype]` | `CalibratedFrozenListMultinomialNBSchema[dtype]` |
+| ComplementNB | `CalibratedListComplementNBSchema[dtype]` | `CalibratedFrozenListComplementNBSchema[dtype]` |
+| BernoulliNB | `CalibratedListBernoulliNBSchema[dtype]` | `CalibratedFrozenListBernoulliNBSchema[dtype]` |
+| CategoricalNB | `CalibratedListCategoricalNBSchema[dtype]` | `CalibratedFrozenListCategoricalNBSchema[dtype]` |
+| LinearSVC | `CalibratedNumericLinearSVCSchema[Label]` | `CalibratedFrozenNumericLinearSVCSchema[Label]` |
+
+Naive Bayes uses `List[Int]` and accepts Float32 or Float64 features. The
+schema's feature dtype defaults to Float64. LinearSVC accepts `Int`,
+`Int64`, `Float32` and `Float64` label types. Its numeric calibration
+schema defaults to `Int` and derives the archived label dtype from the
+specified `Label`. When constructing a calibrator with floating labels,
+pass the same `label_dtype` as for an ordinary fit. For example, load a
+Float32-label calibrator backed by LinearSVC with
+`load_model[CalibratedNumericLinearSVCSchema[Float32]](path)`. List
+archives require a List schema when loading.
 
 The experimental schema stores current constructor settings, learned class
 order and feature count, and every fitted estimator and calibrator for the

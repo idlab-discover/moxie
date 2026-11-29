@@ -41,18 +41,22 @@ from moxie.calibration_serialization import (
     CalibratedFrozenGaussianNBFloat32ClassifierCVSchema,
     CalibratedFrozenLDAClassifierCVSchema,
     CalibratedFrozenLinearSVCSchema,
+    CalibratedFrozenListGaussianNBSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
     CalibratedFrozenMultinomialNBFloat32ClassifierCVSchema,
     CalibratedFrozenNumericGaussianNBSchema,
+    CalibratedFrozenNumericLinearSVCSchema,
     CalibratedFrozenQDAClassifierCVSchema,
     CalibratedFrozenSVCClassifierCVSchema,
     CalibratedGaussianNBClassifierCVSchema,
     CalibratedGaussianNBFloat32ClassifierCVSchema,
     CalibratedLDAClassifierCVSchema,
     CalibratedLinearSVCSchema,
+    CalibratedListGaussianNBSchema,
     CalibratedMultinomialNBClassifierCVSchema,
     CalibratedMultinomialNBFloat32ClassifierCVSchema,
     CalibratedNumericGaussianNBSchema,
+    CalibratedNumericLinearSVCSchema,
     CalibratedQDAClassifierCVSchema,
     CalibratedSVCClassifierCVSchema,
 )
@@ -152,29 +156,35 @@ def compare_int_list_calibration(
     for i in range(split, y.size):
         labels.append(Int(y.item(i)))
 
-    def check[E: ClassifierClasses & Deinitable](
+    def check[Schema: ModelSchema, E: ClassifierClasses & Deinitable](
         var estimator: E, X: Array, w: Array,
     ) raises {labels, method, ensemble, expected_classes, expected_predictions, expected_score, query, expected, context}:
         var model = CalibratedNumericClassifierCV(
             estimator^, cv=3, method=method.copy(), ensemble=ensemble,
         )
         _ = model.fit(X, rebind[type_of(model).Target](labels), sample_weight=w)
-        if rebind_var[List[Int]](model.get_classes()) != expected_classes:
+        var restored = rebind_var[type_of(model)](
+            Schema.decode(loads(dumps(Schema.encode(rebind[Schema.Model](model)))))
+        )
+        if rebind_var[List[Int]](restored.get_classes()) != expected_classes:
             raise Error(context + ": List class order or value changed")
-        compare(model.predict_proba(query), expected, 5e-6, context + " List")
-        var predicted = rebind_var[List[Int]](model.predict(query))
+        compare(restored.predict_proba(query), expected, 5e-6, context + " List")
+        compare(restored.predict_proba(query), model.predict_proba(query), 0, context)
+        var predicted = rebind_var[List[Int]](restored.predict(query))
         for i in range(len(predicted)):
             if predicted[i] != expected_classes[Int(expected_predictions.item(i))]:
                 raise Error(context + ": List label changed")
-        if abs(model.score(X, rebind[type_of(model).Target](labels), w.copy()) - expected_score) > 2e-12:
+        if abs(restored.score(X, rebind[type_of(model).Target](labels), w.copy()) - expected_score) > 2e-12:
             raise Error(context + ": List weighted accuracy differs")
 
     var estimator = GaussianNB()
     if split == 0:
-        check(estimator^, x, weight)
+        check[CalibratedListGaussianNBSchema[], _](estimator^, x, weight)
     else:
         _ = estimator.fit(x[:split, :], train_labels)
-        check(FrozenEstimator(estimator^), x[split:, :], weight[split:])
+        check[CalibratedFrozenListGaussianNBSchema[], _](
+            FrozenEstimator(estimator^), x[split:, :], weight[split:],
+        )
 
 
 def array(text: String) raises -> Array:
@@ -320,8 +330,52 @@ def compare_float32[E: CalibrationEstimator, origin: ImmOrigin](
         raise Error(context + ": incorrect weighted score")
 
 
+def compare_list_linear_svc[
+    Label: Copyable & Comparable & Deinitable,
+    Schema: ModelSchema,
+    E: ClassifierClasses & Deinitable,
+    origin: ImmOrigin,
+](
+    var estimator: E, x: Array, y: Array, w: Optional[Array], q: Array, expected: Array,
+    fields: List[StringSpan[origin]], context: String,
+) raises:
+    comptime Domain = NumericListTarget[List[Label]]
+    var labels = List[Label](capacity=y.size)
+    for i in range(y.size):
+        labels.append(rebind_var[Label](Domain.from_array_label(y.item(i))))
+    var ensemble: Variant[Bool, String] = "auto"
+    if String(fields[7]) != "auto":
+        ensemble = fields[7] == "true"
+    var model = CalibratedNumericClassifierCV[E, Domain.dtype](
+        estimator^, cv=3, method=String(fields[6]), ensemble=ensemble^,
+    )
+    ref target = rebind[type_of(model).Target](labels)
+    if w:
+        _ = model.fit(x, target, sample_weight=w.value())
+    else:
+        _ = model.fit(x, target)
+    var restored = rebind_var[type_of(model)](
+        Schema.decode(loads(dumps(Schema.encode(rebind[Schema.Model](model)))))
+    )
+    compare(restored.predict_proba(q), expected, 5e-6, context + " List")
+    compare(restored.predict_proba(q), model.predict_proba(q), 0, context)
+    var classes = rebind_var[List[Domain.Label]](restored.get_classes())
+    var predicted = rebind_var[List[Domain.Label]](restored.predict(q))
+    var expected_classes = array(String(fields[9]))
+    var expected_predictions = array(String(fields[8]))
+    if len(classes) != expected_classes.size or len(predicted) != expected_predictions.size:
+        raise Error(context + ": unexpected List class or prediction count")
+    for i in range(len(classes)):
+        if classes[i] != Domain.from_array_label(expected_classes.item(i)):
+            raise Error(context + ": List class order or value changed")
+    for i in range(len(predicted)):
+        if predicted[i] != Domain.from_array_label(expected_predictions.item(i)):
+            raise Error(context + ": List label changed")
+
+
 def compare_frozen_linear_svc[
-    origin: ImmOrigin, //, Label: Copyable & Comparable & Deinitable
+    origin: ImmOrigin, //, Label: Copyable & Comparable & Deinitable,
+    native_list: Bool = False,
 ](
     x: Array,
     y: Array,
@@ -339,8 +393,13 @@ def compare_frozen_linear_svc[
         labels.append(rebind_var[Label](Domain.from_array_label(train_y.item(i))))
     var estimator = LinearSVC[Label](dual=False, random_state=0, tol=1e-10)
     _ = estimator.fit(train_x, labels)
+    var frozen = FrozenEstimator(estimator^)
+    comptime if native_list:
+        compare_list_linear_svc[Label, CalibratedFrozenNumericLinearSVCSchema[Label], _](
+            frozen.copy(), x, y, w.copy(), q, expected, fields, context,
+        )
     compare_serialized[CalibratedFrozenLinearSVCSchema[Label]](
-        adapt_classifier(FrozenEstimator(estimator^)),
+        adapt_classifier(frozen^),
         x, y, w, q, expected, fields, context,
     )
 
@@ -660,11 +719,19 @@ def main() raises:
                 x, y, w, q, expected, fields, context,
             )
         elif kind == "list_int64":
+            compare_list_linear_svc[Int64, CalibratedNumericLinearSVCSchema[Int64], _](
+                LinearSVC[Int64](dual=False, random_state=0, tol=1e-10),
+                x, y, w.copy(), q, expected, fields, context,
+            )
             compare_serialized[CalibratedLinearSVCSchema[Int64]](
                 adapt_classifier(LinearSVC[Int64](dual=False, random_state=0, tol=1e-10)),
                 x, y, w, q, expected, fields, context,
             )
         elif kind == "list_float32":
+            compare_list_linear_svc[Float32, CalibratedNumericLinearSVCSchema[Float32], _](
+                LinearSVC[Float32](dual=False, random_state=0, tol=1e-10),
+                x, y, w.copy(), q, expected, fields, context,
+            )
             compare_serialized[CalibratedLinearSVCSchema[Float32]](
                 adapt_classifier(LinearSVC[Float32](dual=False, random_state=0, tol=1e-10)),
                 x, y, w, q, expected, fields, context,
@@ -672,9 +739,9 @@ def main() raises:
         elif kind == "production_frozen_linear_svc":
             compare_frozen_linear_svc[Float64](x, y, w, q, expected, fields, context)
         elif kind == "frozen_list_int64":
-            compare_frozen_linear_svc[Int64](x, y, w, q, expected, fields, context)
+            compare_frozen_linear_svc[Int64, native_list=True](x, y, w, q, expected, fields, context)
         elif kind == "frozen_list_float32":
-            compare_frozen_linear_svc[Float32](x, y, w, q, expected, fields, context)
+            compare_frozen_linear_svc[Float32, native_list=True](x, y, w, q, expected, fields, context)
         elif kind == "production_frozen_svc":
             var train_x = array(String(fields[10]))
             var train_y = array(String(fields[11]))

@@ -61,9 +61,13 @@ def _naive_bayes_classes[Target: Movable](labels: Target) raises -> Array:
         return result^
 
 
+# The LinearSVC overload installs the reader required by its archive codec.
 def adapt_classifier[E: NumericClassifierClasses & Deinitable](
     var estimator: FrozenEstimator[E],
-) -> ClassifierCalibrationAdapter[FrozenEstimator[E]]:
+) -> ClassifierCalibrationAdapter[FrozenEstimator[E]] where (
+    E != LinearSVC[Int] and E != LinearSVC[Int64]
+    and E != LinearSVC[Float32] and E != LinearSVC[Float64]
+):
     """Calibrate a fitted dense classifier through its ordered class metadata."""
     comptime Target = E.Target
     comptime Domain = NumericListTarget[Target]

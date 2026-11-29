@@ -199,6 +199,26 @@ def invalid_archives() raises:
     replace_array(wrong, "precisions_cholesky_", [2], [0.0, 1.0])
     with assert_raises(contains="nonpositive mixture precision diagonal"):
         _ = Schema.decode(wrong)
+
+    var backing = zeros[DType.float64](Shape(3))
+    backing.unsafe_set(0, model.weight_concentration_[0].unsafe_get(0))
+    backing.unsafe_set(2, model.weight_concentration_[0].unsafe_get(1))
+    model.weight_concentration_[0] = backing.view_with_layout(Shape(2), NDArrayStrides(2), 0)
+    assert_equal(dumps(Schema.encode(model)), dumps(archive))
+
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    save_model[Schema](model, path)
+    model.precisions_cholesky_.unsafe_set(0, 0.0)
+    with assert_raises(contains="nonpositive mixture precision diagonal"):
+        save_model[Schema](model, path)
+    model = load_model[Schema](path)
+    var first_weight = model.weights_.unsafe_get(0)
+    model.weights_.unsafe_set(0, 0.0)
+    with assert_raises(contains="weights differ from their concentration"):
+        save_model[Schema](model, path)
+    assert_equal(dumps(Schema.encode(load_model[Schema](path))), dumps(archive))
+    model.weights_.unsafe_set(0, first_weight)
+
     model.convergence_warning_ = "unknown"
     with assert_raises(contains="invalid BayesianGaussianMixture convergence warning"):
         _ = Schema.encode(model)

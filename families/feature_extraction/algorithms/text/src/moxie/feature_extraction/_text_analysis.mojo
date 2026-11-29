@@ -455,6 +455,8 @@ struct _TokenStep(Copyable, Movable):
     comptime LINE_START = 9
     comptime LINE_END = 10
     comptime GROUP_REPEAT = 11
+    comptime POSITIVE_LOOKAHEAD = 12
+    comptime NEGATIVE_LOOKAHEAD = 13
 
     var kind: Int
     var characters: _BracketClass
@@ -714,18 +716,32 @@ def _parse_token_group(
             i += 1
             var capture = _pattern_byte(bytes, i) != ord("?")
             var group_flags = flags
+            var lookahead = -1
             if capture:
                 if has_capture:
                     raise Error("ValueError: More than 1 capturing group in token pattern")
                 has_capture = True
                 steps.append(_TokenStep(_TokenStep.CAPTURE_START, empty^))
             else:
-                group_flags = _take_scoped_flags(bytes, i, flags)
+                var prefix = _pattern_byte(bytes, i + 1)
+                if prefix == ord("=") or prefix == ord("!"):
+                    lookahead = (
+                        _TokenStep.POSITIVE_LOOKAHEAD if prefix == ord("=")
+                        else _TokenStep.NEGATIVE_LOOKAHEAD
+                    )
+                    i += 2
+                else:
+                    group_flags = _take_scoped_flags(bytes, i, flags)
             var group_consumes = _parse_token_group(
                 pattern, i, steps, has_capture, group_flags, require_close=True,
             )
             if capture:
                 steps.append(_TokenStep(_TokenStep.CAPTURE_END, _BracketClass(False)))
+            if lookahead >= 0:
+                steps.append(_TokenStep(
+                    lookahead, _BracketClass(False), branch_offsets=[group_start],
+                ))
+                group_consumes = False
             var bounds = _take_quantifier(pattern, i, verbose)
             var minimum, maximum, lazy = bounds
             branch_consumes |= minimum > 0 and group_consumes
@@ -805,8 +821,8 @@ struct _TokenMatch(ImplicitlyCopyable, Equatable):
     var capture_start: Int
     var capture_end: Int
 
-    def __init__(out self):
-        self.end = -1
+    def __init__(out self, end: Int = -1):
+        self.end = end
         self.capture_start = -1
         self.capture_end = -1
 
@@ -829,6 +845,13 @@ struct _TokenChoices(ImplicitlyCopyable, Equatable):
 
     def __eq__(self, other: Self) -> Bool:
         return self.first == other.first and self.nonempty == other.nonempty
+
+
+def _empty_matches(end: Int) -> List[_TokenChoices]:
+    var matches = List[_TokenChoices](capacity=end + 1)
+    for i in range(end + 1):
+        matches.append(_TokenChoices(_TokenMatch(i)))
+    return matches^
 
 
 def _repeat_matches(
@@ -877,6 +900,29 @@ def _match_token_steps(
     while k > start_step:
         k -= 1
         ref step = steps[k]
+        if step.kind in (_TokenStep.POSITIVE_LOOKAHEAD, _TokenStep.NEGATIVE_LOOKAHEAD):
+            var group_start = step.branch_offsets[0]
+            # The asserted body chooses its first match independently of
+            # the outer suffix and never advances the outer match.
+            var asserted = _empty_matches(end)
+            _match_token_steps(
+                steps, group_start, k, codepoints, boundaries,
+                asserted, current, reachable,
+            )
+            var positive = step.kind == _TokenStep.POSITIVE_LOOKAHEAD
+            for i in range(end + 1):
+                var match_result = asserted[i].first
+                if (match_result.end >= 0) != positive:
+                    suffix[i] = _TokenChoices()
+                elif match_result.capture_start >= 0:
+                    if suffix[i].first.end >= 0 and suffix[i].first.capture_start < 0:
+                        suffix[i].first.capture_start = match_result.capture_start
+                        suffix[i].first.capture_end = match_result.capture_end
+                    if suffix[i].nonempty.end >= 0 and suffix[i].nonempty.capture_start < 0:
+                        suffix[i].nonempty.capture_start = match_result.capture_start
+                        suffix[i].nonempty.capture_end = match_result.capture_end
+            k = group_start
+            continue
         if step.kind == _TokenStep.GROUP_REPEAT:
             var group_start = step.branch_offsets[0]
             if step.minimum != step.maximum:
@@ -994,13 +1040,9 @@ def _match_token_pattern(
     boundaries.append(previous_word)
 
     var end = len(codepoints)
-    var suffix = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
+    var suffix = _empty_matches(end)
     var current = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
     var reachable = List[Int](length=end + 1, fill=-1)
-    for i in range(end + 1):
-        var terminal = _TokenMatch()
-        terminal.end = i
-        suffix[i] = _TokenChoices(terminal)
     _match_token_steps(steps, 0, len(steps), codepoints, boundaries, suffix, current, reachable)
 
     var tokens = List[String]()

@@ -351,6 +351,25 @@ def test_unbounded_group_repetition() raises:
     assert_equal(impossible("aé"), ["é"])
 
 
+def test_token_pattern_lookahead() raises:
+    var overlapping = CountVectorizer(
+        token_pattern="(?=([a-z]{2}))",
+    ).build_tokenizer()
+    assert_equal(overlapping("abc xyz"), ["ab", "bc", "xy", "yz"])
+
+    var exclusion = CountVectorizer(
+        token_pattern="\\b(?!skip:)[a-z]+(?=:)",
+    ).build_tokenizer()
+    assert_equal(exclusion("skip: keep: omit"), ["keep"])
+
+    var retry = CountVectorizer(token_pattern="(?=(a+))|a").build_tokenizer()
+    assert_equal(retry("aa"), ["aa", "", "a", ""])
+
+    for pattern in ["(?=a", "(?!a", "(?=(a))(b)"]:
+        with assert_raises(contains="token"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_verbose_token_patterns() raises:
     var tokenize = CountVectorizer(
         token_pattern="(?x) # enable ASCII classes\n (?a) ([\\w# ] +?) \\s* :",
@@ -624,6 +643,7 @@ def main() raises:
     test_fixed_token_group_repetition()
     test_bounded_group_repetition()
     test_unbounded_group_repetition()
+    test_token_pattern_lookahead()
     test_verbose_token_patterns()
     test_scoped_token_pattern_flags()
     test_position_assertions()

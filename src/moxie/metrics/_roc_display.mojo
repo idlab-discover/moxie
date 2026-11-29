@@ -101,7 +101,7 @@ def _binary_display_response[E: ClassifierClasses, Label: _Label](
     return _BinaryDisplayResponse(scores^, positive^, name.copy().or_else(String(info.base_name())))
 
 
-def _binary_curve_axes(
+def _curve_frame(
     title: String, clip_id: String, x_label: String, y_label: String,
     pos_label: Optional[String], despine: Bool,
 ) -> String:
@@ -118,6 +118,14 @@ def _binary_curve_axes(
     svg += '<path d="M66 24V344H386" fill="none" stroke="#334155"/>'
     if not despine:
         svg += '<path d="M66 24H386V344" fill="none" stroke="#334155"/>'
+    return svg^
+
+
+def _binary_curve_axes(
+    title: String, clip_id: String, x_label: String, y_label: String,
+    pos_label: Optional[String], despine: Bool,
+) -> String:
+    var svg = _curve_frame(title, clip_id, x_label, y_label, pos_label, despine)
     for tick in range(6):
         var x = 66 + tick * 64
         var y = 344 - tick * 64

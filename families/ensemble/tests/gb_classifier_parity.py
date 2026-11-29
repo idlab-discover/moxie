@@ -28,16 +28,30 @@ class Case:
     warm: int = 0
     features: bool = False
     zero: bool = False
+    stop: int = -1
 
     def fixture(self):
         fields = [self.loss, *self.X.shape, self.stages, self.seed, self.mode,
-                  int(self.weight is not None), self.warm, int(self.features), int(self.zero)]
+                  int(self.weight is not None), self.warm, int(self.features), int(self.zero), self.stop]
         for array in (self.X, self.y, self.weight):
             if array is not None:
                 fields.extend(np.asarray(array, dtype=np.float64).ravel().view(np.int64))
         return " ".join(map(str, fields))
 
     def reference(self):
+        calls = []
+
+        def monitor(iteration, estimator, state):
+            has_oob = estimator.subsample < 1
+            calls.append((
+                iteration, estimator.train_score_[iteration],
+                estimator.oob_scores_[iteration] if has_oob else None,
+                estimator.oob_improvement_[iteration] if has_oob else None,
+                state["raw_predictions"].copy(), state["sample_mask"].copy(),
+            ))
+            return iteration == self.stop
+
+        callback = monitor if self.stop >= 0 else None
         model = GradientBoostingClassifier(
             loss=self.loss, n_estimators=self.warm or self.stages,
             learning_rate=0.25, max_depth=2, random_state=self.seed,
@@ -49,15 +63,26 @@ class Case:
             min_samples_leaf=0.1 if self.features else 1,
             init="zero" if self.zero else None,
         )
-        model.fit(self.X, self.y, sample_weight=self.weight)
+        model.fit(
+            self.X, self.y, sample_weight=self.weight, monitor=None if self.warm else callback,
+        )
         if self.warm:
             model.set_params(n_estimators=self.stages).fit(
-                self.X, self.y, sample_weight=self.weight
+                self.X, self.y, sample_weight=self.weight, monitor=callback,
             )
-        return model
+        return model, calls
 
 
 def cases():
+    rng = np.random.default_rng(50)
+    X = rng.normal(size=(65, 3))
+    signal = 2 * X[:, 0] - 3 * X[:, 2] + rng.normal(size=len(X))
+    weight = rng.uniform(0.5, 2.0, len(X))
+    for n_classes in (2, 3):
+        y = np.digitize(signal, np.linspace(-1.5, 1.5, n_classes + 1)[1:-1])
+        for mode, warm, stop in ((0, 0, 0), (1, 0, 2), (1, 2, 4), (2, 0, 99), (3, 0, 1)):
+            yield Case("log_loss", X, y, weight, 8, 50, mode, warm=warm, stop=stop)
+
     for seed in (4, 29, 71):
         rng = np.random.default_rng(seed)
         X = rng.normal(size=(81, 5))
@@ -84,7 +109,18 @@ def floats(lines, count):
 
 
 def compare(case, lines):
-    model = case.reference()
+    model, calls = case.reference()
+    for iteration, train_score, oob_score, improvement, raw, mask in calls:
+        stage, train_bits, has_oob, score_bits, has_improvement, improvement_bits, size, rows = map(
+            int, next(lines).split()
+        )
+        assert stage == iteration
+        assert bool(has_oob) == bool(has_improvement) == (oob_score is not None)
+        assert (size, rows) == (raw.size, mask.size)
+        stats = np.array([train_bits, score_bits, improvement_bits], dtype=np.int64).view(np.float64)
+        assert_allclose(stats, [train_score, oob_score or 0.0, improvement or 0.0], rtol=1e-12, atol=1e-12)
+        assert_allclose(floats(lines, size), raw.ravel(), rtol=1e-12, atol=1e-12)
+        assert_array_equal(np.fromiter((int(next(lines)) for _ in range(rows)), dtype=bool), mask)
     n, p = case.X.shape
     oob = getattr(model, "oob_scores_", np.empty(0))
     stages, n_features, max_features, trees_per_stage, n_oob = map(int, next(lines).split())
@@ -214,13 +250,14 @@ def main():
         except Exception as exc:
             raise AssertionError(
                 f"{case.loss} seed={case.seed} mode={case.mode} weighted={case.weight is not None}"
-                f" warm={case.warm} features={case.features} zero={case.zero}"
+                f" warm={case.warm} features={case.features} zero={case.zero} stop={case.stop}"
             ) from exc
         matched += n_matched
         leaves += n_leaves
         values += n_values
         maximum = max(maximum, error)
     assert next(lines, None) is None
+    print(f"PASS {sum(case.stop >= 0 for case in fixtures)} pinned-reference monitor traces")
     print(f"PASS {len(fixtures)} cases, {matched:,}/{leaves:,} exact leaves and {values:,} floating comparisons"
           f" (maximum absolute difference {maximum:.3g})")
 

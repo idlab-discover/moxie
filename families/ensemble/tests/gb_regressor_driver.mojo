@@ -1,7 +1,7 @@
 from std.memory import bitcast
 from std.sys import argv
 
-from moxie.ensemble import GradientBoostingRegressor
+from moxie.ensemble import GradientBoostingRegressor, GradientBoostingStage
 from numojo import NDArray, Shape
 
 from hgb_losses_driver import read_values
@@ -25,7 +25,8 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
     var warm = atol(String(fields[7]))
     var features = atol(String(fields[8]))
     var zero = atol(String(fields[9])) != 0
-    var offset = 10
+    var stop = atol(String(fields[10]))
+    var offset = 11
 
     var X = Values(Shape(n, p))
     var y = Values(Shape(n))
@@ -57,10 +58,29 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         params.min_samples_leaf = Float64(0.1)
     if zero:
         params.init = String("zero")
-    _ = model.set_params(params).fit(X, y, weights.copy())
+    def monitor(stage: GradientBoostingStage, raw: Values, in_bag: List[Bool]) {imm stop} -> Bool:
+        print(
+            stage.iteration, bitcast[DType.int64](stage.train_score),
+            Int(Bool(stage.oob_score)), bitcast[DType.int64](stage.oob_score.or_else(0.0)),
+            Int(Bool(stage.oob_improvement)), bitcast[DType.int64](stage.oob_improvement.or_else(0.0)),
+            raw.size, len(in_bag),
+        )
+        _emit(raw)
+        for selected in in_bag:
+            print(Int(selected))
+        return stage.iteration == stop
+
+    _ = model.set_params(params)
+    if stop >= 0 and not warm:
+        _ = model.fit(X, y, weights.copy(), monitor=monitor)
+    else:
+        _ = model.fit(X, y, weights.copy())
     if warm:
-        params.n_estimators = stages
-        _ = model.set_params(params).fit(X, y, weights.copy())
+        _ = model.set_params(n_estimators=stages)
+        if stop >= 0:
+            _ = model.fit(X, y, weights.copy(), monitor=monitor)
+        else:
+            _ = model.fit(X, y, weights.copy())
 
     print(
         model.n_estimators_,

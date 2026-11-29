@@ -1,9 +1,9 @@
 from std.math import inf, nan
-from std.testing import TestSuite, assert_equal, assert_false, assert_raises
+from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
 from moxie._labels import StringTarget
 from moxie.base import clone
-from moxie.ensemble import GradientBoostingClassifier
+from moxie.ensemble import GradientBoostingClassifier, GradientBoostingStage
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, Shape, Strides, full
@@ -109,6 +109,45 @@ def test_invalid_inputs_and_column_target() raises:
     y.unsafe_set(0, 2.0)
     with assert_raises(contains="only supported for binary classification"):
         _ = model.fit(X, y)
+
+
+def test_monitor_sees_completed_multiclass_stage() raises:
+    var X = Values(Shape(12, 1))
+    var y = Values(Shape(12))
+    for i in range(12):
+        X.unsafe_set(i, Float64(i))
+        y.unsafe_set(i, Float64(i // 4))
+    var model = GradientBoostingClassifier(n_estimators=6, random_state=7)
+    var calls = 0
+
+    def monitor(stage: GradientBoostingStage, raw: Values, in_bag: List[Bool]) raises {mut calls} -> Bool:
+        assert_equal(stage.iteration, 0)
+        assert_true(stage.train_score > 0.0)
+        assert_false(Bool(stage.oob_score))
+        assert_false(Bool(stage.oob_improvement))
+        assert_equal(raw.ndim, 2)
+        assert_equal(raw.shape[0], 12)
+        assert_equal(raw.shape[1], 3)
+        for selected in in_bag:
+            assert_true(selected)
+        calls += 1
+        return True
+
+    _ = model.fit(X, y, monitor=monitor)
+    assert_equal(calls, 1)
+    assert_equal(model.get_params().n_estimators, 6)
+    assert_equal(len(model), 1)
+    assert_equal(model.n_trees_per_iteration_, 3)
+    assert_equal(len(model.staged_predict_proba(X)), 1)
+
+    def fail(stage: GradientBoostingStage, raw: Values, in_bag: List[Bool]) raises -> Bool:
+        raise Error("monitor failed")
+
+    with assert_raises(contains="monitor failed"):
+        _ = model.fit(X, y, monitor=fail)
+    assert_equal(len(model), 1)
+    _ = model.fit(X, y)
+    assert_equal(len(model), 6)
 
 
 def main() raises:

@@ -25,6 +25,33 @@ comptime _Init = Variant[NoneType, String]
 
 
 @fieldwise_init
+struct GradientBoostingStage(Copyable, Movable):
+    """Metrics for a completed stage passed to a fit monitor."""
+
+    var iteration: Int
+    """Zero-based stage index, including any previously fitted stages."""
+
+    var train_score: Float64
+    """Loss on the in-bag training samples."""
+
+    var oob_score: Optional[Float64]
+    """Loss on the out-of-bag samples when subsampling is active."""
+
+    var oob_improvement: Optional[Float64]
+    """Decrease in out-of-bag loss when subsampling is active."""
+
+
+comptime GradientBoostingMonitor = def(
+    GradientBoostingStage, Values, List[Bool],
+) raises -> Bool
+"""Receive the stage metrics, raw training predictions, and in-bag mask."""
+
+
+def _keep_boosting(stage: GradientBoostingStage, raw: Values, in_bag: List[Bool]) -> Bool:
+    return False
+
+
+@fieldwise_init
 struct GradientBoostingRegressorParams(Copyable, Movable):
     var loss: String
     var learning_rate: Float64
@@ -310,6 +337,33 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         var sample_weight: Optional[Self.SampleWeight],
     ) raises -> ref[self] Self:
+        return self._fit(X, y, sample_weight^, _keep_boosting)
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        *, monitor: F,
+    ) raises -> ref[self] Self:
+        """Fit with a callback that returns True to stop after the current stage."""
+        return self._fit(X, y, None, monitor)
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        *, sample_weight: Self.SampleWeight, monitor: F,
+    ) raises -> ref[self] Self:
+        return self._fit(X, y, Optional[Values](sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )), monitor)
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight], *, monitor: F,
+    ) raises -> ref[self] Self:
+        return self._fit(X, y, sample_weight^, monitor)
+
+    def _fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight], monitor: F,
+    ) raises -> ref[self] Self:
         ref params = self._params
         params._validate()
         if X.ndim != 2 or X.shape[1] == 0:
@@ -416,6 +470,12 @@ struct GradientBoostingRegressor[feature_dtype: DType = DType.float64](
                 state.improvement.append(state.improvement[stage % old_oob_count])
             if params.verbose > 1 or (params.verbose == 1 and (stage < 10 or (stage + 1) % 10 == 0)):
                 print("Iteration", stage + 1, "training loss", state.train[stage])
+            if monitor(GradientBoostingStage(
+                stage, state.train[stage],
+                Optional(state.oob[stage]) if do_oob else None,
+                Optional(state.improvement[stage]) if do_oob else None,
+            ), raw, mask):
+                break
             if patience > 0:
                 # sklearn's validation generator starts at its first tree even on continuation.
                 raw_val = _advance(raw_val, state.trees[stage - begin], X_val, params.learning_rate)

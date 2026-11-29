@@ -1,7 +1,7 @@
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
 from moxie.base import clone
-from moxie.ensemble import GradientBoostingRegressor
+from moxie.ensemble import GradientBoostingRegressor, GradientBoostingStage
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, Shape, Strides, full
@@ -140,6 +140,54 @@ def test_float64_pipeline() raises:
     for i in range(expected.size):
         assert_equal(expected.unsafe_get(i), predicted.unsafe_get(i))
     assert_true(pipeline.score(X, y) > 0.0)
+
+
+def test_monitor_stops_and_preserves_warm_fit_on_error() raises:
+    var X = Values(Shape(12, 1))
+    var y = Values(Shape(12))
+    for i in range(12):
+        X.unsafe_set(i, Float64(i))
+        y.unsafe_set(i, Float64(i))
+    var weights = full[DType.float64](Shape(12), 2.0)
+    var model = GradientBoostingRegressor(
+        n_estimators=6, warm_start=True, subsample=0.75, random_state=7,
+    )
+    var calls = 0
+
+    def monitor(stage: GradientBoostingStage, raw: Values, in_bag: List[Bool]) raises {mut calls} -> Bool:
+        assert_equal(stage.iteration, calls)
+        assert_true(Bool(stage.oob_score))
+        assert_true(Bool(stage.oob_improvement))
+        assert_equal(raw.ndim, 1)
+        assert_equal(raw.size, 12)
+        assert_equal(len(in_bag), 12)
+        calls += 1
+        return calls == 2
+
+    _ = model.fit(X, y, monitor=monitor, sample_weight=weights)
+    assert_equal(calls, 2)
+    assert_equal(model.get_params().n_estimators, 6)
+    assert_equal(len(model), 2)
+    assert_equal(model.oob_scores_.size, 2)
+    var before = model.predict(X)
+
+    def fail(stage: GradientBoostingStage, raw: Values, in_bag: List[Bool]) raises -> Bool:
+        assert_equal(stage.iteration, 2)
+        raise Error("monitor failed")
+
+    with assert_raises(contains="monitor failed"):
+        _ = model.fit(X, y, monitor=fail)
+    assert_equal(len(model), 2)
+    var after = model.predict(X)
+    for i in range(before.size):
+        assert_equal(before.unsafe_get(i), after.unsafe_get(i))
+    _ = model.fit(X, y, sample_weight=weights)
+    var direct = GradientBoostingRegressor(n_estimators=6, subsample=0.75, random_state=7)
+    _ = direct.fit(X, y, sample_weight=weights)
+    var expected = direct.predict(X)
+    var continued = model.predict(X)
+    for i in range(expected.size):
+        assert_equal(expected.unsafe_get(i), continued.unsafe_get(i))
 
 
 def main() raises:

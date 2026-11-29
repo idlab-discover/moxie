@@ -48,7 +48,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
 
     Use codes 0/1 for class indicators or -1/+1 for signed margins. Input
     features, sample weights, decisions and probabilities use the component's
-    native types. The component is available as `estimator`.
+    native types. Boolean targets represent 0/1 as False/True.
+    The component is available as `estimator`.
     """
 
     comptime Params = Self.E.Params
@@ -72,6 +73,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime _uses_string_target = Self.E.Target == StringTarget
     comptime _uses_string_labels = Self._uses_string_target or Self.E.Target == List[String]
     comptime _array_dtype = (
+        DType.bool if Self.E.Target == nm.NDArray[DType.bool] else
         DType.int8 if Self.E.Target == nm.NDArray[DType.int8] else
         DType.int16 if Self.E.Target == nm.NDArray[DType.int16] else
         DType.int32 if Self.E.Target == nm.NDArray[DType.int32] else
@@ -99,7 +101,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         ), (
             "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], "
             "List[Float64], List[String], List[moxie.dummy.Label], StringTarget, "
-            "or NDArray targets with signed integer, Float32, or Float64 labels"
+            "or NDArray targets with Boolean, signed integer, Float32, or Float64 labels"
         )
         comptime assert Self.E.Prediction == Self.E.Target, (
             "BinaryAdapter requires prediction and target types to match"
@@ -142,10 +144,14 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
 
     @staticmethod
     def _check_input_code(code: Int64, mut signed: Bool, mut zero: Bool) raises:
-        signed = signed or code == -1
-        zero = zero or code == 0
-        if code < -1 or code > 1 or (signed and zero):
-            raise Error("ValueError: expected binary codes 0/1 or -1/+1")
+        comptime if Self._array_dtype == DType.bool:
+            if code != 0 and code != 1:
+                raise Error("ValueError: Boolean component targets require binary codes 0/1")
+        else:
+            signed = signed or code == -1
+            zero = zero or code == 0
+            if code < -1 or code > 1 or (signed and zero):
+                raise Error("ValueError: expected binary codes 0/1 or -1/+1")
 
     @staticmethod
     def _native_list_target(y: Self.Target) raises -> Self._NativeTarget:

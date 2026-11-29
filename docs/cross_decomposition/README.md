@@ -46,9 +46,11 @@ PLSRegression uses mode A and regression deflation. PLSCanonical uses mode A
 and canonical deflation, with NIPALS or SVD. CCA uses mode B and canonical
 deflation. PLSSVD takes one SVD of centered/scaled cross covariance. All four
 share centering/scaling and the PLS engine. PLSRegression, PLSCanonical and
-CCA expose structured `fit_warnings` and a typed request for score weights.
+CCA expose structured `fit_warnings` and typed requests for score weights
+and inference `copy` metadata.
 All four retain feature names from [named dense inputs](#named-dense-inputs).
-Pandas output and automatic metadata forwarding require shared support.
+Pandas output and automatic forwarding of inference copy requests require
+shared support.
 The native estimators accept dense inputs and use
 the native model container for persistence.
 
@@ -84,8 +86,9 @@ store the formatted diagnostics and reconstruct the warning records on load.
 Positional PLS and CCA archives with an explicit score-weight request use
 schema version 2. Positional archives with the default unset request use version
 1, as does positional PLSSVD. Fitted names use schema version 3 for PLS and CCA
-and version 2 for PLSSVD. Loading an older archive gives an estimator with no
-fitted names.
+and version 2 for PLSSVD. PLS and CCA archives with a transform or predict
+copy request use version 4, including when fitted names or a score request
+are also present. Loading versions 1–3 leaves both copy requests unset.
 
 ## Named dense inputs
 

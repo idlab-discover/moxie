@@ -274,11 +274,21 @@ def reference(module, case, perturb=0.0):
                 assert score_params["sample_weight"] is case["w"]
         result["score"] = np.array([est.score(Xt, yt, **score_params)])
         result["names"] = ",".join(est.get_feature_names_out())
+        with config_context(enable_metadata_routing=True):
+            est.set_transform_request(copy="projection_copy").set_predict_request(copy=True)
+            requests = est.get_metadata_routing()
+            transform_params = requests.transform._route_params(
+                {"projection_copy": False}, parent="parity", caller="transform"
+            )
+            predict_params = requests.predict._route_params(
+                {"copy": False}, parent="parity", caller="predict"
+            )
+            assert transform_params == predict_params == {"copy": False}
         Xc = Xt.copy()
-        result["transform_inplace"] = est.transform(Xc, copy=False)
+        result["transform_inplace"] = est.transform(Xc, **transform_params)
         result["transform_inplace_X"] = Xc
         Xp = Xt.copy()
-        result["predict_inplace"] = est.predict(Xp, copy=False)
+        result["predict_inplace"] = est.predict(Xp, **predict_params)
         result["predict_inplace_X"] = Xp
         Xw, yw = X.copy(), y.copy()
         result["fit_transform_x"], result["fit_transform_y"] = cls(**params).fit_transform(Xw, yw)

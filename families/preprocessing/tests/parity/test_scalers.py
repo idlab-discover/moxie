@@ -348,6 +348,98 @@ emit("reset", reset[Array])
     expect(tag, 'reset', fresh.transform(pd.DataFrame(query, columns=names)
                                          if pd is not None else query), dtype=dt)
 
+# The other scalers select both containers for positional and named inputs.
+for dt in (np.float32, np.float64):
+    for scaler in (P.MinMaxScaler, P.MaxAbsScaler, P.RobustScaler):
+        name = scaler.__name__
+        tag = f'{name}_selected_output_{dt.__name__}'
+        X = np.array([[0, 10], [2, 6], [5, np.nan], [9, -3]], dtype=dt)
+        query = np.array([[7, 0], [-3, 12]], dtype=dt)
+        names = ['mass', 'height']
+        d.case(tag, f'''
+comptime Array = NDArray[{MOJO[dt]}]
+comptime Table = ColumnTable[{MOJO[dt]}]
+var X = {d.input(X)}
+var query = {d.input(query)}
+var model = {name}[{MOJO[dt]}](copy=False)
+try:
+    _ = model.transform_output(query)
+except error:
+    emit_error("unfitted", error)
+var default_fit = model.fit_transform_output(X)
+emit("default_fit", default_fit[Array])
+var positional_test = model.set_output(transform="table").set_output().transform_output(query)
+try:
+    _ = model.set_output(transform="pandas")
+except error:
+    emit_error("unsupported_mode", error)
+emit("positional_test", positional_test[Table].values())
+emit_names("positional_names", positional_test[Table].schema().names)
+var fresh = clone(model)
+emit_int("clone_fitted", Int(fresh.__sklearn_is_fitted__()))
+var input_table = Table(X, ["mass", "height"])
+var query_table = Table(query, ["mass", "height"])
+var named_fit = fresh.fit_transform_output(input_table)
+emit("named_fit", named_fit[Table].values())
+emit_names("named_fit_names", named_fit[Table].schema().names)
+_ = fresh.set_output()
+var mixed = Table(X, ["mass", "height"])
+mixed.add_strings("label", ["a", "b", "c", "d"])
+try:
+    _ = fresh.fit_transform_output(mixed)
+except error:
+    emit_error("mixed", error)
+var reordered = Table(query, ["height", "mass"])
+try:
+    _ = fresh.transform_output(reordered)
+except error:
+    emit_error("reordered_table", error)
+var named_test = fresh.transform_output(query_table)
+emit("named_test", named_test[Table].values())
+emit_names("named_test_names", named_test[Table].schema().names)
+var copied = fresh.copy()
+_ = fresh.set_output(transform="default")
+emit_int("copy_kept_table", Int(copied.transform_output(query_table).isa[Table]()))
+try:
+    _ = fresh.transform_output(reordered)
+except error:
+    emit_error("reordered_default", error)
+var reset_fit = fresh.fit_transform_output(input_table)
+emit("reset_fit", reset_fit[Array])
+var reset_test = fresh.transform_output(query_table)
+emit("reset_test", reset_test[Array])
+emit("borrowed_input", X)
+''')
+        ref = scaler()
+        expect(tag, 'unfitted', 'NotFittedError', 'error')
+        expect(tag, 'unsupported_mode', 'ValueError', 'error')
+        expect(tag, 'clone_fitted', 0, 'int')
+        expect(tag, 'copy_kept_table', 1, 'int')
+        expect(tag, 'mixed', 'mixed ColumnTable', 'error')
+        for key in ('reordered_table', 'reordered_default'):
+            expect(tag, key, 'feature names must match', 'error')
+        expect(tag, 'borrowed_input', X, dtype=dt)
+        expect(tag, 'default_fit', ref.fit_transform(X), dtype=dt)
+        if pd is not None:
+            ref.set_output(transform='pandas')
+        positional_test = ref.transform(query)
+        expect(tag, 'positional_test', np.asarray(positional_test), dtype=dt)
+        expect(tag, 'positional_names', list(positional_test.columns) if pd is not None
+               else list(ref.get_feature_names_out()), 'names')
+        fresh = clone(ref)
+        named_input = pd.DataFrame(X, columns=names) if pd is not None else X
+        named_query = pd.DataFrame(query, columns=names) if pd is not None else query
+        named_fit = fresh.fit_transform(named_input)
+        fresh.set_output()
+        named_test = fresh.transform(named_query)
+        for key, result in [('named_fit', named_fit), ('named_test', named_test)]:
+            expect(tag, key, np.asarray(result), dtype=dt)
+            expect(tag, key + '_names', list(result.columns) if pd is not None
+                   else list(fresh.get_feature_names_out(names)), 'names')
+        fresh.set_output(transform='default')
+        expect(tag, 'reset_fit', fresh.fit_transform(named_input), dtype=dt)
+        expect(tag, 'reset_test', fresh.transform(named_query), dtype=dt)
+
 # Resolve independently named weights at the parent boundary, then fit a clone.
 for dt in (np.float32, np.float64):
     tag = f'std_routed_weights_{dt.__name__}'

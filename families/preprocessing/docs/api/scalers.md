@@ -85,13 +85,13 @@ The table constructor copies the scaled matrix into owned table storage.
 
 ### Runtime output selection
 
-`StandardScaler` implements `ConfigurableTransformOutput`. Select an owned
+All four scalers implement `ConfigurableTransformOutput`. Select an owned
 native table with `set_output(transform="table")`. The default mode returns an
 owned `NDArray`, and `transform=None` preserves the current setting. An unfitted
 clone retains the setting, as does a refit. `transform_output` and
 `fit_transform_output` return `Variant[NDArray[dtype], ColumnTable[dtype]]`.
-Both methods accept arrays and homogeneous numeric tables. Positional
-`fit_transform_output` also accepts `sample_weight=weights`.
+Both methods accept arrays and homogeneous numeric tables. StandardScaler
+also accepts `sample_weight=weights` with positional `fit_transform_output`.
 
 ```mojo
 var scaler = StandardScaler()

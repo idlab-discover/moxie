@@ -60,23 +60,40 @@ Parallel feature evaluation uses native MAX CPU threads. With the same seed and
 input it preserves column order, scores, random-state advancement and
 `copy=False` updates. If several columns fail, the first failing column in
 input order determines the reported error. Integer digamma terms are evaluated
-using harmonic numbers: Euler's constant cancels from the MI formulas. Scaling
-uses the approved shared reductions; Float32 intermediate accumulation is
-widened and may differ in low bits from NumPy. Discontinuous neighbor counts
-mean numerically indistinguishable ties need not yield identical estimates on
-all extreme inputs.
+using harmonic numbers because Euler's constant cancels from the MI formulas.
+Scaling reuses the preprocessing family's NumPy-order pairwise sum in the
+feature or target working dtype. Neighbor counts change discontinuously at
+ties, so the tested agreement does not establish parity on all extreme inputs.
 
-Nearest/radius queries consume the neighbors family's live native query engine,
-including its spatial-tree imports. Shared RNG and neighbor modules consume
-the declared mojo-linalg owner through their SVD/covariance support; MI does not call those solvers. There is no tree-search backend or speed
-claim. The algorithm has quadratic sample-count cost; this implementation is
-intended for correctness and moderate data sizes. Sparse inputs remain explicitly
-deferred; `auto` never silently densifies them.
+Nearest/radius queries use the neighbors family's native spatial-tree and
+brute-force engines. For a mixed continuous/discrete score, the reference's
+Euclidean self-query switches to brute force when the local neighbor count
+reaches half the label count rounded down. Moxie supplies that branch with a
+one-dimensional metric that evaluates the reference's squared-distance
+expression in the same order. The ordinary Euclidean metric and Numax dot
+product do not specify that order. Its rounding matters because the radius is
+moved one representable step toward zero before counting marginal neighbors.
+For Float32 regression targets, the brute-force query ranks squared distances
+in Float64 and computes their square roots in Float32 before the radius step.
+The metric reuses the streaming top-k query and avoids a pairwise distance
+matrix. The measured scores can therefore depend on the reference build's
+floating-point behavior at the neighbor boundary. This implementation targets
+moderate data sizes. Sparse inputs remain explicitly deferred.
 
-The MI parity harness checks exact serial and parallel agreement, then compares
-against unchanged estimator functions from scikit-learn revision
-`4358542a1bd39af2e7e1cbace8b9fed067473c5b`, supplying independent SciPy distance
-queries and NumPy scaling.
+The MI parity harness checks exact serial and parallel agreement, then calls
+the public estimators from an installed build of scikit-learn revision
+`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. It verifies the installed Python
+sources for mutual information, nearest neighbors and scaling against the
+pinned checkout. Run the check from the repository root with the locked Mojo
+environment after assembling the live dependencies. The existing
+`ensemble-prepare-oracle` task builds the pinned scikit-learn wheel.
+
+```sh
+oracle_site="$(families/ensemble/builds/oracle-env/bin/python -c 'import site; print(site.getsitepackages()[0])')"
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH="$oracle_site" \
+  python -u tests/feature_selection/parity_mutual_info.py
+```
+
 It compares classification/regression, all three estimator paths, neighbor
 counts, Float32/Float64, ties, constants, singleton labels, mixed masks, negative
 strides, independently typed targets and `copy=False` buffers. Bounded-fixture

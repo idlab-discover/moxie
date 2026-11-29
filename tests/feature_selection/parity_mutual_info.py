@@ -1,10 +1,5 @@
-"""Check exact serial/parallel agreement and pinned sklearn MI bodies.
-
-The estimator bodies run unchanged. SciPy cdist supplies distances, NumPy supplies validation
-and scaling, and a contingency table supplies the discrete MI oracle. Native
-validation and selector contracts are exercised separately in Mojo.
-"""
-import ast
+"""Check public mutual-information scores against the pinned sklearn build."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -12,87 +7,30 @@ import sys
 import warnings
 
 import numpy as np
-from scipy.special import digamma
-from scipy.spatial.distance import cdist
+import sklearn
+from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
 
 ROOT = Path(__file__).resolve().parents[2]
-REFERENCE = ROOT.parent / 'scikit-learn'
-REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
-sys.path.insert(0, str(ROOT / 'tools'))
-import feature_selection_checks as check
-
-
-class Neighbors:
-    def __init__(self, n_neighbors=3, metric='euclidean'):
-        self.k, self.metric = n_neighbors, metric
-
-    def fit(self, x):
-        self.x = x
-        return self
-
-    def set_params(self, n_neighbors):
-        self.k = n_neighbors
-
-    def kneighbors(self):
-        distances = cdist(self.x, self.x, metric=self.metric)
-        np.fill_diagonal(distances, np.inf)
-        if self.k >= len(self.x):
-            raise ValueError('too many neighbors')
-        indices = np.argsort(distances, axis=1, kind='stable')[:, :self.k]
-        return np.take_along_axis(distances, indices, axis=1), indices
-
-
-class Tree:
-    def __init__(self, x, metric='euclidean'):
-        if not len(x):
-            raise ValueError('empty tree')
-        self.x, self.metric = x, metric
-
-    def query_radius(self, x, radius, **kwargs):
-        return (cdist(x, self.x, metric=self.metric) <= radius[:, None]).sum(axis=1)
-
-
-def discrete_mi(x, y):
-    _, a = np.unique(x, return_inverse=True)
-    _, b = np.unique(y, return_inverse=True)
-    table = np.zeros((a.max()+1, b.max()+1))
-    np.add.at(table, (a, b), 1)
-    i, j = np.nonzero(table)
-    counts = table[i, j]
-    return np.maximum(0, np.sum(counts / len(x) * np.log(counts * len(x) / (table.sum(1)[i] * table.sum(0)[j]))))
-
-
-def scale(x, with_mean=False, copy=True):
-    x = np.array(x, copy=True)
-    sd = np.std(x, axis=0)
-    if sd.ndim == 0:
-        if sd == 0:
-            sd = 1
-    else:
-        sd[sd < 10 * np.finfo(sd.dtype).eps] = 1
-    x /= sd
-    return x
+sys.path[:0] = [str(ROOT / path) for path in ("tools", "families/linear_model/tools")]
+from compiler_limits import compiler_command
+from parity_io import REVISION, verify_reference
 
 
 def oracle():
-    assert subprocess.check_output(['git', '-C', REFERENCE, 'rev-parse', 'HEAD'], text=True).strip() == REVISION
-    source = REFERENCE / 'sklearn/feature_selection/_mutual_info.py'
-    assert not subprocess.check_output(['git', '-C', REFERENCE, 'diff', 'HEAD', '--', source], text=True)
-    nodes = [node for node in ast.parse(source.read_text()).body if isinstance(node, ast.FunctionDef)]
-    for node in nodes:
-        node.decorator_list = []
-    namespace = dict(np=np, digamma=digamma, NearestNeighbors=Neighbors, KDTree=Tree,
-                     mutual_info_score=discrete_mi, scale=scale, issparse=lambda x: False,
-                     check_X_y=lambda x, y, **kw: (x, y), check_array=lambda x, **kw: np.asarray(x),
-                     check_classification_targets=lambda y: None,
-                     check_random_state=lambda seed: np.random.RandomState(seed),
-                     delayed=lambda fn: fn, Parallel=lambda **kw: list)
-    exec(compile(ast.Module(nodes, type_ignores=[]), str(source), 'exec'), namespace)
-    return namespace
+    sources = verify_reference([
+        "sklearn/feature_selection/_mutual_info.py",
+        "sklearn/neighbors/_base.py",
+        "sklearn/preprocessing/_data.py",
+    ])
+    installed = Path(sklearn.__file__).resolve().parents[1]
+    for path, expected_hash in sources.items():
+        actual_hash = hashlib.sha256((installed / path).read_bytes()).hexdigest()
+        assert actual_hash == expected_hash, f"{path} differs from scikit-learn {REVISION}"
+    return {"mutual_info_classif": mutual_info_classif, "mutual_info_regression": mutual_info_regression}
 
 
 def main():
-    namespace = oracle()
+    scorers = oracle()
     generator = np.random.RandomState(1729)
     cases = []
     for dtype in [np.float32, np.float64]:
@@ -156,7 +94,7 @@ def main():
         with warnings.catch_warnings():
             warnings.simplefilter('ignore')
             reference_x = x.copy()
-            scores = namespace[f'mutual_info_{task}'](reference_x, y.copy(), discrete_features=discrete, n_neighbors=k, random_state=42, copy=False)
+            scores = scorers[f"mutual_info_{task}"](reference_x, y.copy(), discrete_features=discrete, n_neighbors=k, random_state=42, copy=False)
         if task == 'regression' and k == 3 and discrete == 'auto':
             values = ', '.join(repr(float(v)) for v in y)
             body += [
@@ -174,9 +112,13 @@ def main():
             expected.append(float(scores[j]))
             metadata.append((index, task, dt, 'score'))
         # Verify copy=False storage semantics as well as seeded jitter itself.
+        body.extend([
+            '    for i in range(x.shape[0]):',
+            '        for j in range(x.shape[1]):',
+            '            print(Float64(x.unsafe_get(i * Int(x.strides[0]) + j * Int(x.strides[1]))))',
+        ])
         for i in range(x.shape[0]):
             for j in range(x.shape[1]):
-                body.append(f'    print(Float64(x.unsafe_get({i} * Int(x.strides[0]) + {j} * Int(x.strides[1]))))')
                 expected.append(float(reference_x[i, j] if dt == 'float64' else x[i, j]))
                 metadata.append((index, task, dt, 'input'))
         bodies.append('\n'.join(body))
@@ -186,13 +128,16 @@ def main():
     main_body = ['def main() raises:', '    var jobs = 2 if argv()[1] == "parallel" else 1']
     main_body.extend(f'    case_{i}(jobs)' for i in range(len(cases)))
     source.write_text('\n\n'.join(header + bodies + ['\n'.join(main_body)]))
-    check.compile_file(ROOT, source, 'mutual-info-parity-run')
-    binary = ROOT / 'builds/mutual-info-parity-run'
-    serial = check.run(binary, 'serial', capture=True)
-    result = check.run(binary, 'parallel', capture=True)
-    assert result.stdout == serial.stdout, 'serial and parallel results differ'
-    (output / 'native.txt').write_text(result.stdout)
-    values = np.asarray([float(line) for line in result.stdout.splitlines()])
+    binary = output / 'parity'
+    subprocess.run(compiler_command([
+        "mojo", "build", "-O1",
+        "-I", ROOT / "builds/deps", source, "-o", binary,
+    ]), check=True)
+    serial = subprocess.check_output([binary, 'serial'], text=True)
+    parallel = subprocess.check_output([binary, 'parallel'], text=True)
+    assert parallel == serial, 'serial and parallel results differ'
+    (output / 'native.txt').write_text(serial)
+    values = np.asarray([float(line) for line in serial.splitlines()])
     assert len(values) == len(expected), (len(values), len(expected))
     failures = []
     for got, want, meta in zip(values, expected, metadata):

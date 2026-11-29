@@ -450,6 +450,25 @@
       "path": "../../../.."
     },
     {
+      "assets": {
+        "licenses/preprocessing-scipy.txt": "families/preprocessing/LICENSES/scipy.txt",
+        "licenses/preprocessing-numpy.txt": "families/preprocessing/LICENSES/numpy.txt"
+      },
+      "exports": {
+        "packages": {
+          "moxie.preprocessing": {}
+        },
+        "schema": 1
+      },
+      "id": "preprocessing",
+      "modules": {
+        "moxie.preprocessing._special_math": {
+          "file": "src/moxie/preprocessing/_special_math.mojo"
+        }
+      },
+      "path": "../../../.."
+    },
+    {
       "assets": {},
       "exports": {
         "packages": {},

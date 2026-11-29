@@ -11,9 +11,9 @@ from moxie.calibration import (
 )
 from moxie.base import ClassifierClasses
 from moxie.model_selection import (
-    ErrorPolicy, GridSearchCV, KFold, ParameterGrid, RandomizedSearchCV,
+    ErrorPolicy, GridSearchCV, IndexArray, KFold, ParameterGrid, RandomizedSearchCV,
     RoutedSearchScoringAdapter,
-    StratifiedKFold, encode_prediction_target,
+    StratifiedKFold,
     cross_val_predict, cross_val_score, learning_curve, select_rows, validation_curve,
 )
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
@@ -24,7 +24,7 @@ comptime Array = NDArray[DType.float64]
 def main() raises:
     var n = 30
     var X = Array(Shape(n, 2))
-    var y = Array(Shape(n))
+    var y = Array(Shape(n, 1))
     var calibration = Array(Shape(n))
     var scoring = Array(Shape(n))
     var training_backing = Array(Shape(2 * n))
@@ -35,24 +35,24 @@ def main() raises:
         var label = i % 3
         X[Item(i, 0)] = Float64(2 * label + i % 7)
         X[Item(i, 1)] = Float64(i % 5 - label)
-        y[Item(i)] = Float64(5 * label - 7)
+        y[Item(i, 0)] = Float64(5 * label - 7)
         calibration[Item(i)] = Float64(1 + (i * 5) % 11)
         training[Item(i)] = Float64(1 + (i * 2) % 7)
         scoring[Item(i)] = Float64(1 + (i * 7) % 13)
 
     check_float_labels(X, y, calibration, training, scoring)
-    check_strings(X, calibration, training, scoring)
-    var integer_labels = NDArray[DType.int64](Shape(n))
+    check_strings(X, calibration, training, scoring, column=True)
+    var integer_labels = NDArray[DType.int64](Shape(n, 1))
     var list_labels = List[Int](capacity=n)
     var float_backing = NDArray[DType.float32](Shape(n * 2))
     var float_labels = float_backing.view_with_layout(
-        Shape(n), NDArrayStrides(-2), 2 * (n - 1),
+        Shape(n, 1), NDArrayStrides(-2, 1), 2 * (n - 1),
     )
     for i in range(n):
         var label = (1 << 54) + i % 3
-        integer_labels[Item(i)] = Int64(label)
+        integer_labels[Item(i, 0)] = Int64(label)
         list_labels.append(label)
-        float_labels[Item(i)] = Float32(5 * (i % 3) - 7)
+        float_labels[Item(i, 0)] = Float32(5 * (i % 3) - 7)
 
     var int_base = GaussianNB[NumericDomain[DType.int64]]()
     _ = int_base.set_fit_request(sample_weight="training_weight")
@@ -80,12 +80,12 @@ def main() raises:
     for i in range(n):
         for j in range(2):
             float_X[Item(i, j)] = Float32(X[Item(i, j)])
-    check_float_labels(float_X, y, calibration, training, scoring)
+    check_float_labels(float_X, y.reshape(Shape(n)), calibration, training, scoring)
     check_strings(float_X, calibration, training, scoring)
     var wide_label_base = GaussianNB[NumericDomain[DType.int64]]()
     _ = wide_label_base.set_fit_request(sample_weight="training_weight")
     check_numeric[run_search=True](
-        make_numeric_calibrator(wide_label_base^, cv=2), float_X, integer_labels,
+        make_numeric_calibrator(wide_label_base^, cv=2), float_X, integer_labels.reshape(Shape(n)),
         calibration, training, scoring,
     )
     var wide_list_base = GaussianNB()
@@ -115,6 +115,8 @@ def check_float_labels[feature_dtype: DType](
     }
 
     var prediction = cross_val_predict[Adapter](model, X, y, adapter, metadata=metadata)
+    assert_equal(prediction.ndim, 1)
+    assert_equal(adapter.split_target(y).ndim, 1)
     var folds = adapter.default_cv(X, y)
     var explicit = cross_val_predict[Adapter](
         model, X, y, adapter, cv=adapter.default_cv(X, y), metadata=metadata,
@@ -159,7 +161,7 @@ def check_float_labels[feature_dtype: DType](
         assert_equal(routed_scores[Item(fold_index)], score)
         print(scores[Item(fold_index)])
 
-    check_search[Adapter, randomized=True](model, X, y, adapter, all_weights)
+    check_search[Adapter, randomized=True](model, X, y, adapter, all_weights, adapter.split_target(y))
     var configuration = model.__sklearn_clone__()
     adapter.configure(configuration, {
         "cv": CalibrationSearchValue(3), "n_jobs": CalibrationSearchValue(1),
@@ -189,6 +191,8 @@ def check_float_labels[feature_dtype: DType](
         _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=short)
     with assert_raises(contains="expected a feature matrix and one label per row"):
         _ = cross_val_predict[Adapter](model, X, calibration.reshape(Shape(3, 10)), adapter, metadata=metadata)
+    with assert_raises(contains="one label per row"):
+        _ = adapter.split_target(Array(Shape(n, 0)))
     with assert_raises(contains="expected a feature matrix and one label per row"):
         _ = cross_val_predict[Adapter](
             model, NDArray[feature_dtype](Shape(n * 2)), y, adapter, metadata=metadata,
@@ -236,7 +240,7 @@ def check_numeric[
     for i in range(scores.size):
         print(scores[Item(i)])
     comptime if run_search:
-        check_search[Adapter](model, X, y, adapter, all_weights)
+        check_search[Adapter](model, X, y, adapter, all_weights, adapter.split_target(y))
     assert_false(model.__sklearn_is_fitted__())
 
     with assert_raises(contains="unexpected metadata"):
@@ -246,12 +250,13 @@ def check_numeric[
             model, X, y, adapter, metadata={"training_weight": Array(Shape(3))},
         )
     comptime if Adapter.Target == NDArray[label_dtype]:
-        ref labels = rebind[NDArray[label_dtype]](y)
-        var columns = labels.reshape(Shape(X.shape[0], 1))
-        with assert_raises(contains="expected one-dimensional numeric labels"):
+        var columns = NDArray[label_dtype](Shape(X.shape[0], 2))
+        with assert_raises(contains="one label per row"):
             _ = cross_val_predict[Adapter](
                 model, X, rebind[Adapter.Target](columns), adapter, metadata=fit_weights,
             )
+        with assert_raises(contains="one label per row"):
+            _ = adapter.split_target(rebind[Adapter.Target](columns))
     _ = model.set_fit_request(sample_weight=None)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = cross_val_score[Adapter](model, X, y, adapter, metadata=all_weights)
@@ -259,13 +264,14 @@ def check_numeric[
 
 def check_strings[feature_dtype: DType](
     X: NDArray[feature_dtype], calibration: Array, training: Array, scoring: Array,
+    *, column: Bool = False,
 ) raises:
     var n = X.shape[0]
     var names = ["éland", "ant", "yak"]
     var labels = List[String](capacity=n)
     for i in range(n):
         labels.append(names[i % 3].copy())
-    var y = StringTarget(labels)
+    var y = StringTarget(labels, n, 1) if column else StringTarget(labels)
     var base = GaussianNB[StringDomain]()
     _ = base.set_fit_request(sample_weight="training_weight")
     var model = CalibratedStringClassifierCV(base^, cv=2)
@@ -284,7 +290,7 @@ def check_strings[feature_dtype: DType](
     var resolved = cross_val_predict[Adapter](model, X, y, adapter, fit_metadata=fit_weights)
     var shuffled = cross_val_predict[Adapter](
         model, X, y, adapter,
-        cv=StratifiedKFold(3, shuffle=True, random_state=17), split_target=encode_prediction_target(y),
+        cv=StratifiedKFold(3, shuffle=True, random_state=17), split_target=adapter.split_target(y),
         metadata=metadata,
     )
     assert_equal(predicted.rank(), 1)
@@ -301,7 +307,7 @@ def check_strings[feature_dtype: DType](
     )
     for i in range(scores.size):
         print(scores[Item(i)])
-    check_search[Adapter](model, X, y, adapter, metadata)
+    check_search[Adapter](model, X, y, adapter, metadata, adapter.split_target(y))
 
     # One alias may feed both fit and score. Verify the score route retains it.
     _ = model.set_score_request(sample_weight="training_weight")
@@ -320,7 +326,9 @@ def check_strings[feature_dtype: DType](
             model, X, y, adapter, metadata={"training_weight": Array(Shape(3))},
         )
     with assert_raises(contains="expected a feature matrix and one label per row"):
-        _ = cross_val_predict[Adapter](model, X, StringTarget(labels, n, 1), adapter)
+        _ = cross_val_predict[Adapter](model, X, StringTarget(labels, n // 2, 2), adapter)
+    with assert_raises(contains="one label per row"):
+        _ = adapter.split_target(StringTarget([], n, 0))
     _ = model.set_score_request(sample_weight=None)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = cross_val_score[Adapter](model, X, y, adapter, metadata=shared)
@@ -331,7 +339,7 @@ def check_strings[feature_dtype: DType](
 
 def check_search[A: RoutedSearchScoringAdapter, *, randomized: Bool = False](
     model: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target, adapter: A,
-    weights: Dict[String, A.ScoringMetadataValue],
+    weights: Dict[String, A.ScoringMetadataValue], var split_target: IndexArray,
 ) raises where A.Value == CalibrationSearchValue and A.ScoringMetadataValue == Array:
     var methods: List[A.Value] = [
         rebind_var[A.Value](CalibrationSearchValue("sigmoid")),
@@ -406,7 +414,7 @@ def check_search[A: RoutedSearchScoringAdapter, *, randomized: Bool = False](
     )
     var split_scores = validation_curve[A](
         model, X, y, adapter, param_name="method", param_range=methods,
-        cv=splitter, metadata=weights, error_score=policy,
+        cv=splitter, split_target=split_target.copy(), metadata=weights, error_score=policy,
     )
     for candidate in range(scores[0].shape[0]):
         for fold in range(scores[0].shape[1]):
@@ -422,7 +430,7 @@ def check_search[A: RoutedSearchScoringAdapter, *, randomized: Bool = False](
         error_score=policy,
     )
     var shuffled = learning_curve[A](
-        model, X, y, adapter, cv=splitter, metadata=weights,
+        model, X, y, adapter, cv=splitter, split_target=split_target^, metadata=weights,
         train_sizes=train_sizes^, shuffle=True, random_state=31, return_times=True,
         error_score=policy,
     )

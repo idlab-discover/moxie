@@ -5,10 +5,11 @@ from io import StringIO
 from pathlib import Path
 import subprocess
 import sys
+import warnings
 
 import numpy as np
 from sklearn import config_context
-from sklearn.exceptions import UnsetMetadataPassedError
+from sklearn.exceptions import DataConversionWarning, UnsetMetadataPassedError
 from sklearn.utils import _metadata_requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -47,6 +48,9 @@ assert search._fit_and_score is selection._fit_and_score
 io.pinned_code(calibration.CalibratedClassifierCV.fit, calibration_path)
 io.pinned_code(gaussian_nb.fit, bayes_path)
 assert selection.check_cv is split.check_cv
+
+# The oracle accepts single columns and warns while flattening them.
+warnings.filterwarnings("ignore", message="A column-vector y was passed", category=DataConversionWarning)
 
 rows = np.arange(30)
 labels = rows % 3
@@ -148,6 +152,7 @@ score_count = 5
 offset = len(rows)
 native_scores = np.asarray(lines[offset : offset + score_count], dtype=np.float64)
 offset += score_count
+column_y = y.astype(np.float64)[:, None]
 
 with config_context(enable_metadata_routing=True):
     base = gaussian_nb().set_fit_request(sample_weight="training_weight")
@@ -162,18 +167,18 @@ with config_context(enable_metadata_routing=True):
             "params": params, "cv": split.KFold(3, shuffle=True, random_state=17),
         }),
     ):
-        expected = selection.cross_val_predict(model, X, y, **kwargs)
+        expected = selection.cross_val_predict(model, X, column_y, **kwargs)
         np.testing.assert_array_equal(native[:, column], expected)
-        print(f"PASS {name}: {len(expected)} out-of-fold predictions")
+        print(f"PASS Float64 column, {name}: {len(expected)} out-of-fold predictions")
 
     expected_scores = selection.cross_val_score(
-        model, X, y, params={**params, "scoring_weight": scoring_weights},
+        model, X, column_y, params={**params, "scoring_weight": scoring_weights},
         error_score="raise",
     )
     np.testing.assert_allclose(native_scores, expected_scores, atol=2e-15, rtol=0)
     error = np.max(np.abs(native_scores - expected_scores))
     print(f"PASS routed fit and score: {len(expected_scores)} outer fold scores, max error {error:.3g}")
-    offset = check_search(offset, "Float64", model, X, y, scoring_params, randomized=True)
+    offset = check_search(offset, "Float64 column", model, X, column_y, scoring_params, randomized=True)
     with np.testing.assert_raises_regex(TypeError, "unknown_weight"):
         selection.validation_curve(
             model, X, y, param_name="method", param_range=["isotonic"],
@@ -192,14 +197,15 @@ offset += len(rows)
 native_string_scores = np.asarray(lines[offset : offset + score_count], dtype=np.float64)
 offset += score_count
 string_y = np.array(["éland", "ant", "yak"])[labels]
+string_column = string_y[:, None]
 with config_context(enable_metadata_routing=True):
     for column, cv_kwargs in (
         (0, {}),
         (1, {"cv": split.StratifiedKFold(3, shuffle=True, random_state=17)}),
     ):
-        expected = selection.cross_val_predict(model, X, string_y, params=params, **cv_kwargs)
+        expected = selection.cross_val_predict(model, X, string_column, params=params, **cv_kwargs)
         np.testing.assert_array_equal(native_strings[:, column], expected)
-        print(f"PASS routed string labels ({column + 1}/2): {len(expected)} predictions")
+        print(f"PASS routed string column ({column + 1}/2): {len(expected)} predictions")
 
     unweighted = selection.cross_val_predict(model, X, string_y)
     assert np.any(native_strings[:, 0] != unweighted), "routing must change a string prediction"
@@ -214,21 +220,21 @@ with config_context(enable_metadata_routing=True):
     print("PASS string prediction fit requests reject score-only and unset keys")
 
     expected = selection.cross_val_score(
-        model, X, string_y, params={**params, "scoring_weight": scoring_weights},
+        model, X, string_column, params={**params, "scoring_weight": scoring_weights},
         error_score="raise",
     )
     np.testing.assert_allclose(native_string_scores, expected, atol=2e-15, rtol=0)
     error = np.max(np.abs(native_string_scores - expected))
     print(f"PASS routed string fit and score: {len(expected)} scores, max error {error:.3g}")
-    offset = check_search(offset, "string", model, X, string_y, scoring_params)
+    offset = check_search(offset, "string column", model, X, string_column, scoring_params)
 
 integer_y = (1 << 54) + labels
 with config_context(enable_metadata_routing=True):
     for name, numeric_y in (
-        ("Int64 array", integer_y.astype(np.int64)),
+        ("Int64 column", integer_y[:, None]),
         ("Int List", integer_y.tolist()),
-        ("Float32 array", y.astype(np.float32)),
-        ("Float64 array", y.astype(np.float64)),
+        ("Float32 column", column_y.astype(np.float32)),
+        ("Float64 column", column_y),
     ):
         # Parse integer predictions directly as int64 to preserve values above 2**53.
         dtype = np.asarray(numeric_y).dtype
@@ -249,7 +255,7 @@ with config_context(enable_metadata_routing=True):
         np.testing.assert_allclose(scores, expected, atol=2e-15, rtol=0)
         error = np.max(np.abs(scores - expected))
         print(f"PASS routed {name}: {predicted.size} predictions, {len(scores)} scores, max score error {error:.3g}")
-        if name == "Int64 array":
+        if name == "Int64 column":
             offset = check_search(offset, name, model, X, numeric_y, scoring_params)
 float_X = X.astype(np.float32)
 with config_context(enable_metadata_routing=True):

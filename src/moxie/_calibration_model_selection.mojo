@@ -4,7 +4,7 @@
 from std.collections import Set
 from std.utils import Variant
 from numojo import Item, NDArray
-from ._labels import StringTarget
+from ._labels import StringTarget, encode_column
 from .base import ClassifierClasses, SupervisedScorer
 from .metadata_routing import (
     FitScoreMetadataRequestProvider,
@@ -26,10 +26,8 @@ from .model_selection import (
     RoutedPredictionAdapter,
     RoutedSearchScoringAdapter,
     RoutedStringPredictionAdapter,
-    SplitLabels,
     StratifiedKFold,
     TypedScorer,
-    encode_prediction_target,
     select_rows,
 )
 from .model_selection._validation import _RoutedMultimetricScoringAdapter
@@ -210,6 +208,12 @@ def _stratified_folds(n: Int, var labels: IndexArray) raises -> List[IndexSplit]
     return folds^
 
 
+def _label_rows[dtype: DType](y: NDArray[dtype]) raises -> Int:
+    if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
+        raise Error("ValueError: expected a feature matrix and one label per row")
+    return y.shape[0]
+
+
 struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType.float64](
     RoutedSearchScoringAdapter, RoutedPredictionAdapter, _RoutedMultimetricScoringAdapter,
 ):
@@ -246,14 +250,16 @@ struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType
             _ = estimator.set_params(configuration)
 
     def n_samples(self, X: Self.Input, y: Array) raises -> Int:
-        if X.ndim != 2 or y.ndim != 1 or X.shape[0] != y.size:
+        var count = _label_rows(y)
+        if X.ndim != 2 or X.shape[0] != count:
             raise Error("ValueError: expected a feature matrix and one label per row")
-        return y.size
+        return count
 
     def input_rows(self, X: Self.Input, rows: IndexArray, train: IndexArray) raises -> Self.Input:
         return select_rows(X, rows)
 
     def target_rows(self, y: Array, rows: IndexArray) raises -> Array:
+        _ = _label_rows(y)
         return select_rows(y, rows)
 
     def metadata_rows(
@@ -311,8 +317,13 @@ struct CalibratedCVAdapter[E: CalibrationEstimator, feature_dtype: DType = DType
     def default_scorer(self) -> Self.Scorer:
         return Self.Scorer()
 
+    def split_target(self, y: Array) raises -> IndexArray:
+        """Encode vector or single-column labels for an explicit stratified splitter."""
+        _ = _label_rows(y)
+        return encode_column(y).index.inverse.copy()
+
     def default_cv(self, X: Self.Input, y: Array) raises -> List[IndexSplit]:
-        return _stratified_folds(self.n_samples(X, y), SplitLabels(y).class_codes())
+        return _stratified_folds(self.n_samples(X, y), self.split_target(y))
 
 
 struct CalibratedNumericCVAdapter[
@@ -369,10 +380,7 @@ struct CalibratedNumericCVAdapter[
         comptime if Self._Domain.supported:
             return len(rebind[List[Self._Domain.Label]](y))
         else:
-            ref labels = rebind[Self._LabelArray](y)
-            if labels.ndim != 1:
-                raise Error("ValueError: expected one-dimensional numeric labels")
-            return labels.size
+            return _label_rows(rebind[Self._LabelArray](y))
 
     def input_rows(self, X: Self.Input, rows: IndexArray, train: IndexArray) raises -> Self.Input:
         return select_rows(X, rows)
@@ -381,7 +389,9 @@ struct CalibratedNumericCVAdapter[
         comptime if Self._Domain.supported:
             return rebind_var[Self.Target](select_rows(rebind[List[Self._Domain.Label]](y), rows))
         else:
-            return rebind_var[Self.Target](select_rows(rebind[Self._LabelArray](y), rows))
+            ref labels = rebind[Self._LabelArray](y)
+            _ = _label_rows(labels)
+            return rebind_var[Self.Target](select_rows(labels, rows))
 
     def metadata_rows(self, metadata: _Weights, rows: IndexArray) raises -> _Weights:
         return _select_weights(metadata, rows)
@@ -441,14 +451,13 @@ struct CalibratedNumericCVAdapter[
         return Self.Scorer()
 
     def split_target(self, y: Self.Target) raises -> IndexArray:
-        """Encode rank-one labels for an explicit stratified splitter."""
+        """Encode list, vector or single-column labels for an explicit stratified splitter."""
         comptime if Self._Domain.supported:
-            return encode_prediction_target(self._list_array(y))
+            return encode_column(self._list_array(y)).index.inverse.copy()
         else:
             ref labels = rebind[Self._LabelArray](y)
-            if labels.ndim != 1:
-                raise Error("ValueError: expected one-dimensional numeric labels")
-            return encode_prediction_target(labels)
+            _ = _label_rows(labels)
+            return encode_column(labels).index.inverse.copy()
 
     def default_cv(self, X: Self.Input, y: Self.Target) raises -> List[IndexSplit]:
         return _stratified_folds(self.n_samples(X, y), self.split_target(y))
@@ -491,7 +500,7 @@ struct CalibratedStringCVAdapter[
             _ = estimator.set_params(configuration)
 
     def n_samples(self, X: Self.Input, y: StringTarget) raises -> Int:
-        if X.ndim != 2 or y.rank() != 1 or X.shape[0] != y.rows():
+        if X.ndim != 2 or y.columns() != 1 or X.shape[0] != y.rows():
             raise Error("ValueError: expected a feature matrix and one label per row")
         return y.rows()
 
@@ -499,6 +508,8 @@ struct CalibratedStringCVAdapter[
         return select_rows(X, rows)
 
     def target_rows(self, y: StringTarget, rows: IndexArray) raises -> StringTarget:
+        if y.columns() != 1:
+            raise Error("ValueError: expected a feature matrix and one label per row")
         var selected = List[String](capacity=rows.size)
         for i in range(rows.size):
             selected.append(y.get(Int(rows[Item(i)])))
@@ -557,5 +568,11 @@ struct CalibratedStringCVAdapter[
     def default_scorer(self) -> Self.Scorer:
         return Self.Scorer()
 
+    def split_target(self, y: StringTarget) raises -> IndexArray:
+        """Encode vector or single-column labels for an explicit stratified splitter."""
+        if y.columns() != 1:
+            raise Error("ValueError: expected a feature matrix and one label per row")
+        return encode_column(y).index.inverse.copy()
+
     def default_cv(self, X: Self.Input, y: StringTarget) raises -> List[IndexSplit]:
-        return _stratified_folds(self.n_samples(X, y), SplitLabels(y).class_codes())
+        return _stratified_folds(self.n_samples(X, y), self.split_target(y))

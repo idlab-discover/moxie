@@ -33,6 +33,10 @@ Methods: `fit`, `fit_transform` (sources), `transform`, `inverse_transform`
 inputs are never mutated), `get_feature_names_out` (`fastica0`, ...), typed
 `get_params`/`set_params` (`FastICAParams`), `__sklearn_clone__`.
 
+`FastICA.copy()` owns independent copies of the configuration and learned
+arrays. `clone(model)` copies configuration and starts unfitted. The fitted
+copy capability also allows `FastICA` inside a typed transforming pipeline.
+
 `fastica(X, ...)` returns a `FastICAResult` record with `K`, `W`, `S`,
 `X_mean` and `n_iter` (the reference's positional list); `return_X_mean` and
 `return_n_iter` are accepted for signature parity and the record always holds

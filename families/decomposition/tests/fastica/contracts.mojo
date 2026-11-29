@@ -82,6 +82,15 @@ def check[dtype: DType]() raises:
     # Two retained directions discard the deliberately small third-channel noise.
     for i in range(x.size):
         assert_true(abs(Float64(restored.unsafe_get(i) - x.unsafe_get(i))) < 1e-2)
+    var fitted_copy = model.copy()
+    assert_equal(fitted_copy.get_feature_names_out(), model.get_feature_names_out())
+    var projection = model.transform(x)
+    var copied_projection = fitted_copy.transform(x)
+    for i in range(projection.size):
+        assert_equal(copied_projection.unsafe_get(i), projection.unsafe_get(i))
+    ref copied_components = fitted_copy.components_.value()
+    copied_components.unsafe_set(0, first + 1)
+    assert_equal(model.components_.value().unsafe_get(0), first)
     var full = FastICA[dtype](3, random_state=0)
     full.fit(x)
     var round_trip = full.inverse_transform(full.transform(x))

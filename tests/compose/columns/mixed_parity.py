@@ -656,6 +656,47 @@ def check_mixed_kernel_pca():
     )
 
 
+def check_mixed_fastica():
+    source = "sklearn/decomposition/_fastica.py"
+    base_source = "sklearn/base.py"
+    reference = io.verify_reference([source, base_source])
+    ica = io.load_pinned(source).FastICA
+    base = io.load_pinned(base_source)
+    ica.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+    for method, path in [
+        (ica.fit, source),
+        (ica.fit_transform, source),
+        (ica._fit_transform, source),
+        (ica.transform, source),
+        (ica.get_feature_names_out, base_source),
+    ]:
+        io.pinned_code(method, path)
+
+    train = pd.DataFrame({
+        "count": [2, 3, 7, 8, 10, 12],
+        "reading": [1.0, np.nan, 2.0, 4.0, 5.0, 7.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue", "amber"]),
+    })
+    test = pd.DataFrame({
+        "reading": [np.nan, 4.0, 3.0],
+        "color": pd.Categorical(["green", None, "red"]),
+        "count": [0, 6, 9],
+    })
+    numeric = pipeline.make_pipeline(
+        impute.SimpleImputer(strategy="median"),
+        ica(n_components=2, random_state=0),
+    )
+    model = compose.ColumnTransformer([
+        ("num", numeric, compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
+         compose.make_column_selector(dtype_include="category")),
+    ])
+    check_composition(
+        "mixed_fastica", model, train, test, ("cloned_transform",),
+        numeric_width=2, extra_sources=reference, labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -675,3 +716,4 @@ if __name__ == "__main__":
     check_mixed_truncated_svd()
     check_mixed_incremental_pca()
     check_mixed_kernel_pca()
+    check_mixed_fastica()

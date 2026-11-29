@@ -4,8 +4,9 @@ Owned by `moxie/families/cluster`. The standalone checkout is retired.
 
 Pure Mojo clustering library derived from moxie `scaffold-v1.1` (`4843da32ff0f`).
 The family build exports dense `AffinityPropagation`, `affinity_propagation`,
-`KMeans`, `k_means`, `kmeans_plusplus`, `MiniBatchKMeans`, `BisectingKMeans`, `DBSCAN`, `dbscan`, `MeanShift`, `mean_shift`, `estimate_bandwidth`, `get_bin_seeds`, `OPTICS`, `compute_optics_graph`, `cluster_optics_dbscan`, `cluster_optics_xi`, `AgglomerativeClustering`,
-`FeatureAgglomeration`, `linkage_tree`, `ward_tree`, and `Birch` from `moxie.cluster`.
+`KMeans`, `k_means`, `kmeans_plusplus`, `MiniBatchKMeans`, `BisectingKMeans`, `DBSCAN`, `dbscan`, `HDBSCAN`, `MeanShift`, `mean_shift`, `estimate_bandwidth`, `get_bin_seeds`, `OPTICS`, `compute_optics_graph`, `cluster_optics_dbscan`, `cluster_optics_xi`, `AgglomerativeClustering`,
+`FeatureAgglomeration`, `linkage_tree`, `ward_tree`, `Birch`, `SpectralClustering`,
+and `spectral_clustering` from `moxie.cluster`.
 See the [KMeans API](algorithms/kmeans/docs/api.md) for weighted initialization,
 Lloyd/Elkan fitting, native interfaces and numerical limits. Private centroid
 kernels live in `shared/centroid_engine`. The [MiniBatchKMeans API](algorithms/minibatch/docs/api.md)
@@ -13,6 +14,8 @@ documents weighted batch fitting and incremental `partial_fit`;
 [examples/minibatch.mojo](examples/minibatch.mojo) shows streaming usage.
 Dense [DBSCAN](algorithms/dbscan/docs/api.md) supports signed sample weights,
 radius-query backends and precomputed distances; see [the example](examples/dbscan.mojo).
+Dense [HDBSCAN](algorithms/hdbscan/docs/api.md) supports feature and precomputed
+inputs, membership strengths, weighted centers and DBSCAN* cuts.
 Dense [MeanShift](algorithms/mean_shift/docs/api.md) provides bandwidth estimation,
 bin seeds, iterative shifting, center merging and prediction; see [the example](examples/mean_shift.mojo).
 Dense [OPTICS](algorithms/optics/docs/api.md) provides reachability ordering, Xi hierarchy
@@ -22,7 +25,8 @@ available through `moxie.cluster`. See the [API guide](algorithms/agglomerative/
 and [example](examples/agglomerative.mojo).
 Dense [Birch](algorithms/birch/docs/api.md) builds and incrementally updates a CF tree,
 with optional Ward clustering of its subcenters; see [the example](examples/birch.mojo).
-Other public algorithms remain deferred.
+Dense [spectral clustering](algorithms/spectral/docs/api.md) supports
+named kernels, callable affinities and precomputed graphs with k-means, discretization and cluster QR.
 
 ```sh
 # From the Moxie repository root:
@@ -34,7 +38,7 @@ pixi run python families/cluster/tools/check.py start
 
 `start` clusters a six-point dataset with AffinityPropagation. Family conformance probes live only
 in tests and deliberately raise for algorithm operations. `test` also runs the
-AffinityPropagation, KMeans, MiniBatchKMeans, BisectingKMeans, DBSCAN, MeanShift, OPTICS, Birch, and agglomerative contracts across two isolated consumers.
+AffinityPropagation, KMeans, MiniBatchKMeans, BisectingKMeans, DBSCAN, HDBSCAN, MeanShift, OPTICS, Birch, spectral, and agglomerative contracts across two isolated consumers.
 `parity` compares the family-built executable with the local scikit-learn reference.
 
 ```mojo
@@ -73,12 +77,28 @@ The [public API scaffold](docs/api-surface.md) adds scikit-learn declarations wi
 binary splits, both leaf-selection strategies, and tree-based prediction.
 
 Side-by-side notebooks in `notebooks/cluster/` replay the official
-`plot_kmeans_digits`, `plot_dbscan`, `plot_mean_shift`, `plot_optics` and
-`plot_agglomerative_dendrogram` examples against scikit-learn; rerun them with
-`pixi run -e notebooks notebooks notebooks/cluster`. Cluster transformers
+`plot_kmeans_digits`, `plot_dbscan`, `plot_hdbscan`, `plot_mean_shift`,
+`plot_optics` and `plot_agglomerative_dendrogram` examples against scikit-learn.
+Run a single example with `pixi run -e notebooks notebooks notebooks/cluster/plot_hdbscan.ipynb`.
+The [cluster comparison notebook](../../notebooks/cluster/plot_cluster_comparison.ipynb)
+replays the six upstream HDBSCAN cases and compares dense RBF spectral
+clustering on 125 points from each dataset.
+The [toy image segmentation notebook](../../notebooks/feature_extraction/plot_segmentation_toy.ipynb)
+builds masked image affinities with native `img_to_graph` and compares the
+two- and four-circle spectral partitions with pinned scikit-learn.
+The [coin segmentation notebook](../../notebooks/cluster/plot_coin_segmentation.ipynb)
+compares KMeans, discretization and pivoted QR on a downsampled photograph
+using the native dense pixel graph and spectral solver.
+Cluster transformers
 (`KMeans`, `MiniBatchKMeans`, `Birch`, `FeatureAgglomeration`) work as
-intermediate `moxie.pipeline` steps and inside `make_union`. A clusterer cannot
-be the final step of a Moxie `Pipeline`, which requires a supervised predictor.
+intermediate `moxie.pipeline` steps and inside `make_union`.
+`make_pipeline(StandardScaler(), KMeans(...))` and
+`make_pipeline(StandardScaler(), DBSCAN(...))` use the
+[unsupervised pipeline](../../docs/pipeline/sequential.md#unsupervised-final-estimators).
+Use `pipe.estimator.labels_` to read the fitted final step's training labels.
+`pipe.score(X)` returns negative inertia for a KMeans final step.
+The digits and DBSCAN notebooks validate these compositions, including clone
+and refit with updated parameters.
 
 See [rollup validation](ROLLUP_VALIDATION.json) for the commands, outcomes and
 standalone-checkout independence check.

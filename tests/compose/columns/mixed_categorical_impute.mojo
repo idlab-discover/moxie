@@ -8,7 +8,7 @@ from moxie.preprocessing import OneHotEncoder, StandardScaler
 from numojo import Shape, zeros
 from parity_io import ResultLine
 from std.math import nan
-from std.testing import assert_equal, assert_false, assert_raises
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 
 def ages(values: List[Float64]) raises -> ColumnTable[]:
@@ -31,6 +31,20 @@ def check_adapter() raises:
         _ = stage.transform(X)
     assert_equal(stage.fit_transform(X)[0].get(1).or_else(""), "blue")
     assert_false(Bool(column.get(1)))
+    assert_equal(len(stage.get_fit_warnings()), 0)
+
+    var absent: List[Optional[String]] = [None, None, None]
+    var empty = categorical_column(absent)
+    assert_equal(len(stage.fit_transform([column.copy(), empty^])), 1)
+    var diagnostic = stage.get_fit_warnings()
+    assert_equal(len(diagnostic), 1)
+    assert_equal(diagnostic[0].category, "UserWarning")
+    assert_true("values: [1]." in diagnostic[0].message)
+    diagnostic.clear()
+    assert_equal(len(stage.get_fit_warnings()), 1)
+    assert_equal(len(clone(stage).get_fit_warnings()), 0)
+    _ = stage.fit(X)
+    assert_equal(len(stage.get_fit_warnings()), 0)
 
     var short_cells: List[Optional[String]] = ["green"]
     var short = categorical_column(short_cells)

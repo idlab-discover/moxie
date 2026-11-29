@@ -2689,6 +2689,9 @@
       "id": "hdbscan",
       "path": "families/cluster/algorithms/hdbscan",
       "modules": {
+        "moxie.cluster._hdbscan": {
+          "file": "src/moxie/cluster/_hdbscan.mojo"
+        },
         "moxie.cluster._hdbscan_linkage": {
           "file": "src/moxie/cluster/_hdbscan_linkage.mojo"
         },
@@ -2701,7 +2704,11 @@
       },
       "exports": {
         "schema": 1,
-        "packages": {}
+        "packages": {
+          "moxie.cluster": {
+            "HDBSCAN": "moxie.cluster._hdbscan"
+          }
+        }
       }
     },
     {
@@ -2744,6 +2751,31 @@
         "packages": {
           "moxie.cluster": {
             "Birch": "moxie.cluster._birch"
+          }
+        }
+      }
+    },
+    {
+      "id": "spectral",
+      "path": "families/cluster/algorithms/spectral",
+      "modules": {
+        "moxie.cluster._spectral": {
+          "file": "src/moxie/cluster/_spectral.mojo"
+        },
+        "moxie.cluster._spectral_labels": {
+          "file": "src/moxie/cluster/_spectral_labels.mojo"
+        }
+      },
+      "assets": {
+        "licenses/spectral-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.cluster": {
+            "SpectralClustering": "moxie.cluster._spectral",
+            "SpectralClusteringParams": "moxie.cluster._spectral",
+            "spectral_clustering": "moxie.cluster._spectral"
           }
         }
       }

@@ -17,6 +17,9 @@ from moxie.base import (
 )
 from moxie._multiclass_binary import (
     BinaryTarget,
+    SupportsBinaryTarget,
+    SupportsRegressorPrediction,
+    fit_binary_target,
     predict_binary,
     binary_threshold,
     fit_components,
@@ -56,14 +59,33 @@ def _check_X[dtype: DType](X: NDArray[dtype]) raises:
         )
 
 
-def _binary_labels[dtype: DType](values: NDArray[dtype], n_samples: Int) raises -> NDArray[dtype]:
+def _binary_labels(values: BinaryTarget, n_samples: Int) raises -> BinaryTarget:
     """A component's `predict` output as a rank-one vector of length n_samples."""
     if values.size != n_samples or values.ndim > 2 or (values.ndim == 2 and values.shape[1] != 1):
         raise Error("ValueError: binary predict must have shape (n_samples,)")
-    var result = nm.zeros[dtype](Shape(n_samples))
+    var result = nm.zeros[DType.int64](Shape(n_samples))
     for i in range(n_samples):
         result[Item(i)] = values[Item(i)] if values.ndim == 1 else values[Item(i, 0)]
     return result^
+
+
+def _accumulate_votes(
+    prediction: NDArray,
+    confidence: NDArray[DType.float64],
+    i: Int,
+    j: Int,
+    mut votes: NDArray[DType.float64],
+    mut sums: NDArray[DType.float64],
+) raises:
+    for sample in range(confidence.size):
+        var value = confidence[Item(sample)]
+        sums[Item(sample, i)] = sums[Item(sample, i)] - value
+        sums[Item(sample, j)] = sums[Item(sample, j)] + value
+        var vote = prediction[Item(sample)]
+        if vote == 0:
+            votes[Item(sample, i)] = votes[Item(sample, i)] + 1.0
+        elif vote == 1:
+            votes[Item(sample, j)] = votes[Item(sample, j)] + 1.0
 
 
 @fieldwise_init
@@ -93,9 +115,10 @@ struct OneVsOneClassifier[
     the normalized sum of its confidences: `decision_function` when `E`
     provides one, otherwise `predict_proba(X)[:, 1]`. Regressors use `predict`
     for confidence; only exact 0/1 predictions cast votes.
-    `E` takes `NDArray[dtype]` features, `NDArray[int64]` 0/1 targets and
-    predicts `NDArray[int64]` (classifiers) or `NDArray[float32/float64]`
-    (regressors). Class labels are a rank-one `NDArray[label]` (or
+    `E` takes `NDArray[dtype]` features and 0/1 targets. Classifiers take
+    and predict `NDArray[int64]`. Regressors can also take Float32 or Float64
+    targets and predict a floating array or a variant of both float dtypes.
+    Class labels are a rank-one `NDArray[label]` (or
     an `(n, 1)` column). `kind=StringLabels` selects StringTarget inputs.
     PairwiseInput components can consume dense precomputed kernels in fit.
     `fit_params` are unsupported.
@@ -125,15 +148,15 @@ struct OneVsOneClassifier[
         comptime assert Self.E.Input == NDArray[Self.dtype], (
             "OneVsOneClassifier component Input must be NDArray[dtype]"
         )
-        comptime assert Self.E.Target == BinaryTarget, (
-            "OneVsOneClassifier component Target must be NDArray[DType.int64]"
+        comptime assert SupportsBinaryTarget[Self.E], (
+            "component Target must be NDArray[DType.int64] or a Float32/Float64 NDArray for regressors"
         )
         comptime assert conforms_to(Self.E, ClassifierMixin) or conforms_to(Self.E, RegressorMixin), (
             "OneVsOneClassifier requires a classifier or regressor component"
         )
         comptime if conforms_to(Self.E, RegressorMixin):
-            comptime assert Self.E.Prediction == NDArray[DType.float32] or Self.E.Prediction == NDArray[DType.float64], (
-                "regressor predictions must be NDArray[float32/float64]"
+            comptime assert SupportsRegressorPrediction[Self.E], (
+                "regressor predictions must be Float32 or Float64 arrays or their Variant"
             )
         else:
             comptime assert Self.E.Prediction == BinaryTarget, (
@@ -260,10 +283,10 @@ struct OneVsOneClassifier[
                     selected[Item(s)] = Int64(rows[s])
                 var gather = selected.astype[DType.int]()
                 var subset = X.take(gather, axis=0).take(gather, axis=1)
-                component.fit(rebind[Self.E.Input](subset), rebind[Self.E.Target](binary))
+                fit_binary_target(component, rebind[Self.E.Input](subset), binary)
                 indices = selected^
             else:
-                component.fit(rebind[Self.E.Input](X[rows]), rebind[Self.E.Target](binary))
+                fit_binary_target(component, rebind[Self.E.Input](X[rows]), binary)
             return (Optional[Self.E](component^), indices^)
 
         var fitted = fit_components[FitResult](fit_pair, len(pairs), workers)
@@ -376,6 +399,27 @@ struct OneVsOneClassifier[
                        " is expecting ", expected, " features as input.")
             )
 
+    @staticmethod
+    def _accumulate_pair(
+        component: Self.E,
+        X: Self.Input,
+        i: Int,
+        j: Int,
+        mut votes: NDArray[DType.float64],
+        mut sums: NDArray[DType.float64],
+    ) raises:
+        var n_samples = X.shape[0]
+        ref features = rebind[Self.E.Input](X)
+        comptime if conforms_to(Self.E, RegressorMixin):
+            var prediction = predict_binary(component, features, n_samples)
+            _accumulate_votes(prediction, prediction, i, j, votes, sums)
+        else:
+            var prediction = _binary_labels(
+                rebind_var[BinaryTarget](component.predict(features)), n_samples
+            )
+            var confidence = predict_binary(component, features, n_samples)
+            _accumulate_votes(prediction, confidence, i, j, votes, sums)
+
     def _votes_and_confidences(self, X: Self.Input) raises -> NDArray[DType.float64]:
         """sklearn `_ovr_decision_function`: votes plus confidences mapped into (-1/3, 1/3)."""
         var n_samples = X.shape[0]
@@ -386,28 +430,11 @@ struct OneVsOneClassifier[
         for i in range(n_classes):
             for j in range(i + 1, n_classes):
                 ref component = self.estimators_[k]
-                comptime prediction_dtype = DType.float64 if Self.E.Prediction == NDArray[DType.float64] else (
-                    DType.float32 if Self.E.Prediction == NDArray[DType.float32] else DType.int64)
-                var predicted: NDArray[prediction_dtype]
-                var confidence: NDArray[DType.float64]
                 if self.pairwise_indices_:
                     var Xi = X.take(self.pairwise_indices_.value()[k].astype[DType.int](), axis=1)
-                    predicted = _binary_labels(
-                        rebind_var[NDArray[prediction_dtype]](component.predict(rebind[Self.E.Input](Xi))), n_samples)
-                    confidence = predict_binary(component, rebind[Self.E.Input](Xi), n_samples)
+                    Self._accumulate_pair(component, Xi, i, j, votes, sums)
                 else:
-                    predicted = _binary_labels(
-                        rebind_var[NDArray[prediction_dtype]](component.predict(rebind[Self.E.Input](X))), n_samples)
-                    confidence = predict_binary(component, rebind[Self.E.Input](X), n_samples)
-                for s in range(n_samples):
-                    var c = confidence[Item(s)]
-                    sums[Item(s, i)] = sums[Item(s, i)] - c
-                    sums[Item(s, j)] = sums[Item(s, j)] + c
-                    var vote = predicted[Item(s)]
-                    if vote == 0:
-                        votes[Item(s, i)] = votes[Item(s, i)] + 1.0
-                    elif vote == 1:
-                        votes[Item(s, j)] = votes[Item(s, j)] + 1.0
+                    Self._accumulate_pair(component, X, i, j, votes, sums)
                 k += 1
         for s in range(n_samples):
             for c in range(n_classes):

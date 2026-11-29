@@ -75,9 +75,9 @@ shared `InputFeatureCount` contract and LDA the shared `FeatureNamesOut` contrac
 `set_params`, and `cross_val_score`). QDA has no
 `transform`; calling it is a compile error.
 
-`LinearDiscriminantAnalysis.copy()` preserves fitted state in an independent
-copy. Use `clone` to copy constructor configuration into an unfitted
-estimator. With the default `List[Int]` labels, both estimators implement
+`copy()` preserves fitted state in an independent copy of either estimator.
+Use `clone` to copy constructor configuration into an unfitted estimator.
+With the default `List[Int]` labels, both estimators implement
 `NumericClassifierClasses`. Pipeline and FrozenEstimator forward that
 capability for [calibration](../calibration/family.md).
 The default label type also works with the multiclass

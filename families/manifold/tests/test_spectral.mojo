@@ -99,9 +99,11 @@ def _invalid_and_unsupported() raises:
     assert_true(not default_model.get_params().eigen_tol)
     with assert_raises(contains="requires sparse graphs"):
         _ = default_model.fit(graph)
-    with assert_raises(contains="selects ARPACK"):
-        _ = spectral_embedding(graph, n_components=2)
-    var excluded: List[String] = ["arpack", "lobpcg", "amg"]
+    _check_close(
+        spectral_embedding(graph, n_components=2, random_state=17),
+        spectral_embedding(graph, n_components=2, eigen_solver="arpack", random_state=89),
+    )
+    var excluded: List[String] = ["lobpcg", "amg"]
     for solver in excluded:
         with assert_raises(contains="NotImplementedError"):
             _ = spectral_embedding(graph, n_components=2, eigen_solver=solver.copy())
@@ -126,8 +128,8 @@ def _invalid_and_unsupported() raises:
     var invalid_shape = zeros[DType.float64](Shape(4, 3))
     with assert_raises(contains="square"):
         _ = spectral_embedding(invalid_shape, n_components=2, eigen_solver="dense")
-    graph.unsafe_set(1, -1)
-    with assert_raises(contains="nonnegative"):
+    graph.unsafe_set(1, -3)
+    with assert_raises(contains="normalized spectral graph degree"):
         _ = spectral_embedding(graph, n_components=2, eigen_solver="dense")
     graph.unsafe_set(1, Float64("nan"))
     with assert_raises(contains="finite"):
@@ -165,7 +167,8 @@ def _callable_affinity[dtype: DType]() raises:
 
     graph.unsafe_set(0, -1)
     assert_equal(Float64(model.affinity_matrix_.value().unsafe_get(15)), 11.0)
-    with assert_raises(contains="nonnegative"):
+    graph.unsafe_set(1, -5)
+    with assert_raises(contains="normalized spectral graph degree"):
         _ = model.fit(reversed)
     with assert_raises(contains="finite"):
         graph.unsafe_set(0, SIMD[dtype, 1](Float64("nan")))

@@ -298,11 +298,75 @@ def check_feature_names[dtype: DType]() raises:
     assert_equal(model.score(renamed, y), model.score(X, y))
 
 
+def check_incremental_feature_names[dtype: DType]() raises:
+    comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
+    comptime Model = OneVsOneClassifier[Component, dtype]
+    var data = training_data[dtype]()
+    ref X = data[0]
+    ref y = data[1]
+    var names: List[String] = ["tokens", "counts", "flags"]
+    var table = ColumnTable(X, names)
+    var reordered = ColumnTable(X, ["counts", "tokens", "flags"])
+    var declared = NDArray[DType.int64](Shape(3))
+    declared[Item(0)] = 7
+    declared[Item(1)] = -3
+    declared[Item(2)] = 2
+    var model = Model(Component(alpha=0.5), n_jobs=2)
+    _ = model.estimator.set_partial_fit_request(sample_weight=String("batch"))
+    var metadata = Dict[String, List[Float64]]()
+    metadata["batch"] = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+
+    with assert_raises(contains="classes must be passed"):
+        _ = model.partial_fit(table, y)
+    var invalid = X.copy()
+    invalid[Item(0, 0)] = -1
+    with assert_raises(contains="negative"):
+        _ = model.partial_fit(ColumnTable(invalid, names), y, declared.copy(), metadata=metadata)
+    assert_false(model.__sklearn_is_fitted__())
+    assert_false(Bool(model.feature_names_in_))
+
+    var score = model.partial_fit(table, y, declared.copy()).score(table, y)
+    assert_equal(score, model.score(X, y))
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.n_features_in_.value(), 3)
+    print(dtype, "named-incremental-first")
+    print(" ".join(model.feature_names_in_.value()))
+    print_nb_result(model, X)
+
+    with assert_raises(contains="feature names"):
+        _ = model.partial_fit(reordered, y)
+    with assert_raises(contains="feature names"):
+        _ = model.partial_fit(reordered, y, metadata=metadata)
+    with assert_raises(contains="negative"):
+        _ = model.partial_fit(ColumnTable(invalid, names), y, metadata=metadata)
+    _ = model.partial_fit(table, y, metadata=metadata)
+    assert_equal(model.feature_names_in_.value(), names)
+    for component in model.estimators_:
+        assert_equal(component.classes_.item(0), 0)
+        assert_equal(component.classes_.item(1), 1)
+        assert_false(Bool(component.feature_names_in_))
+    print(dtype, "named-incremental-weighted")
+    print(" ".join(model.feature_names_in_.value()))
+    print_nb_result(model, X)
+
+    _ = model.partial_fit(X, y)
+    assert_equal(model.feature_names_in_.value(), names)
+    var fresh = clone(model)
+    assert_false(Bool(fresh.feature_names_in_))
+    _ = fresh.partial_fit(X, y, declared^)
+    _ = fresh.partial_fit(table, y)
+    assert_false(Bool(fresh.feature_names_in_))
+
+
 def main() raises:
     var args = argv()
     if len(args) > 1 and String(args[1]) == "feature-names":
         check_feature_names[DType.float32]()
         check_feature_names[DType.float64]()
+        return
+    if len(args) > 1 and String(args[1]) == "incremental-feature-names":
+        check_incremental_feature_names[DType.float32]()
+        check_incremental_feature_names[DType.float64]()
         return
     check_list_weights[DType.float32]()
     check_list_weights[DType.float64]()

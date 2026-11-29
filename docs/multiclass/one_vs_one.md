@@ -54,7 +54,7 @@ are neither rounded nor thresholded before voting. The wrapper always exposes
 | `estimators_` | `List[E]`, one per pair `(0,1), (0,2), …, (K-2,K-1)` |
 | `n_classes_()` | `len(classes_)` |
 | `n_features_in_` | `Optional[Int]`, set by every fit |
-| `feature_names_in_` | `Optional[List[String]]`, recorded in column order by named batch fits |
+| `feature_names_in_` | `Optional[List[String]]`, recorded in column order by a named batch fit or first named incremental update |
 | `pairwise_indices_` | `Optional[List[NDArray[int64]]]`: original training rows for each pair after pairwise batch fit; otherwise `None` |
 | `decision_function` | `votes + s / (3 (abs(s) + 1))` per class, where `s` is the class's summed signed confidence. `(n, K)`, or column 1 as `(n,)` for two classes. Always available |
 | `predict` | First argmax of `decision_function` (a NaN wins, as with `np.argmax`). Two classes: strict threshold 0.0 for classifiers with `decision_function`, else 0.5 (including all regressors) |
@@ -76,25 +76,31 @@ rechecks `X` and its feature count. Learned state is committed only after every
 component fits, so a failed fit leaves the previous model intact (sklearn may
 leave partial state).
 
-## Named batch inputs
+## Named inputs
 
-Pass a numeric `ColumnTable[dtype]` from `moxie.compose` to `fit`,
-including fits using `metadata`. The wrapper owns the column names and passes
-arrays to the components after selecting the rows for each pair.
+Pass a numeric `ColumnTable[dtype]` from `moxie.compose` to `fit` or
+`partial_fit`. Both support the typed `metadata` overload when the component
+supports the corresponding weight routing. The wrapper owns the column names
+and passes arrays to the components after selecting the rows for each pair.
 `predict`, `decision_function`, and `score` accept tables of the same dtype.
-After a named fit, table inference requires identical names in the same order.
+After a named fit, table inference and subsequent table updates require identical
+names in the same order.
 
-A successful named batch fit replaces `feature_names_in_`. A failed fit
-preserves the previous names and components. The field is `None` before a
-named fit, on an unfitted clone, and after a successful array batch refit.
-Array calls use positional columns without scikit-learn's name warnings.
-`partial_fit` accepts arrays and preserves the names from the last batch fit.
+A successful named batch fit or first named incremental update records
+`feature_names_in_`. Later updates preserve that field, including `None`
+for a model initialized with an array. Failed fits and updates preserve
+the previous names and components. An unfitted clone and a successful
+array batch refit have `feature_names_in_ = None`. Mixing arrays and
+tables uses positional columns without scikit-learn's name warnings
+when one side has no feature names.
 
 The [production metadata check](#batch-fit-metadata) also accepts
 `--feature-names` after the executable argument. This mode compares the names,
 binary class order, predictions, decisions, weighted score and component class
-counts for Float32 and Float64 MultinomialNB against pinned scikit-learn. It
-requires pandas in the reference environment.
+counts for Float32 and Float64 MultinomialNB against pinned scikit-learn.
+Use `--incremental-feature-names` to compare the first named update and a
+subsequent weighted update. Both modes require pandas in the reference
+environment.
 
 ## Batch fit metadata
 

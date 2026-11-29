@@ -29,6 +29,9 @@
         "moxie.serialization_snappy": {
           "file": "src/moxie/serialization_snappy.mojo"
         },
+        "moxie.metrics._bicluster": {
+          "file": "src/moxie/metrics/_bicluster.mojo"
+        },
         "moxie.metrics._brier": {
           "file": "src/moxie/metrics/_brier.mojo"
         },
@@ -812,6 +815,7 @@
             "cohen_kappa_score": "moxie.metrics._confusion",
             "confusion_matrix": "moxie.metrics._confusion",
             "confusion_matrix_at_thresholds": "moxie.metrics._ranking",
+            "consensus_score": "moxie.metrics._bicluster",
             "d2_absolute_error_score": "moxie.metrics._regression",
             "d2_absolute_error_score_raw": "moxie.metrics._regression",
             "d2_brier_score": "moxie.metrics._brier",
@@ -888,6 +892,7 @@
             "adjusted_rand_score": "moxie.metrics._clustering",
             "calinski_harabasz_score": "moxie.metrics._clustering_centroids",
             "completeness_score": "moxie.metrics._clustering_information",
+            "consensus_score": "moxie.metrics._bicluster",
             "contingency_matrix": "moxie.metrics._clustering",
             "davies_bouldin_score": "moxie.metrics._clustering_centroids",
             "entropy": "moxie.metrics._clustering_information",

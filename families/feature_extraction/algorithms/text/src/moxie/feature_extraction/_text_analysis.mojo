@@ -5,6 +5,7 @@
 from std.collections import Set
 from std.io import FileHandle
 
+from moxie.feature_extraction._iso8859 import iso8859_extensions
 from moxie.feature_extraction._stop_words import ENGLISH_STOP_WORDS
 from moxie.feature_extraction._unicode_data import (
     ACCENT_CHARACTERS,
@@ -1454,18 +1455,14 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         return _decode_utf8(bytes, encoding, errors, ascii_only=False)
 
     var codec = encoding.lower().replace("_", "-")
-    if codec == "latin-1" or codec == "latin1" or codec == "iso-8859-1" or codec == "iso8859-1":
-        var output = List[UInt8](capacity=len(bytes))
-        for byte in bytes:
-            _append_codepoint(output, Int(byte))
-        return String(from_utf8=Span(output))
     var page_name = (
         codec.removeprefix("windows-") if codec.startswith("windows-") else codec.removeprefix("cp")
     )
     if page_name.byte_length() == 4 and page_name.startswith("125"):
         var digit = Int(page_name.as_bytes()[3]) - ord("0")
         if 0 <= digit <= 8:
-            return _decode_windows_codepage(bytes, encoding, errors, 1250 + digit)
+            var extensions = windows_codepage_extensions(1250 + digit)
+            return _decode_single_byte(bytes, encoding, errors, extensions)
     if codec == "utf-8-sig":
         if len(bytes) >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF:
             return _decode_utf8(bytes[3:], encoding, errors, ascii_only=False)
@@ -1484,17 +1481,20 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         return _decode_wide[4](bytes, encoding, errors, little_endian=False)
     var ascii_only = codec == "ascii" or codec == "us-ascii"
     if not ascii_only and codec != "utf-8" and codec != "utf8":
+        var extensions = iso8859_extensions(codec)
+        if extensions:
+            return _decode_single_byte(bytes, encoding, errors, extensions.value())
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
-            " UTF-16, UTF-32, ASCII, Latin-1 and Windows-1250 through Windows-1258"
+            " UTF-16, UTF-32, ASCII, ISO-8859 parts 1–11 and 13–16,"
+            " and Windows-1250 through Windows-1258"
         )
     return _decode_utf8(bytes, encoding, errors, ascii_only)
 
 
-def _decode_windows_codepage(
-    bytes: Span[UInt8, _], encoding: String, errors: String, page: Int
+def _decode_single_byte(
+    bytes: Span[UInt8, _], encoding: String, errors: String, extensions: Array[UInt16, 128],
 ) raises -> String:
-    var extensions = windows_codepage_extensions(page)
     var output = List[UInt8](capacity=len(bytes))
     for offset in range(len(bytes)):
         var codepoint = Int(bytes[offset])

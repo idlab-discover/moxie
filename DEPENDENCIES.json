@@ -3386,6 +3386,7 @@
     {
       "assets": {
         "licenses/feature-extraction-scikit-learn.txt": "algorithms/image/LICENSES/scikit-learn.txt",
+        "licenses/feature-extraction-text-cpython.txt": "algorithms/text/LICENSE.cpython",
         "licenses/feature-extraction-text-unicode.txt": "algorithms/text/LICENSE.unicode"
       },
       "exports": {
@@ -3414,6 +3415,9 @@
         },
         "moxie.feature_extraction._image_contracts": {
           "file": "src/moxie/feature_extraction/_image_contracts.mojo"
+        },
+        "moxie.feature_extraction._iso8859": {
+          "file": "algorithms/text/src/moxie/feature_extraction/_iso8859.mojo"
         },
         "moxie.feature_extraction._mapping": {
           "file": "src/moxie/feature_extraction/_mapping.mojo"

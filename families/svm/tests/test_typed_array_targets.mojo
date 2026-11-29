@@ -11,6 +11,9 @@ from moxie.svm.linear_serialization import LinearSVCSchema
 from std.testing import assert_equal, assert_raises, assert_true
 
 
+comptime BooleanLabel = Scalar[DType.bool]
+
+
 struct LinearKernel(KernelProvider):
     def __init__(out self):
         pass
@@ -172,6 +175,60 @@ def check_discrete_labels(
     )
 
 
+def check_scalar_boolean_labels(
+    X: Dense, table: ColumnTable[DType.float32], weights: Optional[Dense],
+) raises:
+    var storage = nm.zeros[DType.bool](nm.Shape(16))
+    var y = storage.view_with_layout(nm.Shape(8), nm.NDArrayStrides(-2), 15)
+    for row in range(8):
+        y[nm.Item(row)] = BooleanLabel(row < 4)
+    var truth = y.contiguous()
+    truth[nm.Item(1)] = False
+    var classes: List[BooleanLabel] = [False, True]
+
+    var svc = round_trip[SVCSchema[BooleanLabel]](
+        SVC[BooleanLabel](kernel="linear", tol=1e-9), "builds/svc-scalar-bool.moxie",
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = svc.score(X, y)
+    _ = svc.fit(X, y, weights)
+    var restored_svc = round_trip[SVCSchema[BooleanLabel]](
+        svc, "builds/svc-scalar-bool.moxie",
+    )
+    assert_equal(restored_svc.get_classes(), classes)
+    assert_equal(restored_svc.predict(X), svc.predict(X))
+    with assert_raises(contains="label type mismatch"):
+        _ = load_model[SVCSchema[Bool]]("builds/svc-scalar-bool.moxie")
+    report(
+        "svc-scalar-bool", restored_svc.get_classes(), restored_svc.predict(X),
+        restored_svc.score(X, truth, weights),
+    )
+
+    var nu_svc = NuSVC[BooleanLabel](kernel="linear", nu=0.25, tol=1e-9)
+    _ = nu_svc.fit(table, y, sample_weight=weights)
+    var restored_nu_svc = round_trip[NuSVCSchema[BooleanLabel]](
+        nu_svc, "builds/nu-svc-scalar-bool.moxie",
+    )
+    assert_equal(restored_nu_svc.get_classes(), classes)
+    assert_equal(restored_nu_svc.predict(table), nu_svc.predict(table))
+    report(
+        "nu-svc-scalar-bool", restored_nu_svc.get_classes(),
+        restored_nu_svc.predict(table), restored_nu_svc.score(table, truth, weights),
+    )
+
+    var linear = LinearSVC[BooleanLabel](dual=False, random_state=0, tol=1e-9)
+    _ = linear.fit(X, y, weights)
+    var restored_linear = round_trip[LinearSVCSchema[BooleanLabel]](
+        linear, "builds/linear-svc-scalar-bool.moxie",
+    )
+    assert_equal(restored_linear.get_classes(), classes)
+    assert_equal(restored_linear.predict(X), linear.predict(X))
+    report(
+        "linear-svc-scalar-bool", restored_linear.get_classes(),
+        restored_linear.predict(X), restored_linear.score(X, truth, weights),
+    )
+
+
 def main() raises:
     var X = nm.zeros[DType.float32](nm.Shape(8, 2))
     var backing = nm.full[DType.int64](nm.Shape(16), -99)
@@ -256,4 +313,5 @@ def main() raises:
     assert_equal(float32_model.classes_, expected_float32)
     check_default_label_conversion(X64, table)
     check_discrete_labels(X64, table, sample_weight)
+    check_scalar_boolean_labels(X64, table, sample_weight)
     check_strided_linear_features()

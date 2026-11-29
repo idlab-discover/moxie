@@ -41,6 +41,8 @@ def _label_type[Label: Copyable & Comparable & Deinitable]() -> String:
         return "float64"
     elif Label == Bool:
         return "bool"
+    elif Label == Scalar[DType.bool]:
+        return "scalar_bool"
     else:
         return String(_extended_integer_dtype[Label]())
 
@@ -64,6 +66,8 @@ def _write_labels[Label: Copyable & Comparable & Deinitable](
             writer.scalar[DType.int64](rebind[Int64](label))
         elif Label == Bool:
             writer.boolean(rebind[Bool](label))
+        elif Label == Scalar[DType.bool]:
+            writer.boolean(Bool(rebind[Scalar[DType.bool]](label)))
         else:
             comptime dtype = _extended_integer_dtype[Label]()
             comptime wire = DType.int64 if dtype in (DType.int8, DType.int16) else DType.uint64
@@ -94,6 +98,8 @@ def _read_labels[Label: Copyable & Comparable & Deinitable](
             label = rebind[Label](reader.scalar[DType.int64]()).copy()
         elif Label == Bool:
             label = rebind[Label](reader.boolean()).copy()
+        elif Label == Scalar[DType.bool]:
+            label = rebind[Label](Scalar[DType.bool](reader.boolean())).copy()
         else:
             comptime dtype = _extended_integer_dtype[Label]()
             comptime wire = DType.int64 if dtype in (DType.int8, DType.int16) else DType.uint64

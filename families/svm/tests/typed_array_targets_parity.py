@@ -106,6 +106,17 @@ def main():
         truth[1] = low
         check_labels(output, name, model, features, y, truth, weights)
 
+    boolean = np.zeros(16, dtype=np.bool_)[::-2]
+    boolean[:4] = True
+    truth = boolean.copy()
+    truth[1] = False
+    for name, model, features in (
+        ("svc-scalar-bool", SVC(kernel="linear", tol=1e-9), X64),
+        ("nu-svc-scalar-bool", NuSVC(kernel="linear", nu=0.25, tol=1e-9), frame),
+        ("linear-svc-scalar-bool", LinearSVC(dual=False, random_state=0, tol=1e-9), X64),
+    ):
+        check_labels(output, name, model, features, boolean, truth, weights)
+
     features = np.zeros((16, 4), dtype=np.float32)[7::-1, 1::2]
     features[:] = X
     y = np.repeat(np.array([2**63 + 1, 2**63], dtype=np.uint64), 4)
@@ -120,7 +131,10 @@ def main():
     )
 
     assert next(output, None) is None
-    print("PASS typed and restored SVM labels, predictions, scores and strided LinearSVC margins")
+    print(
+        "PASS typed and restored SVM labels including Boolean scalars, "
+        "predictions, scores and strided LinearSVC margins"
+    )
 
 
 if __name__ == "__main__":

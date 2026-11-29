@@ -330,6 +330,27 @@ def main():
             expected_projection.ravel()
         )
 
+        center = FitOnlyScaler(with_std=False).set_transform_request(copy="center_copy")
+        center.fit(fit_input)
+        optional_pipeline = reference_pipeline.make_pipeline(
+            FitOnlyScaler(with_mean=False, with_std=False),
+            reference_pipeline.make_pipeline(Frozen(center), FitOnlyScaler()),
+        )
+        for method in ("fit", "fit_transform"):
+            routed = process_routing(optional_pipeline, method, center_copy=False)
+            assert routed.pipeline[method] == {"center_copy": False}
+        optional_pipeline.fit(fit_input, center_copy=False)
+        projected = optional_pipeline.transform(fit_queries)
+        optional_pipeline.fit(fit_input, center_copy=True)
+        np.testing.assert_array_equal(optional_pipeline.transform(fit_queries), projected)
+        projection_copy_observations["optional_pipeline_fit_copy_scores"] = projected.ravel()
+        transformed = optional_pipeline.fit_transform(fit_input, center_copy=False)
+        np.testing.assert_array_equal(
+            optional_pipeline.fit_transform(fit_input, center_copy=True), transformed,
+        )
+        np.testing.assert_array_equal(fit_input.ravel(), [1, 3, 5, 7])
+        projection_copy_observations["optional_pipeline_fit_transform_copy_scores"] = transformed.ravel()
+
         classifier = reference_pipeline.make_pipeline(
             FitOnlyScaler(with_std=False),
             reference_pipeline.make_pipeline(clone(nested_projection), LDA()),
@@ -434,7 +455,7 @@ def main():
         actual[key] = " ".join(str(float(value)) for value in actual[key].split())
     assert actual == expected, (actual, expected)
     print(f"Passed {len(expected)} exact routing comparisons and "
-          f"{len(copy_observations)} PLS copy observations at sklearn {revision}")
+          f"{len(copy_observations)} copy observations at sklearn {revision}")
 
 
 if __name__ == "__main__":

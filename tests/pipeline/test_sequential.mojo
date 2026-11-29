@@ -5,7 +5,7 @@ from moxie.base import (
     UnsupervisedEstimator, clone,
 )
 from moxie.frozen import FrozenEstimator
-from moxie.pipeline import Pipeline, PredictivePipeline, TransformingPipeline, make_pipeline
+from moxie.pipeline import Pipeline, PredictivePipeline, TransformerPipeline, TransformingPipeline, make_pipeline
 from moxie.metadata_routing import (
     MetadataRequest, MutableTransformCopyRequestProvider, TransformCopyRequestProvider,
 )
@@ -167,9 +167,11 @@ struct Unsupervised[mutable_copy: Bool = False](
     comptime Target = Int
     comptime Transformed = Int
     comptime Params = Int
+    var seen_input: Int
     var seen_y: Int
     var copy_request: MetadataRequest["copy"]
     def __init__(out self):
+        self.seen_input = 0
         self.seen_y = 0
         self.copy_request = MetadataRequest["copy"]()
     def get_params(self, deep: Bool = True) raises -> Int:
@@ -194,7 +196,8 @@ struct Unsupervised[mutable_copy: Bool = False](
         ref[x_origin] X: Int,
         y: Optional[Int] = None,
     ) raises -> ref[self] Self:
-        self.seen_y = y.value()
+        self.seen_input = X
+        self.seen_y = y.or_else(-1)
         return self
     def transform(self, X: Int) raises -> Int:
         if X < 0:
@@ -337,6 +340,52 @@ def check_nested_training_copy() raises:
     assert_equal(pipe.estimator.estimator.seen, 512)
     _ = pipe.fit(3, 9, metadata={"second_copy": False})
     assert_equal(pipe.estimator.estimator.seen, 212)
+
+
+def check_optional_training_copy() raises:
+    var first = Unsupervised()
+    first.copy_request.set("first_copy")
+    var second = Unsupervised()
+    second.copy_request.set("second_copy")
+    var final = Unsupervised()
+    final.copy_request.set("final_copy")
+    var pipe = TransformerPipeline(first^, TransformerPipeline(second^, final^))
+
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = pipe.fit(3, metadata={"first_copy": False, "final_copy": True})
+    with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
+        _ = pipe.fit_transform(3, metadata={"first_copy": True, "unknown": False})
+    pipe.estimator.transformer.copy_request = MetadataRequest["copy"]()
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform(3, metadata={"first_copy": True, "copy": False})
+    assert_equal(pipe.transformer.seen_y, 0)
+    assert_equal(pipe.estimator.transformer.seen_y, 0)
+    assert_equal(pipe.estimator.estimator.seen_y, 0)
+
+    pipe.estimator.transformer.copy_request.set("second_copy")
+    _ = pipe.fit(3, metadata={"first_copy": False, "second_copy": True})
+    assert_equal(pipe.transformer.seen_y, -1)
+    assert_equal(pipe.estimator.transformer.seen_y, -1)
+    assert_equal(pipe.estimator.estimator.seen_y, -1)
+    assert_equal(pipe.estimator.estimator.seen_input, 512)
+    assert_equal(
+        pipe.fit_transform(3, 9, metadata={"first_copy": False, "second_copy": True, "final_copy": False}),
+        1224,
+    )
+    assert_equal(
+        pipe.fit_transform(3, metadata={"first_copy": True, "second_copy": False, "final_copy": True}),
+        924,
+    )
+    assert_equal(pipe.fit_transform(3, metadata=Dict[String, Bool]()), 24)
+    _ = pipe.fit(3, 9, metadata={"second_copy": True})
+    assert_equal(pipe.estimator.estimator.seen_y, 9)
+
+    var prefix = Unsupervised()
+    prefix.copy_request.set("inner_copy")
+    var nested_prefix = TransformerPipeline(
+        TransformerPipeline(prefix^, Unsupervised()), Unsupervised(),
+    )
+    assert_equal(nested_prefix.fit_transform(3, metadata={"inner_copy": False}), 824)
 
 
 def check_nested_fit_transform_copy() raises:
@@ -605,6 +654,7 @@ def check_mutable_output_projection() raises:
 
 def main() raises:
     check_nested_training_copy()
+    check_optional_training_copy()
     check_nested_fit_transform_copy()
     check_nested_training_output_copy()
     check_final_transformers()

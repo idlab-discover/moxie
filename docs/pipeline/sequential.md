@@ -901,6 +901,18 @@ The labeled and selected training methods can also use weighted terminal
 `fit`, followed by the corresponding projection method.
 An empty dictionary uses the ordinary training path.
 
+Optional-target `fit` and `fit_transform` also accept a
+`Dict[String, Bool]` to route copy requests during training. For example,
+a prefix that wraps a fitted scaler in `FrozenEstimator` can receive its
+aliased request through `fit(X, metadata={"scale_copy": False})`.
+`fit` routes through the prefixes of nested pipelines and calls ordinary
+fit at the terminal estimator. `fit_transform` includes a terminal
+transform when that step fits then transforms. A step's fused
+`fit_transform` uses its ordinary training arguments. The pipeline
+validates all supplied keys before fitting. Mutable-only dense transforms
+receive an independent workspace so either flag preserves the caller's
+input, including strided views.
+
 The labeled and selected projection methods also accept
 `metadata: Dict[String, Bool]` when the pipeline has a compatible copy
 request. Set the request on a prefix step or on a final step that implements

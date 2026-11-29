@@ -216,9 +216,10 @@ A supervised pipeline can then route the Boolean alias through
 [supported inference methods](../pipeline/sequential.md). The same alias
 works in `pipe.fit(X, y, metadata=...)` for a frozen prefix and in
 `pipe.fit_transform(X, y, metadata=...)` for a frozen prefix or a compatible
-frozen final step. The request is also available through clones and nested
-frozen wrappers. The scaler retains its borrowed-input contract and leaves
-the input unchanged.
+frozen final step. Optional-target pipelines route the alias through
+`fit(X, metadata=...)` and `fit_transform(X, metadata=...)` as well.
+The request is available through clones and nested frozen wrappers. The scaler
+retains its borrowed-input contract and preserves the caller's data.
 
 For `PLSRegression`, `PLSCanonical` and `CCA`, set the child's transform
 request before freezing. Resolve the request with

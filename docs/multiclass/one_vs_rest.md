@@ -46,6 +46,7 @@ fail to compile; malformed score shapes raise `ValueError`.
 | Item | Behavior (matches sklearn unless noted) |
 | --- | --- |
 | `classes_` | Sorted unique labels, or column indices `0..n_labels-1` for multilabel; `NDArray[label]` |
+| `label_binarizer_()` | Owned snapshot of the fitted preprocessing `LabelBinarizer` for numeric and string targets |
 | `estimators_` | `List[BinaryComponent[E]]`: one per label; single-label binary fits use one component |
 | `n_classes_()` | `len(classes_)` (1 after a one-class fit) |
 | `multilabel_()` | `True` after fitting an indicator matrix, otherwise `False` |
@@ -63,6 +64,19 @@ it comes from `decision_function` when available, otherwise from
 accuracy. Public `decision_function` and
 `predict_proba` retain their component-method semantics and compile-time
 availability; neither method is synthesized from regressor predictions.
+
+`label_binarizer_()` raises `NotFittedError` before the first successful
+`fit` or `partial_fit`. The first incremental batch fits it on the full
+declared class domain. Later batches keep that binarizer. A successful ordinary
+fit replaces it, including when switching between single-label and multilabel
+targets. Failed fits and updates preserve it.
+
+Use the returned object's `transform` and `inverse_transform` to convert
+between labels and dense Int64 indicator matrices. Binary and one-class targets
+produce a single column. For a wrapper using `StringTarget`, pass
+`target.values()` to the binarizer and collect its inverse as `List[String]`.
+The snapshot follows the native preprocessing API and uses
+`sparse_output=False`. Editing it leaves the classifier unchanged.
 
 ### Dense multilabel targets
 
@@ -241,7 +255,7 @@ is accepted on assignment and rejected with `ValueError` when `fit` or
   from `E`. When the first component is constant, sklearn may expose methods
   absent on the prototype (and fail on later nonconstant components); here
   those methods stay unavailable.
-- Not yet supported: sparse inputs, `label_binarizer_` and `feature_names_in_`.
+- Not yet supported: sparse inputs and `feature_names_in_`.
   Unsupported targets raise; other
   cases fail to compile. The "Label not x is present in all training examples"
   warning is not emitted.
@@ -252,8 +266,8 @@ is accepted on assignment and rejected with `ValueError` when `fit` or
 one-class cases, ties, invalid inputs, unfitted errors, refits, failed fits,
 clone/params, weighted score, multilabel subset accuracy and transitions
 between single-label and multilabel fits) and compile-time capability rejections.
-After local dependency assembly, the weighted MultinomialNB composition can be
-checked with the locked Mojo compiler and the pinned scikit-learn environment:
+After local dependency assembly, check the production MultinomialNB composition
+with the locked Mojo compiler and the pinned scikit-learn environment:
 
 ```bash
 mojo build -O3 --fp-mode=contract=off -I builds/deps tests/multiclass/test_discrete_nb_component.mojo -o builds/ovr_nb
@@ -261,8 +275,10 @@ builds/reference-env/bin/python tests/multiclass/ovr_metadata_parity.py builds/o
 ```
 
 The parity runner checks batch fits and incremental checkpoints for single-label
-and dense multilabel targets. It compares sorted classes, predictions and fitted
-class counts exactly. The probability tolerance is `rtol=1e-12`, `atol=1e-14` for Float64
+and dense multilabel targets. It compares the binarizer's target type, encoded
+shape, class order, indicator values and inverse-transformed labels exactly.
+Numeric checkpoints also compare predictions and fitted component class counts
+exactly. The probability tolerance is `rtol=1e-12`, `atol=1e-14` for Float64
 accumulation and normalization in both feature dtypes.
 
 `tests/multiclass/test_parallel.mojo` checks joblib's `n_jobs` resolution, that parallel

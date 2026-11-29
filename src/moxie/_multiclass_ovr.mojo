@@ -2,7 +2,12 @@
 """One-vs-the-rest classification over dense labels or multilabel indicators."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
-from moxie._multiclass_labels import MulticlassLabels, NumericLabels
+from moxie._multiclass_labels import MulticlassLabels, NumericLabels, StringLabels
+from moxie.preprocessing._label import (
+    LabelBinarizer,
+    NumericLabels as BinarizerNumericLabels,
+    StringLabels as BinarizerStringLabels,
+)
 from std.math import isnan, inf, nan
 from moxie.base import (
     BaseEstimator,
@@ -144,6 +149,10 @@ struct OneVsRestClassifier[
     ) else NoneType
     comptime Decision = NDArray[DType.float64]
     comptime Probabilities = NDArray[DType.float64]
+    comptime Binarizer = (
+        LabelBinarizer[BinarizerStringLabels] if Self.kind == StringLabels
+        else LabelBinarizer[BinarizerNumericLabels[Self.label]]
+    )
 
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -154,6 +163,7 @@ struct OneVsRestClassifier[
     var n_features_in_: Optional[Int]
     var _encoding: Optional[Self.Domain]
     var _multilabel: Bool
+    var _label_binarizer: Optional[Self.Binarizer]
 
     def __init__(
         out self, var estimator: Self.E, *, n_jobs: Optional[Int] = None, verbose: Int = 0
@@ -185,6 +195,7 @@ struct OneVsRestClassifier[
         self.n_features_in_ = None
         self._encoding = None
         self._multilabel = False
+        self._label_binarizer = None
 
     def _validate_params(self) raises:
         # sklearn checks _parameter_constraints when fit starts, not on assignment.
@@ -249,6 +260,26 @@ struct OneVsRestClassifier[
 
     def _flat_target(self, y: Self.Target) raises -> Self.Target:
         return Self.kind.flat(y, 0)
+
+    def label_binarizer_(self) raises -> Self.Binarizer where (
+        Self.kind == NumericLabels[Self.label] or Self.kind == StringLabels
+    ):
+        """Return an independent copy of the fitted dense target binarizer."""
+        if not self._label_binarizer:
+            raise Error(_NOT_FITTED)
+        return self._label_binarizer.value().copy()
+
+    def _binarizer_from_classes(self, classes: Self.kind.Classes) raises -> Optional[Self.Binarizer]:
+        comptime if Self.kind == NumericLabels[Self.label]:
+            var binarizer = LabelBinarizer[BinarizerNumericLabels[Self.label]]()
+            _ = binarizer.fit(rebind[NDArray[Self.label]](classes))
+            return rebind_var[Self.Binarizer](binarizer^)
+        elif Self.kind == StringLabels:
+            var binarizer = LabelBinarizer[BinarizerStringLabels]()
+            _ = binarizer.fit(rebind[List[String]](classes))
+            return rebind_var[Self.Binarizer](binarizer^)
+        else:
+            return None
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         """Fit one component per label, or one for single-label binary targets."""
@@ -335,11 +366,14 @@ struct OneVsRestClassifier[
             components = fit_components[BinaryComponent[Self.E]](fit_column, n_columns, workers)
 
         # Commit learned state only after every component fitted successfully.
-        self.classes_ = rebind_var[Self.ClassValues](Self.kind.classes(encoding))
+        var classes = Self.kind.classes(encoding)
+        var binarizer = self._binarizer_from_classes(classes)
+        self.classes_ = rebind_var[Self.ClassValues](classes^)
         self.estimators_ = components^
         self.n_features_in_ = n_features
         self._encoding = rebind_var[Self.Domain](encoding^)
         self._multilabel = False
+        self._label_binarizer = binarizer^
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -465,8 +499,11 @@ struct OneVsRestClassifier[
             return BinaryComponent[Self.E](component^)
 
         var components = fit_components[BinaryComponent[Self.E]](update_column, n_columns, workers)
+        var learned_classes = Self.kind.classes(encoding)
+        if first_call:
+            self._label_binarizer = self._binarizer_from_classes(learned_classes)
         self.estimators_ = components^
-        self.classes_ = rebind_var[Self.ClassValues](Self.kind.classes(encoding))
+        self.classes_ = rebind_var[Self.ClassValues](learned_classes^)
         self._encoding = rebind_var[Self.Domain](encoding^)
         self.n_features_in_ = X.shape[1] if X.ndim == 2 else None
 
@@ -490,9 +527,6 @@ struct OneVsRestClassifier[
         var n_features: Optional[Int] = None
         if X.ndim == 2:
             n_features = X.shape[1]
-        var classes = nm.zeros[Self.label](Shape(n_labels))
-        for k in range(n_labels):
-            classes[Item(k)] = Scalar[Self.label](k)
         ref template = self.estimator
 
         def fit_column(column: Int) raises {imm template, imm X, imm y, fit_component, n_samples, n_features} -> BinaryComponent[Self.E]:
@@ -511,11 +545,14 @@ struct OneVsRestClassifier[
             return BinaryComponent[Self.E](component^)
 
         var components = fit_components[BinaryComponent[Self.E]](fit_column, n_labels, workers)
-        self.classes_ = rebind_var[Self.ClassValues](classes^)
+        var binarizer = LabelBinarizer[BinarizerNumericLabels[Self.label]]()
+        _ = binarizer.fit(y)
+        self.classes_ = rebind_var[Self.ClassValues](binarizer.classes_.copy())
         self.estimators_ = components^
         self.n_features_in_ = n_features
         self._encoding = None
         self._multilabel = True
+        self._label_binarizer = rebind_var[Self.Binarizer](binarizer^)
 
     # ----- inference -------------------------------------------------------
 

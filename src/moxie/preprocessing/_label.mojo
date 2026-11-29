@@ -766,7 +766,7 @@ def _above[d: DType](value: Scalar[d], threshold: Float64) -> Bool:
         return Float64(value) > threshold
 
 
-struct LabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.Labels](LabelTransformer):
+struct LabelBinarizer[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.Labels](LabelTransformer, Copyable):
     """Binarize labels one-vs-all into a dense Int64 matrix.
 
     Numeric kinds also accept a rank-2 multilabel indicator. `sparse_output`

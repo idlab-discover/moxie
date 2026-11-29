@@ -131,9 +131,9 @@ var projected = pipe.transform_output(X_query)
 ```
 
 Pipeline applies the selection to the final step. Intermediate steps exchange
-statically typed values. The runtime training method uses ordinary fit;
-for routed sample weights, call `fit_transform_table` or `fit_transform` with
-`metadata`. `fit_transform_table(X, y.copy())` and `transform_table(X_query)`
+statically typed values. Pass `metadata` to `fit_transform_output` to route
+sample weights while producing the selected output.
+`fit_transform_table(X, y.copy())` and `transform_table(X_query)`
 return the `isotonicregression0` column directly. Pipeline takes the required
 target as an optional value. Pass `y.copy()` to keep the original array or
 `y^` to transfer it.
@@ -281,11 +281,11 @@ unfitted clones preserve both requests. Direct `fit` and `score` always use
 their explicit `sample_weight` arguments. Supervised Pipeline
 [`fit`](../pipeline/sequential.md#fit-sample-weight-requests) and
 [`score`](../pipeline/sequential.md#scoring) resolve named weights from
-their typed `metadata` dictionaries. For a pipeline ending directly in
-isotonic regression, pass its fit alias to `fit_transform` or
-`fit_transform_table` with the training target and the same `metadata`
-dictionary. The methods return an NDArray or a native labeled table,
-respectively. Model selection takes separate
+their typed `metadata` dictionaries. For a pipeline ending in isotonic
+regression, pass its fit alias to `fit_transform`, `fit_transform_table`, or
+`fit_transform_output` with the training target and the same `metadata`
+dictionary. These methods return an NDArray, a native labeled table, or the
+selected output variant, respectively. Model selection takes separate
 `fit_metadata` and `score_metadata` arguments.
 
 ### Estimator tags

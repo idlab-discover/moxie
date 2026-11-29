@@ -30,6 +30,8 @@ def check[dtype: DType]() raises:
         _ = pipe.fit_transform(X, y.copy(), metadata=shared)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = pipe.fit_transform_table(X, y.copy(), metadata=shared)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform_output(X, y.copy(), metadata=shared)
     assert_false(pipe.transformer.__sklearn_is_fitted__())
     assert_false(pipe.__sklearn_is_fitted__())
 
@@ -44,10 +46,14 @@ def check[dtype: DType]() raises:
         _ = pipe.fit_transform(X, y.copy(), metadata=invalid)
     with assert_raises(contains="Pipeline.fit_transform_table got unexpected metadata keys"):
         _ = pipe.fit_transform_table(X, y.copy(), metadata=invalid)
+    with assert_raises(contains="Pipeline.fit_transform_output got unexpected metadata keys"):
+        _ = pipe.fit_transform_output(X, y.copy(), metadata=invalid)
     with assert_raises(contains="requires y"):
         _ = pipe.fit_transform(X, metadata=separate)
     with assert_raises(contains="requires y"):
         _ = pipe.fit_transform_table(X, metadata=separate)
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform_output(X, metadata=separate)
     assert_false(pipe.transformer.__sklearn_is_fitted__())
     assert_false(pipe.__sklearn_is_fitted__())
 
@@ -61,6 +67,13 @@ def check[dtype: DType]() raises:
     assert_equal(table.schema().dtypes, [String(dtype)])
     assert_equal(table.values().shape.tolist(), [4, 1])
     result.add("separate_labeled_training", table.values())
+    var selected = pipe.fit_transform_output(X, y.copy(), metadata=separate)
+    assert_true(selected.isa[NDArray[dtype]]())
+    assert_equal(selected[NDArray[dtype]].shape.tolist(), [4])
+    result.add("separate_selected_training", selected[NDArray[dtype]])
+    var empty = pipe.fit_transform_output(X, y.copy(), metadata={})
+    assert_true(empty.isa[NDArray[dtype]]())
+    result.add("empty_selected_training", empty[NDArray[dtype]])
     var fitted = pipe.fit(X, y, metadata=separate).predict(X)
     assert_equal(fitted.ndim, 1)
     assert_equal(fitted.shape[0], 4)
@@ -186,6 +199,17 @@ def check_nested[dtype: DType](
     assert_equal(table.schema().dtypes, [String(dtype)])
     assert_equal(table.values().shape.tolist(), [4, 1])
     result.add("nested_separate_labeled_training", table.values())
+    var selected = fresh.set_output(transform="table").fit_transform_output(
+        X, y.copy(), metadata=separate,
+    )
+    assert_true(selected.isa[ColumnTable[dtype]]())
+    ref selected_table = selected[ColumnTable[dtype]]
+    assert_equal(selected_table.schema().names, ["isotonicregression0"])
+    assert_equal(selected_table.schema().dtypes, [String(dtype)])
+    assert_equal(selected_table.values().shape.tolist(), [4, 1])
+    result.add("nested_separate_selected_training", selected_table.values())
+    result.add("nested_selected_outer_mean", fresh.transformer.mean_.value())
+    result.add("nested_selected_inner_mean", fresh.estimator.transformer.mean_.value())
     result.add("nested_separate_training", fresh.fit_transform(X, y.copy(), metadata=separate))
     result.add("nested_separate", fresh.fit(X, y, metadata=separate).predict(X))
     result.add("nested_separate_outer_mean", fresh.transformer.mean_.value())

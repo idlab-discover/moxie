@@ -428,9 +428,14 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                 _ = estimator.fit(
                     features, y, sample_weight=rebind[Self.E.SampleWeight](weight)
                 )
+            elif Self.E.SampleWeight == _Float32Array:
+                var values = _cast_calibration_array[target=DType.float32](weight)
+                _ = estimator.fit(
+                    features, y, sample_weight=rebind[Self.E.SampleWeight](values)
+                )
             else:
                 comptime assert Self.E.SampleWeight == List[Float64], (
-                    "Calibration requires Float64 array or list sample weights"
+                    "Calibration requires Float32 or Float64 array or Float64 list sample weights"
                 )
                 var values = Self._list_from_weights(weight)
                 _ = estimator.fit(

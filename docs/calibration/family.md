@@ -119,9 +119,9 @@ are implementation details, not additional public sklearn estimators.
 ## Classifier adapter
 
 Pass `adapt_classifier(estimator)` to `CalibratedClassifierCV`. The adapter
-supports all five Naive Bayes classifiers and the default type specializations
-of `LinearDiscriminantAnalysis`, `QuadraticDiscriminantAnalysis`,
-`LogisticRegression` and `SVC`. For `LinearSVC`, use any of `Int`, `Int64`,
+supports all five Naive Bayes classifiers, `LogisticRegression`, and the default
+type specializations of `LinearDiscriminantAnalysis`,
+`QuadraticDiscriminantAnalysis` and `SVC`. For `LinearSVC`, use any of `Int`, `Int64`,
 `Float32` or `Float64` as the label type.
 Adapters with `predict_proba` also support direct use with
 `CalibrationDisplay.from_estimator` after fitting. The adapter prefers
@@ -139,6 +139,21 @@ weights to all five Naive Bayes classifiers, LogisticRegression, LinearSVC and
 SVC. LDA and QDA require unweighted classifier fits. Standalone and frozen SVC calibration expect
 feature input with a built-in kernel. Multiclass SVC requires one-vs-rest
 decision scores, the default `decision_function_shape="ovr"`.
+
+For `LogisticRegression[dtype, label_dtype]`, use Float32 or Float64 features
+and signed or unsigned 8-, 16-, 32-, or 64-bit integer, Float32, or Float64
+labels. `adapt_classifier` accepts both ordinary and fitted frozen bases.
+The Float64 calibrator converts features and direct fit weights to the base
+dtype for training and reads the fitted class order through `get_classes()`.
+Float32 decision scores are widened for calibration. The calibrator's public
+targets and predictions remain Float64 and must meet the exact integral label
+bounds above. Use `make_numeric_calibrator` to retain the native label dtype.
+The [typed logistic comparison](../../tests/calibration/check_logistic_adapter.py)
+checks weighted pooled calibration and frozen multiclass calibration. The
+absolute probability tolerance is `5e-6` against the Float64 reference.
+The Float32 reference uses a `2e-4` tolerance because its working precision can
+change the fit. Moxie uses Float64 working values for the logistic solver and
+for calibration, and rounds the base classifier's responses to its own dtype.
 
 For a Float64 pipeline ending in `SVC[]`, pass the entire pipeline to
 `adapt_classifier`. Each calibration fold fits its own preprocessing and
@@ -214,7 +229,8 @@ classifier supports fitted copying. Ordinary clones are unfitted.
 Pass a `FrozenEstimator` handle directly to `adapt_classifier` for all five
 fitted Naive Bayes classifiers with the feature and label types above,
 `LinearDiscriminantAnalysis[]`, `QuadraticDiscriminantAnalysis[]`,
-`LogisticRegression[]`, `LinearSVC` with numeric labels, and `SVC[]`.
+`LogisticRegression` with the feature and label types above, `LinearSVC` with
+numeric labels, and `SVC[]`.
 The generic frozen adapter also accepts classifiers implementing
 `NumericClassifierClasses`, including a fitted pipeline whose final step
 implements that trait. Integer-label LDA and QDA expose it with either

@@ -76,6 +76,9 @@
             "MultiTaskElasticNetParams": "moxie.linear_model._multitask",
             "MultiTaskLasso": "moxie.linear_model._multitask",
             "MultiTaskLassoParams": "moxie.linear_model._multitask",
+            "ElasticNetCV": "moxie.linear_model._coordinate_cv",
+            "LassoCV": "moxie.linear_model._coordinate_cv",
+            "CoordinateCVParams": "moxie.linear_model._coordinate_cv",
             "ElasticNet": "moxie.linear_model._coordinate_descent",
             "ElasticNetParams": "moxie.linear_model._coordinate_descent",
             "Lasso": "moxie.linear_model._coordinate_descent",
@@ -189,6 +192,9 @@
         },
         "moxie.linear_model._multitask": {
           "file": "src/moxie/linear_model/_multitask.mojo"
+        },
+        "moxie.linear_model._coordinate_cv": {
+          "file": "src/moxie/linear_model/_coordinate_cv.mojo"
         },
         "moxie.linear_model._coordinate_descent": {
           "file": "src/moxie/linear_model/_coordinate_descent.mojo"

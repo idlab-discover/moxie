@@ -64,7 +64,7 @@ def algorithm_check(algorithm, action):
             child_run(ROOT, output/name)
     if action.removesuffix('-only') == 'parity':
         args = (output/'gram',) if algorithm == 'lars' else ()
-        if algorithm == 'ridge_cv':
+        if algorithm in ('ridge_cv', 'coordinate_cv'):
             args = (output/'parity_driver',)
         child_run(ROOT, sys.executable, child/'tests/parity.py', *args)
         if algorithm == 'lars':
@@ -74,7 +74,7 @@ def algorithm_check(algorithm, action):
 def main():
     action=sys.argv[1]
     algorithm, _, mode_text = action.partition('-')
-    focused = algorithm in ('logistic', 'logistic_cv', 'ridge_cv', 'omp', 'lars', 'lars_ic', 'lars_cv', 'multitask')
+    focused = algorithm in ('logistic', 'logistic_cv', 'ridge_cv', 'omp', 'lars', 'lars_ic', 'lars_cv', 'multitask', 'coordinate_cv')
     if focused:
         action = mode_text
     assert action in ('build','test','start','parity','test-only','parity-only')
@@ -118,6 +118,7 @@ def main():
         algorithm_check("lars_ic", action)
         algorithm_check("lars_cv", action)
         algorithm_check("multitask", action)
+        algorithm_check("coordinate_cv", action)
         child=ROOT/'shared/coordinate_engine'
         run([sys.executable, child/'tools/check.py', action],child)
     if mode=='test':

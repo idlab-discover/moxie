@@ -2,7 +2,7 @@
 
 from std.utils import Variant
 
-from moxie.base import BaseEstimator
+from moxie.base import BaseEstimator, TransformerMixin
 
 
 comptime _UNCHANGED = "$UNCHANGED$"
@@ -127,4 +127,16 @@ trait PartialFitClassesRequestProvider(BaseEstimator):
 
     def get_partial_fit_classes_request(self) -> ClassesRequest:
         """Return an independently owned snapshot of the classes request."""
+        ...
+
+
+trait TransformCopyRequestProvider(TransformerMixin):
+    """Expose and accept a transform copy request for typed parents."""
+
+    def get_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the transform request."""
+        ...
+
+    def transform(self, X: Self.Input, copy: Optional[Bool]) raises -> Self.Transformed:
+        """Transform with the resolved copy argument."""
         ...

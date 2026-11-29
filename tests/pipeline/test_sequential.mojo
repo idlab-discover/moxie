@@ -1,6 +1,7 @@
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import SupervisedEstimator, UnsupervisedEstimator, TransformerMixin, FitTransformer, Predictor, clone
 from moxie.pipeline import Pipeline, PredictivePipeline, TransformingPipeline, make_pipeline
+from moxie.metadata_routing import MetadataRequest, TransformCopyRequestProvider
 
 
 struct Shift(SupervisedEstimator, Predictor, TransformerMixin, Copyable):
@@ -111,14 +112,16 @@ struct Fused[inference_transform: Bool = True](
         return X + 10
 
 
-struct Unsupervised(UnsupervisedEstimator, TransformerMixin):
+struct Unsupervised(UnsupervisedEstimator, TransformCopyRequestProvider):
     comptime Input = Int
     comptime Target = Int
     comptime Transformed = Int
     comptime Params = Int
     var seen_y: Int
+    var copy_request: MetadataRequest["copy"]
     def __init__(out self):
         self.seen_y = 0
+        self.copy_request = MetadataRequest["copy"]()
     def get_params(self, deep: Bool = True) raises -> Int:
         return 0
     def set_params[
@@ -145,6 +148,12 @@ struct Unsupervised(UnsupervisedEstimator, TransformerMixin):
         return self
     def transform(self, X: Int) raises -> Int:
         return X * 2
+
+    def get_transform_request(self) -> MetadataRequest["copy"]:
+        return self.copy_request.copy()
+
+    def transform(self, X: Int, copy: Optional[Bool]) raises -> Int:
+        return self.transform(X) + (100 if copy.value() else 200)
 
 
 struct Recorder(SupervisedEstimator, Predictor):
@@ -256,6 +265,13 @@ def check_training_only_final() raises:
 def main() raises:
     check_final_transformers()
     check_training_only_final()
+    var routed = Pipeline(Unsupervised(), Shift())
+    _ = routed.fit(5, 7)
+    routed.transformer.copy_request.set(True)
+    assert_equal(routed.transform(5, metadata={"copy": True}), 112)
+    routed.transformer.copy_request.set(String("scaler_copy"))
+    assert_equal(routed.transform(5, metadata={"scaler_copy": False}), 212)
+    assert_equal(routed.transform(5, metadata=Dict[String, Bool]()), 12)
     var pipe = Pipeline(Shift(), Recorder(), transformer_name="shift", estimator_name="record")
     comptime assert not conforms_to(type_of(pipe), Copyable)
     with assert_raises():

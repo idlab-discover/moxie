@@ -241,7 +241,13 @@ def check_pipeline_projection(output, *, routed=False):
                 train = pipe.fit_transform(features[:45], y, training_weight=weights)
         else:
             train = pipe.fit_transform(features[:45], y)
-        query = pipe.transform(features[45:])
+        if routed:
+            query = pipe.transform(features[45:])
+        else:
+            with config_context(enable_metadata_routing=True):
+                scaler.set_transform_request(copy='scaler_copy')
+                # sklearn permits in-place scaling. Preserve the original query for this check.
+                query = pipe.transform(features[45:].copy(), scaler_copy=False)
         actual_train = np.asarray(projections[dtype.__name__, 'train'])
         signs = np.where(np.sum(actual_train * train.to_numpy(), axis=0) < 0, -1, 1)
         for split, frame in [('train', train), ('query', query)]:
@@ -252,7 +258,7 @@ def check_pipeline_projection(output, *, routed=False):
             np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance,
                                        err_msg=f'{dtype.__name__} {split} projection')
             errors[f'{dtype.__name__}/{split}'] = float(np.max(np.abs(actual - expected)))
-    mode = 'routed weights' if routed else 'unweighted'
+    mode = 'routed fit weights' if routed else 'routed query copy'
     print(f'PASS: pinned sklearn scaler → LDA labeled projection ({mode}), four comparisons (max errors {errors})')
 
 

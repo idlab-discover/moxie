@@ -18,6 +18,7 @@ from moxie.metadata_routing import (
     PartialFitMetadataRequestProvider,
     SampleWeightRequest,
     SampleWeightUpdate,
+    TransformCopyRequestProvider,
 )
 from moxie.preprocessing._base import InvertiblePreprocessor, OnlinePreprocessor
 from moxie.preprocessing._common import (
@@ -199,6 +200,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     PartialFitMetadataRequestProvider,
     LabeledTransformer,
     WeightedFitTransformer,
+    TransformCopyRequestProvider,
 ):
     """Standardize features by removing the mean and scaling to unit variance.
 

@@ -428,6 +428,22 @@ the labeled result. For example, the pipeline above returns an LDA
 `ColumnTable` with component names from these methods. Callers select labeled
 output through the method name so the return type is known at compile time.
 
+For a prefix with `TransformCopyRequestProvider` and a final transform
+without a copy request, both inference projection methods accept a
+`metadata: Dict[String, Bool]`. The dictionary enables routing for that call.
+Set the request on the prefix and supply the matching key.
+
+```mojo
+_ = pipe.transformer.set_transform_request(copy=String("scaler_copy"))
+var labeled_query = pipe.transform_table(X_query, metadata={"scaler_copy": False})
+```
+
+A request of `True` uses the standard key `"copy"`. An empty dictionary uses
+ordinary projection. Supplying `"copy"` with an unset request raises
+`UnsetMetadataPassedError`, and unconsumed keys raise `TypeError`.
+StandardScaler's borrowed-input transform always produces a separate result.
+Use its explicit `transform_inplace` method for mutation.
+
 Availability can also depend on the estimator's configuration. LDA's
 `lsqr` solver raises on projection. The discriminant analysis parity suite
 checks training and held-out projections in both dense floating-point dtypes.

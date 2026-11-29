@@ -133,6 +133,8 @@ reports the fitted component limit.
 
 The same methods work on a [supervised Pipeline](../pipeline/sequential.md#supervised-predictors-with-transforms)
 with LDA as its final estimator. The final LDA supplies the table schema.
+When StandardScaler is the prefix, both `transform` and `transform_table`
+can route its requested copy option through a typed Boolean metadata dictionary.
 
 ## Score sample-weight requests
 

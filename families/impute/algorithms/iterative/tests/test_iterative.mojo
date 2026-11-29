@@ -3,6 +3,7 @@ from std.math import abs, isnan
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie import clone
 from moxie._random import RandomState, check_random_state, seed_global_random_state
+from moxie.compose import ColumnTable
 from moxie.impute import IterativeBound, IterativeImputer
 from moxie.impute._plumbing import MissingValue
 from moxie.linear_model import BayesianRidge
@@ -42,6 +43,37 @@ def check_integer_input() raises:
     assert_equal(fresh.fit_transform(complete).shape[1], 2)
     var default_names: List[String] = ["x0", "x1"]
     assert_equal(fresh.get_feature_names_out(), default_names)
+
+
+def check_boolean_input() raises:
+    comptime Table = ColumnTable[DType.float64]
+    var X = nm.ones[DType.bool](nm.Shape(3, 2))
+    X.unsafe_set(1, False)
+    var model = IterativeImputer(
+        max_iter=0, missing_values=MissingValue[DType.float64](0), add_indicator=True,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(X)
+    var names: List[String] = ["first", "second"]
+    model.fit_named(X, names)
+    var expected: List[String] = ["first", "second", "missingindicator_second"]
+    var labeled = model.transform_table(X)
+    assert_equal(labeled.schema().names, expected)
+    var values: nm.NDArray[DType.float64] = model.transform(X)
+    assert_equal(values.unsafe_get(1), 1.0)
+    assert_equal(values.unsafe_get(2), 1.0)
+    assert_false(Bool(X.unsafe_get(1)))
+    with assert_raises(contains="rank-2"):
+        _ = model.fit(nm.zeros[DType.bool](nm.Shape(3)))
+    assert_equal(model.get_feature_names_out(), expected)
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var trained = fresh.set_output(transform="table").fit_transform_output(X)
+    var generated: List[String] = ["x0", "x1", "missingindicator_x1"]
+    assert_equal(trained[Table].schema().names, generated)
+    var replayed = model.fit(X).set_output(transform="table").transform_output(X)
+    assert_equal(replayed[Table].schema().names, generated)
+    assert_equal(fresh.fit_transform_table(X).schema().names, generated)
 
 
 def check_posterior() raises:
@@ -135,6 +167,7 @@ def check_initial_random_snapshot() raises:
 
 def main() raises:
     check_integer_input()
+    check_boolean_input()
     check_posterior()
     check_initial_random_snapshot()
     var missing = Float64("nan")
@@ -221,4 +254,4 @@ def main() raises:
     var invalid_seed = IterativeImputer(random_state=-1)
     with assert_raises():
         _ = invalid_seed.fit(X)
-    print("PASS: iterative imputer lifecycle, floating and integer layouts, and named metadata")
+    print("PASS: iterative imputer lifecycle, floating, integer and Boolean inputs, and named metadata")

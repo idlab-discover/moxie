@@ -114,6 +114,13 @@ negative BIC on the selected estimator. Use `score_metric("likelihood", ...)`
 to evaluate that same estimator's mean log likelihood. The notebook uses a
 grid where the two metrics select different candidates to check named refitting.
 
+To evaluate a fixed number of configurations, pass the same typed grid as a
+`ParameterGrid[GridValue]` to `RandomizedSearchCV`. The notebook reuses the
+negative-BIC scorer and its adapter with `n_iter=6` and `random_state=42`.
+It checks candidate order, fold scores and predictions on held-out rows
+after refitting. The search seed controls candidate sampling. The mixture's
+own seed controls initialization.
+
 The notebook compares `make_pipeline(StandardScaler(), mixture)` with the
 equivalent pinned scikit-learn pipelines for both Gaussian and Bayesian
 mixtures in Float32 and Float64. It checks held-out labels, component

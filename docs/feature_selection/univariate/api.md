@@ -161,6 +161,36 @@ supplied, and fitted names exactly against the pinned scikit-learn selector
 mixin in both feature dtypes. The native `univariate/test_selectors.mojo` test
 also checks name propagation through `ColumnTransformer`.
 
+## Configurable output
+
+All six selectors support `set_output(transform="table")`.
+`transform_output` and `fit_transform_output` return a variant containing the
+owned `ColumnTable` or, in `"default"` mode, an `NDArray`. Use
+`transform_table` and `fit_transform_table` for a statically typed table
+result. The ordinary array methods always return arrays.
+
+```mojo
+from moxie.compose import ColumnTable
+from moxie.feature_selection import SelectKBest, SelectionParameter
+
+var selector = SelectKBest(k=SelectionParameter(2))
+var selected = selector.set_output(transform="table").fit_transform_output(X, y.copy())
+var names = selected[ColumnTable[DType.float64]].schema().names
+```
+
+The output methods accept dense arrays and homogeneous matrix-backed tables.
+A table fit records input names, and later table transforms validate those names
+in order. An array fit generates names such as `x0`. A zero-column result
+retains the input row count. Output mode survives cloning and is available
+through a transformer-only Pipeline whose last step is one of these selectors.
+
+The native `"table"` option corresponds to scikit-learn's labeled output.
+With live dependencies assembled, run
+`python tests/feature_selection/univariate/parity_output.py` in the locked
+toolchain with the pinned scikit-learn installation and pandas on `PYTHONPATH`.
+It checks containers, names, shapes and exact transformed values for both
+feature dtypes, including Pipeline output.
+
 ## Fit warnings
 
 All six univariate selectors expose `fit_warnings: List[FitWarning]` using the

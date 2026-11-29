@@ -160,6 +160,48 @@ def routed_inference[
                   decisions.item(row, 0), decisions.item(row, 1), decisions.item(row, 2))
 
 
+def nested_routed_inference[
+    dtype: DType,
+    E: SupervisedEstimator & LogProbabilityPredictor & DecisionFunction & Deinitable,
+](var estimator: E, kind: String, emit: Bool) raises where (
+    E.Input == NDArray[dtype] and E.Target == List[Int] and
+    E.Prediction == List[Int] and E.Probabilities == NDArray[dtype] and
+    E.Decision == NDArray[dtype]
+):
+    comptime Predictions = List[Int]
+    comptime Values = NDArray[dtype]
+    var x = blobs[dtype](45, 4)
+    var query = blobs[dtype](7, 4, offset=45)
+    var original_query = query.copy()
+    var y = labels(45)
+    var pipe = make_pipeline(StandardScaler[dtype](), StandardScaler[dtype](), estimator^)
+    _ = pipe.fit(x, rebind[E.Target](y))
+    _ = pipe.transformer.set_transform_request(copy=String("outer_copy"))
+    _ = pipe.estimator.transformer.set_transform_request(copy=String("inner_copy"))
+    var metadata = {"outer_copy": True, "inner_copy": False}
+    var predicted = rebind_var[Predictions](pipe.predict(query, metadata=metadata))
+    var probabilities = rebind_var[Values](pipe.predict_proba(query, metadata=metadata))
+    var log_probabilities = rebind_var[Values](pipe.predict_log_proba(query, metadata=metadata))
+    var decisions = rebind_var[Values](pipe.decision_function(query, metadata=metadata))
+
+    var outer = pipe.transformer.transform(query, copy=True)
+    var inner = pipe.estimator.transformer.transform(outer, copy=False)
+    ref terminal = pipe.estimator.estimator
+    ref scaled = rebind[E.Input](inner)
+    same_labels(predicted, rebind_var[Predictions](terminal.predict(scaled)))
+    same(probabilities, rebind_var[Values](terminal.predict_proba(scaled)))
+    same(log_probabilities, rebind_var[Values](terminal.predict_log_proba(scaled)))
+    same(decisions, rebind_var[Values](terminal.decision_function(scaled)))
+    same(query, original_query)
+
+    if emit:
+        for row in range(len(predicted)):
+            print("nested_routed_inference", String(dtype), kind, predicted[row],
+                  probabilities.item(row, 0), probabilities.item(row, 1), probabilities.item(row, 2),
+                  log_probabilities.item(row, 0), log_probabilities.item(row, 1), log_probabilities.item(row, 2),
+                  decisions.item(row, 0), decisions.item(row, 1), decisions.item(row, 2))
+
+
 def project[P: TransformingPipeline](pipe: P, X: P.Input) raises -> P.Transformed:
     return pipe.transform(X)
 
@@ -709,6 +751,10 @@ def main() raises:
     routed_inference[DType.float32](LinearDiscriminantAnalysis[DType.float32](), "lda", emit)
     routed_inference[DType.float64](QuadraticDiscriminantAnalysis[DType.float64](), "qda", emit)
     routed_inference[DType.float32](QuadraticDiscriminantAnalysis[DType.float32](), "qda", emit)
+    nested_routed_inference[DType.float64](LinearDiscriminantAnalysis[DType.float64](), "lda", emit)
+    nested_routed_inference[DType.float32](LinearDiscriminantAnalysis[DType.float32](), "lda", emit)
+    nested_routed_inference[DType.float64](QuadraticDiscriminantAnalysis[DType.float64](), "qda", emit)
+    nested_routed_inference[DType.float32](QuadraticDiscriminantAnalysis[DType.float32](), "qda", emit)
     scaled_lda_projection[DType.float64](emit)
     scaled_lda_projection[DType.float32](emit)
     routed_projection[DType.float64](emit)

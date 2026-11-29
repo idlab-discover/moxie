@@ -324,10 +324,11 @@ def check_pipeline_routed_fit(output):
     print('PASS: pinned sklearn scaler → LDA/QDA fit weight routing, four comparisons')
 
 
-def check_pipeline_routed_inference(output):
+def check_pipeline_routed_inference(output, *, nested=False):
+    prefix = 'nested_routed_inference' if nested else 'routed_inference'
     records = defaultdict(list)
     for line in output.splitlines():
-        if line.startswith('routed_inference '):
+        if line.startswith(prefix + ' '):
             _, dtype, kind, *values = line.split()
             records[dtype, kind].append([float(value) for value in values])
 
@@ -340,21 +341,31 @@ def check_pipeline_routed_inference(output):
         features = X.astype(dtype)
         for kind, model in models.items():
             scaler = ORACLE['data'].StandardScaler()
-            pipe = ORACLE['pipeline'].make_pipeline(scaler, model())
+            inner = ORACLE['data'].StandardScaler() if nested else None
+            make_pipeline = ORACLE['pipeline'].make_pipeline
+            final = model() if inner is None else make_pipeline(inner, model())
+            pipe = make_pipeline(scaler, final)
             pipe.fit(features[:45], y)
             actual = np.asarray(records[dtype.__name__, kind])
             assert actual.shape == (7, 10)
             with config_context(enable_metadata_routing=True):
-                scaler.set_transform_request(copy='query_copy')
+                if inner is None:
+                    scaler.set_transform_request(copy='query_copy')
+                    metadata = {'query_copy': False}
+                else:
+                    scaler.set_transform_request(copy='outer_copy')
+                    inner.set_transform_request(copy='inner_copy')
+                    metadata = {'outer_copy': True, 'inner_copy': False}
                 # sklearn may transform in place when copy=False.
-                expected = pipe.predict(features[45:].copy(), query_copy=False)
+                expected = pipe.predict(features[45:].copy(), **metadata)
                 np.testing.assert_array_equal(actual[:, 0], expected)
                 for offset, method in enumerate(('predict_proba', 'predict_log_proba', 'decision_function')):
-                    expected = getattr(pipe, method)(features[45:].copy(), query_copy=False)
+                    expected = getattr(pipe, method)(features[45:].copy(), **metadata)
                     np.testing.assert_allclose(actual[:, 1 + 3 * offset:4 + 3 * offset],
                                                expected, rtol=TOLERANCE[dtype], atol=TOLERANCE[dtype],
                                                err_msg=f'{dtype.__name__} {kind} {method}')
-    print('PASS: pinned sklearn scaler → LDA/QDA inference copy routing, 16 comparisons')
+    chain = 'nested scalers' if nested else 'scaler'
+    print(f'PASS: pinned sklearn {chain} → LDA/QDA inference copy routing, 16 comparisons')
 
 
 def check_pipeline_routed_scores(output):
@@ -642,6 +653,7 @@ def main():
     check_pipeline_projection(output, nested=True)
     check_pipeline_routed_fit(output)
     check_pipeline_routed_inference(output)
+    check_pipeline_routed_inference(output, nested=True)
     check_pipeline_routed_scores(output)
     check_lda_search(output)
     check_named_input(DA, ROOT / 'builds/tests/discriminant_analysis/serialization')

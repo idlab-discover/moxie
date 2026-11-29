@@ -206,6 +206,35 @@ trait _PredictCopyRoutingPipeline(Predictor):
         ...
 
 
+trait _InferenceCopyRoutingPipeline(Predictor):
+    def _resolve_inference_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+
+trait _ProbabilityCopyRoutingPipeline(ProbabilityPredictor):
+    def _predict_proba_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities:
+        ...
+
+
+trait _LogProbabilityCopyRoutingPipeline(LogProbabilityPredictor):
+    def _predict_log_proba_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities:
+        ...
+
+
+trait _DecisionCopyRoutingPipeline(DecisionFunction):
+    def _decision_function_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Decision:
+        ...
+
+
 trait _ScoreCopyRoutingPipeline(SupervisedScorer):
     def _resolve_score_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -313,6 +342,17 @@ struct Pipeline[
   ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
   LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
   DecisionFunction where conforms_to(E, DecisionFunction),
+  _InferenceCopyRoutingPipeline where conforms_to(P, TransformCopyRequestProvider)
+      or conforms_to(E, _InferenceCopyRoutingPipeline),
+  _ProbabilityCopyRoutingPipeline where conforms_to(E, ProbabilityPredictor) and (
+      conforms_to(P, TransformCopyRequestProvider) or conforms_to(E, _ProbabilityCopyRoutingPipeline)
+  ),
+  _LogProbabilityCopyRoutingPipeline where conforms_to(E, LogProbabilityPredictor) and (
+      conforms_to(P, TransformCopyRequestProvider) or conforms_to(E, _LogProbabilityCopyRoutingPipeline)
+  ),
+  _DecisionCopyRoutingPipeline where conforms_to(E, DecisionFunction) and (
+      conforms_to(P, TransformCopyRequestProvider) or conforms_to(E, _DecisionCopyRoutingPipeline)
+  ),
   SampleScorer where conforms_to(E, SampleScorer),
 ):
     """A named transformer followed by a supervised predictor.
@@ -697,17 +737,6 @@ struct Pipeline[
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
-    def _transform_prefix_with_copy(
-        self, X: Self.Input, metadata: Dict[String, Bool], method: String,
-    ) raises -> Self.P.Transformed where conforms_to(Self.P, TransformCopyRequestProvider):
-        check_is_fitted(self)
-        if len(metadata) == 1:
-            var request = self.transformer.get_transform_request()
-            var copy = request.route(metadata)
-            if copy:
-                return self.transformer.transform(X, copy=copy)
-        raise Error("TypeError: Pipeline." + method + " got unexpected metadata keys")
-
     def transform(
         self, X: Self.Input, *, metadata: Dict[String, Bool],
     ) raises -> Self.Transformed where conforms_to(Self, _ProjectionCopyRoutingPipeline):
@@ -1071,6 +1100,26 @@ struct Pipeline[
                 return weights^
         raise Error("TypeError: Pipeline.score got unexpected metadata keys")
 
+    def _resolve_inference_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        var unset = self._resolve_prefix_copy(metadata, accepted, requests)
+        comptime if conforms_to(Self.E, _InferenceCopyRoutingPipeline):
+            var nested_unset = self.estimator._resolve_inference_copy(metadata, accepted, requests)
+            return unset or nested_unset
+        return unset
+
+    def _inference_copy_requests(
+        self, metadata: Dict[String, Bool], method: String,
+    ) raises -> List[Optional[Bool]]:
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_inference_copy(metadata, accepted, requests)
+        _validate_copy_metadata(method, len(metadata), len(accepted), unset)
+        return requests^
+
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
@@ -1081,19 +1130,25 @@ struct Pipeline[
 
     def predict_proba(
         self, X: Self.Input, *, metadata: Dict[String, Bool],
-    ) raises -> Self.Probabilities where conforms_to(
-        Self.P, TransformCopyRequestProvider,
-    ) and conforms_to(Self.E, ProbabilityPredictor):
-        """Route the prefix's transform copy argument before final inference."""
+    ) raises -> Self.Probabilities where conforms_to(Self, _ProbabilityCopyRoutingPipeline):
+        """Route transform copy requests before final inference."""
         if len(metadata) == 0:
             return self.predict_proba(X)
+        var requests = self._inference_copy_requests(metadata, "predict_proba")
+        return self._predict_proba_with_copy(X, requests, 0)
+
+    def _predict_proba_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities where conforms_to(Self, _ProbabilityCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._transform_prefix_with_copy(
-                X, metadata, "predict_proba",
-            )
-            return rebind_var[Self.Probabilities](
-                self.estimator.predict_proba(rebind[Self.E.Input](transformed))
-            )
+            var transformed = self._apply_prefix_copy(X, requests[step])
+            ref input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _ProbabilityCopyRoutingPipeline):
+                return rebind_var[Self.Probabilities](
+                    self.estimator._predict_proba_with_copy(input, requests, step + 1)
+                )
+            else:
+                return rebind_var[Self.Probabilities](self.estimator.predict_proba(input))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
@@ -1107,19 +1162,25 @@ struct Pipeline[
 
     def predict_log_proba(
         self, X: Self.Input, *, metadata: Dict[String, Bool],
-    ) raises -> Self.Probabilities where conforms_to(
-        Self.P, TransformCopyRequestProvider,
-    ) and conforms_to(Self.E, LogProbabilityPredictor):
-        """Route the prefix's transform copy argument before final inference."""
+    ) raises -> Self.Probabilities where conforms_to(Self, _LogProbabilityCopyRoutingPipeline):
+        """Route transform copy requests before final inference."""
         if len(metadata) == 0:
             return self.predict_log_proba(X)
+        var requests = self._inference_copy_requests(metadata, "predict_log_proba")
+        return self._predict_log_proba_with_copy(X, requests, 0)
+
+    def _predict_log_proba_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities where conforms_to(Self, _LogProbabilityCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._transform_prefix_with_copy(
-                X, metadata, "predict_log_proba",
-            )
-            return rebind_var[Self.Probabilities](
-                self.estimator.predict_log_proba(rebind[Self.E.Input](transformed))
-            )
+            var transformed = self._apply_prefix_copy(X, requests[step])
+            ref input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _LogProbabilityCopyRoutingPipeline):
+                return rebind_var[Self.Probabilities](
+                    self.estimator._predict_log_proba_with_copy(input, requests, step + 1)
+                )
+            else:
+                return rebind_var[Self.Probabilities](self.estimator.predict_log_proba(input))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
@@ -1133,19 +1194,25 @@ struct Pipeline[
 
     def decision_function(
         self, X: Self.Input, *, metadata: Dict[String, Bool],
-    ) raises -> Self.Decision where conforms_to(
-        Self.P, TransformCopyRequestProvider,
-    ) and conforms_to(Self.E, DecisionFunction):
-        """Route the prefix's transform copy argument before final inference."""
+    ) raises -> Self.Decision where conforms_to(Self, _DecisionCopyRoutingPipeline):
+        """Route transform copy requests before final inference."""
         if len(metadata) == 0:
             return self.decision_function(X)
+        var requests = self._inference_copy_requests(metadata, "decision_function")
+        return self._decision_function_with_copy(X, requests, 0)
+
+    def _decision_function_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Decision where conforms_to(Self, _DecisionCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._transform_prefix_with_copy(
-                X, metadata, "decision_function",
-            )
-            return rebind_var[Self.Decision](
-                self.estimator.decision_function(rebind[Self.E.Input](transformed))
-            )
+            var transformed = self._apply_prefix_copy(X, requests[step])
+            ref input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _DecisionCopyRoutingPipeline):
+                return rebind_var[Self.Decision](
+                    self.estimator._decision_function_with_copy(input, requests, step + 1)
+                )
+            else:
+                return rebind_var[Self.Decision](self.estimator.decision_function(input))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 

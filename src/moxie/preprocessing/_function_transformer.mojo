@@ -22,6 +22,7 @@ from moxie.preprocessing._common import (
     LabeledTable, check_n_features, dtype_name, labeled_table,
 )
 from moxie.preprocessing._scalers import _check_table_names, _table_output_mode
+from moxie.warnings import FitWarning
 
 
 comptime _NAME = "FunctionTransformer"
@@ -396,8 +397,8 @@ struct FunctionTransformer[
 
     `func=None` / `inverse_func=None` select the identity. F's dtypes fix
     `Input` (NDArray[F.InDType]) and `Transformed` (NDArray[F.OutDType]); G
-    must accept F.OutDType. `inverse_check_warning_` holds sklearn's
-    UserWarning text when the check_inverse round trip failed at the last fit.
+    must accept F.OutDType. `fit_warnings` records sklearn's UserWarning
+    when the check_inverse round trip disagrees at the last successful fit.
     """
     comptime Params = FunctionTransformerParams[Self.F, Self.G, Self.N]
     comptime Input = NDArray[Self.F.InDType]
@@ -417,6 +418,7 @@ struct FunctionTransformer[
     var n_features_in_: Optional[Int]
     var feature_names_in_: Optional[List[String]]
     var inverse_check_warning_: Optional[String]
+    var fit_warnings: List[FitWarning]
 
     def __init__(out self, func: Optional[Self.F] = None, inverse_func: Optional[Self.G] = None, *, validate: Bool = False, accept_sparse: Bool = False, check_inverse: Bool = True, feature_names_out: FeatureNamesOut[Self.N] = None, kw_args: Optional[Self.F.KwArgs] = None, inv_kw_args: Optional[Self.G.KwArgs] = None):
         comptime assert Self.G.InDType == Self.F.OutDType, "inverse_func must accept the dtype that func returns"
@@ -432,6 +434,7 @@ struct FunctionTransformer[
         self.n_features_in_ = None
         self.feature_names_in_ = None
         self.inverse_check_warning_ = None
+        self.fit_warnings = List[FitWarning]()
 
     def __init__(out self, func: Optional[Self.F] = None, inverse_func: Optional[Self.G] = None, *, validate: Bool = False, accept_sparse: Bool = False, check_inverse: Bool = True, feature_names_out: Self.N, kw_args: Optional[Self.F.KwArgs] = None, inv_kw_args: Optional[Self.G.KwArgs] = None):
         """Overload that infers N from a `feature_names_out` callable."""
@@ -551,25 +554,28 @@ struct FunctionTransformer[
         # when X has no second axis.
         if X.ndim >= 2:
             self.n_features_in_ = X.shape[1]
-        self.inverse_check_warning_ = None
+        var warning: Optional[String] = None
+        var warnings = List[FitWarning]()
         if self.check_inverse and self.func and self.inverse_func:
-            self._check_inverse_transform(X)
+            if not self._check_inverse_transform(X):
+                warning = String(_NOT_INVERSE)
+                warnings.append(FitWarning("UserWarning", String(_NOT_INVERSE)))
+        self.inverse_check_warning_ = warning^
+        self.fit_warnings = warnings^
 
-    def _check_inverse_transform(mut self, X: Self.Input) raises:
+    def _check_inverse_transform(self, X: Self.Input) raises -> Bool:
         if X.ndim == 0:
             raise Error("IndexError: too many indices for array: array is 0-dimensional")
         var step = max(1, X.shape[0] // 100)
         if step == 1:
-            self._round_trip(X)
-        else:
-            self._round_trip(_compact[Self.F.InDType, Self.F.InDType](X, step))
+            return self._round_trip_matches(X)
+        return self._round_trip_matches(_compact[Self.F.InDType, Self.F.InDType](X, step))
 
-    def _round_trip(mut self, sample: Self.Input) raises:
+    def _round_trip_matches(self, sample: Self.Input) raises -> Bool:
         var round_trip = self.inverse_transform(self.transform(sample))
         comptime if Self.F.InDType == DType.bool:
             raise Error("ValueError: 'check_inverse' is only supported when all the elements in `X` is numerical.")
-        if not _allclose(sample, round_trip):
-            self.inverse_check_warning_ = String(_NOT_INVERSE)
+        return _allclose(sample, round_trip)
 
     # -- transforms ----------------------------------------------------------
 

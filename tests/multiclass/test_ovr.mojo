@@ -11,6 +11,7 @@ from std.testing import (
     TestSuite,
 )
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.multiclass import OneVsRestClassifier, OneVsRestParams
 from ovr_fixtures import (
     MarginClassifier,
@@ -440,6 +441,21 @@ def test_multilabel_threshold_uses_first_component() raises:
     predicted = model.predict(X)
     for i in range(4):
         assert_equal(predicted[Item(i, 1)], 1)
+
+
+def test_named_decision_function() raises:
+    var model = OneVsRestClassifier(MarginClassifier())
+    var X = X4()
+    var table = ColumnTable(X, ["length", "width"])
+    with assert_raises(contains="NotFittedError"):
+        _ = model.decision_function(table)
+    _ = model.fit(table, labels([0, 0, 0, 1, 1, 1]))
+    var named = model.decision_function(table)
+    var raw = model.decision_function(X)
+    for row in range(6):
+        assert_equal(named.item(row), raw.item(row))
+    with assert_raises(contains="feature names"):
+        _ = model.decision_function(ColumnTable(X, ["width", "length"]))
 
 
 def main() raises:

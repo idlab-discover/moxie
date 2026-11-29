@@ -3,6 +3,7 @@
 import numojo as nm
 from numojo import NDArray, Shape, Item
 from moxie.base import DecisionFunction, IncrementalClassifier, ProbabilityPredictor, clone
+from moxie.compose import ColumnTable
 from moxie.multiclass import OneVsRestClassifier, StringLabels, StringTarget
 from moxie.naive_bayes import MultinomialNB, NumericDomain
 from moxie.preprocessing._label import LabelBinarizer, LabelKind
@@ -98,6 +99,10 @@ def check_string_binarizer() raises:
 def main() raises:
     var args = argv()
     if len(args) > 1:
+        if String(args[1]) == "feature-names":
+            check_feature_names[DType.float32]()
+            check_feature_names[DType.float64]()
+            return
         check_verbose(String(args[1]), Int(String(args[2])), Int(String(args[3])))
         return
     check_native_target[DType.float32]()
@@ -105,6 +110,85 @@ def main() raises:
     check_metadata[DType.float32]()
     check_metadata[DType.float64]()
     check_string_binarizer()
+
+
+def check_feature_names[dtype: DType]() raises:
+    comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
+    comptime Model = OneVsRestClassifier[Component, dtype]
+    var X = nm.zeros[dtype](Shape(6, 3))
+    var y = nm.zeros[DType.int64](Shape(6))
+    for row in range(6):
+        var label = row % 3
+        X[Item(row, label)] = Scalar[dtype](5 + row)
+        X[Item(row, (label + 1) % 3)] = 1
+        y[Item(row)] = Int64(-7 + 5 * label)
+
+    var names: List[String] = ["tokens", "counts", "flags"]
+    var table = ColumnTable(X, names)
+    var reordered = ColumnTable(X, ["counts", "tokens", "flags"])
+    var renamed = ColumnTable(X, ["tokens", "counts", "other"])
+    var model = Model(Component(alpha=0.5), n_jobs=2)
+    assert_false(Bool(model.feature_names_in_))
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict(table)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict_proba(table)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.score(table, y)
+
+    _ = model.estimator.set_fit_request(sample_weight=String("training"))
+    var metadata = Dict[String, List[Float64]]()
+    metadata["training"] = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+    var probabilities = model.fit(table, y, metadata=metadata).predict_proba(table)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.n_features_in_.value(), 3)
+    assert_false(Bool(model.estimators_[0].estimator().feature_names_in_))
+    var predicted = model.predict(table)
+    var raw_prediction = model.predict(X)
+    var raw_probability = model.predict_proba(X)
+    for row in range(6):
+        assert_equal(predicted.item(row), raw_prediction.item(row))
+        for column in range(3):
+            assert_equal(probabilities.item(row, column), raw_probability.item(row, column))
+    assert_equal(model.score(table, y), model.score(X, y))
+
+    with assert_raises(contains="feature names"):
+        _ = model.predict(reordered)
+    with assert_raises(contains="feature names"):
+        _ = model.predict_proba(renamed)
+    with assert_raises(contains="feature names"):
+        _ = model.score(reordered, y)
+    var invalid = X.copy()
+    invalid[Item(0, 0)] = -1
+    with assert_raises(contains="negative"):
+        _ = model.fit(ColumnTable(invalid, ["counts", "tokens", "flags"]), y)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.predict_proba(table).item(0, 0), probabilities.item(0, 0))
+
+    print(dtype, "weighted")
+    print(" ".join(model.feature_names_in_.value()))
+    print_result(model, X, y)
+    var truth = y.copy()
+    truth[Item(0)] = y.item(1)
+    var evaluation_weights = nm.ones[DType.float64](Shape(6))
+    evaluation_weights[Item(0)] = 3.0
+    print(model.score(table, truth, evaluation_weights^))
+
+    var fresh = clone(model)
+    assert_false(Bool(fresh.feature_names_in_))
+    var single = nm.zeros[DType.int64](Shape(6))
+    _ = model.fit(reordered, single)
+    assert_true(model.estimators_[0].is_constant())
+    with assert_raises(contains="feature names"):
+        _ = model.predict(table)
+    assert_equal(model.predict(reordered).item(0), 0)
+    print(dtype, "constant")
+    print(" ".join(model.feature_names_in_.value()))
+    print_result(model, X, single)
+
+    _ = model.fit(X, y)
+    assert_false(Bool(model.feature_names_in_))
+    assert_equal(model.score(renamed, y), model.score(X, y))
 
 
 def check_verbose(kind: String, verbose: Int, jobs: Int) raises:

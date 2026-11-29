@@ -51,6 +51,7 @@ fail to compile; malformed score shapes raise `ValueError`.
 | `n_classes_()` | `len(classes_)` (1 after a one-class fit) |
 | `multilabel_()` | `True` after fitting an indicator matrix, otherwise `False` |
 | `n_features_in_` | `Optional[Int]`, recorded from rank-two `X` |
+| `feature_names_in_` | `Optional[List[String]]`, recorded in column order by named batch fits |
 | `predict` | Argmax of component scores, first class wins ties; NaN scores propagate like `np.maximum`. Two classes: strict threshold 0.5 for regressors; for classifiers, 0.0 on `decision_function`, else 0.5 on P(positive) |
 | `decision_function` | `(n,)` for one component, else `(n, K)`; widened to Float64 |
 | `predict_proba` | `(n, K)` positive-class probabilities, rows normalized when nonzero only for single-label targets; `(n, 2)` for one component |
@@ -113,6 +114,26 @@ Fit validates the target like `LabelBinarizer` (via
 labels raise `ValueError`. An `(n, 1)` column target is accepted and flattened.
 State is committed only after every component fits; a failed fit leaves the
 previous model intact (sklearn may leave partial state).
+
+## Named batch inputs
+
+Pass a numeric `ColumnTable[dtype]` from `moxie.compose` to `fit`,
+including fits using `metadata`. The wrapper owns the column names and
+passes the numeric matrix to each component using its existing array
+contract. `predict`, `score`, and the optional `decision_function` and
+`predict_proba` accept tables of the same dtype. After a named fit,
+table inference requires identical names in the same order.
+
+A successful named batch fit replaces `feature_names_in_`. The field is
+`None` before a named fit, on an unfitted clone, and after a successful
+array batch refit. The pinned sklearn wrapper can retain old names after
+an array refit. Array calls use positional columns, and switching between
+named and unnamed input for inference does not emit sklearn's name warning.
+`partial_fit` takes an array and preserves the names from the last batch fit.
+
+The production check builds `tests/multiclass/test_discrete_nb_component.mojo`
+and passes its executable to `tests/multiclass/ovr_metadata_parity.py` with
+`--feature-names`. The pinned sklearn environment needs pandas for this check.
 
 ## Batch fit metadata
 
@@ -262,7 +283,7 @@ and every `partial_fit` are quiet.
   from `E`. When the first component is constant, sklearn may expose methods
   absent on the prototype (and fail on later nonconstant components); here
   those methods stay unavailable.
-- Not yet supported: sparse inputs and `feature_names_in_`.
+- Not yet supported: sparse inputs.
   Unsupported targets raise; other
   cases fail to compile. The "Label not x is present in all training examples"
   warning is not emitted.

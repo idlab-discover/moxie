@@ -377,7 +377,14 @@ arguments. To supply resolved weights directly, use the separate fit and score
 arguments. `adapter.route_metadata` is available when the caller needs those
 weights separately.
 
-After refit, pass weights for the evaluation data in
+For multimetric search, pass the typed scorer list as `scoring=` and its
+ordered labels as `metric_names=`. Use `refit=String("r2")` to select a
+winning metric by its label, or `refit=False` to collect fold results without
+refitting. Search slices each scorer's requested weights for train and test
+folds independently. A list of registered scorer names selects unweighted
+metrics and accepts the estimator's fit metadata.
+
+After single-scorer refit, pass weights for the evaluation data in
 `search.score(X_eval, y_eval, metadata=score_metadata)`, where `score_metadata`
 is a separate typed dictionary keyed by the score request. A default scorer
 uses the estimator's score request and an explicit `IsotonicScorer` uses its
@@ -446,7 +453,7 @@ training domain.
 ## Scope and validation
 
 Python bindings, automatic heterogeneous dtype coercion, pandas output and
-named metadata forwarding in multimetric search remain open.
+named score metadata after multimetric search refit remain open.
 For estimator fit and score, pass a weight vector in the same dtype and
 container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,

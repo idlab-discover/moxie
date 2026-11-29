@@ -418,8 +418,11 @@ excluding slicing and cloning; score time measures test scoring. Failed fits hav
 zero score time. Timing values are checked for validity, not equality with Python.
 
 Sparse inputs/outputs remain deferred without densification. Python reflection,
-`n_jobs`/`pre_dispatch`, verbosity, callbacks and named metadata routing for
-multiple scorers are not exposed. Typed configuration, accessors, explicit adapters and
+`n_jobs`/`pre_dispatch`, verbosity, callbacks and named metadata after multimetric
+refit are outside the current API. Adapters that opt into multimetric CV routing
+with defaultable metadata, such as `IsotonicCVAdapter`, also support
+`fit(X, y, metadata=...)` with independent named scorer requests during search.
+Typed configuration, accessors, explicit adapters and
 stream ownership are documented Mojo interface differences. This is dense serial
 search support, not complete Python/scikit-learn interoperability.
 

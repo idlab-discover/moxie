@@ -24,7 +24,7 @@ from moxie.isotonic import (
 )
 from moxie.model_selection import (
     GridSearchCV, KFold, ParameterGrid, RandomizedSearchCV,
-    CVResult, cross_val_predict, cross_val_score, cross_validate,
+    CVResult, SearchResults, cross_val_predict, cross_val_score, cross_validate,
 )
 
 
@@ -181,6 +181,68 @@ def check_multimetric[dtype: DType, list_inputs: Bool](
     compare(result.scores.test_scores.tolist(), test_scores, context + " test scores", tolerance)
     compare(result.scores.train_scores.value().tolist(), train_scores,
             context + " train scores", tolerance)
+
+
+def check_multimetric_search[dtype: DType, list_inputs: Bool](
+    X: IsotonicCVAdapter[dtype, list_inputs].Scorer.Input,
+    y: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
+    fit_weights: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
+    score_weights: Optional[IsotonicCVAdapter[dtype, list_inputs].Scorer.Target],
+    expected: List[List[Float64]], predictions: List[List[Scalar[dtype]]], context: String,
+) raises:
+    comptime Adapter = IsotonicCVAdapter[dtype, list_inputs]
+    comptime Grid = GridSearchCV[Adapter]
+    comptime Random = RandomizedSearchCV[Adapter]
+    comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
+    var model = IsotonicRegression[dtype](out_of_bounds="clip")
+    _ = model.set_fit_request(sample_weight="training").set_score_request(sample_weight="unused")
+    var metadata = {"training": fit_weights.copy()}
+    var space = {"y_max": List[IsotonicSearchValue]([IsotonicSearchValue(4.0), IsotonicSearchValue(8.0)])}
+    var grid: Grid
+    var random: Random
+    if score_weights:
+        metadata["scoring"] = score_weights.value().copy()
+        var mse = Adapter.Scorer("neg_mean_squared_error")
+        var r2 = Adapter.Scorer("r2")
+        _ = mse.set_score_request(sample_weight="scoring")
+        _ = r2.set_score_request(sample_weight="training")
+        var scorers: List[Adapter.Scorer] = [mse^, r2^, Adapter.Scorer("neg_mean_absolute_error")]
+        var names: List[String] = ["mse", "weighted_r2", "mae"]
+        grid = Grid(
+            model, space, Adapter(), scoring=scorers.copy(), metric_names=names.copy(),
+            refit=String("mse"), return_train_score=True,
+        )
+        random = Random(
+            model, ParameterGrid[IsotonicSearchValue](space), Adapter(),
+            scoring=scorers^, metric_names=names^, refit=String("mse"),
+            n_iter=2, random_state=7, return_train_score=True,
+        )
+    else:
+        var names: List[String] = ["neg_mean_absolute_error", "r2"]
+        grid = Grid(
+            model, space, Adapter(), scoring=names, refit=names[0], return_train_score=True,
+        )
+        random = Random(
+            model, ParameterGrid[IsotonicSearchValue](space), Adapter(),
+            scoring=names, refit=names[0], n_iter=2, random_state=7, return_train_score=True,
+        )
+    _ = grid.fit(X, y, metadata=metadata)
+    _ = random.fit(X, y, metadata=metadata, cv=KFold())
+    var results: List[SearchResults[IsotonicSearchValue]] = [grid.cv_results_(), random.cv_results_()]
+    for i in range(len(results)):
+        compare(results[i].scores.test_scores.tolist(), expected[i * 3],
+                context + " search test scores", tolerance)
+        compare(results[i].scores.train_scores.value().tolist(), expected[i * 3 + 1],
+                context + " search train scores", tolerance)
+    assert_equal(grid.best_index_(), Int(expected[2][0]))
+    assert_equal(random.best_index_(), Int(expected[5][0]))
+    comptime if list_inputs:
+        ref features = rebind[List[Scalar[dtype]]](X)
+        compare(grid.best_estimator_().predict(features), predictions[0], context + " grid refit")
+        compare(random.best_estimator_().predict(features), predictions[1], context + " random refit")
+    else:
+        compare(grid.predict(X).tolist(), predictions[0], context + " grid refit")
+        compare(random.predict(X).tolist(), predictions[1], context + " random refit")
 
 
 def check_named_scorer[
@@ -453,6 +515,25 @@ def run_cases[dtype: DType]() raises:
             check_multimetric[dtype, False](
                 array(x, [len(x), 1]), array(y, [len(y)]), array(fit, [len(fit)]),
                 dense_score, test_scores, train_scores, context,
+            )
+        elif kind == "model_selection_multimetric_search":
+            var x = vector[dtype](String(fields[1]))
+            var y = vector[dtype](String(fields[2]))
+            var fit = vector[dtype](String(fields[3]))
+            var score = optional_vector[dtype](String(fields[4]))
+            var expected = List[List[Float64]]()
+            var predictions = List[List[Scalar[dtype]]]()
+            for base in [5, 9]:
+                for offset in range(3):
+                    expected.append(vector[DType.float64](String(fields[base + offset])))
+                predictions.append(vector[dtype](String(fields[base + 3])))
+            check_multimetric_search[dtype, True](x, y, fit, score, expected, predictions, context)
+            var dense_score: Optional[NDArray[dtype]] = None
+            if score:
+                dense_score = array(score.value(), [len(score.value())])
+            check_multimetric_search[dtype, False](
+                array(x, [len(x), 1]), array(y, [len(y)]), array(fit, [len(fit)]),
+                dense_score, expected, predictions, context,
             )
         elif kind == "model_selection_named":
             var x = vector[dtype](String(fields[1]))

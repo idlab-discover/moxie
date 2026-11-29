@@ -157,19 +157,22 @@ struct TSNEMetricParams[dtype: DType](Copyable, Movable):
     var VI: Optional[NDArray[Self.dtype]]
     var missing_values: Optional[Float64]
     var distance: Optional[_DistanceCallback[Self.dtype]]
+    var centered: Optional[Bool]
 
     def __init__(out self, *, p: Optional[Float64] = None,
                  w: Optional[NDArray[Self.dtype]] = None,
                  V: Optional[NDArray[Self.dtype]] = None,
                  VI: Optional[NDArray[Self.dtype]] = None,
                  missing_values: Optional[Float64] = None,
-                 distance: Optional[_DistanceCallback[Self.dtype]] = None):
+                 distance: Optional[_DistanceCallback[Self.dtype]] = None,
+                 centered: Optional[Bool] = None):
         self.p = p
         self.w = w.copy()
         self.V = V.copy()
         self.VI = VI.copy()
         self.missing_values = missing_values
         self.distance = distance
+        self.centered = centered
 
 
 @fieldwise_init
@@ -510,8 +513,9 @@ struct _WeightedCorrelation[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var _weights: List[Float64]
     var _first_weighted_feature: Int
+    var _centered: Bool
 
-    def __init__(out self, weights: NDArray[Self.dtype]) raises:
+    def __init__(out self, weights: NDArray[Self.dtype], centered: Bool) raises:
         var values = _feature_weights(weights)
         var total: Float64 = 0
         for weight in values:
@@ -525,6 +529,7 @@ struct _WeightedCorrelation[input_dtype: DType](DenseMetric):
                 first = feature
         self._weights = values^
         self._first_weighted_feature = first
+        self._centered = centered
 
     def validate_features(self, n_features: Int) raises:
         if len(self._weights) != n_features:
@@ -534,15 +539,18 @@ struct _WeightedCorrelation[input_dtype: DType](DenseMetric):
         self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
     ) raises -> Float64:
         # Center relative to a contributing feature so constant rows have zero variance.
-        var x_base = at(x, i, self._first_weighted_feature)
-        var y_base = at(y, j, self._first_weighted_feature)
+        var x_base: Float64 = 0
+        var y_base: Float64 = 0
         var x_mean: Float64 = 0
         var y_mean: Float64 = 0
-        for feature in range(len(self._weights)):
-            var weight = self._weights[feature]
-            if weight != 0:
-                x_mean += weight * (at(x, i, feature) - x_base)
-                y_mean += weight * (at(y, j, feature) - y_base)
+        if self._centered:
+            x_base = at(x, i, self._first_weighted_feature)
+            y_base = at(y, j, self._first_weighted_feature)
+            for feature in range(len(self._weights)):
+                var weight = self._weights[feature]
+                if weight != 0:
+                    x_mean += weight * (at(x, i, feature) - x_base)
+                    y_mean += weight * (at(y, j, feature) - y_base)
         var xy: Float64 = 0
         var xx: Float64 = 0
         var yy: Float64 = 0
@@ -557,7 +565,9 @@ struct _WeightedCorrelation[input_dtype: DType](DenseMetric):
                 xx += a * wa
                 yy += b * wb
         if xx == 0 or yy == 0:
-            raise Error("ValueError: weighted correlation requires nonconstant rows on positively weighted features")
+            if self._centered:
+                raise Error("ValueError: weighted correlation requires nonconstant rows on positively weighted features")
+            raise Error("ValueError: uncentered weighted correlation requires nonzero rows on positively weighted features")
         var correlation = xy / (sqrt(xx) * sqrt(yy))
         if not isfinite(correlation):
             raise Error("ValueError: weighted correlation is not finite")
@@ -567,12 +577,14 @@ struct _WeightedCorrelation[input_dtype: DType](DenseMetric):
 def _weighted_correlation[dtype: DType](
     name: String, options: Optional[TSNEMetricParams[dtype]],
 ) raises -> Optional[_WeightedCorrelation[dtype]]:
-    if name == "correlation" and options:
+    if options:
         ref params = options.value()
-        if params.w:
+        if Bool(params.centered) and (name != "correlation" or not Bool(params.w)):
+            raise Error("ValueError: centered requires metric='correlation' and feature weights")
+        if name == "correlation" and params.w:
             if params.p or params.V or params.VI or params.missing_values:
                 raise Error("ValueError: metric_params do not match the selected metric")
-            return _WeightedCorrelation(params.w.value())
+            return _WeightedCorrelation(params.w.value(), params.centered.or_else(True))
     return None
 
 
@@ -739,7 +751,8 @@ def _metric_callback[dtype: DType](
     if options:
         ref params = options.value()
         if params.distance:
-            if name != "callable" or params.p or params.w or params.V or params.VI or params.missing_values:
+            if (name != "callable" or params.p or params.w or params.V or params.VI
+                or params.missing_values or Bool(params.centered)):
                 raise Error("ValueError: metric_params do not match the selected metric")
             return params.distance
     if name == "callable":

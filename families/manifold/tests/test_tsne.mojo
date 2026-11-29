@@ -517,6 +517,49 @@ def weighted_correlation_contract[dtype: DType]() raises:
         assert_equal(model.kl_divergence_, fitted_kl)
 
 
+def uncentered_correlation_contract[dtype: DType]() raises:
+    var X = points[dtype]()
+    # One weighted feature makes centering undefined. Without centering,
+    # same-sign rows have distance zero and opposite-sign rows distance two.
+    for row in range(6):
+        X.unsafe_set(row * 3, SIMD[dtype, 1](1 if row < 3 else -1))
+    var weights = zeros[dtype](Shape(3))
+    weights.unsafe_set(0, 1)
+    var options = TSNEMetricParams[dtype](w=weights^, centered=False)
+    var distances = _squared_distances(X, "correlation", Optional(options.copy()))
+    assert_equal(distances.unsafe_get(1), Float32(0))
+    assert_equal(distances.unsafe_get(3), Float32(4))
+
+    for method in ["exact", "barnes_hut"]:
+        var model = TSNE[dtype](
+            method=method, metric="correlation", metric_params=options.copy(),
+            init="random", perplexity=2, random_state=17, max_iter=260, n_jobs=2,
+        )
+        _ = model.fit(X)
+        var fitted_kl = model.kl_divergence_
+        var fresh = clone(model)
+        assert_false(fresh.__sklearn_is_fitted__())
+        _ = fresh.fit(X)
+        assert_equal(fresh.kl_divergence_, fitted_kl)
+        var params = model.get_params()
+        params.metric_params = TSNEMetricParams[dtype](w=options.w, centered=True)
+        with assert_raises(contains="nonconstant rows"):
+            _ = model.set_params(params).fit(X)
+        params.metric_params = TSNEMetricParams[dtype](centered=False)
+        with assert_raises(contains="centered requires"):
+            _ = model.set_params(params).fit(X)
+        params.metric_params = options.copy()
+        params.metric = "cosine"
+        with assert_raises(contains="centered requires"):
+            _ = model.set_params(params).fit(X)
+        params.metric = "correlation"
+        var zero_row = X.copy()
+        zero_row.unsafe_set(0, 0)
+        with assert_raises(contains="requires nonzero rows"):
+            _ = model.set_params(params).fit(zero_row)
+        assert_equal(model.kl_divergence_, fitted_kl)
+
+
 def weighted_boolean_contract[dtype: DType]() raises:
     var X = zeros[dtype](Shape(6, 5))
     for row in range(6):
@@ -592,6 +635,8 @@ def main() raises:
     weighted_feature_contract[DType.float64]()
     weighted_correlation_contract[DType.float32]()
     weighted_correlation_contract[DType.float64]()
+    uncentered_correlation_contract[DType.float32]()
+    uncentered_correlation_contract[DType.float64]()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

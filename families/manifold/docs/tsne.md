@@ -113,6 +113,14 @@ The neighbors metric accepts weights only for Minkowski.
 Numax's `stats.correlation.cov` uses statically sized unweighted inputs, and
 its `linalg.blas.dot` requires static vector lengths.
 
+Use `TSNEMetricParams[dtype](w=weights, centered=False)` to skip centering
+and compute weighted cosine distance through `metric="correlation"`.
+Omit `centered` or pass `True` for weighted mean removal. An uncentered row
+must have a nonzero norm on the positively weighted features. The typed
+`centered` option requires correlation and explicit weights, matching the
+weighted SciPy path used by both sklearn methods. Its unweighted optimized
+correlation kernels reject the keyword.
+
 Both methods accept feature weights for `jaccard`, `dice`, `rogerstanimoto`,
 `russellrao`, `sokalsneath`, and `yule` through
 `TSNEMetricParams[dtype](w=weights)`. Pass one finite, nonnegative weight per
@@ -240,7 +248,8 @@ with zero and fractional weights, and verify the Barnes–Hut rejections.
 Weighted Chebyshev and squared Euclidean use the same distance and fit
 checks and verify the reference's Barnes–Hut handling.
 Weighted correlation checks the squared distance matrices exactly and compares
-both methods' fitted coordinates and KL divergence at the same tolerances.
+both methods' fitted coordinates and KL divergence at the same tolerances for
+default centering, explicit centering, and uncentered inputs.
 Weighted boolean metrics compare squared distance matrices exactly on signed,
 nonbinary inputs with zero and fractional feature weights. The Barnes–Hut
 probability check rounds sklearn's selected distances to the input dtype

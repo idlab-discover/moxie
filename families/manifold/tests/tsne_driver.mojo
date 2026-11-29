@@ -27,9 +27,11 @@ def callback_params[dtype: DType](metric: String) -> Optional[TSNEMetricParams[d
     return None
 
 
-def weight_params[dtype: DType](path: String) raises -> TSNEMetricParams[dtype]:
+def weight_params[dtype: DType](
+    path: String, centered: Optional[Bool] = None,
+) raises -> TSNEMetricParams[dtype]:
     var row = read_matrix[dtype](path)
-    return TSNEMetricParams[dtype](w=row.reshape(Shape(row.size)))
+    return TSNEMetricParams[dtype](w=row.reshape(Shape(row.size)), centered=centered)
 
 
 def write_array[dtype: DType](array: NDArray[dtype]):
@@ -52,7 +54,10 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
         angle = Float64(String(args[16]))
     var params = callback_params[input_dtype](metric)
     if len(args) > 17 and args[17] != "-":
-        params = weight_params[input_dtype](String(args[17]))
+        var centered: Optional[Bool] = None
+        if len(args) > 19:
+            centered = args[19] == "centered"
+        params = weight_params[input_dtype](String(args[17]), centered)
     var n_jobs: Optional[Int] = None
     if len(args) > 18:
         n_jobs = Int(String(args[18]))
@@ -90,7 +95,10 @@ def pairwise[input_dtype: DType]() raises:
         if metric == "minkowski":
             params = TSNEMetricParams[input_dtype](p=Float64(String(args[5])))
         else:
-            params = weight_params[input_dtype](String(args[5]))
+            var centered: Optional[Bool] = None
+            if len(args) > 6:
+                centered = args[6] == "centered"
+            params = weight_params[input_dtype](String(args[5]), centered)
     write_array(_squared_distances(X, metric, params, n_jobs=n_jobs))
 
 

@@ -1,0 +1,75 @@
+"""Fit-request dispatch across preprocessing and isotonic regression."""
+from std.testing import assert_equal, assert_false, assert_raises
+from numojo import NDArray, Shape
+from moxie.base import clone
+from moxie.isotonic import IsotonicRegression
+from moxie.pipeline import Passthrough, make_pipeline
+from moxie.preprocessing import StandardScaler
+from parity_io import ResultLine
+
+
+def check[dtype: DType]() raises:
+    var X = NDArray[dtype](Shape(4, 1))
+    var y = NDArray[dtype](Shape(4))
+    var scale_weights = NDArray[dtype](Shape(4))
+    var model_weights = NDArray[dtype](Shape(4))
+    var targets: List[Int] = [0, 4, 2, 8]
+    for i in range(4):
+        X.itemset(i, Scalar[dtype](i))
+        y.itemset(i, Scalar[dtype](targets[i]))
+        scale_weights.itemset(i, Scalar[dtype](5 if i == 3 else 1))
+        model_weights.itemset(i, Scalar[dtype](3 if i == 2 else 1))
+
+    var pipe = make_pipeline(StandardScaler[dtype](), IsotonicRegression[dtype]())
+    _ = pipe.transformer.set_fit_request(sample_weight=True)
+    var shared = {"sample_weight": model_weights.copy()}
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit(X, y, metadata=shared)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.__sklearn_is_fitted__())
+
+    _ = pipe.transformer.set_fit_request(sample_weight=String("scale_weights"))
+    _ = pipe.estimator.set_fit_request(sample_weight=String("model_weights"))
+    var separate = {"scale_weights": scale_weights.copy(), "model_weights": model_weights.copy()}
+    var invalid = separate.copy()
+    invalid["typo"] = scale_weights.copy()
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit(X, y, metadata=invalid)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.__sklearn_is_fitted__())
+
+    var result = ResultLine(String(dtype))
+    var fitted = pipe.fit(X, y, metadata=separate).predict(X)
+    assert_equal(fitted.ndim, 1)
+    assert_equal(fitted.shape[0], 4)
+    assert_equal(fitted.item(1), Scalar[dtype](2.5))
+    result.add("separate", fitted)
+    result.add("separate_mean", pipe.transformer.mean_.value())
+    var fresh = clone(pipe)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.fit(X, y, metadata=separate).predict(X).item(1), fitted.item(1))
+
+    _ = pipe.transformer.set_fit_request(sample_weight=True)
+    _ = pipe.estimator.set_fit_request(sample_weight=True)
+    result.add("shared", pipe.fit(X, y, metadata=shared).predict(X))
+    result.add("shared_mean", pipe.transformer.mean_.value())
+
+    _ = pipe.estimator.set_fit_request(sample_weight=False)
+    result.add("prefix_only", pipe.fit(X, y, metadata=shared).predict(X))
+    _ = pipe.estimator.set_fit_request(sample_weight=True)
+    _ = pipe.transformer.set_fit_request(sample_weight=False)
+    result.add("declined", pipe.fit(X, y, metadata=shared).predict(X))
+    result.add("declined_mean", pipe.transformer.mean_.value())
+    result.add("empty", pipe.fit(X, y, metadata={}).predict(X))
+
+    var terminal_only = make_pipeline(Passthrough[NDArray[dtype]](), IsotonicRegression[dtype]())
+    _ = terminal_only.estimator.set_fit_request(sample_weight=True)
+    result.add("terminal_only", terminal_only.fit(X, y, metadata=shared).predict(X))
+    assert_equal(scale_weights.item(3), Scalar[dtype](5))
+    assert_equal(model_weights.item(2), Scalar[dtype](3))
+    result.emit()
+
+
+def main() raises:
+    check[DType.float32]()
+    check[DType.float64]()

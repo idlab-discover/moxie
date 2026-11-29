@@ -209,6 +209,13 @@ example, this Mojo string matches ordinals and extracts only the following word.
 var pattern = "[0-9]{1,3}(?:st|nd|rd|th)\\s\\b(\\w{2,})\\b"
 ```
 
+Use `?`, `{0,1}`, or `{,1}` on a capturing or noncapturing group to make
+it optional. A greedy optional group tries its body before skipping it.
+Append `?` to try skipping it first. For example, `"(ab)?b"` extracts
+`"ab"` from `"abb"` and an empty string from `"b"`. Fixed bounds of zero
+or one also work. A group quantifier that allows more than one repetition
+raises when the tokenizer is built.
+
 Use a backslash in the regex to quote a metacharacter such as a period or
 parenthesis. Literal escapes also include `\a`, `\f`, `\n`, `\r`, `\t`,
 `\v`, and hexadecimal escapes `\xhh`, `\uhhhh`, and `\Uhhhhhhhh`.
@@ -218,10 +225,9 @@ represent values through `\377`. Outside a class, an octal escape starts with
 zero or contains exactly three octal digits. Inside a class, `\b` matches a
 backspace. For example, the Mojo string `"[\\u00E9-\\u00EB]+"` matches runs
 of é, ê, and ë. Named Unicode escapes and backreferences raise.
-Quantified groups raise when the tokenizer is built. The default
-tokenizer scans code points directly. Custom patterns use scratch storage
-proportional to the document's code-point count for each level of nested
-alternation.
+The default tokenizer scans code points directly. Custom patterns use
+scratch storage proportional to the document's code-point count for each
+level of nested alternation or optional grouping.
 
 A bracket class can contain ranges and take a quantifier, as in
 `[A-Za-zé]+`, `[β-δ]{2,4}` or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending

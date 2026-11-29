@@ -615,6 +615,7 @@ def _parse_token_group(
         var byte = Int(bytes[i])
         var empty = _BracketClass(False)
         if byte == ord("("):
+            var group_start = len(steps)
             i += 1
             var capture = _pattern_byte(bytes, i) != ord("?")
             if capture:
@@ -631,6 +632,20 @@ def _parse_token_group(
             )
             if capture:
                 steps.append(_TokenStep(_TokenStep.CAPTURE_END, _BracketClass(False)))
+            var bounds = _take_quantifier(pattern, i)
+            if bounds[1] > 1:
+                raise Error("NotImplementedError: unsupported word token_pattern group repetition")
+            if bounds[1] == 0:
+                while len(steps) > group_start:
+                    _ = steps.pop()
+            elif bounds[0] == 0:
+                # Optional groups are ordered alternatives with an empty branch.
+                var group_end = len(steps)
+                var split = group_start if bounds[2] else group_end
+                steps.append(_TokenStep(
+                    _TokenStep.ALTERNATIVES, _BracketClass(False),
+                    branch_offsets=[group_start, split, group_end],
+                ))
         elif byte == ord(")"):
             if not require_close:
                 raise Error("ValueError: unmatched closing parenthesis in token_pattern")

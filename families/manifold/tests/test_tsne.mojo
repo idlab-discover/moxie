@@ -1108,11 +1108,33 @@ def barnes_hut_standardized_euclidean_layout_contract() raises:
             assert_equal(actual[i][0], expected[i][0])
             assert_equal(actual[i][1], expected[i][1])
             assert_equal(actual[i][2], expected[i][2])
-        # Omitted V still uses the neighbor engine's self-query inference.
-        assert_true(len(_neighbor_probabilities(packed, "seuclidean", None, 2)) > 0)
+        with assert_raises(contains="requires V"):
+            _ = _neighbor_probabilities(reversed_rows, "seuclidean", None, 2, n_jobs=2)
         var invalid = TSNEMetricParams[DType.float32](V=zeros[DType.float32](Shape(width - 1)))
         with assert_raises(contains="V must match features"):
             _ = _neighbor_probabilities(packed, "seuclidean", invalid^, 2)
+
+
+def barnes_hut_required_covariance_refit_contract() raises:
+    var X = zeros[DType.float64](Shape(20, 3))
+    for i in range(20):
+        for j in range(3):
+            X.unsafe_set(i * 3 + j, Float64((i * i + 3 * i * j + j) % 31) / 13)
+    var model = TSNE(init="random", random_state=7, perplexity=2, max_iter=251)
+    var expected = model.fit_transform(X)
+    var kl = model.kl_divergence_
+    var iterations = model.n_iter_
+    _ = model.set_params(metric="seuclidean")
+    with assert_raises(contains="requires V"):
+        _ = model.fit(X)
+    _ = model.set_params(metric="mahalanobis")
+    with assert_raises(contains="Must provide either V or VI"):
+        _ = model.fit(X)
+    assert_equal(model.kl_divergence_, kl)
+    assert_equal(model.n_iter_, iterations)
+    assert_equal(model.n_features_in_, 3)
+    for i in range(expected.size):
+        assert_equal(model.embedding_.value().unsafe_get(i), expected.unsafe_get(i))
 
 
 def barnes_hut_mahalanobis_layout_contract() raises:
@@ -1510,6 +1532,7 @@ def main() raises:
     barnes_hut_euclidean_precision_contract()
     barnes_hut_float32_neighbor_layout_contract()
     barnes_hut_standardized_euclidean_layout_contract()
+    barnes_hut_required_covariance_refit_contract()
     barnes_hut_mahalanobis_layout_contract()
     barnes_hut_mahalanobis_cutoff_contract()
     barnes_hut_haversine_contract()

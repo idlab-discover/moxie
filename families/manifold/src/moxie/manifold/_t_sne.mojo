@@ -1494,6 +1494,8 @@ def _neighbor_probabilities[dtype: DType](
             haversine_reduced=True,
         )
     if name == "mahalanobis":
+        if tree_eligible and not kernel.V and not kernel.VI:
+            raise Error("ValueError: Must provide either V or VI for Mahalanobis distance")
         if not kernel.VI and kernel.V:
             ref covariance = kernel.V.value()
             if covariance.ndim != 2 or covariance.shape[0] != X.shape[1] or covariance.shape[1] != X.shape[1]:
@@ -1531,7 +1533,9 @@ def _neighbor_probabilities[dtype: DType](
         if kernel.w:
             minkowski_weights = _feature_weights(kernel.w.value())
     var variances = List[Float64]()
-    if name == "seuclidean" and kernel.V:
+    if name == "seuclidean":
+        if not kernel.V:
+            raise Error("ValueError: Barnes–Hut standardized Euclidean distance requires V")
         kernel.validate_features(X.shape[1])
         ref V = kernel.V.value()
         for feature in range(V.shape[0]):

@@ -38,6 +38,7 @@ from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
+    InverseTransformCopyRequestProvider,
     MetadataRequest,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
@@ -147,6 +148,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     IncrementalTransformer where conforms_to(E, IncrementalTransformer),
     InputEstimator where conforms_to(E, InputEstimator),
     InputFeatureCount where conforms_to(E, InputFeatureCount),
+    InverseTransformCopyRequestProvider where conforms_to(E, InverseTransformCopyRequestProvider),
     InverseTransformer where conforms_to(E, InverseTransformer),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     NamedColumnTransformers where conforms_to(E, NamedColumnTransformers),
@@ -248,12 +250,12 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     def slice[start: Int = 0, stop: Int = 2, stride: Int = 1](
         self,
     ) -> FrozenPipelineSlice[
-        Self, _SliceBound[start], _SliceBound[stop]
+        Self, _SliceBound[start, 2], _SliceBound[stop, 2]
     ] where conforms_to(Self.E, PipelineSteps):
         """Share a read-only half-open range with Python-style bound clipping."""
         comptime assert stride == 1, "pipeline slicing only supports a step of 1"
         return FrozenPipelineSlice[
-            Self, _SliceBound[start], _SliceBound[stop]
+            Self, _SliceBound[start, 2], _SliceBound[stop, 2]
         ](self.copy())
 
     def named_transformers_[T: TransformerMixin & Copyable & Deinitable](
@@ -546,6 +548,18 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self, X: Self.Transformed
     ) raises -> Self.Input where conforms_to(Self.E, InverseTransformer):
         return self._estimator[].inverse_transform(X)
+
+    def get_inverse_transform_request(self) -> MetadataRequest["copy"] where conforms_to(
+        Self.E, InverseTransformCopyRequestProvider
+    ):
+        """Return the child's inverse transform copy request."""
+        return self._estimator[].get_inverse_transform_request()
+
+    def inverse_transform(
+        self, X: Self.Transformed, copy: Optional[Bool],
+    ) raises -> Self.Input where conforms_to(Self.E, InverseTransformCopyRequestProvider):
+        """Forward the resolved inverse transform copy argument to the child."""
+        return self._estimator[].inverse_transform(X, copy=copy)
 
     def score_samples(
         self, X: Self.Input

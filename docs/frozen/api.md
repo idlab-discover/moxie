@@ -80,6 +80,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `WeightedUnsupervisedEstimator` | `fit(X, sample_weight=...)` checks fitted state |
 | `PartialFitMetadataRequestProvider`, `PartialFitClassesRequestProvider` | `get_partial_fit_request()` and `get_partial_fit_classes_request()` return the child's incremental requests |
 | `TransformCopyRequestProvider` | `get_transform_request()` and `transform(X, copy=...)` forward the child's copy request and transform overload |
+| `InverseTransformCopyRequestProvider` | `get_inverse_transform_request()` and `inverse_transform(X, copy=...)` forward the child's inverse transform request and overload |
 | `PredictCopyRequestProvider` | `get_predict_request()` and `predict(X, copy=...)` forward the child's copy request and prediction overload |
 
 Wrapped `Pipeline` and `FeatureUnion` instances expose the first child's input
@@ -214,6 +215,16 @@ A supervised pipeline can then route the Boolean alias through
 [supported inference methods](../pipeline/sequential.md). The request
 is also available through clones and nested frozen wrappers. The scaler
 retains its borrowed-input contract and leaves the input unchanged.
+
+Configure `scaler.set_inverse_transform_request(copy="inverse_copy")` before
+freezing to request copy metadata independently for the inverse method. Pass
+`pipe.inverse_transform(Z, metadata={"inverse_copy": False})` in a
+[transformer pipeline](../pipeline/sequential.md#transformer-only-pipelines),
+or resolve the alias with `frozen.get_inverse_transform_request().route(metadata)`
+and pass that optional Boolean to `frozen.inverse_transform(Z, copy=...)`.
+Clones and nested frozen wrappers expose the same request. The native
+StandardScaler borrows `Z` immutably and returns an owned array for either
+flag value. In sklearn, `copy=False` may modify `Z` in place.
 
 For a fitted `PLSRegression`, `PLSCanonical` or `CCA`, configure the
 prediction request on the child before freezing. Resolve the alias from a
@@ -388,7 +399,8 @@ The metadata comparison checks the fit-only scaler alias and resolved weights,
 predictions and scaled values after routing weights to a frozen scaler prefix,
 both isotonic weight aliases, a frozen prediction after weighted fit,
 the score using the resolved score weight, and the transform
-alias and predictions of a pipeline with a frozen scaler prefix. The fixtures use
+alias and predictions of a pipeline with a frozen scaler prefix. It also checks
+the inverse alias and recovered values with a frozen scaler. The fixtures use
 exactly representable values. The frozen PLS checks compare the predict alias,
 input centering with `copy=False`, input preservation with `copy=True`, and
 predictions, including calls to the frozen predictor through direct and nested

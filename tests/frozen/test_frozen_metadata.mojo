@@ -13,6 +13,7 @@ from moxie.isotonic import IsotonicRegression
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
+    InverseTransformCopyRequestProvider,
     MetadataRequest,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
@@ -20,7 +21,7 @@ from moxie.metadata_routing import (
     TransformCopyRequestProvider,
 )
 from moxie.naive_bayes import GaussianNB
-from moxie.pipeline import Passthrough, Pipeline
+from moxie.pipeline import Passthrough, Pipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, array
 
@@ -137,6 +138,43 @@ def check_transform_request() raises:
         _ = pipe.predict(query, metadata={"unknown": False})
     print("transform_alias", alias_name)
     print("routed_predictions", predictions[0], predictions[1])
+
+
+def check_inverse_transform_request() raises:
+    comptime assert not conforms_to(
+        FrozenEstimator[IsotonicRegression[]], InverseTransformCopyRequestProvider
+    )
+    var X = array[DType.float64]([0.0, 4.0], [2, 1])
+    var scaled = array[DType.float64]([-1.0, 1.0], [2, 1])
+    var scaler = StandardScaler()
+    var unfitted = FrozenEstimator(clone(scaler))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unfitted.get_inverse_transform_request().route({"copy": False})
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.inverse_transform(scaled, copy=False)
+
+    _ = scaler.set_inverse_transform_request(copy="inverse_copy").fit(X)
+    var frozen = FrozenEstimator(scaler^)
+    var nested = FrozenEstimator(clone(frozen))
+    var request = nested.get_inverse_transform_request()
+    var alias_name = request.requested_name().or_else("")
+    assert_equal(alias_name, "inverse_copy")
+    request.set(False)
+    assert_equal(nested.get_inverse_transform_request().requested_name().or_else(""), alias_name)
+
+    var pipe = make_pipeline(StandardScaler(), nested^)
+    _ = pipe.fit(X)
+    var transformed = pipe.transform(X)
+    var recovered = pipe.inverse_transform(transformed, metadata={"inverse_copy": False})
+    assert_equal(recovered.tolist(), X.tolist())
+    assert_equal(pipe.inverse_transform(transformed, metadata={"inverse_copy": True}).tolist(), X.tolist())
+    assert_equal(pipe.inverse_transform(transformed, metadata={}).tolist(), X.tolist())
+    assert_equal(transformed.tolist(), [-1.5, -0.5])
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.inverse_transform(transformed, metadata={"unknown": False})
+    print("inverse_copy_alias", alias_name)
+    var values = recovered.tolist()
+    print("inverse_copy_recovered", values[0], values[1])
 
 
 def predict_with_copy[
@@ -359,6 +397,7 @@ def main() raises:
     check_fit_only_request()
     check_routed_fit_weight()
     check_transform_request()
+    check_inverse_transform_request()
     check_predict_request()
     check_pipeline_predict_request()
     check_partial_fit_requests()

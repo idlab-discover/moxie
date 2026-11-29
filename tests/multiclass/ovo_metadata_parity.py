@@ -1,5 +1,6 @@
-"""Compare weighted OvO production fits against the pinned scikit-learn source."""
+"""Compare weighted OvO production batch and incremental fits with pinned sklearn."""
 
+from copy import deepcopy
 import inspect
 from pathlib import Path
 import subprocess
@@ -80,6 +81,10 @@ def main():
                 model.fit(X, y, **metadata)
                 nb_error = max(nb_error, check_nb_checkpoint(lines, model, X))
 
+        incremental_error = max(
+            check_incremental(lines, dtype, weights) for dtype in (np.float32, np.float64)
+        )
+
         X, y = training_data(np.float64)
         kernel = X @ X.T
         storage = np.zeros(12)
@@ -108,9 +113,54 @@ def main():
         assert not np.allclose(model.decision_function(X), unweighted.decision_function(X))
 
     assert next(lines, None) is None
-    print("PASS: 10 OvO metadata checkpoints match pinned sklearn.")
+    print("PASS: 20 OvO metadata checkpoints match pinned sklearn.")
     print(f"Max decision errors: MultinomialNB {nb_error:.3g}, SVC {svc_error:.3g}, "
-          f"IsotonicRegression {isotonic_error:.3g}.")
+          f"IsotonicRegression {isotonic_error:.3g}, incremental MultinomialNB "
+          f"{incremental_error:.3g}.")
+
+
+def check_incremental(lines, dtype, weights):
+    X, y = training_data(dtype)
+    child = naive_bayes.MultinomialNB(alpha=0.5).set_fit_request(sample_weight=True)
+    model = multiclass.OneVsOneClassifier(child)
+    first = [0, 3]
+    classes = [7, -3, 2]
+    np.testing.assert_raises(
+        UnsetMetadataPassedError, model.partial_fit, X[first], y[first],
+        classes=classes, sample_weight=[3.0, 5.0],
+    )
+    child.set_partial_fit_request(sample_weight=False)
+    np.testing.assert_raises(
+        TypeError, model.partial_fit, X[first], y[first],
+        classes=classes, sample_weight=[3.0, 5.0],
+    )
+    child.set_partial_fit_request(sample_weight=True)
+    model.partial_fit(X[first], y[first], classes=classes, sample_weight=[3.0, 5.0])
+    assert next(lines).split() == [dtype.__name__, "incremental-first"]
+    for component in model.estimators_:
+        expected = [1, *component.class_count_] if hasattr(component, "class_count_") else [0]
+        np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), expected)
+
+    child.set_partial_fit_request(sample_weight="batch")
+    np.testing.assert_raises(TypeError, model.partial_fit, X, y, sample_weight=weights)
+    np.testing.assert_raises(TypeError, model.partial_fit, X, y, batch=weights, unexpected=weights)
+    error = 0.0
+    for name, metadata in (
+        ("alias", {"batch": weights}),
+        ("rollback", None),
+        ("pair-sized", {"batch": [1.0, 2.0, 4.0, 8.0]}),
+        ("empty", {}),
+    ):
+        assert next(lines).split() == [dtype.__name__, f"incremental-{name}"]
+        if metadata is not None:
+            model.partial_fit(X, y, **metadata)
+        else:
+            # sklearn can mutate earlier pairs before rejecting a later update.
+            np.testing.assert_raises(
+                ValueError, deepcopy(model).partial_fit, X[:5], y[:5], batch=[2.0, 3.0, 4.0],
+            )
+        error = max(error, check_nb_checkpoint(lines, model, X))
+    return error
 
 
 def check_nb_checkpoint(lines, model, X):

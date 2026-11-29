@@ -5,6 +5,7 @@ from ._calibration_cv import (
     CalibratedNumericClassifierCV,
     CalibratedStringClassifierCV,
     CalibrationEstimator,
+    CalibrationFitParams,
     CalibratedClassifierParams,
     make_numeric_calibrator,
 )

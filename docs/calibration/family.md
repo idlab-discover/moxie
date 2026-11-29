@@ -505,6 +505,30 @@ scikit-learn path resolves them again in `cross_val_predict` and rejects the
 already-resolved key. The pooled alias oracle disables that second routing
 step to check the resulting classifier and calibration weights.
 
+### Typed base fit arguments
+
+Call `CalibratedClassifierCV.fit(X, y, fit_params=arguments)` to pass
+estimator-specific arguments of different Mojo types in a record conforming to
+`CalibrationFitParams`. The record's associated `Base` is the calibration
+adapter type. This overload accepts Float32 and Float64 feature arrays and named
+tables, with the same Float64 targets as other `CalibratedClassifierCV` fits.
+
+Implement `select_rows(train, sample_count)` to gather per-sample arguments
+in the order of the training indices and preserve scalar settings. The record
+decides which fields are sample-aligned. In scikit-learn, the length of each
+array-like keyword argument determines whether it is sliced. Implement
+`fit(estimator, X, y, sample_weight)` to apply the selected arguments to the
+supplied base clone. With `ensemble=False`, the final refit receives the
+original record and all the training rows. For `n_jobs > 1`, both methods
+must support concurrent calls on independent folds, sharing only read-only
+input state.
+
+The optional `sample_weight` also weights the calibrator. The record receives
+the corresponding training weights for each fold and the original logical
+weights for the final pooled refit. Other fields apply to the base fit only.
+Records are supplied per call. See the [typed fit example and test](../../tests/calibration/test_fit_params.mojo)
+for a row-aligned list and a scalar applied to an adapted LinearSVC.
+
 ### Pipeline fit metadata
 
 Use `set_fit_request(sample_weight=...)` on the calibrator to request
@@ -751,8 +775,8 @@ limits.
 ## Limits and validation
 
 Remaining gaps include sparse estimators, a common typed label-domain
-contract, arbitrary fit metadata, fit metadata in other parent estimators,
-and persistence for other base estimators.
+contract, typed base fit arguments for the native-label wrappers, fit metadata
+routing in other parent estimators, and persistence for other base estimators.
 Temperature ensemble folds with missing training classes
 are rejected explicitly.
 

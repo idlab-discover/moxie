@@ -343,8 +343,9 @@ def compare_list_archive[
 ) raises:
     comptime Domain = NumericListTarget[List[Label]]
     var labels = List[Label](capacity=y.size)
+    # Rank-one fixtures may have padding between labels.
     for i in range(y.size):
-        labels.append(rebind_var[Label](Domain.from_array_label(y.item(i))))
+        labels.append(rebind_var[Label](Domain.from_array_label(y[nm.Item(i)])))
     var ensemble: Variant[Bool, String] = "auto"
     if String(fields[7]) != "auto":
         ensemble = fields[7] == "true"

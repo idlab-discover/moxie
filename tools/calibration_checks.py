@@ -66,6 +66,7 @@ def parity(run):
         run('uv', 'venv', '--python', sys.executable, environment)
     run('uv', 'pip', 'sync', '--python', python, TESTS / 'requirements-parity.txt')
     run(python, TESTS / 'check_parity.py')
+    run(python, TESTS / 'check_fit_params.py', ROOT / 'builds/tests/calibration/test_fit_params')
     run(python, TESTS / 'check_tags.py', ROOT / 'builds/tests/calibration/test_tags')
     run(python, TESTS / 'check_typed_tables.py', ROOT / 'builds/tests/calibration/test_typed_tables')
     matplotlib_test = TESTS / 'matplotlib/test_matplotlib.mojo'

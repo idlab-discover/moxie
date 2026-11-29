@@ -4,8 +4,8 @@
 `calibration_curve`, and `CalibrationDisplay`.
 
 Native estimator and split types are `CalibratedClassifier`,
-`CalibrationEstimator`, `CalibratedClassifierParams`, `CalibrationCV` and
-`CalibrationSplit`. `CalibratedNumericClassifierCV` and
+`CalibrationEstimator`, `CalibrationFitParams`, `CalibratedClassifierParams`,
+`CalibrationCV` and `CalibrationSplit`. `CalibratedNumericClassifierCV` and
 `CalibratedStringClassifierCV` accept base classifiers directly and preserve
 their native numeric label arrays, numeric lists, or string targets. `adapt_classifier` builds a
 `ClassifierCalibrationAdapter` for supported production classifiers and frozen dense classifiers that expose
@@ -21,6 +21,8 @@ Matplotlib axes and accepts a Python dictionary of line properties.
 the calibrator and to a requesting base classifier. All three calibrators
 also support `set_fit_request` for the calibration weights in a Pipeline.
 Use `get_estimator_fit_request()` to inspect the base fit request.
+`CalibratedClassifierCV.fit(..., fit_params=...)` forwards a typed argument
+record to each base fit.
 
 See [the family guide](family.md) for supported inputs, examples and explicit
 differences from Python scikit-learn. No public operation uses an opaque

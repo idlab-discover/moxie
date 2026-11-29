@@ -8,6 +8,7 @@
       "IntegerSimpleImputer": "moxie.impute._simple",
       "CategoricalNumericImputer": "moxie.impute._categorical_numeric",
       "CategoricalStringImputer": "moxie.impute._string",
+      "MixedStringSimpleImputer": "moxie.impute._string",
       "StringSimpleImputer": "moxie.impute._string",
       "StringMatrix": "moxie.impute._string",
       "StringImputationResult": "moxie.impute._string",

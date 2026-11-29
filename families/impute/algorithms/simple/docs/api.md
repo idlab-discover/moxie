@@ -233,16 +233,35 @@ parameters stay unchanged; explicit `fill_value=None` or `missing_values=None`
 restores their defaults. Failed fits preserve the previous fitted state.
 
 Empty features are dropped by both strategies unless `keep_empty_features=True`.
-Constant can retain them using its string fill. Most-frequent raises on a retained
-empty feature: sklearn fills it with numeric zero, which cannot be represented
-as a string without changing its meaning. Choose constant or drop empty features.
+Constant can retain them using its string fill. For most-frequent imputation
+with retained empty features, import `MixedStringSimpleImputer` from
+`moxie.impute`. It accepts the same `StringMatrix` input and configuration.
+Its `statistics_` and result cells are `Optional[Variant[String, Int]]`.
+Use `MixedStringSimpleImputer.Transformed` to name the result type.
+A retained empty column learns the integer `0`. During transform, missing
+cells in that column receive `0` and observed strings pass through, including
+the string `"0"`. Dropped columns still have a `None` statistic. The indicators
+and feature names use the same layout as `StringSimpleImputer`.
+
+```mojo
+from moxie.impute import MixedStringSimpleImputer, StringMatrix
+
+var X = StringMatrix(["red", None, "blue", None], 2, 2)
+var model = MixedStringSimpleImputer(
+    strategy="most_frequent", keep_empty_features=True
+)
+var output = model.fit_transform(X)
+print(output.values.get(0, 1).value()[Int])  # 0
+```
+
+`StringSimpleImputer` and its categorical pipeline adapter raise on retained
+empty most-frequent columns because they return string-only values.
 `inverse_transform` raises an explicit unsupported error for string results;
 the pinned sklearn inverse allocates Float64 and cannot restore arbitrary strings.
 
-This covers strings and their missing tags, not heterogeneous categories,
-category metadata, pandas categorical arrays, arbitrary Python objects, or sparse
-storage. Exact differential checks compare values, missing statistics, Boolean
-indicators and feature names with sklearn's object-string implementation.
+Both estimators accept string inputs with missing tags. Exact differential checks
+compare values, integer zeros, missing statistics, Boolean indicators and feature
+names with sklearn's object-string implementation.
 
 ## Numeric categorical imputation
 

@@ -64,13 +64,14 @@ queries use the two vectors independently and compute missing norms from
 the input. The dot-product formula can round differently from sklearn's BLAS
 calculation. Barnes–Hut and MDS reject these options.
 
-Exact `metric="nan_euclidean"` also accepts `squared=True`, alongside
-`missing_values` when using a finite sentinel. It squares the rescaled squared
-distance over each pair's common features. Each pair must share a present
-feature. The native implementation borrows the input and sums differences over
-present features directly, which can round differently from sklearn's
-masked matrix-product calculation. Barnes–Hut and MDS raise if the
-`squared` flag is supplied.
+Exact `metric="nan_euclidean"` interprets a finite `missing_values` marker
+in the input dtype. It rescales the squared distance over each pair's common
+features in that dtype. By default it takes the square root before t-SNE's
+outer square. With `squared=True` it skips the square root. Each pair must
+share a present feature. The native implementation borrows the input and
+sums squared differences over present features directly, which can round
+differently from sklearn's masked matrix-product calculation. Barnes–Hut
+and MDS raise if the `squared` flag is supplied.
 
 Exact t-SNE also accepts `metric="matching"`, SciPy's alias for numeric
 Hamming distance. This metric compares feature values for equality, including
@@ -290,9 +291,10 @@ Canberra fixture that changes rounding when multiple jobs are requested.
 Exact `l2` tests compare squared distance matrices bit for bit for both flag
 values and one or two workers. The cache tests also cover X and Y norms
 independently and exercise asymmetric distances with parallel workers.
-Exact squared `nan_euclidean` tests compare
-distance matrices bit for bit on dyadic inputs with and without a finite
-missing-value marker. The corresponding fits allow absolute errors of
+Exact `nan_euclidean` tests compare distance matrices bit for bit for both
+squaring options and input dtypes, with and without a finite missing-value
+marker. The unsquared case includes a marker that rounds in Float32.
+The corresponding fits allow absolute errors of
 `1e-6` in KL and `2e-5` in coordinates for optimizer rounding.
 The native contracts exercise strided inputs and failed worker calls.
 SciPy, NumPy and scikit-learn are used in validation only.

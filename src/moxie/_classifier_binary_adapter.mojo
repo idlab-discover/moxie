@@ -71,8 +71,11 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime _uses_dummy_labels = Self.E.Target == List[DummyLabel]
     comptime _uses_string_target = Self.E.Target == StringTarget
     comptime _uses_string_labels = Self._uses_string_target or Self.E.Target == List[String]
-    comptime _uses_float_array = Self.E.Target == nm.NDArray[DType.float32] or Self.E.Target == nm.NDArray[DType.float64]
-    comptime _array_dtype = DType.float32 if Self.E.Target == nm.NDArray[DType.float32] else DType.float64
+    comptime _array_dtype = (
+        DType.int32 if Self.E.Target == nm.NDArray[DType.int32] else
+        DType.float32 if Self.E.Target == nm.NDArray[DType.float32] else DType.float64
+    )
+    comptime _uses_numeric_array = Self.E.Target == nm.NDArray[Self._array_dtype]
     comptime _label = (
         DummyLabel if Self._uses_dummy_labels else
         String if Self._uses_string_labels else
@@ -80,7 +83,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     )
 
     comptime _NativeTarget = (
-        nm.NDArray[Self._array_dtype] if Self._uses_float_array else
+        nm.NDArray[Self._array_dtype] if Self._uses_numeric_array else
         StringTarget if Self._uses_string_target else List[Self._label]
     )
 
@@ -89,11 +92,11 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     def __init__(out self, var estimator: Self.E):
         comptime assert (
             Self._domain.supported or Self._uses_int32_labels
-            or Self._uses_dummy_labels or Self._uses_string_labels or Self._uses_float_array
+            or Self._uses_dummy_labels or Self._uses_string_labels or Self._uses_numeric_array
         ), (
             "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], "
             "List[Float64], List[String], List[moxie.dummy.Label], StringTarget, "
-            "NDArray[DType.float32], or NDArray[DType.float64] targets"
+            "NDArray[DType.int32], NDArray[DType.float32], or NDArray[DType.float64] targets"
         )
         comptime assert Self.E.Prediction == Self.E.Target, (
             "BinaryAdapter requires prediction and target types to match"
@@ -122,7 +125,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     def _native_target(y: Self.Target) raises -> Self._NativeTarget:
         if y.ndim != 1:
             raise Error("ValueError: binary codes must be a rank-one array")
-        comptime if Self._uses_float_array:
+        comptime if Self._uses_numeric_array:
             var labels = nm.NDArray[Self._array_dtype](y.shape)
             var signed = False
             var zero = False
@@ -268,7 +271,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
             for i in range(target.rows()):
                 codes[nm.Item(i)] = Self._string_code(target.get(i))
             return codes^
-        elif Self._uses_float_array:
+        elif Self._uses_numeric_array:
             ref target = rebind[nm.NDArray[Self._array_dtype]](labels)
             if target.ndim != 1:
                 raise Error("ValueError: component numeric labels must be rank one")

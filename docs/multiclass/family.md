@@ -34,8 +34,8 @@ _ = model.fit(X, y)
 Moxie uses an explicit adapter where sklearn accepts a classifier's numeric
 targets directly. `BinaryAdapter` infers the component's `List[Int]`,
 `List[Int32]`, `List[Int64]`, `List[Float32]`, `List[Float64]`,
-`List[String]`, rank-one `StringTarget`, `NDArray[DType.float32]` or
-`NDArray[DType.float64]` target type.
+`List[String]`, rank-one `StringTarget`, `NDArray[DType.int32]`,
+`NDArray[DType.float32]` or `NDArray[DType.float64]` target type.
 It converts each rank-one Int64 component target to an owned native target and
 converts the component's predictions back to a rank-one Int64 array. It
 accepts 0/1 codes for class indicators and -1/+1 codes for signed output codes.
@@ -174,13 +174,18 @@ var model = OneVsRestClassifier(LogisticRegression())
 _ = model.fit(X, y)
 ```
 
-Keep the component's default Int64 label dtype for the binary targets.
+The component's default Int64 label dtype works directly. For an Int32
+component target, use `BinaryAdapter(LogisticRegression[DType.float64, DType.int32]())`.
+It passes the binary codes as a rank-one Int32 array in logical row order
+and exposes predictions and fitted classes as Int64 arrays.
 The wrapper handles the outer label domain, including strings. OvR and OvO
 train on 0/1 codes, and OutputCode trains on -1/+1 codes and decodes the signed
 margins. OvR also exposes probabilities. For Float32 features, select
 `LogisticRegression[DType.float32]` and pass `DType.float32` as the wrapper's
 feature dtype. The `logistic` production parity group covers all three
-wrappers with the L-BFGS solver. For the default Float64 OvR constructor
+wrappers with the L-BFGS solver. The `logistic-int32-labels` group checks
+the same compositions with the adapter and Int32 component labels.
+For the default Float64 OvR constructor
 and a comparison with a single multinomial model, see the
 [multinomial comparison notebook](../../notebooks/linear_model/plot_logistic_multinomial.ipynb).
 

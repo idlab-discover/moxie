@@ -279,6 +279,35 @@ def test_ranking_scorer_class_and_weight_contract() raises:
         )
 
 
+def test_top_k_accuracy_ties_and_missing_classes() raises:
+    var X = full[DType.float64](Shape(8, 1), 0.0)
+    var y = StringTarget(["a", "b", "c", "d", "a", "b", "c", "d"])
+    var model = HistGradientBoostingClassifier[string_labels=True](
+        max_iter=1, min_samples_leaf=1, early_stopping=True,
+        validation_fraction=None, scoring=String("top_k_accuracy"), random_state=4,
+    )
+    _ = model.fit(X, y)
+    assert_equal(model.train_score_.unsafe_get(0), 0.5)
+    assert_equal(model.train_score_.unsafe_get(1), 0.5)
+
+    var X_val = full[DType.float64](Shape(4, 1), 0.0)
+    var weights = NDArray[DType.float64](Shape(4))
+    for row in range(4):
+        weights.unsafe_set(row, Float64(row + 1))
+    _ = model.fit(
+        X, y, X_val=X_val.view(), y_val=StringTarget(["a", "b", "c", "d"]),
+        sample_weight_val=weights.view(),
+    )
+    assert_equal(model.validation_score_.unsafe_get(0), 0.7)
+    assert_equal(model.validation_score_.unsafe_get(1), 0.7)
+
+    with assert_raises(contains="ValueError"):
+        _ = model.fit(
+            X, y, X_val=X_val.view(), y_val=StringTarget(["a", "b", "a", "b"]),
+        )
+    assert_equal(model.validation_score_.unsafe_get(1), 0.7)
+
+
 def test_categorical_float32_with_strided_input() raises:
     var storage = full[DType.float32](Shape(120, 2), 0)
     var y = NDArray[DType.int64](Shape(120))

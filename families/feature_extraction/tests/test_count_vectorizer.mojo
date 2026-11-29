@@ -304,6 +304,24 @@ def test_optional_token_groups() raises:
         _ = CountVectorizer(token_pattern="(a){0}(b)").build_tokenizer()
 
 
+def test_fixed_token_group_repetition() raises:
+    var retry_suffix = CountVectorizer(token_pattern="(ab|a){2}b").build_tokenizer()
+    assert_equal(retry_suffix("aabb aab ababb"), ["ab", "a", "ab"])
+    var skipped_capture = CountVectorizer(token_pattern="(?:(a)|é){2,2}?").build_tokenizer()
+    assert_equal(skipped_capture("aé éa éé"), ["a", "a", ""])
+    var nullable = CountVectorizer(token_pattern="((?:|a)){2}").build_tokenizer()
+    assert_equal(nullable("ab"), ["", "a", "", ""])
+    var nested = CountVectorizer(token_pattern="(?:é(?:ab|a){2}){2}").build_tokenizer()
+    assert_equal(nested("éabaéaa"), ["éabaéaa"])
+    var impossible = CountVectorizer(token_pattern="(?:ab){4294967294}").build_tokenizer()
+    assert_equal(len(impossible("abab")), 0)
+    var stationary = CountVectorizer(token_pattern="(?:()){4294967294}").build_tokenizer()
+    assert_equal(stationary("é"), ["", ""])
+    for pattern in ["(?:ab){2,3}", "(?:ab){4294967295}", "(a){2}(b)"]:
+        with assert_raises():
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_position_assertions() raises:
     var tokenize = CountVectorizer(token_pattern="^(\\w+?)$").build_tokenizer()
     assert_equal(tokenize("é猫\n"), ["é猫"])
@@ -506,7 +524,7 @@ def test_open_file_lifecycle() raises:
 
 def test_count_tfidf_pipeline() raises:
     var pipeline = TransformerPipeline(
-        CountVectorizer(token_pattern="\\b(?:[a-zé]{3,6}|\\d+)\\b"),
+        CountVectorizer(token_pattern="\\b(?:(?:[a-zé]){3}[a-zé]{0,3}|\\d+)\\b"),
         TfidfTransformer[DType.int64](norm=None),
     )
     var docs: List[String] = ["thé coffee oversized", "coffee coffee xx"]
@@ -530,6 +548,7 @@ def main() raises:
     test_top_level_token_alternation()
     test_grouped_token_alternation()
     test_optional_token_groups()
+    test_fixed_token_group_repetition()
     test_position_assertions()
     test_empty_token_pattern_matches()
     test_wildcard_and_line_modes()

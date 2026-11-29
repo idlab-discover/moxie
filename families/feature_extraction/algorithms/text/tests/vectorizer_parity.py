@@ -13,6 +13,7 @@ from count_parity import (
     ALTERNATION_DOCS,
     EMPTY_MATCH_DOCS,
     FILE_HELPER,
+    FIXED_GROUP_DOCS,
     GROUPED_ALTERNATION_DOCS,
     LITERAL_ESCAPE_DOCS,
     OPTIONAL_GROUP_DOCS,
@@ -173,6 +174,17 @@ def optional_group_vectorizer_cases(reference, start):
     ]
 
 
+def fixed_group_vectorizer_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, FIXED_GROUP_DOCS, FIXED_GROUP_DOCS[::-1],
+                  token_pattern=pattern, dtype=dtype, lowercase=False, sublinear_tf=True)
+        for i, (pattern, dtype) in enumerate((
+            (r"(ab|a){2}b", np.float32), (r"(?:(a)|é){2,2}?", np.float64),
+            (r"((?:|a)){2}", np.float32), (r"(?:é(?:ab|a){2}){2}", np.float64),
+        ))
+    ]
+
+
 def main():
     reference = reference_vectorizer()
     train = ["Tea tea steep; Café", "Café COFFEE and the tea", "coffee tea latte tea", "the and"]
@@ -285,6 +297,7 @@ def main():
     cases.extend(empty_match_vectorizer_cases(reference, len(cases)))
     cases.extend(grouped_alternation_vectorizer_cases(reference, len(cases)))
     cases.extend(optional_group_vectorizer_cases(reference, len(cases)))
+    cases.extend(fixed_group_vectorizer_cases(reference, len(cases)))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"
     output = BUILD / "tfidf_vectorizer_parity"

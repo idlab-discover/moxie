@@ -145,6 +145,10 @@ chain's input, target and augmentation dtypes when selecting the schema.
 the configured `chain_method` string or preference list separately from the
 resolved `chain_method_` used by the fitted links. Fixed fold indices are
 stored in the manifest and count toward its size limit.
+Use `ClassifierChainSchema[E, Component, string_labels=True]` with a UTF-8
+classifier chain. The schema stores the original strings, including embedded
+NULs, and restores their mapping to the Int64 codes used by components. The
+numeric and UTF-8 schemas each require the corresponding archive label tag.
 For a custom constructor `cv`, pass the concrete `ChainSplitter` type and
 a matching `ModelSchema`. The splitter schema owns its archive ID, version,
 configuration validation, and reconstruction.
@@ -168,7 +172,7 @@ After building `tests/multioutput/test_serialization.mojo`, run
 `python tests/multioutput/parity.py --persistence` to compare the restored
 weighted DummyRegressor predictions and weighted DummyClassifier predictions,
 classes, scores, and probabilities with the pinned scikit-learn fixtures,
-including UTF-8 classes for the independent classifier.
+including UTF-8 classes and predictions for both classifiers.
 The independent estimators exercise Float32 and Float64 features. The
 chain fixtures check exact predictions, scores and learned orders with Float32
 input and Float64 augmentation. The regressor uses seeded KFold. The classifier

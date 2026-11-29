@@ -613,6 +613,98 @@ def classifier_chain_round_trip() raises:
     assert_false(Bool(restored.feature_names_in_))
 
 
+def string_classifier_chain_round_trip() raises:
+    comptime Component = DummyClassifier[]
+    comptime NumericSchema = ClassifierChainSchema[Component, DummyClassifierSchema[]]
+    comptime Schema = ClassifierChainSchema[
+        Component, DummyClassifierSchema[], string_labels=True,
+    ]
+    var path = "builds/tests/multioutput/classifier-chain-string.moxie"
+    var x = nm.zeros[DType.float64](Shape(6, 1))
+    for row in range(6):
+        x[Item(row, 0)] = Float64(row)
+    var y = StringTarget(
+        ["a\0z", "bleu", "a\0z", "bleu", "a\0z", "écru",
+         "a\0z", "écru", "zzz", "écru", "zzz", "écru"], 6, 2,
+    )
+    var table = ColumnTable(x, ["time"])
+    var model = Schema.Model(
+        Component(), order=List[Int]([1, 0]), random_state=17, cv=2,
+        chain_method=List[String](["decision_function", "predict_proba"]),
+    )
+
+    save_model[Schema](model, path)
+    var fresh = load_model[Schema](path)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.cv[Int], 2)
+    assert_equal(fresh.order.value(), List[Int]([1, 0]))
+    assert_equal(fresh.random_state.value(), 17)
+    assert_equal(fresh.chain_method[List[String]], List[String](["decision_function", "predict_proba"]))
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.predict(x)
+    with assert_raises(contains="dtype mismatch"):
+        _ = NumericSchema.decode(Schema.encode(fresh))
+    with assert_raises(contains="dtype mismatch"):
+        _ = Schema.decode(NumericSchema.encode(NumericSchema.Model(Component())))
+
+    _ = fresh.fit(table, y)
+    fresh.estimator = Component(strategy="most_frequent")
+    fresh.chain_method = String("predict")
+    fresh.order = None
+    save_model[Schema](fresh, path)
+    var restored = load_model[Schema](path)
+    assert_true(restored.__sklearn_is_fitted__())
+    assert_equal(restored.n_features_in_.value(), 1)
+    assert_equal(restored.feature_names_in_.value(), List[String](["time"]))
+    assert_false(Bool(restored.order))
+    assert_equal(restored.order_, List[Int]([1, 0]))
+    assert_equal(restored.cv[Int], 2)
+    assert_equal(restored.chain_method[String], "predict")
+    assert_equal(restored.chain_method_, "predict_proba")
+    assert_equal(restored.estimator.strategy, "most_frequent")
+    assert_equal(restored.classes_[0], List[String](["bleu", "écru"]))
+    assert_equal(restored.classes_[1], List[String](["a\0z", "zzz"]))
+    var actual = restored.predict(table)
+    var expected = fresh.predict(table)
+    var probabilities = restored.predict_proba(table)
+    var expected_probabilities = fresh.predict_proba(table)
+    assert_equal(actual.rows(), 6)
+    assert_equal(actual.columns(), 2)
+    assert_equal(probabilities.shape, Shape(6, 2))
+    for link in range(2):
+        assert_equal(restored.estimators_[link].strategy, "prior")
+        for row in range(6):
+            assert_equal(actual.get(row, link), expected.get(row, link))
+            assert_equal(probabilities.item(row, link), expected_probabilities.item(row, link))
+    assert_equal(restored.score(table, y), fresh.score(table, y))
+    with assert_raises():
+        _ = restored.predict(ColumnTable(x, ["other"]))
+    var cloned = clone(restored)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(cloned.cv[Int], 2)
+    assert_equal(cloned.chain_method[String], "predict")
+    assert_equal(cloned.estimator.strategy, "most_frequent")
+
+    print(
+        "PARITY_TEXT classifier-chain-string-labels", actual.get(0, 0), actual.get(0, 1),
+        restored.classes_[0][0], restored.classes_[0][1],
+        restored.classes_[1][0], restored.classes_[1][1],
+    )
+    print(
+        "PARITY classifier-chain-string-metrics", restored.order_[0], restored.order_[1],
+        probabilities.item(0, 0), probabilities.item(0, 1), restored.score(table, y),
+    )
+
+    restored.classes_[0][1] = restored.classes_[0][0].copy()
+    with assert_raises(contains="sorted and unique"):
+        _ = Schema.encode(restored)
+    _ = restored.fit(x, y)
+    assert_equal(restored.chain_method_, "predict")
+    assert_equal(restored.order_, List[Int]([0, 1]))
+    assert_equal(restored.estimators_[0].strategy, "most_frequent")
+    assert_false(Bool(restored.feature_names_in_))
+
+
 def wide_chain_labels() raises:
     comptime Schema = ClassifierChainSchema[DummyClassifier[], DummyClassifierSchema[]]
     var model = ClassifierChain(DummyClassifier(), order=List[Int]([1, 0]))
@@ -787,6 +879,7 @@ def main() raises:
     print("PASS: regressor chain fitted and unfitted model files")
     classifier_chain_round_trip()
     wide_chain_labels()
+    string_classifier_chain_round_trip()
     print("PASS: classifier chain fitted and unfitted model files")
     custom_chain_round_trip()
     print("PASS: custom splitter fitted and unfitted chain model files")

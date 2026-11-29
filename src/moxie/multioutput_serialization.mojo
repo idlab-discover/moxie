@@ -630,12 +630,16 @@ struct ClassifierChainSchema[
     feature_dtype: DType = dtype,
     Splitter: Copyable & Deinitable = ChainCV,
     cv_schema: ModelSchema = _BuiltInChainCVSchema,
+    string_labels: Bool = False,
 ](ModelSchema) where Component.Model == E and cv_schema.Model == Splitter and (
     Splitter == ChainCV or conforms_to(Splitter, ChainSplitter)
 ):
     """Persist a classifier chain with CV configuration and classes in learned link order."""
 
-    comptime Model = ClassifierChain[Self.E, Self.dtype, Self.label, Self.Splitter, Self.feature_dtype]
+    comptime Model = ClassifierChain[
+        Self.E, Self.dtype, Self.label, Self.Splitter, Self.feature_dtype,
+        string_labels=Self.string_labels,
+    ]
     comptime _type_id = "moxie.multioutput.ClassifierChain"
 
     @staticmethod
@@ -648,7 +652,7 @@ struct ClassifierChainSchema[
 
         var archive = ModelArchive(Self._type_id, 1)
         var writer = BinaryWriter()
-        _write_layout[Self.dtype, Self.label](
+        _write_layout[Self.dtype, Self.label, Self.string_labels](
             writer, model.n_jobs, model.n_features_in_, model.feature_names_in_, outputs,
         )
         writer.string(String(Self.feature_dtype))
@@ -669,7 +673,10 @@ struct ClassifierChainSchema[
             ref component = model.estimators_[i]
             if not component.__sklearn_is_fitted__():
                 raise Error("ModelSchemaError: unfitted classifier chain link")
-            _write_classes(writer, model.classes_[i])
+            comptime if Self.string_labels:
+                _write_classes(writer, rebind[List[String]](model.classes_[i]))
+            else:
+                _write_classes(writer, rebind[NDArray[Self.label]](model.classes_[i]))
             _write_component(
                 writer, archive, i + 1, Self.Component.encode(rebind[Self.Component.Model](component)),
             )
@@ -682,7 +689,7 @@ struct ClassifierChainSchema[
         archive.validate()
         archive.expect(Self._type_id, 1)
         var reader = BinaryReader(Span(archive.manifest))
-        var layout = _read_layout[Self.dtype, Self.label](reader)
+        var layout = _read_layout[Self.dtype, Self.label, Self.string_labels](reader)
         if reader.string() != String(Self.feature_dtype):
             raise Error("ModelSchemaError: classifier chain augmentation dtype mismatch")
         var order = Optional[List[Int]]()
@@ -709,7 +716,11 @@ struct ClassifierChainSchema[
         )
         model.n_jobs = layout.jobs
         for i in range(layout.outputs):
-            var classes = _read_classes[Self.label](reader)
+            var classes: Self.Model.ClassVector
+            comptime if Self.string_labels:
+                classes = rebind_var[Self.Model.ClassVector](_read_string_classes(reader))
+            else:
+                classes = rebind_var[Self.Model.ClassVector](_read_classes[Self.label](reader))
             var state = _read_component(reader, archive, i + 1, array_index)
             var component = rebind_var[Self.E](Self.Component.decode(state))
             if not component.__sklearn_is_fitted__():

@@ -54,9 +54,8 @@ original sample order.
 - Experimental model files support `MultiOutputRegressor`,
   `MultiOutputClassifier`, `RegressorChain`, and `ClassifierChain` with an
   explicit component schema. Custom chain splitters also require a splitter
-  schema. Independent classifiers with UTF-8 labels use
-  `MultiOutputClassifierSchema[..., string_labels=True]`. Model files for
-  classifier chains currently support numeric labels. See
+  schema. For UTF-8 labels, select `string_labels=True` on
+  `MultiOutputClassifierSchema` or `ClassifierChainSchema`. See
   [model files](README.md#model-files).
 - Component inputs must match the wrapper's feature array type. Regressor
   component targets and predictions use the declared NDArray type. Classifier

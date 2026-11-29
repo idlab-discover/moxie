@@ -163,6 +163,9 @@ To route a StandardScaler prefix's transform request during scoring, set its
 `copy` request and pass the matching key in `copy_metadata`, such as
 `pipe.score(X, y, copy_metadata={"copy": False})` for a standard request.
 Supply `metadata` in the same call to route score weights as well.
+When the final step is itself a supervised Pipeline, pass all scaler copy
+keys to the outermost `score` call. Use distinct aliases to set copy
+independently for each scaler.
 
 If the prefix is StandardScaler, the Pipeline can also route weights during
 [`fit`](../pipeline/sequential.md#prefix-sample-weight-routing) using the

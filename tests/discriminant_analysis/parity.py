@@ -359,7 +359,7 @@ def check_pipeline_routed_scores(output):
         (dtype.__name__, prefix + kind)
         for dtype in dtypes for kind in models for prefix in ('', 'nested_')
     }
-    assert set(copy_records) == {(dtype.__name__, kind) for dtype in dtypes for kind in models}
+    assert set(copy_records) == set(records)
 
     routing = _module('sklearn.utils._da_pipeline_routing', 'sklearn/utils/_metadata_requests.py')
     training_y = np.arange(45) % 3
@@ -412,17 +412,34 @@ def check_pipeline_routed_scores(output):
             outer.fit(X, training_y)
             outer_name = outer.steps[-1][0]
             inner_name = inner.steps[-1][0]
+            outer_scaler_name, outer_scaler = outer.steps[0]
+            inner_scaler_name, inner_scaler = inner.steps[0]
             with config_context(enable_metadata_routing=True):
                 final.set_score_request(sample_weight=True)
                 expected = outer.score(X, score_y, sample_weight=weights)
+                outer_scaler.set_transform_request(copy='outer_copy')
+                inner_scaler.set_transform_request(copy='inner_copy')
+                inner_only = outer.score(X.copy(), score_y, inner_copy=False)
+
                 final.set_score_request(sample_weight='validation_weight')
                 outer_params = routing.process_routing(outer, 'score', validation_weight=weights)
                 inner_params = routing.process_routing(inner, 'score', **outer_params[outer_name].score)
-                Xt = inner.steps[0][1].transform(outer.steps[0][1].transform(X))
+                Xt = inner_scaler.transform(outer_scaler.transform(X))
                 assert final.score(Xt, score_y, **inner_params[inner_name].score) == expected
-            np.testing.assert_allclose(records[dtype.__name__, 'nested_' + kind], expected, rtol=0,
-                                       atol=1e-7 if dtype == np.float32 else 1e-15)
-    print('PASS: pinned sklearn LDA/QDA Pipeline score routing, 8 weight and 8 copy comparisons')
+
+                outer_params = routing.process_routing(
+                    outer, 'score', outer_copy=True, inner_copy=False, validation_weight=weights,
+                )
+                inner_params = routing.process_routing(inner, 'score', **outer_params[outer_name].score)
+                assert outer_params[outer_scaler_name].transform == {'copy': True}
+                assert inner_params[inner_scaler_name].transform == {'copy': False}
+                Xt = outer_scaler.transform(X.copy(), **outer_params[outer_scaler_name].transform)
+                Xt = inner_scaler.transform(Xt, **inner_params[inner_scaler_name].transform)
+                both = final.score(Xt, score_y, **inner_params[inner_name].score)
+            nested_key = (dtype.__name__, 'nested_' + kind)
+            np.testing.assert_allclose(records[nested_key], expected, rtol=0, atol=atol)
+            np.testing.assert_allclose(copy_records[nested_key], (inner_only, both), rtol=0, atol=atol)
+    print('PASS: pinned sklearn LDA/QDA Pipeline score routing, 8 weight and 16 copy comparisons')
 
 
 def check_lda_search(output):

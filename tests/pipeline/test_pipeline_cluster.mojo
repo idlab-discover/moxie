@@ -7,7 +7,7 @@ from moxie.cluster import DBSCAN, KMeans
 from moxie.frozen import FrozenEstimator
 from moxie.pipeline import Passthrough, UnsupervisedPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
-from numojo import NDArray, NDArrayStrides, Shape, zeros
+from numojo import NDArray, NDArrayStrides, Shape, full, zeros
 from parity_io import ResultLine
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from unsupervised_fixtures import query_data, training_data
@@ -213,6 +213,56 @@ def check_copy_dbscan[dtype: DType]() raises:
     line.emit()
 
 
+def check_weighted_kmeans[dtype: DType]() raises:
+    var X = training_data[dtype]()
+    var initial = full[dtype](Shape(2, 2), -1)
+    initial.unsafe_set(2, 1)
+    initial.unsafe_set(3, 1)
+    var backing = full[dtype](Shape(2 * X.shape[0]), -99)
+    for row in range(X.shape[0]):
+        backing.unsafe_set(2 * row + 1, 1)
+    backing.unsafe_set(17, 30)
+    var weights = backing.view_with_layout(Shape(X.shape[0]), NDArrayStrides(2), 1)
+    var direct = make_pipeline(
+        Passthrough[NDArray[dtype]](), KMeans[dtype](n_clusters=2, init=initial, n_init=1),
+    )
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = direct.fit_predict(X, metadata={"sample_weight": weights.copy()})
+    _ = direct.estimator.set_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = direct.fit(X, metadata={"sample_weight": weights.copy()})
+    assert_false(direct.__sklearn_is_fitted__())
+
+    _ = direct.estimator.set_fit_request(sample_weight=True)
+    var labels = direct.fit_predict(X, metadata={"sample_weight": weights.copy()})
+    var line = ResultLine("weighted_kmeans_f32" if dtype == DType.float32 else "weighted_kmeans_f64")
+    line.add("direct_labels", labels)
+    line.add("direct_centers", direct.estimator.cluster_centers_)
+    labels.unsafe_set(0, -1)
+    assert_equal(direct.estimator.labels_.item(0), 0)
+
+    var tail = clone(direct)
+    assert_false(tail.__sklearn_is_fitted__())
+    _ = tail.estimator.set_fit_request(sample_weight="cluster_weight")
+    var nested = make_pipeline(StandardScaler[dtype](), tail^)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.fit_predict(X, metadata={
+            "cluster_weight": weights.copy(), "unknown": weights.copy(),
+        })
+    assert_false(nested.transformer.__sklearn_is_fitted__())
+    assert_false(nested.__sklearn_is_fitted__())
+
+    var fresh = clone(nested)
+    _ = fresh.fit(X, metadata={"cluster_weight": weights.copy()})
+    line.add("fit_centers", fresh.estimator.estimator.cluster_centers_)
+    line.add("nested_labels", nested.fit_predict(X, metadata={"cluster_weight": weights.copy()}))
+    line.add("nested_centers", nested.estimator.estimator.cluster_centers_)
+    line.add("training_distances", nested.fit_transform(X, metadata={"cluster_weight": weights^}))
+    line.add("refit_labels", nested.fit_predict(X))
+    line.add("refit_centers", nested.estimator.estimator.cluster_centers_)
+    line.emit()
+
+
 def main() raises:
     check_dbscan()
     check_kmeans()
@@ -222,3 +272,5 @@ def main() raises:
     check_terminal_weights[DType.float64]()
     check_copy_dbscan[DType.float32]()
     check_copy_dbscan[DType.float64]()
+    check_weighted_kmeans[DType.float32]()
+    check_weighted_kmeans[DType.float64]()

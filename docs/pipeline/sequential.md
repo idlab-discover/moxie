@@ -1028,7 +1028,9 @@ also applies here, including when only the prefixes request weights.
 estimator's training labels directly. Use `metadata` to pass sample weights
 to requesting training prefixes and finals, including steps inside nested
 pipelines. A final implementing `FitPredictWeightRequestProvider` uses its
-`set_fit_request` setting for both `fit` and `fit_predict`.
+`set_fit_request` setting for both `fit` and `fit_predict`. DBSCAN and KMeans
+implement this capability. KMeans also consumes its fit request in
+`fit_transform`.
 
 ```mojo
 var scaler = StandardScaler()

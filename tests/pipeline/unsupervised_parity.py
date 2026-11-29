@@ -38,6 +38,7 @@ def main():
         "dbscan", "kmeans", "weighted_dbscan_f32", "weighted_dbscan_f64",
         "copy_dbscan_f32", "copy_dbscan_f64",
         "terminal_dbscan_f32", "terminal_dbscan_f64",
+        "weighted_kmeans_f32", "weighted_kmeans_f64",
     }
     if not args.cluster_only:
         sources.update({
@@ -143,6 +144,34 @@ def main():
             np.testing.assert_array_equal(backing, snapshot)
             np.testing.assert_array_equal(actual[f"copy_dbscan_{suffix}"]["labels"], labels)
             print(f"PASS: nested DBSCAN {suffix} labels match exactly for both copy flags")
+
+        for dtype, suffix, atol in [(np.float32, "f32", 2e-6), (np.float64, "f64", 1e-12)]:
+            train = X.astype(dtype)
+            weights = np.full(2 * len(train), -99, dtype=dtype)[1::2]
+            weights[:] = 1
+            weights[8] = 30
+            centers = np.array([[-1, -1], [1, 1]], dtype=dtype)
+            final = KMeans(2, init=centers, n_init=1).set_fit_request(sample_weight=True)
+            direct = Pipeline([("passthrough", "passthrough"), ("kmeans", final)])
+            native = actual[f"weighted_kmeans_{suffix}"]
+            np.testing.assert_array_equal(native["direct_labels"], direct.fit_predict(train, sample_weight=weights))
+            errors = [io.close(native["direct_centers"], final.cluster_centers_, 0, atol, "direct weighted centers")]
+
+            tail = clone(direct)
+            tail[-1].set_fit_request(sample_weight="cluster_weight")
+            nested = make_pipeline(StandardScaler(), tail)
+            fitted = clone(nested).fit(train, cluster_weight=weights)
+            errors.append(io.close(native["fit_centers"], fitted[-1][-1].cluster_centers_, 0, atol, "fit centers"))
+            np.testing.assert_array_equal(native["nested_labels"], nested.fit_predict(train, cluster_weight=weights))
+            weighted_centers = nested[-1][-1].cluster_centers_.copy()
+            errors.append(io.close(native["nested_centers"], weighted_centers, 0, atol, "nested weighted centers"))
+            distances = nested.fit_transform(train, cluster_weight=weights)
+            errors.append(io.close(native["training_distances"], distances, 0, atol, "weighted training distances"))
+            np.testing.assert_array_equal(native["refit_labels"], nested.fit_predict(train))
+            refit_centers = nested[-1][-1].cluster_centers_
+            errors.append(io.close(native["refit_centers"], refit_centers, 0, atol, "unweighted refit centers"))
+            assert not np.allclose(weighted_centers, refit_centers)
+            print(f"PASS: weighted KMeans {suffix} labels exact, max center/distance error {max(errors):.3g}")
 
     centers = np.array([[-1, -1], [1, 1]], dtype=np.float64)
     kmeans = make_pipeline(StandardScaler(), make_pipeline(

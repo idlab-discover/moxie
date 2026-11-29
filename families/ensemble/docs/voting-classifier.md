@@ -14,11 +14,12 @@ from moxie.tree import DecisionTreeClassifier
 
 comptime Tree = DecisionTreeClassifier[feature_dtype=DType.float64]
 comptime Forest = RandomForestClassifier[feature_dtype=DType.float64]
+var weights: List[Float64] = [2.0, 5.0]
 var vote = VotingClassifier[DType.float64, Tree, Forest, label_dtype=DType.int64](
     ["tree", "forest"],
     (Tree(max_depth=1, random_state=17), Forest(random_state=21)),
     voting="soft",
-    weights=[2.0, 5.0],
+    weights=weights^,
 )
 ```
 
@@ -28,7 +29,10 @@ active member to implement `ProbabilityPredictor`. A member may return a
 Float64 or Float32 probability matrix or a single-element list containing
 the Float64 matrix, as decision trees do. `predict_proba` returns a Float64
 matrix with one column per class and raises in hard mode. A zero sum of
-active soft voting weights raises. The voting weights have one entry per
+active soft voting weights raises. `has_predict_proba()` reports whether soft
+voting is enabled, including before fit. Numeric voters expose their label
+dtype through `NumericClassifierClasses` for consumers such as
+`FixedThresholdClassifier`. The voting weights have one entry per
 original tuple slot. The separate `sample_weight` argument to `fit` is a
 Float64 vector forwarded to active members with a compatible weighted fit.
 `score` returns accuracy with optional sample weights.
@@ -63,6 +67,12 @@ Iris parity compares labels, predictions, transforms, probabilities, weighted
 accuracy and names with scikit-learn `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
 Float64 tolerance is `rtol=1e-12, atol=1e-12` to allow rounding in weighted
 reductions. Label codes, predictions and names are compared exactly.
+
+The [noisy XOR gallery](../../../notebooks/ensemble/plot_voting_decision_regions.ipynb)
+compares the original spline and Nyström pipelines, their weighted probability
+surfaces, and predictions from `FixedThresholdClassifier` at 0.7. Run it with
+`python tools/run_notebooks.py notebooks/ensemble/plot_voting_decision_regions.ipynb`
+in the notebook environment.
 
 Aggregation uses bounded-memory loops over NuMojo storage. Numax
 `stats.statistics.average(xs, weights)` requires matched tensor shapes and

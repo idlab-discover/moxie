@@ -43,11 +43,20 @@ BOOSTING_CLASSIFIER_CASES = tuple(
     for selector in ("SelectFromModel", "RFE", "RFECV")
 )
 
+ADABOOST_CASES = tuple(
+    (selector, model, dtype, domain)
+    for model, dtype, domain in (
+        ("AdaBoostClassifier", "float32", "int64"),
+        ("AdaBoostRegressor", "float64", "regression"),
+    )
+    for selector in ("SelectFromModel", "RFE", "RFECV")
+)
+
 HEADER = """\
 import numojo as nm
 from moxie._labels import StringTarget
-from moxie.base import ClassifierMixin, DecisionFunction, ProbabilityPredictor, RegressorMixin, WeightedSupervisedEstimator, clone
-from moxie.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier, GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor
+from moxie.base import ClassifierMixin, DecisionFunction, NumericClassifierClasses, ProbabilityPredictor, RegressorMixin, WeightedSupervisedEstimator, clone
+from moxie.ensemble import AdaBoostClassifier, AdaBoostRegressor, ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier, GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor
 from moxie.feature_selection import DenseFeatureImportance, DenseSupervisedCV, FeatureCount, ForestImportance, RFE, RFECV, SelectFromModel, SequentialCV
 from moxie.tree import DecisionTreeRegressor
 from std.math import isnan, nan
@@ -58,7 +67,10 @@ def dump[dtype: DType](values: nm.NDArray[dtype]) raises:
     for axis in range(values.ndim):
         print(values.shape[axis])
     for i in range(values.size):
-        print(values.unsafe_get(i))
+        comptime if dtype == DType.float32:
+            print(Float64(values.unsafe_get(i)))
+        else:
+            print(values.unsafe_get(i))
 
 def dump_list[T: Writable & Copyable](values: List[T]):
     print(len(values))
@@ -70,16 +82,26 @@ def dump_labels(values: StringTarget) raises:
     print(values.rows())
     for i in range(values.rows()):
         print(values.get(i))
+
+def check_int64_class_order[E: NumericClassifierClasses](model: E) raises:
+    comptime assert E.ClassLabelDType == DType.int64
+    comptime assert E.Target == nm.NDArray[DType.int64]
+    var classes = rebind_var[nm.NDArray[DType.int64]](model.get_classes())
+    assert_equal(classes.unsafe_get(0), Int64(9007199254740992))
+    assert_equal(classes.unsafe_get(1), Int64(9007199254740993))
 """
 
 
-def fixture(dtype, domain):
+def fixture(dtype, domain, *, adaboost=False):
     rng = np.random.RandomState(52)
     X = rng.normal(size=(24, 4)).astype(dtype)
     # A contiguous test fold would hold out a whole class in the multiclass
     # case. This distinguishes classifier stratification from ordinary K-fold.
     group = np.repeat([0, 1, 2], 8) if domain == "multiclass" else np.tile([0, 1], 12)
     X[:, 2] += 8 * group
+    if adaboost and domain == "int64":
+        # A few contrary labels make the ensemble use repeated reweighting.
+        group[[0, 9, 18]] ^= 1
     if domain == "string":
         y = np.array(["é", "alpha"])[group]
     elif domain == "int64":
@@ -94,8 +116,9 @@ def fixture(dtype, domain):
 
 def source(case, X, y, weights, *, generic=False):
     selector, model, dtype, domain = case
-    boosting = model.startswith("GradientBoosting")
-    boosting_classifier = model == "GradientBoostingClassifier"
+    adaboost = model.startswith("AdaBoost")
+    boosting = adaboost or model.startswith("GradientBoosting")
+    boosting_classifier = boosting and domain != "regression"
     feature_param = f"feature_dtype=DType.{dtype}, " if boosting_classifier else ""
     if domain == "string":
         model_type = f"{model}[{feature_param}string_labels=True]"
@@ -106,7 +129,7 @@ def source(case, X, y, weights, *, generic=False):
     else:
         model_type = f"{model}[DType.{dtype}]" if boosting or dtype == "float64" else model
         target = f"nm.array[DType.float64]({y.tolist()}, [{len(y)}])"
-    options = "max_depth=2, random_state=11"
+    options = "random_state=11" if adaboost else "max_depth=2, random_state=11"
     if boosting:
         options += ", n_estimators=5"
     elif model != "DecisionTreeRegressor":
@@ -128,7 +151,11 @@ def source(case, X, y, weights, *, generic=False):
     if generic:
         add(f"var candidate = {constructor}")
         allow_nan = "False" if boosting else "True"
-        add(f"var adapter = DenseFeatureImportance[type_of(candidate), DType.{dtype}, allow_nan={allow_nan}](candidate^)")
+        if adaboost:
+            add(f"comptime Importance = DenseFeatureImportance[{model_type}, DType.{dtype}]")
+            add("var adapter = Importance(candidate^)")
+        else:
+            add(f"var adapter = DenseFeatureImportance[type_of(candidate), DType.{dtype}, allow_nan={allow_nan}](candidate^)")
         trait = "RegressorMixin" if domain == "regression" else "ClassifierMixin"
         add(f"comptime assert conforms_to(type_of(adapter), {trait})")
         if domain == "regression":
@@ -169,6 +196,22 @@ def source(case, X, y, weights, *, generic=False):
         add('dump(fitted.selection_importances("feature_importances_"))')
     else:
         add('dump(fitted.importances("auto"))')
+    if adaboost:
+        add("print(len(fitted.model))")
+        if domain == "int64":
+            if selector == "SelectFromModel":
+                class_reader, reader_type = "fitted", "Importance"
+            elif selector == "RFE":
+                class_reader, reader_type = "model", "RFE[Importance]"
+            else:
+                class_reader = "model"
+                reader_type = f"RFECV[DenseSupervisedCV[Importance, DType.{dtype}]]"
+            add(f"comptime Reader = {reader_type}")
+            add("comptime assert conforms_to(Reader, NumericClassifierClasses)")
+            add(f"check_int64_class_order[Reader]({class_reader})")
+        else:
+            add("comptime assert not conforms_to(type_of(fitted), NumericClassifierClasses)")
+            add("comptime assert not conforms_to(type_of(model), NumericClassifierClasses)")
     add('assert_equal(fitted.importances("auto").size, fitted.n_features())')
     if selector == "SelectFromModel":
         add("print(model.threshold_())")
@@ -188,7 +231,11 @@ def source(case, X, y, weights, *, generic=False):
         add("assert_equal(prefit.get_support()[List[Bool]], model.get_support()[List[Bool]])")
         add("_ = prefit.fit(X)")
         add("var snapshot = prefit.estimator_()")
-        add("assert_equal(len(snapshot.model), 5)")
+        add("var fitted_stages = len(snapshot.model)")
+        if adaboost:
+            add("assert_true(fitted_stages > 1 and fitted_stages <= 5)")
+        else:
+            add("assert_equal(fitted_stages, 5)")
         if boosting:
             add('var importance = snapshot.selection_importances("auto")')
             add("var original = importance.unsafe_get(0)")
@@ -196,14 +243,19 @@ def source(case, X, y, weights, *, generic=False):
             add('assert_equal(snapshot.selection_importances("auto").unsafe_get(0), original)')
             add("var changed = snapshot.get_params()")
             add("changed.n_estimators = 7")
-            add("changed.warm_start = True")
+            if not adaboost:
+                add("changed.warm_start = True")
             add("_ = snapshot.set_params(changed)")
         else:
             add("snapshot.model.feature_importances_[nm.Item(0)] = 42")
             add("_ = snapshot.model.set_params(n_estimators=7, warm_start=True)")
         add("_ = snapshot.fit(X, y)")
-        add("assert_equal(len(snapshot.model), 7)")
-        add("assert_equal(len(prefit.estimator_().model), 5)")
+        if adaboost:
+            add("assert_equal(snapshot.get_params().n_estimators, 7)")
+            add("assert_equal(snapshot.model.estimator_weights_.size, 7)")
+        else:
+            add("assert_equal(len(snapshot.model), 7)")
+        add("assert_equal(len(prefit.estimator_().model), fitted_stages)")
         add("assert_equal(prefit.get_support()[List[Bool]], model.get_support()[List[Bool]])")
         add(f'var different = X.view_with_layout(nm.Shape({len(X)}, 2), nm.NDArrayStrides(4, 1), 0)')
         add("_ = model.fit(different, y.copy())")
@@ -244,10 +296,13 @@ def compare(case, X, y, weights, stdout):
     receipt = ROOT / "families/ensemble/docs/private/forest_engine/oracle-build.json"
     assert json.loads(receipt.read_text())["revision"] == REVISION
     selector, forest, dtype, domain = case
-    boosting = forest.startswith("GradientBoosting")
+    adaboost = forest.startswith("AdaBoost")
+    boosting = adaboost or forest.startswith("GradientBoosting")
     options = dict(max_features=1.0, max_depth=2, random_state=11)
     if forest == "DecisionTreeRegressor":
         model = tree.DecisionTreeRegressor(**options)
+    elif adaboost:
+        model = getattr(ensemble, forest)(n_estimators=5, random_state=11)
     elif boosting:
         model = getattr(ensemble, forest)(n_estimators=5, **options)
     else:
@@ -288,11 +343,13 @@ def compare(case, X, y, weights, stdout):
         return line == "True"
 
     check_list(reference.get_support(), boolean)
-    # Mojo prints Float32 values in their shortest round-trippable form.
+    # Widened printing preserves every Float32 bit when parsed back to Float32.
     transformed_dtype = np.dtype(dtype).type if boosting else float
     check_array(reference.transform(X), transformed_dtype)
     fitted = reference.estimator_
     check_array(fitted.feature_importances_)
+    if adaboost:
+        check([len(fitted.estimators_)], int)
     if selector == "SelectFromModel":
         check([reference.threshold_], float)
     else:
@@ -332,25 +389,28 @@ def main():
     scope.add_argument("--generic-only", action="store_true", help="check only the generic adapter")
     scope.add_argument("--gradient-boosting-only", action="store_true", help="check only gradient boosting")
     scope.add_argument("--gradient-boosting-classifier-only", action="store_true", help="check only gradient boosting classification")
+    scope.add_argument("--adaboost-only", action="store_true", help="check only AdaBoost compositions")
     args = parser.parse_args()
     assert subprocess.check_output(["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True).strip() == REVISION
     OUTPUT.mkdir(parents=True, exist_ok=True)
     total = 0
     boosting_cases = BOOSTING_REGRESSOR_CASES + BOOSTING_CLASSIFIER_CASES
-    if args.gradient_boosting_classifier_only:
+    if args.adaboost_only:
+        generic_cases = ADABOOST_CASES
+    elif args.gradient_boosting_classifier_only:
         generic_cases = BOOSTING_CLASSIFIER_CASES
     elif args.gradient_boosting_only:
         generic_cases = boosting_cases
     else:
-        generic_cases = GENERIC_CASES + boosting_cases
+        generic_cases = GENERIC_CASES + boosting_cases + ADABOOST_CASES
     cases = [(case, True) for case in generic_cases]
-    if not (args.generic_only or args.gradient_boosting_only or args.gradient_boosting_classifier_only):
+    if not (args.generic_only or args.gradient_boosting_only or args.gradient_boosting_classifier_only or args.adaboost_only):
         cases = [(case, False) for case in CASES] + cases
     for case, generic in cases:
         selector, forest, dtype, domain = case
-        X, y, weights = fixture(dtype, domain)
+        X, y, weights = fixture(dtype, domain, adaboost=forest.startswith("AdaBoost"))
         prefix = "generic-" if generic else ""
-        suffix = f"-{dtype}" if forest.startswith("GradientBoosting") else ""
+        suffix = f"-{dtype}" if forest.startswith(("GradientBoosting", "AdaBoost")) else ""
         binary = OUTPUT / f"{prefix}{selector}-{forest}{suffix}"
         if not args.compare_only:
             driver = binary.with_suffix(".mojo")

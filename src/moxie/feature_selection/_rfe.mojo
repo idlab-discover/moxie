@@ -6,7 +6,7 @@ from std.utils import Variant
 from std.math import isfinite
 from moxie.compose._table import ColumnTable
 from moxie.base import ClassifierClasses, ConfigurableTransformOutput, LabeledTransformer, InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
-from moxie.base import ProbabilityAvailability
+from moxie.base import NumericClassifierClasses, ProbabilityAvailability
 from moxie.warnings import FitWarning
 from ._base import SupervisedSelector
 from ._selection import SelectionState, SupportResult
@@ -90,6 +90,9 @@ struct RFE[E: SelectionEstimator](
     ClassifierClasses where conforms_to(E, ClassifierMixin)
         and conforms_to(E, Predictor) and conforms_to(E, SupervisedScorer)
         and _has_classifier_classes[E](),
+    NumericClassifierClasses where conforms_to(E, NumericClassifierClasses)
+        and conforms_to(E, ClassifierMixin) and conforms_to(E, Predictor)
+        and conforms_to(E, SupervisedScorer) and _has_classifier_classes[E](),
     SupervisedScorer where conforms_to(E, SupervisedScorer),
     ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
@@ -105,6 +108,9 @@ struct RFE[E: SelectionEstimator](
     comptime Support = SupportResult
     comptime Params = RFEParams[Self.E]
     comptime Classes where conforms_to(Self.E, SelectionClassLabels) = Self.E.Classes
+    comptime ClassLabelDType where conforms_to(
+        Self.E, NumericClassifierClasses
+    ) = Self.E.ClassLabelDType
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
     comptime SampleWeight = Self.E.SampleWeight if conforms_to(Self.E, SupervisedScorer) else NoneType
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
@@ -447,6 +453,9 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
     ClassifierMixin where conforms_to(E, ClassifierMixin),
     ClassifierClasses where conforms_to(E, ClassifierMixin)
         and conforms_to(E, Predictor) and _has_classifier_classes[E](),
+    NumericClassifierClasses where conforms_to(E, NumericClassifierClasses)
+        and conforms_to(E, ClassifierMixin) and conforms_to(E, Predictor)
+        and _has_classifier_classes[E](),
     ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
@@ -463,6 +472,9 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
     comptime SampleWeight = Self.Input
     comptime Params = RFECVParams[Self.A, Self.E, Self.S]
     comptime Classes where conforms_to(Self.E, SelectionClassLabels) = Self.E.Classes
+    comptime ClassLabelDType where conforms_to(
+        Self.E, NumericClassifierClasses
+    ) = Self.E.ClassLabelDType
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision

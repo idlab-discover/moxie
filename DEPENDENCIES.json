@@ -50,6 +50,9 @@
         "moxie.metrics._discounted_gain": {
           "file": "src/moxie/metrics/_discounted_gain.mojo"
         },
+        "moxie.metrics._hinge_loss": {
+          "file": "src/moxie/metrics/_hinge_loss.mojo"
+        },
         "moxie.metrics._log_loss": {
           "file": "src/moxie/metrics/_log_loss.mojo"
         },
@@ -792,6 +795,7 @@
             "fbeta_score": "moxie.metrics._precision_recall",
             "fowlkes_mallows_score": "moxie.metrics._clustering",
             "hamming_loss": "moxie.metrics._classification",
+            "hinge_loss": "moxie.metrics._hinge_loss",
             "homogeneity_completeness_v_measure": "moxie.metrics._clustering_information",
             "homogeneity_score": "moxie.metrics._clustering_information",
             "jaccard_score": "moxie.metrics._precision_recall",

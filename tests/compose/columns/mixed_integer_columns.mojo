@@ -113,6 +113,8 @@ def check_positional_output() raises:
 
 
 def check_positional_fit_weights() raises:
+    comptime Dense = NDArray[DType.float32]
+    comptime Table = ColumnTable[DType.float32]
     var X = zeros[DType.float32](Shape(2, 1))
     X.unsafe_set(1, 4.0)
     var weight = zeros[DType.float32](Shape(2))
@@ -129,6 +131,16 @@ def check_positional_fit_weights() raises:
     var result = model.fit_transform(X, metadata=metadata)
     assert_almost_equal(result.item(0, 0), Float32(-3.0))
     assert_almost_equal(result.item(1, 0), Float32(1.0))
+    var labeled = model.fit_transform_table(X, metadata=metadata)
+    assert_equal(labeled.schema().names, ["remainder__x0"])
+    assert_equal(labeled.schema().dtypes, ["float32"])
+    assert_equal(labeled.rows(), X.shape[0])
+    assert_almost_equal(labeled.values().item(0, 0), Float32(-3.0))
+    var dense_output = model.fit_transform_output(X, metadata=metadata)
+    assert_almost_equal(dense_output[Dense].item(0, 0), Float32(-3.0))
+    var table_output = model.set_output(transform="table").fit_transform_output(X, metadata=metadata)
+    assert_equal(table_output[Table].schema().names, labeled.schema().names)
+    assert_almost_equal(table_output[Table].values().item(0, 0), Float32(-3.0))
     _ = model.fit(X, metadata={})
     assert_almost_equal(model.transform(X).item(0, 0), Float32(-2.0))
     # A configured estimator may request weights even when it has no columns.
@@ -325,16 +337,36 @@ def main() raises:
     assert_false(weighted.__sklearn_is_fitted__())
     result.add("weighted_fit", weighted.fit_transform(train, metadata=training_metadata))
     result.add("weighted_transform", weighted.transform(test))
+    var weighted_table = weighted.fit_transform_table(train, metadata=training_metadata)
+    assert_equal(weighted_table.schema().names, training.schema().names)
+    assert_equal(weighted_table.schema().dtypes, training.schema().dtypes)
+    assert_equal(weighted_table.rows(), train.rows())
+    result.add("weighted_fit_table", weighted_table.values())
     _ = weighted.set_params(n_jobs=2)
     result.add("weighted_parallel_fit", weighted.fit_transform(train, metadata=training_metadata))
     result.add("weighted_parallel_transform", weighted.transform(test))
+    var weighted_output = weighted.fit_transform_output(train, metadata=training_metadata)
+    assert_equal(weighted_output[Table].schema().names, weighted_table.schema().names)
+    result.add("weighted_output_table", weighted_output[Table].values())
     _ = weighted.fit(train, metadata=training_metadata)
     result.add("weighted_after_fit", weighted.transform(test))
     with assert_raises(contains="sample_weight.shape"):
-        _ = weighted.fit_transform(train, metadata={"scale_weight": zeros[DType.float64](Shape(2))})
+        _ = weighted.fit_transform_output(train, metadata={"scale_weight": zeros[DType.float64](Shape(2))})
     result.add("weighted_after_failed_refit", weighted.transform(test))
+    _ = weighted.set_output(transform="default")
+    result.add("weighted_output_dense", weighted.fit_transform_output(train, metadata=training_metadata)[Dense])
     var weighted_adapter = clone(weighted).as_table_transformer()
     result.add("weighted_adapter_fit", weighted_adapter.fit_transform(train, metadata=training_metadata))
+    var adapter_table = weighted_adapter.fit_transform_table(train, metadata=training_metadata)
+    assert_equal(adapter_table.schema().names, weighted_table.schema().names)
+    result.add("weighted_adapter_fit_table", adapter_table.values())
+    var adapter_dense = weighted_adapter.fit_transform_output(train, metadata=training_metadata)
+    result.add("weighted_adapter_output_dense", adapter_dense[Dense])
+    var adapter_output = weighted_adapter.set_output(transform="table").fit_transform_output(
+        train, metadata=training_metadata,
+    )
+    assert_equal(adapter_output[Table].schema().names, weighted_table.schema().names)
+    result.add("weighted_adapter_output_table", adapter_output[Table].values())
     _ = weighted_adapter.fit(train, metadata=training_metadata)
     result.add("weighted_adapter_after_fit", weighted_adapter.transform(test))
 

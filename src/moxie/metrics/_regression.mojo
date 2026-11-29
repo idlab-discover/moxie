@@ -5,6 +5,7 @@ from std.math import ceil, isfinite, nan, sqrt
 from std.memory import bitcast
 from std.sys import stderr
 
+from moxie._dense import pow_float64
 from moxie.metrics._classification import _Weights
 from moxie.metrics._confusion import _validate_weights
 from numax.core.libm import log
@@ -210,15 +211,6 @@ def _column_score[
                 raise Error("ValueError: logarithmic error requires targets greater than -1")
             var log_residual = _log1p_target(truth) - _log1p_target(prediction)
             loss += weight * (log_residual * log_residual)
-        elif metric == "poisson":
-            if truth < 0.0 or prediction <= 0.0:
-                raise Error("ValueError: Poisson deviance requires nonnegative y_true and positive y_pred")
-            var xlogy = truth * log(truth / prediction) if truth != 0.0 else 0.0
-            loss += weight * (2.0 * (xlogy - truth + prediction))
-        elif metric == "gamma":
-            if truth <= 0.0 or prediction <= 0.0:
-                raise Error("ValueError: Gamma deviance requires positive y_true and y_pred")
-            loss += weight * (2.0 * (log(prediction / truth) + truth / prediction - 1.0))
         elif metric != "explained_variance":
             loss += weight * (residual * residual)
         comptime if metric == "r2" or metric == "explained_variance":
@@ -270,9 +262,6 @@ def _regression[
             raise Error("ValueError: alpha must be between 0 and 1")
     var columns = _check_targets(y_true, y_pred)
     var rows = y_true.shape[0]
-    comptime if metric == "poisson" or metric == "gamma":
-        if columns != 1:
-            raise Error("ValueError: deviance requires a single output")
     _validate_weights(sample_weight, rows)
     if output_weight:
         if columns == 1:
@@ -620,14 +609,114 @@ def root_mean_squared_log_error_raw[actual_dtype: DType, predicted_dtype: DType]
     return result.per_output.take()
 
 
+def _tweedie_deviance(truth: Float64, prediction: Float64, power: Float64) -> Float64:
+    if power == 0.0:
+        var residual = truth - prediction
+        return residual * residual
+    if power == 1.0:
+        var xlogy = truth * log(truth / prediction) if truth != 0.0 else 0.0
+        return 2.0 * (xlogy - truth + prediction)
+    if power == 2.0:
+        return 2.0 * (log(prediction / truth) + truth / prediction - 1.0)
+
+    # The extreme-stable formula clips only the base of the target power.
+    var target_base = max(truth, 0.0) if power < 0.0 else truth
+    var first_exponent = 1.0 - power
+    var second_exponent = 2.0 - power
+    return 2.0 * (
+        pow_float64(target_base, second_exponent) / (first_exponent * second_exponent)
+        - truth * pow_float64(prediction, first_exponent) / first_exponent
+        + pow_float64(prediction, second_exponent) / second_exponent
+    )
+
+
+def _tweedie[
+    actual_dtype: DType, predicted_dtype: DType, //, score: Bool,
+](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype],
+    weights: _Weights, power: Float64,
+) raises -> Float64:
+    if not isfinite(power) or (0.0 < power < 1.0):
+        raise Error("ValueError: Tweedie power must be finite and at most 0 or at least 1")
+    if _check_targets(y_true, y_pred) != 1:
+        raise Error("ValueError: deviance requires a single output")
+    var rows = y_true.shape[0]
+    _validate_weights(weights, rows)
+
+    comptime if score:
+        if rows == 1:
+            _check_finite_pair(_entry(y_true, 0, 0), _entry(y_pred, 0, 0))
+            print(
+                "UndefinedMetricWarning: D^2 score is not well-defined with less than two samples.",
+                file=stderr,
+            )
+            return nan[DType.float64]()
+
+    var loss: Float64 = 0.0
+    var mass: Float64 = 0.0
+    var truth_sum: Float64 = 0.0
+    for row in range(rows):
+        var truth = _entry(y_true, row, 0)
+        var prediction = _entry(y_pred, row, 0)
+        _check_finite_pair(truth, prediction)
+        if power >= 2.0:
+            if truth <= 0.0 or prediction <= 0.0:
+                raise Error(
+                    "ValueError: Tweedie power >= 2 requires positive y_true and y_pred"
+                )
+        elif power >= 1.0:
+            if truth < 0.0 or prediction <= 0.0:
+                raise Error(
+                    "ValueError: Tweedie power in [1, 2) requires nonnegative y_true and positive y_pred"
+                )
+        elif power < 0.0 and prediction <= 0.0:
+            raise Error("ValueError: negative Tweedie power requires positive y_pred")
+        var weight = _weight_at(weights, row)
+        loss += weight * _tweedie_deviance(truth, prediction, power)
+        mass += weight
+        comptime if score:
+            truth_sum += weight * truth
+    if mass == 0.0:
+        raise Error("ZeroDivisionError: sample weights sum to zero")
+
+    var mean_loss = loss / mass
+    comptime if score:
+        # The empirical mean goes straight into the formula, as in sklearn.
+        var baseline = truth_sum / mass
+        var baseline_loss: Float64 = 0.0
+        for row in range(rows):
+            baseline_loss += _weight_at(weights, row) * _tweedie_deviance(
+                _entry(y_true, row, 0), baseline, power,
+            )
+        baseline_loss /= mass
+        if baseline_loss == 0.0:
+            raise Error("ZeroDivisionError: baseline Tweedie deviance is zero")
+        return 1.0 - mean_loss / baseline_loss
+    return mean_loss
+
+
+def mean_tweedie_deviance[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None, power: Float64 = 0.0,
+) raises -> Float64:
+    """Mean Tweedie deviance for a single output."""
+    return _tweedie[False](y_true, y_pred, sample_weight, power)
+
+
+def d2_tweedie_score[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None, power: Float64 = 0.0,
+) raises -> Float64:
+    """Fraction of Tweedie deviance explained relative to the weighted mean."""
+    return _tweedie[True](y_true, y_pred, sample_weight, power)
+
+
 def mean_poisson_deviance[actual_dtype: DType, predicted_dtype: DType](
     y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
     sample_weight: _Weights = None,
 ) raises -> Float64:
     """Mean Poisson deviance for a single output."""
-    return _regression["poisson"](
-        y_true, y_pred, sample_weight,
-    ).average
+    return mean_tweedie_deviance(y_true, y_pred, sample_weight=sample_weight, power=1.0)
 
 
 def mean_gamma_deviance[actual_dtype: DType, predicted_dtype: DType](
@@ -635,6 +724,4 @@ def mean_gamma_deviance[actual_dtype: DType, predicted_dtype: DType](
     sample_weight: _Weights = None,
 ) raises -> Float64:
     """Mean Gamma deviance for a single output."""
-    return _regression["gamma"](
-        y_true, y_pred, sample_weight,
-    ).average
+    return mean_tweedie_deviance(y_true, y_pred, sample_weight=sample_weight, power=2.0)

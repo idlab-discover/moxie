@@ -8,6 +8,7 @@ from moxie.metrics import explained_variance_score, explained_variance_score_raw
 from moxie.metrics import max_error, mean_absolute_error, mean_absolute_error_raw
 from moxie.metrics import mean_absolute_percentage_error, mean_absolute_percentage_error_raw
 from moxie.metrics import mean_gamma_deviance, mean_poisson_deviance
+from moxie.metrics import d2_tweedie_score, mean_tweedie_deviance
 from moxie.metrics import mean_pinball_loss, mean_pinball_loss_raw
 from moxie.metrics import mean_squared_error, mean_squared_error_raw
 from moxie.metrics import mean_squared_log_error, mean_squared_log_error_raw
@@ -243,6 +244,75 @@ def pinball_cases() raises:
         _ = mean_pinball_loss(truth, pred, output_weight=weights.view())
 
 
+def tweedie_cases() raises:
+    var backing = array[DType.int64]([8, 4, 2, 1], Shape(4))
+    var truth = backing.view_with_layout(Shape(4), NDArrayStrides(-1), 3)
+    var pred = array[DType.float32]([0.5, 3.0, 2.0, 7.0], Shape(4, 1))
+    var weight_backing = array([3.0, 1.0, 0.0, 2.0], Shape(4))
+    var weights = weight_backing.view_with_layout(Shape(4), NDArrayStrides(-1), 3)
+    var powers: List[Float64] = [-2.5, -0.0000000001, 0.0, 1.0, 1.5, 2.0, 3.0, 4.5]
+    for i in range(len(powers)):
+        var power = powers[i]
+        print(
+            String("mixed_tweedie_", i),
+            mean_tweedie_deviance(truth, pred, power=power),
+            mean_tweedie_deviance(truth, pred, sample_weight=weights.view(), power=power),
+            d2_tweedie_score(truth, pred, power=power),
+            d2_tweedie_score(truth, pred, sample_weight=weights.view(), power=power),
+        )
+
+    var signed = array([-1.0, 0.0, 2.0, 4.0], Shape(4))
+    var counts = array([0.0, 0.0, 2.0, 4.0], Shape(4))
+    var positive = array([0.5, 3.0, 2.0, 7.0], Shape(4))
+    var signed_weight = array([-1.0, 2.0, 1.0, 3.0], Shape(4))
+    print(
+        "tweedie_domains",
+        mean_tweedie_deviance(signed, counts),
+        d2_tweedie_score(signed, counts),
+        mean_tweedie_deviance(signed, positive, power=-1.5),
+        d2_tweedie_score(signed, positive, sample_weight=signed_weight.view(), power=-1.5),
+        mean_tweedie_deviance(counts, positive, power=1.5),
+        d2_tweedie_score(counts, positive, power=1.5),
+    )
+    print(
+        "tweedie_near_limits",
+        mean_tweedie_deviance(truth, positive, power=1.0000000001),
+        mean_tweedie_deviance(truth, positive, power=1.9999999999),
+        mean_tweedie_deviance(truth, positive, power=2.0000000001),
+    )
+    var single = array([1.0], Shape(1, 1))
+    var zero = array([0.0], Shape(1))
+    print("tweedie_singleton", d2_tweedie_score(single, zero, power=1.0))
+    var small = array([0.0, 0.0], Shape(2))
+    var constant = array([2.0, 2.0], Shape(2))
+    for power in [0.5, nan[DType.float64](), inf[DType.float64](), -inf[DType.float64]()]:
+        with assert_raises(contains="ValueError"):
+            _ = mean_tweedie_deviance(constant, constant, power=power)
+        with assert_raises(contains="ValueError"):
+            _ = d2_tweedie_score(constant, constant, power=power)
+    with assert_raises(contains="positive y_pred"):
+        _ = mean_tweedie_deviance(constant, small, power=-1.0)
+    with assert_raises(contains="nonnegative y_true"):
+        _ = mean_tweedie_deviance(signed, positive, power=1.5)
+    with assert_raises(contains="positive y_true"):
+        _ = d2_tweedie_score(small, constant, power=3.0)
+    with assert_raises(contains="ZeroDivisionError"):
+        _ = d2_tweedie_score(constant, constant)
+    with assert_raises(contains="ZeroDivisionError"):
+        _ = d2_tweedie_score(small, constant, power=1.0)
+    with assert_raises(contains="ZeroDivisionError"):
+        _ = d2_tweedie_score(constant, constant, sample_weight=array([1.0, -1.0], Shape(2)))
+    with assert_raises(contains="ValueError"):
+        _ = mean_tweedie_deviance(constant, constant, sample_weight=small.view())
+    with assert_raises(contains="ValueError"):
+        _ = d2_tweedie_score(single, array([nan[DType.float64]()], Shape(1)), power=1.0)
+    var matrix = array([1.0, 2.0, 3.0, 4.0], Shape(2, 2))
+    with assert_raises(contains="single output"):
+        _ = mean_tweedie_deviance(matrix, matrix)
+    with assert_raises(contains="single output"):
+        _ = d2_tweedie_score(matrix, matrix)
+
+
 def main() raises:
     var vector = array([3.0, -0.5, 2.0, 7.0], Shape(4))
     var pred = array([2.5, 0.0, 2.0, 8.0], Shape(4, 1))
@@ -289,3 +359,4 @@ def main() raises:
     invalid(vector, truth)
     additional_losses()
     pinball_cases()
+    tweedie_cases()

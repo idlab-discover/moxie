@@ -8,6 +8,7 @@ from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.metrics import (
     d2_absolute_error_score,
     d2_pinball_score,
+    d2_tweedie_score,
     explained_variance_score,
     make_scorer,
     max_error,
@@ -18,6 +19,7 @@ from sklearn.metrics import (
     mean_poisson_deviance,
     mean_squared_error,
     mean_squared_log_error,
+    mean_tweedie_deviance,
     median_absolute_error,
     r2_score,
     root_mean_squared_error,
@@ -130,7 +132,11 @@ def regression_cases():
     emitted = [f"{entry.category.__name__}: {entry.message}" for entry in log]
     additional, additional_warnings = additional_loss_cases()
     pinball, pinball_warnings = pinball_cases()
-    return expected | additional | pinball, emitted + additional_warnings + pinball_warnings
+    tweedie, tweedie_warnings = tweedie_cases()
+    return (
+        expected | additional | pinball | tweedie,
+        emitted + additional_warnings + pinball_warnings + tweedie_warnings,
+    )
 
 
 def pinball_cases():
@@ -168,6 +174,37 @@ def pinball_cases():
     return expected, [f"{entry.category.__name__}: {entry.message}" for entry in log]
 
 
+def tweedie_cases():
+    truth = np.array([8, 4, 2, 1], dtype=np.int64)[::-1]
+    pred = np.array([[0.5], [3.0], [2.0], [7.0]], dtype=np.float32)
+    weights = np.array([3.0, 1.0, 0.0, 2.0])[::-1]
+    expected = {}
+    for i, power in enumerate([-2.5, -1e-10, 0.0, 1.0, 1.5, 2.0, 3.0, 4.5]):
+        expected[f"mixed_tweedie_{i}"] = [
+            metric(truth, pred, power=power, sample_weight=weight)
+            for metric in [mean_tweedie_deviance, d2_tweedie_score]
+            for weight in [None, weights]
+        ]
+    signed, counts = [-1.0, 0.0, 2.0, 4.0], [0.0, 0.0, 2.0, 4.0]
+    positive = pred.ravel().astype(np.float64)
+    expected["tweedie_domains"] = [
+        mean_tweedie_deviance(signed, counts),
+        d2_tweedie_score(signed, counts),
+        mean_tweedie_deviance(signed, positive, power=-1.5),
+        d2_tweedie_score(signed, positive, sample_weight=[-1, 2, 1, 3], power=-1.5),
+        mean_tweedie_deviance(counts, positive, power=1.5),
+        d2_tweedie_score(counts, positive, power=1.5),
+    ]
+    expected["tweedie_near_limits"] = [
+        mean_tweedie_deviance(truth, positive, power=power)
+        for power in [1 + 1e-10, 2 - 1e-10, 2 + 1e-10]
+    ]
+    with warnings.catch_warnings(record=True) as log:
+        warnings.simplefilter("always", UndefinedMetricWarning)
+        expected["tweedie_singleton"] = [d2_tweedie_score([[1.0]], [0.0], power=1)]
+    return expected, [f"{entry.category.__name__}: {entry.message}" for entry in log]
+
+
 def regression_errors():
     vector = [3.0, -0.5, 2.0, 7.0]
     matrix = [[1.0, 8.0], [2.0, 8.0], [4.0, 8.0], [6.0, 8.0]]
@@ -202,15 +239,31 @@ def regression_errors():
         (mean_pinball_loss, unit, zeros, {"sample_weight": [1.0, -1.0]}, ZeroDivisionError),
         (d2_pinball_score, matrix, matrix, {"multioutput": [1.0, -1.0]}, ZeroDivisionError),
         (mean_pinball_loss, matrix, matrix, {"multioutput": vector}, ValueError),
+        (mean_tweedie_deviance, unit, zeros, {"power": -1}, ValueError),
+        (mean_tweedie_deviance, minus_one, unit, {"power": 1.5}, ValueError),
+        (d2_tweedie_score, zeros, unit, {"power": 3}, ValueError),
+        (d2_tweedie_score, [2, 2], [2, 2], {}, ZeroDivisionError),
+        (d2_tweedie_score, zeros, unit, {"power": 1}, ZeroDivisionError),
+        (d2_tweedie_score, unit, unit, {"sample_weight": [1, -1]}, ZeroDivisionError),
+        (mean_tweedie_deviance, unit, unit, {"sample_weight": zeros}, ValueError),
+        (d2_tweedie_score, [[1]], [np.nan], {"power": 1}, ValueError),
+        (mean_tweedie_deviance, matrix, matrix, {}, ValueError),
+        (d2_tweedie_score, matrix, matrix, {}, ValueError),
     ]
     cases.extend(
         (metric, unit, zeros, {"alpha": alpha}, ValueError)
         for metric in [mean_pinball_loss, d2_pinball_score]
         for alpha in [-0.1, 1.1, np.nan, np.inf]
     )
-    for metric, truth, pred, kwargs, error in cases:
-        with np.testing.assert_raises(error):
-            metric(truth, pred, **kwargs)
+    cases.extend(
+        (metric, unit, unit, {"power": power}, ValueError)
+        for metric in [mean_tweedie_deviance, d2_tweedie_score]
+        for power in [0.5, np.nan, np.inf, -np.inf]
+    )
+    with np.errstate(invalid="ignore"):
+        for metric, truth, pred, kwargs, error in cases:
+            with np.testing.assert_raises(error):
+                metric(truth, pred, **kwargs)
     return len(cases)
 
 
@@ -238,5 +291,7 @@ def regression_cv_scores():
                 ("neg_rmse", root_mean_squared_error, {}),
                 ("neg_pinball90", mean_pinball_loss, {"alpha": 0.9}),
                 ("d2_pinball90", d2_pinball_score, {"alpha": 0.9}),
+                ("neg_tweedie", mean_tweedie_deviance, {"power": 1.5}),
+                ("d2_tweedie", d2_tweedie_score, {"power": 1.5}),
             ]
         }

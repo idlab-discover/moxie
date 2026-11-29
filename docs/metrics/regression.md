@@ -3,10 +3,10 @@
 Import `mean_absolute_error`, `median_absolute_error`, `mean_squared_error`,
 `root_mean_squared_error`, `max_error`, `r2_score`,
 `explained_variance_score`, `d2_absolute_error_score`, `mean_pinball_loss`,
-`d2_pinball_score`,
+`d2_pinball_score`, `d2_tweedie_score`,
 `mean_absolute_percentage_error`, `mean_squared_log_error`,
-`root_mean_squared_log_error`, `mean_poisson_deviance`, and
-`mean_gamma_deviance` from `moxie.metrics`.
+`root_mean_squared_log_error`, `mean_poisson_deviance`,
+`mean_gamma_deviance`, and `mean_tweedie_deviance` from `moxie.metrics`.
 
 Targets are NuMojo vectors `(n_samples,)` or matrices
 `(n_samples, n_outputs)`. A vector and a one-column matrix describe the
@@ -22,8 +22,8 @@ They average uniformly if all target variances are zero. A custom
 `output_weight` and variance weighting are mutually exclusive. Metrics
 with multioutput aggregation have `*_raw` entry points for scikit-learn's
 `multioutput="raw_values"`. These return rank-1 Float64 NDArrays in input
-column order. `max_error`, `mean_poisson_deviance`, and
-`mean_gamma_deviance` require a single output.
+column order. `max_error` and the Tweedie, Poisson and Gamma metrics
+require a single output.
 
 Metrics other than `max_error` accept `sample_weight` as a rank-1 Float64
 NDArray with one finite weight per sample. All-zero sample weights raise.
@@ -53,9 +53,22 @@ finite-score rule and single-sample warning as D² absolute error.
 Absolute percentage error uses Float64 epsilon as the minimum absolute
 denominator, so zero targets can produce large finite errors. Logarithmic
 errors require target and prediction values greater than −1. The root
-version takes the square root for each output before aggregating. Poisson
-deviance accepts nonnegative targets and positive predictions. Gamma
-deviance requires positive targets and predictions.
+version takes the square root for each output before aggregating.
+
+`mean_tweedie_deviance` and `d2_tweedie_score` take a finite `power`
+at most 0 or at least 1. The default of 0 gives mean squared error and
+the corresponding D² score. Negative powers allow signed targets and
+require positive predictions. Powers in `[1, 2)` require nonnegative
+targets and positive predictions. Powers of 2 or higher require positive
+targets and predictions. `mean_poisson_deviance` and `mean_gamma_deviance`
+fix the power at 1 and 2, respectively.
+
+D² Tweedie uses the mean target as the constant baseline, with the
+same sample weights as the prediction loss. A zero baseline deviance
+raises `ZeroDivisionError`. A single sample emits `UndefinedMetricWarning`
+on stderr and returns NaN, following scikit-learn. Supply sample weights
+as a rank-1 Float64 NDArray. A uniform scalar weight can be expressed by
+omitting weights or passing a constant vector.
 
 Calculations widen values to Float64 before subtracting. This can differ
 from scikit-learn's Float32 steps and avoids integral subtraction overflow
@@ -116,6 +129,12 @@ def pinball90(y: Dense, prediction: Dense, weights: Optional[Dense]) raises -> F
 var scorer = make_scorer[Model](pinball90, greater_is_better=False)
 ```
 
+Bind Tweedie power the same way. Pass `greater_is_better=False` for
+`mean_tweedie_deviance` or use the default for `d2_tweedie_score`.
+The weighted CV example in
+[regression_scorer.mojo](../../tests/metrics/regression_scorer.mojo)
+uses power 1.5 for both functions.
+
 ## Implementation and validation
 
 Numax's `average(xs, weights)` takes matching row-major tensors, performs
@@ -139,7 +158,11 @@ compute their baselines. Numax's `quantile(xs, q, method)` takes a
 parameter. The shared regression reducer reads the existing strided storage
 and uses one list per output, including for weighted quantiles.
 Other scalar reductions require constant auxiliary storage. The deviance
-reductions use Numax's scalar Float64 `log`. Numax's row-major tensor
+reductions use Numax's scalar Float64 `log` and the shared
+`pow_float64` primitive. Numax's tensor `power` requires a row-major
+input and materializes its output. The fused Tweedie passes read
+strided targets and weights directly, using constant auxiliary storage
+for both the prediction loss and the baseline. Numax's row-major tensor
 `log1p` delegates to Mojo's standard `log1p`, whose Float64 precision is
 insufficient for these metrics. The logarithmic errors use a corrected
 `log(1 + x)` with Numax's scalar `log` and preserve small inputs when
@@ -167,4 +190,6 @@ The comparison checks the reference source bytes, metrics, error cases,
 warning text, raw output shapes and weighted cross-validation scores.
 The Float64 comparisons use absolute and relative tolerances of
 `1e-14` on bounded values, with `2e-6` for the Float32 and mixed-dtype
-cases to account for widening.
+cases to account for widening. The Tweedie cases within `1e-10` of
+powers 1 and 2 use `1e-5` because the general deviance formula subtracts
+large terms there, as in scikit-learn's continuity test.

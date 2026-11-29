@@ -21,7 +21,7 @@ from moxie._pipeline_contracts import (
 )
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
-    FitMetadataRequestProvider, FitScoreMetadataRequestProvider, MetadataRequest,
+    FitMetadataRequestProvider, FitScoreMetadataRequestProvider, FitWeightRouter, MetadataRequest,
     InverseTransformCopyRequestProvider, PredictCopyRequestProvider,
     SampleWeightRequest, TransformCopyRequestProvider,
 )
@@ -384,6 +384,7 @@ struct Pipeline[
       conforms_to(P, WeightedFitTransformer) or conforms_to(P, WeightedUnsupervisedEstimator)
   ))
       or conforms_to(E, _FitWeightRoutingPipeline)
+      or conforms_to(E, FitWeightRouter)
       or (conforms_to(E, WeightedSupervisedEstimator) and (
           conforms_to(E, FitScoreMetadataRequestProvider)
           or conforms_to(E, FitMetadataRequestProvider)
@@ -467,7 +468,9 @@ struct Pipeline[
         or conforms_to(Self.E, FitMetadataRequestProvider)
     )
     comptime FitMetadataWeight = Self.PrefixWeight if Self.RoutesPrefixFitWeight else (
-        Self.E.FitMetadataWeight if conforms_to(Self.E, _FitWeightRoutingPipeline) else Self.SampleWeight
+        Self.E.FitMetadataWeight if conforms_to(Self.E, _FitWeightRoutingPipeline) else (
+            Self.E.FitMetadataWeight if conforms_to(Self.E, FitWeightRouter) else Self.SampleWeight
+        )
     )
     comptime Probabilities = Self.E.Probabilities if conforms_to(Self.E, ProbabilityPredictor) else Int
     comptime Decision = Self.E.Decision if conforms_to(Self.E, DecisionFunction) else Int
@@ -668,7 +671,7 @@ struct Pipeline[
         Self, _FitWeightRoutingPipeline
     ) and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         var used = Set[String]()
-        # One slot per prefix in execution order, then the terminal request.
+        # One slot per prefix in execution order, then the terminal requests.
         var keys = List[Optional[String]]()
         var unset = self._resolve_fit_weights(metadata, used, keys)
         if len(used) != len(metadata):
@@ -693,6 +696,10 @@ struct Pipeline[
         var final_unset = False
         comptime if conforms_to(Self.E, _FitWeightRoutingPipeline):
             final_unset = self.estimator._resolve_fit_weights(metadata, used, keys)
+        elif conforms_to(Self.E, FitWeightRouter):
+            for request in self.estimator.get_fit_weight_requests():
+                if _resolve_fit_weight(request, metadata, used, keys):
+                    final_unset = True
         elif Self.RoutesFinalFitWeight:
             comptime if conforms_to(Self.E, FitScoreMetadataRequestProvider):
                 var request = self.estimator.get_metadata_routing()
@@ -724,7 +731,15 @@ struct Pipeline[
         mut self, X: Self.E.Input, y: Self.Target, metadata: Dict[String, W],
         keys: List[Optional[String]], step: Int,
     ) raises -> Bool:
-        comptime if Self.RoutesFinalFitWeight and conforms_to(Self.E, WeightedSupervisedEstimator):
+        comptime if conforms_to(Self.E, FitWeightRouter):
+            comptime assert W == Self.E.FitMetadataWeight, (
+                "Pipeline.fit metadata requires matching sample-weight types"
+            )
+            self.estimator.fit_with_routed_weights(
+                X, y, rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
+            )
+            return True
+        elif Self.RoutesFinalFitWeight and conforms_to(Self.E, WeightedSupervisedEstimator):
             comptime assert W == Self.E.SampleWeight, (
                 "Pipeline.fit metadata requires matching sample-weight types"
             )

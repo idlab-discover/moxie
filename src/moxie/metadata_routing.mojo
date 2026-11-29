@@ -2,7 +2,7 @@
 
 from std.utils import Variant
 
-from moxie.base import BaseEstimator, InverseTransformer, Predictor, TransformerMixin
+from moxie.base import BaseEstimator, InverseTransformer, Predictor, SupervisedEstimator, TransformerMixin
 
 
 comptime _UNCHANGED = "$UNCHANGED$"
@@ -111,6 +111,23 @@ trait FitScoreMetadataRequestProvider(BaseEstimator):
 
     def get_metadata_routing(self) -> FitScoreMetadataRequest:
         """Return an independently owned snapshot of both method requests."""
+        ...
+
+
+trait FitWeightRouter(SupervisedEstimator):
+    """Accept separately requested fit weights for an estimator and its children."""
+
+    comptime FitMetadataWeight: Copyable & Deinitable
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        """Return each consumer's request so the parent can validate all keys."""
+        ...
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises:
+        """Fit from parent-validated metadata, consuming only this route's keys."""
         ...
 
 

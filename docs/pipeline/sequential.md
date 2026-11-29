@@ -324,10 +324,11 @@ validation of keys before any prefix is fitted.
 `Pipeline.fit(X, y, metadata=...)` routes sample weights requested by the
 prefix, the final estimator, or both. The prefix needs
 `FitMetadataRequestProvider` and either `WeightedFitTransformer` or
-`WeightedUnsupervisedEstimator`. The final estimator needs
-`WeightedSupervisedEstimator` and either fit request provider trait.
+`WeightedUnsupervisedEstimator`. A final estimator with a single request
+needs `WeightedSupervisedEstimator` and either fit request provider trait.
 For example, StandardScaler and IsotonicRegression can request different
-weights.
+weights. Final estimators implementing `FitWeightRouter` can route multiple
+requests, as in [calibration](../calibration/family.md#pipeline-fit-metadata).
 
 ```mojo
 _ = pipe.transformer.set_fit_request(sample_weight=String("scale_weights"))

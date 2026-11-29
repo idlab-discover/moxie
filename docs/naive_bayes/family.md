@@ -157,10 +157,10 @@ same shared Moxie label implementation:
 | Domain | `y`, `classes`, `classes_`, and `predict` result |
 | --- | --- |
 | Default (`IntListDomain`) | `List[Int]` |
-| `NumericDomain[DType.bool]` | Rank-one Boolean NDArray, with false before true in fitted classes |
-| `NumericDomain[DType.int64]` | Rank-one Int64 NDArray, preserving large integer identity |
-| `NumericDomain[DType.float32]` or `NumericDomain[DType.float64]` | Rank-one NDArray of the selected dtype; finite integral labels only |
-| `StringDomain` | Rank-one `moxie._labels.StringTarget` |
+| `NumericDomain[DType.bool]` | Boolean NDArray, with false before true in fitted classes |
+| `NumericDomain[DType.int64]` | Int64 NDArray, preserving large integer identity |
+| `NumericDomain[DType.float32]` or `NumericDomain[DType.float64]` | NDArray of the selected dtype, with finite integral labels |
+| `StringDomain` | `moxie._labels.StringTarget` |
 
 ```mojo
 from moxie.naive_bayes import CategoricalNB, StringDomain
@@ -176,10 +176,15 @@ print(model.predict(X).get(0))
 Use `ModelName()` for default List[Int] targets and `ModelName[]` in concrete
 type annotations. Label domains are constructor type parameters, not fit-time
 dtype inference. This native interface difference is checked by contract tests.
-Targets must be single-output and match the feature row count; continuous,
-nonfinite and rank-two targets raise. Strings sort lexicographically without
-Unicode normalization. First-call classes may contain absent labels. GaussianNB
-rejects training labels outside the supplied or fitted classes. The discrete
+Numeric and string targets may be vectors or single-column matrices of shape
+`(n_samples, 1)`. Explicit `partial_fit` classes accept the same two shapes.
+Fitted classes and predictions are always vectors. Both input shapes are native
+forms, so a single column produces no Python `DataConversionWarning`. Numeric
+views use their logical strides and offset. Targets must match the feature row
+count. Continuous, nonfinite and multi-column targets raise. Strings sort
+lexicographically without Unicode normalization. First-call classes may contain
+absent labels. GaussianNB rejects training labels outside the supplied or
+fitted classes. The discrete
 classifiers use scikit-learn's incremental encoding described below. Unknown
 score labels count as incorrect for all five classifiers.
 Inputs and class domains are not retained as mutable caller aliases. Copying a
@@ -200,6 +205,17 @@ reference environment.
 mojo build -O1 --fp-mode=contract=off -I builds/deps \
   tests/naive_bayes/test_boolean_labels.mojo -o builds/nb-boolean-labels
 python tests/naive_bayes/check_boolean_labels.py builds/nb-boolean-labels
+```
+
+The single-column comparison covers fit, incremental updates and weighted score
+for all five classifiers with Boolean and string labels, including two dense
+Pipelines. It checks exact class order and predictions and uses absolute and
+relative tolerances of `1e-12` for probability rounding.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+  tests/naive_bayes/test_column_targets.mojo -o builds/nb-column-targets
+python tests/naive_bayes/check_column_targets.py builds/nb-column-targets
 ```
 
 Feature codes for CategoricalNB are already encoded nonnegative indices, not

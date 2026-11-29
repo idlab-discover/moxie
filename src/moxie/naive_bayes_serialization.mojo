@@ -149,7 +149,9 @@ def _read_feature_names(mut reader: BinaryReader[_], features: Int) raises -> Li
 
 
 def _numeric_label_dtype[D: ClassDomain]() -> DType:
-    comptime if D == NumericDomain[DType.int64]:
+    comptime if D == NumericDomain[DType.bool]:
+        return DType.bool
+    elif D == NumericDomain[DType.int64]:
         return DType.int64
     elif D == NumericDomain[DType.float32]:
         return DType.float32
@@ -223,6 +225,14 @@ def _read_classes[D: ClassDomain](mut reader: BinaryReader[_]) raises -> D.Targe
 def _check_classes[D: ClassDomain](
     classes: D.Target, count: Int, domain: D, estimator: String,
 ) raises:
+    var rank = 1
+    comptime if D == StringDomain:
+        rank = rebind[StringTarget](classes).rank()
+    elif D != IntListDomain:
+        comptime label = _numeric_label_dtype[D]()
+        rank = rebind[NDArray[label]](classes).ndim
+    if rank != 1:
+        raise Error("ModelSchemaError: fitted classes must be a vector")
     if count < 1 or domain.n_classes() != count:
         raise Error("ModelSchemaError: invalid " + estimator + " class count")
     var ordered = domain.class_values()

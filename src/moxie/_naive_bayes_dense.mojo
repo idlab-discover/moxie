@@ -48,8 +48,9 @@ def owned_snapshot[dtype: DType](X: NDArray[dtype]) raises -> NDArray[dtype]:
 trait ClassDomain(Copyable, Deinitable):
     """Sorted classes_ for one target kind, adapting `moxie._labels` encodings.
 
-    Naive Bayes is single-output: targets are rank one. Domains come from
-    `unique_labels(classes)`; `encode` rejects labels outside the domain.
+    Naive Bayes is single-output. Built-in array targets can be vectors or
+    single-column matrices. Classes and decoded labels are always vectors.
+    Domains come from `unique_labels(classes)`; `encode` rejects unseen labels.
     """
 
     comptime Target: Copyable & Deinitable
@@ -67,7 +68,7 @@ trait ClassDomain(Copyable, Deinitable):
 
     @staticmethod
     def check_target(y: Self.Target) raises -> Int:
-        """Validate a rank-one classification target; return its length."""
+        """Validate a single-output classification target; return its length."""
         ...
 
     @staticmethod
@@ -97,9 +98,9 @@ trait _NumericClassDomain(ClassDomain):
     comptime LabelDType: DType
 
 
-def _single_output(rank: Int) raises:
-    if rank != 1:
-        raise Error("ValueError: y should be a 1d array")
+def _single_output(rank: Int, columns: Int) raises:
+    if rank != 1 and (rank != 2 or columns != 1):
+        raise Error("ValueError: labels must be a vector or a single-column matrix")
 
 
 @fieldwise_init
@@ -119,12 +120,12 @@ struct NumericDomain[label: DType](_NumericClassDomain):
 
     @staticmethod
     def from_classes(classes: NDArray[Self.label]) raises -> Self:
-        _single_output(classes.ndim)
+        _single_output(classes.ndim, classes.shape[1] if classes.ndim == 2 else 1)
         return Self(encode_column(classes))
 
     @staticmethod
     def check_target(y: NDArray[Self.label]) raises -> Int:
-        _single_output(y.ndim)
+        _single_output(y.ndim, y.shape[1] if y.ndim == 2 else 1)
         check_classification_targets(y)
         return y.shape[0]
 
@@ -133,7 +134,9 @@ struct NumericDomain[label: DType](_NumericClassDomain):
         a: NDArray[Self.label], b: NDArray[Self.label], i: Int
     ) raises -> Bool:
         # Item uses logical coordinates; item(i) is a flat storage index.
-        return a[Item(i)] == b[Item(i)]
+        var left = a[Item(i)] if a.ndim == 1 else a[Item(i, 0)]
+        var right = b[Item(i)] if b.ndim == 1 else b[Item(i, 0)]
+        return left == right
 
     def classes(self) -> NDArray[Self.label]:
         return self.encoding.classes.copy()
@@ -163,7 +166,7 @@ struct NumericDomain[label: DType](_NumericClassDomain):
 
 @fieldwise_init
 struct StringDomain(ClassDomain):
-    """String labels in a rank-one `StringTarget`."""
+    """String labels in a vector or single-column `StringTarget`."""
 
     comptime Target = StringTarget
     var encoding: StringEncoding
@@ -177,12 +180,12 @@ struct StringDomain(ClassDomain):
 
     @staticmethod
     def from_classes(classes: StringTarget) raises -> Self:
-        _single_output(classes.rank())
+        _single_output(classes.rank(), classes.columns())
         return Self(encode_column(classes))
 
     @staticmethod
     def check_target(y: StringTarget) raises -> Int:
-        _single_output(y.rank())
+        _single_output(y.rank(), y.columns())
         check_classification_targets(y)
         return y.rows()
 

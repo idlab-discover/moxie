@@ -156,7 +156,7 @@ def numeric[label: DType, dtype: DType]() raises:
             y[Item(i)] = 9 if i < 2 else -2
         other[Item(i)] = 4 if i < 2 else 5
     var reversed = y.view_with_layout(Shape(4), nm.NDArrayStrides(-1), 3)
-    var invalid = nm.zeros[label](Shape(4, 1))
+    var invalid = nm.zeros[label](Shape(4, 2))
     check_MultinomialNB[NumericDomain[label], dtype](reversed, other, invalid)
     check_ComplementNB[NumericDomain[label], dtype](reversed, other, invalid)
     check_BernoulliNB[NumericDomain[label], dtype](reversed, other, invalid)

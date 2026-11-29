@@ -34,8 +34,8 @@ _ = model.fit(X, y)
 Moxie uses an explicit adapter where sklearn accepts a classifier's numeric
 targets directly. `BinaryAdapter` infers the component's `List[Int]`,
 `List[Int32]`, `List[Int64]`, `List[Float32]`, `List[Float64]`,
-`List[String]`, rank-one `StringTarget`, `NDArray[DType.int32]`,
-`NDArray[DType.float32]` or `NDArray[DType.float64]` target type.
+`List[String]`, `List[moxie.dummy.Label]`, rank-one `StringTarget`, or
+`NDArray` with Int8, Int16, Int32, Int64, Float32 or Float64 elements.
 It converts each rank-one Int64 component target to an owned native target and
 converts the component's predictions back to a rank-one Int64 array. It
 accepts 0/1 codes for class indicators and -1/+1 codes for signed output codes.
@@ -50,8 +50,9 @@ labels and exposes the fitted classes and predictions as Int64 arrays.
 With `BinaryAdapter(GaussianNB[NumericDomain[DType.float32]]())`, the
 underlying GaussianNB receives rank-one Float32 targets and incremental class
 declarations while features and probabilities use its default Float64 dtype.
-Use `NumericDomain[DType.float64]` for Float64 labels. Both variants preserve
-logical order when the incoming Int64 codes are strided.
+Choose `NumericDomain[DType.int8]` for an Int8 array target or substitute
+another supported dtype. The adapter preserves logical order when incoming
+Int64 codes are strided.
 
 The adapter borrows features and preserves response shape, precision and
 class order. When the component implements `ClassifierClasses`, the adapter

@@ -167,6 +167,16 @@ groups, as in `(?usm)` or `(?u)(?sm)`. The `a` and `u` flags are mutually
 exclusive. These flags affect tokenization only. Preprocessing still applies
 Unicode lowercasing and any configured accent handling.
 
+Use a leading `(?x)` for verbose patterns. Outside bracket classes, it
+ignores unescaped ASCII spaces, tabs, line feeds, carriage returns, vertical
+tabs and form feeds. It also skips comments starting with an unescaped `#`
+and ending at the next unescaped line feed or the end of the pattern.
+Use `(?x:...)` or `(?-x:...)` to enable or disable verbose parsing inside
+a noncapturing group. An inline comment `(?#...)` works in either mode
+and ends at the first unescaped closing parenthesis. Place spaces and
+comments between atoms or before a quantifier. Keep the characters of
+an escape, group opener, or quantifier together, including a lazy suffix.
+
 Use `^` or `\A` to match the start of a document. Use `$`, `\Z`, or `\z` to
 match its end. If the document ends in U+000A, `$` also matches immediately
 before that newline.

@@ -539,6 +539,39 @@ def fixed_group_count_cases(reference, start):
     ]
 
 
+VERBOSE_DOCS = [
+    "", "aaa b a", "a # bbb a#b", "猫ab# : cd:", "# # # ", "abbb abc",
+    "éé 42 é", "éé\nx # \n𐐀", "a\tb\na\rb", "a\u00a0b", "a  b", "x\ny",
+]
+VERBOSE_PATTERNS = (
+    "(?x) # enable ASCII classes\n (?a) ([\\w# ] +?) \\s* :",
+    r"(?x: a (?-x: # ) (?x: b + ))",
+    r"(?# leading)(a(?# escaped \) close)+)",
+    r"(?x) \# \  [# ]",
+    "(?x) (?:ab|é) # before fixed repetition\n {2} | a",
+    "(?x) (?:b|) # before greedy optional\n ? a",
+    "(?x) (?:a|é) \t??",
+    "(?x) a # escaped newline \\\n b is commented\n b",
+    "(?x) a \t\v\f\r\n b | a\u00a0b",
+    "(?x) a\\\nb | a\\tb",
+    r"(?x) [ #\t]+ | [^ #]+",
+    "(?x) # everything",
+    r"(?xm) ^ (?: \w+ | \# ) $",
+    r"(?xs) (?-x: . ) | .",
+    r"(?x) (?:a(?:b | )) # trailing comment",
+    r"(?# note)(?x) (?:a|é) (?# note) ??",
+)
+
+
+def verbose_count_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, VERBOSE_DOCS, VERBOSE_DOCS[::-1],
+                  inspect=VERBOSE_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(VERBOSE_PATTERNS)
+    ]
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -668,6 +701,7 @@ def main():
     cases.extend(grouped_alternation_count_cases(reference, len(cases)))
     cases.extend(optional_group_count_cases(reference, len(cases)))
     cases.extend(fixed_group_count_cases(reference, len(cases)))
+    cases.extend(verbose_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

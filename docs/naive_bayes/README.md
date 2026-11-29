@@ -75,7 +75,11 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
 The fixture covers all five classifiers with `cv=2` for Float64 and Float32
 features. It also checks all five frozen classifiers with Float64 features and
 the four frozen discrete classifiers with Float32 features, using separate
-base training data. Class order and predictions are exact. Absolute probability
+base training data. A second set of fitted and frozen comparisons exercises
+Int64, Float32, and Float64 label arrays across the five classifiers. The fixture
+checks Float32 label precision, preservation of fitted state after a rejected
+label, and range validation when reading classes from a frozen Int64 classifier.
+Class order and predictions are exact. Absolute probability
 tolerances are `1e-7` for sigmoid to account for optimizer rounding and `1e-12`
 for isotonic interpolation. Float32 GaussianNB uses `3e-5` for both methods
 because its moments and base probabilities are computed in Float32.

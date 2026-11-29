@@ -122,6 +122,11 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
     """
     comptime Params = Self.E.Params
     comptime _domain = NumericListTarget[Self.E.Target]
+    comptime _array_label_dtype = (
+        DType.float32 if Self.E.Target == _Float32Array else
+        DType.float64 if Self.E.Target == Array else DType.int64
+    )
+    comptime _array_target = nm.NDArray[Self._array_label_dtype]
 
     var _estimator: ArcPointer[Self.E]
     var _read_classes: _ClassReader[Self.E]
@@ -140,8 +145,8 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         comptime if not conforms_to(Self.E, FrozenEstimatorAPI):
             comptime assert (
                 Self._domain.supported
-                or Self.E.Target == nm.NDArray[DType.int64]
-            ), "Calibration requires a numeric List or Int64 array target"
+                or Self.E.Target == Self._array_target
+            ), "Calibration requires a numeric List or Int64, Float32 or Float64 array target"
         comptime assert conforms_to(Self.E, DecisionFunction) or conforms_to(
             Self.E, ProbabilityPredictor
         ), "Calibration requires decision_function or predict_proba"
@@ -227,9 +232,14 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                 estimator, X, rebind[Self.E.Target](labels), sample_weight
             )
         else:
-            var labels = nm.NDArray[DType.int64](y.shape)
+            var labels = Self._array_target(y.shape)
             for i in range(y.size):
-                labels[nm.Item(i)] = y[nm.Item(i)].cast[DType.int64]()
+                var value = y[nm.Item(i)]
+                var label = value.cast[Self._array_label_dtype]()
+                comptime if Self._array_label_dtype == DType.float32:
+                    if label.cast[DType.float64]() != value:
+                        raise Error("ValueError: label cannot be represented exactly as Float32")
+                labels[nm.Item(i)] = label
             Self._fit_target(
                 estimator, X, rebind[Self.E.Target](labels), sample_weight
             )

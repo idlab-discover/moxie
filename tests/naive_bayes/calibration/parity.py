@@ -50,9 +50,17 @@ actual = io.parse_results(result.stdout)
 for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "CategoricalNB"):
     model_type = getattr(nb, name)
     io.pinned_code(model_type.fit, NB)
+    label_dtype = {
+        "GaussianNB": np.float64,
+        "MultinomialNB": np.int64,
+        "ComplementNB": np.float32,
+        "BernoulliNB": np.float64,
+        "CategoricalNB": np.int64,
+    }[name]
     variants = [
         ("", False, np.float64), ("/frozen", True, np.float64),
         ("/float32", False, np.float32),
+        ("/numeric", False, np.float64), ("/frozen_numeric", True, np.float64),
     ]
     if name != "GaussianNB":
         variants.append(("/frozen_float32", True, np.float32))
@@ -60,14 +68,15 @@ for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "Cate
         for variant, frozen, dtype in variants:
             case = f"{name}{variant}/{method}"
             estimator = model_type()
+            target_dtype = label_dtype if variant.endswith("numeric") else y.dtype
             if frozen:
-                frozen_base = estimator.fit(train.astype(dtype), train_y)
+                frozen_base = estimator.fit(train.astype(dtype), train_y.astype(target_dtype))
                 estimator = frozen_module.FrozenEstimator(frozen_base)
             model = calibration.CalibratedClassifierCV(estimator, method=method, cv=2)
-            model.fit(X.astype(dtype), y, sample_weight=weights)
+            model.fit(X.astype(dtype), y.astype(target_dtype), sample_weight=weights)
             query_input = query.astype(dtype)
             cases = [case]
-            if frozen and name == "GaussianNB":
+            if variant == "/frozen" and name == "GaussianNB":
                 cases.append(f"{name}/frozen_adapter/{method}")
             for ident in cases:
                 native = actual.pop(ident)

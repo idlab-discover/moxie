@@ -99,23 +99,23 @@ are implementation details, not additional public sklearn estimators.
 
 ## Classifier adapter
 
-Use `adapt_classifier(estimator)` with the default type specializations of
-`GaussianNB`, `MultinomialNB`, `ComplementNB`, `BernoulliNB`, `CategoricalNB`,
-`LinearDiscriminantAnalysis`, `QuadraticDiscriminantAnalysis`,
+Pass `adapt_classifier(estimator)` to `CalibratedClassifierCV`. The adapter
+supports all five Naive Bayes classifiers and the default type specializations
+of `LinearDiscriminantAnalysis`, `QuadraticDiscriminantAnalysis`,
 `LogisticRegression` and `SVC`. For `LinearSVC`, use any of `Int`, `Int64`,
-`Float32` or `Float64` as the label type. Pass the result to
-`CalibratedClassifierCV`.
+`Float32` or `Float64` as the label type.
 Adapters with `predict_proba` also support direct use with
 `CalibrationDisplay.from_estimator` after fitting. The adapter prefers
 `decision_function` for calibration and uses `predict_proba` for displays.
-With Naive Bayes it uses probabilities for both. The adapter converts Float64
-calibration targets to the classifier's native numeric list or Int64 array and
-returns its fitted classes in column order. Integral labels must be exactly
-representable in the component's target type. For example,
-`adapt_classifier(LinearSVC[Float32]())` rejects 16777217 because Float32
-rounds it to 16777216. It forwards explicit weights to all five Naive Bayes
-classifiers, LogisticRegression, LinearSVC and SVC. LDA and QDA require
-unweighted classifier fits. Standalone and frozen SVC calibration expect
+With Naive Bayes it uses probabilities for both and accepts Float32 or Float64
+features with the default integer label domain or an Int64, Float32, or Float64
+`NumericDomain`. The adapter converts Float64 calibration targets to the
+classifier's native numeric list or array and returns fitted classes in column
+order. Integral labels must be exactly representable in the component's target
+type. For example, `adapt_classifier(LinearSVC[Float32]())` rejects 16777217
+because Float32 rounds it to 16777216. The adapter forwards explicit weights to
+all five Naive Bayes classifiers, LogisticRegression, LinearSVC and SVC. LDA and
+QDA require unweighted classifier fits. Standalone and frozen SVC calibration expect
 feature input with a built-in kernel. Multiclass SVC requires one-vs-rest
 decision scores, the default `decision_function_shape="ovr"`.
 
@@ -150,10 +150,9 @@ Copies share a read-only snapshot, and fitting replaces the snapshot on
 success. Updating adapter parameters preserves fitted state when the base
 classifier supports fitted copying. Ordinary clones are unfitted.
 Pass a `FrozenEstimator` handle directly to `adapt_classifier` for all five
-fitted Naive Bayes classifiers with Float32 or Float64 features and the default
-integer label domain, `LinearDiscriminantAnalysis[]`,
-`QuadraticDiscriminantAnalysis[]`, `LogisticRegression[]`, `LinearSVC` with
-numeric labels, and `SVC[]`.
+fitted Naive Bayes classifiers with the feature and label types above,
+`LinearDiscriminantAnalysis[]`, `QuadraticDiscriminantAnalysis[]`,
+`LogisticRegression[]`, `LinearSVC` with numeric labels, and `SVC[]`.
 The generic frozen adapter also accepts classifiers implementing
 `NumericClassifierClasses`, including a fitted pipeline whose final step
 implements that trait. Integer-label LDA and QDA expose it with either

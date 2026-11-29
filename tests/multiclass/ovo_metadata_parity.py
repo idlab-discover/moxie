@@ -47,8 +47,12 @@ def main():
             ["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"]
         )
         assert Path(inspect.getfile(module)).read_bytes() == source, path
+    binary = Path(sys.argv[1]).resolve()
+    if sys.argv[2:] == ["--feature-names"]:
+        check_feature_names(binary)
+        return
     lines = iter(subprocess.check_output(
-        [Path(sys.argv[1]).resolve()], text=True,
+        [binary], text=True,
     ).splitlines())
     weights = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
     nb_error = 0.0
@@ -168,6 +172,49 @@ def check_nb_checkpoint(lines, model, X):
     counts = np.concatenate([component.class_count_ for component in model.estimators_])
     np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), counts)
     return error
+
+
+def check_feature_names(binary):
+    import pandas as pd
+
+    lines = iter(subprocess.check_output([binary, "feature-names"], text=True).splitlines())
+    weights = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+    names = ["tokens", "counts", "flags"]
+    swapped = ["counts", "tokens", "flags"]
+    error = 0.0
+    with config_context(enable_metadata_routing=True):
+        for dtype in (np.float32, np.float64):
+            X, y = training_data(dtype)
+            table = pd.DataFrame(X, columns=names)
+            reordered = pd.DataFrame(X, columns=swapped)
+            renamed = pd.DataFrame(X, columns=["tokens", "counts", "other"])
+            child = naive_bayes.MultinomialNB(alpha=0.5).set_fit_request(sample_weight="training")
+            model = multiclass.OneVsOneClassifier(child).fit(table, y, training=weights)
+            assert next(lines).split() == [dtype.__name__, "named-weighted"]
+            assert next(lines).split() == model.feature_names_in_.tolist() == names
+            assert model.n_features_in_ == 3
+            for component in model.estimators_:
+                np.testing.assert_array_equal(component.classes_, [0, 1])
+            error = max(error, check_nb_checkpoint(lines, model, table))
+            truth = y.copy()
+            truth[0] = y[1]
+            np.testing.assert_allclose(
+                float(next(lines)), model.score(table, truth, sample_weight=np.arange(1, 7)),
+                rtol=1e-15, atol=0,
+            )
+            np.testing.assert_raises_regex(ValueError, "feature names", model.predict, reordered)
+            np.testing.assert_raises_regex(ValueError, "feature names", model.decision_function, renamed)
+
+            model.fit(reordered, y)
+            assert next(lines).split() == [dtype.__name__, "named-refit"]
+            assert next(lines).split() == model.feature_names_in_.tolist() == swapped
+            np.testing.assert_raises_regex(ValueError, "feature names", model.predict, table)
+            error = max(error, check_nb_checkpoint(lines, model, reordered))
+            model.fit(X, y)
+            assert not hasattr(model, "feature_names_in_")
+
+    assert next(lines, None) is None
+    print(f"PASS: 4 named OvO/MultinomialNB checkpoints match pinned sklearn. Max decision error {error:.3g}.")
 
 
 if __name__ == "__main__":

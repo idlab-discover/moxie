@@ -30,6 +30,7 @@ from moxie._multiclass_binary import (
 from moxie._multiclass_contracts import (
     MulticlassClassifier, MulticlassDecision, PairwiseInput, pairwise_input,
 )
+from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider,
 )
@@ -181,6 +182,7 @@ struct OneVsOneClassifier[
     var estimators_: List[Self.E]
     var classes_: Self.ClassValues
     var n_features_in_: Optional[Int]
+    var feature_names_in_: Optional[List[String]]
     var pairwise_indices_: Optional[List[NDArray[DType.int64]]]
     """Training row indices per pair for pairwise batch fit; otherwise None."""
     var _encoding: Optional[Self.Domain]
@@ -216,6 +218,7 @@ struct OneVsOneClassifier[
         self.estimators_ = List[Self.E]()
         self.classes_ = rebind_var[Self.ClassValues](Self.kind.empty())
         self.n_features_in_ = None
+        self.feature_names_in_ = None
         self.pairwise_indices_ = None
         self._encoding = None
 
@@ -303,6 +306,29 @@ struct OneVsOneClassifier[
         self._fit(X, y, fit_component)
         return self
 
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+    ) raises -> ref[self] Self:
+        """Fit on named numeric columns in table order."""
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
+        and conforms_to(Self._FitWeight, Copyable & Deinitable)
+        and _SupportsPairWeight[Self._FitWeight]
+    ):
+        """Fit on named numeric columns with routed sample weights."""
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, metadata=metadata)
+        self.feature_names_in_ = names^
+        return self
+
     def _fit[F: def(mut Self.E, Self.E.Input, BinaryTarget, List[Int]) raises -> None](
         mut self, X: Self.Input, y: Self.Target, fit_component: F,
     ) raises:
@@ -385,6 +411,7 @@ struct OneVsOneClassifier[
         self.classes_ = rebind_var[Self.ClassValues](Self.kind.classes(encoding))
         self.estimators_ = components^
         self.n_features_in_ = X.shape[1]
+        self.feature_names_in_ = None
         self.pairwise_indices_ = indices^ if pairwise else None
         self._encoding = rebind_var[Self.Domain](encoding^)
 
@@ -523,6 +550,25 @@ struct OneVsOneClassifier[
         self.pairwise_indices_ = None
 
     # ----- inference -------------------------------------------------------
+
+    def _table_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
+        if not self.__sklearn_is_fitted__():
+            raise Error(_NOT_FITTED)
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match the names and order used during fit")
+        return X._numeric_input()
+
+    def decision_function(self, X: ColumnTable[Self.dtype]) raises -> Self.Decision:
+        return self.decision_function(self._table_input(X))
+
+    def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
+        return self.predict(self._table_input(X))
+
+    def score(
+        self, X: ColumnTable[Self.dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return self.score(self._table_input(X), y, sample_weight)
 
     def _check_input(self, X: Self.Input) raises:
         if not self._encoding:

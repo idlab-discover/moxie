@@ -54,6 +54,7 @@ are neither rounded nor thresholded before voting. The wrapper always exposes
 | `estimators_` | `List[E]`, one per pair `(0,1), (0,2), …, (K-2,K-1)` |
 | `n_classes_()` | `len(classes_)` |
 | `n_features_in_` | `Optional[Int]`, set by every fit |
+| `feature_names_in_` | `Optional[List[String]]`, recorded in column order by named batch fits |
 | `pairwise_indices_` | `Optional[List[NDArray[int64]]]`: original training rows for each pair after pairwise batch fit; otherwise `None` |
 | `decision_function` | `votes + s / (3 (abs(s) + 1))` per class, where `s` is the class's summed signed confidence. `(n, K)`, or column 1 as `(n,)` for two classes. Always available |
 | `predict` | First argmax of `decision_function` (a NaN wins, as with `np.argmax`). Two classes: strict threshold 0.0 for classifiers with `decision_function`, else 0.5 (including all regressors) |
@@ -74,6 +75,26 @@ NaN and infinite features pass through to the component, as in sklearn. Predict
 rechecks `X` and its feature count. Learned state is committed only after every
 component fits, so a failed fit leaves the previous model intact (sklearn may
 leave partial state).
+
+## Named batch inputs
+
+Pass a numeric `ColumnTable[dtype]` from `moxie.compose` to `fit`,
+including fits using `metadata`. The wrapper owns the column names and passes
+arrays to the components after selecting the rows for each pair.
+`predict`, `decision_function`, and `score` accept tables of the same dtype.
+After a named fit, table inference requires identical names in the same order.
+
+A successful named batch fit replaces `feature_names_in_`. A failed fit
+preserves the previous names and components. The field is `None` before a
+named fit, on an unfitted clone, and after a successful array batch refit.
+Array calls use positional columns without scikit-learn's name warnings.
+`partial_fit` accepts arrays and preserves the names from the last batch fit.
+
+The [production metadata check](#batch-fit-metadata) also accepts
+`--feature-names` after the executable argument. This mode compares the names,
+binary class order, predictions, decisions, weighted score and component class
+counts for Float32 and Float64 MultinomialNB against pinned scikit-learn. It
+requires pandas in the reference environment.
 
 ## Batch fit metadata
 
@@ -271,8 +292,8 @@ the component.
   `std.sys.num_logical_cores()`, which ignores the CPU-affinity and cgroup
   limits joblib honours, and `joblib.parallel_config` has no equivalent.
 - The column-vector `y` `DataConversionWarning` is not emitted.
-- Sparse inputs and `feature_names_in_` are unsupported. Unsupported targets
-  raise, and unsupported input types fail to compile.
+- Sparse inputs are deferred. Unsupported targets raise, and unsupported
+  input types fail to compile.
 
 ## Validation
 

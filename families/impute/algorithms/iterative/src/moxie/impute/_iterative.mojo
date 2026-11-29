@@ -836,6 +836,11 @@ struct IterativeImputer[
         var names = self.get_feature_names_out()
         return ColumnTable(self.transform(X), names)
 
+    def transform_table[input_dtype: DType](
+        self, X: nm.NDArray[input_dtype],
+    ) raises -> Self.LabeledOutput where input_dtype.is_integral():
+        return self.transform_table(Self._promote_integer_input(X))
+
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         """Replay on a dense table, checking any fitted feature names."""
         var input_names: Optional[List[String]] = None
@@ -850,6 +855,11 @@ struct IterativeImputer[
         """Label the training result with generated feature names."""
         var values = self.fit_transform(X, y)
         return ColumnTable(values, self.get_feature_names_out())
+
+    def fit_transform_table[input_dtype: DType](
+        mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput where input_dtype.is_integral():
+        return self.fit_transform_table(Self._promote_integer_input(X), y)
 
     def fit_transform_table(
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
@@ -867,6 +877,16 @@ struct IterativeImputer[
         """Label the training result after routing regressor fit metadata."""
         var values = self.fit_transform(X, y, metadata=metadata)
         return ColumnTable(values, self.get_feature_names_out())
+
+    def fit_transform_table[input_dtype: DType](
+        mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.LabeledOutput where (
+        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        return self.fit_transform_table(
+            Self._promote_integer_input(X), y, metadata=metadata,
+        )
 
     def fit_transform_table(
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,

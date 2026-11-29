@@ -3,6 +3,7 @@ from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import LabeledTransformer, clone
 from moxie.compose import ColumnTable
 from moxie.impute import IterativeImputer
+from moxie.impute._plumbing import MissingValue
 
 
 def fit_table[E: LabeledTransformer](
@@ -72,6 +73,27 @@ def check[dtype: DType]() raises:
         _ = collision.transform_table(X)
 
 
+def check_integer() raises:
+    var X = nm.array[DType.int32]([1, 2, 2, 0, 3, 6, 4, 7, 5, 11], [5, 2])
+    var backing = nm.array[DType.uint16]([4, 0, 2, 0], [2, 2])
+    var query = backing.view_with_layout(nm.Shape(2, 2), nm.Strides(-2, 1), 2)
+    var model = IterativeImputer(
+        missing_values=MissingValue[DType.float64](0), random_state=17,
+        max_iter=2, sample_posterior=True, add_indicator=True,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_table(query)
+    emit(model.fit_transform_table(X))
+    assert_false(Bool(model.feature_names_in_))
+    emit(model.transform_table(query))
+    assert_equal(backing.unsafe_get(1), 0)
+
+    var names: List[String] = ["age", "count"]
+    model.fit_named(X, names)
+    emit(model.transform_table(query))
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_integer()

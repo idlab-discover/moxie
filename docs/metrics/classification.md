@@ -184,6 +184,43 @@ See the [GaussianNB scorer example](../../tests/metrics/scorer.mojo) for the
 full adapter and its use with `cross_val_score` for accuracy, balanced
 accuracy, and binary F1.
 
+### Named classification scorers
+
+`get_scorer[Estimator]("f1_weighted")` returns a
+`ClassificationScorer[Estimator]` bound to the estimator's `predict` method.
+Use the same concrete type for the adapter's `Scorer` and for lists of named
+scorers passed to `cross_validate`. The estimator type determines the input and
+target types. The default `ClassificationScorer[Estimator]()` evaluates
+accuracy. If the adapter supplies Float32 score weights, use
+`get_scorer[Estimator, DType.float32]` and the corresponding scorer type.
+
+```mojo
+from moxie.linear_model import LogisticRegression
+from moxie.metrics import ClassificationScorer, get_scorer
+from moxie.model_selection import DenseSupervisedAdapter
+from numojo import NDArray
+
+comptime E = LogisticRegression[]
+comptime Scorer = ClassificationScorer[E]
+comptime Adapter = DenseSupervisedAdapter[E, NDArray[DType.int64], S=Scorer]
+
+def main() raises:
+    var scorer = get_scorer[E]("f1_weighted")
+    var adapter = Adapter(scoring=scorer^)
+```
+
+`get_scorer_names()` returns the 17 registered names in alphabetical order.
+The registry covers `accuracy`, `balanced_accuracy`, and the binary, macro,
+micro, samples, and weighted forms of `f1`, `precision`, and `recall`.
+The base names use binary averaging with the numeric positive label 1.
+The `_samples` names require multilabel indicator arrays. For string labels,
+use a nonbinary average or supply a custom typed scorer that passes `pos_label`
+to the metric. Unknown names raise `ValueError:` at lookup.
+
+Named scorers use the label representations and weight validation of the
+classification metrics. They receive optional fold-local weights through
+`score_metadata`. Supply fit weights independently through `fit_metadata`.
+
 ## Validation
 
 From the repository root, use the locked Mojo 1.0.0 / MAX 26.5.0 environment,
@@ -234,3 +271,17 @@ indicator-sized temporaries for the weighted row or column counts.
 Reports reuse those counts for the per-label, micro, macro, and weighted
 scores. Multilabel reports also reuse the existing samplewise reduction.
 Report formatting uses the same fixed-decimal operation as the tree exporter.
+
+To verify the public registry and the existing model-selection aliases:
+
+```sh
+validation_tests=families/model_selection/algorithms/validation/tests
+mojo build -I builds/deps -I "$validation_tests" tests/metrics/scorer_registry.mojo -o builds/metrics/scorer_registry
+mojo build -I builds/deps "$validation_tests/named_classification_scoring.mojo" -o builds/metrics/named_classification_scoring
+"$SKLEARN_PYTHON" tests/metrics/scorer_registry_parity.py builds/metrics/scorer_registry builds/metrics/named_classification_scoring
+```
+
+The registry suite checks the supported name order, weighted binary scores,
+multilabel samples averages, lookup and scoring errors, and three named metrics
+in one weighted logistic-regression CV run. It also checks the existing type
+aliases across nine target representations with strided Float32 score weights.

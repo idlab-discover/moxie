@@ -259,6 +259,11 @@
         "schema": 1,
         "packages": {
           "moxie": {},
+          "moxie.metrics": {
+            "ClassificationScorer": "moxie.model_selection._classification_scoring",
+            "get_scorer": "moxie.model_selection._classification_scoring",
+            "get_scorer_names": "moxie.model_selection._classification_scoring"
+          },
           "moxie.model_selection": {
             "CrossValidator": "moxie.model_selection._base",
             "SearchEstimator": "moxie.model_selection._base",

@@ -290,6 +290,12 @@ def reference(module, case, perturb=0.0):
         # Labeled output uses the same X projection and mutation as dense output.
         result["transform_table_copy_false"] = result["transform_inplace"]
         result["transform_table_copy_false_X"] = Xc
+        for mode in ("false", "true", "default"):
+            metadata = {} if mode == "default" else {"projection_copy": mode == "true"}
+            routed = requests.transform._route_params(metadata, parent="parity", caller="transform")
+            x_routed = Xt.copy()
+            result[f"routed_table_{mode}"] = est.transform(x_routed, **routed)
+            result[f"routed_table_{mode}_X"] = x_routed
         Xpair, ypair = Xt.copy(), yt.copy()
         pair_x, pair_y = est.transform(Xpair, ypair, **transform_params)
         result["transform_pair_copy_false_X_scores"] = pair_x
@@ -396,6 +402,8 @@ def compare(case, ref, got, unstable):
     if "error" in got:
         return False, float("inf"), "native error: " + got["error"]
     for key, source in (
+        ("routed_table_true_X", "Xt"),
+        ("routed_table_default_X", "Xt"),
         ("transform_pair_copy_true_X", "Xt"),
         ("transform_pair_copy_true_y", "yt"),
         ("transform_table_pair_copy_true_X", "Xt"),

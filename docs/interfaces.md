@@ -169,6 +169,12 @@ result as `Optional[Bool]`. Both Boolean values are present metadata. The
 child's transform contract determines how it handles copying and ownership.
 StandardScaler implements this capability.
 
+`MutableTransformCopyRequestProvider` exposes the same request snapshot with a
+keyword-only `transform(X, copy=...)` overload that borrows X mutably. An
+explicit `False` may let the child modify X. The ordinary `transform(X)`
+still borrows X immutably. PLSRegression, PLSCanonical, CCA and their
+`TableProjection` wrappers implement this capability.
+
 ## Predict copy requests
 
 `PredictCopyRequestProvider` extends `Predictor` with

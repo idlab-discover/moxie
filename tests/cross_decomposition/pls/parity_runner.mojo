@@ -11,7 +11,10 @@ from std.sys import argv
 from moxie.cross_decomposition import CCA, PLSCanonical, PLSParams, PLSRegression
 from moxie.cross_decomposition._pls import _PLS
 from moxie.cross_decomposition._serialization import _PLSSchema
-from moxie.metadata_routing import FitScoreMetadataRequestProvider
+from moxie.metadata_routing import (
+    FitScoreMetadataRequestProvider,
+    MutableTransformCopyRequestProvider,
+)
 from moxie.serialization import dumps, loads
 
 
@@ -19,6 +22,13 @@ def route_score_weights[E: FitScoreMetadataRequestProvider](
     estimator: E, metadata: Dict[String, nm.NDArray[DType.float64]],
 ) raises -> Optional[nm.NDArray[DType.float64]]:
     return estimator.get_metadata_routing().score.route(metadata)
+
+
+def route_transform[E: MutableTransformCopyRequestProvider](
+    estimator: E, mut X: E.Input, metadata: Dict[String, Bool],
+) raises -> E.Transformed:
+    var copy = estimator.get_transform_request().route(metadata)
+    return estimator.transform(X, copy=copy)
 
 
 def numbers(text: String) raises -> List[Float64]:
@@ -137,11 +147,12 @@ def run_case[flavor: Int, dtype: DType](f: List[String]) raises:
                 joined += ","
             joined += names[i]
         print(case_id + "|names|" + joined)
-        # Forward the resolved metadata directly to the keyword overloads.
+        # Exercise copy routing through a trait-constrained parent.
         var Xc = Xt.copy()
-        var transform_copy = estimator.get_transform_request().route({"projection_copy": False})
-        emit(case_id, "transform_inplace", estimator.transform(Xc, copy=transform_copy))
+        var metadata: Dict[String, Bool] = {"projection_copy": False}
+        emit(case_id, "transform_inplace", route_transform(estimator, Xc, metadata))
         emit(case_id, "transform_inplace_X", Xc)
+        var transform_copy = estimator.get_transform_request().route(metadata)
         var Xpair = Xt.copy()
         var ypair = yt.copy()
         var projected = estimator.transform(Xpair, ypair, copy=transform_copy)
@@ -153,6 +164,18 @@ def run_case[flavor: Int, dtype: DType](f: List[String]) raises:
         var table = estimator.transform_table(Xtable, copy=transform_copy)
         emit(case_id, "transform_table_copy_false", table.values())
         emit(case_id, "transform_table_copy_false_X", Xtable)
+        var projection = estimator.copy().as_table_transformer()
+        for mode in ["false", "true", "default"]:
+            var table_input = Xt.copy()
+            var copy_metadata = Dict[String, Bool]()
+            if mode != "default":
+                copy_metadata["projection_copy"] = mode == "true"
+            var routed_table = route_transform(projection, table_input, copy_metadata)
+            if routed_table.schema().names != names:
+                raise Error("Wrong component names on routed labeled projection")
+            var key = "routed_table_" + mode
+            emit(case_id, key, routed_table.values())
+            emit(case_id, key + "_X", table_input)
         var absent_copy = estimator.get_transform_request().route(Dict[String, Bool]())
         for flag in [transform_copy, Optional[Bool](True), absent_copy]:
             var mode = "default"

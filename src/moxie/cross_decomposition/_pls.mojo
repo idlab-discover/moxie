@@ -25,6 +25,7 @@ from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider,
     MetadataRequest,
     MetadataRequestUpdate,
+    MutableTransformCopyRequestProvider,
     PredictCopyRequestProvider,
     SampleWeightRequest,
     SampleWeightUpdate,
@@ -1023,6 +1024,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     InputFeatureCount,
     LabeledTransformer,
     Movable,
+    MutableTransformCopyRequestProvider,
     PLSPredictor,
     PredictCopyRequestProvider,
 ):

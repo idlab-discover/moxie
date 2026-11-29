@@ -5,7 +5,7 @@ from moxie.base import (
 )
 from moxie.cluster import DBSCAN, KMeans
 from moxie.frozen import FrozenEstimator
-from moxie.pipeline import UnsupervisedPipeline, make_pipeline
+from moxie.pipeline import Passthrough, UnsupervisedPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from parity_io import ResultLine
@@ -123,6 +123,55 @@ def check_weighted_dbscan[dtype: DType]() raises:
     line.emit()
 
 
+def check_terminal_weights[dtype: DType]() raises:
+    var X = training_data[dtype]()
+    var weight_storage = zeros[dtype](Shape(2 * X.shape[0]))
+    weight_storage.unsafe_set(17, 3)
+    var weights = weight_storage.view_with_layout(Shape(X.shape[0]), NDArrayStrides(2), 1)
+    var direct = make_pipeline(Passthrough[NDArray[dtype]](), DBSCAN[dtype](eps=0.55, min_samples=2))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = direct.fit_predict(X, metadata={"sample_weight": weights.copy()})
+    _ = direct.estimator.set_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = direct.fit_predict(X, metadata={"sample_weight": weights.copy()})
+    assert_false(direct.__sklearn_is_fitted__())
+
+    _ = direct.estimator.set_fit_request(sample_weight=True)
+    var labels = direct.fit_predict(X, metadata={"sample_weight": weights.copy()})
+    assert_equal(labels.item(8), 0)
+    var refit = clone(direct)
+    assert_false(refit.__sklearn_is_fitted__())
+    _ = refit.fit(X, metadata={"sample_weight": weights.copy()})
+    assert_equal(refit.estimator.labels_.item(8), 0)
+
+    var prefix = StandardScaler[dtype]()
+    _ = prefix.set_fit_request(sample_weight="scale_weight")
+    var terminal = clone(direct.estimator)
+    _ = terminal.set_fit_request(sample_weight="cluster_weight").set_fit_request()
+    var nested = make_pipeline(prefix^, make_pipeline(Passthrough[NDArray[dtype]](), terminal^))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.fit_predict(X, metadata={"cluster_weight": weights.copy(), "unknown": weights.copy()})
+    assert_false(nested.transformer.__sklearn_is_fitted__())
+    assert_false(nested.__sklearn_is_fitted__())
+
+    var scale_weights = zeros[dtype](Shape(X.shape[0]))
+    for row in range(X.shape[0]):
+        scale_weights.unsafe_set(row, 1)
+    scale_weights.unsafe_set(0, 2)
+    var combined = nested.fit_predict(X, metadata={
+        "scale_weight": scale_weights^, "cluster_weight": weights^,
+    })
+    var ordinary = nested.fit_predict(X, metadata=Dict[String, NDArray[dtype]]())
+    assert_true(combined.item(8) >= 0)
+    assert_equal(ordinary.item(8), -1)
+    var line = ResultLine("terminal_dbscan_f32" if dtype == DType.float32 else "terminal_dbscan_f64")
+    line.add("direct", labels)
+    line.add("fit", refit.estimator.labels_)
+    line.add("nested", combined)
+    line.add("refit", ordinary)
+    line.emit()
+
+
 def check_copy_dbscan[dtype: DType]() raises:
     var original = training_data[dtype]()
     var backing = zeros[dtype](Shape(original.shape[0], 3))
@@ -169,5 +218,7 @@ def main() raises:
     check_kmeans()
     check_weighted_dbscan[DType.float32]()
     check_weighted_dbscan[DType.float64]()
+    check_terminal_weights[DType.float32]()
+    check_terminal_weights[DType.float64]()
     check_copy_dbscan[DType.float32]()
     check_copy_dbscan[DType.float64]()

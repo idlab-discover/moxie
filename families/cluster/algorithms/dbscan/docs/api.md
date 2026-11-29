@@ -58,7 +58,14 @@ Constructor configuration lives in `params`, separate from learned state.
 keyword updates are supported. Nullable keyword updates use nested optionals
 so callers can distinguish unchanged from explicitly reset to `None`.
 `clone(model)` copies configuration and returns an unfitted estimator.
-Python dictionaries, reflection, metadata routing and feature names are deferred.
+Use `set_fit_request(sample_weight=True)` to request the standard key in a
+parent pipeline's `fit` and `fit_predict`, or pass a string alias such as
+`"cluster_weight"`. A value of `False` declines weights and `None` restores
+the initial unset request. `set_fit_request()` retains the current request.
+`get_metadata_routing()` returns an owned `SampleWeightRequest` and unfitted
+cloning preserves the setting. Routed weights are borrowed through a
+same-layout view during training. See the [typed pipeline example](../../../../../docs/pipeline/sequential.md#unsupervised-final-estimators).
+Python dictionaries, reflection and feature names are deferred.
 
 Supported metrics are Euclidean, Manhattan, Chebyshev, Minkowski (including
 feature weights), their neighbor aliases, and dense precomputed distances.

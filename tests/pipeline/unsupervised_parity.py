@@ -12,6 +12,7 @@ from sklearn.frozen import FrozenEstimator
 from sklearn.neighbors import KernelDensity, LocalOutlierFactor
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.utils import _metadata_requests
 from sklearn.utils.metadata_routing import process_routing
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,11 +31,13 @@ def main():
         KMeans: "sklearn/cluster/_kmeans.py",
         FrozenEstimator: "sklearn/frozen/_frozen.py",
         is_clusterer: "sklearn/base.py",
+        _metadata_requests: "sklearn/utils/_metadata_requests.py",
     }
     binaries = ["test_pipeline_cluster"]
     expected_cases = {
         "dbscan", "kmeans", "weighted_dbscan_f32", "weighted_dbscan_f64",
         "copy_dbscan_f32", "copy_dbscan_f64",
+        "terminal_dbscan_f32", "terminal_dbscan_f64",
     }
     if not args.cluster_only:
         sources.update({
@@ -96,6 +99,28 @@ def main():
             np.testing.assert_array_equal(native["refit"], refit)
             assert np.any(labels != refit)
             print(f"PASS: nested weighted DBSCAN {suffix} labels and refit exact, max mean error {error:.3g}")
+
+        for dtype, suffix in [(np.float32, "f32"), (np.float64, "f64")]:
+            train = X.astype(dtype)
+            weights = np.zeros(2 * len(train), dtype=dtype)[1::2]
+            weights[8] = 3
+            direct = Pipeline([
+                ("passthrough", "passthrough"),
+                ("dbscan", DBSCAN(eps=0.55, min_samples=2).set_fit_request(sample_weight=True)),
+            ])
+            native = actual[f"terminal_dbscan_{suffix}"]
+            np.testing.assert_array_equal(native["direct"], direct.fit_predict(train, sample_weight=weights))
+            np.testing.assert_array_equal(native["fit"], clone(direct).fit(train, sample_weight=weights)[-1].labels_)
+
+            terminal = clone(direct)
+            terminal[-1].set_fit_request(sample_weight="cluster_weight")
+            nested = make_pipeline(StandardScaler().set_fit_request(sample_weight="scale_weight"), terminal)
+            scale_weights = np.ones(len(train), dtype=dtype)
+            scale_weights[0] = 2
+            labels = nested.fit_predict(train, scale_weight=scale_weights, cluster_weight=weights)
+            np.testing.assert_array_equal(native["nested"], labels)
+            np.testing.assert_array_equal(native["refit"], nested.fit_predict(train))
+            print(f"PASS: DBSCAN {suffix} terminal-only and nested routed labels, fit and refit match exactly")
 
         for dtype, suffix in [(np.float32, "f32"), (np.float64, "f64")]:
             backing = np.full((len(X), 3), 99, dtype=dtype)

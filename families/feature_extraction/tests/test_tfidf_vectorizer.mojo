@@ -107,14 +107,17 @@ def test_byte_documents() raises:
 def test_pipeline() raises:
     var docs: List[String] = ["thé\nthé\ncoffee\n"]
     var vectorizer = TfidfVectorizer[DType.float32](
-        token_pattern="(?m)^thé$|^coffee$", norm=None, use_idf=False,
+        token_pattern="(?m)^(?:|thé|coffee)$", norm=None, use_idf=False,
     )
     var pipeline = TransformerPipeline(
         vectorizer^, Normalizer[DType.float32](norm="l1")
     )
     var result: NDArray[DType.float32] = pipeline.fit_transform(docs)
-    assert_equal(result.unsafe_get(1), Float32(2) / 3)
-    assert_equal(pipeline.transform(docs).unsafe_get(1), result.unsafe_get(1))
+    assert_equal(result.shape, Shape(1, 3))
+    assert_equal(result.unsafe_get(0), 0.25)
+    assert_equal(result.unsafe_get(1), 0.25)
+    assert_equal(result.unsafe_get(2), 0.5)
+    assert_equal(pipeline.transform(docs).unsafe_get(2), result.unsafe_get(2))
 
 
 def main() raises:

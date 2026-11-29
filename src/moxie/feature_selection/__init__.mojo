@@ -29,6 +29,9 @@ from ._least_angle_importance import (
     LassoLarsImportance,
 )
 from ._multitask_importance import MultiTaskElasticNetImportance, MultiTaskLassoImportance
+from ._omp_importance import (
+    OrthogonalMatchingPursuitCVImportance, OrthogonalMatchingPursuitImportance,
+)
 from ._svc_importance import SVCImportance
 from ._logistic_importance import LogisticRegressionImportance
 from ._logistic_cv_importance import LogisticRegressionCVImportance

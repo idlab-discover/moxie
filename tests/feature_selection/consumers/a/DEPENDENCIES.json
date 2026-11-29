@@ -162,6 +162,8 @@
             "LassoLarsCVImportance": "moxie.feature_selection._least_angle_importance",
             "LassoLarsICImportance": "moxie.feature_selection._least_angle_importance",
             "LassoLarsImportance": "moxie.feature_selection._least_angle_importance",
+            "OrthogonalMatchingPursuitCVImportance": "moxie.feature_selection._omp_importance",
+            "OrthogonalMatchingPursuitImportance": "moxie.feature_selection._omp_importance",
             "MultiTaskElasticNetImportance": "moxie.feature_selection._multitask_importance",
             "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",
@@ -312,6 +314,9 @@
         },
         "moxie.feature_selection._model_importance": {
           "file": "src/moxie/feature_selection/_model_importance.mojo"
+        },
+        "moxie.feature_selection._omp_importance": {
+          "file": "src/moxie/feature_selection/_omp_importance.mojo"
         },
         "moxie.feature_selection._mutual_info": {
           "file": "src/moxie/feature_selection/_mutual_info.mojo"
@@ -698,6 +703,9 @@
             "LassoLarsIC": "moxie.linear_model._lasso_lars_ic",
             "LassoLars": "moxie.linear_model._lars_estimator",
             "LeastAngleParams": "moxie.linear_model._lars_estimator",
+            "OMPCV": "moxie.linear_model._omp_cv",
+            "OrthogonalMatchingPursuit": "moxie.linear_model._omp_estimator",
+            "OrthogonalMatchingPursuitCV": "moxie.linear_model._omp_cv",
             "MultiTaskElasticNet": "moxie.linear_model._multitask",
             "MultiTaskLasso": "moxie.linear_model._multitask"
           }
@@ -732,6 +740,15 @@
         },
         "moxie.linear_model._multitask": {
           "file": "src/moxie/linear_model/_multitask.mojo"
+        },
+        "moxie.linear_model._omp": {
+          "file": "src/moxie/linear_model/_omp.mojo"
+        },
+        "moxie.linear_model._omp_cv": {
+          "file": "src/moxie/linear_model/_omp_cv.mojo"
+        },
+        "moxie.linear_model._omp_estimator": {
+          "file": "src/moxie/linear_model/_omp_estimator.mojo"
         },
         "moxie.linear_model._linear_base": {
           "file": "src/moxie/linear_model/_linear_base.mojo"

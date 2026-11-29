@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Dense TF-IDF vectorization of text documents."""
 
+from std.collections import Set
 from std.io import FileHandle
 
 from numojo import NDArray

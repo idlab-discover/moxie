@@ -71,7 +71,9 @@ struct AdditiveChi2SamplerParams(Copyable, Movable):
         return default_sample_interval(self.sample_steps)
 
 
-struct AdditiveChi2Sampler[dtype: DType = DType.float64](KernelFeatureMap, FeatureNamesOut, InputFeatureCount):
+struct AdditiveChi2Sampler[dtype: DType = DType.float64](
+    KernelFeatureMap, Copyable, FeatureNamesOut, InputFeatureCount
+):
     """Approximate feature map for the additive chi-squared kernel (dense input).
 
     Stateless like sklearn: `transform` works without `fit`. `fit` validates

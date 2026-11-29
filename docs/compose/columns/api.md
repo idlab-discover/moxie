@@ -153,6 +153,14 @@ uses a median imputer followed by a union of `RBFSampler` and
 `SkewedChi2Sampler` alongside a dense one-hot branch. The pinned comparison
 checks both levels of feature-name prefixes and output spans exactly.
 
+The [mixed additive chi-squared contract](../../../tests/compose/columns/mixed_additive_chi2.mojo)
+puts `AdditiveChi2Sampler` after median imputation and uses the `"category"`
+selector for a dense one-hot branch. The numeric output retains input-derived
+names such as `num__additivechi2sampler_age_cos1`. Pinned parity checks labeled
+fit and transform, including reordered inputs and unseen categories, with
+exact names and output spans and a `1e-12` absolute and relative tolerance
+for the numeric feature map.
+
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in
 declaration order. Negative `n_jobs` uses logical CPUs, not joblib affinity/quota

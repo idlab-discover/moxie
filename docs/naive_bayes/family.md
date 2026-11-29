@@ -310,6 +310,12 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   probabilities are Float64 in fitted class order. Pass a fitted `FrozenEstimator`
   handle to calibrate on separate data while preserving its fitted state.
   See [the calibration contract](../calibration/family.md#classifier-adapter).
+- For a `StringDomain` classifier, construct
+  `CalibratedStringClassifierCV(GaussianNB[StringDomain](), cv=2)` from
+  `moxie.calibration`. The same constructor accepts the other four classifiers
+  and their fitted `FrozenEstimator` handles. Fit with a rank-one
+  `StringTarget`. Both `predict` and `get_classes()` return `StringTarget`,
+  and the Float64 probability columns follow lexicographic class order.
 
 ## Named dense inputs
 

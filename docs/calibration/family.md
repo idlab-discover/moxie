@@ -187,6 +187,28 @@ preserves that handle. Fitting keeps the base estimator frozen, and
 `ensemble="auto"` fits one pooled calibrator.
 Explicit sample weights affect only the calibration fit for a frozen model.
 
+For a classifier with `StringTarget` labels and ordered classes exposed through
+`ClassifierClasses`, use the typed constructor. This entry point takes the base
+classifier directly and uses the same cross-validation engine.
+
+```mojo
+from moxie.calibration import CalibratedStringClassifierCV
+from moxie.naive_bayes import GaussianNB, StringDomain
+
+var calibrated = CalibratedStringClassifierCV(
+    GaussianNB[StringDomain](), method="sigmoid", cv=2,
+)
+_ = calibrated.fit(X, string_labels)
+var predictions = calibrated.predict(X)
+```
+
+Use rank-one `StringTarget` values. `classes_`, `get_classes()`, and
+`predict(X)` preserve the original strings. Probability columns follow sorted
+class order. The classifier fits on string labels and receives Float32 or
+Float64 features according to its input type. Explicit Float64 sample weights
+work for fit and accuracy scoring. A fitted `FrozenEstimator` can be passed
+directly to the constructor to calibrate on separate data.
+
 `CalibrationEstimator` extends the shared configuration/clone contract. It
 requires `fit(X, y, sample_weight=None)`, `class_labels()`, `response(X)`, and
 `uses_probabilities()`. Its `is_frozen()` defaults to false.
@@ -478,7 +500,7 @@ limits.
 
 ## Limits and validation
 
-Remaining gaps include sparse estimators, typed estimator labels, arbitrary fit
+Remaining gaps include sparse estimators, additional typed label domains, arbitrary fit
 metadata, routing calibration fit weights through parent estimators,
 estimator tags, persistence for other base estimators and Matplotlib
 object interoperability. Temperature ensemble folds with missing training
@@ -508,6 +530,11 @@ calibration and explicit ensembles with sample weights. The Float32 Naive
 Bayes oracle rounds inputs to Float32 and accumulates discrete counts in
 Float64. For GaussianNB it fits with Float32 features and widens the responses
 for calibration.
+The Naive Bayes string-label fixture covers weighted sigmoid and isotonic
+calibration with binary and multiclass targets, parallel folds and frozen
+estimators. Class order, predictions and weighted accuracy compare exactly.
+The probability tolerances are `1e-7` for sigmoid optimizer rounding and
+`1e-12` for isotonic reduction rounding.
 The weighted BernoulliNB cases use a nondefault binarization threshold.
 The weighted CategoricalNB cases use per-feature category minima and query
 categories reserved by those minima that were absent during training.

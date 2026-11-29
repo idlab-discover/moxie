@@ -77,15 +77,24 @@ before any square root. Large shared coordinates can cause cancellation,
 and native reductions can round differently from NumPy and BLAS. The norm
 calculation uses sample-sized scratch space and reads strided input directly.
 
-With Float32 input, Barnes–Hut `sqeuclidean` retains Float64 neighbor
-distances until t-SNE squares them. Barnes–Hut `euclidean` and `l2` do the
-same when sklearn's auto policy selects KDTree, with at most 15 features
-and fewer than `n_samples // 2` requested neighbors. Moxie packs the logical
-rows in Float64 and uses its dense brute-force query in these cases. The
-query snapshots the packed data and breaks equal-distance ties by sample
-index. Wide `euclidean` and `l2` inputs and larger neighborhoods still use
-Float32 neighbor distances before squaring. These choices affect input-space
-probabilities only. They preserve the public input and embedding dtypes.
+Barnes–Hut `euclidean` and `l2` use direct coordinate differences when
+sklearn's auto policy selects KDTree, with at most 15 features and fewer
+than `n_samples // 2` requested neighbors. Moxie packs logical Float32 rows
+in Float64 and uses its dense brute-force query for that case.
+
+For other Barnes–Hut `euclidean` inputs and all `sqeuclidean` inputs,
+Moxie follows sklearn's optimized dense brute-force formula. It ranks
+candidates using squared distances from Float64 row norms and dot
+products, clamping negative roundoff to zero. For `euclidean`, it takes
+the square root of selected distances in the input dtype and squares
+the result in Float64. For `sqeuclidean`, it squares the selected
+distances directly in Float64. Float32 input rows are packed in Float64
+for the query. The scan uses the same formula on strided and contiguous
+inputs. Sklearn can select a different kernel based on array layout and
+runtime configuration. Reduction order and ties at the cutoff can affect
+the probabilities. Moxie's brute `l2` path still uses direct coordinate
+differences and rounds distances to the input dtype before squaring.
+The public input and embedding dtypes are preserved.
 
 With `method="exact"` and `metric="l2"`, use
 `TSNEMetricParams[dtype](squared=True)` to compute squared Euclidean distances
@@ -356,10 +365,11 @@ bounded neighborhood. They cover both dtypes and one or two workers.
 The fits allow absolute errors of `5e-6` in KL divergence and `5e-5` in
 coordinates for Float32 tree and optimizer rounding.
 Barnes–Hut Euclidean-family checks use Float32 inputs with three or sixteen
-features and one or two workers. The widened paths compare probabilities
-with absolute tolerance `5e-12` and relative tolerance `5e-10`. For wide
-Euclidean and `l2` inputs, the tolerances are `5e-8` and `2e-5` because
-sklearn's brute reduction can round before taking the square root.
+features and one or two workers. The probability tolerances are
+`5e-12` absolute and `5e-10` relative, with `5e-8` and `2e-5` for brute
+`l2` because sklearn rounds before taking the square root. The brute
+`euclidean` and `sqeuclidean` checks also cover cancellation on data
+with a large shared coordinate in both input dtypes.
 Fits use the same tolerances as the cosine fits. The native contract checks
 negative sample strides against explicitly packed Float64 rows.
 Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned

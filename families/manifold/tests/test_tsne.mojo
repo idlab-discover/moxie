@@ -4,7 +4,7 @@ from numojo import NDArray, NDArrayStrides, Shape, zeros
 from moxie._random import seed_global_random_state
 from moxie.base import clone
 from moxie.manifold import TSNE, TSNEMetricParams
-from moxie.manifold._t_sne import _squared_distances
+from moxie.manifold._t_sne import _neighbor_probabilities, _squared_distances
 from moxie.neighbors._distance import at
 
 
@@ -876,6 +876,24 @@ def barnes_hut_euclidean_precision_contract() raises:
         assert_equal(model.kl_divergence_, oracle.kl_divergence_)
         assert_equal(model.get_n_features_in(), backwards.shape[1])
     assert_equal(at(backwards, 0, 0), Float64(5))
+
+    var wide = zeros[DType.float32](Shape(6, 16))
+    for i in range(6):
+        wide.unsafe_set(i * 16, Float32(1 << 30))
+        wide.unsafe_set(i * 16 + 1, Float32(39 * i + i * i))
+    var reversed_wide = wide.view_with_layout(Shape(6, 16), NDArrayStrides(-16, 1), 80)
+    var packed_wide = zeros[DType.float32](reversed_wide.shape)
+    for i in range(6):
+        for j in range(16):
+            packed_wide.unsafe_set(i * 16 + j, Float32(at(reversed_wide, i, j)))
+    for metric in ["euclidean", "sqeuclidean"]:
+        var expected = _neighbor_probabilities(packed_wide, metric, None, 1.25)
+        var actual = _neighbor_probabilities(reversed_wide, metric, None, 1.25, n_jobs=2)
+        assert_equal(len(actual), len(expected))
+        for i in range(len(expected)):
+            assert_equal(actual[i][0], expected[i][0])
+            assert_equal(actual[i][1], expected[i][1])
+            assert_equal(actual[i][2], expected[i][2])
 
 
 def weighted_boolean_contract[dtype: DType]() raises:

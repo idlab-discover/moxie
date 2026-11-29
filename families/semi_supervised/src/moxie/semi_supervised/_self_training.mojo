@@ -46,6 +46,10 @@ trait LogProbabilityEstimatorAdapter(ProbabilisticEstimatorAdapter):
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
 
+trait _LogProbabilityAvailability(LogProbabilityPredictor):
+    def has_predict_log_proba(self) raises -> Bool:
+        ...
+
 trait DecisionEstimatorAdapter(ProbabilisticEstimatorAdapter):
     def decision_function(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
@@ -123,7 +127,7 @@ struct SelfTrainingClassifier[
     ClassifierClasses where conforms_to(E, PredictingEstimatorAdapter & ScoringEstimatorAdapter),
     ProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter),
     ProbabilityAvailability where conforms_to(E, PredictingEstimatorAdapter),
-    LogProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter & LogProbabilityEstimatorAdapter),
+    _LogProbabilityAvailability where conforms_to(E, PredictingEstimatorAdapter & LogProbabilityEstimatorAdapter),
     DecisionFunction where conforms_to(E, DecisionEstimatorAdapter),
 ):
     comptime Input = Self.E.Input
@@ -466,6 +470,14 @@ struct SelfTrainingClassifier[
     ) raises -> Float64 where not Self.integer_sentinel and conforms_to(Self.E, ScoringEstimatorAdapter):
         self._check(X)
         return self._score(X, y, rebind[Optional[Self._DenseInput]](sample_weight))
+
+    def has_predict_log_proba(self) raises -> Bool where conforms_to(Self.E, LogProbabilityEstimatorAdapter):
+        """Use the fitted adapter's log-probability capability once fitted."""
+        if self._fitted:
+            return self.estimator_.value().has_predict_log_proba()
+        if self.estimator:
+            return self.estimator.value().has_predict_log_proba()
+        return False
 
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, LogProbabilityEstimatorAdapter):
         self._check(X)

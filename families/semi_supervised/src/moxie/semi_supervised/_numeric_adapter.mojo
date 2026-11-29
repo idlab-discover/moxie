@@ -27,6 +27,7 @@ from ._self_training import (
     DecisionEstimatorAdapter,
     LogProbabilityEstimatorAdapter,
     PredictingEstimatorAdapter,
+    _LogProbabilityAvailability,
 )
 
 
@@ -333,10 +334,10 @@ struct ClassifierAdapter[
     def has_predict_log_proba(self) raises -> Bool where conforms_to(
         Self.E, LogProbabilityPredictor
     ):
-        comptime if conforms_to(Self.E, ProbabilityAvailability):
-            return self.estimator.has_predict_proba()
+        comptime if conforms_to(Self.E, _LogProbabilityAvailability):
+            return self.estimator.has_predict_log_proba()
         else:
-            return True
+            return Self._native_probability_check(self.estimator)
 
     def predict_log_proba(
         self, X: Self.Input

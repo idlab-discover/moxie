@@ -185,6 +185,12 @@ def wide_weight_classes(base: WideWeightClassifier) raises -> WideWeightClassifi
 def unscored_classes(base: UnscoredClassifier[]) raises -> UnscoredClassifier[].Target:
     return base.model.get_classes()
 
+def unscored_proba(base: UnscoredClassifier[], X: UnscoredClassifier[].Input) raises -> UnscoredClassifier[].Probabilities:
+    return base.predict_proba(X)
+
+def unscored_proba_disabled(base: UnscoredClassifier[]) -> Bool:
+    return False
+
 comptime UnscoredSelfTraining = SelfTrainingClassifier[NumericClassifierAdapter[UnscoredClassifier[]]]
 
 def unscored_training_classes(base: UnscoredSelfTraining) raises -> UnscoredSelfTraining.Target:
@@ -261,6 +267,15 @@ def unscored_classifier_cases(training, graph):
 
         def predict(self, X):
             return self.model_.predict(X)
+
+    class LogOnlyClassifier(UnscoredClassifier):
+        @available_if(lambda self: False)
+        def predict_proba(self, X):
+            return self.model_.predict_proba(X)
+
+        @available_if(lambda self: hasattr(self, 'model_'))
+        def predict_log_proba(self, X):
+            return np.log(self.model_.predict_proba(X))
 
     X = np.array([[-2.], [-1.9], [-1.8], [1.8], [1.9], [2.]])
     query = np.array([[-1.5], [-0.2], [0.2], [1.5]])
@@ -343,6 +358,7 @@ def unscored_classifier_cases(training, graph):
     ]
     yield name, '\n'.join(lines)
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
+    yield nested_log_only_case(training, LogOnlyClassifier, X, query, targets)
     yield probability_only_classifier_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets)
     yield nested_float32_probability_case(training, ProbabilityOnlyClassifier, X, query, targets, refit_targets)
     yield float64_score_weight_case(training, graph, X, query, targets)
@@ -524,6 +540,47 @@ def nested_unscored_classifier_case(training, base, X, query, targets):
         f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
     ]
     lines += check_array('pipe.predict_proba(query)', model.predict_proba(query), 2e-9)
+    return name, '\n'.join(lines)
+
+
+def nested_log_only_case(training, base, X, query, targets):
+    inner = training.SelfTrainingClassifier(base(), max_iter=0)
+    model = training.SelfTrainingClassifier(inner, max_iter=0)
+    assert not hasattr(model, 'predict_log_proba')
+    model.fit(X, targets)
+    assert not hasattr(model, 'predict_proba')
+    assert hasattr(model, 'predict_log_proba')
+    assert not hasattr(sklearn.base.clone(model), 'predict_log_proba')
+    name = 'nested_self_training_with_only_log_probabilities'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    lines += [
+        '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0), True)',
+        '    var base = NumericClassifierAdapter(',
+        '        estimator^, unscored_classes, unscored_proba,',
+        '        has_predict_proba=unscored_proba_disabled,',
+        '    )',
+        '    var inner = UnscoredSelfTraining(base^, max_iter=0)',
+        '    var nested = NumericClassifierAdapter(inner^, unscored_training_classes)',
+        '    var model = SelfTrainingClassifier(nested^, max_iter=0)',
+        '    assert_equal(model.has_predict_log_proba(), False)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = model.predict_log_proba(query)',
+        f'    _ = model.fit(X, {ints(targets)})',
+        '    assert_equal(model.has_predict_proba(), False)',
+        '    assert_true(model.has_predict_log_proba())',
+        '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
+        '        _ = model.predict_proba(query)',
+    ]
+    lines += check_array('model.predict_log_proba(query)', model.predict_log_proba(query), 2e-9)
+    lines += [
+        '    var cloned = model.__sklearn_clone__()',
+        '    assert_equal(cloned.has_predict_log_proba(), False)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = cloned.predict_log_proba(query)',
+        f'    _ = cloned.fit(X, {ints(targets)})',
+        '    assert_true(cloned.has_predict_log_proba())',
+    ]
+    lines += check_array('cloned.predict_log_proba(query)', model.predict_log_proba(query), 2e-9)
     return name, '\n'.join(lines)
 
 
@@ -1436,9 +1493,11 @@ def svc_probability_availability_cases(training, svc):
             '    comptime Model = SelfTrainingClassifier[type_of(enabled), integer_sentinel=True]',
             '    var missing = Model()',
             '    assert_equal(missing.has_predict_proba(), False)',
+            '    assert_equal(missing.has_predict_log_proba(), False)',
             '    var model = Model(enabled^, max_iter=0)',
             '    var pipe = make_pipeline(StandardScaler(), model^)',
             '    assert_true(pipe.has_predict_proba())',
+            '    assert_true(pipe.estimator.has_predict_log_proba())',
             '    with assert_raises(contains="NotFittedError"):',
             '        _ = pipe.predict_proba(X)',
             '    with assert_raises(contains="NotFittedError"):',
@@ -1450,14 +1509,17 @@ def svc_probability_availability_cases(training, svc):
             '    params.estimator = disabled^',
             '    _ = pipe.estimator.set_params(params)',
             '    assert_true(pipe.has_predict_proba())',
+            '    assert_true(pipe.estimator.has_predict_log_proba())',
             '    var cloned = pipe.__sklearn_clone__()',
             '    assert_equal(cloned.has_predict_proba(), False)',
+            '    assert_equal(cloned.estimator.has_predict_log_proba(), False)',
         ]
         lines += check_array('pipe.predict_proba(X)', fitted_probabilities, DIRECT_SVC_TOLERANCE)
         lines += check_array('pipe.predict_log_proba(X)', fitted_log_probabilities, DIRECT_SVC_TOLERANCE)
         lines += [
             '    _ = pipe.fit(X, labels)',
             '    assert_equal(pipe.has_predict_proba(), False)',
+            '    assert_equal(pipe.estimator.has_predict_log_proba(), False)',
             '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
             '        _ = pipe.predict_proba(X)',
             '    with assert_raises(contains="fitted estimator does not expose predict_log_proba"):',

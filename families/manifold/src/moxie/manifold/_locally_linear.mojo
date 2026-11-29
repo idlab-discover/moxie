@@ -9,6 +9,7 @@ from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie.manifold._base import OutOfSampleEmbedding
 from moxie.manifold._lle_reconstruction import Matrix, barycenter, reconstruction_operator
 from moxie.manifold._plumbing import validate_matrix
+from moxie.neighbors._contracts import DenseMetric
 from moxie.neighbors._distance import at
 from moxie.neighbors._unsupervised import NearestNeighbors
 
@@ -39,6 +40,8 @@ struct LocallyLinearEmbeddingParams(Copyable, Movable):
     var n_jobs: Optional[Int]
 
     def _validate(self, samples: Int, features: Int) raises:
+        if self.n_jobs.or_else(1) == 0:
+            raise Error("ValueError: n_jobs cannot be zero")
         if self.n_neighbors < 1 or self.n_neighbors >= samples:
             raise Error("ValueError: expected 1 <= n_neighbors < n_samples")
         if self.n_components < 1 or self.n_components > features:
@@ -106,6 +109,26 @@ def _smallest_embedding(operator: Matrix, dimensions: Int) raises -> LocallyLine
         for d in range(dimensions):
             embedding.unsafe_set(i * dimensions + d, at(vectors, i, selected[d].index))
     return LocallyLinearEmbeddingResult(embedding^, error)
+
+
+def _embed_training[dtype: DType, M: DenseMetric & Deinitable](
+    nbrs: NearestNeighbors[dtype, M], samples: NDArray[dtype],
+    training: Matrix, params: LocallyLinearEmbeddingParams,
+) raises -> LocallyLinearEmbeddingResult:
+    var k = params.n_neighbors
+    var n = samples.shape[0]
+    # The reference queries explicit rows and drops the first result, even
+    # when that result is a coincident point rather than the query itself.
+    var nearest = nbrs.kneighbors(samples, n_neighbors=k + 1, return_distance=False)
+    var neighbors = List[Int](capacity=n * k)
+    for row in range(n):
+        for j in range(1, k + 1):
+            neighbors.append(Int(nearest.indices.unsafe_get(row * (k + 1) + j)))
+    var operator = reconstruction_operator(
+        training, Span(neighbors), k, params.n_components, params.method,
+        params.reg, params.hessian_tol, params.modified_tol,
+    )
+    return _smallest_embedding(operator, params.n_components)
 
 
 struct LocallyLinearEmbedding[dtype: DType = DType.float64](
@@ -228,18 +251,7 @@ struct LocallyLinearEmbedding[dtype: DType = DType.float64](
             k, algorithm=params.neighbors_algorithm, n_jobs=params.n_jobs,
         )
         _ = nbrs.fit(training)
-        # Match the explicit sklearn query and drop its first result, including
-        # sklearn's convention for a training point with coincident neighbors.
-        var nearest = nbrs.kneighbors(training, n_neighbors=k + 1, return_distance=False)
-        var neighbors = List[Int](capacity=n * k)
-        for row in range(n):
-            for j in range(1, k + 1):
-                neighbors.append(Int(nearest.indices.unsafe_get(row * (k + 1) + j)))
-        var operator = reconstruction_operator(
-            training, Span(neighbors), k, params.n_components, params.method,
-            params.reg, params.hessian_tol, params.modified_tol,
-        )
-        var result = _smallest_embedding(operator, params.n_components)
+        var result = _embed_training(nbrs, training, training, params)
 
         var error = result.reconstruction_error
         var embedding = result^._take_embedding()
@@ -300,3 +312,31 @@ def locally_linear_embedding[dtype: DType](
     )
     var embedding = model.fit_transform(X)
     return LocallyLinearEmbeddingResult(embedding^, model.reconstruction_error_)
+
+
+def locally_linear_embedding[dtype: DType, M: DenseMetric & Deinitable](
+    X: NearestNeighbors[dtype, M], *, n_neighbors: Int, n_components: Int,
+    reg: Float64 = 0.001, eigen_solver: String = "auto", tol: Float64 = 1e-6,
+    max_iter: Int = 100, method: String = "standard", hessian_tol: Float64 = 1e-4,
+    modified_tol: Float64 = 1e-12, random_state: Optional[Int] = None,
+    n_jobs: Optional[Int] = None,
+) raises -> LocallyLinearEmbeddingResult:
+    """Compute LLE from a fitted dense neighbor index."""
+    var algorithm = X.fitted_algorithm()
+    var samples = X.fitted_samples()
+    validate_matrix(samples)
+    var params = LocallyLinearEmbeddingParams(
+        n_neighbors, n_components, reg, eigen_solver.copy(), tol, max_iter,
+        method.copy(), hessian_tol, modified_tol, algorithm.copy(), random_state, n_jobs,
+    )
+    params._validate(samples.shape[0], samples.shape[1])
+    var training = _float64_snapshot(samples)
+    if algorithm == "brute":
+        # Sklearn inherits the fitted backend and rows, but its functional
+        # wrapper uses its own default Euclidean metric for brute-force queries.
+        var euclidean = NearestNeighbors[dtype](
+            n_neighbors + 1, algorithm=algorithm, n_jobs=n_jobs,
+        )
+        _ = euclidean.fit(samples)
+        return _embed_training(euclidean, samples, training, params)
+    return _embed_training(X, samples, training, params)

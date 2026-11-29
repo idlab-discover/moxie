@@ -1,6 +1,6 @@
 # Dense locally linear embedding
 
-`LocallyLinearEmbedding` and the array entry point `locally_linear_embedding`
+`LocallyLinearEmbedding` and the function `locally_linear_embedding`
 implement standard LLE, modified LLE, Hessian LLE, and local tangent space
 alignment. Fit learns `embedding_`, `reconstruction_error_`, `n_features_in_`,
 and `nbrs_`. Transform projects each new row using its barycenter weights
@@ -20,16 +20,25 @@ print(result.reconstruction_error)
 The estimator accepts Float32 and Float64 NDArrays, including strided views.
 It owns a Float64 training snapshot and returns Float64 coordinates and
 reconstruction error, like sklearn's estimator. The function accepts an NDArray
-and returns a `LocallyLinearEmbeddingResult` with named fields `embedding` and
-`reconstruction_error`. It also computes in Float64, including when sklearn's
-functional standard LLE uses Float32. The function uses the default Euclidean
-neighbors search. `get_params` and `set_params` use a typed
+or a fitted `NearestNeighbors` and returns a `LocallyLinearEmbeddingResult`
+with named fields `embedding` and `reconstruction_error`. It also computes
+the reconstruction and eigendecomposition in Float64, including when
+sklearn's functional standard LLE uses Float32. The array overload uses
+the default Euclidean neighbors search. `get_params` and `set_params` use a typed
 `LocallyLinearEmbeddingParams` record, with named updates also available.
 Cloning starts a fresh estimator. Failed fits preserve the previous learned state.
 Transform keeps the fitted output width until the next successful fit. It uses
 the current `n_neighbors` and `reg` settings. `n_jobs` is forwarded to
 NearestNeighbors, whose dense query currently runs serially.
 `set_output` supports the default native array output.
+
+Pass a fitted dense `NearestNeighbors` directly to reuse its training rows
+and fitted tree. As in sklearn, KDTree and BallTree queries retain the
+tree's fitted metric, and the brute-force path searches those rows with
+Euclidean distance. The function's `n_neighbors` controls the query width,
+and the supplied index is unchanged. The function takes an independent
+copy of the fitted rows and requires finite features for barycenter
+reconstruction. An unfitted index raises `NotFittedError`.
 
 Both `dense` and `auto` select the symmetric dense eigensolver at every sample
 count. Sklearn's `auto` can select ARPACK above 200 samples. Explicit `arpack`
@@ -77,7 +86,10 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
 Parity uses scikit-learn revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
 It compares the estimator and function, reconstruction error, and held-out
 coordinates for every method, including neighborhoods narrower and wider than
-the input feature count. It checks a Hessian null-space degeneracy against the
+the input feature count. Prefitted comparisons cover both input dtypes and all
+four methods with a non-Euclidean metric on each fitted backend. The checks
+align coordinate signs and use the same dtype-specific tolerances as the
+array overload. The harness checks a Hessian null-space degeneracy against the
 sklearn reconstruction operator and checks a classifier pipeline. The parity script
 aligns coordinate signs and allows larger tolerances for sklearn's Float32
 functional fit and Float32 transform weights. The focused digits notebook

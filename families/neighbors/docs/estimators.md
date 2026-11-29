@@ -22,6 +22,10 @@ lexicographic order. Predictions preserve target storage and dtype. Probabilitie
 are Float64. Regression accumulates in Float64.
 
 `fit(X, y)` snapshots inputs; failed validation preserves the preceding fit.
+`NearestNeighbors.fitted_samples()` returns an independent copy of the
+training rows in fitted order. `fitted_algorithm()` returns the selected
+backend (`brute`, `kd_tree`, or `ball_tree`). Both methods require a
+successful fit and describe that fit after parameter-only updates.
 `clone(model)` returns an unfitted independent configuration. For
 `KNeighborsRegressor`, `model.copy()` also preserves the fitted query state
 and target snapshot for use in compositions such as

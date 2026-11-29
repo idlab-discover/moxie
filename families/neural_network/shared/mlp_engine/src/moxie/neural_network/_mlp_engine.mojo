@@ -423,16 +423,24 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         layer_norms.append(layer_norm)
         gradients.coefs[layer] = grad^
 
-        # For a single output, NumPy sums the contiguous sample axis in
-        # pairwise order in the delta dtype.
-        if delta.shape[1] == 1:
+        ref bias_grad = gradients.intercepts[layer]
+        var width = delta.shape[1]
+        if width == 1:
             var total = Scalar[dtype](0) + _sum_contiguous(delta, 0, delta.shape[0])
-            gradients.intercepts[layer].unsafe_set(0, total / normalizer.cast[dtype]())
+            bias_grad.unsafe_set(0, total / normalizer.cast[dtype]())
+        elif layer == last:
+            # The output residuals are row-major, so NumPy reduces each
+            # strided column in sample order in the delta dtype.
+            for row in range(delta.shape[0]):
+                for j in range(width):
+                    bias_grad.unsafe_set(j, bias_grad.unsafe_get(j) + delta.unsafe_get(row * width + j))
+            for j in range(width):
+                bias_grad.unsafe_set(j, bias_grad.unsafe_get(j) / normalizer.cast[dtype]())
         else:
-            var bias_grad = sum_axis2d(delta, 0)
-            for j in range(bias_grad.size):
-                bias_grad.unsafe_set(j, (Float64(bias_grad.unsafe_get(j)) / normalizer).cast[dtype]())
-            gradients.intercepts[layer] = bias_grad^
+            var hidden_bias_grad = sum_axis2d(delta, 0)
+            for j in range(width):
+                hidden_bias_grad.unsafe_set(j, (Float64(hidden_bias_grad.unsafe_get(j)) / normalizer).cast[dtype]())
+            bias_grad = hidden_bias_grad^
         if layer > 0:
             delta = delta @ transpose(coefs)
             _hidden_derivative(delta, activations[layer - 1], hidden_activation)

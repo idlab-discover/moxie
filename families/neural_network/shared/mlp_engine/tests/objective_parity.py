@@ -80,20 +80,20 @@ def expected_case(reference, hidden, kind, dtype):
         yield reference["_pack"](coefs, biases)
 
 
-def expected_bias_gradients(reference, rows, dtype):
+def expected_bias_gradients(reference, rows, width, dtype):
     exponent = 24 if dtype == np.float32 else 53
     large = 2**exponent
     residuals = np.array([large, 1, -large, 1], dtype=dtype)
     row = np.arange(rows)
-    delta = residuals[row % 4].reshape(rows, 1)
+    delta = residuals[(row[:, None] + np.arange(width)) % 4]
     weights = (1 + row % 2).astype(dtype)
     X = np.zeros((rows, 1), dtype=dtype)
-    model = SimpleNamespace(alpha=0, coefs_=[np.zeros((1, 1), dtype=dtype)])
+    model = SimpleNamespace(alpha=0, coefs_=[np.zeros((1, width), dtype=dtype)])
     biases = []
     for deltas, divisor in ((delta, rows), (delta * weights[:, None], weights.sum())):
         intercept_grads = [None]
         reference["_compute_loss_grad"](model, 0, divisor, [X], [deltas], [None], intercept_grads)
-        biases.append(intercept_grads[0][0])
+        biases.extend(intercept_grads[0])
     return biases
 
 
@@ -251,15 +251,16 @@ def main():
                 actual[offset:offset + 2], expected, err_msg=f"binary loss, {dtype=}, {rows=}",
             )
             offset += 2
-    for dtype in (np.float64, np.float32):
-        for rows in (7, 8, 127, 128, 129, 173):
-            expected = expected_bias_gradients(reference, rows, dtype)
-            end = offset + len(expected)
-            np.testing.assert_array_equal(
-                actual[offset:end].astype(dtype), expected,
-                err_msg=f"single-output bias gradient, {dtype=}, {rows=}",
-            )
-            offset = end
+    for width in (1, 2, 3):
+        for dtype in (np.float64, np.float32):
+            for rows in (7, 8, 127, 128, 129, 173):
+                expected = expected_bias_gradients(reference, rows, width, dtype)
+                end = offset + len(expected)
+                np.testing.assert_array_equal(
+                    actual[offset:end].astype(dtype), expected,
+                    err_msg=f"bias gradient, {dtype=}, {rows=}, {width=}",
+                )
+                offset = end
     for dtype in (np.float64, np.float32):
         for rows, width in ((7, 1), (8, 1), (129, 1), (129, 3), (17, 9)):
             row, col = np.ogrid[:rows, :width]
@@ -316,7 +317,7 @@ def main():
     print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")
     print("PASS 24 single-output binary loss reduction cases against pinned sklearn")
-    print("PASS 24 single-output Float32 and Float64 bias gradient reductions against pinned sklearn")
+    print("PASS 72 weighted and unweighted Float32 and Float64 bias gradient reductions against pinned sklearn")
     print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
     print("PASS 8 Float32 and Float64 per-layer regularized loss reductions against pinned sklearn")
     print("PASS 20 weighted objectives and 2 zero-sum cases against pinned sklearn")

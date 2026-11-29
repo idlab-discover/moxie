@@ -72,10 +72,12 @@ offset and cover widths on both sides of the eight-element and 128-element
 reduction boundaries. The chosen numerator is one, isolating denominator
 rounding from differences in the exponential implementations.
 
-Single-output bias gradients sum residuals in the working dtype using NumPy's
-contiguous pairwise order. Twenty-four exact comparisons with the pinned
-sklearn gradient cover cancellation, pairwise block boundaries, and weighted
-and unweighted batches in both dtypes.
+Output-layer bias gradients sum and normalize residuals in the working dtype.
+A single output uses NumPy's contiguous pairwise order, and multiple outputs
+accumulate each column in sample order. Seventy-two exact comparisons with
+pinned sklearn cover cancellation, pairwise block boundaries, one to three
+outputs, and weighted and unweighted batches in both dtypes. Hidden layers
+with multiple units use a Float64 accumulator.
 
 L-BFGS parity compares 76 fixtures using SciPy 1.18.1 from the root lock.
 Absolute and relative tolerances for loss and predictions are 3e-6 in

@@ -346,7 +346,10 @@ def check_mutable_prefix_output(output):
     pls = _module('sklearn.cross_decomposition._da_pinned_pls', paths[0]).PLSRegression
     frozen = _module('sklearn.frozen._da_pinned_frozen', paths[1]).FrozenEstimator
     projections = defaultdict(list)
-    projection_methods = ('mutable_prefix_output', 'mutable_prefix_table')
+    projection_methods = (
+        'mutable_prefix_output', 'mutable_prefix_table',
+        'first_mutable_prefix_output', 'first_mutable_prefix_table',
+    )
     for line in output.splitlines():
         method, _, record = line.partition(' ')
         if method in projection_methods:
@@ -372,15 +375,19 @@ def check_mutable_prefix_output(output):
                 table = pipe.transform(query, scale_copy=True, pls_copy=copy)
                 assert table.columns.tolist() == ['lineardiscriminantanalysis0']
                 expected = table.to_numpy().ravel()
+                first_table = tail.transform(query.copy(), pls_copy=copy)
+                assert first_table.columns.tolist() == table.columns.tolist()
+                expected_first = first_table.to_numpy().ravel()
                 for method in projection_methods:
                     actual = np.asarray(projections[method, dtype.__name__, int(copy)])
+                    reference = expected_first if method.startswith('first_') else expected
                     # The sign of the single LDA singular vector can differ across solvers.
-                    if np.dot(actual, expected) < 0:
+                    if np.dot(actual, reference) < 0:
                         actual = -actual
-                    np.testing.assert_allclose(actual, expected, rtol=tolerance, atol=tolerance,
+                    np.testing.assert_allclose(actual, reference, rtol=tolerance, atol=tolerance,
                                                err_msg=f'{method} {dtype.__name__} copy={copy}')
                 np.testing.assert_array_equal(query, X[45:])
-    print('PASS: pinned sklearn scaler → frozen PLS → LDA output and table copy routing, eight comparisons')
+    print('PASS: pinned sklearn frozen PLS → LDA output and table copy routing, sixteen comparisons')
 
 
 def check_pipeline_routed_inference(output, *, nested=False):

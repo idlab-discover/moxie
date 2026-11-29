@@ -6,7 +6,8 @@ from moxie.base import (
     FitTransformer, SupervisedEstimator, WeightedIncrementalClassifier,
     WeightedUnsupervisedEstimator, clone,
 )
-from moxie.cross_decomposition import PLSRegression
+from moxie.compose import ColumnTable
+from moxie.cross_decomposition import PLSRegression, TableProjection
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
 from moxie.isotonic import IsotonicRegression
@@ -22,9 +23,9 @@ from moxie.metadata_routing import (
     TransformCopyRequestProvider,
 )
 from moxie.naive_bayes import GaussianNB
-from moxie.pipeline import Passthrough, Pipeline, make_pipeline
+from moxie.pipeline import Passthrough, Pipeline, TransformerPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
-from numojo import NDArray, array
+from numojo import NDArray, NDArrayStrides, Shape, array
 
 
 def consume_requests[M: FitScoreMetadataRequestProvider](model: M):
@@ -232,6 +233,36 @@ def check_mutable_transform_request() raises:
     print("nested_mutable_prefix_predictions", predictions[0], predictions[1])
     print("nested_mutable_prefix_score", score)
 
+    var first = predictor.estimator.predict(pipeline_query, metadata=metadata).tolist()
+    assert_equal(first, predictor.estimator.predict(pipeline_query).tolist())
+    assert_equal(first, predictor.estimator.predict(
+        pipeline_query, metadata={alias_name: True},
+    ).tolist())
+    var first_weights: Dict[String, NDArray[DType.float64]] = {
+        "validation_weight": array[DType.float64]([1.0, 3.0], [2]),
+    }
+    var first_score = predictor.estimator.score(
+        pipeline_query, expected, copy_metadata=metadata, metadata=first_weights,
+    )
+    assert_equal(first_score, predictor.estimator.score(
+        pipeline_query, expected, metadata=first_weights,
+    ))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = predictor.estimator.predict(
+            pipeline_query, metadata={alias_name: False, "extra": True},
+        )
+    var first_input = pipeline_query.tolist()
+    assert_equal(first_input, [2.0, 6.0])
+    print("first_mutable_prefix_predictions", first[0], first[1])
+    print("first_mutable_prefix_score", first_score)
+    print("first_mutable_prefix_input", first_input[0], first_input[1])
+
+    var first_projection = make_pipeline(clone(nested), clone(frozen))
+    var first_scores = first_projection.transform(pipeline_query, metadata=metadata).tolist()
+    assert_equal(first_scores, first_projection.transform(pipeline_query).tolist())
+    assert_equal(pipeline_query.tolist(), first_input)
+    print("first_mutable_prefix_scores", first_scores[0], first_scores[1])
+
     # Fit the classifier separately because PLS and LDA use different target types.
     var classifier_scaler = StandardScaler(with_std=False)
     _ = classifier_scaler.fit(X)
@@ -262,6 +293,46 @@ def check_mutable_transform_request() raises:
     print("nested_mutable_prefix_log_probability",
           log_probabilities[0], log_probabilities[1], log_probabilities[2], log_probabilities[3])
     print("nested_mutable_prefix_decision", decisions[0], decisions[1])
+
+    var first_probability = classifier.estimator.predict_proba(
+        classification_query, metadata=metadata,
+    ).tolist()
+    var first_log_probability = classifier.estimator.predict_log_proba(
+        classification_query, metadata=metadata,
+    ).tolist()
+    var first_decision = classifier.estimator.decision_function(
+        classification_query, metadata=metadata,
+    ).tolist()
+    assert_equal(first_probability, classifier.estimator.predict_proba(classification_query).tolist())
+    assert_equal(first_log_probability, classifier.estimator.predict_log_proba(classification_query).tolist())
+    assert_equal(first_decision, classifier.estimator.decision_function(classification_query).tolist())
+    assert_equal(classification_query.tolist(), [3.5, 4.5])
+    print("first_mutable_prefix_probability",
+          first_probability[0], first_probability[1], first_probability[2], first_probability[3])
+    print("first_mutable_prefix_log_probability",
+          first_log_probability[0], first_log_probability[1], first_log_probability[2], first_log_probability[3])
+    print("first_mutable_prefix_decision", first_decision[0], first_decision[1])
+
+
+def check_first_mutable_transform_view[dtype: DType](observation: String) raises:
+    var X = array[dtype]([1, 3, 5, 7], [4, 1])
+    var y = array[dtype]([5, 11, 17, 23], [4])
+    var model = PLSRegression[dtype](1, scale=False)
+    _ = model.set_transform_request(copy="projection_copy").fit(X, y)
+    var pipe = TransformerPipeline(
+        FrozenEstimator(TableProjection(model^)),
+        Passthrough[ColumnTable[DType.float64], NDArray[dtype]](),
+    )
+    var backing = array[dtype]([99, 2, 99, 6], [2, 2])
+    var query = backing.view_with_layout(Shape(2, 1), NDArrayStrides(-2, 1), 3)
+    var projected = pipe.transform(query, metadata={"projection_copy": False})
+    var copied = pipe.transform(query, metadata={"projection_copy": True})
+    var ordinary = pipe.transform(query)
+    var scores = projected.values().tolist()
+    assert_equal(scores, copied.values().tolist())
+    assert_equal(scores, ordinary.values().tolist())
+    assert_equal(backing.tolist(), [99, 2, 99, 6])
+    print(observation, scores[0], scores[1])
 
 
 def check_inverse_transform_request() raises:
@@ -523,6 +594,8 @@ def main() raises:
     check_routed_fit_weight()
     check_transform_request()
     check_mutable_transform_request()
+    check_first_mutable_transform_view[DType.float32]("first_mutable_view_float32_scores")
+    check_first_mutable_transform_view[DType.float64]("first_mutable_view_float64_scores")
     check_inverse_transform_request()
     check_predict_request()
     check_pipeline_predict_request()

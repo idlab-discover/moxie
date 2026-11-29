@@ -193,6 +193,32 @@ def main():
         projection_copy_observations["nested_mutable_prefix_predictions"] = predictions
         projection_copy_observations["nested_mutable_prefix_score"] = [score]
 
+        first_query = query.copy()
+        first_predictor = predictor[1]
+        predictions = first_predictor.predict(first_query, **copy_metadata)
+        np.testing.assert_array_equal(first_query.ravel(), [-2.0, 2.0])
+        score = first_predictor.score(
+            query.copy(), [7.0, 17.0], sample_weight=[1.0, 3.0], **copy_metadata
+        )
+        first_projection = reference_pipeline.make_pipeline(
+            clone(nested_projection), clone(frozen_projection)
+        )
+        scores = first_projection.transform(query.copy(), **copy_metadata)
+        projection_copy_observations["first_mutable_prefix_predictions"] = predictions
+        projection_copy_observations["first_mutable_prefix_score"] = [score]
+        projection_copy_observations["first_mutable_prefix_scores"] = scores.ravel()
+        # Mojo borrows the entry array immutably and makes its own workspace.
+        projection_copy_observations["first_mutable_prefix_input"] = query.ravel().copy()
+        for dtype in (np.float32, np.float64):
+            pls = PLSRegression(n_components=1, scale=False)
+            pls.set_transform_request(copy=projection_alias)
+            pls.fit(features.astype(dtype), targets.astype(dtype))
+            pipeline = reference_pipeline.make_pipeline(Frozen(pls), "passthrough")
+            backing = np.array([[99, 2], [99, 6]], dtype=dtype)
+            result = pipeline.transform(backing[::-1, 1:], **copy_metadata)
+            key = f"first_mutable_view_{np.dtype(dtype).name}_scores"
+            projection_copy_observations[key] = result.ravel()
+
         classifier = reference_pipeline.make_pipeline(
             FitOnlyScaler(with_std=False),
             reference_pipeline.make_pipeline(clone(nested_projection), LDA()),
@@ -209,6 +235,11 @@ def main():
                 result, infer(classification_query, **{projection_alias: True})
             )
             projection_copy_observations[f"nested_mutable_prefix_{key}"] = result.ravel()
+            first_query = classification_query.copy()
+            infer_first = getattr(classifier[1], method)
+            result = infer_first(first_query, **copy_metadata)
+            np.testing.assert_array_equal(first_query.ravel(), [-0.5, 0.5])
+            projection_copy_observations[f"first_mutable_prefix_{key}"] = result.ravel()
         np.testing.assert_array_equal(classification_query.ravel(), [3.5, 4.5])
 
         model = PLSRegression(n_components=1).set_predict_request(copy="predict_copy")

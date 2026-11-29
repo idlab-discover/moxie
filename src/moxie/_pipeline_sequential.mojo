@@ -368,6 +368,10 @@ def _resolve_copy_request(
     return False
 
 
+def _has_independent_dense_copy[Input: AnyType]() -> Bool:
+    return Input == NDArray[DType.float32] or Input == NDArray[DType.float64]
+
+
 def _resolve_projection_step[Step: TransformerMixin, //, mutable_input: Bool = False](
     step: Step, metadata: Dict[String, Bool], mut accepted: Set[String],
     mut requests: List[Optional[Bool]],
@@ -378,7 +382,9 @@ def _resolve_projection_step[Step: TransformerMixin, //, mutable_input: Bool = F
         return _resolve_copy_request(
             step.get_transform_request(), metadata, accepted, requests,
         )
-    elif mutable_input and conforms_to(Step, MutableTransformCopyRequestProvider):
+    elif conforms_to(Step, MutableTransformCopyRequestProvider) and (
+        mutable_input or _has_independent_dense_copy[Step.Input]()
+    ):
         return _resolve_copy_request(
             step.get_transform_request(), metadata, accepted, requests,
         )
@@ -397,6 +403,18 @@ def _project_step_with_copy[Step: TransformerMixin](
         index += 1
         if copy:
             return step.transform(X, copy=copy)
+    elif conforms_to(Step, MutableTransformCopyRequestProvider) and (
+        _has_independent_dense_copy[Step.Input]()
+    ):
+        var copy = requests[index]
+        index += 1
+        if copy:
+            comptime dtype = (
+                DType.float32 if Step.Input == NDArray[DType.float32] else DType.float64
+            )
+            # The public entry point borrows X, so only the workspace can be mutated.
+            var workspace = rebind[NDArray[dtype]](X).copy()
+            return step.transform(rebind[Step.Input](workspace), copy=copy)
     return step.transform(X)
 
 

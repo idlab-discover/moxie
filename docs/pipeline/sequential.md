@@ -699,11 +699,12 @@ For `transform`, either step can be a nested pipeline. In both `Pipeline` and
 `TransformerPipeline`, steps that receive a pipeline intermediate can request
 a copy flag through `MutableTransformCopyRequestProvider`. For example, a
 frozen PLS regressor following StandardScaler can use `copy=False` on the
-scaled array, including when PLS is the first step of a nested tail. The
-outermost pipeline borrows its input immutably, so the first transform must
-implement `TransformCopyRequestProvider` to accept a routed copy flag for
-that input. If a custom prefix returns a shared view, mutating that
-intermediate can also change the shared data.
+scaled array, including when PLS is the first step of a nested tail. For a
+first step that only implements the mutable provider, the pipeline can route
+an explicit flag on a Float32 or Float64 NDArray by making an independent
+workspace. Without a flag for that step, the pipeline calls its ordinary
+transform. A mutable step can change the storage of an intermediate when a
+custom prefix returns a shared view.
 Both `transform_table` and `transform_output` route copy flags through nested
 transformer prefixes and prefixes of nested supervised pipelines. A nested
 step that receives an intermediate supports the mutable copy provider. For
@@ -748,9 +749,11 @@ contract allows `copy=False`.
 `decision_function` also route requests to mutable transformers that receive
 an intermediate from a preceding step. For example, a frozen
 PLSRegression at the start of a nested final pipeline can center the result
-returned by an outer StandardScaler in place. The public methods borrow the
-caller's input, so routing to the first transform requires that transform to
-implement the borrowed copy provider.
+returned by an outer StandardScaler in place. These methods also route
+requests to a mutable-only first step on a Float32 or Float64 NDArray. They
+pass the flag on the independent workspace and preserve the caller's array.
+In scikit-learn a first transformer can modify the caller's array when
+passed `copy=False`.
 
 `predict_proba`, `predict_log_proba` and `decision_function` also take the
 Boolean metadata dictionary when the final estimator supports the method.

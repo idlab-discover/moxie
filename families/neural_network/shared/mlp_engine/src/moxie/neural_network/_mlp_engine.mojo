@@ -254,10 +254,12 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
             elif loss == "poisson":
                 if target < 0:
                     raise Error("ValueError: Poisson targets must be nonnegative")
-                contribution = Float64(residual)
                 var ratio = target / estimate
+                var log_term: Scalar[dtype] = 0
                 if target != 0 or isnan(ratio):
-                    contribution += Float64(target) * Float64(_log(ratio))
+                    log_term = target * _log(ratio)
+                # Match xlogy(y, y / prediction) - y + prediction before widening.
+                contribution = Float64((log_term - target) + estimate)
             else:
                 var p = clamp(estimate, SIMD[dtype, 1](epsilon), SIMD[dtype, 1](1 - epsilon))
                 contribution = -Float64(target) * Float64(_log(p))

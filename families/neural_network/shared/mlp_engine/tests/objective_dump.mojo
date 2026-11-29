@@ -4,7 +4,8 @@ from numojo import NDArray, NDArrayStrides, Shape, zeros
 
 from moxie._random import RandomState
 from moxie.neural_network._mlp_engine import (
-    _activate, _hidden_derivative, allocate, forward, initialize, loss_gradient, pack, unpack,
+    _activate, _hidden_derivative, _loss_and_delta, allocate, forward,
+    initialize, loss_gradient, pack, unpack,
 )
 from moxie.neural_network._plumbing import LayerLayout, LayerTensors
 
@@ -188,6 +189,24 @@ def dump_hidden_activation_edges[dtype: DType]() raises:
         print(Float64(delta.unsafe_get(i)))
 
 
+def dump_poisson_loss_edges[dtype: DType]() raises:
+    comptime above = 1.000000071494503e25 if dtype == DType.float32 else 1.0000000000000003e25
+    comptime below = 9.999998409102022e24 if dtype == DType.float32 else 9.999999999999999e24
+    var targets: List[Scalar[dtype]] = [1e25, 1e25, 0, 0, 1, 1, 0]
+    var estimates: List[Scalar[dtype]] = [
+        Scalar[dtype](above), Scalar[dtype](below), 0, 1, 0, inf[dtype](), inf[dtype](),
+    ]
+    var y = zeros[dtype](Shape(1, 1))
+    var prediction = zeros[dtype](Shape(1, 1))
+    var delta = zeros[dtype](Shape(1, 1))
+    var weights: Optional[ImmPointer[NDArray[dtype], ImmStaticOrigin]] = None
+    for i in range(len(targets)):
+        y.unsafe_set(0, targets[i])
+        prediction.unsafe_set(0, estimates[i])
+        print(_loss_and_delta(prediction, y, weights, 1, "poisson", delta))
+        print(Float64(delta.unsafe_get(0)))
+
+
 def main() raises:
     check_errors_and_extremes[DType.float32]()
     check_errors_and_extremes[DType.float64]()
@@ -200,3 +219,5 @@ def main() raises:
     dump_logistic_tails[DType.float64]()
     dump_hidden_activation_edges[DType.float32]()
     dump_hidden_activation_edges[DType.float64]()
+    dump_poisson_loss_edges[DType.float32]()
+    dump_poisson_loss_edges[DType.float64]()

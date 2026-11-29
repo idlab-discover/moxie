@@ -31,7 +31,8 @@ from moxie._pipeline_contracts import (
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitPredictWeightRequestProvider,
-    FitScoreMetadataRequestProvider, FitTransformGroupsRequestProvider, GroupsRequest,
+    FitGroupsRequestProvider, FitScoreMetadataRequestProvider,
+    FitTransformGroupsRequestProvider, GroupsRequest,
     FitTransformProjectionWeightRouter,
     FitTransformWeightRouter,
     FitWeightRouter, MetadataRequest,
@@ -179,7 +180,7 @@ trait _FitCopyRoutingPipeline(SupervisedEstimator):
 
 
 trait _GroupsRoutingPipeline(BaseEstimator):
-    def _resolve_fit_groups[G: Copyable & Deinitable](
+    def _resolve_fit_groups[training: Bool, G: Copyable & Deinitable](
         self, metadata: Dict[String, G], mut accepted: Set[String],
     ) raises -> Bool: ...
 
@@ -206,8 +207,23 @@ comptime _RoutesPrefixGroups[P: TransformerMixin, E: SupervisedEstimator] = (
 
 
 comptime _RoutesFitGroups[P: TransformerMixin, E: SupervisedEstimator] = (
-    _RoutesPrefixGroups[P, E] or conforms_to(E, _FitGroupsRoutingPipeline)
+    _RoutesPrefixGroups[P, E]
+    or conforms_to(E, _FitGroupsRoutingPipeline)
+    or conforms_to(E, FitGroupsRequestProvider)
 ) and conforms_to(E.Target, Copyable & Deinitable) and conforms_to(P.Transformed, Deinitable)
+
+
+def _resolve_group_request[G: Copyable & Deinitable](
+    request: GroupsRequest, metadata: Dict[String, G], mut accepted: Set[String],
+) -> Bool:
+    var key = request.requested_name()
+    if key:
+        if key.value() in metadata:
+            accepted.add(key.value())
+    elif request.value().isa[NoneType]() and "groups" in metadata:
+        accepted.add("groups")
+        return True
+    return False
 
 
 def _validate_pipeline_names(first: String, last: String) raises:
@@ -1018,40 +1034,41 @@ struct Pipeline[
         groups_metadata: Dict[String, G],
     ) raises -> ref[self] Self where conforms_to(Self, _FitGroupsRoutingPipeline):
         """Route row groups to the training transforms used by fit."""
-        self._validate_fit_groups(groups_metadata, "fit")
+        self._validate_fit_groups[False](groups_metadata, "fit")
         self._fit_with_groups(X, y, groups_metadata)
         return self
 
-    def _validate_fit_groups[G: Copyable & Deinitable](
+    def _validate_fit_groups[training: Bool, G: Copyable & Deinitable](
         self, metadata: Dict[String, G], method: String,
     ) raises where conforms_to(Self, _FitGroupsRoutingPipeline):
         var accepted = Set[String]()
-        var unset = self._resolve_fit_groups(metadata, accepted)
+        var unset = self._resolve_fit_groups[training](metadata, accepted)
         if len(accepted) != len(metadata):
             raise Error(t"TypeError: Pipeline.{method} got unexpected metadata keys")
         if unset:
             raise Error("UnsetMetadataPassedError: groups was not requested")
 
-    def _resolve_fit_groups[G: Copyable & Deinitable](
+    def _resolve_fit_groups[training: Bool, G: Copyable & Deinitable](
         self, metadata: Dict[String, G], mut accepted: Set[String],
     ) raises -> Bool where conforms_to(Self, _GroupsRoutingPipeline):
         self._validate_names()
         var unset = False
         comptime if _RoutesPrefixGroups[Self.P, Self.E]:
             comptime if conforms_to(Self.P, _TrainingGroupsRoutingPipeline):
-                unset = self.transformer._resolve_fit_groups(metadata, accepted)
+                unset = self.transformer._resolve_fit_groups[True](metadata, accepted)
             elif conforms_to(Self.P, FitTransformGroupsRequestProvider):
                 comptime assert Self.P.FitTransformGroups == G, "pipeline group metadata types must match"
-                var request = self.transformer.get_fit_transform_groups_request()
-                var key = request.requested_name()
-                if key:
-                    if key.value() in metadata:
-                        accepted.add(key.value())
-                elif request.value().isa[NoneType]() and "groups" in metadata:
-                    accepted.add("groups")
-                    unset = True
+                unset = _resolve_group_request(
+                    self.transformer.get_fit_transform_groups_request(), metadata, accepted,
+                )
         comptime if conforms_to(Self.E, _FitGroupsRoutingPipeline):
-            var final_unset = self.estimator._resolve_fit_groups(metadata, accepted)
+            var final_unset = self.estimator._resolve_fit_groups[training](metadata, accepted)
+            return unset or final_unset
+        elif not training and conforms_to(Self.E, FitGroupsRequestProvider):
+            comptime assert Self.E.FitGroups == G, "pipeline group metadata types must match"
+            var final_unset = _resolve_group_request(
+                self.estimator.get_fit_groups_request(), metadata, accepted,
+            )
             return unset or final_unset
         return unset
 
@@ -1080,8 +1097,16 @@ struct Pipeline[
             ref final_input = rebind[Self.E.Input](transformed)
             comptime if conforms_to(Self.E, _FitGroupsRoutingPipeline):
                 self.estimator._fit_with_groups(final_input, y, metadata)
-            else:
-                _ = self.estimator.fit(final_input, y)
+                return
+            elif conforms_to(Self.E, FitGroupsRequestProvider):
+                var request = self.estimator.get_fit_groups_request()
+                var groups = request.route(metadata)
+                if groups:
+                    self.estimator.fit_with_groups(
+                        final_input, y, groups=rebind_var[Self.E.FitGroups](groups.take()),
+                    )
+                    return
+            _ = self.estimator.fit(final_input, y)
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 
@@ -1622,7 +1647,7 @@ struct Pipeline[
         """Route row groups before projecting the training rows."""
         if not y:
             raise Error("ValueError: supervised pipeline fit_transform requires y")
-        self._validate_fit_groups(groups_metadata, "fit_transform")
+        self._validate_fit_groups[True](groups_metadata, "fit_transform")
         return self._fit_transform_with_groups(X, y, groups_metadata)
 
     def _fit_transform_with_groups[G: Copyable & Deinitable](

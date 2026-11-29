@@ -113,6 +113,13 @@ use the grouped folds. For pooled parity, the pinned sklearn reference needs
 precomputed folds because its pooled fit forwards only estimator fit metadata
 to `cross_val_predict`.
 
+When a calibrator is the final step of a supervised Pipeline, pass
+`groups_metadata={"groups": SplitLabels(group_ids)}` to `pipeline.fit(X, y, ...)`.
+This typed dictionary carries groups through nested final pipelines as well.
+The calibrator requests the standard key when its current splitter is grouped.
+Pipeline rejects unused keys before fitting its steps. Use the calibrator's
+direct fit overloads to supply group metadata together with fit weights.
+
 `cv` also accepts `List[CalibrationSplit]`, where each split owns `train` and
 `test` index lists. Use this representation for externally generated folds.
 Index order and repeated training indices are preserved. Negative and

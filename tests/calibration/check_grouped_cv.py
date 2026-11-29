@@ -15,7 +15,14 @@ calibration_path = "sklearn/calibration.py"
 split_path = "sklearn/model_selection/_split.py"
 validation_path = "sklearn/model_selection/_validation.py"
 nb_path = "sklearn/naive_bayes.py"
-io.verify_reference([calibration_path, split_path, validation_path, nb_path])
+pipeline_path = "sklearn/pipeline.py"
+scalers_path = "sklearn/preprocessing/_data.py"
+io.verify_reference([
+    calibration_path, split_path, validation_path, nb_path, pipeline_path, scalers_path,
+])
+make_pipeline = io.load_pinned(pipeline_path).make_pipeline
+StandardScaler = io.load_pinned(scalers_path).StandardScaler
+io.pinned_code(StandardScaler.fit, scalers_path)
 split = io.load_pinned(split_path)
 calibration = io.load_pinned(calibration_path)
 calibration.check_cv = split.check_cv
@@ -29,7 +36,8 @@ io.pinned_code(split.StratifiedGroupKFold._iter_test_indices, split_path)
 
 
 def main(binary):
-    actual = {name: [] for name in ("float", "numeric", "string")}
+    models = ("float", "numeric", "string", "nested_float", "pipeline_numeric", "pipeline_string")
+    actual = {name: [] for name in models}
     for line in subprocess.check_output([binary], text=True).splitlines():
         name, p0, p1 = line.split()
         actual[name].append((float(p0), float(p1)))
@@ -58,16 +66,47 @@ def main(binary):
         model.fit(X, string_labels, groups=(row // 4).astype(str), sample_weight=weight)
         expected_string = model.predict_proba(X)
 
+        nested = make_pipeline(
+            StandardScaler(with_mean=False, with_std=False),
+            make_pipeline(
+                StandardScaler(),
+                CalibratedClassifierCV(
+                    GaussianNB(), cv=split.GroupKFold(3, shuffle=True, random_state=17),
+                ),
+            ),
+        )
+        io.pinned_code(type(nested).fit, pipeline_path)
+        nested.fit(X, label, groups=groups)
+        expected_nested = nested.predict_proba(X)
+
+        string_pipeline = make_pipeline(
+            StandardScaler(), CalibratedClassifierCV(
+                GaussianNB(), cv=split.GroupKFold(3), method="temperature",
+            ),
+        )
+        string_pipeline.fit(X, string_labels, groups=(row // 4).astype(str))
+        expected_string_pipeline = string_pipeline.predict_proba(X)
+
     # The pinned pooled path passes only estimator metadata to cross_val_predict.
     numeric = 2**53 + label
     folds = list(split.StratifiedGroupKFold(3).split(X, numeric, groups))
     model = CalibratedClassifierCV(GaussianNB(), cv=folds, method="isotonic", ensemble=False)
     model.fit(X, numeric, sample_weight=weight)
     expected_numeric = model.predict_proba(X)
+    numeric_pipeline = make_pipeline(
+        StandardScaler(), CalibratedClassifierCV(
+            GaussianNB(), cv=folds, method="isotonic", ensemble=False,
+        ),
+    )
+    numeric_pipeline.fit(X, numeric)
+    expected_numeric_pipeline = numeric_pipeline.predict_proba(X)
     for name, expected, tolerance in (
         ("float", expected_float, 1e-7),
         ("numeric", expected_numeric, 2e-12),
         ("string", expected_string, 2e-7),
+        ("nested_float", expected_nested, 1e-7),
+        ("pipeline_numeric", expected_numeric_pipeline, 2e-12),
+        ("pipeline_string", expected_string_pipeline, 2e-7),
     ):
         np.testing.assert_allclose(actual[name], expected, rtol=0, atol=tolerance)
         print(f"{name}: {expected.size} probabilities, max absolute error "

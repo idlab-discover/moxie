@@ -186,6 +186,21 @@ trait FitTransformWeightRouter(FitTransformer):
         ...
 
 
+trait FitGroupsRequestProvider(SupervisedEstimator):
+    """Expose and accept row groups for a supervised fit."""
+
+    comptime FitGroups: Copyable & Deinitable
+
+    def get_fit_groups_request(self) -> GroupsRequest:
+        """Return an owned snapshot of the groups request."""
+        ...
+
+    def fit_with_groups(
+        mut self, X: Self.Input, y: Self.Target, *, var groups: Self.FitGroups,
+    ) raises:
+        ...
+
+
 trait FitTransformGroupsRequestProvider(FitTransformer):
     """Expose and accept row groups for a training transform."""
 

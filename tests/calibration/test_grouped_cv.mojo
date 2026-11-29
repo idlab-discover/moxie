@@ -16,6 +16,8 @@ from moxie.calibration_serialization import (
 from moxie.compose import ColumnTable
 from moxie.model_selection import GroupKFold, SplitLabels, StratifiedGroupKFold
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
+from moxie.pipeline import Pipeline
+from moxie.preprocessing import StandardScaler
 from moxie.serialization import dumps, loads
 
 comptime Array = nm.NDArray[DType.float64]
@@ -79,6 +81,30 @@ def main() raises:
     for i in range(X.shape[0]):
         assert_equal(restored_p.item(i, 1), p.item(i, 1))
     emit("float", p)
+
+    var grouped_metadata = {"groups": SplitLabels(groups)}
+    var nested = Pipeline(
+        StandardScaler(with_mean=False, with_std=False),
+        Pipeline(StandardScaler(), clone(model)),
+        transformer_name="identity_scaler", estimator_name="calibration_pipeline",
+    )
+    var unexpected = grouped_metadata.copy()
+    unexpected["unused"] = SplitLabels(groups)
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = nested.fit(X, y, groups_metadata=unexpected)
+    assert_false(nested.transformer.__sklearn_is_fitted__())
+    var missing = Dict[String, SplitLabels]()
+    with assert_raises(contains="groups are required"):
+        _ = nested.fit(X, y, groups_metadata=missing)
+    _ = nested.fit(X, y, groups_metadata=grouped_metadata)
+    emit("nested_float", nested.predict_proba(X))
+    var changed_cv = clone(nested)
+    _ = changed_cv.estimator.estimator.set_params(cv=CalibrationCV(3))
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = changed_cv.fit(X, y, groups_metadata=grouped_metadata)
+    assert_false(changed_cv.transformer.__sklearn_is_fitted__())
+    _ = changed_cv.fit(X, y, groups_metadata=missing)
+    assert_true(changed_cv.estimator.estimator.__sklearn_is_fitted__())
     _ = cloned.fit(X, y, groups=SplitLabels(groups), metadata=metadata)
     assert_equal(cloned.predict_proba(X).tolist(), p.tolist())
     var regrouped = IntArray(nm.Shape(24))
@@ -118,6 +144,10 @@ def main() raises:
     for i in range(X.shape[0]):
         assert_equal(numeric_restored_p.item(i, 1), numeric_p.item(i, 1))
     emit("numeric", numeric_p)
+    var numeric_pipeline = Pipeline(StandardScaler(), clone(numeric_model))
+    _ = numeric_pipeline.fit(X, numeric, groups_metadata=grouped_metadata)
+    assert_equal(numeric_pipeline.estimator.get_classes().item(1), Wide + 1)
+    emit("pipeline_numeric", numeric_pipeline.predict_proba(X))
 
     var string_groups = List[String]()
     for i in range(24):
@@ -133,3 +163,7 @@ def main() raises:
     var string_restored = StringSchema.decode(loads(dumps(StringSchema.encode(string_model))))
     assert_equal(string_restored.get_params().cv[GroupKFold].n_splits, 3)
     emit("string", string_restored.predict_proba(x32))
+    var string_pipeline = Pipeline(StandardScaler(), clone(string_model))
+    _ = string_pipeline.fit(X, strings, groups_metadata={"groups": SplitLabels(string_groups)})
+    assert_equal(string_pipeline.estimator.get_classes().get(0), "ant")
+    emit("pipeline_string", string_pipeline.predict_proba(X))

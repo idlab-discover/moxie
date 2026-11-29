@@ -9,8 +9,9 @@ from std.utils import Variant
 from ._calibration_splits import (
     CalibrationCV,
     CalibrationSplit,
-    validate_splits,
+    is_grouped_cv,
     resolve_splits,
+    validate_splits,
 )
 from ._calibration_display import CalibrationDisplayEstimator
 from ._calibration_estimator import (
@@ -36,9 +37,11 @@ from .base import (
 )
 from .compose._table import ColumnTable
 from .metadata_routing import (
+    FitGroupsRequestProvider,
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
     FitWeightRouter,
+    GroupsRequest,
     SampleWeightRequest,
     SampleWeightUpdate,
 )
@@ -376,7 +379,7 @@ def _table_features[dtype: DType](X: ColumnTable[dtype]) raises -> Array:
 struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstimator](
     CalibratedClassifier, NumericClassifierClasses, WeightedSupervisedEstimator,
     CalibrationDisplayEstimator, EstimatorTagsProvider,
-    FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
+    FitScoreMetadataRequestProvider, FitWeightRouter, FitGroupsRequestProvider, Copyable, Movable,
 ):
     comptime Input = Array
     comptime Target = Array
@@ -385,6 +388,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     comptime Probabilities = Array
     comptime SampleWeight = Array
     comptime FitMetadataWeight = Array
+    comptime FitGroups = SplitLabels
     comptime Params = CalibratedClassifierParams[Self.E]
     var estimator: Self.E
     var method: String
@@ -540,6 +544,14 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     ) raises -> ref[self] Self:
         self._fit(X, y, _FitWeights[Self.E].direct(sample_weight), groups^)
         return self
+
+    def get_fit_groups_request(self) -> GroupsRequest:
+        return GroupsRequest(is_grouped_cv(self.cv))
+
+    def fit_with_groups(
+        mut self, X: Self.Input, y: Self.Target, *, var groups: SplitLabels,
+    ) raises:
+        _ = self.fit(X, y, groups=groups^)
 
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
         """Return the current base adapter's independent fit request."""
@@ -928,7 +940,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
 
 struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     CalibratedClassifier, ClassifierClasses, EstimatorTagsProvider, WeightedSupervisedEstimator,
-    FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
+    FitScoreMetadataRequestProvider, FitWeightRouter, FitGroupsRequestProvider, Copyable, Movable,
 ):
     """Calibrate a dense classifier with StringTarget or List[String] targets."""
 
@@ -938,6 +950,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     comptime Probabilities = Array
     comptime SampleWeight = Array
     comptime FitMetadataWeight = Array
+    comptime FitGroups = SplitLabels
     comptime _Adapter = ClassifierCalibrationAdapter[Self.E]
     comptime Params = CalibratedClassifierParams[Self._Adapter]
     var _model: CalibratedClassifierCV[Self._Adapter]
@@ -1068,6 +1081,14 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     ) raises -> ref[self] Self:
         self._fit(X, y, _FitWeights[Self._Adapter].direct(sample_weight), groups^)
         return self
+
+    def get_fit_groups_request(self) -> GroupsRequest:
+        return self._model.get_fit_groups_request()
+
+    def fit_with_groups(
+        mut self, X: Self.Input, y: Self.Target, *, var groups: SplitLabels,
+    ) raises:
+        _ = self.fit(X, y, groups=groups^)
 
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
         """Return the current base adapter's independent fit request."""
@@ -1227,7 +1248,7 @@ struct CalibratedNumericClassifierCV[
     TargetStorage: Copyable & Deinitable = downcast[E.Target, Copyable & Deinitable],
 ](
     CalibratedClassifier, NumericClassifierClasses, EstimatorTagsProvider, WeightedSupervisedEstimator,
-    FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
+    FitScoreMetadataRequestProvider, FitWeightRouter, FitGroupsRequestProvider, Copyable, Movable,
 ):
     """Calibrate a classifier with native numeric lists, vectors or column arrays.
 
@@ -1244,6 +1265,7 @@ struct CalibratedNumericClassifierCV[
     comptime Probabilities = Array
     comptime SampleWeight = Array
     comptime FitMetadataWeight = Array
+    comptime FitGroups = SplitLabels
     comptime Params = CalibratedClassifierParams[Self._Adapter]
     var _model: CalibratedClassifierCV[Self._Adapter]
     var classes_: Self.Target
@@ -1377,6 +1399,14 @@ struct CalibratedNumericClassifierCV[
     ) raises -> ref[self] Self:
         self._fit(X, y, _FitWeights[Self._Adapter].direct(sample_weight), groups^)
         return self
+
+    def get_fit_groups_request(self) -> GroupsRequest:
+        return self._model.get_fit_groups_request()
+
+    def fit_with_groups(
+        mut self, X: Self.Input, y: Self.Target, *, var groups: SplitLabels,
+    ) raises:
+        _ = self.fit(X, y, groups=groups^)
 
     def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
         """Return the current base adapter's independent fit request."""

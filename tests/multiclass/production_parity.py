@@ -329,6 +329,7 @@ def reference(c):
     if "weights" in c:
         assert all(np.array_equal(estimator.classes_, [0, 1]) for estimator in model.estimators_)
         out["class_counts"] = [estimator.class_count_.tolist() for estimator in model.estimators_]
+        out["component_classes"] = [estimator.classes_.tolist() for estimator in model.estimators_]
     if c["wrapper"] in ("ovr", "ovo") and hasattr(model, "decision_function"):
         out["decision"] = np.asarray(model.decision_function(c["Xt"]), dtype=float).tolist()
     if c["wrapper"] == "ovr" and c["component"] == "svc":
@@ -465,12 +466,16 @@ def emit(name: String, y: StringTarget) raises:
         if "class_counts" in ref:
             adapter = "m.estimators_[k].estimator()" if c["wrapper"] == "ovr" else "m.estimators_[k]"
             body += [
+                "    var component_classes = NDArray[DType.int64](Shape(len(m.estimators_), 2))",
                 "    var counts = NDArray[DType.float64](Shape(len(m.estimators_), 2))",
                 "    for k in range(len(m.estimators_)):",
-                f"        ref estimator = {adapter}.estimator",
-                "        assert_equal(estimator.classes_, [0, 1])",
+                f"        ref component = {adapter}",
+                "        var codes = component.get_classes()",
+                "        assert_equal(codes.shape, Shape(2))",
                 "        for j in range(2):",
-                "            counts[Item(k, j)] = Float64(estimator.class_count_.item(j))",
+                "            component_classes[Item(k, j)] = codes[Item(j)]",
+                "            counts[Item(k, j)] = Float64(component.estimator.class_count_.item(j))",
+                "    emit('component_classes', component_classes)",
                 "    emit('class_counts', counts)",
             ]
         if "pairwise_indices" in ref:
@@ -654,6 +659,7 @@ def main():
             )
         if "class_counts" in ref:
             checks["class_counts"] = np.array_equal(ref["class_counts"], out["class_counts"])
+            checks["component_classes"] = ref["component_classes"] == out["component_classes"]
         for key in ("decision", "proba", "scores"):
             if key in ref and (key != "scores" or c["component"] in (*OUTPUT_CODE_RESPONSE, *KERNEL_RIDGE_COMPONENTS)):
                 a, b = np.asarray(ref[key], float), np.asarray(out.get(key, []), float)

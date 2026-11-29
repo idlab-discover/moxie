@@ -37,7 +37,13 @@ encodes and restores arbitrary supported labels, including strings. Any class
 weights configured on the underlying estimator refer to the binary codes.
 
 The adapter borrows features and preserves response shape, precision and
-class order. It forwards decisions, probabilities and log probabilities when
+class order. When the component implements `ClassifierClasses`, the adapter
+implements `NumericClassifierClasses`. Its `get_classes()` returns an owned
+rank-one Int64 array in the component's fitted order, matching the columns of
+its probabilities. Before fit, the call raises the component's unfitted
+error. For example, fitted GaussianNB components reached through the adapter
+report `[0, 1]` after an OvR or OvO update, even if a batch omits one code.
+It forwards decisions, probabilities and log probabilities when
 the component provides those capabilities. It preserves the component's native
 weight types for scoring and weighted batch fitting. Weighted fit and
 `FitScoreMetadataRequestProvider` conformances are conditional on the component.

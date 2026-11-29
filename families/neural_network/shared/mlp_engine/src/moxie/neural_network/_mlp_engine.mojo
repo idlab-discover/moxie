@@ -408,10 +408,7 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
     for coefs in params.coefs:
         units.append(coefs.shape[1])
     var gradients = allocate[dtype](LayerLayout(units))
-    var squared_norm: Float64 = 0
-    var layer_norms = List[Scalar[dtype]]()
-    comptime if dtype == DType.float32:
-        layer_norms = List[Scalar[dtype]](capacity=len(params.coefs))
+    var layer_norms = List[Scalar[dtype]](capacity=len(params.coefs))
     for layer in range(last, -1, -1):
         ref coefs = params.coefs[layer]
         var input_transposed = transpose(X) if layer == 0 else transpose(activations[layer - 1])
@@ -420,15 +417,11 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         for i in range(coefs.shape[0]):
             for j in range(coefs.shape[1]):
                 var value = coefs.unsafe_get(i * Int(coefs.strides[0]) + j * Int(coefs.strides[1]))
-                comptime if dtype == DType.float32:
-                    layer_norm += value * value
-                else:
-                    squared_norm += Float64(value) * Float64(value)
+                layer_norm += value * value
                 var index = i * coefs.shape[1] + j
                 var numerator = grad.unsafe_get(index) + alpha.cast[dtype]() * value
                 grad.unsafe_set(index, (Float64(numerator) / normalizer).cast[dtype]())
-        comptime if dtype == DType.float32:
-            layer_norms.append(layer_norm)
+        layer_norms.append(layer_norm)
         gradients.coefs[layer] = grad^
 
         # A single-output Float64 delta is contiguous along the sample axis,
@@ -444,13 +437,10 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         if layer > 0:
             delta = delta @ transpose(coefs)
             _hidden_derivative(delta, activations[layer - 1], hidden_activation)
-    comptime if dtype == DType.float32:
-        # Backprop visits the layers in reverse. The reference adds the layer
-        # norms in forward order and rounds the penalty and loss in Float32.
-        var total: Scalar[dtype] = 0
-        for layer in range(last, -1, -1):
-            total += layer_norms[layer]
-        var penalty = (0.5 * alpha).cast[dtype]() * total / normalizer.cast[dtype]()
-        return (Float64(objective.cast[dtype]() + penalty), gradients^)
-    else:
-        return (objective + 0.5 * alpha * squared_norm / normalizer, gradients^)
+    # Backprop visits the layers in reverse, so reverse the stored norms
+    # when accumulating the loss in network order.
+    var total: Scalar[dtype] = 0
+    for layer in range(last, -1, -1):
+        total += layer_norms[layer]
+    var penalty = (0.5 * alpha).cast[dtype]() * total / normalizer.cast[dtype]()
+    return (Float64(objective.cast[dtype]() + penalty), gradients^)

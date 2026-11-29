@@ -51,11 +51,14 @@ bias reductions use `moxie._dense.sum_axis2d`. Training reduces sample weights
 in the weight dtype with NumPy's contiguous pairwise order. It compacts
 non-unit-stride weight views for this reduction. A zero or nonfinite total
 in the weight dtype raises a Mojo `Error` with a `ValueError` prefix.
-Float32 regularization accumulates squared
-coefficients by layer, sums the layer totals in forward order, and adds
-the scaled penalty to the data loss in Float32. The per-layer scalar
-accumulation can round differently from the reference BLAS dot product.
-Float64 regularization accumulates coefficients in reverse layer order.
+Regularization accumulates squared coefficients by layer, sums the layer
+totals in forward order, and adds the scaled penalty to the data loss in the
+working dtype. Each layer uses a scalar accumulation in logical row-major
+order, which can round differently from the reference BLAS dot product.
+NuMojo vector `dot` returns elementwise products, and the Numax tensor
+`dot` requires a statically sized vector and reassociates the sum. The
+scalar accumulation reuses the coefficient reads from backpropagation and
+stores one norm per layer.
 Activations, residuals and gradient tensors retain the input dtype. Float64
 logistic activation uses the same reciprocal as SciPy's `expit` with
 `numax.core.libm.exp`. Float32 retains the sign-split reciprocal and rounds

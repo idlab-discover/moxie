@@ -45,7 +45,9 @@ The wrapper uses `ClassifierClasses` in `moxie.base` for fitted class order.
 It supports Float32 and Float64 features and responses. For numeric labels it
 uses `NumericClassifierClasses` with Int64, Float32, or Float64 array targets
 or `List[Int]`, `List[Int32]`, `List[Int64]`, `List[Float32]`, or
-`List[Float64]` targets.
+`List[Float64]` targets. For Boolean labels the same trait declares
+`DType.bool`. The wrapper preserves `NDArray[DType.bool]` or
+`List[Scalar[DType.bool]]` classes and predictions.
 `LogisticRegression`, integer-label `LinearDiscriminantAnalysis`, and numeric
 `LinearSVC` implement that capability. The default `LinearSVC()` accepts
 `List[Float64]` labels, returns the same type from `classes_()` and `predict`,

@@ -7,8 +7,9 @@ import sys
 import warnings
 
 import numpy as np
+from sklearn import config_context
 from sklearn.exceptions import UndefinedMetricWarning
-from sklearn.metrics import _classification, _ranking, _scorer
+from sklearn.metrics import _classification, _ranking, _regression, _scorer, get_scorer
 from sklearn.model_selection import (
     FixedThresholdClassifier,
     TunedThresholdClassifierCV,
@@ -25,7 +26,7 @@ def main(executable):
     assert subprocess.check_output(
         ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
     ).strip() == REVISION
-    for module in (_classification_threshold, _classification, _ranking, _scorer, _base, _classes):
+    for module in (_classification_threshold, _classification, _ranking, _regression, _scorer, _base, _classes):
         source = Path(*module.__name__.split(".")).with_suffix(".py")
         expected = subprocess.check_output(["git", "-C", REFERENCE, "show", f"{REVISION}:{source}"])
         assert Path(module.__file__).read_bytes() == expected, module.__file__
@@ -112,6 +113,54 @@ def main(executable):
         np.testing.assert_equal(actual[f"{prefix}-threshold"], model.best_threshold_)
         np.testing.assert_array_equal(actual[f"{prefix}-labels"], model.predict(query))
 
+    boolean_labels = binary_labels.astype(bool)
+    boolean_truth = truth == 7
+    fixed_boolean = FixedThresholdClassifier(
+        SVC(kernel="linear", tol=1e-9), threshold=0.6, pos_label=False,
+    ).fit(X, boolean_labels)
+    np.testing.assert_array_equal(actual["svc-bool-classes"], fixed_boolean.classes_, strict=True)
+    np.testing.assert_array_equal(actual["svc-bool-labels"], fixed_boolean.predict(query), strict=True)
+    np.testing.assert_allclose(
+        actual["svc-bool-score"], fixed_boolean.score(query, boolean_truth, sample_weight=weights),
+        rtol=0, atol=1e-15,
+    )
+    nu_boolean = FixedThresholdClassifier(
+        NuSVC(kernel="linear", probability=True, random_state=23, tol=1e-9), threshold=0.8,
+    ).fit(X, boolean_labels)
+    np.testing.assert_array_equal(actual["nu-svc-bool-labels"], nu_boolean.predict(query), strict=True)
+
+    boolean_grid = np.array([-1.1, -0.5, 0.0, 0.5, 1.1])
+    boolean_score_weights = np.array([1, 3, 2, 5, 1, 4, 1, 2])
+    for name in (
+        "balanced_accuracy", "f1", "roc_auc", "average_precision", "neg_brier_score",
+        "d2_log_loss_score", "top_k_accuracy", "neg_mean_squared_error", "adjusted_rand_score",
+    ):
+        with config_context(enable_metadata_routing=True), warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=r"'k' \(2\)", category=UndefinedMetricWarning)
+            scorer = get_scorer(name)
+            metadata = {}
+            if name != "adjusted_rand_score":
+                scorer.set_score_request(sample_weight="score_weights")
+                metadata["score_weights"] = boolean_score_weights
+            model = TunedThresholdClassifierCV(
+                LinearSVC(dual=False, random_state=0, tol=1e-9), scoring=scorer,
+                cv=2, thresholds=boolean_grid, store_cv_results=True,
+            ).fit(X, boolean_labels, **metadata)
+        prefix = f"linear-svc-bool-{name}"
+        np.testing.assert_array_equal(actual[f"{prefix}-grid"], model.cv_results_["thresholds"])
+        np.testing.assert_allclose(actual[f"{prefix}-curve"], model.cv_results_["scores"], rtol=0, atol=2e-12)
+        np.testing.assert_equal(actual[f"{prefix}-threshold"], model.best_threshold_)
+        np.testing.assert_allclose(actual[f"{prefix}-score"], model.best_score_, rtol=0, atol=2e-12)
+        np.testing.assert_array_equal(actual[f"{prefix}-labels"], model.predict(query), strict=True)
+
+    for name in ("neg_max_error", "neg_median_absolute_error"):
+        model = TunedThresholdClassifierCV(
+            LinearSVC(dual=False, random_state=0), scoring=name,
+            cv=2, thresholds=boolean_grid,
+        )
+        with np.testing.assert_raises_regex(TypeError, "boolean subtract"):
+            model.fit(X, boolean_labels)
+
     wider = np.column_stack((X, np.zeros(X.shape[0])))
     svc_threshold = cases[0][1].fit(wider, y)
     assert actual["svc-refit-features"] == svc_threshold.n_features_in_
@@ -140,7 +189,7 @@ def main(executable):
     assert actual["nu-svc-proba-enabled-after-fit"] == hasattr(nu_svc, "predict_proba")
     nu_svc.set_params(probability=False)
     assert actual["nu-svc-proba-disabled-after-fit"] == hasattr(nu_svc, "predict_proba")
-    print("PASS pinned sklearn fixed and Int32 tuned thresholds, named threshold objectives, feature counts and probability availability")
+    print("PASS pinned sklearn fixed, Int32 and Boolean tuned thresholds, named objectives, feature counts and probability availability")
 
 
 if __name__ == "__main__":

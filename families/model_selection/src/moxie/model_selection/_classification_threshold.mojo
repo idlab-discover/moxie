@@ -49,6 +49,15 @@ def _string_regression_labels(values: List[String]) raises -> NDArray[DType.floa
     return numeric^
 
 
+def _boolean_metric_labels(values: NDArray[DType.bool]) raises -> IndexArray:
+    """Widen validated binary labels for metrics that require numeric arrays."""
+    var numeric = IndexArray(Shape(values.shape[0]))
+    for row in range(numeric.size):
+        var value = values[Item(row)] if values.ndim == 1 else values[Item(row, 0)]
+        numeric[Item(row)] = Int64(value)
+    return numeric^
+
+
 def _threshold_grid[dtype: DType](
     lower: Scalar[dtype], upper: Scalar[dtype], count: Int,
 ) raises -> NDArray[dtype] where dtype.is_floating_point():
@@ -257,10 +266,10 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     ):
         comptime assert Self._UsesStringTarget or Self._UsesList or (
             conforms_to(Self.E, NumericClassifierClasses) and Self.Target == Self._Labels
-        ), "Expected dense numeric arrays, numeric or string lists, or StringTarget"
+        ), "Expected dense Boolean or numeric arrays, Boolean, numeric or string lists, or StringTarget"
         comptime assert Self.ClassLabelDType in (
-            DType.int32, DType.int64, DType.float32, DType.float64,
-        ), "Expected Int32, Int64, Float32 or Float64 labels"
+            DType.bool, DType.int32, DType.int64, DType.float32, DType.float64,
+        ), "Expected Boolean, Int32, Int64, Float32 or Float64 labels"
         comptime assert Self.ClassLabelDType != DType.int32 or Self.Target == List[Int32], (
             "Int32 thresholds require List[Int32] targets"
         )
@@ -1047,7 +1056,15 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         comptime if metric == "neg_max_error" or metric == "neg_median_absolute_error":
             comptime if Self._UsesStringTarget or Self.Target == List[String]:
                 raise Error(t"ValueError: scorer '{metric}' requires numeric labels")
-        comptime if Self._UsesStringTarget:
+        comptime if Self.ClassLabelDType == DType.bool:
+            comptime if metric == "neg_max_error" or metric == "neg_median_absolute_error":
+                raise Error(t"TypeError: scorer '{metric}' does not support Boolean subtraction")
+            else:
+                return _score_regression(
+                    String(metric), Self._boolean_labels_for_metric(y),
+                    Self._boolean_labels_for_metric(predicted), weights,
+                )
+        elif Self._UsesStringTarget:
             return _score_regression(
                 String(metric), _string_regression_labels(rebind[StringTarget](y).values()),
                 _string_regression_labels(rebind[StringTarget](predicted).values()), weights,
@@ -1078,13 +1095,30 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             )
 
     @staticmethod
+    def _boolean_labels_for_metric(labels: Self.Target) raises -> IndexArray:
+        comptime if Self._UsesList:
+            ref values = rebind[List[Scalar[DType.bool]]](labels)
+            var numeric = IndexArray(Shape(len(values)))
+            for row in range(len(values)):
+                numeric[Item(row)] = Int64(values[row])
+            return numeric^
+        else:
+            return _boolean_metric_labels(rebind[NDArray[DType.bool]](labels))
+
+    @staticmethod
     def _score_partition_at_cutoff[metric: StaticString](
         y: Self.Target, predicted: Self.Prediction,
         weights: Optional[NDArray[DType.float64]],
     ) raises -> Float64:
         if weights:
             raise Error(t"TypeError: scorer '{metric}' does not accept sample_weight")
-        return _score_partition(y, predicted, String(metric))
+        comptime if Self.ClassLabelDType == DType.bool:
+            return _score_partition(
+                Self._boolean_labels_for_metric(y), Self._boolean_labels_for_metric(predicted),
+                String(metric),
+            )
+        else:
+            return _score_partition(y, predicted, String(metric))
 
 
 comptime _ThresholdGrid = Variant[Int, NDArray[DType.float32], NDArray[DType.float64]]
@@ -1417,7 +1451,12 @@ struct TunedThresholdClassifierCV[
 
     def _named_positive_label(self, name: String) raises -> Optional[Self._Label]:
         comptime if conforms_to(Self.E, NumericClassifierClasses):
-            var positive = rebind[Self._Label](Scalar[Self.ClassLabelDType](1))
+            var positive: Self._Label
+            comptime if Self.ClassLabelDType == DType.bool:
+                var true_label: Scalar[DType.bool] = True
+                positive = rebind[Self._Label](true_label)
+            else:
+                positive = rebind[Self._Label](Scalar[Self.ClassLabelDType](1))
             if self._pos_label and self._pos_label.value() != positive:
                 raise Error(t"ValueError: scorer '{name}' requires pos_label=1")
             return Optional(positive)

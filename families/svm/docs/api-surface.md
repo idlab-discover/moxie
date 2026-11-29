@@ -160,6 +160,12 @@ predictions retain that type. Pass an explicit positive label as
 concrete SVM type. This gives the locked Mojo compiler the associated type
 expected by the constructor.
 
+Specialize `SVC`, `NuSVC`, or `LinearSVC` with `Scalar[DType.bool]` to
+use Boolean labels with either threshold wrapper. The wrappers take and return
+`List[Scalar[DType.bool]]`. To choose `False` as the positive class, bind it
+to a scalar of that type and use the same
+`rebind[Scalar[Model.ClassLabelDType]](label)` pattern.
+
 From the repository root, build `families/svm/tests/test_kernel_threshold.mojo`
 using the same commands as the LinearSVC composition test, then run
 `python families/svm/tests/kernel_threshold_parity.py` with the pinned
@@ -168,6 +174,9 @@ order, thresholded predictions, and weighted accuracy for both response paths,
 as well as fitted feature counts for all three classifiers. The Int32 cases
 use adjacent large negative labels and compare exact class order and
 predictions, plus the selected cutoff and best score for tuned LinearSVC.
+The Boolean cases check the class and prediction dtype, the selected cutoff
+and the full tuning curves. Curve scores allow an absolute difference of
+`2e-12` for differences in native reduction and interpolation.
 
 ## Named regression targets
 

@@ -8,10 +8,12 @@ from moxie.calibration import adapt_classifier
 from moxie.frozen import FrozenEstimator
 from moxie.model_selection import FixedThresholdClassifier, TunedThresholdClassifierCV
 from moxie.svm import LinearSVC, NuSVC, Probability, ProbabilisticSVC, SVC
-from numojo import Item, NDArray, Shape
+from numojo import Item, NDArray, Shape, array
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 comptime Dense = NDArray[DType.float64]
+comptime BooleanLabels = List[Scalar[DType.bool]]
+comptime BooleanSVC = SVC[Scalar[DType.bool]]
 
 
 def column(values: List[Float64]) raises -> Dense:
@@ -102,6 +104,65 @@ def check_int32_thresholds(X: Dense, query: Dense, weights: Dense) raises:
         print(prefix + "-labels", tuned.predict(query))
 
 
+def check_boolean_thresholds(X: Dense, query: Dense, weights: Dense) raises:
+    var y: BooleanLabels = [False, False, False, False, True, True, True, True]
+    var truth: BooleanLabels = [False, False, False, True, True]
+    var negative: Scalar[DType.bool] = False
+    var fixed = FixedThresholdClassifier(
+        BooleanSVC(kernel="linear", tol=1e-9),
+        threshold=0.6, pos_label=rebind[Scalar[BooleanSVC.ClassLabelDType]](negative),
+    )
+    var fixed_predictions: BooleanLabels = fixed.fit(X, y).predict(query)
+    var classes: BooleanLabels = fixed.classes_()
+    assert_equal(classes, [False, True])
+    print("svc-bool-classes", classes)
+    print("svc-bool-labels", fixed_predictions)
+    print("svc-bool-score", fixed.score(query, truth, weights.copy()))
+
+    var nu_fixed = FixedThresholdClassifier(
+        NuSVC[Scalar[DType.bool]](kernel="linear", probability=True, random_state=23, tol=1e-9),
+        threshold=0.8,
+    )
+    var nu_predictions: BooleanLabels = nu_fixed.fit(X, y).predict(query)
+    assert_equal(nu_fixed.classes_(), classes)
+    print("nu-svc-bool-labels", nu_predictions)
+
+    var grid = array[DType.float64]([-1.1, -0.5, 0.0, 0.5, 1.1], [5])
+    var tuner = TunedThresholdClassifierCV(
+        LinearSVC[Scalar[DType.bool]](dual=False, random_state=0, tol=1e-9),
+        cv=2, thresholds=grid^, store_cv_results=True,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = tuner.predict(query)
+    var params = tuner.get_params()
+    for name in [
+        "balanced_accuracy", "f1", "roc_auc", "average_precision", "neg_brier_score",
+        "d2_log_loss_score", "top_k_accuracy", "neg_mean_squared_error", "adjusted_rand_score",
+    ]:
+        params.scoring = name.copy()
+        var score_weights = Optional[Dense]()
+        if name != "adjusted_rand_score":
+            score_weights = array[DType.float64]([1, 3, 2, 5, 1, 4, 1, 2], [8])
+        _ = tuner.set_params(params).fit(X, y, fit_weights=None, score_weights=score_weights^)
+        var prediction: BooleanLabels = tuner.predict(query)
+        assert_equal(tuner.get_classes(), classes)
+        var prefix = "linear-svc-bool-" + name
+        print(prefix + "-threshold", tuner.best_threshold_())
+        print(prefix + "-score", tuner.best_score_())
+        print(prefix + "-labels", prediction)
+        print(prefix + "-curve", tuner.cv_results_().scores.tolist())
+        print(prefix + "-grid", tuner.cv_results_().thresholds.tolist())
+
+    var cutoff = tuner.best_threshold_()
+    for name in ["neg_max_error", "neg_median_absolute_error"]:
+        params.scoring = name.copy()
+        _ = tuner.set_params(params)
+        with assert_raises(contains="Boolean subtraction"):
+            _ = tuner.fit(X, y)
+        assert_equal(tuner.best_threshold_(), cutoff)
+    assert_false(clone(tuner).__sklearn_is_fitted__())
+
+
 def main() raises:
     comptime assert conforms_to(SVC[], ProbabilityAvailability)
     comptime assert conforms_to(NuSVC[Int], ProbabilityAvailability)
@@ -110,6 +171,7 @@ def main() raises:
     comptime assert conforms_to(NuSVC[Int], NumericClassifierClasses)
     comptime assert SVC[Float32].ClassLabelDType == DType.float32
     comptime assert NuSVC[Int64].ClassLabelDType == DType.int64
+    comptime assert NuSVC[Scalar[DType.bool]].ClassLabelDType == DType.bool
     comptime assert not conforms_to(SVC[String], NumericClassifierClasses)
     comptime assert not conforms_to(NuSVC[String], NumericClassifierClasses)
     comptime assert conforms_to(SVC[String], InputFeatureCount)
@@ -123,6 +185,7 @@ def main() raises:
     for i in range(len(weight_values)):
         weights[Item(i)] = weight_values[i]
     check_int32_thresholds(X, query, weights)
+    check_boolean_thresholds(X, query, weights)
 
     var labels: List[Float64] = [-3, -3, -3, -3, 7, 7, 7, 7]
     var truth: List[Float64] = [-3, -3, -3, 7, 7]

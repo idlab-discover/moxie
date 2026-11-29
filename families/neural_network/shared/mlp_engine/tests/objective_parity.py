@@ -315,6 +315,32 @@ def main():
             # when the reference uses a different BLAS reduction tree.
             np.testing.assert_allclose(expected, oracle, rtol=size * np.finfo(np.float64).eps, atol=0)
         offset += 2
+    # Excess above the leading square in the locked Haswell/Zen reduction.
+    norms32 = (
+        (1, (8, 8, 32, 32, 32, 72, 72, 72, 208)),
+        (3, (24, 32, 104, 112, 112, 224, 224, 224, 608)),
+    )
+    for cols, remainders in norms32:
+        for rows, remainder in zip((7, 11, 31, 32, 33, 63, 64, 65, 173), remainders, strict=True):
+            size = rows * cols
+            coefs = np.float32(1) + (np.arange(size) % 7).astype(np.float32) / np.float32(31)
+            coefs[0] = 8192
+            expected = float(2**26 + remainder)
+            oracle = np.dot(coefs, coefs)
+            context = f"Float32 L2, {rows=}, {cols=}"
+            np.testing.assert_array_equal(
+                actual[offset:offset + 2], [expected, expected], err_msg=context,
+            )
+            if zen_order:
+                np.testing.assert_equal(expected, oracle, err_msg=context)
+            else:
+                # The probe has one dominant square. Bound reassociation by
+                # one relative rounding error per product and addition.
+                np.testing.assert_allclose(
+                    expected, oracle,
+                    rtol=(size + 1) * np.finfo(np.float32).eps, atol=0, err_msg=context,
+                )
+            offset += 2
     for dtype, precision in ((np.float32, 24), (np.float64, 53)):
         large = 2**precision
         pattern = np.array([large, 1, -large, 1], dtype=dtype)
@@ -350,6 +376,8 @@ def main():
     print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
     print("PASS 8 Float32 and Float64 per-layer regularized loss reductions against pinned sklearn")
     print("PASS 14 dense and strided Float64 coefficient norms against the pinned L2 dot"
+          + (" exactly" if zen_order else " within the BLAS reduction bound"))
+    print("PASS 36 dense and strided Float32 coefficient norms against the pinned L2 dot"
           + (" exactly" if zen_order else " within the BLAS reduction bound"))
     print("PASS 20 weighted objectives and 2 zero-sum cases against pinned sklearn")
     print("PASS 24 Float32 and Float64 softmax maximum probabilities against pinned sklearn")

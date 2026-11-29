@@ -364,6 +364,33 @@ def dump_float64_coefficient_norms() raises:
         print(dense[0] - leading_square, strided[0] - leading_square)
 
 
+def dump_float32_coefficient_norms() raises:
+    var sizes: List[Int] = [7, 11, 31, 32, 33, 63, 64, 65, 173]
+    var widths: List[Int] = [1, 3]
+    for cols in widths:
+        for rows in sizes:
+            var X = zeros[DType.float32](Shape(2, rows))
+            var y = zeros[DType.float32](Shape(2, cols))
+            var params = allocate[DType.float32](LayerLayout([rows, cols]))
+            var size = rows * cols
+            var storage = zeros[DType.float32](Shape(2 * size))
+            for i in range(size):
+                var value = Float32(8192) if i == 0 else Float32(1) + Float32(i % 7) / 31
+                params.coefs[0].unsafe_set(i, value)
+                storage.unsafe_set(2 * (size - i) - 1, value)
+            # Two samples and alpha=4 isolate the squared coefficient norm.
+            var dense = loss_gradient(
+                X, y, params, "identity", "identity", "squared_error", alpha=4,
+            )
+            params.coefs[0] = storage.view_with_layout(
+                Shape(rows, cols), NDArrayStrides(-2 * cols, -2), 2 * size - 1,
+            )
+            var strided = loss_gradient(
+                X, y, params, "identity", "identity", "squared_error", alpha=4,
+            )
+            print(dense[0], strided[0])
+
+
 def dump_weight_normalization[dtype: DType]() raises:
     comptime large = 16777216.0 if dtype == DType.float32 else 9007199254740992.0
     var pattern: List[Scalar[dtype]] = [Scalar[dtype](large), 1, Scalar[dtype](-large), 1]
@@ -434,6 +461,7 @@ def main() raises:
         dump_regularized_loss[DType.float32](grouped)
         dump_regularized_loss[DType.float64](grouped)
     dump_float64_coefficient_norms()
+    dump_float32_coefficient_norms()
     dump_weight_normalization[DType.float32]()
     dump_weight_normalization[DType.float64]()
     dump_softmax_reductions[DType.float32]()

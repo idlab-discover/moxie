@@ -32,7 +32,7 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-The Float64 coefficient norm follows the OpenBLAS Haswell/Zen dot product
+The Float32 and Float64 coefficient norms follow the OpenBLAS Haswell/Zen dot product
 reduction order, revision e0166008be8e466242aa76b2ff75ce3f0fbf574a.
 
 Copyright (c) 2014, The OpenBLAS Project

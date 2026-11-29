@@ -343,13 +343,11 @@ def _sum_contiguous[dtype: DType](
     return total
 
 
-def _float64_coefficient_norm[dtype: DType, //](
+def _coefficient_norm[dtype: DType, //](
     coefs: NDArray[dtype],
 ) raises -> Scalar[dtype]:
-    # Follow the pinned oracle's OpenBLAS Float64 dot order (see notices).
-    # Visit full blocks in sixteen fused lanes, then add the scalar tail.
-    comptime assert dtype == DType.float64
-    comptime block_size = 16
+    # Follow the pinned oracle's OpenBLAS dot order (see notices).
+    comptime block_size = 32 if dtype == DType.float32 else 16
     var contiguous = coefs.is_c_contiguous()
     var cols = coefs.shape[1]
     var row_stride = Int(coefs.strides[0])
@@ -374,6 +372,20 @@ def _float64_coefficient_norm[dtype: DType, //](
                 values[lane] = coefficient(start + lane)
         lanes = fma(values, values, lanes)
     var total = Scalar[dtype](0)
+    comptime if dtype == DType.float32:
+        # Fold each eight-lane group to four before combining groups.
+        var folded = SIMD[dtype, 4](0)
+        comptime for i in range(4):
+            folded[i] = ((lanes[i] + lanes[i + 4]) + (lanes[i + 8] + lanes[i + 12])) + (
+                (lanes[i + 16] + lanes[i + 20]) + (lanes[i + 24] + lanes[i + 28])
+            )
+        total = (folded[0] + folded[1]) + (folded[2] + folded[3])
+        # Each tail product rounds to Float32 before the Float64 sum.
+        var tail_sum = Float64(0)
+        for index in range(tail, coefs.size):
+            var value = coefficient(index)
+            tail_sum += Float64(value * value)
+        return (tail_sum + Float64(total)).cast[dtype]()
     if tail > 0:
         var even = ((lanes[0] + lanes[2]) + (lanes[4] + lanes[6])) + (
             (lanes[8] + lanes[10]) + (lanes[12] + lanes[14])
@@ -457,18 +469,13 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         ref coefs = params.coefs[layer]
         var input_transposed = transpose(X) if layer == 0 else transpose(activations[layer - 1])
         var grad = input_transposed @ delta
-        var layer_norm: Scalar[dtype] = 0
-        comptime if dtype == DType.float64:
-            layer_norm = _float64_coefficient_norm(coefs)
+        layer_norms.append(_coefficient_norm(coefs))
         for i in range(coefs.shape[0]):
             for j in range(coefs.shape[1]):
                 var value = coefs.unsafe_get(i * Int(coefs.strides[0]) + j * Int(coefs.strides[1]))
-                comptime if dtype != DType.float64:
-                    layer_norm += value * value
                 var index = i * coefs.shape[1] + j
                 var numerator = grad.unsafe_get(index) + alpha.cast[dtype]() * value
                 grad.unsafe_set(index, (Float64(numerator) / normalizer).cast[dtype]())
-        layer_norms.append(layer_norm)
         gradients.coefs[layer] = grad^
 
         ref bias_grad = gradients.intercepts[layer]

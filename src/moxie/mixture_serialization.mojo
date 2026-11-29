@@ -25,12 +25,28 @@ def _logical_value[dtype: DType](
     return value.item(index)
 
 
+def _check_empty_shape(shape: Span[Int, _]) raises:
+    # NuMojo computes the element count left to right and C strides right to
+    # left. In each direction the first zero ends the nonzero products.
+    comptime for reverse in range(2):
+        var product = 1
+        for index in range(len(shape)):
+            var dimension = shape[len(shape) - 1 - index if reverse == 1 else index]
+            if dimension == 0:
+                break
+            if product > Int.MAX // dimension:
+                raise Error("ModelSchemaError: mixture array dimensions overflow")
+            product *= dimension
+
+
 def _write_array[dtype: DType](
     mut archive: ModelArchive, name: String, value: NDArray[dtype]
 ) raises:
     var shape = List[Int]()
     for axis in range(value.ndim):
         shape.append(value.shape[axis])
+    if value.size == 0:
+        _check_empty_shape(shape)
     var values = List[Scalar[dtype]](capacity=value.size)
     for index in range(value.size):
         values.append(_logical_value(value, index))
@@ -46,14 +62,8 @@ def _read_array[dtype: DType](
         # NuMojo's scalar indexing constructs a populated rank-zero array.
         var one = full[dtype](Shape(1), values[0])
         return one[0]
-    # Even an empty array needs representable intermediate shape and stride
-    # products when NuMojo constructs its metadata.
-    var nonzero_product = 1
-    for dimension in payload.shape:
-        if dimension != 0:
-            if nonzero_product > 9223372036854775807 // dimension:
-                raise Error("ModelSchemaError: mixture array dimensions overflow")
-            nonzero_product *= dimension
+    if len(values) == 0:
+        _check_empty_shape(payload.shape)
     var result = zeros[dtype](Shape(payload.shape))
     for index in range(len(values)):
         result.unsafe_set(index, values[index])

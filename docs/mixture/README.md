@@ -65,7 +65,9 @@ factors agree. Both also check Bayesian weights against the fitted
 concentrations. A failed consistency check raises before opening the destination
 file for writing. Unfitted archives omit learned arrays, so saving an unfitted
 model requires those arrays to retain their constructor shape of `(0,)`.
-Empty configuration arrays preserve their supplied shapes.
+Empty configuration arrays preserve their supplied shapes when NuMojo can
+represent the element count and C-order strides. Both saving and loading
+reject shapes whose metadata products would overflow.
 
 ## Validation
 

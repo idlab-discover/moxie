@@ -77,6 +77,26 @@ def unfitted_configuration() raises:
         dumps(Schema.encode(load_model[Schema](path))), dumps(Schema.encode(restored)),
     )
 
+    # This view has no elements and needs no strides in its source layout.
+    # Its shape cannot be reconstructed with NuMojo's default C strides.
+    comptime large = 2147483647
+    var shape = Shape(0, large, large, large)
+    model = restored.copy()
+    model.covariance_prior = backing.view_with_layout(shape, NDArrayStrides(0, 0, 0, 0), 0)
+    with assert_raises(contains="mixture array dimensions overflow"):
+        save_model[Schema](model, path)
+    assert_equal(
+        dumps(Schema.encode(load_model[Schema](path))), dumps(Schema.encode(restored)),
+    )
+
+    var archive = Schema.encode(restored)
+    replace_array(archive, "covariance_prior", [0, large, large, large], [])
+    with assert_raises(contains="mixture array dimensions overflow"):
+        _ = Schema.decode(loads(dumps(archive)))
+    replace_array(archive, "covariance_prior", [large, large, large, 0], [])
+    with assert_raises(contains="mixture array dimensions overflow"):
+        _ = Schema.decode(loads(dumps(archive)))
+
 
 def fitted_round_trips[dtype: DType]() raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]

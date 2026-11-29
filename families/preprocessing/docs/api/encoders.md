@@ -281,6 +281,20 @@ into owned storage.
 The overload taking a caller-owned `RandomState` returns an array through
 `fit_transform`.
 
+### TargetEncoder runtime output selection
+
+Use `set_output(transform="table")` for the native counterpart of sklearn's
+pandas output or `set_output(transform="default")` for arrays. Calling
+`set_output()` keeps the current choice, and the choice survives refits
+and unfitted cloning. Unsupported modes raise at configuration time.
+
+`fit_transform_output(X, y)` and `transform_output(X)` return a
+`Variant[NDArray[DType.float64], ColumnTable[DType.float64]]`. They accept
+positional categorical columns or a named table and follow the naming and row
+conventions of the labeled methods. Training still cross-fits, including when
+`groups=SplitLabels(...)` is supplied for a grouped splitter. Inference uses
+the full-data encodings.
+
 ### Native adaptations
 
 * `categories="auto"` is `None`. `smooth="auto"` is `None` and a float is an

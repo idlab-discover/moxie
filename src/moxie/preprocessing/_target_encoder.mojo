@@ -28,7 +28,7 @@ from std.utils import Variant
 from numojo import NDArray, Shape, Item
 from moxie._categorical import CategoricalColumn
 from moxie._random import RandomState, check_random_state
-from moxie.base import FitTransformer, LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, FitTransformer, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._split import (
@@ -39,11 +39,12 @@ from moxie.model_selection._split import (
 )
 from moxie.preprocessing._base import TargetPreprocessor
 from moxie.preprocessing._common import (
-    matrix, vector, check_fitted, check_set_output, check_names_length, feature_names_in,
+    matrix, vector, check_fitted, check_names_length, feature_names_in,
 )
 from moxie.preprocessing._encoders import _EncoderCore, _table_columns
 from moxie.preprocessing._label import LabelKind, NumericLabels, LabelEncoder, LabelBinarizer, _check_kind_container
 from moxie.preprocessing._moments import _precision_sum
+from moxie.preprocessing._scalers import _table_output_mode
 from moxie.preprocessing._vocabulary import CategoryKind, StringKind
 
 
@@ -401,7 +402,10 @@ struct TargetEncoderParams[K: CategoryKind](Copyable):
 struct TargetEncoder[
     K: CategoryKind = StringKind, Y: LabelKind = NumericLabels[DType.float64],
     L: Copyable & Deinitable = Y.Labels,
-](TargetPreprocessor, FitTransformer, LabeledTransformer, NativeFeatureNamesOut, Copyable):
+](
+    TargetPreprocessor, FitTransformer, LabeledTransformer,
+    ConfigurableTransformOutput, NativeFeatureNamesOut, Copyable,
+):
     """Encode categories by shrunk target means; Float64 output.
 
     `K` is the feature kind (as for OneHotEncoder) and `Y` the target label
@@ -415,6 +419,8 @@ struct TargetEncoder[
     comptime Target = Self.L
     comptime Transformed = NDArray[DType.float64]
     comptime LabeledOutput = ColumnTable[DType.float64]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    var _table_output: Bool
     var categories: Optional[List[List[Optional[Self.K.Domain.Value]]]]
     var target_type: String
     var smooth: Optional[Float64]
@@ -435,6 +441,7 @@ struct TargetEncoder[
         shuffle: Optional[Bool] = None, random_state: Optional[Int] = None,
     ) raises:
         _check_kind_container[Self.Y, Self.L]()
+        self._table_output = False
         self.categories = categories.copy()
         self.target_type = target_type
         self.smooth = smooth
@@ -532,13 +539,17 @@ struct TargetEncoder[
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         _ = result.set_params(self.get_params())
+        result._table_output = self._table_output
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._core.fitted
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        check_set_output(transform)
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _table_output_mode(transform, self._table_output, "TargetEncoder")
+        return self
 
     # -- fitting ------------------------------------------------------------
 
@@ -1013,17 +1024,39 @@ struct TargetEncoder[
         var encoded = self.fit_transform(X, y, groups=groups)
         return Self.LabeledOutput(encoded, self.get_feature_names_out())
 
-    def fit_transform_table[input_dtype: DType](
+    def _fit_transform_table_input[input_dtype: DType](
         mut self, X: ColumnTable[input_dtype], y: Self.L, *,
-        groups: Optional[SplitLabels] = None,
-    ) raises -> Self.LabeledOutput:
+        groups: Optional[SplitLabels],
+    ) raises -> Self.Transformed:
         var schema = X.schema()
         var columns = _table_columns[Self.K.Domain](X, len(schema.names))
         var group_codes: Optional[IndexArray] = None
         if groups:
             group_codes = groups.value().group_codes()
-        var encoded = self._fit_transform(columns, y, groups=group_codes^, names=schema.names.copy())
+        return self._fit_transform(columns, y, groups=group_codes^, names=schema.names.copy())
+
+    def fit_transform_table[input_dtype: DType](
+        mut self, X: ColumnTable[input_dtype], y: Self.L, *,
+        groups: Optional[SplitLabels] = None,
+    ) raises -> Self.LabeledOutput:
+        var encoded = self._fit_transform_table_input(X, y, groups=groups)
         return Self.LabeledOutput(encoded, self.get_feature_names_out())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Self.L, *, groups: SplitLabels,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y, groups=groups))
+
+    def fit_transform_output[input_dtype: DType](
+        mut self, X: ColumnTable[input_dtype], y: Self.L, *,
+        groups: Optional[SplitLabels] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self._fit_transform_table_input(X, y, groups=groups))
 
     # -- transformation -------------------------------------------------------
 
@@ -1049,14 +1082,32 @@ struct TargetEncoder[
         var encoded = self.transform(X)
         return Self.LabeledOutput(encoded, self.get_feature_names_out())
 
-    def transform_table[input_dtype: DType](
+    def _transform_table_columns[input_dtype: DType](
         self, X: ColumnTable[input_dtype],
-    ) raises -> Self.LabeledOutput:
+    ) raises -> Self.Input:
         check_fitted(self._core.fitted, "TargetEncoder")
         var schema = X.schema()
         if self.feature_names_in_ and schema.names != self.feature_names_in_.value():
             raise Error("ValueError: feature names must match feature_names_in_ in order")
-        return self.transform_table(_table_columns[Self.K.Domain](X, len(schema.names)))
+        return _table_columns[Self.K.Domain](X, len(schema.names))
+
+    def transform_table[input_dtype: DType](
+        self, X: ColumnTable[input_dtype],
+    ) raises -> Self.LabeledOutput:
+        return self.transform_table(self._transform_table_columns(X))
+
+    def _selected_output(self, var encoded: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(Self.LabeledOutput(encoded, self.get_feature_names_out()))
+        return Self.TransformOutput(encoded^)
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def transform_output[input_dtype: DType](
+        self, X: ColumnTable[input_dtype],
+    ) raises -> Self.TransformOutput:
+        return self.transform_output(self._transform_table_columns(X))
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         """Input names; a multiclass target gives `<feature>_<class>` per class."""

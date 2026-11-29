@@ -127,9 +127,15 @@ def _row_subset[dtype: DType](X: nm.NDArray[dtype], rows: List[Int]) raises -> _
     return result^
 
 
+def _validate_pairwise_metric(name: String) raises:
+    # These names are accepted by the reference trees only.
+    if name == "p" or name == "infinity" or name == "sokalmichener":
+        raise Error("ValueError: HDBSCAN pairwise distances do not accept metric " + name)
+
+
 def _weighted_centers[dtype: DType](
     X: nm.NDArray[dtype], flat: FlatClustering, metric: Optional[_Metric],
-    store: String, metric_function: Optional[HDBSCANDistance],
+    store: String, metric_name: String, metric_function: Optional[HDBSCANDistance],
 ) raises -> _Centers:
     var d = X.shape[1]
     var n_clusters = 0
@@ -176,6 +182,7 @@ def _weighted_centers[dtype: DType](
                 var index = cluster * d + j
                 centers.unsafe_set(index, centers.unsafe_get(index) / total)
         if medoids:
+            _validate_pairwise_metric(metric_name)
             var data = _row_subset(X, rows)
             var prepared = Optional[_Metric]()
             if metric:
@@ -319,6 +326,14 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         if config.leaf_size < 1:
             raise Error("ValueError: leaf_size must be positive")
         var metric_name = "minkowski" if config.metric == "p" else config.metric
+        var backend = config.algorithm
+        if metric_name == "matching":
+            if backend != "auto" and backend != "brute":
+                raise Error("ValueError: metric='matching' requires algorithm='auto' or 'brute'")
+            metric_name = "hamming"
+            backend = "brute"
+        if backend == "brute":
+            _validate_pairwise_metric(config.metric)
         var metric = Optional[_Metric]()
         if metric_name == "callable":
             if not config.metric_function or config.metric_params:
@@ -336,7 +351,6 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         else:
             metric = _Metric(metric_name)
 
-        var backend = config.algorithm
         if backend == "auto" and metric_name == "minkowski":
             # sklearn selects by the declared metric before checking p or w.
             backend = "kd_tree"
@@ -423,7 +437,9 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
 
         var centers = _Centers(None, None)
         if config.store_centers:
-            centers = _weighted_centers(X, flat, metric, store, config.metric_function)
+            centers = _weighted_centers(
+                X, flat, metric, store, config.metric, config.metric_function,
+            )
         swap(self.labels_, flat.labels)
         swap(self.probabilities_, flat.probabilities)
         swap(self.centroids_, centers.centroids)

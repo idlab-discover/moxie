@@ -50,6 +50,13 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `metric_params` holds a Float64 neighbors `Metric` with a name matching
   the declared metric after canonicalization. The typed Minkowski metric
   supplies a default power of 2.
+- `metric="matching"` counts the fraction of unequal feature values. It
+  reuses the neighbors Hamming distance for brute linkage and medoid selection.
+  Both `"auto"` and `"brute"` use brute linkage for this alias. In the
+  pinned sklearn and SciPy environment, `"p"` and `"infinity"` are tree
+  aliases for `"minkowski"` and `"chebyshev"`. Use the canonical names
+  for brute fits and medoids. `"sokalmichener"` uses BallTree linkage and
+  supports centroid storage.
 - For a custom distance, use `metric="callable", metric_function=distance`.
   The native signature is
   `def(NDArray[DType.float64], Int, Int) thin raises -> Float64`.
@@ -108,6 +115,8 @@ error because cosine distance subtracts the similarity from one. See
 Callable cases cover both dtypes, signed strides, alpha scaling, nonzero
 diagonals, asymmetric callbacks with upper-triangle mirroring, filtered
 nonfinite rows, both selection methods, and learned centers and cuts.
+Named metric cases check matching on distinct nonzero coordinates and the
+tree, brute and medoid availability of the metric aliases.
 
 The [HDBSCAN notebook](../../../../../notebooks/cluster/plot_hdbscan.ipynb)
 replays the two upstream blob datasets, including rescaling, minimum cluster

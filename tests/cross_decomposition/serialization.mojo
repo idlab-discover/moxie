@@ -309,6 +309,23 @@ def same_table_scores(
     same_array(actual.y_scores, expected.y_scores)
 
 
+def check_labeled_inverse[flavor: Int, dtype: DType](
+    model: _PLS[flavor, dtype], scores: PairedTableScores
+) raises:
+    var reconstructed = model.inverse_transform(scores.x_scores, scores.y_scores)
+    same_scores(
+        reconstructed, model.inverse_transform(scores.x_scores.values(), scores.y_scores)
+    )
+    same_array(model.inverse_transform(scores.x_scores), reconstructed.x_scores)
+    var renamed = ColumnTable(scores.x_scores.values(), ["first", "second"])
+    same_array(model.inverse_transform(renamed), reconstructed.x_scores)
+    print(
+        "inverse|" + model.name() + "|" + String(reconstructed.y_scores.shape[0])
+        + "|" + encode_values(reconstructed.x_scores)
+        + "|" + encode_values(reconstructed.y_scores)
+    )
+
+
 @no_inline
 def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single: Bool) raises:
     comptime Schema = _PLSSchema[flavor, dtype]
@@ -322,6 +339,8 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
         _ = model.predict(table)
     with assert_raises(contains="NotFittedError"):
         _ = model.transform_table(x)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.inverse_transform(table)
     var positional = clone(model)
     var scores = model.fit_transform(table, y)
     var components = model.get_feature_names_out(names.copy())
@@ -334,6 +353,8 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     same_table_scores(model.transform_table(x, y), scores, components)
     assert_equal(model.transform_table(x).schema().names, components)
     same_array(model.transform_table(table).values(), scores.x_scores)
+    with assert_raises(contains="has 3 columns"):
+        _ = model.inverse_transform(table)
     assert_equal(model.feature_names_in_.value(), names)
     same_scores(scores, model.transform(table, y))
     same_array(model.transform(table), scores.x_scores)
@@ -370,10 +391,9 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     assert_equal(restored.get_metadata_routing().score.requested_name().or_else(""), "validation_weight")
     same_array(restored.predict(table), model.predict(table))
     assert_true(not clone(restored).feature_names_in_)
-    emit_named_case(
-        model.name(), restored.feature_names_in_.value(),
-        restored.transform_table(mixed, y),
-    )
+    var labeled = restored.transform_table(mixed, y)
+    emit_named_case(model.name(), restored.feature_names_in_.value(), labeled)
+    check_labeled_inverse(restored, labeled)
 
     var short_y = targets[dtype](single, rows=3)
     var independent = restored.transform(x, short_y)
@@ -387,6 +407,7 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     var mutable_y = short_y.copy()
     same_scores(restored.transform_inplace(mutable_x, mutable_y), independent)
     emit_named_case(model.name(), names, independent_table)
+    check_labeled_inverse(restored, independent_table)
 
     var snapshot = restored.copy()
     _ = restored.fit_inplace(x, y)

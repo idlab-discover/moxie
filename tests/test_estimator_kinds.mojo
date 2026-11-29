@@ -66,7 +66,7 @@ def main() raises:
     assert_equal(kinds[ElasticNet[]](), " regressor", "ElasticNet")
     assert_equal(kinds[BayesianRidge[]](), " regressor", "BayesianRidge")
     assert_equal(kinds[DecisionTreeClassifier[]](), " classifier", "DecisionTreeClassifier")
-    assert_equal(kinds[DecisionTreeRegressor](), " regressor", "DecisionTreeRegressor")
+    assert_equal(kinds[DecisionTreeRegressor[]](), " regressor", "DecisionTreeRegressor")
     assert_equal(kinds[RandomForestClassifier[]](), " classifier", "RandomForestClassifier")
     assert_equal(kinds[RandomForestRegressor](), " regressor", "RandomForestRegressor")
     assert_equal(kinds[LinearDiscriminantAnalysis[]](), " classifier", "LinearDiscriminantAnalysis")

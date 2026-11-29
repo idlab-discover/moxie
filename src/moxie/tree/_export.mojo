@@ -18,7 +18,7 @@ from std.builtin.sort import sort
 comptime TreeliteModel = Model[DType.float64]
 
 
-def export_treelite[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, //](tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels]) raises -> TreeliteModel:
+def export_treelite[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, feature_dtype: DType, //](tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels, feature_dtype]) raises -> TreeliteModel:
     """Convert a fitted tree to a validated float64 Treelite model.
 
     Save it with `balsa.save(model, path)`. Raises for unfitted trees,
@@ -116,7 +116,7 @@ def export_treelite[classifier: Bool, extra: Bool, label_dtype: DType, string_la
 
 # Text layout adapted from sklearn/tree/_export.py (BSD-3-Clause).
 # Copyright the scikit-learn developers; see LICENSES/scikit-learn.txt.
-def export_text[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, //](decision_tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels], *, feature_names: Optional[List[String]] = None, class_names: Optional[List[String]] = None, max_depth: Int = 10, spacing: Int = 3, decimals: Int = 2, show_weights: Bool = False) raises -> String:
+def export_text[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, feature_dtype: DType, //](decision_tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels, feature_dtype], *, feature_names: Optional[List[String]] = None, class_names: Optional[List[String]] = None, max_depth: Int = 10, spacing: Int = 3, decimals: Int = 2, show_weights: Bool = False) raises -> String:
     """Render tree rules. Categorical rules name both sets and missing routes."""
     from moxie.tree._tree import _go_left
     decision_tree._ready()
@@ -198,7 +198,7 @@ def export_text[classifier: Bool, extra: Bool, label_dtype: DType, string_labels
                     if len(decision_tree._encoder.string_domains) != 0 and decision_tree._encoder.string_domains[node.feature]:
                         label = "{!r}".format(decision_tree._encoder.string_domains[node.feature].value().get(c))
                     else:
-                        label = String(decision_tree._encoder.numeric_domains[node.feature].get(c))
+                        label = decision_tree._encoder._category_name(node.feature, c)
                     if _go_left(node, Float32(c), data.n_categories[node.feature]):
                         left_values.append(label)
                     else:
@@ -234,8 +234,8 @@ def _dot_escape(text: String) -> String:
     return text.replace('\\', '\\\\').replace('"', '\\"')
 
 
-def _node_lines[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, //](
-    decision_tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels], node_id: Int,
+def _node_lines[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, feature_dtype: DType, //](
+    decision_tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels, feature_dtype], node_id: Int,
     feature_names: Optional[List[String]], class_names: Optional[List[String]],
     label: String, impurity: Bool, node_ids: Bool, proportion: Bool, precision: Int,
 ) raises -> List[String]:
@@ -258,7 +258,7 @@ def _node_lines[classifier: Bool, extra: Bool, label_dtype: DType, string_labels
                     if len(decision_tree._encoder.string_domains) != 0 and decision_tree._encoder.string_domains[node.feature]:
                         members.append("{!r}".format(decision_tree._encoder.string_domains[node.feature].value().get(c)))
                     else:
-                        members.append(String(decision_tree._encoder.numeric_domains[node.feature].get(c)))
+                        members.append(decision_tree._encoder._category_name(node.feature, c))
             lines.append(name + " in {" + ", ".join(members) + "}")
             lines.append("missing/unknown -> " + ("True" if node.missing_go_to_left else "False"))
     if impurity:
@@ -299,8 +299,8 @@ def _node_lines[classifier: Bool, extra: Bool, label_dtype: DType, string_labels
     return lines^
 
 
-def export_graphviz[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, //](
-    decision_tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels],
+def export_graphviz[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, feature_dtype: DType, //](
+    decision_tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels, feature_dtype],
     *, max_depth: Optional[Int] = None,
     feature_names: Optional[List[String]] = None,
     class_names: Optional[List[String]] = None,
@@ -401,8 +401,8 @@ def _xml_escape(text: String) -> String:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
 
 
-def _tree_colors[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, //](
-    model: BaseDecisionTree[classifier, extra, label_dtype, string_labels],
+def _tree_colors[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, feature_dtype: DType, //](
+    model: BaseDecisionTree[classifier, extra, label_dtype, string_labels, feature_dtype],
     fill_colors: Optional[List[String]],
 ) raises -> List[String]:
     from std.math import floor, round, isfinite
@@ -503,8 +503,8 @@ struct _PlotNode(Copyable, Movable):
     var color: String
 
 
-def plot_tree[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, //](
-    decision_tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels],
+def plot_tree[classifier: Bool, extra: Bool, label_dtype: DType, string_labels: Bool, feature_dtype: DType, //](
+    decision_tree: BaseDecisionTree[classifier, extra, label_dtype, string_labels, feature_dtype],
     *, max_depth: Optional[Int] = None,
     feature_names: Optional[List[String]] = None,
     class_names: Optional[List[String]] = None,

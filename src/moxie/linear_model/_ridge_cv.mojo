@@ -1,0 +1,335 @@
+"""Dense ridge with efficient leave-one-out selection.
+
+The spectral residual formulas follow sklearn.linear_model._ridge._RidgeGCV
+at 4358542a1b (BSD-3-Clause, see the linear_model family license).
+"""
+from std.math import isfinite
+from numojo import NDArray, Shape, full, zeros
+from moxie.base import WeightedSupervisedEstimator
+from moxie.utils.validation import check_is_fitted
+from moxie._linear_linalg import svd
+from moxie._linear_linalg.symmetric import symmetric_eigh
+
+from ._base import LinearRegressor
+from ._contracts import PreparedData, validate_xy
+from ._linear_base import (
+    canonical_coef,
+    check_predict_input,
+    compact_matrix,
+    compact_vector,
+    gram_matrix,
+    linear_decision,
+    outer_gram,
+    preprocess_data,
+    public_coef,
+    public_prediction,
+    r2_score,
+    set_intercept,
+    transpose_product,
+)
+from ._ridge import ScalarOrVector, alpha_values, solve_ridge
+
+
+@fieldwise_init
+struct _RidgeLOOSpectrum(Movable):
+    var basis: NDArray[DType.float64]
+    var eigenvalues: NDArray[DType.float64]
+    var full_basis: Bool
+    var covariance: Bool
+
+
+def _loo_spectrum(X: NDArray[DType.float64], mode: String) raises -> _RidgeLOOSpectrum:
+    var wide = X.shape[0] <= X.shape[1]
+    try:
+        if mode == "svd":
+            var factor = svd(X)
+            var eigenvalues = factor.singular_values()
+            for i in range(eigenvalues.size):
+                var singular = eigenvalues.unsafe_get(i)
+                eigenvalues.unsafe_set(i, singular * singular)
+            return _RidgeLOOSpectrum(factor.u(), eigenvalues^, wide, False)
+        if wide:
+            var factor = symmetric_eigh(outer_gram(X))
+            return _RidgeLOOSpectrum(factor.eigenvectors(), factor.eigenvalues(), True, False)
+        var factor = symmetric_eigh(gram_matrix(X))
+        # Keep X @ V unnormalized so rank-deficient columns need no division.
+        return _RidgeLOOSpectrum(X @ factor.eigenvectors(), factor.eigenvalues(), False, True)
+    except error:
+        raise Error(String("LinAlgError: RidgeCV ", mode, " factorization failed: ", error))
+
+
+def _loo_errors(
+    data: PreparedData[DType.float64],
+    alphas: List[Float64],
+    mode: String,
+    fit_intercept: Bool,
+    per_target: Bool,
+    mut results: Optional[NDArray[DType.float64]],
+) raises -> Tuple[List[Float64], List[Float64]]:
+    var spectrum = _loo_spectrum(data.X, mode)
+    var n = data.y.shape[0]
+    var outputs = data.y.shape[1]
+    var columns = spectrum.basis.shape[1]
+    var groups = outputs if per_target else 1
+    var best_alphas = List[Float64](length=groups, fill=alphas[0])
+    var best_scores = List[Float64](length=groups, fill=0)
+    var projected_y = transpose_product(spectrum.basis, data.y)
+    var root_weights = data.sample_weight_sqrt.value().copy() if data.sample_weight_sqrt else full[DType.float64](Shape(n), 1)
+    var projected_weights = transpose_product(spectrum.basis, root_weights)
+    var mass: Float64 = 0
+    for i in range(n):
+        var root = root_weights.unsafe_get(i)
+        mass += root * root
+
+    var gains = List[Float64](length=columns, fill=0)
+    var residuals = List[Float64](length=outputs, fill=0)
+    var scores = List[Float64](length=groups, fill=0)
+    for candidate in range(len(alphas)):
+        var alpha = alphas[candidate]
+        for j in range(columns):
+            var eigenvalue = max(0.0, spectrum.eigenvalues.unsafe_get(j))
+            # In the reduced basis update the identity by (alpha G^-1 - I).
+            # The covariance basis already carries one sqrt(eigenvalue) per side.
+            if spectrum.covariance:
+                gains[j] = -1 / (eigenvalue + alpha)
+            elif spectrum.full_basis:
+                gains[j] = alpha / (eigenvalue + alpha)
+            else:
+                gains[j] = -eigenvalue / (eigenvalue + alpha)
+
+        for group in range(groups):
+            scores[group] = 0
+        for i in range(n):
+            var root = root_weights.unsafe_get(i)
+            var diagonal: Float64 = 0 if spectrum.full_basis else 1
+            var intercept_projection: Float64 = 0 if spectrum.full_basis else root
+            for target in range(outputs):
+                residuals[target] = 0 if spectrum.full_basis else data.y.unsafe_get(i * outputs + target)
+            for j in range(columns):
+                var entry = spectrum.basis.unsafe_get(i * columns + j)
+                var value = gains[j] * entry
+                diagonal += value * entry
+                if fit_intercept:
+                    intercept_projection += value * projected_weights.unsafe_get(j)
+                for target in range(outputs):
+                    residuals[target] += value * projected_y.unsafe_get(j * outputs + target)
+            if fit_intercept:
+                diagonal -= intercept_projection * root / mass
+            for target in range(outputs):
+                var residual = residuals[target] / diagonal
+                var squared_error = residual * residual
+                scores[target if per_target else 0] -= squared_error
+                if results:
+                    ref stored = results.value()
+                    stored.unsafe_set((i * outputs + target) * len(alphas) + candidate, squared_error)
+        for group in range(groups):
+            var score = scores[group] / Float64(n * (1 if per_target else outputs))
+            if candidate == 0 or score > best_scores[group]:
+                best_scores[group] = score
+                best_alphas[group] = alpha
+    return (best_alphas^, best_scores^)
+
+
+def _default_alphas() -> ScalarOrVector:
+    var values: List[Float64] = [0.1, 1.0, 10.0]
+    return ScalarOrVector(values^)
+
+
+@fieldwise_init
+struct RidgeCVParams(Copyable, Movable):
+    var alphas: ScalarOrVector
+    var fit_intercept: Bool
+    var scoring: Optional[String]
+    var cv: Optional[Int]
+    var gcv_mode: Optional[String]
+    var store_cv_results: Bool
+    var alpha_per_target: Bool
+
+
+struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, WeightedSupervisedEstimator):
+    """Dense RidgeCV with exact leave-one-out residuals for the default scorer."""
+
+    comptime Input = NDArray[Self.dtype]
+    comptime Target = NDArray[Self.dtype]
+    comptime Prediction = NDArray[Self.dtype]
+    comptime SampleWeight = NDArray[Self.dtype]
+    comptime Params = RidgeCVParams
+
+    var alphas: ScalarOrVector
+    var fit_intercept: Bool
+    var scoring: Optional[String]
+    var cv: Optional[Int]
+    var gcv_mode: Optional[String]
+    var store_cv_results: Bool
+    var alpha_per_target: Bool
+    var alpha_: ScalarOrVector
+    var best_score_: ScalarOrVector
+    var cv_results_: Optional[NDArray[Self.dtype]]
+    var coef_: NDArray[Self.dtype]
+    var intercept_: NDArray[Self.dtype]
+    var n_features_in_: Int
+    var _fitted: Bool
+
+    def __init__(
+        out self,
+        var alphas: ScalarOrVector = _default_alphas(),
+        *,
+        fit_intercept: Bool = True,
+        var scoring: Optional[String] = None,
+        cv: Optional[Int] = None,
+        var gcv_mode: Optional[String] = None,
+        store_cv_results: Bool = False,
+        alpha_per_target: Bool = False,
+    ) raises:
+        comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
+        self.alphas = alphas^
+        self.fit_intercept = fit_intercept
+        self.scoring = scoring^
+        self.cv = cv
+        self.gcv_mode = gcv_mode^
+        self.store_cv_results = store_cv_results
+        self.alpha_per_target = alpha_per_target
+        self.alpha_ = 0.0
+        self.best_score_ = 0.0
+        self.cv_results_ = None
+        self.coef_ = zeros[Self.dtype](Shape(0))
+        self.intercept_ = zeros[Self.dtype](Shape(0))
+        self.n_features_in_ = 0
+        self._fitted = False
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return Self.Params(
+            self.alphas.copy(), self.fit_intercept, self.scoring.copy(), self.cv,
+            self.gcv_mode.copy(), self.store_cv_results, self.alpha_per_target,
+        )
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        self.alphas = params.alphas.copy()
+        self.fit_intercept = params.fit_intercept
+        self.scoring = params.scoring.copy()
+        self.cv = params.cv
+        self.gcv_mode = params.gcv_mode.copy()
+        self.store_cv_results = params.store_cv_results
+        self.alpha_per_target = params.alpha_per_target
+        return self
+
+    def set_params[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        alphas: Optional[ScalarOrVector] = None,
+        fit_intercept: Optional[Bool] = None,
+        scoring: Optional[String] = None,
+        cv: Optional[Int] = None,
+        gcv_mode: Optional[String] = None,
+        store_cv_results: Optional[Bool] = None,
+        alpha_per_target: Optional[Bool] = None,
+    ) raises -> ref[self] Self:
+        if alphas:
+            self.alphas = alphas.value().copy()
+        if fit_intercept:
+            self.fit_intercept = fit_intercept.value()
+        if scoring:
+            self.scoring = scoring.value().copy()
+        if cv:
+            self.cv = cv.value()
+        if gcv_mode:
+            self.gcv_mode = gcv_mode.value().copy()
+        if store_cv_results:
+            self.store_cv_results = store_cv_results.value()
+        if alpha_per_target:
+            self.alpha_per_target = alpha_per_target.value()
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        var cloned = Self()
+        _ = cloned.set_params(self.get_params())
+        return cloned^
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return self._fitted
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, None)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, Optional(compact_vector(sample_weight).astype[DType.float64]()))
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Float64,
+    ) raises -> ref[self] Self:
+        validate_xy(X, y)
+        self._fit(X, y, Optional(full[DType.float64](Shape(X.shape[0]), sample_weight)))
+        return self
+
+    def _fit(mut self, X: Self.Input, y: Self.Target, weights: Optional[NDArray[DType.float64]]) raises:
+        validate_xy(X, y)
+        var features = compact_matrix(X).astype[DType.float64]()
+        var target = compact_vector(y) if y.ndim == 1 else compact_matrix(y)
+        self._fit64(features, target.astype[DType.float64](), weights)
+
+    def _fit64(
+        mut self, X: NDArray[DType.float64], y: NDArray[DType.float64],
+        weights: Optional[NDArray[DType.float64]],
+    ) raises:
+        if self.cv:
+            raise Error("NotImplementedError: RidgeCV currently supports cv=None")
+        if self.scoring:
+            raise Error("NotImplementedError: RidgeCV currently supports scoring=None")
+        var mode = self.gcv_mode.or_else(String("auto"))
+        if mode != "auto" and mode != "eigen" and mode != "svd":
+            raise Error("ValueError: RidgeCV gcv_mode must be auto, eigen or svd")
+        var candidates = alpha_values(self.alphas)
+        if len(candidates) == 0:
+            raise Error("ValueError: RidgeCV requires at least one alpha")
+        for alpha in candidates:
+            if not isfinite(alpha) or alpha <= 0:
+                raise Error("ValueError: RidgeCV leave-one-out alphas must be finite and positive")
+
+        var data = preprocess_data(X, y, weights, self.fit_intercept, owner="RidgeCV")
+        var outputs = data.y.shape[1]
+        var per_target = self.alpha_per_target and outputs > 1
+        var results = Optional[NDArray[DType.float64]](None)
+        if self.store_cv_results:
+            var samples = data.y.shape[0]
+            var shape = Shape(samples, len(candidates)) if data.vector_target else Shape(samples, outputs, len(candidates))
+            results = zeros[DType.float64](shape)
+        var selection = _loo_errors(data, candidates, mode, self.fit_intercept, per_target, results)
+        ref selected = selection[0]
+        ref scores = selection[1]
+        var solution = solve_ridge(
+            data.X, data.y, List[Float64](length=outputs, fill=selected[0]) if not per_target else selected.copy(),
+            "svd", None, 1e-4, False,
+        )
+        var intercept = set_intercept(
+            solution.coef, data.X_offset, data.y_offset, data.X_scale, self.fit_intercept,
+        )
+        var learned_coef = public_coef(solution.coef, outputs == 1).astype[Self.dtype]()
+        var learned_intercept = intercept.astype[Self.dtype]()
+        var learned_results = Optional[NDArray[Self.dtype]](None)
+        if results:
+            learned_results = results.value().astype[Self.dtype]()
+        self.alpha_ = ScalarOrVector(selected.copy()) if per_target else ScalarOrVector(selected[0])
+        self.best_score_ = ScalarOrVector(scores.copy()) if per_target else ScalarOrVector(scores[0])
+        self.cv_results_ = learned_results^
+        self.coef_ = learned_coef^
+        self.intercept_ = learned_intercept^
+        self.n_features_in_ = data.X.shape[1]
+        self._fitted = True
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        check_is_fitted(self)
+        check_predict_input(X, self.n_features_in_, "RidgeCV")
+        return public_prediction(linear_decision(X, canonical_coef(self.coef_), self.intercept_), self.coef_.ndim == 1)
+
+    def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
+        return r2_score(y, self.predict(X), sample_weight)

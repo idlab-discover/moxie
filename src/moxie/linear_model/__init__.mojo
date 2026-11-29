@@ -49,3 +49,4 @@ from moxie.linear_model._ridge import RidgeClassifierParams
 from moxie.linear_model._ridge import RidgeParams
 from moxie.linear_model._ridge import RidgeRegressionResult
 from moxie.linear_model._ridge import ridge_regression
+from moxie.linear_model._ridge_cv import RidgeCV, RidgeCVParams

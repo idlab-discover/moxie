@@ -1,0 +1,41 @@
+"""Public RidgeCV through the dense StandardScaler pipeline."""
+from std.testing import assert_almost_equal, assert_equal, assert_false
+from numojo import Shape, zeros
+
+from moxie.base import clone
+from moxie.linear_model import RidgeCV
+from moxie.linear_model._ridge import ScalarOrVector
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+
+def check[dtype: DType]() raises:
+    var x = zeros[dtype](Shape(12, 2))
+    var y = zeros[dtype](Shape(12))
+    for i in range(12):
+        x.unsafe_set(i * 2, Scalar[dtype](i))
+        x.unsafe_set(i * 2 + 1, Scalar[dtype](i % 3))
+        y.unsafe_set(i, Scalar[dtype](3 * i + 2 * (i % 3)))
+    var alphas: List[Float64] = [0.1, 1.0, 10.0]
+    var pipe = make_pipeline(
+        StandardScaler[dtype](), RidgeCV[dtype](alphas=alphas^, store_cv_results=True),
+    )
+    var predicted = pipe.fit(x, y).predict(x)
+    assert_equal(predicted.shape, Shape(12))
+    assert_equal(pipe.estimator.alpha_[Float64], 0.1)
+    assert_equal(pipe.estimator.cv_results_.value().shape, Shape(12, 3))
+    assert_almost_equal(pipe.score(x, y), 0.9999375086599169, atol=2e-7)
+
+    var fresh = clone(pipe)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var params = fresh.get_params()
+    params.estimator.alphas = ScalarOrVector(2.0)
+    _ = fresh.set_params(params).fit(x, y)
+    assert_equal(fresh.estimator.alpha_[Float64], 2.0)
+    assert_equal(pipe.estimator.alpha_[Float64], 0.1)
+
+
+def main() raises:
+    check[DType.float32]()
+    check[DType.float64]()
+    print("PASS: StandardScaler and RidgeCV pipelines in both dtypes")

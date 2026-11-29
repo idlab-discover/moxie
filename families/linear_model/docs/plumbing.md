@@ -133,7 +133,7 @@ which implementations exist.
 | algorithms/huber | HuberRegressor | smooth_engine |
 | algorithms/ransac | RANSACRegressor | least_squares |
 | algorithms/theil_sen | TheilSenRegressor | least_squares |
-| algorithms/ridge_cv | RidgeCV, RidgeClassifierCV | ridge, model_selection.validation |
+| algorithms/ridge_cv | RidgeCV | Ridge solvers and shared spectral factorizations for leave-one-out selection |
 | algorithms/coordinate_cv | LassoCV, ElasticNetCV, MultiTaskLassoCV, MultiTaskElasticNetCV | elastic_net, multitask, model_selection.validation |
 | algorithms/lars_selection | LarsCV, LassoLarsCV, LassoLarsIC | lars, model_selection.validation |
 | algorithms/omp_cv | OrthogonalMatchingPursuitCV | omp, model_selection.validation |

@@ -17,7 +17,8 @@ from the assembled package.
 | ElasticNet, Lasso | Cyclic and random residual and Gram fitting, including supplied Gram matrices, and single-target `path` static methods. `sparse_coef_` is a sparse deferral |
 | enet_path, lasso_path | [Single-target coordinate paths](../algorithms/elastic_net/docs/api.md#single-target-regularization-paths). Residual and Gram solvers are supported. Multi-task paths remain open. |
 | MultiTaskElasticNet, MultiTaskLasso | [Dense multi-task coordinate regression](../algorithms/multitask/docs/api.md) with cyclic or seeded random block updates |
-| RidgeCV, RidgeClassifierCV | Missing estimators and validation integration |
+| RidgeCV | [Dense leave-one-out selection](../algorithms/ridge_cv/docs/api.md), with eigen and SVD modes, weights and per-target alphas. Explicit folds and scorers remain open. |
+| RidgeClassifierCV | Missing |
 | ElasticNetCV, LassoCV, MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |
 | lars_path, lars_path_gram | [Dense least-angle and Lasso paths](../algorithms/lars/docs/api.md) |
 | Lars, LassoLars | [Dense least-angle estimators](../algorithms/lars/docs/api.md#lars-and-lassolars), with multiple targets, optional Gram input, and full-path or endpoint fitting |
@@ -44,9 +45,7 @@ regularization strength. The
 [breast-cancer feature-selection notebook](../../../notebooks/feature_selection/plot_select_from_model_diabetes.ipynb)
 uses LogisticRegression in backward selection with stratified ROC AUC scoring
 and in the final pipeline refit. No linear model implements
-`ModelSchema` persistence (see `docs/serialization.md`). The
-`algorithms/ridge_cv` directory is an unbuilt placeholder: its check exits
-with `UNIMPLEMENTED`, and its `EXPORTS.json` is not assembled.
+`ModelSchema` persistence (see `docs/serialization.md`).
 
 Sparse matrices and sparse coefficient conversion remain outside the dense
 scope. The missing dense entries above are unfinished work, not exclusions.

@@ -130,6 +130,17 @@ def matrix(value):
     return f"Shape({value.shape[0]}, {value.shape[1]}), {literal(value.astype(int).ravel().tolist())}"
 
 
+# The train corpus and pattern come from the pinned custom-token regression.
+ORDINAL_PATTERN = r"[0-9]{1,3}(?:st|nd|rd|th)\s\b(\w{2,})\b"
+ORDINAL_TRAIN = [
+    "This is the 1st document in my corpus.",
+    "This document is the 2nd sample.",
+    "And this is the 3rd one.",
+    "Is this the 4th document?",
+]
+ORDINAL_QUERY = ["4th DOCUMENT 3rd café 2nd x 1st one", "10th sample 1st  document", ""]
+
+
 def mojo_case(index, reference, train, query, inspect=None, **options):
     file_input = options.get("input") == "file"
     with warnings.catch_warnings(), ExitStack() as stack:
@@ -451,6 +462,25 @@ def main():
     ):
         cases.append(mojo_case(
             len(cases), reference, category_docs, category_docs[::-1], inspect=category_docs,
+            token_pattern=pattern, lowercase=False, ngram_range=(1, 2),
+        ))
+    cases.append(mojo_case(
+        len(cases), reference, ORDINAL_TRAIN, ORDINAL_QUERY,
+        inspect=ORDINAL_TRAIN + ORDINAL_QUERY, token_pattern=ORDINAL_PATTERN,
+    ))
+    sequence_docs = [
+        "", "aa aab aaab aaa", "b ba abb ab abc abbc", "é日β é日. É",
+        "aBC a a- β_2 ٤２_ 123 a日 aaβ 123x", "[a] [ab] [猫] (a |a", r"\b \\b",
+    ]
+    for pattern in (
+        r"(a+)a", r"(a+?)a", r"(?:ab|a)b", r"(?:a|ab)(b*)",
+        r"(?:ab|a)(b*)", r"(?:a|ab)c", r"(?:é|é日)\.", r"(\bé日\b)\.",
+        r"(a*?)b*?", r"(a*)b*?", r"a*?()b?", r"a(b?)c?",
+        r"(?a)\d+\b\w*", r"\d+\b\w*", r"(?a)[a-zé]+\b(?:日|β)",
+        r"(?:\(|\|)a", r"\[(\w+)\]", r"\\b",
+    ):
+        cases.append(mojo_case(
+            len(cases), reference, sequence_docs, sequence_docs[::-1], inspect=sequence_docs,
             token_pattern=pattern, lowercase=False, ngram_range=(1, 2),
         ))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]

@@ -149,37 +149,50 @@ receives the decoded document and replaces all other analysis steps.
 callable configuration snapshots. `get_stop_words()` returns a set, empty
 by default.
 
-Both vectorizers accept word `token_pattern` expressions whose body is `\\w`,
-`\\w+`, `\\w?`, `\\w*`, `\\w\\w+`, or `\\w` with `{n}`, `{n,}`,
-`{n,m}`, `{,m}`, or `{,}`. You can wrap the body in one capturing group.
-A word boundary (`\\b` in a Mojo string literal) can appear on either side
-of the body or group. For example, with
-`"\\b(\\w{2,4})"`, the tokenizer extracts `"abcd"` from `"abcdef"`. A
-trailing boundary alone selects `"cdef"`. With both boundaries an oversized
-word is skipped when the minimum is positive. Matches are greedy by default
-and never overlap. With a zero minimum, empty matches become
-empty-string tokens, including after a nonempty match when the boundaries
-permit it. For example, `"\\w*"` produces `["abc", ""]` on `"abc"`.
-Repetition bounds are nonnegative decimal integers up to 4,294,967,294.
-Lengths count code points. Omitting the flag or using `(?u)` uses the Unicode
-word table. `(?a)` uses ASCII alphanumerics and underscore for word characters
+Both vectorizers accept word token patterns formed by concatenating literal
+Unicode characters, character categories, bracket classes, word boundaries
+and groups as described below. Each pattern needs at least one character atom.
+A leading `(?u)` or no flag uses Unicode word
+characters. `(?a)` uses ASCII alphanumerics and underscore for word characters
 and boundaries. The flag only affects tokenization. Preprocessing still applies
 Unicode lowercasing and any configured accent handling.
 
-Add `?` to a quantifier to make it lazy. The tokenizer tries the shortest
-allowed match at each position and extends it if needed to reach a trailing
-boundary. For example, `"\\w{2,4}?"` extracts `["ab", "cd", "ef"]` from
-`"abcdef"`. After an empty match, it can still return a nonempty match starting
-at the same position. `"\\w*?"` produces `["", "a", "", "b", ""]` on `"ab"`.
+Quantify a literal, category or bracket class with `+`, `?`, `*`, `{n}`,
+`{n,}`, `{n,m}`, `{,m}` or `{,}`. Bounds are decimal integers from zero
+through 4,294,967,294, and lengths count code points. Append `?` to make a
+quantifier lazy. Greedy quantifiers try longer matches first and lazy
+quantifiers try shorter ones first. Both can adjust their length to match the
+rest of the pattern. With `"\\b(\\w{2,4})"`, the tokenizer extracts `"abcd"`
+from `"abcdef"`. A trailing boundary alone selects `"cdef"`. Matches
+start at the earliest viable position and never overlap. After an empty
+match, the tokenizer can still return a nonempty match at the same position.
+For example, `"\\w*?"` produces `["", "a", "", "b", ""]` on `"ab"`.
 
-The body can also be one bracket class such as `[A-Za-zé]+`, `[β-δ]{2,4}`
-or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending
+Put literal alternatives inside a noncapturing group, such as
+`(?:st|nd|rd|th)`. Each alternative must be nonempty. The first branch that
+allows the rest of the pattern to match wins. A single capturing group
+`(...)` can enclose a sequence of these atoms. When present, it gives the
+token text, while the full match controls where the next search begins. For
+example, this Mojo string matches ordinals and extracts only the following word.
+
+```mojo
+var pattern = "[0-9]{1,3}(?:st|nd|rd|th)\\s\\b(\\w{2,})\\b"
+```
+
+Use a backslash in the regex to quote a metacharacter such as a period or
+parenthesis. Quantified groups, top-level alternation, and nonliteral
+alternatives raise when the tokenizer is built. The default tokenizer scans
+code points directly. Custom patterns use scratch storage proportional to the
+document's code-point count.
+
+A bracket class can contain ranges and take a quantifier, as in
+`[A-Za-zé]+`, `[β-δ]{2,4}` or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending
 code-point order, and an initial `^` to negate the class.
 Use a backslash in the regex to quote
 any of `\`, `[`, `]`, `^` and `-`. A `]` is also literal as the first class
 member, and a `-` can appear at either edge. Quantifiers,
 including lazy quantifiers, and the optional capture apply as above.
-With either kind of class, `\\b` tests the adjacent word characters under
+With any class, `\\b` tests the adjacent word characters under
 `(?u)` or `(?a)`. The flag leaves literal class membership the same. For
 example, `(?a)[é]+` matches `é`, and `(?a)\\b[é]+\\b` finds no match in
 the standalone word `é`.

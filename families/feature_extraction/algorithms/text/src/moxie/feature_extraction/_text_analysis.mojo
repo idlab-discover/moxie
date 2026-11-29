@@ -168,109 +168,24 @@ def _lowercase(document: String) raises -> String:
     return String(from_utf8=Span(output))
 
 
-def _skip_word_characters(bytes: Span[UInt8, _], start: Int, count: Int) -> Int:
-    var offset = start
-    for _ in range(count):
-        # The caller located this word by iterating valid UTF-8 code points.
-        var leading_byte = bytes[offset]
-        if leading_byte < 0x80:
-            offset += 1
-        elif leading_byte < 0xE0:
-            offset += 2
-        else:
-            offset += 3 if leading_byte < 0xF0 else 4
-    return offset
-
-
-def _append_nonempty_word_matches(
-    document: String, start: Int, end: Int, length: Int,
-    min_length: Int, max_length: Int, start_boundary: Bool, end_boundary: Bool,
-    mut tokens: List[String], *, empty_before_match: Bool,
-):
-    if length < min_length:
-        return
-    var bytes = document.as_bytes()
-    if end_boundary and length > max_length:
-        if not start_boundary:
-            # The leftmost match ending at the boundary is the longest suffix.
-            var suffix = _skip_word_characters(bytes, start, length - max_length)
-            tokens.append(String(document[byte=suffix:end]))
-        return
-    var offset = start
-    var remaining = length
-    while remaining >= min_length:
-        var next_offset = end
-        if remaining > max_length:
-            next_offset = _skip_word_characters(bytes, offset, max_length)
-        if empty_before_match:
-            tokens.append(String())
-        tokens.append(String(document[byte=offset:next_offset]))
-        if start_boundary or remaining <= max_length:
-            return
-        offset = next_offset
-        remaining -= max_length
-
-
-def _append_word_matches(
-    document: String, start: Int, end: Int, length: Int,
-    min_length: Int, max_length: Int, start_boundary: Bool, end_boundary: Bool,
-    mut tokens: List[String], *, lazy: Bool,
-):
-    if max_length == 0:
-        # The trailing position is handled below, so only count earlier ones.
-        var empty_count = 1 if start_boundary or end_boundary else length
-        for _ in range(empty_count):
-            tokens.append(String())
-    else:
-        if min_length == 0 and end_boundary and (lazy or length > max_length):
-            # An empty match reaches the boundary at the start of the word.
-            tokens.append(String())
-        var min_nonempty = max(1, min_length)
-        # With a trailing boundary, the leftmost nonempty match must reach
-        # the end of the run even for a lazy quantifier.
-        var match_limit = min_nonempty if lazy and not end_boundary else max_length
-        _append_nonempty_word_matches(
-            document, start, end, length, min_nonempty, match_limit,
-            start_boundary, end_boundary, tokens,
-            empty_before_match=lazy and min_length == 0 and not end_boundary,
-        )
-    if min_length == 0:
-        tokens.append(String())
-
-
-def _word_tokens(
-    document: String, min_length: Int, max_length: Int, ascii_only: Bool,
-    start_boundary: Bool, end_boundary: Bool, *, lazy: Bool,
-) -> List[String]:
+def _default_word_tokens(document: String) -> List[String]:
     var tokens = List[String]()
     var start = 0
     var offset = 0
     var length = 0
     for scalar in document.codepoints():
         var cp = Int(scalar)
-        if (not ascii_only or cp < 128) and _is_word(cp):
+        if _is_word(cp):
             if length == 0:
                 start = offset
             length += 1
         else:
-            if length != 0:
-                _append_word_matches(
-                    document, start, offset, length, min_length, max_length,
-                    start_boundary, end_boundary, tokens,
-                    lazy=lazy,
-                )
-            elif min_length == 0 and not (start_boundary or end_boundary):
-                tokens.append(String())
+            if length >= 2:
+                tokens.append(String(document[byte=start:offset]))
             length = 0
         offset += _utf8_width(cp)
-    if length != 0:
-        _append_word_matches(
-            document, start, offset, length, min_length, max_length,
-            start_boundary, end_boundary, tokens,
-            lazy=lazy,
-        )
-    elif min_length == 0 and not (start_boundary or end_boundary):
-        tokens.append(String())
+    if length >= 2:
+        tokens.append(String(document[byte=start:offset]))
     return tokens^
 
 
@@ -335,78 +250,6 @@ def _category_contains(category: Int, cp: Int, ascii_only: Bool) -> Bool:
         else:
             present = _is_word(cp)
     return present != (category < ord("a"))
-
-
-@fieldwise_init
-struct _ClassPosition(Copyable, Movable):
-    var offset: Int
-    var run_end: Int
-    var previous_boundary: Int
-    var next_boundary: Int
-
-
-def _class_tokens(
-    document: String, characters: _BracketClass, min_length: Int, max_length: Int,
-    ascii_only: Bool, start_boundary: Bool, end_boundary: Bool, *, lazy: Bool,
-) -> List[String]:
-    var positions = List[_ClassPosition]()
-    var offset = 0
-    var previous_word = False
-    var previous_boundary = -1
-    for scalar in document.codepoints():
-        var cp = Int(scalar)
-        var word = (start_boundary or end_boundary) and (
-            not ascii_only or cp < 128
-        ) and _is_word(cp)
-        var index = len(positions)
-        if word != previous_word:
-            previous_boundary = index
-        var run_end = index + 1 if characters.contains(cp, ascii_only) else index
-        positions.append(_ClassPosition(offset, run_end, previous_boundary, 0))
-        offset += _utf8_width(cp)
-        previous_word = word
-
-    var end = len(positions)
-    if previous_word:
-        previous_boundary = end
-    positions.append(_ClassPosition(offset, end, previous_boundary, end + 1))
-
-    # A bracket class can cross a word boundary or stop inside a word. Cache
-    # run ends and both directions of boundary lookup to avoid rescanning.
-    var next_boundary = end + 1
-    for i in range(end, -1, -1):
-        if positions[i].previous_boundary == i:
-            next_boundary = i
-        positions[i].next_boundary = next_boundary
-        if positions[i].run_end > i:
-            positions[i].run_end = positions[i + 1].run_end
-
-    var tokens = List[String]()
-    var start = 0
-    var after_empty = False
-    while start <= end:
-        if not start_boundary or positions[start].previous_boundary == start:
-            var lower = start + (max(1, min_length) if after_empty else min_length)
-            var upper = start + min(max_length, positions[start].run_end - start)
-            if lower <= upper:
-                var match_end = lower if lazy else upper
-                if end_boundary:
-                    match_end = (
-                        positions[lower].next_boundary if lazy
-                        else positions[upper].previous_boundary
-                    )
-                if lower <= match_end <= upper:
-                    var first_byte = positions[start].offset
-                    var last_byte = positions[match_end].offset
-                    tokens.append(String(document[byte=first_byte:last_byte]))
-                    # findall can resume at the same position after an empty
-                    # match, but it must then consume at least one character.
-                    after_empty = match_end == start
-                    start = match_end
-                    continue
-        start += 1
-        after_empty = False
-    return tokens^
 
 
 def _char_ngrams(
@@ -578,15 +421,16 @@ def _category_escape(bytes: Span[UInt8, _], i: Int) -> Optional[Int]:
     return None
 
 
-def _parse_bracket_class(body: String, mut atom_end: Int) raises -> _BracketClass:
+def _parse_bracket_class(body: String, mut i: Int) raises -> _BracketClass:
     var bytes = body.as_bytes()
-    var negated = len(bytes) > 1 and Int(bytes[1]) == ord("^")
+    i += 1
+    var negated = i < len(bytes) and Int(bytes[i]) == ord("^")
     var characters = _BracketClass(negated)
-    var i = 2 if negated else 1
+    i += Int(negated)
     var first = i
     while i < len(bytes):
         if i > first and Int(bytes[i]) == ord("]"):
-            atom_end = i + 1
+            i += 1
             return characters^
         var category = _category_escape(bytes, i)
         var lower = 0
@@ -609,74 +453,312 @@ def _parse_bracket_class(body: String, mut atom_end: Int) raises -> _BracketClas
     raise Error("ValueError: token_pattern character class is unterminated")
 
 
+struct _TokenStep(Copyable, Movable):
+    comptime REPEAT = 0
+    comptime BOUNDARY = 1
+    comptime CAPTURE_START = 2
+    comptime CAPTURE_END = 3
+    comptime ALTERNATIVES = 4
+
+    var kind: Int
+    var characters: _BracketClass
+    var minimum: Int
+    var maximum: Int
+    var lazy: Bool
+    var alternatives: List[List[Int]]
+
+    def __init__(
+        out self, kind: Int, var characters: _BracketClass,
+        minimum: Int = 1, maximum: Int = 1, lazy: Bool = False,
+        var alternatives: List[List[Int]] = [],
+    ):
+        self.kind = kind
+        self.characters = characters^
+        self.minimum = minimum
+        self.maximum = maximum
+        self.lazy = lazy
+        self.alternatives = alternatives^
+
+
+def _pattern_byte(bytes: Span[UInt8, _], i: Int) -> Int:
+    return Int(bytes[i]) if i < len(bytes) else -1
+
+
+def _literal_character(pattern: String, mut i: Int) raises -> Int:
+    var byte = _pattern_byte(pattern.as_bytes(), i)
+    if byte == ord("\\"):
+        var quoted = _pattern_byte(pattern.as_bytes(), i + 1)
+        if quoted in (
+            ord("\\"), ord("."), ord("^"), ord("$"), ord("*"), ord("+"),
+            ord("?"), ord("{"), ord("}"), ord("["), ord("]"), ord("("),
+            ord(")"), ord("|"), ord("-"),
+        ):
+            i += 2
+            return quoted
+    elif byte not in (
+        -1, ord("."), ord("^"), ord("$"), ord("*"), ord("+"), ord("?"),
+        ord("{"), ord("}"), ord("["), ord("("), ord(")"), ord("|"),
+    ):
+        for scalar in pattern[byte=i:pattern.byte_length()].codepoints():
+            var cp = Int(scalar)
+            i += _utf8_width(cp)
+            return cp
+    raise Error("NotImplementedError: unsupported word token_pattern")
+
+
+def _literal_alternatives(pattern: String, mut i: Int) raises -> List[List[Int]]:
+    var alternatives = List[List[Int]]()
+    var bytes = pattern.as_bytes()
+    while True:
+        var literal = List[Int]()
+        while _pattern_byte(bytes, i) not in (-1, ord("|"), ord(")")):
+            literal.append(_literal_character(pattern, i))
+        if not literal or i == len(bytes):
+            raise Error("NotImplementedError: token_pattern requires nonempty literal alternatives")
+        alternatives.append(literal^)
+        i += 1
+        if Int(bytes[i - 1]) == ord(")"):
+            return alternatives^
+
+
+def _take_quantifier(pattern: String, mut i: Int) raises -> Tuple[Int, Int, Bool]:
+    var bytes = pattern.as_bytes()
+    var start = i
+    var byte = _pattern_byte(bytes, i)
+    if byte == ord("{"):
+        i += 1
+        while i < len(bytes) and Int(bytes[i]) != ord("}"):
+            i += 1
+        if i == len(bytes):
+            raise Error("NotImplementedError: unsupported word token_pattern")
+        i += 1
+    elif byte in (ord("+"), ord("*"), ord("?")):
+        i += 1
+    if i > start and _pattern_byte(bytes, i) == ord("?"):
+        i += 1
+    return _pattern_quantifier(pattern[byte=start:i])
+
+
+def _parse_token_steps(pattern: String, start: Int, mut steps: List[_TokenStep]) raises -> Bool:
+    var bytes = pattern.as_bytes()
+    var i = start
+    var has_atom = False
+    var has_capture = False
+    var in_capture = False
+    while i < len(bytes):
+        var byte = Int(bytes[i])
+        var empty = _BracketClass(False)
+        if pattern[byte=i:pattern.byte_length()].startswith("(?:"):
+            i += 3
+            var alternatives = _literal_alternatives(pattern, i)
+            steps.append(_TokenStep(_TokenStep.ALTERNATIVES, empty^, alternatives=alternatives^))
+            has_atom = True
+        elif byte == ord("("):
+            if _pattern_byte(bytes, i + 1) == ord("?"):
+                raise Error("NotImplementedError: unsupported word token_pattern group")
+            if has_capture:
+                raise Error("ValueError: More than 1 capturing group in token pattern")
+            has_capture = True
+            in_capture = True
+            steps.append(_TokenStep(_TokenStep.CAPTURE_START, empty^))
+            i += 1
+        elif byte == ord(")"):
+            if not in_capture:
+                raise Error("ValueError: unmatched closing parenthesis in token_pattern")
+            in_capture = False
+            steps.append(_TokenStep(_TokenStep.CAPTURE_END, empty^))
+            i += 1
+        elif byte == ord("\\") and _pattern_byte(bytes, i + 1) == ord("b"):
+            steps.append(_TokenStep(_TokenStep.BOUNDARY, empty^))
+            i += 2
+        else:
+            var characters: _BracketClass
+            var category = _category_escape(bytes, i)
+            if byte == ord("["):
+                characters = _parse_bracket_class(pattern, i)
+            elif category:
+                empty.categories.add(category.value())
+                characters = empty^
+                i += 2
+            else:
+                var literal = _literal_character(pattern, i)
+                empty.add_range(literal, literal)
+                characters = empty^
+            var bounds = _take_quantifier(pattern, i)
+            steps.append(_TokenStep(
+                _TokenStep.REPEAT, characters^, bounds[0], bounds[1], bounds[2],
+            ))
+            has_atom = True
+    if in_capture:
+        raise Error("ValueError: unterminated capture in token_pattern")
+    if not has_atom:
+        raise Error("NotImplementedError: unsupported word token_pattern without a character atom")
+    return has_capture
+
+
+struct _TokenMatch(ImplicitlyCopyable):
+    var end: Int
+    var capture_start: Int
+    var capture_end: Int
+
+    def __init__(out self):
+        self.end = -1
+        self.capture_start = -1
+        self.capture_end = -1
+
+
+struct _TokenChoices(ImplicitlyCopyable):
+    var first: _TokenMatch
+    var nonempty: _TokenMatch
+
+    def __init__(
+        out self, first: _TokenMatch = _TokenMatch(), nonempty: _TokenMatch = _TokenMatch(),
+    ):
+        self.first = first
+        self.nonempty = nonempty
+
+
+def _repeat_matches(
+    step: _TokenStep, codepoints: List[Int], ascii_only: Bool,
+    suffix: List[_TokenChoices], mut current: List[_TokenChoices], mut reachable: List[Int],
+):
+    var end = len(codepoints)
+    var closest = -1
+    for j in range(end + 1):
+        var position = end - j if step.lazy else j
+        if suffix[position].first.end >= 0:
+            closest = position
+        reachable[position] = closest
+
+    var run_end = end
+    for i in range(end, -1, -1):
+        if i < end and not step.characters.contains(codepoints[i], ascii_only):
+            run_end = i
+        current[i] = _TokenChoices()
+        if step.minimum > run_end - i:
+            continue
+        var lower = i + step.minimum
+        var upper = i + min(step.maximum, run_end - i)
+        var position = reachable[lower if step.lazy else upper]
+        if lower <= position <= upper:
+            var match_result = suffix[position].first
+            var nonempty = match_result
+            # After an empty match, findall retries at the same position.
+            if match_result.end == i:
+                nonempty = suffix[i].nonempty
+                if nonempty.end < 0 and i < upper:
+                    var next = reachable[i + 1]
+                    if i < next <= upper:
+                        nonempty = suffix[next].first
+            current[i] = _TokenChoices(match_result, nonempty)
+
+
+def _starts_with_literal(codepoints: List[Int], start: Int, literal: List[Int]) -> Bool:
+    if len(literal) > len(codepoints) - start:
+        return False
+    for j in range(len(literal)):
+        if codepoints[start + j] != literal[j]:
+            return False
+    return True
+
+
+def _token_sequence(
+    document: String, steps: List[_TokenStep], ascii_only: Bool, has_capture: Bool,
+) -> List[String]:
+    var codepoints = List[Int]()
+    var offsets: List[Int] = [0]
+    var boundaries = List[Bool]()
+    var offset = 0
+    var previous_word = False
+    for scalar in document.codepoints():
+        var cp = Int(scalar)
+        var word = _category_contains(ord("w"), cp, ascii_only)
+        boundaries.append(word != previous_word)
+        previous_word = word
+        codepoints.append(cp)
+        offset += _utf8_width(cp)
+        offsets.append(offset)
+    boundaries.append(previous_word)
+
+    # Compute the first successful suffix for every start position. Two
+    # rows suffice, even for a repetition whose next atom forces a retry.
+    var end = len(codepoints)
+    var suffix = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
+    var current = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
+    var reachable = List[Int](length=end + 1, fill=-1)
+    for i in range(end + 1):
+        suffix[i].first.end = i
+    for k in range(len(steps) - 1, -1, -1):
+        ref step = steps[k]
+        if step.kind == _TokenStep.REPEAT:
+            _repeat_matches(step, codepoints, ascii_only, suffix, current, reachable)
+        else:
+            for i in range(end + 1):
+                var choices = suffix[i]
+                if step.kind == _TokenStep.BOUNDARY:
+                    if not boundaries[i]:
+                        choices = _TokenChoices()
+                elif step.kind == _TokenStep.CAPTURE_START:
+                    choices.first.capture_start = i
+                    choices.nonempty.capture_start = i
+                elif step.kind == _TokenStep.CAPTURE_END:
+                    choices.first.capture_end = i
+                    choices.nonempty.capture_end = i
+                else:
+                    choices = _TokenChoices()
+                    for literal in step.alternatives:
+                        if _starts_with_literal(codepoints, i, literal):
+                            var candidate = suffix[i + len(literal)].first
+                            if candidate.end >= 0:
+                                choices = _TokenChoices(candidate, candidate)
+                                break
+                current[i] = choices
+        swap(suffix, current)
+
+    var tokens = List[String]()
+    var start = 0
+    var after_empty = False
+    while start <= end:
+        var choices = suffix[start]
+        var result = choices.nonempty if after_empty else choices.first
+        if result.end < 0:
+            start += 1
+            after_empty = False
+        else:
+            var left = result.capture_start if has_capture else start
+            var right = result.capture_end if has_capture else result.end
+            tokens.append(String(document[byte=offsets[left]:offsets[right]]))
+            after_empty = result.end == start
+            start = result.end
+    return tokens^
+
+
 struct DocumentTokenizer(Copyable, Movable):
     var callback: Optional[TextTokenizer]
-    var _min_length: Int
-    var _max_length: Int
+    var _steps: List[_TokenStep]
     var _ascii_only: Bool
-    var _start_boundary: Bool
-    var _end_boundary: Bool
-    var _lazy: Bool
-    var _characters: Optional[_BracketClass]
+    var _has_capture: Bool
 
     def __init__(out self, callback: Optional[TextTokenizer]):
         self.callback = callback
-        self._min_length = 2
-        self._max_length = Int.MAX
+        self._steps = []
         self._ascii_only = False
-        self._start_boundary = True
-        self._end_boundary = True
-        self._lazy = False
-        self._characters = None
+        self._has_capture = False
 
     def __init__(out self, pattern: String) raises:
         self = Self(None)
         if pattern == DEFAULT_TOKEN_PATTERN:
             return
         self._ascii_only = pattern.startswith("(?a)")
-        var flag_bytes = 4 if self._ascii_only or pattern.startswith("(?u)") else 0
-        var expression = String(pattern[byte=flag_bytes:pattern.byte_length()])
-        self._start_boundary = expression.startswith("\\b")
-        self._end_boundary = expression.endswith("\\b")
-        var start = 2 if self._start_boundary else 0
-        var end = expression.byte_length() - (2 if self._end_boundary else 0)
-        if end < start:
-            raise Error("NotImplementedError: unsupported word token_pattern")
-        var body = String(expression[byte=start:end])
-        if body.startswith("(") and body.endswith(")"):
-            var captured = String(body[byte=1:body.byte_length() - 1])
-            body = captured^
-        var atom_end = 2
-        if body.startswith("["):
-            self._characters = _parse_bracket_class(body, atom_end)
-        elif body == "\\w\\w+" or body == "\\w\\w+?":
-            self._lazy = body.endswith("?")
-            return
-        elif not body.startswith("\\w"):
-            var category = _category_escape(body.as_bytes(), 0)
-            if not category:
-                raise Error("NotImplementedError: unsupported word token_pattern")
-            var characters = _BracketClass(False)
-            characters.categories.add(category.value())
-            self._characters = characters^
-        var lengths = _pattern_quantifier(body[byte=atom_end:body.byte_length()])
-        self._min_length = lengths[0]
-        self._max_length = lengths[1]
-        self._lazy = lengths[2]
+        var start = 4 if self._ascii_only or pattern.startswith("(?u)") else 0
+        self._has_capture = _parse_token_steps(pattern, start, self._steps)
 
     def __call__(self, document: String) raises -> List[String]:
         if self.callback:
             return self.callback.value()(document)
-        if self._characters:
-            return _class_tokens(
-                document, self._characters.value(), self._min_length, self._max_length,
-                self._ascii_only, self._start_boundary, self._end_boundary, lazy=self._lazy,
-            )
-        return _word_tokens(
-            document, self._min_length, self._max_length, self._ascii_only,
-            self._start_boundary, self._end_boundary,
-            lazy=self._lazy,
-        )
+        if not self._steps:
+            return _default_word_tokens(document)
+        return _token_sequence(document, self._steps, self._ascii_only, self._has_capture)
 
 
 @fieldwise_init

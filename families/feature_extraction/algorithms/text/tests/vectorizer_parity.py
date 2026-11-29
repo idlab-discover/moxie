@@ -11,6 +11,9 @@ import numpy as np
 from count_parity import (
     ACCENT_CALLBACK,
     FILE_HELPER,
+    ORDINAL_PATTERN,
+    ORDINAL_QUERY,
+    ORDINAL_TRAIN,
     document_expression,
     document_type,
     file_fixtures,
@@ -133,6 +136,11 @@ def main():
         cases.append(mojo_case(
             len(cases), reference, category_train, category_query,
             token_pattern=pattern, ngram_range=(1, 2),
+        ))
+    for dtype in (np.float32, np.float64):
+        cases.append(mojo_case(
+            len(cases), reference, ORDINAL_TRAIN, ORDINAL_QUERY,
+            token_pattern=ORDINAL_PATTERN, sublinear_tf=True, dtype=dtype,
         ))
     train_files, query_files = file_fixtures("utf-8")
     cases.append(mojo_case(

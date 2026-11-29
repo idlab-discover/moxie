@@ -842,6 +842,34 @@ def weighted_boolean_contract[dtype: DType]() raises:
             assert_equal(model.kl_divergence_, fitted_kl)
 
 
+def exact_standardized_euclidean_contract() raises:
+    var X = points[DType.float32]()
+    for i in range(6):
+        X.unsafe_set(i * 3, 16777216 + Float32(2 * i))
+    var backwards = X.view_with_layout(Shape(6, 3), NDArrayStrides(-3, 1), 15)
+    var packed = zeros[DType.float32](Shape(6, 3))
+    for i in range(6):
+        for j in range(3):
+            packed.unsafe_set(i * 3 + j, X.unsafe_get((5 - i) * 3 + j))
+    var strided = _squared_distances(backwards, "seuclidean", None, n_jobs=2)
+    var contiguous = _squared_distances(packed, "seuclidean", None, n_jobs=2)
+    for i in range(strided.size):
+        assert_equal(strided.unsafe_get(i), contiguous.unsafe_get(i))
+
+    var variances = zeros[DType.float32](Shape(3))
+    for j in range(3):
+        variances.unsafe_set(j, 1)
+    var explicit = TSNEMetricParams[DType.float32](V=variances^)
+    var squared = _squared_distances(X, "seuclidean", explicit.copy())
+    assert_equal(squared.unsafe_get(1), 6.0)
+    assert_true(squared.unsafe_get(1) != _squared_distances(X, "seuclidean", None).unsafe_get(1))
+    for i in range(6):
+        X.unsafe_set(i * 3 + 2, 1)
+    with assert_raises(contains="finite nonnegative squared distances"):
+        _ = _squared_distances(X, "seuclidean", None)
+    assert_equal(_squared_distances(X, "seuclidean", explicit^).unsafe_get(1), 5.0)
+
+
 def main() raises:
     for method in ["exact", "barnes_hut"]:
         repeat_and_clone[DType.float64](method)
@@ -866,6 +894,7 @@ def main() raises:
     l2_norm_cache_contract[DType.float64]()
     exact_euclidean_contract[DType.float32]()
     exact_euclidean_contract[DType.float64]()
+    exact_standardized_euclidean_contract()
     squared_l2_contract[DType.float32]()
     squared_l2_contract[DType.float64]()
     squared_nan_euclidean_contract[DType.float32]()

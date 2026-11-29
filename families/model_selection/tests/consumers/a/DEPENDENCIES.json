@@ -31,6 +31,9 @@
         "moxie._feature_metadata": {
           "file": "src/moxie/_feature_metadata.mojo"
         },
+        "moxie.metrics._confusion": {
+          "file": "src/moxie/metrics/_confusion.mojo"
+        },
         "moxie.metrics._classification": {
           "file": "src/moxie/metrics/_classification.mojo"
         },
@@ -278,7 +281,9 @@
             "FixedThresholdParams": "moxie.model_selection._classification_threshold",
             "HalvingGridSearchCV": "moxie.model_selection._api",
             "HalvingRandomSearchCV": "moxie.model_selection._api",
-            "TunedThresholdClassifierCV": "moxie.model_selection._api",
+            "TunedThresholdClassifierCV": "moxie.model_selection._classification_threshold",
+            "TunedThresholdParams": "moxie.model_selection._classification_threshold",
+            "ThresholdCVResults": "moxie.model_selection._classification_threshold",
             "ParameterAdapter": "moxie.model_selection._evaluation"
           }
         }

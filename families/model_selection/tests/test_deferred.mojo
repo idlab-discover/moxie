@@ -1,6 +1,5 @@
-"""Deferred threshold and successive-halving APIs must fail clearly, never fit."""
+"""Deferred successive-halving APIs must fail clearly, never fit."""
 from moxie.model_selection import (
-    TunedThresholdClassifierCV,
     HalvingGridSearchCV,
     HalvingRandomSearchCV,
 )
@@ -15,11 +14,6 @@ def main() raises:
     var grid = Dict[String, List[Float64]]()
     grid["C"] = [1.0, 10.0]
     try:
-        _ = TunedThresholdClassifierCV(1)
-        raise Error("TunedThresholdClassifierCV constructed")
-    except e:
-        expect_not_implemented(String(e), "TunedThresholdClassifierCV")
-    try:
         _ = HalvingGridSearchCV(1, grid^)
         raise Error("HalvingGridSearchCV constructed")
     except e:
@@ -29,4 +23,4 @@ def main() raises:
         raise Error("HalvingRandomSearchCV constructed")
     except e:
         expect_not_implemented(String(e), "HalvingRandomSearchCV")
-    print("PASS threshold and successive-halving APIs raise NotImplementedError")
+    print("PASS successive-halving APIs raise NotImplementedError")

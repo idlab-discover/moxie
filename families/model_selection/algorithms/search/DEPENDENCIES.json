@@ -331,7 +331,9 @@
             "FixedThresholdParams": "moxie.model_selection._classification_threshold",
             "HalvingGridSearchCV": "moxie.model_selection._api",
             "HalvingRandomSearchCV": "moxie.model_selection._api",
-            "TunedThresholdClassifierCV": "moxie.model_selection._api",
+            "TunedThresholdClassifierCV": "moxie.model_selection._classification_threshold",
+            "TunedThresholdParams": "moxie.model_selection._classification_threshold",
+            "ThresholdCVResults": "moxie.model_selection._classification_threshold",
             "ParameterAdapter": "moxie.model_selection._evaluation"
           }
         }

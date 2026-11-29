@@ -1,9 +1,9 @@
-from std.testing import assert_false, assert_raises, assert_true
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from moxie._labels import StringTarget
+from moxie.base import clone
 from moxie.metrics._classification import accuracy_score
-from moxie.model_selection import FixedThresholdClassifier, IndexSplit
-from moxie.model_selection._classification_threshold import _ThresholdSelection
+from moxie.model_selection import FixedThresholdClassifier, IndexSplit, ThresholdCVResults, TunedThresholdClassifierCV
 from moxie.naive_bayes import GaussianNB, StringDomain
 from moxie.svm import SVC
 from numojo import Item, NDArray, Shape, array
@@ -23,10 +23,14 @@ def numeric_accuracy(y: List[Float64], predicted: List[Float64], weights: Weight
     )
 
 
-def emit[dtype: DType](name: String, selected: _ThresholdSelection[dtype]) raises:
-    for point in range(selected.curve.thresholds.size):
-        print(name, selected.curve.thresholds[Item(point)], selected.curve.scores[Item(point)])
-    print(name + "_index", selected.best_index)
+def constant_objective(y: StringTarget, predicted: StringTarget, weights: Weights) raises -> Float64:
+    return 1.0
+
+
+def emit(name: String, results: ThresholdCVResults, cutoff: Float64, score: Float64) raises:
+    for point in range(results.thresholds.size):
+        print(name, results.thresholds[Item(point)], results.scores[Item(point)])
+    print(name + "_best", cutoff, score)
 
 
 def probability_cases(folds: List[IndexSplit]) raises:
@@ -37,29 +41,63 @@ def probability_cases(folds: List[IndexSplit]) raises:
     var score_weights = array[DType.float64]([2, 1, 3, 1, 4, 1, 4, 1, 3, 1, 2, 5], [12])
     var model = FixedThresholdClassifier(GaussianNB[StringDomain]())
 
-    var automatic = model._fit_tuned_threshold[DType.float64, True](
-        X, y, folds, string_accuracy, count=13,
-        fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
+    var automatic = TunedThresholdClassifierCV(
+        GaussianNB[StringDomain](), cv=folds, thresholds=13,
+        scoring=string_accuracy, store_cv_results=True,
     )
-    emit("automatic", automatic.selection)
-    assert_true(automatic.estimator.__sklearn_is_fitted__())
-    assert_false(model.__sklearn_is_fitted__())
-    var full_response = automatic.estimator.predict_proba(X)
+    with assert_raises(contains="NotFittedError"):
+        _ = automatic.predict(X)
+    var predicted = automatic.fit(
+        X, y, fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
+    ).predict(X)
+    emit("automatic", automatic.cv_results_(), automatic.best_threshold_(), automatic.best_score_())
+    ref fitted = automatic.estimator_()
+    assert_true(fitted.__sklearn_is_fitted__())
+    assert_equal(automatic.classes_().get(0), "ant")
+    assert_equal(automatic.classes_().get(1), "zebra")
+    var full_response = automatic.predict_proba(X)
     for row in range(X.size):
         print("automatic_refit", full_response[Item(row, 1)])
+        print("automatic_predict", Int(predicted.get(row) == "zebra"))
 
     var single = List[IndexSplit]()
     single.append(folds[0].copy())
     var grid = array[DType.float32]([0.0, 0.27, 0.5, 0.5, 0.72, 1.0], [6])
-    var explicit = model._fit_tuned_threshold[DType.float64, True, DType.float32](
-        X, y, single, string_accuracy, grid=grid.copy(), refit=False,
-        fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
+    var explicit = TunedThresholdClassifierCV(
+        GaussianNB[StringDomain](), cv=single, thresholds=grid.copy(), refit=False,
+        scoring=string_accuracy, store_cv_results=True, pos_label=String("ant"),
     )
+    _ = explicit.fit(X, y, fit_weights=fit_weights.copy(), score_weights=score_weights.copy())
     grid[Item(0)] = -1
-    emit("explicit", explicit.selection)
-    var train_response = explicit.estimator.predict_proba(X)
+    emit("explicit", explicit.cv_results_(), explicit.best_threshold_(), explicit.best_score_())
+    var recorded = explicit.cv_results_()
+    recorded.thresholds[Item(0)] = -1
+    assert_equal(explicit.cv_results_().thresholds[Item(0)], 0)
+    var train_response = explicit.predict_proba(X)
+    var reversed_predictions = explicit.predict(X)
     for row in range(X.size):
-        print("explicit_refit", train_response[Item(row, 1)])
+        print("explicit_refit", train_response[Item(row, 0)])
+        print("explicit_predict", Int(reversed_predictions.get(row) == "zebra"))
+
+    var defaults = TunedThresholdClassifierCV(GaussianNB[StringDomain](), store_cv_results=True)
+    _ = defaults.fit(X, y, sample_weight=fit_weights)
+    emit("default", defaults.cv_results_(), defaults.best_threshold_(), defaults.best_score_())
+    print("default_accuracy", defaults.score(X, y))
+    var threshold = defaults.best_threshold_()
+    var params = defaults.get_params()
+    var fresh = clone(defaults)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.thresholds[Int], 100)
+    params.cv = 1
+    _ = defaults.set_params(params)
+    with assert_raises(contains="n_splits"):
+        _ = defaults.fit(X, y)
+    assert_equal(defaults.best_threshold_(), threshold)
+    params.cv = 5
+    params.store_cv_results = False
+    _ = defaults.set_params(params).fit(X, y)
+    with assert_raises(contains="store_cv_results"):
+        _ = defaults.cv_results_()
 
     with assert_raises(contains="several folds require refit=True"):
         _ = model._fit_tuned_threshold[DType.float64, True](X, y, folds, string_accuracy, refit=False)
@@ -88,14 +126,40 @@ def decision_case(folds: List[IndexSplit]) raises:
         for column in range(len(x)):
             gram[Item(row, column)] = x[row] * x[column]
     var y: List[Float64] = [-3, -3, 7, -3, 7, 7, -3, 7, -3, 7, -3, 7]
-    var model = FixedThresholdClassifier(SVC(kernel="precomputed"), response_method="decision_function")
-    var fitted = model._fit_tuned_threshold[DType.float64, False](
-        gram, y, folds, numeric_accuracy, count=11,
+    var model = TunedThresholdClassifierCV(
+        SVC(kernel="precomputed"), response_method="decision_function",
+        cv=folds, thresholds=11, scoring=numeric_accuracy, store_cv_results=True,
     )
-    emit("pairwise", fitted.selection)
-    var response = fitted.estimator.decision_function(gram)
+    _ = model.fit(gram, y)
+    emit("pairwise", model.cv_results_(), model.best_threshold_(), model.best_score_())
+    var response = model.decision_function(gram)
+    var predicted = model.predict(gram)
     for row in range(len(x)):
         print("pairwise_refit", response[Item(row)])
+        print("pairwise_predict", Int(predicted[row] == 7))
+
+
+def mixed_dtype_case() raises:
+    comptime Model = GaussianNB[StringDomain, DType.float32]
+    var X = array[DType.float32]([-2, -1, 1, 2, -3, -0.4, 0.3, 3], [8, 1])
+    var y = StringTarget(["ant", "ant", "zebra", "zebra", "ant", "ant", "zebra", "zebra"])
+    var train_X = array[DType.float32]([-2, -1, 1, 2], [4, 1])
+    var train_y = StringTarget(["ant", "ant", "zebra", "zebra"])
+    var classifier = Model()
+    _ = classifier.fit(train_X, train_y)
+    var response = classifier.predict_proba(X)[Item(5, 1)]
+    var cutoff = Float64(response) + 1e-12
+    assert_equal(Float32(cutoff), response)
+    var grid = array[DType.float64]([cutoff, 1.0], [2])
+    var single = List[IndexSplit]()
+    single.append(IndexSplit(array[DType.int64]([0, 1, 2, 3], [4]),
+                            array[DType.int64]([4, 5, 6, 7], [4])))
+    var model = TunedThresholdClassifierCV(
+        Model(), cv=single, thresholds=grid^, scoring=constant_objective, refit=False,
+    )
+    _ = model.fit(X, y)
+    assert_equal(model.best_threshold_(), cutoff)
+    assert_equal(model.predict(X).get(5), "ant")
 
 
 def main() raises:
@@ -105,3 +169,4 @@ def main() raises:
     folds.append(IndexSplit(folds[0].test.copy(), folds[0].train.copy()))
     probability_cases(folds)
     decision_case(folds)
+    mixed_dtype_case()

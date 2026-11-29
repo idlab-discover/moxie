@@ -30,9 +30,9 @@ pixi run mojo precompile builds/api-surface/imports/moxie \
   -I builds/api-surface/imports -o builds/api-surface/moxie.mojoc
 ```
 
-`tests/test_deferred.mojo` checks that threshold tuning and successive-halving
-declarations raise a `NotImplementedError` prefix at construction; no other
-declaration-only behavior is tested.
+`tests/test_deferred.mojo` checks the successive-halving declarations raise
+`NotImplementedError` at construction. See [threshold tuning](tuned-threshold.md)
+for the native dense interface.
 
 NaN defaults use the native IEEE Float64 NaN value. The implemented learning
 curve uses the five reference fractions when its native `train_sizes` argument

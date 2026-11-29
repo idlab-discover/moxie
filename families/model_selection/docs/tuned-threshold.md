@@ -1,0 +1,68 @@
+# TunedThresholdClassifierCV
+
+```mojo
+from moxie.model_selection import TunedThresholdClassifierCV
+from moxie.naive_bayes import GaussianNB, StringDomain
+
+var model = TunedThresholdClassifierCV(GaussianNB[StringDomain](), store_cv_results=True)
+var labels = model.fit(X_train, y_train).predict(X_test)
+var cutoff = model.best_threshold_()
+var curve = model.cv_results_()
+```
+
+For dense binary classification, the tuner fits independent clones on the
+training folds and averages scores from the held-out folds on a shared cutoff
+grid. It selects the first maximum. With the default `refit=True`, it also fits
+a separate classifier on the full data. `refit=False` requires one explicit
+fold and retains a classifier fitted on that fold's training indices.
+`cv=5` is the default. Pass another integer for unshuffled stratified folds
+or pass a `List[IndexSplit]` to use precomputed splits.
+
+The default objective is balanced accuracy. A custom scoring function is a
+noncapturing Mojo function returning `Float64`. It receives the true labels,
+thresholded predictions and optional Float64 score weights. The label
+representation comes from the estimator. A typed `pos_label` selects the
+positive class and defaults to the second fitted class. Use
+`fit(X, y, sample_weight=weights)` for base-estimator weights or
+`fit(X, y, fit_weights=..., score_weights=...)` to supply weights independently.
+`score(X, y)` returns accuracy on the thresholded predictions.
+
+`thresholds=100` is the default. Pass a positive count or a finite,
+nondecreasing Float32 or Float64 vector. Automatic grids use the selected
+response dtype during tuning. Explicit grids retain their dtype during
+tuning and comparisons use the wider dtype. The learned cutoff and recorded
+threshold vector expose Float64, which represents either input dtype exactly.
+The fitted curve is available after a successful fit with
+`store_cv_results=True`. `cv_results_()` returns an owned snapshot.
+
+`response_method="auto"` selects a statically available probability method
+first and otherwise uses the decision function. Choose
+`response_method="decision_function"` explicitly for an SVC fitted with
+probability disabled. `predict` applies the learned cutoff. The available
+probability, log-probability and decision methods forward to `estimator_()`.
+`classes_()` returns owned ordered labels, and `get_n_features_in()` forwards
+the feature count when the classifier exposes it.
+
+`get_params()` and fluent `set_params(params)` exchange typed configuration.
+Clone copies configuration into an unfitted tuner. A successful fit replaces
+the learned cutoff, classifier and stored curve. A failed fit preserves them.
+
+The implementation runs serially. Fractional and prefit CV, direct splitter
+arguments, runtime automatic response availability and Python scorer names
+and metadata routing remain open. Materialize custom
+splitter folds as `List[IndexSplit]` to use them today.
+
+From the repository root, after dependency assembly, compile and run the
+focused parity fixture with the locked Mojo toolchain and the pinned sklearn
+oracle on `PYTHONPATH`.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps \
+  families/model_selection/tests/test_threshold_fit.mojo -o builds/test_threshold_fit
+python families/model_selection/tests/threshold_fit_parity.py builds/test_threshold_fit
+```
+
+The fixture checks learned cutoffs, curve scores, refitted responses and
+predictions. It uses absolute tolerance `2e-12` for Float64 calculations to
+allow rounding in fitting and interpolation. Explicit Float32 cutoffs are
+compared exactly after widening. Predictions are checked exactly.

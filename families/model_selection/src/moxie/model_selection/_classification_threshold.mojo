@@ -3,6 +3,7 @@
 """Binary threshold predictions and cross-validation curve reduction."""
 
 from std.math import abs, inf, isfinite, isnan
+from std.utils import Variant
 
 from moxie._feature_metadata import InputFeatureCount
 from moxie._labels import StringTarget, type_of_target
@@ -12,8 +13,9 @@ from moxie.base import (
     ProbabilityPredictor, WeightedSupervisedEstimator, clone,
 )
 from moxie.metrics._classification import accuracy_score
+from moxie.metrics._confusion import balanced_accuracy_score
 from moxie.model_selection._indices import IndexArray, IndexSplit
-from moxie.model_selection._split import select_rows
+from moxie.model_selection._split import SplitLabels, StratifiedKFold, select_rows
 from moxie.utils.validation import check_is_fitted
 from numojo import Item, NDArray, Shape, array, linspace, zeros
 
@@ -47,10 +49,13 @@ struct _ThresholdSelection[dtype: DType](Movable):
     var best_index: Int
 
 
-@fieldwise_init
 struct _ThresholdFit[E: Movable & Deinitable, dtype: DType](Movable):
-    var estimator: Self.E
+    var estimator: Optional[Self.E]
     var selection: _ThresholdSelection[Self.dtype]
+
+    def __init__(out self, var estimator: Self.E, var selection: _ThresholdSelection[Self.dtype]):
+        self.estimator = estimator^
+        self.selection = selection^
 
 
 def _check_threshold_grid[dtype: DType](grid: NDArray[dtype]) raises:
@@ -470,7 +475,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             return rebind_var[Self.Prediction](predicted^)
 
     def _predict_from[
-        R: Movable, probability: Bool,
+        R: Movable, probability: Bool, wide_cutoff: Bool,
     ](
         self, var response: R, positive_column: Int,
         first: Self._Label, second: Self._Label,
@@ -479,10 +484,15 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         comptime assert R == NDArray[dtype], "Expected Float32 or Float64 response"
         var values = rebind_var[NDArray[dtype]](response^)
         Self._check_response[dtype, probability](values)
-        return self._threshold_response[dtype, probability](
-            values, positive_column, first, second,
-            Scalar[dtype](self.threshold.or_else(0.5 if probability else 0.0)),
-        )
+        var cutoff = self.threshold.or_else(0.5 if probability else 0.0)
+        comptime if wide_cutoff:
+            return self._threshold_response[dtype, probability](
+                values, positive_column, first, second, cutoff,
+            )
+        else:
+            return self._threshold_response[dtype, probability](
+                values, positive_column, first, second, Scalar[dtype](cutoff),
+            )
 
     def _positive_column(self, first: Self._Label, second: Self._Label) raises -> Int:
         if not self.pos_label:
@@ -711,17 +721,20 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         return _ThresholdFit(final_estimator^, _select_threshold(curves, count))
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
+        return self._predict[False](X)
+
+    def _predict[wide_cutoff: Bool](self, X: Self.Input) raises -> Self.Prediction:
         var first, second = self._binary_labels()
         var column = self._positive_column(first, second)
 
         if self._uses_probability():
             comptime if conforms_to(Self.E, ProbabilityPredictor):
-                return self._predict_from[Self.Probabilities, True](
+                return self._predict_from[Self.Probabilities, True, wide_cutoff](
                     self.predict_proba(X), column, first, second,
                 )
         else:
             comptime if conforms_to(Self.E, DecisionFunction):
-                return self._predict_from[Self.Decision, False](
+                return self._predict_from[Self.Decision, False, wide_cutoff](
                     self.decision_function(X), column, first, second,
                 )
         raise Error("ValueError: estimator does not provide the requested response_method")
@@ -730,9 +743,14 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         self, X: Self.Input, y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
+        return self._score[False](X, y, sample_weight)
+
+    def _score[wide_cutoff: Bool](
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+    ) raises -> Float64:
         comptime if Self.SampleWeight == NDArray[DType.float64]:
             return self._accuracy(
-                y, self.predict(X), rebind[Optional[NDArray[DType.float64]]](sample_weight),
+                y, self._predict[wide_cutoff](X), rebind[Optional[NDArray[DType.float64]]](sample_weight),
             )
         var weights: Optional[NDArray[DType.float64]] = None
         if sample_weight:
@@ -748,7 +766,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                 for row in range(weight.size):
                     widened[Item(row)] = Float64(weight[Item(row)])
                 weights = widened^
-        return self._accuracy(y, self.predict(X), weights)
+        return self._accuracy(y, self._predict[wide_cutoff](X), weights)
 
     def _accuracy(
         self, y: Self.Target, var predicted: Self.Prediction,
@@ -776,3 +794,346 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             return accuracy_score(
                 rebind[Self._Labels](y), rebind_var[Self._Labels](predicted^), sample_weight=weights,
             )
+
+comptime _ThresholdGrid = Variant[Int, NDArray[DType.float32], NDArray[DType.float64]]
+comptime _ThresholdScorer[Y: Movable] = def(
+    Y, Y, Optional[NDArray[DType.float64]],
+) thin raises -> Float64
+
+
+struct _ThresholdCV(Copyable):
+    var count: Int
+    var folds: Optional[List[IndexSplit]]
+
+    @implicit
+    def __init__(out self, count: Int):
+        self.count = count
+        self.folds = None
+
+    @implicit
+    def __init__(out self, folds: List[IndexSplit]):
+        self.count = 0
+        self.folds = Self._copy_folds(folds)
+
+    def __init__(out self, *, copy: Self):
+        self.count = copy.count
+        self.folds = None
+        if copy.folds:
+            self.folds = Self._copy_folds(copy.folds.value())
+
+    @staticmethod
+    def _copy_folds(folds: List[IndexSplit]) -> List[IndexSplit]:
+        var result = List[IndexSplit](capacity=len(folds))
+        for index in range(len(folds)):
+            ref fold = folds[index]
+            result.append(IndexSplit(fold.train.copy(), fold.test.copy()))
+        return result^
+
+
+@fieldwise_init
+struct TunedThresholdParams[E: ClassifierClasses](Copyable):
+    var estimator: Self.E.Params
+    var scoring: Optional[_ThresholdScorer[Self.E.Target]]
+    var response_method: String
+    var thresholds: _ThresholdGrid
+    var cv: _ThresholdCV
+    var refit: Bool
+    var store_cv_results: Bool
+    var pos_label: Optional[_ThresholdLabel[Self.E]]
+
+
+@fieldwise_init
+struct ThresholdCVResults(Copyable):
+    var thresholds: NDArray[DType.float64]
+    var scores: NDArray[DType.float64]
+
+
+struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
+    ClassifierClasses,
+    NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
+    ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
+    LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
+    DecisionFunction where conforms_to(E, DecisionFunction),
+    InputFeatureCount where conforms_to(E, InputFeatureCount),
+    WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+):
+    """Tune a cutoff on held-out responses from independent binary classifiers."""
+
+    comptime Params = TunedThresholdParams[Self.E]
+    comptime Input = Self.E.Input
+    comptime Target = Self.E.Target
+    comptime Prediction = Self.Target
+    comptime SampleWeight = Self.E.SampleWeight
+    comptime ClassLabelDType = _NumericLabelDType[Self.E]
+    comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
+    comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
+    comptime _Fixed = FixedThresholdClassifier[Self.E]
+    comptime _Weights = Optional[NDArray[DType.float64]]
+
+    var _model: Self._Fixed
+    var scoring: Optional[_ThresholdScorer[Self.Target]]
+    var thresholds: _ThresholdGrid
+    var cv: _ThresholdCV
+    var refit: Bool
+    var store_cv_results: Bool
+    var _best_score: Optional[Float64]
+    var _cv_results: Optional[ThresholdCVResults]
+
+    def __init__(
+        out self, var estimator: Self.E, *,
+        scoring: Optional[_ThresholdScorer[Self.Target]] = None,
+        var response_method: String = "auto", var thresholds: _ThresholdGrid = 100,
+        var cv: _ThresholdCV = 5, refit: Bool = True, store_cv_results: Bool = False,
+        var pos_label: Optional[_ThresholdLabel[Self.E]] = None,
+    ):
+        self._model = Self._Fixed(
+            estimator^, response_method=response_method^, pos_label=pos_label^,
+        )
+        self.scoring = scoring
+        self.thresholds = thresholds^
+        self.cv = cv^
+        self.refit = refit
+        self.store_cv_results = store_cv_results
+        self._best_score = None
+        self._cv_results = None
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return Self.Params(
+            self._model.estimator.get_params(deep), self.scoring,
+            self._model.response_method.copy(), self.thresholds.copy(), self.cv.copy(),
+            self.refit, self.store_cv_results, self._model.pos_label.copy(),
+        )
+
+    def set_params[
+        origin: MutOrigin, params_origin: ImmOrigin,
+    ](ref[origin] self, ref[params_origin] params: Self.Params) raises -> ref[self] Self:
+        _ = self._model.estimator.set_params(params.estimator)
+        self.scoring = params.scoring
+        self._model.response_method = params.response_method.copy()
+        self.thresholds = params.thresholds.copy()
+        self.cv = params.cv.copy()
+        self.refit = params.refit
+        self.store_cv_results = params.store_cv_results
+        self._model.pos_label = params.pos_label.copy()
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(
+            clone(self._model.estimator), scoring=self.scoring,
+            response_method=self._model.response_method.copy(),
+            thresholds=self.thresholds.copy(), cv=self.cv.copy(), refit=self.refit,
+            store_cv_results=self.store_cv_results, pos_label=self._model.pos_label.copy(),
+        )
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return Bool(self._best_score)
+
+    def estimator_(ref self) raises -> ref[origin_of(self._model.estimator_.value())] Self.E:
+        check_is_fitted(self)
+        return self._model.estimator_.value()
+
+    def best_threshold_(self) raises -> Float64:
+        check_is_fitted(self)
+        return self._model.threshold.value()
+
+    def best_score_(self) raises -> Float64:
+        check_is_fitted(self)
+        return self._best_score.value()
+
+    def cv_results_(self) raises -> ThresholdCVResults:
+        check_is_fitted(self)
+        if not self._cv_results:
+            raise Error("AttributeError: fit with store_cv_results=True to record cv_results_")
+        return self._cv_results.value().copy()
+
+    @staticmethod
+    def _split_labels(y: Self.Target) raises -> SplitLabels:
+        comptime if Self._Fixed._UsesStringTarget:
+            return SplitLabels(rebind[StringTarget](y))
+        elif not Self._Fixed._UsesList:
+            return SplitLabels._numeric(rebind[Self._Fixed._Labels](y))
+        elif Self._Fixed._ListLabel == String:
+            return SplitLabels(rebind[List[String]](y))
+        elif Self._Fixed._ListLabel == Int:
+            ref values = rebind[List[Int]](y)
+            var encoded = IndexArray(Shape(len(values)))
+            for row in range(len(values)):
+                encoded[Item(row)] = Int64(values[row])
+            return SplitLabels(encoded)
+        else:
+            comptime dtype = Self.ClassLabelDType
+            ref values = rebind[List[Scalar[dtype]]](y)
+            return SplitLabels._numeric(array[dtype](values, [len(values)]))
+
+    @staticmethod
+    def _balanced_accuracy(y: Self.Target, predicted: Self.Target, weights: Self._Weights) raises -> Float64:
+        comptime if Self._Fixed._UsesStringTarget:
+            return balanced_accuracy_score(
+                rebind[StringTarget](y), rebind[StringTarget](predicted), sample_weight=weights,
+            )
+        elif Self._Fixed._UsesList and (
+            Self._Fixed._ListLabel == Int or Self._Fixed._ListLabel == String
+            or Self._Fixed._ListLabel == Int64
+        ):
+            return balanced_accuracy_score(
+                rebind[List[Self._Fixed._ListLabel]](y),
+                rebind[List[Self._Fixed._ListLabel]](predicted), sample_weight=weights,
+            )
+        elif Self._Fixed._UsesList:
+            comptime dtype = Self.ClassLabelDType
+            ref actual = rebind[List[Scalar[dtype]]](y)
+            ref estimates = rebind[List[Scalar[dtype]]](predicted)
+            return balanced_accuracy_score(
+                array[dtype](actual, [len(actual)]), array[dtype](estimates, [len(estimates)]),
+                sample_weight=weights,
+            )
+        else:
+            return balanced_accuracy_score(
+                rebind[Self._Fixed._Labels](y), rebind[Self._Fixed._Labels](predicted),
+                sample_weight=weights,
+            )
+
+    def _folds(self, X: Self.Input, y: Self.Target) raises -> List[IndexSplit]:
+        var samples = rebind[NDArray[Self._Fixed._InputDType]](X).shape[0]
+        var cursor = StratifiedKFold(self.cv.count).split(samples, Self._split_labels(y))
+        var folds = List[IndexSplit](capacity=self.cv.count)
+        while True:
+            var fold = cursor.next()
+            if not fold:
+                break
+            folds.append(fold.take())
+        return folds^
+
+    def _fit_response[dtype: DType, probability: Bool](
+        mut self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
+        fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
+    ) raises where dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        var scoring = self.scoring.or_else(Self._balanced_accuracy)
+        if self.thresholds.isa[Int]():
+            self._store(self._model._fit_tuned_threshold[dtype, probability](
+                X, y, folds, scoring, count=self.thresholds[Int], refit=self.refit,
+                fit_weights=fit_weights, score_weights=score_weights,
+            ))
+        elif self.thresholds.isa[NDArray[DType.float32]]():
+            self._store(self._model._fit_tuned_threshold[dtype, probability, DType.float32](
+                X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float32]].view(),
+                refit=self.refit, fit_weights=fit_weights, score_weights=score_weights,
+            ))
+        else:
+            self._store(self._model._fit_tuned_threshold[dtype, probability, DType.float64](
+                X, y, folds, scoring, grid=self.thresholds[NDArray[DType.float64]].view(),
+                refit=self.refit, fit_weights=fit_weights, score_weights=score_weights,
+            ))
+
+    def _store[dtype: DType](mut self, var fitted: _ThresholdFit[Self.E, dtype]) raises:
+        var index = fitted.selection.best_index
+        ref curve = fitted.selection.curve
+        var cutoff = Float64(curve.thresholds[Item(index)])
+        var score = curve.scores[Item(index)]
+        var results: Optional[ThresholdCVResults] = None
+        if self.store_cv_results:
+            var thresholds = NDArray[DType.float64](curve.thresholds.shape)
+            for point in range(thresholds.size):
+                thresholds[Item(point)] = Float64(curve.thresholds[Item(point)])
+            results = ThresholdCVResults(thresholds^, curve.scores.copy())
+        self._model.estimator_ = fitted.estimator.take()
+        self._model.threshold = cutoff
+        self._best_score = score
+        self._cv_results = results^
+
+    def _fit(
+        mut self, X: Self.Input, y: Self.Target,
+        fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
+    ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        self._model._validate_fit(X, y)
+        if self.cv.folds:
+            var folds = _ThresholdCV._copy_folds(self.cv.folds.value())
+            self._fit_folds(X, y, folds, fit_weights, score_weights)
+        else:
+            self._fit_folds(X, y, self._folds(X, y), fit_weights, score_weights)
+
+    def _fit_folds(
+        mut self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
+        fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
+    ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        if self._model._uses_probability():
+            comptime if conforms_to(Self.E, ProbabilityPredictor):
+                comptime if Self.E.Probabilities == NDArray[DType.float32]:
+                    self._fit_response[DType.float32, True](X, y, folds, fit_weights, score_weights)
+                else:
+                    comptime assert Self.E.Probabilities == NDArray[DType.float64], "Expected Float32 or Float64 response"
+                    self._fit_response[DType.float64, True](X, y, folds, fit_weights, score_weights)
+                return
+        else:
+            comptime if conforms_to(Self.E, DecisionFunction):
+                comptime if Self.E.Decision == NDArray[DType.float32]:
+                    self._fit_response[DType.float32, False](X, y, folds, fit_weights, score_weights)
+                else:
+                    comptime assert Self.E.Decision == NDArray[DType.float64], "Expected Float32 or Float64 response"
+                    self._fit_response[DType.float64, False](X, y, folds, fit_weights, score_weights)
+                return
+        raise Error("ValueError: estimator does not provide the requested response_method")
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        comptime if conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+            comptime if Self.SampleWeight == List[Float64]:
+                var weights: Optional[List[Float64]] = None
+                self._fit(X, y, rebind[Optional[Self.SampleWeight]](weights), None)
+            else:
+                comptime dtype = DType.float32 if Self.SampleWeight == NDArray[DType.float32] else DType.float64
+                var weights: Optional[NDArray[dtype]] = None
+                self._fit(X, y, rebind[Optional[Self.SampleWeight]](weights), None)
+            return self
+        else:
+            raise Error("TypeError: expected destructible dense targets and weights")
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, *,
+        fit_weights: Optional[Self.SampleWeight] = None, score_weights: Self._Weights,
+    ) raises -> ref[self] Self where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        self._fit(X, y, fit_weights, score_weights)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, *,
+        ref[weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedSupervisedEstimator):
+        comptime if conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+            comptime if Self.SampleWeight == List[Float64]:
+                var weights = Optional(rebind[List[Float64]](sample_weight).copy())
+                self._fit(X, y, rebind[Optional[Self.SampleWeight]](weights), None)
+            else:
+                comptime dtype = DType.float32 if Self.SampleWeight == NDArray[DType.float32] else DType.float64
+                var weights = Optional(rebind[NDArray[dtype]](sample_weight).copy())
+                self._fit(X, y, rebind[Optional[Self.SampleWeight]](weights), None)
+            return self
+        else:
+            raise Error("TypeError: expected destructible dense targets and weights")
+
+    def get_classes(self) raises -> Self.Target:
+        return self.estimator_().get_classes()
+
+    def classes_(self) raises -> Self.Target:
+        return self.get_classes()
+
+    def get_n_features_in(self) raises -> Int where conforms_to(Self.E, InputFeatureCount):
+        return self.estimator_().get_n_features_in()
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        check_is_fitted(self)
+        return self._model._predict[True](X)
+
+    def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
+        check_is_fitted(self)
+        return self._model._score[True](X, y, sample_weight)
+
+    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
+        return self.estimator_().predict_proba(X)
+
+    def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityPredictor):
+        return self.estimator_().predict_log_proba(X)
+
+    def decision_function(self, X: Self.Input) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
+        return self.estimator_().decision_function(X)

@@ -9,6 +9,7 @@ from numojo import NDArray, Shape, full
 from moxie._random import RandomState
 from moxie.base import WeightedSupervisedEstimator
 from moxie.compose._table import ColumnTable
+from moxie.metrics import explained_variance_score, max_error, median_absolute_error
 from moxie.tree._classes import DecisionTreeRegressor
 
 from .._base import EnsembleRegressor, StagedPredictor
@@ -77,6 +78,14 @@ def _regression_score(
 ) raises -> Float64:
     if scoring == "loss":
         return -loss.mean_loss(y, raw, weights)
+    if scoring == "explained_variance":
+        return explained_variance_score(y, _linked(loss, raw), sample_weight=weights)
+    if scoring == "neg_median_absolute_error":
+        return -median_absolute_error(y, _linked(loss, raw), sample_weight=weights)
+    if scoring == "neg_max_error":
+        if weights:
+            raise Error("TypeError: max_error does not accept sample_weight")
+        return -max_error(y, _linked(loss, raw))
     if scoring == "r2":
         var prediction = _linked(loss, raw)
         for i in range(prediction.size):
@@ -314,7 +323,8 @@ struct HistGradientBoostingRegressor[feature_dtype: DType = DType.float64](
         var scoring = params.scoring.or_else("r2")
         if early and scoring not in (
             "loss", "r2", "neg_mean_absolute_error", "neg_mean_squared_error",
-            "neg_root_mean_squared_error",
+            "neg_root_mean_squared_error", "explained_variance",
+            "neg_median_absolute_error", "neg_max_error",
         ):
             raise Error("NotImplementedError: unsupported histogram regression early-stopping scorer")
         if Bool(X_val) != Bool(y_val) or (sample_weight_val and not X_val):

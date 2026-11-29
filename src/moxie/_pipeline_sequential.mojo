@@ -202,6 +202,14 @@ trait _LabeledFitTransformWeightRoutingPipeline(LabeledTransformer):
         ...
 
 
+trait _OutputFitTransformWeightRoutingPipeline(ConfigurableTransformOutput):
+    def _fit_transform_output_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
+    ) raises -> Self.TransformOutput:
+        ...
+
+
 trait _NamedWeightedPipeline(WeightedSupervisedEstimator):
     def _fit_weight_key(self) -> String:
         ...
@@ -449,6 +457,16 @@ struct Pipeline[
   ),
   _LabeledFitTransformWeightRoutingPipeline where conforms_to(E, LabeledTransformer) and (
       conforms_to(E, _LabeledFitTransformWeightRoutingPipeline)
+      or (conforms_to(P, FitMetadataRequestProvider)
+          and (conforms_to(P, WeightedFitTransformer) or conforms_to(P, WeightedUnsupervisedEstimator))
+          and not conforms_to(E, WeightedSupervisedEstimator)
+          and not conforms_to(E, _FitWeightRoutingPipeline))
+      or (conforms_to(E, WeightedSupervisedEstimator) and (
+          conforms_to(E, FitScoreMetadataRequestProvider) or conforms_to(E, FitMetadataRequestProvider)
+      ))
+  ),
+  _OutputFitTransformWeightRoutingPipeline where conforms_to(E, ConfigurableTransformOutput) and (
+      conforms_to(E, _OutputFitTransformWeightRoutingPipeline)
       or (conforms_to(P, FitMetadataRequestProvider)
           and (conforms_to(P, WeightedFitTransformer) or conforms_to(P, WeightedUnsupervisedEstimator))
           and not conforms_to(E, WeightedSupervisedEstimator)
@@ -1088,6 +1106,40 @@ struct Pipeline[
             return self.estimator.fit_transform_output(
                 rebind[Self.E.Input](transformed), rebind[Optional[Self.E.Target]](y),
             )
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.TransformOutput where conforms_to(
+        Self, _OutputFitTransformWeightRoutingPipeline & _FitWeightRoutingPipeline
+    ) and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
+        """Route fit weights and return the selected final training output."""
+        if len(metadata) == 0:
+            return self.fit_transform_output(X, y)
+        if not y:
+            raise Error("ValueError: supervised pipeline fit_transform_output requires y")
+        var keys = self._fit_weight_keys(metadata, "fit_transform_output")
+        return self._fit_transform_output_with_routed_weights(X, y, metadata, keys, 0)
+
+    def _fit_transform_output_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
+    ) raises -> Self.TransformOutput where conforms_to(Self, _OutputFitTransformWeightRoutingPipeline):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(
+            Self.P.Transformed, Deinitable
+        ):
+            var transformed = self._fit_routed_prefix(X, y.value(), metadata, keys[step])
+            ref final_input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _OutputFitTransformWeightRoutingPipeline):
+                return self.estimator._fit_transform_output_with_routed_weights(
+                    final_input, rebind[Optional[Self.E.Target]](y), metadata, keys, step + 1,
+                )
+            else:
+                if self._fit_routed_terminal(final_input, y.value(), metadata, keys, step + 1):
+                    return self.estimator.transform_output(final_input)
+                return self.estimator.fit_transform_output(final_input, rebind[Optional[Self.E.Target]](y))
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 

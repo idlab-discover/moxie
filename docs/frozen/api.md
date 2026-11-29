@@ -117,13 +117,16 @@ center the input in place for `copy=False`. As a final pipeline step it
 receives the preceding transform's result. The parity test compares native
 labeled tables with scikit-learn's pandas output after cloning and nesting.
 
-When freezing an entire fitted pipeline, pass the steps' copy aliases to
-`frozen.transform_table(X, metadata=...)` or
-`frozen.transform_output(X, metadata=...)`. These methods borrow and preserve
-`X`. Use `transform_table_inplace` or `transform_output_inplace` with the same
-metadata to let a requesting first step mutate `X`. In scikit-learn, a
-single `transform(X, **params)` call selects the configured output container
-and permits a step to mutate `X` when it receives `copy=False`.
+When freezing a fitted `Pipeline` or `TransformerPipeline`, pass the steps'
+copy aliases as `metadata` to `transform`, `transform_table`, or
+`transform_output`. These methods borrow and preserve `X`. The corresponding
+`transform_inplace`, `transform_table_inplace`, and `transform_output_inplace`
+methods accept the same metadata with a mutable borrow of `X`. A first step
+that supports mutation can then modify `X` when it receives `copy=False`.
+Pass the dictionary to the outermost call when using nested frozen wrappers
+or composing a frozen pipeline as a step. In scikit-learn, a single
+`transform(X, **params)` call selects the configured output container and
+permits a step to mutate `X` when it receives `copy=False`.
 
 ### Dense cross-validation and search
 

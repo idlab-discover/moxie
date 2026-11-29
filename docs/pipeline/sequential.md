@@ -777,9 +777,12 @@ frozen PLS regressor following StandardScaler can use `copy=False` on the
 scaled array, including when PLS is the first step of a nested tail. For a
 first step that only implements the mutable provider, the pipeline can route
 an explicit flag on a Float32 or Float64 NDArray by making an independent
-workspace. Without a flag for that step, the pipeline calls its ordinary
-transform. A mutable step can change the storage of an intermediate when a
-custom prefix returns a shared view.
+workspace. Use `transform_inplace(X, metadata=...)` to allow a first step that
+supports mutation to act on `X` directly. Without a flag for that step, the
+pipeline calls its ordinary transform. A mutable step can change the storage
+of an intermediate when a custom prefix returns a shared view. Both entry
+points also work through `FrozenEstimator` when the wrapped pipeline supports
+copy routing.
 Both `transform_table` and `transform_output` route copy flags through nested
 transformer prefixes and prefixes of nested supervised pipelines. A nested
 step that receives an intermediate supports the mutable copy provider. For

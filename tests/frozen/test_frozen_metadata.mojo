@@ -213,9 +213,21 @@ def check_transform_results[dtype: DType]() raises:
     assert_equal(outer.transform_table(query, metadata=metadata).values().tolist(), table.values().tolist())
     var outer_output = outer.transform_output(query, metadata=metadata)
     assert_equal(outer_output[Table].values().tolist(), table.values().tolist())
+    var wrapped_dense = wrapped.transform(query, metadata=metadata)
+    assert_equal(wrapped_dense.tolist(), table.values().tolist())
+    assert_equal(wrapped_dense.shape[0], query.shape[0])
+    assert_equal(wrapped_dense.shape[1], query.shape[1])
+    assert_equal(outer.transform(query, metadata=metadata).tolist(), wrapped_dense.tolist())
+    var inplace_query = query.copy()
+    assert_equal(wrapped.transform_inplace(inplace_query, metadata=metadata).tolist(), wrapped_dense.tolist())
+    assert_equal(inplace_query.tolist(), query.tolist())
+    with assert_raises(contains="unexpected"):
+        _ = wrapped.transform(query, metadata={"unknown_copy": False})
     var unfitted_pipe = FrozenEstimator(TransformerPipeline(Passthrough[Dense](), unfitted^))
     with assert_raises(contains="NotFittedError"):
         _ = unfitted_pipe.transform_table(query, metadata=metadata)
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted_pipe.transform(query, metadata=metadata)
     assert_equal(query.tolist(), [2.0, 6.0])
     var values = table.values().tolist()
     print("frozen_scaler_" + String(dtype) + "_names", names[0])
@@ -287,6 +299,26 @@ def check_mutable_transform_results() raises:
             mutable_query, metadata={"projection_copy": False, "unknown_copy": False},
         )
     assert_equal(mutable_query.tolist(), pipe_query.tolist())
+    var dense = wrapped.transform(pipe_query, metadata=metadata)
+    assert_equal(dense.tolist(), wrapped_table.values().tolist())
+    assert_equal(pipe_query.tolist(), [2.0, 6.0])
+    with assert_raises(contains="unexpected"):
+        _ = wrapped.transform_inplace(
+            mutable_query, metadata={"projection_copy": False, "unknown_copy": False},
+        )
+    assert_equal(mutable_query.tolist(), pipe_query.tolist())
+    assert_equal(wrapped.transform_inplace(mutable_query, metadata={}).tolist(), dense.tolist())
+    assert_equal(wrapped.transform_inplace(
+        mutable_query, metadata={"projection_copy": True, "final_copy": False},
+    ).tolist(), dense.tolist())
+    assert_equal(mutable_query.tolist(), pipe_query.tolist())
+    var dense_inplace = wrapped.transform_inplace(mutable_query, metadata=metadata)
+    assert_equal(dense_inplace.tolist(), dense.tolist())
+    assert_equal(mutable_query.tolist(), centered)
+    var dense_values = dense.tolist()
+    print("frozen_pipeline_dense_scores", dense_values[0], dense_values[1])
+    print("frozen_pipeline_dense_inplace_input", centered[0], centered[1])
+    mutable_query = pipe_query.copy()
     var inplace_output = wrapped.transform_output_inplace(mutable_query, metadata=metadata)
     assert_equal(mutable_query.tolist(), centered)
     var inplace_table = wrapped.transform_table_inplace(pipe_query, metadata=metadata)

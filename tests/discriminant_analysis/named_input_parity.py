@@ -62,7 +62,11 @@ def check_numeric_array_targets(da, runner):
         assert (kind, dtype) not in seen, (kind, dtype)
         seen.add((kind, dtype))
         X = pd.DataFrame({'length': np.array([2, 3, 5, -5, -3, -2], dtype=dtype)})
-        if kind.endswith('-float'):
+        if kind.endswith('-bool'):
+            low = False
+            target = np.empty(12, dtype=np.bool_)[::-2]
+            target[:] = [True] * 3 + [False] * 3
+        elif kind.endswith('-float'):
             target_dtype = np.float64 if dtype == 'float32' else np.float32
             low = -500
             target = np.empty(12, dtype=target_dtype)[::-2]
@@ -75,7 +79,7 @@ def check_numeric_array_targets(da, runner):
             target[:] = [low + 1] * 3 + [low] * 3
         # sklearn rounds some Float32 intermediates that Moxie evaluates in Float64.
         tol = 5e-4 if dtype == 'float32' else 1e-10
-        if kind in ('projection', 'projection-int32', 'projection-float'):
+        if kind in ('projection', 'projection-int32', 'projection-float', 'projection-bool'):
             expected = da.LinearDiscriminantAnalysis().fit_transform(X.to_numpy(), target)
             actual = np.array(ast.literal_eval(values[0])).reshape(expected.shape)
             actual *= np.sign(np.vdot(actual, expected))
@@ -85,18 +89,25 @@ def check_numeric_array_targets(da, runner):
         cls = {
             'lda': da.LinearDiscriminantAnalysis,
             'lda-float': da.LinearDiscriminantAnalysis,
+            'lda-bool': da.LinearDiscriminantAnalysis,
             'qda-float': da.QuadraticDiscriminantAnalysis,
+            'qda-bool': da.QuadraticDiscriminantAnalysis,
             'qda': da.QuadraticDiscriminantAnalysis,
             'qda-uint64': da.QuadraticDiscriminantAnalysis,
         }[kind]
-        if kind in ('qda', 'qda-uint64', 'qda-float'):
+        if kind in ('qda', 'qda-uint64', 'qda-float', 'qda-bool', 'lda-bool'):
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter('always', DataConversionWarning)
                 model = cls().fit(X, target[:, None])
             assert any(item.category is DataConversionWarning for item in caught)
         else:
             model = cls().fit(X, target)
-        assert ast.literal_eval(values[0]) == model.predict(X).tolist()
+        labels = ast.literal_eval(values[0])
+        assert labels == model.predict(X).tolist()
+        if kind.endswith('-bool'):
+            assert all(type(value) is bool for value in labels)
+            assert model.classes_.dtype == np.bool_
+            assert model.classes_.tolist() == [False, True]
         expected = model.predict_proba(X)
         actual = np.array(ast.literal_eval(values[1])).reshape(expected.shape)
         np.testing.assert_allclose(actual, expected, atol=tol, rtol=tol)
@@ -110,7 +121,8 @@ def check_numeric_array_targets(da, runner):
     assert seen == {
         (kind, dtype)
         for kind in ('lda', 'qda', 'projection', 'qda-uint64', 'projection-int32',
-                     'lda-float', 'qda-float', 'projection-float')
+                     'lda-float', 'qda-float', 'projection-float',
+                     'lda-bool', 'qda-bool', 'projection-bool')
         for dtype in ('float32', 'float64')
     }, seen
     _check_float_target_validation(da)

@@ -104,6 +104,8 @@ def main() raises:
     check_other_widths[DType.float64]()
     check_floating[DType.float32, DType.float64]()
     check_floating[DType.float64, DType.float32]()
+    check_boolean[DType.float32]()
+    check_boolean[DType.float64]()
     print("PASS: discriminant classifiers accept native numeric array targets")
 
 
@@ -205,3 +207,53 @@ def check_floating[dtype: DType, target_dtype: DType]() raises where (
         _ = default_lda.fit(X, scoring)
     scoring[Item(0)] = Label(-9223372036854775808.0)
     assert_equal(default_lda.fit(X, scoring).classes_[0], -9223372036854775808)
+
+
+def check_boolean[dtype: DType]() raises:
+    comptime Logical = Scalar[DType.bool]
+    comptime Table = ColumnTable[dtype]
+    var X = matrix[dtype](6, 1, [2.0, 3.0, 5.0, -5.0, -3.0, -2.0])
+    var table = Table(X, ["length"])
+    var expected: List[Bool] = [True, True, True, False, False, False]
+    var backing = zeros[DType.bool](Shape(12))
+    for row in range(6):
+        backing.unsafe_set(11 - 2 * row, Logical(expected[row]))
+    var y = backing.view_with_layout(Shape(6), NDArrayStrides(-2), 11)
+    var column = backing.view_with_layout(Shape(6, 1), NDArrayStrides(-2, 1), 11)
+
+    var lda = LinearDiscriminantAnalysis[dtype, Bool]()
+    var qda = QuadraticDiscriminantAnalysis[dtype, Bool]()
+    var projection = lda.set_output(transform="table").fit_transform_output(table, column)
+    assert_equal(lda.classes_, [False, True])
+    assert_equal(qda.fit(table, column).classes_, [False, True])
+    assert_equal(lda.predict(table), expected)
+    assert_equal(qda.predict(table), expected)
+    print("projection-bool|", String(dtype), "|", projection[Table].values().tolist(), sep="")
+
+    var weights = matrix[dtype](1, 6, [4.0, 1.0, 1.0, 1.0, 1.0, 1.0]).reshape(Shape(6))
+    var scoring = y.copy()
+    scoring[Item(0)] = Logical(False)
+    var lda_labels = lda.predict(table)
+    var qda_labels = qda.predict(table)
+    var lda_probabilities = lda.predict_proba(table).reshape(Shape(12))
+    var qda_probabilities = qda.predict_proba(table).reshape(Shape(12))
+    print("lda-bool|", String(dtype), "|", lda_labels, "|",
+          lda_probabilities.tolist(), "|", lda.score(table, scoring, weights.copy()), sep="")
+    print("qda-bool|", String(dtype), "|", qda_labels, "|",
+          qda_probabilities.tolist(), "|", qda.score(table, scoring, weights.copy()), sep="")
+    for row in range(6):
+        assert_equal(Bool(y[Item(row)]), expected[row])
+
+    var default_lda = LinearDiscriminantAnalysis[dtype]()
+    var default_qda = QuadraticDiscriminantAnalysis[dtype]()
+    assert_equal(default_lda.fit(X, y).classes_, [0, 1])
+    assert_equal(default_qda.fit(X, column).classes_, [0, 1])
+    assert_equal(default_lda.score(X, column), 1.0)
+    assert_equal(default_qda.score(X, y), 1.0)
+
+    var scalar_lda = LinearDiscriminantAnalysis[dtype, Logical]()
+    assert_equal(scalar_lda.fit(X, column).classes_, [Logical(False), Logical(True)])
+    var invalid = zeros[DType.bool](Shape(6, 2))
+    with assert_raises(contains="one-dimensional array or a single column"):
+        _ = qda.fit(table, invalid)
+    assert_false(qda.__sklearn_is_fitted__())

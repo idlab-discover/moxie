@@ -22,8 +22,12 @@ comptime _floating_array_labels[dtype: DType] = (
 )
 
 comptime supports_numeric_array_labels[L: ClassLabel, dtype: DType] = (
-    ((dtype.is_integral() and dtype != DType.bool) or _floating_array_labels[dtype])
-    and (L == Scalar[dtype] or (L == Int and dtype != DType.uint64))
+    (dtype.is_integral() or dtype == DType.bool or _floating_array_labels[dtype])
+    and (
+        L == Scalar[dtype]
+        or (L == Bool and dtype == DType.bool)
+        or (L == Int and dtype != DType.uint64)
+    )
 )
 
 
@@ -43,7 +47,9 @@ def numeric_array_labels[L: ClassLabel, dtype: DType](
             # The reference classifies floats through an int64 round trip.
             if value < -9223372036854775808.0 or value >= 9223372036854775808.0 or floor(value) != value:
                 raise Error("ValueError: continuous y is not a classification target")
-        comptime if L == Int:
+        comptime if L == Bool and dtype == DType.bool:
+            labels.append(rebind_var[L](Bool(label)))
+        elif L == Int:
             labels.append(rebind_var[L](Int(label)))
         else:
             labels.append(rebind_var[L](label))

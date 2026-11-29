@@ -61,13 +61,13 @@ statistics are cast only at assignment. Callbacks see Float64 values.
 
 Inverse requires add_indicator=True and returns Float64, following sklearn.
 Only fitted indicators can restore missingness. The pinned reference infers
-all-empty original columns from whole indicator columns during inverse; retained
-columns which are entirely flagged can exhaust its traversal. This implementation
-raises a descriptive ValueError-prefixed Error in that case, rather than reading
-outside the result. Feature names likewise follow statistics validity, including
-NaN callback statistics even with keep_empty_features=True.
+all-empty original columns from whole indicator columns during inverse. Retained
+columns that are entirely flagged can exhaust its traversal. Both floating and
+integer imputers raise a Mojo `Error` with the pinned reference's `IndexError`
+prefix and bounds message when that happens. Feature names follow statistics
+validity, including NaN callback statistics even with keep_empty_features=True.
 
-Errors use Mojo Error with ValueError/NotFittedError prefixes.
+Errors use Mojo `Error` with `ValueError`, `NotFittedError`, or `IndexError` prefixes.
 `SimpleImputer`, `IntegerSimpleImputer` and `StringSimpleImputer` record a `UserWarning` in
 `fit_warnings` when the fitted statistics cause columns to be dropped.
 The record lists the original zero-based indices or the names passed to
@@ -81,8 +81,9 @@ The [floating parity runner](../tests/parity.py) checks `copy=False` against
 writable NumPy inputs in both dtypes, including independent native outputs
 from `fit_transform` and `transform`. It verifies the constant statistics
 dtype on each side and compares the recorded warning with the reference's
-transform warning. It checks the native `ValueError` on an entirely flagged
-retained column, where the pinned reference raises `IndexError`. The
+transform warning. It checks the exact inverse bounds error on an entirely
+flagged retained column. The [integer parity runner](../tests/integer_parity.py)
+also exercises that error through both integer and Float64 imputed results. The
 [string parity runner](../tests/string_parity.py) checks retained empty
 most-frequent columns and the reference's numeric-zero fill.
 

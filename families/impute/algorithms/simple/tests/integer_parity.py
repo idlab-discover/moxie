@@ -46,8 +46,9 @@ def exercise[dtype: DType](name: String, X: nm.NDArray[dtype], T: nm.NDArray[dty
     if indicator:
         try:
             emit(name + "i", model.inverse_transform(output))
-        except:
+        except err:
             print("E", name + "i")
+            print(err)
 ''']
 expected = {}
 cases = 0
@@ -61,7 +62,7 @@ def array(name, data, dtype):
 
 
 def record(name, value):
-    expected[name] = None if value is None else np.asarray(value).reshape(1, -1) if np.asarray(value).ndim == 1 else np.asarray(value)
+    expected[name] = value if isinstance(value, str) else np.atleast_2d(np.asarray(value))
 
 
 def case(X, T, strategy, marker, fill, keep, indicator):
@@ -77,8 +78,8 @@ def case(X, T, strategy, marker, fill, keep, indicator):
     if indicator:
         try:
             inverse = model.inverse_transform(out)
-        except IndexError:
-            inverse = None
+        except IndexError as err:
+            inverse = f'IndexError: {err}'
         record(name + 'i', inverse)
     lines.extend(['@no_inline', f'def case{cases}() raises:'])
     array('X', X, dtype)
@@ -118,6 +119,12 @@ with warnings.catch_warnings():
         X = np.zeros((2, 3), dtype=dtype)
         for strategy in ('mean', 'median', 'most_frequent', 'constant', 'callable'):
             case(X, X, strategy, 0, 7, False, True)
+        # The query flags the one retained column as missing on every row.
+        # Test both the Float64 and integer output arms of inverse_transform.
+        X = np.array([[0, 0], [0, 4]], dtype=dtype)
+        T = np.zeros((1, 2), dtype=dtype)
+        for strategy in ('mean', 'most_frequent'):
+            case(X, T, strategy, 0, 7, False, True)
     for dtype in ('int64', 'uint64'):
         for strategy in ('mean', 'median', 'most_frequent', 'constant', 'callable'):
             # Promotion before masking merges adjacent large integer values.
@@ -143,9 +150,10 @@ for line in output:
     seen.add(name)
     wanted = expected[name]
     if header[0] == 'E':
-        assert wanted is None, name
+        error = next(output)
+        assert error == wanted, (name, error, wanted)
         continue
-    assert wanted is not None, name
+    assert isinstance(wanted, np.ndarray), name
     rows, cols = map(int, header[2:])
     integer = wanted.dtype.kind in 'iu'
     values = np.array([(int if integer else float)(next(output)) for _ in range(rows * cols)], dtype=wanted.dtype).reshape(rows, cols)

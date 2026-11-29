@@ -145,12 +145,21 @@ For SVC and NuSVC, automatic threshold response selection follows the
 with `probability=True`. SVM consumers can query the same setting through
 `ProbabilisticSVC.has_predict_proba()`, inherited from `ProbabilityAvailability`.
 
+`SVC[Int32]`, `NuSVC[Int32]`, and `LinearSVC[Int32]` accept
+`List[Int32]` in fixed and tuned threshold classifiers. Fitted classes and
+predictions retain that type. Pass an explicit positive label as
+`rebind[Scalar[Model.ClassLabelDType]](Int32(label))`, where `Model` is the
+concrete SVM type. This gives the locked Mojo compiler the associated type
+expected by the constructor.
+
 From the repository root, build `families/svm/tests/test_kernel_threshold.mojo`
 using the same commands as the LinearSVC composition test, then run
 `python families/svm/tests/kernel_threshold_parity.py` with the pinned
 scikit-learn build on the Python import path. The comparison checks class
 order, thresholded predictions, and weighted accuracy for both response paths,
-as well as fitted feature counts for all three classifiers.
+as well as fitted feature counts for all three classifiers. The Int32 cases
+use adjacent large negative labels and compare exact class order and
+predictions, plus the selected cutoff and best score for tuned LinearSVC.
 
 ## Named regression targets
 

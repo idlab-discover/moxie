@@ -7,6 +7,7 @@
 """Apply transformers to selected columns and assemble a dense result."""
 from numojo import NDArray, Shape, zeros
 from moxie.compose._table import ColumnSchema, ColumnTable, NumericColumn, StringColumn
+from std.collections import Set
 from std.iter import downcast
 from std.reflection.type_info import _unqualified_type_name
 from std.time import perf_counter_ns
@@ -15,6 +16,11 @@ from std.memory import Pointer
 from std.utils import Variant
 from max.algorithm import parallelize
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
+from moxie._pipeline import (
+    _project_step_with_copy,
+    _resolve_projection_step,
+    _validate_copy_metadata,
+)
 from moxie.base import (
     BaseEstimator,
     ConfigurableTransformOutput,
@@ -572,9 +578,17 @@ def _fixed(value: Float64, width: Int) -> String:
 # Component calls (destructibility evidence for foundation associated types).
 
 
+comptime _CopyRequests = Dict[String, List[Optional[Bool]]]
+
+
 def _transform_impl[dtype: DType, E: ColumnComponent, A: Deinitable](
-    estimator: E, X: A
+    estimator: E, X: A, requests: List[Optional[Bool]],
 ) raises -> NDArray[dtype] where conforms_to(E.Input, Deinitable) and conforms_to(E.Transformed, Deinitable):
+    if len(requests) > 0:
+        var index = 0
+        return rebind_var[NDArray[dtype]](
+            _project_step_with_copy(estimator, rebind[E.Input](X), requests, index)
+        )
     var out = estimator.transform(rebind[E.Input](X))
     return rebind_var[NDArray[dtype]](out^)
 
@@ -597,11 +611,13 @@ def _fit_transform_one[dtype: DType, E: ColumnComponent, A: Deinitable](
         comptime assert False, "column components need FitTransformer or UnsupervisedEstimator"
 
 
-def _transform_one[dtype: DType, E: ColumnComponent, A: Deinitable](estimator: E, X: A) raises -> NDArray[dtype]:
+def _transform_one[dtype: DType, E: ColumnComponent, A: Deinitable](
+    estimator: E, X: A, requests: List[Optional[Bool]] = List[Optional[Bool]](),
+) raises -> NDArray[dtype]:
     comptime assert E.Input == A, "column component input must match column storage"
     comptime assert E.Transformed == NDArray[dtype], "column components return NDArray[dtype]"
     comptime if conforms_to(E.Input, Deinitable) and conforms_to(E.Transformed, Deinitable):
-        return _transform_impl[dtype](estimator, X)
+        return _transform_impl[dtype](estimator, X, requests)
     else:
         comptime assert False, "column component data types must be destructible"
 
@@ -752,8 +768,24 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
     # -- fitted use ---------------------------------------------------------
 
     @no_inline
-    def transform(self, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]], mut blocks: List[NDArray[Self.dtype]],
-                  mut names: List[String], mapping: List[Int] = List[Int]()) raises:
+    def resolve_transform_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: _CopyRequests,
+    ) raises -> Bool:
+        if not self.fitted_:
+            return False
+        var branch = List[Optional[Bool]]()
+        var unset = _resolve_projection_step(self.fitted_.value(), metadata, accepted, branch)
+        if len(branch) > 0:
+            requests[self.name] = branch^
+        return unset
+
+    @no_inline
+    def transform(
+        self, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]],
+        mut blocks: List[NDArray[Self.dtype]], mut names: List[String],
+        mapping: List[Int] = List[Int](), requests: Optional[_CopyRequests] = None,
+    ) raises:
         if not self.active_:
             return
         var indices = self.indices_.copy()
@@ -770,19 +802,26 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
             comptime if conforms_to(Self.E, _ModeOnly):
                 raise Error("TypeError: NoTransformer entries hold no estimator")
             else:
+                var branch = List[Optional[Bool]]()
+                if requests and self.name in requests.value():
+                    branch = requests.value()[self.name].copy()
                 try:
                     comptime if Self.E.Input == NDArray[Self.dtype]:
-                        block = _transform_one[Self.dtype](self.fitted_.value(), X.numeric(indices, scalar))
+                        block = _transform_one[Self.dtype](
+                            self.fitted_.value(), X.numeric(indices, scalar), branch,
+                        )
                     elif Self.E.Input == List[String]:
-                        block = _transform_one[Self.dtype](self.fitted_.value(), X.text(indices, scalar))
+                        block = _transform_one[Self.dtype](
+                            self.fitted_.value(), X.text(indices, scalar), branch,
+                        )
                     elif Self.E.Input == List[StringColumn]:
                         block = _transform_one[Self.dtype](
-                            self.fitted_.value(), X.string_categories(indices, scalar),
+                            self.fitted_.value(), X.string_categories(indices, scalar), branch,
                         )
                     else:
                         comptime category_dtype = _numeric_category_dtype[Self.E.Input]()
                         block = _transform_one[Self.dtype](
-                            self.fitted_.value(), X.numeric_categories[category_dtype](indices, scalar),
+                            self.fitted_.value(), X.numeric_categories[category_dtype](indices, scalar), branch,
                         )
                 except error:
                     raise _remap_1d(error)
@@ -873,7 +912,17 @@ trait ColumnList(Copyable, Movable, Deinitable):
     def fit_at(mut self, index: Int, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]], context: FitContext, mut counter: Int, mut result: _TaskResult[Self.dtype]) raises:
         ...
 
-    def transform_at(self, index: Int, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]], mapping: List[Int], mut result: _TaskResult[Self.dtype]) raises:
+    def resolve_transform_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: _CopyRequests,
+    ) raises -> Bool:
+        ...
+
+    def transform_at(
+        self, index: Int, X: _ColumnSource[Self.dtype, _],
+        weights: Optional[Dict[String, Float64]], mapping: List[Int],
+        mut result: _TaskResult[Self.dtype], requests: Optional[_CopyRequests] = None,
+    ) raises:
         ...
 
     def unfitted(self) raises -> Self:
@@ -901,8 +950,11 @@ trait ColumnList(Copyable, Movable, Deinitable):
                       mut counter: Int, mut blocks: List[NDArray[Self.dtype]], mut names: List[String]) raises:
         ...
 
-    def transform(self, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]], mut blocks: List[NDArray[Self.dtype]],
-                  mut names: List[String], mapping: List[Int] = List[Int]()) raises:
+    def transform(
+        self, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]],
+        mut blocks: List[NDArray[Self.dtype]], mut names: List[String],
+        mapping: List[Int] = List[Int](), requests: Optional[_CopyRequests] = None,
+    ) raises:
         ...
 
     def feature_names(self, input_names: List[String], mut groups: List[Tuple[String, List[String]]]) raises:
@@ -934,7 +986,17 @@ struct EndColumns[d: DType = DType.float64](ColumnList):
     def fit_at(mut self, index: Int, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]], context: FitContext, mut counter: Int, mut result: _TaskResult[Self.dtype]) raises:
         pass
 
-    def transform_at(self, index: Int, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]], mapping: List[Int], mut result: _TaskResult[Self.dtype]) raises:
+    def resolve_transform_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: _CopyRequests,
+    ) raises -> Bool:
+        return False
+
+    def transform_at(
+        self, index: Int, X: _ColumnSource[Self.dtype, _],
+        weights: Optional[Dict[String, Float64]], mapping: List[Int],
+        mut result: _TaskResult[Self.dtype], requests: Optional[_CopyRequests] = None,
+    ) raises:
         pass
 
     def unfitted(self) raises -> Self:
@@ -962,8 +1024,11 @@ struct EndColumns[d: DType = DType.float64](ColumnList):
                       mut counter: Int, mut blocks: List[NDArray[Self.dtype]], mut names: List[String]) raises:
         pass
 
-    def transform(self, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]], mut blocks: List[NDArray[Self.dtype]],
-                  mut names: List[String], mapping: List[Int] = List[Int]()) raises:
+    def transform(
+        self, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]],
+        mut blocks: List[NDArray[Self.dtype]], mut names: List[String],
+        mapping: List[Int] = List[Int](), requests: Optional[_CopyRequests] = None,
+    ) raises:
         pass
 
     def feature_names(self, input_names: List[String], mut groups: List[Tuple[String, List[String]]]) raises:
@@ -1002,11 +1067,23 @@ struct ColumnCons[E: ColumnComponent, Rest: ColumnList](ColumnList):
         else:
             self.tail.fit_at(index - 1, X, y, context, counter, result)
 
-    def transform_at(self, index: Int, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]], mapping: List[Int], mut result: _TaskResult[Self.dtype]) raises:
+    def resolve_transform_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: _CopyRequests,
+    ) raises -> Bool:
+        var head_unset = self.head.resolve_transform_copy(metadata, accepted, requests)
+        var tail_unset = self.tail.resolve_transform_copy(metadata, accepted, requests)
+        return head_unset or tail_unset
+
+    def transform_at(
+        self, index: Int, X: _ColumnSource[Self.dtype, _],
+        weights: Optional[Dict[String, Float64]], mapping: List[Int],
+        mut result: _TaskResult[Self.dtype], requests: Optional[_CopyRequests] = None,
+    ) raises:
         if index == 0:
-            self.head.transform(X, weights, result.blocks, result.names, mapping)
+            self.head.transform(X, weights, result.blocks, result.names, mapping, requests)
         else:
-            self.tail.transform_at(index - 1, X, weights, mapping, result)
+            self.tail.transform_at(index - 1, X, weights, mapping, result, requests)
 
     def unfitted(self) raises -> Self:
         return Self(self.head.unfitted(), self.tail.unfitted())
@@ -1042,10 +1119,13 @@ struct ColumnCons[E: ColumnComponent, Rest: ColumnList](ColumnList):
         self.head.fit_transform(X, y, context, counter, blocks, names)
         self.tail.fit_transform(X, y, context, counter, blocks, names)
 
-    def transform(self, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]], mut blocks: List[NDArray[Self.dtype]],
-                  mut names: List[String], mapping: List[Int] = List[Int]()) raises:
-        self.head.transform(X, weights, blocks, names, mapping)
-        self.tail.transform(X, weights, blocks, names, mapping)
+    def transform(
+        self, X: _ColumnSource[Self.dtype, _], weights: Optional[Dict[String, Float64]],
+        mut blocks: List[NDArray[Self.dtype]], mut names: List[String],
+        mapping: List[Int] = List[Int](), requests: Optional[_CopyRequests] = None,
+    ) raises:
+        self.head.transform(X, weights, blocks, names, mapping, requests)
+        self.tail.transform(X, weights, blocks, names, mapping, requests)
 
     def feature_names(self, input_names: List[String], mut groups: List[Tuple[String, List[String]]]) raises:
         self.head.feature_names(input_names, groups)
@@ -1665,6 +1745,15 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         self._check_feature_count(X.shape[1])
         return self._transform(_ColumnSource(Pointer(to=X)))
 
+    def transform(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed:
+        """Transform positional input with explicitly supplied copy metadata."""
+        check_is_fitted(self)
+        self._check_input(X)
+        self._check_feature_count(X.shape[1])
+        return self._transform(_ColumnSource(Pointer(to=X)), requests=self._resolve_transform_copy(metadata))
+
     def _check_feature_count(self, width: Int) raises:
         if width != self.n_features_in_.value():
             raise Error(String("ValueError: X has ", width, " features, but ColumnTransformer is expecting ",
@@ -1672,17 +1761,29 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
 
     def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
         check_is_fitted(self)
+        return self._transform_named(X)
+
+    def transform(
+        self, X: ColumnTable[Self.dtype], *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed:
+        """Transform named input with explicitly supplied copy metadata."""
+        check_is_fitted(self)
+        return self._transform_named(X, self._resolve_transform_copy(metadata))
+
+    def _transform_named(
+        self, X: ColumnTable[Self.dtype], requests: Optional[_CopyRequests] = None,
+    ) raises -> Self.Transformed:
         var schema = X.schema()
         if not self.feature_names_in_:
             self._check_feature_count(len(schema.names))
-            return self._transform(_ColumnSource(Pointer(to=X)))
+            return self._transform(_ColumnSource(Pointer(to=X)), requests=requests)
         var positions = Dict[String, Int]()
         for i in range(len(schema.names)):
             positions[schema.names[i]] = i
         var mapping = List[Int]()
         for name in self.feature_names_in_.value():
             mapping.append(positions[name] if name in positions else -1)
-        return self._transform(_ColumnSource(Pointer(to=X)), mapping)
+        return self._transform(_ColumnSource(Pointer(to=X)), mapping, requests)
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Return dense output with the fitted or generated feature names."""
@@ -1723,24 +1824,52 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
             raise Error("ValueError: ColumnTransformer table output must preserve the number of input rows")
         return Self.LabeledOutput(output, names)
 
-    def _transform(self, X: _ColumnSource[Self.dtype, _], mapping: List[Int] = List[Int]()) raises -> Self.Transformed:
+    def _resolve_transform_copy(self, metadata: Dict[String, Bool]) raises -> Optional[_CopyRequests]:
+        if len(metadata) == 0:
+            return None
+        var accepted = Set[String]()
+        var requests = _CopyRequests()
+        var unset = self._fitted_transformers.value().resolve_transform_copy(
+            metadata, accepted, requests,
+        )
+        if self._remainder_entry:
+            var remainder_unset = self._remainder_entry.value().resolve_transform_copy(
+                metadata, accepted, requests,
+            )
+            unset = unset or remainder_unset
+        _validate_copy_metadata("transform", len(metadata), len(accepted), unset, owner="ColumnTransformer")
+        return requests^
+
+    def _transform(
+        self, X: _ColumnSource[Self.dtype, _], mapping: List[Int] = List[Int](),
+        requests: Optional[_CopyRequests] = None,
+    ) raises -> Self.Transformed:
         var blocks = List[NDArray[Self.dtype]]()
         var names = List[String]()
         var tasks = Self.L.size + Int(Bool(self._remainder_entry))
         var workers = _workers(self.n_jobs, tasks)
         if workers == 1:
-            self._fitted_transformers.value().transform(X, self.transformer_weights, blocks, names, mapping)
+            self._fitted_transformers.value().transform(
+                X, self.transformer_weights, blocks, names, mapping, requests,
+            )
             if self._remainder_entry:
-                self._remainder_entry.value().transform(X, self.transformer_weights, blocks, names, mapping)
+                self._remainder_entry.value().transform(
+                    X, self.transformer_weights, blocks, names, mapping, requests,
+                )
         else:
             var results = List[_TaskResult[Self.dtype]](length=tasks, fill=_TaskResult[Self.dtype]())
             var slots = results.unsafe_ptr()
-            def work(i: Int) {self, slots, X, mapping}:
+            def work(i: Int) {self, slots, X, mapping, requests}:
                 try:
                     if i < Self.L.size:
-                        self._fitted_transformers.value().transform_at(i, X, self.transformer_weights, mapping, slots[unsafe_offset=i])
+                        self._fitted_transformers.value().transform_at(
+                            i, X, self.transformer_weights, mapping, slots[unsafe_offset=i], requests,
+                        )
                     else:
-                        self._remainder_entry.value().transform(X, self.transformer_weights, slots[unsafe_offset=i].blocks, slots[unsafe_offset=i].names, mapping)
+                        self._remainder_entry.value().transform(
+                            X, self.transformer_weights, slots[unsafe_offset=i].blocks,
+                            slots[unsafe_offset=i].names, mapping, requests,
+                        )
                 except error:
                     slots[unsafe_offset=i].error = String(error)
             parallelize(work, tasks, workers)
@@ -1923,6 +2052,11 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         return self.columns.transform(X)
+
+    def transform(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed:
+        return self.columns.transform(X, metadata=metadata)
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         return self.columns.transform_table(X)

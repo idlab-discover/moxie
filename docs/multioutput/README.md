@@ -141,7 +141,9 @@ String archives store length-prefixed UTF-8 class labels in the manifest and
 require the matching string-label schema when loading. The component
 schema validates its own state. The wrapper validates fitted-state consistency,
 feature names, component order and fitted status, and the classifier's class
-vector count, shape, and labels. All component arrays count toward the shared
+vector count, shape, and labels. When an independent classifier's component
+implements `ClassifierClasses`, the saved class order must match the fitted
+component's probability columns. All component arrays count toward the shared
 archive limits.
 
 Both chain schemas take `[E, Component, dtype, label, feature_dtype]` and save

@@ -284,6 +284,19 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             model.score(X, targets),
             *(value for proba in model.predict_proba(X) for value in proba[0].tolist()),
         ]
+        class ReversedDummy(DummyClassifier):
+            def fit(self, X, y, sample_weight=None):
+                super().fit(X, y, sample_weight=sample_weight)
+                self.classes_ = self.classes_[::-1]
+                self.class_prior_ = self.class_prior_[::-1]
+                return self
+
+        order_targets = np.array([[11, 20], [-3, 21], [-3, 22], [-3, 20]])
+        ordered = module.MultiOutputClassifier(ReversedDummy()).fit(X, order_targets)
+        expected['classifier-component-order'] = [
+            *(label for classes in ordered.classes_ for label in classes.tolist()),
+            *(value for proba in ordered.predict_proba(X) for value in proba[0].tolist()),
+        ]
         features = X.astype(np.float32)
         chain = module.RegressorChain(
             DummyRegressor(), order=[1, 0], random_state=17,

@@ -3,7 +3,7 @@
 import numojo as nm
 from numojo import Item, NDArray, Shape
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
-from moxie.base import clone
+from moxie.base import ClassifierClasses, ProbabilityPredictor, clone
 from moxie.compose import ColumnTable
 from moxie.dummy import DummyClassifier, DummyRegressor, Label
 from moxie.dummy_serialization import DummyClassifierSchema, DummyRegressorSchema
@@ -122,6 +122,100 @@ def round_trip[dtype: DType]() raises:
     assert_equal(restored.predict(x).item(0, 0), Scalar[dtype](15))
 
 
+@fieldwise_init
+struct ReversedDummy(ClassifierClasses, ProbabilityPredictor, Copyable):
+    comptime Component = DummyClassifier[]
+    comptime Input = Self.Component.Input
+    comptime Target = Self.Component.Target
+    comptime Prediction = Self.Target
+    comptime Probabilities = Self.Component.Probabilities
+    comptime SampleWeight = Self.Component.SampleWeight
+    comptime Params = Self.Component.Params
+
+    var model: Self.Component
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self.model.get_params(deep)
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        _ = self.model.set_params(params)
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(clone(self.model))
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return self.model.__sklearn_is_fitted__()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        _ = self.model.fit(X, y)
+        return self
+
+    def get_classes(self) raises -> Self.Target:
+        var classes = self.model.get_classes()
+        var reversed_classes = Self.Target(capacity=len(classes))
+        for i in range(len(classes) - 1, -1, -1):
+            reversed_classes.append(classes[i].copy())
+        return reversed_classes^
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        return self.model.predict(X)
+
+    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
+        var original = self.model.predict_proba(X)
+        var values = NDArray[DType.float64](original.shape)
+        var columns = values.shape[1]
+        for i in range(values.shape[0]):
+            for j in range(columns):
+                values[Item(i, j)] = original.item(i, columns - j - 1)
+        return values^
+
+    def score(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return self.model.score(X, y, sample_weight)
+
+
+struct ReversedDummySchema(ModelSchema):
+    comptime Model = ReversedDummy
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        return DummyClassifierSchema[].encode(model.model)
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        return Self.Model(DummyClassifierSchema[].decode(archive))
+
+
+def component_class_order() raises:
+    comptime Schema = MultiOutputClassifierSchema[ReversedDummy, ReversedDummySchema]
+    var model = Schema.Model(ReversedDummy(DummyClassifier()), n_jobs=2)
+    var x = nm.zeros[DType.float64](Shape(4, 1))
+    var y = nm.array[DType.int64]([11, 20, -3, 21, -3, 22, -3, 20], [4, 2])
+    _ = model.fit(ColumnTable(x, ["feature"]), y)
+    var restored = Schema.decode(Schema.encode(model))
+    assert_equal(restored.classes_[0].tolist(), [11, -3])
+    assert_equal(restored.classes_[1].tolist(), [22, 21, 20])
+    assert_equal(restored.feature_names_in_.value(), ["feature"])
+    var probabilities = restored.predict_proba(x)
+    assert_equal(probabilities[0].tolist(), model.predict_proba(x)[0].tolist())
+    print(
+        "PARITY classifier-component-order",
+        restored.classes_[0].item(0), restored.classes_[0].item(1),
+        restored.classes_[1].item(0), restored.classes_[1].item(1), restored.classes_[1].item(2),
+        probabilities[0].item(0, 0), probabilities[0].item(0, 1),
+        probabilities[1].item(0, 0), probabilities[1].item(0, 1), probabilities[1].item(0, 2),
+    )
+    restored.classes_[0] = nm.array[DType.int64]([-3, 11], [2])
+    with assert_raises(contains="component's fitted class order"):
+        _ = Schema.encode(restored)
+
+
 def classifier_round_trip[dtype: DType, label: DType]() raises:
     comptime Component = DummyClassifier[False, dtype]
     comptime Model = MultiOutputClassifier[Component, dtype, label]
@@ -216,7 +310,7 @@ def classifier_round_trip[dtype: DType, label: DType]() raises:
     var first_class = classifier_class_offset(duplicate_classes.manifest)
     for i in range(8):
         duplicate_classes.manifest[first_class + 8 + i] = duplicate_classes.manifest[first_class + i]
-    with assert_raises(contains="sorted and unique"):
+    with assert_raises(contains="component's fitted class order"):
         _ = Schema.decode(duplicate_classes)
     var invalid_count = archive.copy()
     invalid_count.manifest[first_class - 1] = 255
@@ -336,7 +430,7 @@ def string_classifier_round_trip() raises:
     var second_label = first_label + 3 + 8
     for i in range(3):
         duplicate_classes.manifest[second_label + i] = archive.manifest[first_label + i]
-    with assert_raises(contains="sorted and unique"):
+    with assert_raises(contains="component's fitted class order"):
         _ = Schema.decode(duplicate_classes)
     restored.classes_[0].clear()
     with assert_raises(contains="nonempty vector"):
@@ -872,6 +966,7 @@ def main() raises:
     print("PASS: multioutput regressor fitted and unfitted model files")
     classifier_round_trip[DType.float64, DType.int64]()
     classifier_round_trip[DType.float32, DType.float32]()
+    component_class_order()
     wide_classifier_labels()
     string_classifier_round_trip()
     print("PASS: multioutput classifier fitted and unfitted model files")

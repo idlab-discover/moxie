@@ -11,7 +11,7 @@ from std.utils import Variant
 from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, ProbabilityPredictor,
     DecisionFunction, LogProbabilityPredictor, IncrementalClassifier, IncrementalRegressor,
     WeightedSupervisedEstimator, WeightedIncrementalClassifier, WeightedIncrementalRegressor,
-    ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, TargetTags, clone)
+    ClassifierClasses, ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, TargetTags, clone)
 from moxie._labels import StringTarget, encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
@@ -256,6 +256,25 @@ def _prediction_vector[T: Movable, label: DType](var values: T) raises -> NDArra
         for i in range(len(labels)):
             result.unsafe_set(i, Scalar[label](labels[i]))
         return result^
+
+
+def _string_vector[T: Movable](var values: T) raises -> List[String]:
+    comptime if T == StringTarget:
+        var target = rebind_var[StringTarget](values^)
+        if target.rank() != 1:
+            raise Error("ValueError: component labels must have rank 1")
+        return target.values()
+    elif T == List[String]:
+        return rebind_var[List[String]](values^)
+    else:
+        comptime assert T == List[Label]
+        var tagged = rebind_var[List[Label]](values^)
+        var strings = List[String](capacity=len(tagged))
+        for value in tagged:
+            if value.kind != 2:
+                raise Error("ValueError: component must predict string labels")
+            strings.append(value.text.copy())
+        return strings^
 
 
 def _fit_weight_request[E: BaseEstimator](estimator: E) -> SampleWeightRequest:
@@ -1245,6 +1264,25 @@ struct MultiOutputClassifier[
                 _list_target[NativeLabel, Self.label](rebind[NDArray[Self.label]](column)),
             )
 
+    @staticmethod
+    def _fitted_classes(model: Self.E) raises -> Self.ClassVector where conforms_to(
+        Self.E, ClassifierClasses
+    ):
+        var ordered: Self.ClassVector
+        comptime if Self.string_labels:
+            var classes = _string_vector(model.get_classes())
+            ordered = rebind_var[Self.ClassVector](classes^)
+            var unique = Self._class_values(ordered)
+            if len(rebind[List[String]](unique)) != len(rebind[List[String]](ordered)):
+                raise Error("ValueError: component classes must be unique")
+        else:
+            var classes = _prediction_vector[Self.E.Target, Self.label](model.get_classes())
+            ordered = rebind_var[Self.ClassVector](classes^)
+            var unique = Self._class_values(ordered)
+            if rebind[NDArray[Self.label]](unique).size != rebind[NDArray[Self.label]](ordered).size:
+                raise Error("ValueError: component classes must be unique")
+        return ordered^
+
     def _fit(
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
         metadata: Dict[String, Self.FitMetadataWeight] = {},
@@ -1258,13 +1296,18 @@ struct MultiOutputClassifier[
 
         def fit_one(mut model: Self.E, j: Int) raises {X, y, sample_weight, metadata, class_ptr}:
             var column = Self._target_column(y, j)
-            # Each fit owns the class slot for its target column.
-            class_ptr[unsafe_offset=j] = Self._class_values(column)
+            var observed_classes = Self._class_values(column)
             var target = Self._component_target(column^)
             _fit_native_component(
                 model, rebind[Self.E.Input](X), rebind[Self.E.Target](target),
                 sample_weight, X.shape[0], metadata=metadata,
             )
+
+            # Each fit owns the class slot for its target column.
+            comptime if conforms_to(Self.E, ClassifierClasses):
+                class_ptr[unsafe_offset=j] = Self._fitted_classes(model)
+            else:
+                class_ptr[unsafe_offset=j] = observed_classes^
 
         fit_outputs(models, fit_one, workers)
         var classes = Self.Classes(capacity=outputs)
@@ -1282,21 +1325,7 @@ struct MultiOutputClassifier[
             var outputs = len(self.estimators_)
             var columns = List[List[String]](capacity=outputs)
             for model in self.estimators_:
-                var values = model.predict(rebind[Self.E.Input](X))
-                var column = List[String]()
-                comptime if Self.E.Prediction == StringTarget:
-                    var labels = rebind_var[StringTarget](values^)
-                    if labels.rank() != 1:
-                        raise Error("ValueError: component prediction must have rank 1")
-                    column = labels.values()
-                elif Self.E.Prediction == List[String]:
-                    column = rebind_var[List[String]](values^)
-                else:
-                    var tagged = rebind_var[List[Label]](values^)
-                    for value in tagged:
-                        if value.kind != 2:
-                            raise Error("ValueError: component must predict string labels")
-                        column.append(value.text.copy())
+                var column = _string_vector(model.predict(rebind[Self.E.Input](X)))
                 if len(column) != rows:
                     raise Error("ValueError: component prediction sample count differs")
                 columns.append(column^)
@@ -1402,7 +1431,12 @@ struct MultiOutputClassifier[
             for j in range(outputs):
                 values.append(Self._class_values(class_vectors[j]))
 
-        def fit_one(mut model: Self.E, j: Int) raises {X, y, classes, weights}:
+        var class_slots = List[Optional[Self.ClassVector]]()
+        comptime if conforms_to(Self.E, ClassifierClasses):
+            class_slots = List[Optional[Self.ClassVector]](length=outputs, fill=None)
+        var class_ptr = class_slots.unsafe_ptr()
+
+        def fit_one(mut model: Self.E, j: Int) raises {X, y, classes, weights, class_ptr}:
             var target = Self._component_target(Self._target_column(y, j))
             var known: Optional[Self._NativeTarget] = None
             if classes:
@@ -1411,11 +1445,20 @@ struct MultiOutputClassifier[
                 model, rebind[Self.E.Input](X), target, known, weights,
             )
 
+            comptime if conforms_to(Self.E, ClassifierClasses):
+                class_ptr[unsafe_offset=j] = Self._fitted_classes(model)
+
         partial_fit_outputs(
             self.estimators_, self.estimator, first_fit, outputs, fit_one, workers,
         )
-        if classes:
-            self.classes_ = values^
+        comptime if conforms_to(Self.E, ClassifierClasses):
+            var fitted = Self.Classes(capacity=outputs)
+            for j in range(outputs):
+                fitted.append(class_slots[j].take())
+            self.classes_ = fitted^
+        else:
+            if classes:
+                self.classes_ = values^
         self.n_features_in_ = X.shape[1]
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](

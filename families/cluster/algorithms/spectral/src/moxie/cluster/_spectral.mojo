@@ -330,6 +330,15 @@ struct SpectralClustering[dtype: DType = DType.float64](
         return self.labels_.copy()
 
 
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, mut random_state: RandomState,
+    ) raises -> Self.Labels:
+        """Fit with a borrowed random stream and return independent labels."""
+        _ = self.fit(X, y, random_state=random_state)
+        return self.labels_.copy()
+
+
 def spectral_clustering[dtype: DType](
     affinity: NDArray[dtype], *, n_clusters: Int = 8,
     n_components: Optional[Int] = None, eigen_solver: Optional[String] = None,
@@ -344,3 +353,19 @@ def spectral_clustering[dtype: DType](
         assign_labels=assign_labels, verbose=verbose, affinity="precomputed",
     )
     return model.fit_predict(affinity)
+
+
+def spectral_clustering[dtype: DType](
+    affinity: NDArray[dtype], *, n_clusters: Int = 8,
+    n_components: Optional[Int] = None, eigen_solver: Optional[String] = None,
+    mut random_state: RandomState, n_init: Int = 10,
+    eigen_tol: Optional[Float64] = None, assign_labels: String = "kmeans",
+    verbose: Bool = False,
+) raises -> NDArray[DType.int64]:
+    """Cluster a precomputed affinity graph with a borrowed random stream."""
+    var model = SpectralClustering[dtype](
+        n_clusters, n_components=n_components, eigen_solver=eigen_solver,
+        n_init=n_init, eigen_tol=eigen_tol, assign_labels=assign_labels,
+        verbose=verbose, affinity="precomputed",
+    )
+    return model.fit_predict(affinity, random_state=random_state)

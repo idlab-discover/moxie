@@ -75,11 +75,13 @@ def _contracts[dtype: DType]() raises:
     var default_solver = SpectralClustering[dtype](2, assign_labels="cluster_qr")
     var stream = RandomState(5)
     var expected_stream = RandomState(5)
-    _ = default_solver.fit(x, random_state=stream)
+    var borrowed_labels = default_solver.fit_predict(x, random_state=stream)
     for _ in range(x.shape[0]):
         _ = expected_stream.random_sample()
     assert_equal(stream.next_uint32(), expected_stream.next_uint32())
     var default_labels = default_solver.labels_.copy()
+    borrowed_labels.unsafe_set(0, -1)
+    assert_equal(default_solver.labels_.unsafe_get(0), default_labels.unsafe_get(0))
     var default_params = default_solver.get_params()
     default_params.eigen_solver = "arpack"
     _ = default_solver.set_params(default_params).fit(x)
@@ -224,6 +226,31 @@ def _compare[dtype: DType]() raises:
         )
         for index in range(labels.size):
             print(labels.unsafe_get(index))
+        return
+
+    if operation == "estimator_stream" or operation == "function_stream":
+        var rng = RandomState(seed)
+        for _ in range(3):
+            _ = rng.random_sample()
+        var model = SpectralClustering[dtype](
+            clusters, affinity="precomputed", n_components=components,
+            eigen_solver=solver, random_state=seed, n_init=n_init,
+            assign_labels=assignment,
+        )
+        for _ in range(2):
+            var labels: NDArray[DType.int64]
+            if operation == "estimator_stream":
+                labels = model.fit_predict(x, random_state=rng)
+                assert_equal(model.get_params().random_state.value(), seed)
+            else:
+                labels = spectral_clustering(
+                    x, n_clusters=clusters, n_components=components,
+                    eigen_solver=solver, random_state=rng, n_init=n_init,
+                    assign_labels=assignment,
+                )
+            print(rng.next_uint32())
+            for index in range(labels.size):
+                print(labels.unsafe_get(index))
         return
 
     var model = SpectralClustering[dtype](

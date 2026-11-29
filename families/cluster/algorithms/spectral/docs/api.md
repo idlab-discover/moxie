@@ -2,6 +2,7 @@
 
 ```mojo
 from moxie.cluster import SpectralClustering, spectral_clustering
+from moxie._random import RandomState
 
 var model = SpectralClustering(
     3, eigen_solver="dense", affinity="rbf", assign_labels="cluster_qr",
@@ -11,6 +12,10 @@ var labels = model.fit_predict(X)
 var graph_labels = spectral_clustering(
     affinity, n_clusters=3, eigen_solver="dense", random_state=17,
 )
+
+var stream = RandomState(17)
+var stream_labels = model.fit_predict(X, random_state=stream)
+var next_labels = spectral_clustering(affinity, n_clusters=3, random_state=stream)
 ```
 
 The estimator and function accept Float64 and Float32 NuMojo matrices,
@@ -77,9 +82,11 @@ Integer seeds are deterministic within the native implementation. The
 `"dense"` eigensolver leaves the RNG stream untouched. The default and
 `"arpack"` consume one uniform draw per vertex before label assignment,
 matching the reference's initial-vector draw sequence. KMeans and
-discretization continue from that position. Fit uses a fresh stream for
-integer seeds, the shared native stream for `None`, or a borrowed stream
-via the explicit `fit` overload. Cluster QR itself uses no random draws.
+discretization continue from that position. Integer seeds create a fresh
+stream and `None` uses the shared native stream. Pass a mutable `RandomState`
+by keyword to `fit`, `fit_predict`, or `spectral_clustering` to advance an
+existing stream. The explicit stream takes precedence over the estimator's
+configured seed for that call. Cluster QR itself uses no random draws.
 
 `fit` and `set_params` return a mutable borrow. `set_params` accepts a
 `SpectralClusteringParams` record or keyword updates. `clone` copies only the
@@ -129,3 +136,5 @@ zero degree from cancellation, and rejection when normalization would
 take the square root of a negative degree.
 Default and explicit `"arpack"` fits compare directly against the pinned
 iterative ARPACK path for blobs, moons, and signed and asymmetric graphs.
+Borrowed-stream checks compare partitions and the next random word after each
+of two successive calls, for both dtypes and all three assignment methods.

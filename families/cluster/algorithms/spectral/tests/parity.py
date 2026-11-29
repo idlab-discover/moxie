@@ -274,6 +274,43 @@ def rejections(reference):
     return 20
 
 
+def compare_borrowed_streams(reference):
+    graph = next(raw for case, raw, *_ in cases() if case == "toy-graph")
+    records = []
+    for dtype, assignment, solver, operation in itertools.product(
+        (np.float32, np.float64), ASSIGNMENTS, ("dense", None),
+        ("estimator_stream", "function_stream"),
+    ):
+        x = graph.astype(dtype)
+        seed = 29
+        options = {"assign_labels": assignment, "n_clusters": 2, "n_init": 2}
+        result = native(
+            x, eigen_solver=solver, random_state=seed, operation=operation,
+            layout="strided", **options,
+        )
+        assert result.returncode == 0 and not result.stderr, result
+        lines = iter(result.stdout.splitlines())
+        rng = np.random.RandomState(seed)
+        rng.random_sample(3)
+        kwargs = {**options, "random_state": rng,
+                  "eigen_solver": "lobpcg" if solver == "dense" else solver}
+        model = reference.SpectralClustering(affinity="precomputed", **kwargs)
+        for _ in range(2):
+            if operation == "estimator_stream":
+                expected = model.fit_predict(x)
+            else:
+                expected = reference.spectral_clustering(x, **kwargs)
+            actual_word = int(next(lines))
+            assert actual_word == rng.randint(2**32, dtype=np.uint32), (
+                dtype, assignment, solver, operation, actual_word,
+            )
+            labels = np.array([int(next(lines)) for _ in range(len(x))])
+            assert_partition(labels, expected)
+        assert next(lines, None) is None
+        records.append((str(x.dtype), assignment, solver, operation))
+    return records
+
+
 def main():
     reference, hashes = oracle()
     records = []
@@ -303,15 +340,18 @@ def main():
                 eigen_solver=solver, compare_function=compare_function,
             ))
             functions += compare_function
+    borrowed_streams = compare_borrowed_streams(reference)
     rejected = rejections(reference)
     (FAMILY / "builds/spectral-parity.json").write_text(json.dumps({
         "revision": REVISION, "sources": hashes, "numpy": np.__version__,
         "scipy": scipy.__version__, "sklearn_support": sklearn.__version__,
         "estimator_cases": records, "function_cases": functions, "rejections": rejected,
+        "borrowed_stream_cases": borrowed_streams,
         "embedding_oracle": "Pinned sklearn ARPACK and dense LAPACK, independent SciPy LAPACK on native dense moons and kernel fixtures",
         "threads": 1, "flags": ["-O3", "--fp-mode=contract=off"],
     }, indent=2) + "\n")
     print(f"PASS: {len(records)} estimator fits, {functions} function comparisons and {rejected} rejections")
+    print(f"PASS: {2 * len(borrowed_streams)} borrowed-stream fits and next-word comparisons")
 
 
 if __name__ == "__main__":

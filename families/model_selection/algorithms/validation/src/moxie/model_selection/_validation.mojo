@@ -41,14 +41,26 @@ trait DefaultCVAdapter(CVAdapter):
         ...
 
 
-comptime _TargetlessScoreFunction[E: UnsupervisedScorer, dtype: DType] = def(
-    E, NDArray[dtype],
+comptime _TargetlessScorerFunction[E: BaseEstimator, X: Movable] = def(
+    E, X,
 ) thin raises -> Float64
+
+
+comptime _TargetlessScoreFunction[E: UnsupervisedScorer, dtype: DType] = (
+    _TargetlessScorerFunction[E, NDArray[dtype]]
+)
+
+
+trait _TargetlessCallableScorer(TypedScorer):
+    def __init__(
+        out self, scoring: Optional[_TargetlessScorerFunction[Self.Estimator, Self.Input]],
+    ):
+        ...
 
 
 struct _TargetlessEstimatorScore[
     E: UnsupervisedScorer & Deinitable, dtype: DType,
-](TypedScorer, Copyable, Defaultable):
+](_TargetlessCallableScorer, Copyable, Defaultable):
     comptime Estimator = Self.E
     comptime Input = NDArray[Self.dtype]
     comptime Target = NoneType

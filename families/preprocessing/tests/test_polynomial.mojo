@@ -31,8 +31,11 @@ def test_polynomial_values() raises:
     assert_true(names == want)
     var powers = model.powers_()
     assert_equal(powers.shape[0], 6)
+    assert_equal(powers.shape[1], 2)
     assert_equal(powers.unsafe_get(3 * 2), 2)       # x0^2 row
     assert_equal(powers.unsafe_get(4 * 2 + 1), 1)   # x0 x1 row
+    powers.unsafe_set(3 * 2, 99)
+    assert_equal(model.powers_().unsafe_get(3 * 2), 2)
     var interaction = PolynomialFeatures(interaction_only=True)
     _ = interaction.fit(X)
     var inter = generic_transform(interaction, X)
@@ -63,6 +66,9 @@ def test_polynomial_values() raises:
     assert_equal(e.shape[0], 3)
     assert_equal(e.shape[1], 0)
     assert_equal(len(empty.get_feature_names_out()), 0)
+    var empty_powers = empty.powers_()
+    assert_equal(empty_powers.shape[0], 0)
+    assert_equal(empty_powers.shape[1], 1)
 
 
 def test_polynomial_lifecycle() raises:
@@ -85,14 +91,24 @@ def test_polynomial_lifecycle() raises:
     _ = model.fit(arange[DType.float64](3, 3))
     assert_equal(model.n_features_in_, 3)
     assert_equal(model.n_output_features_, 7)
+    var fitted_powers = model.powers_()
     with assert_raises(contains="X has 2 features, but PolynomialFeatures is expecting 3"):
         _ = model.transform(arange[DType.float64](2, 2))
     # Repeat fit replaces the learned state; set_params(degree=int) clears the tuple.
     _ = model.set_params(degree=2, include_bias=True)
     assert_false(Bool(model.degree_range))
+    var powers_before_refit = model.powers_()
+    assert_equal(powers_before_refit.shape[0], 7)
+    assert_equal(powers_before_refit.item(0, 0), 1)
     _ = model.fit(arange[DType.float64](3, 2))
     assert_equal(model.n_features_in_, 2)
     assert_equal(model.n_output_features_, 4)
+    var refit_powers = model.powers_()
+    assert_equal(refit_powers.shape[0], 4)
+    assert_equal(refit_powers.shape[1], 2)
+    assert_equal(refit_powers.item(0, 0), 0)
+    assert_equal(fitted_powers.shape[0], 7)
+    assert_equal(fitted_powers.shape[1], 3)
     _ = model.set_params(degree=(0, 1))
     assert_equal(model.degree_range.value()[1], 1)
     # Invalid parameters raise at fit and leave the fitted state intact.
@@ -118,6 +134,10 @@ def test_polynomial_lifecycle() raises:
     var wide = PolynomialFeatures((0, 100))
     with assert_raises(contains="would have 90548514656103281165404177077484163874504589675413336841320 features"):
         _ = wide.fit(arange[DType.float64](1, 100))
+    var large_powers = PolynomialFeatures(13)
+    _ = large_powers.fit(arange[DType.float64](1, 100))
+    with assert_raises(contains="powers_ array is too large to allocate"):
+        _ = large_powers.powers_()
     # Feature names: fit_named, explicit names, cleared by an unnamed fit.
     var named = PolynomialFeatures(2)
     var names: List[String] = ["a", "b"]

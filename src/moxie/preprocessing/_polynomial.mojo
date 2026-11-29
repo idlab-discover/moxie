@@ -15,6 +15,7 @@ bounds and verified tolerances.
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isfinite, floor, nan
 from std.memory import bitcast
+from std.sys import size_of
 from std.utils import Variant
 from numojo import NDArray, Shape, full
 from moxie.base import (
@@ -600,61 +601,44 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
 
     # -- metadata -----------------------------------------------------------
 
-    def _enumerate(self, mut names: List[String], mut powers: List[Int64], input_names: List[String], want_names: Bool) raises:
-        """Walk sklearn `_combinations`, emitting names or bincount rows."""
+    def _for_each_term[Visit: def(List[Int]) -> None](self, visit: Visit):
+        """Visit non-bias monomials in fitted output order."""
         var p = self.n_features_in_
         var with_replacement = not self._interaction_only
-        if self._include_bias:
-            if want_names:
-                names.append("1")
-            else:
-                for _ in range(p):
-                    powers.append(0)
-        for degree in range(max(1, self._min_degree), self._max_degree + 1):
-            if not with_replacement and degree > p:
-                break
+        var max_degree = self._max_degree if with_replacement else min(self._max_degree, p)
+        for degree in range(max(1, self._min_degree), max_degree + 1):
             var combo = List[Int]()
             for k in range(degree):
                 combo.append(0 if with_replacement else k)
             while True:
-                if want_names:
-                    var name = String("")
-                    var k = 0
-                    while k < degree:
-                        var feature = combo[k]
-                        var exponent = 1
-                        while k + exponent < degree and combo[k + exponent] == feature:
-                            exponent += 1
-                        if name.byte_length() > 0:
-                            name += " "
-                        name += input_names[feature]
-                        if exponent != 1:
-                            name += "^" + String(exponent)
-                        k += exponent
-                    names.append(name^)
-                else:
-                    var base = len(powers)
-                    for _ in range(p):
-                        powers.append(0)
-                    for k in range(degree):
-                        powers[base + combo[k]] += 1
+                visit(combo)
                 if not _next_combination(combo, p, with_replacement):
                     break
 
     def powers_(self) raises -> NDArray[DType.int64]:
         """sklearn `powers_`: (n_output_features_, n_features_in_) Int64 exponents.
 
-        Computed on each call, as sklearn's property is, so the fitted state
-        stays O(degree * n_features).
+        Each call returns a fresh array computed from the fitted configuration.
         """
         check_fitted(self._fitted, "PolynomialFeatures")
-        var names = List[String]()
-        var powers = List[Int64]()
-        self._enumerate(names, powers, List[String](), False)
         var p = self.n_features_in_
-        var result = matrix[DType.int64](len(powers) // p, p)
-        for k in range(len(powers)):
-            result.unsafe_set(k, powers[k])
+        var rows = self.n_output_features_
+        if p > 0 and rows > Int.MAX // size_of[Int64]() // p:
+            raise Error("ValueError: PolynomialFeatures powers_ array is too large to allocate")
+        var result = _output[DType.int64](rows, p, "C")
+        var row = 1 if self._include_bias else 0
+
+        def write_exponents(combo: List[Int]) {mut result, mut row, imm rows, imm p}:
+            if row < rows:
+                var offset = row * p
+                for feature in combo:
+                    var index = offset + feature
+                    result.unsafe_set(index, result.unsafe_get(index) + 1)
+            row += 1
+
+        self._for_each_term(write_exponents)
+        if row != rows:
+            raise Error("ValueError: inconsistent PolynomialFeatures output width")
         return result^
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
@@ -662,8 +646,26 @@ struct PolynomialFeatures[dtype: DType = DType.float64](
         check_fitted(self._fitted, "PolynomialFeatures")
         var inputs = feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
         var names = List[String]()
-        var powers = List[Int64]()
-        self._enumerate(names, powers, inputs, True)
+        if self._include_bias:
+            names.append("1")
+
+        def write_name(combo: List[Int]) {mut names, imm inputs}:
+            var name = String("")
+            var k = 0
+            while k < len(combo):
+                var feature = combo[k]
+                var exponent = 1
+                while k + exponent < len(combo) and combo[k + exponent] == feature:
+                    exponent += 1
+                if name.byte_length() > 0:
+                    name += " "
+                name += inputs[feature]
+                if exponent != 1:
+                    name += "^" + String(exponent)
+                k += exponent
+            names.append(name^)
+
+        self._for_each_term(write_name)
         return names^
 
 

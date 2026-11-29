@@ -8,6 +8,7 @@ from std.utils import Variant
 from moxie._feature_metadata import InputFeatureCount
 from moxie._labels import StringTarget, type_of_target
 from moxie._multiclass_contracts import pairwise_input
+from moxie._random import RandomState
 from moxie.base import (
     ClassifierClasses, DecisionFunction, LogProbabilityPredictor, NumericClassifierClasses,
     ProbabilityPredictor, WeightedSupervisedEstimator, clone,
@@ -15,7 +16,9 @@ from moxie.base import (
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._confusion import balanced_accuracy_score
 from moxie.model_selection._indices import IndexArray, IndexSplit
-from moxie.model_selection._split import SplitLabels, StratifiedKFold, select_rows
+from moxie.model_selection._split import (
+    SplitLabels, SplitSize, StratifiedKFold, StratifiedShuffleSplit, select_rows,
+)
 from moxie.utils.validation import check_is_fitted
 from numojo import Item, NDArray, Shape, array, linspace, zeros
 
@@ -803,20 +806,30 @@ comptime _ThresholdScorer[Y: Movable] = def(
 
 struct _ThresholdCV(Copyable):
     var count: Int
+    var fraction: Optional[Float64]
     var folds: Optional[List[IndexSplit]]
 
     @implicit
     def __init__(out self, count: Int):
         self.count = count
+        self.fraction = None
+        self.folds = None
+
+    @implicit
+    def __init__(out self, fraction: Float64):
+        self.count = 0
+        self.fraction = fraction
         self.folds = None
 
     @implicit
     def __init__(out self, folds: List[IndexSplit]):
         self.count = 0
+        self.fraction = None
         self.folds = Self._copy_folds(folds)
 
     def __init__(out self, *, copy: Self):
         self.count = copy.count
+        self.fraction = copy.fraction
         self.folds = None
         if copy.folds:
             self.folds = Self._copy_folds(copy.folds.value())
@@ -838,6 +851,7 @@ struct TunedThresholdParams[E: ClassifierClasses](Copyable):
     var thresholds: _ThresholdGrid
     var cv: _ThresholdCV
     var refit: Bool
+    var random_state: Optional[Int]
     var store_cv_results: Bool
     var pos_label: Optional[_ThresholdLabel[Self.E]]
 
@@ -875,6 +889,7 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
     var thresholds: _ThresholdGrid
     var cv: _ThresholdCV
     var refit: Bool
+    var random_state: Optional[Int]
     var store_cv_results: Bool
     var _best_score: Optional[Float64]
     var _cv_results: Optional[ThresholdCVResults]
@@ -883,7 +898,8 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         out self, var estimator: Self.E, *,
         scoring: Optional[_ThresholdScorer[Self.Target]] = None,
         var response_method: String = "auto", var thresholds: _ThresholdGrid = 100,
-        var cv: _ThresholdCV = 5, refit: Bool = True, store_cv_results: Bool = False,
+        var cv: _ThresholdCV = 5, refit: Bool = True, random_state: Optional[Int] = None,
+        store_cv_results: Bool = False,
         var pos_label: Optional[_ThresholdLabel[Self.E]] = None,
     ):
         self._model = Self._Fixed(
@@ -893,6 +909,7 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         self.thresholds = thresholds^
         self.cv = cv^
         self.refit = refit
+        self.random_state = random_state
         self.store_cv_results = store_cv_results
         self._best_score = None
         self._cv_results = None
@@ -901,7 +918,7 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         return Self.Params(
             self._model.estimator.get_params(deep), self.scoring,
             self._model.response_method.copy(), self.thresholds.copy(), self.cv.copy(),
-            self.refit, self.store_cv_results, self._model.pos_label.copy(),
+            self.refit, self.random_state, self.store_cv_results, self._model.pos_label.copy(),
         )
 
     def set_params[
@@ -913,6 +930,7 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         self.thresholds = params.thresholds.copy()
         self.cv = params.cv.copy()
         self.refit = params.refit
+        self.random_state = params.random_state
         self.store_cv_results = params.store_cv_results
         self._model.pos_label = params.pos_label.copy()
         return self
@@ -922,7 +940,8 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
             clone(self._model.estimator), scoring=self.scoring,
             response_method=self._model.response_method.copy(),
             thresholds=self.thresholds.copy(), cv=self.cv.copy(), refit=self.refit,
-            store_cv_results=self.store_cv_results, pos_label=self._model.pos_label.copy(),
+            random_state=self.random_state, store_cv_results=self.store_cv_results,
+            pos_label=self._model.pos_label.copy(),
         )
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -1046,11 +1065,28 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
     ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         self._model._validate_fit(X, y)
-        if self.cv.folds:
+        if self.cv.fraction:
+            if not self.random_state:
+                raise Error("ValueError: fractional CV requires a seed or an application-owned mutable RandomState")
+            var rng = RandomState(self.random_state.value())
+            self._fit_fractional(X, y, self.cv.fraction.value(), rng, fit_weights, score_weights)
+        elif self.cv.folds:
             var folds = _ThresholdCV._copy_folds(self.cv.folds.value())
             self._fit_folds(X, y, folds, fit_weights, score_weights)
         else:
             self._fit_folds(X, y, self._folds(X, y), fit_weights, score_weights)
+
+    def _fit_fractional(
+        mut self, X: Self.Input, y: Self.Target, fraction: Float64, mut rng: RandomState,
+        fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
+    ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        var samples = rebind[NDArray[Self._Fixed._InputDType]](X).shape[0]
+        var splitter = StratifiedShuffleSplit(1, test_size=SplitSize(fraction))
+        var cursor = splitter.split(samples, rng, Self._split_labels(y))
+        var fold = cursor.next()
+        var folds = List[IndexSplit](capacity=1)
+        folds.append(fold.take())
+        self._fit_folds(X, y, folds, fit_weights, score_weights)
 
     def _fit_folds(
         mut self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
@@ -1094,6 +1130,20 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         fit_weights: Optional[Self.SampleWeight] = None, score_weights: Self._Weights,
     ) raises -> ref[self] Self where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         self._fit(X, y, fit_weights, score_weights)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        mut rng: RandomState, *,
+        fit_weights: Optional[Self.SampleWeight] = None, score_weights: Self._Weights = None,
+    ) raises -> ref[self] Self where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        """Tune on one stratified shuffle split drawn from the borrowed RNG."""
+        if not self.cv.fraction:
+            raise Error("ValueError: an application-owned RNG requires fractional CV")
+        if self.random_state:
+            raise Error("ValueError: use either the configured seed or an application-owned RNG")
+        self._model._validate_fit(X, y)
+        self._fit_fractional(X, y, self.cv.fraction.value(), rng, fit_weights, score_weights)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](

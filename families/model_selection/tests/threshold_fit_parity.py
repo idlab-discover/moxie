@@ -10,7 +10,7 @@ import sklearn
 from sklearn import config_context
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.metrics import make_scorer, accuracy_score
-from sklearn.model_selection import TunedThresholdClassifierCV
+from sklearn.model_selection import StratifiedShuffleSplit, TunedThresholdClassifierCV
 from sklearn.naive_bayes import GaussianNB
 from sklearn.svm import SVC
 
@@ -94,6 +94,23 @@ def main(executable):
         ).fit(X, y, fit_weights=fit_weights)
         cases["default"] = defaults, None, None
         np.testing.assert_allclose(actual.pop("default_accuracy"), [[defaults.score(X, y)]])
+
+        scorer = make_scorer(accuracy_score).set_score_request(sample_weight="score_weights")
+        stream = np.random.RandomState(42)
+        # The native borrowed-stream fit uses a single split for both
+        # scoring and refit=False, matching a seeded fit on that same split.
+        next(StratifiedShuffleSplit(n_splits=1, test_size=0.4, random_state=stream).split(X, y))
+        for name, refit, random_state in (
+            ("fractional_train", False, 42),
+            ("fractional_full", True, 42),
+            ("fractional_stream_first", False, 42),
+            ("fractional_stream_second", True, stream),
+        ):
+            model = TunedThresholdClassifierCV(
+                gaussian, scoring=scorer, cv=0.4, refit=refit, thresholds=9,
+                random_state=random_state, store_cv_results=True,
+            ).fit(X, y, fit_weights=fit_weights, score_weights=score_weights)
+            cases[name] = model, model.predict_proba(X)[:, 1], model.predict(X) == "zebra"
 
     indices = np.arange(len(X))[:, None]
     model = TunedThresholdClassifierCV(

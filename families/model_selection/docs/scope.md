@@ -50,8 +50,9 @@ Serial `learning_curve` returns sorted training sizes and train/test
 scores, with optional timings, seeded shuffling and explicit weighted adapters.
 Serial `permutation_test_score` adds grouped target shuffling, dynamic CV and
 empirical p-values. [Fixed thresholds](fixed-threshold.md) work over dense
-binary classifiers. [Threshold tuning](tuned-threshold.md) supports serial dense stratified
-CV and explicit folds. Successive halving remains unfinished. Native displays
+binary classifiers. [Threshold tuning](tuned-threshold.md) supports serial
+dense stratified CV, fractional holdouts and explicit folds. Successive
+halving remains unfinished. Native displays
 produce SVG and typed artist data; they do not implement matplotlib objects. Passing splitter tests
 never establishes completion of this family or of the full requested queue.
 

@@ -13,10 +13,15 @@ var curve = model.cv_results_()
 For dense binary classification, the tuner fits independent clones on the
 training folds and averages scores from the held-out folds on a shared cutoff
 grid. It selects the first maximum. With the default `refit=True`, it also fits
-a separate classifier on the full data. `refit=False` requires one explicit
-fold and retains a classifier fitted on that fold's training indices.
+a separate classifier on the full data. `refit=False` requires one fold and
+retains a classifier fitted on that fold's training indices.
 `cv=5` is the default. Pass another integer for unshuffled stratified folds
-or pass a `List[IndexSplit]` to use precomputed splits.
+or pass a `List[IndexSplit]` to use precomputed splits. A `Float64` `cv` in
+`(0, 1)` creates one stratified shuffle split using that fraction for testing.
+Pass `random_state=42` to reproduce the split on every fit, or leave the
+seed unset and pass an application-owned `RandomState` to `fit(X, y, rng)`.
+Each such call consumes one split from the stream and uses that split for
+both tuning and the retained training subset when `refit=False`.
 
 The default objective is balanced accuracy. A custom scoring function is a
 noncapturing Mojo function returning `Float64`. It receives the true labels,
@@ -47,7 +52,7 @@ the feature count when the classifier exposes it.
 Clone copies configuration into an unfitted tuner. A successful fit replaces
 the learned cutoff, classifier and stored curve. A failed fit preserves them.
 
-The implementation runs serially. Fractional and prefit CV, direct splitter
+The implementation runs serially. Prefit CV, direct splitter
 arguments, runtime automatic response availability and Python scorer names
 and metadata routing remain open. Materialize custom
 splitter folds as `List[IndexSplit]` to use them today.

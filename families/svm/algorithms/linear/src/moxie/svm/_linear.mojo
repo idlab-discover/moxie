@@ -14,7 +14,9 @@ from moxie.warnings import FitWarning
 from moxie._feature_metadata import InputFeatureCount
 from moxie.utils.validation import check_is_fitted
 from moxie.svm._contracts import Dense, LinearModel, LinearOptions, validate_matrix, validate_vector
-from moxie.svm._contracts import _check_feature_names, _check_feature_names_width
+from moxie.svm._contracts import (
+    _check_feature_names, _check_feature_names_width, _classifier_array_labels,
+)
 from moxie.svm._contracts import _kernel_float64 as _feature_float64
 from moxie.svm._liblinear import LibLinear
 from moxie.svm._base import SupportVectorClassifier, SupportVectorRegressor
@@ -596,14 +598,36 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
     def score(self, X: nm.NDArray[DType.float32], y: Self.Target, sample_weight: Optional[Dense] = None) raises -> Float64:
         return self.score(X.astype[DType.float64](), y, sample_weight)
 
+    def score[dtype: DType, target_dtype: DType](
+        self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
+        sample_weight: Optional[Dense] = None,
+    ) raises -> Float64:
+        comptime assert Self.Label == Float64, "Numeric arrays require Float64 labels"
+        check_is_fitted(self)
+        if X.ndim != 2:
+            raise Error("ValueError: expected dense rank-2 input")
+        var labels = _classifier_array_labels(y, X.shape[0])
+        comptime assert dtype == DType.float32 or dtype == DType.float64, "SVM requires Float32 or Float64 features"
+        comptime if dtype == DType.float32:
+            return self.score(_feature_float64(X), rebind[Self.Target](labels), sample_weight)
+        else:
+            return self.score(rebind[Dense](X), rebind[Self.Target](labels), sample_weight)
+
     def fit[dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: nm.NDArray[dtype], sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
         comptime assert Self.Label == Float64, "Numeric arrays require LinearSVC[Float64]; use List[String] for strings"
-        var target = y.astype[DType.float64]()
-        validate_vector(target, X.shape[0])
-        var labels = List[Self.Label]()
-        for i in range(target.shape[0]):
-            labels.append(rebind[Self.Label](target.unsafe_get(i * Int(target.strides[0]))).copy())
-        _ = self.fit(X, labels, sample_weight)
+        var labels = _classifier_array_labels(y, X.shape[0])
+        _ = self.fit(X, rebind[Self.Target](labels), sample_weight)
+        return self
+
+    def fit[
+        dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: nm.NDArray[DType.float32],
+        ref[y_origin] y: nm.NDArray[dtype],
+        sample_weight: Optional[Dense] = None,
+    ) raises -> ref[self] Self:
+        _ = self.fit(_feature_float64(X), y, sample_weight)
         return self
 
 

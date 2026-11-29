@@ -91,6 +91,19 @@ All three classifiers expose `NumericClassifierClasses` with `Float64`,
 a positive class. `FixedThresholdClassifier` accepts these estimators with
 their native `List` targets and returns predictions in the same label type.
 
+Direct dense `fit(X, y)` and `score(X, y, sample_weight=...)` on the default
+Float64-label `SVC`, `NuSVC`, and `LinearSVC` also accept a numeric rank-one
+`NDArray` target with one element per row of Float32 or Float64 `X`. Elements
+are converted to finite Float64 labels in logical array order. Use a typed
+List for other label specializations, including Int64 values that need exact
+representation beyond Float64 precision. Array targets must be rank one,
+so reshape single-column target matrices before calling these overloads.
+Predictions and the composition target type are typed Lists.
+
+`tests/test_classifier_array_targets.mojo` checks the native contract.
+`tests/classifier_array_targets_parity.py` compares its plain and weighted
+scores with the pinned scikit-learn build.
+
 ```mojo
 from moxie.model_selection import FixedThresholdClassifier
 from moxie.svm import SVC

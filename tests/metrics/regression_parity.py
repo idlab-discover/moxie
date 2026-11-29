@@ -6,14 +6,20 @@ from sklearn import config_context
 from sklearn.dummy import DummyRegressor
 from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.metrics import (
+    d2_absolute_error_score,
     explained_variance_score,
     make_scorer,
     max_error,
     mean_absolute_error,
+    mean_absolute_percentage_error,
+    mean_gamma_deviance,
+    mean_poisson_deviance,
     mean_squared_error,
+    mean_squared_log_error,
     median_absolute_error,
     r2_score,
     root_mean_squared_error,
+    root_mean_squared_log_error,
 )
 from sklearn.model_selection import KFold, cross_val_score
 
@@ -26,6 +32,45 @@ METRICS = {
     "r2": r2_score,
     "ev": explained_variance_score,
 }
+
+
+def additional_loss_cases():
+    truth = np.array([[-0.5, 2], [1, 6], [3, 18], [4, 10]])[::-1, ::-1]
+    pred = np.array([[9, 2], [20, 6], [3, 1], [0, -0.25]], dtype=np.float32)
+    weight = np.array([0, 1, 0, 1], dtype=np.float64)
+    output = np.array([0.25, 0.75])
+    metrics = {
+        "d2": d2_absolute_error_score,
+        "mape": mean_absolute_percentage_error,
+        "msle": mean_squared_log_error,
+        "rmsle": root_mean_squared_log_error,
+    }
+    expected = {
+        f"mixed_loss_{name}": metric(truth, pred, sample_weight=weight, multioutput="raw_values")
+        for name, metric in metrics.items()
+    }
+    expected["mixed_loss_aggregate"] = [
+        metric(truth, pred, sample_weight=weight, multioutput=output)
+        for metric in metrics.values()
+    ]
+    small, zeros = [1e-20, -1e-20], [0.0, 0.0]
+    counts = np.array([2, 0, 1, 4], dtype=np.int64)
+    rates = [[0.5], [0.5], [2.0], [2.0]]
+    singleton = [[1.0, 2.0]]
+    with warnings.catch_warnings(record=True) as log:
+        warnings.simplefilter("always", UndefinedMetricWarning)
+        expected.update({
+            "loss_tiny_msle_scaled": [mean_squared_log_error(small, zeros) / 1e-40],
+            "loss_mape_zero": [mean_absolute_percentage_error(counts, rates)],
+            "loss_poisson": [mean_poisson_deviance(counts, rates)],
+            "loss_gamma": [mean_gamma_deviance([2.0, 0.5, 1.0, 4.0], rates, sample_weight=weight)],
+            "loss_d2_constant": [d2_absolute_error_score(zeros, zeros), d2_absolute_error_score(zeros, small)],
+            "loss_d2_singleton": [d2_absolute_error_score(singleton, singleton)],
+            "loss_d2_singleton_raw": np.broadcast_to(
+                d2_absolute_error_score(singleton, singleton, multioutput="raw_values"), (2,),
+            ),
+        })
+    return expected, [f"{entry.category.__name__}: {entry.message}" for entry in log]
 
 
 def regression_cases():
@@ -81,12 +126,14 @@ def regression_cases():
             median_absolute_error([0.0] * 4, [1.0, 2.0, 3.0, 4.0], sample_weight=sw)
         ]
     emitted = [f"{entry.category.__name__}: {entry.message}" for entry in log]
-    return expected, emitted
+    additional, additional_warnings = additional_loss_cases()
+    return expected | additional, emitted + additional_warnings
 
 
 def regression_errors():
     vector = [3.0, -0.5, 2.0, 7.0]
     matrix = [[1.0, 8.0], [2.0, 8.0], [4.0, 8.0], [6.0, 8.0]]
+    zeros, unit, minus_one = [0.0, 0.0], [1.0, 1.0], [-1.0, 0.0]
     cases = [
         (mean_absolute_error, vector, [0.0, 1.0], {}, ValueError),
         (mean_squared_error, vector, np.zeros((4, 1, 1)), {}, ValueError),
@@ -104,6 +151,15 @@ def regression_errors():
         (mean_absolute_error, matrix, matrix, {"multioutput": vector}, ValueError),
         (mean_squared_error, matrix, matrix, {"multioutput": [1, -1]}, ZeroDivisionError),
         (r2_score, matrix, matrix, {"multioutput": "invalid"}, ValueError),
+        (mean_squared_log_error, minus_one, zeros, {}, ValueError),
+        (root_mean_squared_log_error, zeros, minus_one, {}, ValueError),
+        (mean_poisson_deviance, minus_one, unit, {}, ValueError),
+        (mean_poisson_deviance, zeros, zeros, {}, ValueError),
+        (mean_gamma_deviance, zeros, unit, {}, ValueError),
+        (mean_gamma_deviance, unit, zeros, {}, ValueError),
+        (mean_poisson_deviance, matrix, matrix, {}, ValueError),
+        (mean_gamma_deviance, matrix, matrix, {}, ValueError),
+        (d2_absolute_error_score, unit, zeros, {"sample_weight": [1.0, -1.0]}, ZeroDivisionError),
     ]
     for metric, truth, pred, kwargs, error in cases:
         with np.testing.assert_raises(error):

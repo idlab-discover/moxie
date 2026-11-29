@@ -20,8 +20,10 @@ from moxie.metrics._ranking import (
     _binary_classes, average_precision_score, roc_auc_score, top_k_accuracy_score,
 )
 from moxie.metrics._regression import (
-    explained_variance_score, max_error, mean_absolute_error, mean_squared_error,
-    median_absolute_error, r2_score, root_mean_squared_error,
+    d2_absolute_error_score, explained_variance_score, max_error, mean_absolute_error,
+    mean_absolute_percentage_error, mean_gamma_deviance, mean_poisson_deviance,
+    mean_squared_error, mean_squared_log_error, median_absolute_error,
+    r2_score, root_mean_squared_error, root_mean_squared_log_error,
 )
 from moxie.model_selection._evaluation import TypedScorer, _NamedScorer
 from numojo import Item, NDArray, Shape, array
@@ -225,9 +227,12 @@ def _score_response_metric[
 
 def _regression_metrics() -> List[String]:
     return [
-        "explained_variance", "neg_max_error", "neg_mean_absolute_error",
-        "neg_mean_squared_error", "neg_median_absolute_error",
-        "neg_root_mean_squared_error", "r2",
+        "d2_absolute_error_score", "explained_variance", "neg_max_error",
+        "neg_mean_absolute_error", "neg_mean_absolute_percentage_error",
+        "neg_mean_gamma_deviance", "neg_mean_poisson_deviance",
+        "neg_mean_squared_error", "neg_mean_squared_log_error",
+        "neg_median_absolute_error", "neg_root_mean_squared_error",
+        "neg_root_mean_squared_log_error", "r2",
     ]
 
 
@@ -235,6 +240,8 @@ def _score_regression[dtype: DType](
     metric: String, y: NDArray[dtype], predicted: NDArray[dtype],
     weights: Optional[NDArray[DType.float64]],
 ) raises -> Float64:
+    if metric == "d2_absolute_error_score":
+        return d2_absolute_error_score(y, predicted, sample_weight=weights)
     if metric == "explained_variance":
         return explained_variance_score(y, predicted, sample_weight=weights)
     if metric == "neg_max_error":
@@ -243,12 +250,22 @@ def _score_regression[dtype: DType](
         return -max_error(y, predicted)
     if metric == "neg_mean_absolute_error":
         return -mean_absolute_error(y, predicted, sample_weight=weights)
+    if metric == "neg_mean_absolute_percentage_error":
+        return -mean_absolute_percentage_error(y, predicted, sample_weight=weights)
+    if metric == "neg_mean_gamma_deviance":
+        return -mean_gamma_deviance(y, predicted, sample_weight=weights)
+    if metric == "neg_mean_poisson_deviance":
+        return -mean_poisson_deviance(y, predicted, sample_weight=weights)
     if metric == "neg_mean_squared_error":
         return -mean_squared_error(y, predicted, sample_weight=weights)
+    if metric == "neg_mean_squared_log_error":
+        return -mean_squared_log_error(y, predicted, sample_weight=weights)
     if metric == "neg_median_absolute_error":
         return -median_absolute_error(y, predicted, sample_weight=weights)
     if metric == "neg_root_mean_squared_error":
         return -root_mean_squared_error(y, predicted, sample_weight=weights)
+    if metric == "neg_root_mean_squared_log_error":
+        return -root_mean_squared_log_error(y, predicted, sample_weight=weights)
     if metric == "r2":
         return r2_score(y, predicted, sample_weight=weights)
     raise Error(t"ValueError: unknown regression scorer '{metric}'")

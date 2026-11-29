@@ -380,6 +380,12 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
             fitted = self._fit_liblinear(X, targets, weights, C, ratio == 1)
         else:
             fitted = self._fit_native(X, targets^, weights^, classes, C, ratio)
+        self._install(fitted^, encoding^, X.shape[1])
+
+    def _install(
+        mut self, var fitted: _FittedCoefficients[Self.dtype],
+        var encoding: LabelEncoding[Self.label_dtype], n_features: Int,
+    ) raises:
         var iterations = full[DType.int32](Shape(1), Int32(fitted.iterations))
         var labels = encoding.classes_array()
         check_finite(fitted.coef, "coef_", "LogisticRegression")
@@ -388,7 +394,7 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
         swap(self.intercept_, fitted.intercept)
         self.n_iter_ = iterations^
         self.classes_ = labels^
-        self.n_features_in_ = X.shape[1]
+        self.n_features_in_ = n_features
         self._encoding = encoding^
 
     def _fit_liblinear(
@@ -539,37 +545,45 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         var decision = self._decision_matrix(X)
-        var rows = decision.shape[0]
-        var columns = decision.shape[1]
-        if columns == 1:
-            var result = zeros[Self.dtype](Shape(rows, 2))
-            for i in range(rows):
-                var positive = logistic_probability(Float64(decision.unsafe_get(i))).cast[Self.dtype]()
-                result.unsafe_set(i * 2, 1 - positive)
-                result.unsafe_set(i * 2 + 1, positive)
-            return result^
-
-        for i in range(rows):
-            var row = i * columns
-            var peak = decision.unsafe_get(row)
-            for k in range(1, columns):
-                peak = max(peak, decision.unsafe_get(row + k))
-            var total = Float64(0)
-            for k in range(columns):
-                var value = exp(Float64(decision.unsafe_get(row + k)) - Float64(peak)).cast[Self.dtype]()
-                decision.unsafe_set(row + k, value)
-                total += Float64(value)
-            for k in range(columns):
-                decision.unsafe_set(row + k, (Float64(decision.unsafe_get(row + k)) / total).cast[Self.dtype]())
-        return decision^
+        return _probabilities(decision^)
 
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities:
         var probability = self.predict_proba(X)
-        for i in range(probability.size):
-            probability.unsafe_set(i, log(Float64(probability.unsafe_get(i))).cast[Self.dtype]())
-        return probability^
+        return _log_probabilities(probability^)
 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         var predicted = self.predict(X)
         _check_numeric_labels(y)
         return accuracy(y, predicted, sample_weight)
+
+
+def _log_probabilities[dtype: DType](var probability: NDArray[dtype]) -> NDArray[dtype]:
+    for i in range(probability.size):
+        probability.unsafe_set(i, log(Float64(probability.unsafe_get(i))).cast[dtype]())
+    return probability^
+
+
+def _probabilities[dtype: DType](var decision: NDArray[dtype]) raises -> NDArray[dtype]:
+    var rows = decision.shape[0]
+    var columns = decision.shape[1]
+    if columns == 1:
+        var result = zeros[dtype](Shape(rows, 2))
+        for i in range(rows):
+            var positive = logistic_probability(Float64(decision.unsafe_get(i))).cast[dtype]()
+            result.unsafe_set(i * 2, 1 - positive)
+            result.unsafe_set(i * 2 + 1, positive)
+        return result^
+
+    for i in range(rows):
+        var row = i * columns
+        var peak = decision.unsafe_get(row)
+        for k in range(1, columns):
+            peak = max(peak, decision.unsafe_get(row + k))
+        var total = Float64(0)
+        for k in range(columns):
+            var value = exp(Float64(decision.unsafe_get(row + k)) - Float64(peak)).cast[dtype]()
+            decision.unsafe_set(row + k, value)
+            total += Float64(value)
+        for k in range(columns):
+            decision.unsafe_set(row + k, (Float64(decision.unsafe_get(row + k)) / total).cast[dtype]())
+    return decision^

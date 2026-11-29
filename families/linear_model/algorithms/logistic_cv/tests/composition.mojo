@@ -1,0 +1,42 @@
+"""Exercise the public logistic CV estimator as a StandardScaler pipeline step."""
+from numojo import Shape, zeros
+from std.testing import assert_almost_equal, assert_equal, assert_false
+
+from moxie.base import clone
+from moxie.linear_model import LogisticRegressionCV
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+
+def check[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(18, 2))
+    var y = zeros[DType.int64](Shape(18))
+    for i in range(18):
+        X.unsafe_set(i * 2, Scalar[dtype](i))
+        X.unsafe_set(i * 2 + 1, Scalar[dtype]((i * 3) % 5))
+        y.unsafe_set(i, Int64(4 if i % 6 > 1 else -3))
+    var pipeline = make_pipeline(
+        StandardScaler[dtype](),
+        LogisticRegressionCV[dtype](Cs=[0.04, 0.6, 2.0], cv=3, tol=1e-9),
+    )
+    var probabilities = pipeline.fit(X, y).predict_proba(X)
+    assert_equal(probabilities.shape, Shape(18, 2))
+    assert_equal(pipeline.decision_function(X).shape, Shape(18))
+    assert_almost_equal(pipeline.score(X, y), 2.0 / 3, atol=1e-12)
+    assert_equal(pipeline.estimator.C_, Float64(Scalar[dtype](0.04)))
+    assert_almost_equal(Float64(probabilities.unsafe_get(0)), 0.3576671991236384, atol=2e-6)
+
+    var fresh = clone(pipeline)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var params = fresh.get_params()
+    var strengths: List[Float64] = [2.0]
+    params.estimator.Cs = strengths^
+    _ = fresh.set_params(params).fit(X, y)
+    assert_equal(fresh.estimator.C_, 2.0)
+    assert_equal(pipeline.estimator.C_, Float64(Scalar[dtype](0.04)))
+
+
+def main() raises:
+    check[DType.float32]()
+    check[DType.float64]()
+    print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

@@ -24,6 +24,7 @@ from moxie.base import (
     WeightedSupervisedEstimator,
     clone,
 )
+from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider,
 )
@@ -187,6 +188,7 @@ struct OneVsRestClassifier[
     var estimators_: List[BinaryComponent[Self.E]]
     var classes_: Self.ClassValues
     var n_features_in_: Optional[Int]
+    var feature_names_in_: Optional[List[String]]
     var _encoding: Optional[Self.Domain]
     var _multilabel: Bool
     var _label_binarizer: Optional[Self.Binarizer]
@@ -219,6 +221,7 @@ struct OneVsRestClassifier[
         self.estimators_ = List[BinaryComponent[Self.E]]()
         self.classes_ = rebind_var[Self.ClassValues](Self.kind.empty())
         self.n_features_in_ = None
+        self.feature_names_in_ = None
         self._encoding = None
         self._multilabel = False
         self._label_binarizer = None
@@ -313,6 +316,7 @@ struct OneVsRestClassifier[
             fit_binary_target(component, X, codes)
 
         self._fit(X, y, fit_component)
+        self.feature_names_in_ = None
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
@@ -344,6 +348,29 @@ struct OneVsRestClassifier[
                 _ = component.fit(X, rebind[Self.E.Target](target), sample_weight=sample_weight)
 
         self._fit(X, y, fit_component)
+        self.feature_names_in_ = None
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+    ) raises -> ref[self] Self:
+        """Fit on named numeric columns in table order."""
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
+        and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        """Fit on named numeric columns with routed sample weights."""
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, metadata=metadata)
+        self.feature_names_in_ = names^
         return self
 
     def _fit[F: def(mut Self.E, Self.E.Input, BinaryTarget) raises -> None](
@@ -585,6 +612,32 @@ struct OneVsRestClassifier[
         self._label_binarizer = rebind_var[Self.Binarizer](binarizer^)
 
     # ----- inference -------------------------------------------------------
+
+    def _table_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
+        if not self.__sklearn_is_fitted__():
+            raise Error(_NOT_FITTED)
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match the names and order used during fit")
+        return X._numeric_input()
+
+    def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
+        return self.predict(self._table_input(X))
+
+    def decision_function(
+        self, X: ColumnTable[Self.dtype],
+    ) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
+        return self.decision_function(self._table_input(X))
+
+    def predict_proba(
+        self, X: ColumnTable[Self.dtype],
+    ) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
+        return self.predict_proba(self._table_input(X))
+
+    def score(
+        self, X: ColumnTable[Self.dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return self.score(self._table_input(X), y, sample_weight)
 
     def _component_scores[decision: Bool = False](
         self, component: BinaryComponent[Self.E], X: Self.Input, n_samples: Int

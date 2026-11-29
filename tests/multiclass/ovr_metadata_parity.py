@@ -14,6 +14,7 @@ import numpy as np
 from sklearn import config_context, multiclass, naive_bayes
 from sklearn.preprocessing import _label
 from sklearn.utils import _metadata_requests
+from sklearn.utils import validation
 from sklearn.utils._metadata_requests import UnsetMetadataPassedError
 
 
@@ -28,11 +29,16 @@ def main():
         (naive_bayes, "sklearn/naive_bayes.py"),
         (_label, "sklearn/preprocessing/_label.py"),
         (_metadata_requests, "sklearn/utils/_metadata_requests.py"),
+        (validation, "sklearn/utils/validation.py"),
     ):
         pinned = subprocess.check_output(
             ["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"]
         )
         assert Path(inspect.getfile(module)).read_bytes() == pinned, path
+
+    if sys.argv[2:] == ["--feature-names"]:
+        check_feature_names(Path(sys.argv[1]).resolve())
+        return
 
     lines = iter(subprocess.check_output(
         [Path(sys.argv[1]).resolve()], text=True,
@@ -184,6 +190,52 @@ def check_verbose(binary):
             assert "[OneVsRestClassifier] Using 2 worker threads" in native_log, kind
 
     print(f"PASS: 8 OvR verbose lifecycle cases match pinned sklearn. Max probability error {error:.3g}.")
+
+
+def check_feature_names(binary):
+    import pandas as pd
+
+    lines = iter(subprocess.check_output([binary, "feature-names"], text=True).splitlines())
+    rows = np.arange(6)
+    labels = rows % 3
+    names = ["tokens", "counts", "flags"]
+    swapped = ["counts", "tokens", "flags"]
+    error = 0.0
+    with config_context(enable_metadata_routing=True):
+        for dtype in (np.float32, np.float64):
+            X = np.zeros((6, 3), dtype=dtype)
+            X[rows, labels] = 5 + rows
+            X[rows, (labels + 1) % 3] = 1
+            table = pd.DataFrame(X, columns=names)
+            reordered = pd.DataFrame(X, columns=swapped)
+            renamed = pd.DataFrame(X, columns=["tokens", "counts", "other"])
+            y = -7 + 5 * labels
+            child = naive_bayes.MultinomialNB(alpha=0.5).set_fit_request(sample_weight="training")
+            model = multiclass.OneVsRestClassifier(child).fit(table, y, training=[1, 2, 4, 3, 5, 8])
+            assert next(lines).split() == [dtype.__name__, "weighted"]
+            assert next(lines).split() == model.feature_names_in_.tolist() == names
+            error = max(error, check_checkpoint(lines, model, table, y))
+            truth = y.copy()
+            truth[0] = y[1]
+            np.testing.assert_allclose(
+                float(next(lines)), model.score(table, truth, sample_weight=[3, 1, 1, 1, 1, 1]),
+                rtol=0, atol=1e-14,
+            )
+            np.testing.assert_raises_regex(ValueError, "feature names", model.predict, reordered)
+            np.testing.assert_raises_regex(ValueError, "feature names", model.predict_proba, renamed)
+            np.testing.assert_raises_regex(ValueError, "feature names", model.score, reordered, y)
+
+            single = np.zeros_like(y)
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="Label .* is present in all training examples")
+                model.fit(reordered, single)
+            assert next(lines).split() == [dtype.__name__, "constant"]
+            assert next(lines).split() == model.feature_names_in_.tolist() == swapped
+            error = max(error, check_checkpoint(lines, model, reordered, single))
+            np.testing.assert_raises_regex(ValueError, "feature names", model.predict, table)
+
+    assert next(lines, None) is None
+    print(f"PASS: 4 named OvR/MultinomialNB checkpoints match pinned sklearn. Max probability error {error:.3g}.")
 
 
 def check_checkpoint(lines, model, X, y):

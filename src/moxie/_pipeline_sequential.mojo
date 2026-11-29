@@ -247,6 +247,30 @@ trait _OutputTrainingGroupsRouter(_GroupsRoutingPipeline, ConfigurableTransformO
     ) raises -> Self.TransformOutput: ...
 
 
+trait _LabeledTrainingGroupsWeightRouter(
+    _LabeledTrainingGroupsRouter, _LabeledFitTransformWeightRoutingPipeline, _FitWeightRoutingPipeline
+):
+    def _fit_transform_table_with_groups_and_weights[
+        G: Copyable & Deinitable, W: Copyable & Deinitable,
+    ](
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        groups_metadata: Dict[String, G], metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
+    ) raises -> Self.LabeledOutput: ...
+
+
+trait _OutputTrainingGroupsWeightRouter(
+    _OutputTrainingGroupsRouter, _OutputFitTransformWeightRoutingPipeline, _FitWeightRoutingPipeline
+):
+    def _fit_transform_output_with_groups_and_weights[
+        G: Copyable & Deinitable, W: Copyable & Deinitable,
+    ](
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        groups_metadata: Dict[String, G], metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
+    ) raises -> Self.TransformOutput: ...
+
+
 def _validate_pipeline_groups[
     P: _GroupsRoutingPipeline, G: Copyable & Deinitable, //, training: Bool,
 ](
@@ -561,6 +585,24 @@ comptime _RoutesFitTransformWeights[P: TransformerMixin, E: SupervisedEstimator]
         and not conforms_to(E, _FitWeightRoutingPipeline))
     or (conforms_to(E, TransformerMixin) and _RoutesFinalFitWeight[E])
 )
+comptime _RoutesLabeledFitTransformWeights[P: TransformerMixin, E: SupervisedEstimator] = (
+    conforms_to(E, LabeledTransformer) and (
+        conforms_to(E, _LabeledFitTransformWeightRoutingPipeline)
+        or (_RoutesPrefixFitWeight[P]
+            and not conforms_to(E, WeightedSupervisedEstimator)
+            and not conforms_to(E, _FitWeightRoutingPipeline))
+        or _RoutesFinalFitWeight[E]
+    )
+)
+comptime _RoutesOutputFitTransformWeights[P: TransformerMixin, E: SupervisedEstimator] = (
+    conforms_to(E, ConfigurableTransformOutput) and (
+        conforms_to(E, _OutputFitTransformWeightRoutingPipeline)
+        or (_RoutesPrefixFitWeight[P]
+            and not conforms_to(E, WeightedSupervisedEstimator)
+            and not conforms_to(E, _FitWeightRoutingPipeline))
+        or _RoutesFinalFitWeight[E]
+    )
+)
 comptime _SupportsCombinedPrefix[P: TransformerMixin, E: SupervisedEstimator] = (
     not (_RoutesPrefixGroups[P, E] and _RoutesPrefixFitWeight[P])
     or conforms_to(P, _TrainingGroupsWeightRoutingPipeline)
@@ -737,8 +779,16 @@ struct Pipeline[
           or conforms_to(E, _TrainingGroupsWeightRoutingPipeline)),
   _LabeledTrainingGroupsRouter where _RoutesFitGroups[P, E]
       and conforms_to(E, LabeledTransformer),
+  _LabeledTrainingGroupsWeightRouter where _RoutesFitGroups[P, E] and _RoutesFitWeights[P, E]
+      and _SupportsCombinedPrefix[P, E] and _RoutesLabeledFitTransformWeights[P, E]
+      and (not conforms_to(E, _LabeledTrainingGroupsRouter & _LabeledFitTransformWeightRoutingPipeline)
+          or conforms_to(E, _LabeledTrainingGroupsWeightRouter)),
   _OutputTrainingGroupsRouter where _RoutesFitGroups[P, E]
       and conforms_to(E, ConfigurableTransformOutput),
+  _OutputTrainingGroupsWeightRouter where _RoutesFitGroups[P, E] and _RoutesFitWeights[P, E]
+      and _SupportsCombinedPrefix[P, E] and _RoutesOutputFitTransformWeights[P, E]
+      and (not conforms_to(E, _OutputTrainingGroupsRouter & _OutputFitTransformWeightRoutingPipeline)
+          or conforms_to(E, _OutputTrainingGroupsWeightRouter)),
   LabeledTransform where conforms_to(E, LabeledTransform),
   LabeledTransformer where conforms_to(E, LabeledTransformer),
   TransformOutputProvider where conforms_to(E, TransformOutputProvider),
@@ -783,24 +833,8 @@ struct Pipeline[
   _TrainingCopyWeightRouter where _RoutesFitTransformWeights[P, E] and _RoutesFitWeights[P, E]
       and (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
       and (_RoutesTrainingCopy[P] or _RoutesTrainingCopy[E]),
-  _LabeledFitTransformWeightRoutingPipeline where conforms_to(E, LabeledTransformer) and (
-      conforms_to(E, _LabeledFitTransformWeightRoutingPipeline)
-      or (_RoutesPrefixFitWeight[P]
-          and not conforms_to(E, WeightedSupervisedEstimator)
-          and not conforms_to(E, _FitWeightRoutingPipeline))
-      or (conforms_to(E, WeightedSupervisedEstimator) and (
-          conforms_to(E, FitScoreMetadataRequestProvider) or conforms_to(E, FitMetadataRequestProvider)
-      ))
-  ),
-  _OutputFitTransformWeightRoutingPipeline where conforms_to(E, ConfigurableTransformOutput) and (
-      conforms_to(E, _OutputFitTransformWeightRoutingPipeline)
-      or (_RoutesPrefixFitWeight[P]
-          and not conforms_to(E, WeightedSupervisedEstimator)
-          and not conforms_to(E, _FitWeightRoutingPipeline))
-      or (conforms_to(E, WeightedSupervisedEstimator) and (
-          conforms_to(E, FitScoreMetadataRequestProvider) or conforms_to(E, FitMetadataRequestProvider)
-      ))
-  ),
+  _LabeledFitTransformWeightRoutingPipeline where _RoutesLabeledFitTransformWeights[P, E],
+  _OutputFitTransformWeightRoutingPipeline where _RoutesOutputFitTransformWeights[P, E],
   ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
   ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
   LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
@@ -2064,6 +2098,55 @@ struct Pipeline[
         _validate_pipeline_groups[True](self, groups_metadata, "fit_transform_output")
         return self._fit_transform_output_with_groups(X, y, groups_metadata)
 
+    def fit_transform_output[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, groups_metadata: Dict[String, G], metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.TransformOutput where conforms_to(
+        Self, _OutputTrainingGroupsWeightRouter
+    ) and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
+        """Route row groups and sample weights before returning the training projection."""
+        if not y:
+            raise Error("ValueError: supervised pipeline fit_transform_output requires y")
+        _validate_pipeline_groups[True](self, groups_metadata, "fit_transform_output")
+        var keys = self._fit_weight_keys(metadata, "fit_transform_output")
+        return self._fit_transform_output_with_groups_and_weights(
+            X, y, groups_metadata, metadata, keys, 0,
+        )
+
+    def _fit_transform_output_with_groups_and_weights[G: Copyable & Deinitable, W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        groups_metadata: Dict[String, G], metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
+    ) raises -> Self.TransformOutput where conforms_to(Self, _OutputTrainingGroupsWeightRouter):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(
+            Self.P.Transformed, Deinitable
+        ):
+            var transformed = self._fit_prefix_with_groups_and_weights(
+                X, y.value(), groups_metadata, metadata, keys[step],
+            )
+            ref final_input = rebind[Self.E.Input](transformed)
+            ref final_target = rebind[Optional[Self.E.Target]](y)
+            comptime if conforms_to(Self.E, _OutputTrainingGroupsWeightRouter):
+                return self.estimator._fit_transform_output_with_groups_and_weights(
+                    final_input, final_target, groups_metadata, metadata, keys, step + 1,
+                )
+            elif conforms_to(Self.E, _OutputTrainingGroupsRouter):
+                return self.estimator._fit_transform_output_with_groups(
+                    final_input, final_target, groups_metadata,
+                )
+            elif conforms_to(Self.E, _OutputFitTransformWeightRoutingPipeline):
+                var copy_index = 0
+                return self.estimator._fit_transform_output_with_routed_weights(
+                    final_input, final_target, metadata, keys, step + 1,
+                    List[Optional[Bool]](), copy_index,
+                )
+            else:
+                if self._fit_routed_terminal(final_input, y.value(), metadata, keys, step + 1):
+                    return self.estimator.transform_output(final_input)
+                return self.estimator.fit_transform_output(final_input, final_target)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
     def _fit_transform_output_with_groups[G: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
     ) raises -> Self.TransformOutput where conforms_to(Self, _OutputTrainingGroupsRouter):
@@ -2279,6 +2362,55 @@ struct Pipeline[
             raise Error("ValueError: supervised pipeline fit_transform_table requires y")
         _validate_pipeline_groups[True](self, groups_metadata, "fit_transform_table")
         return self._fit_transform_table_with_groups(X, y, groups_metadata)
+
+    def fit_transform_table[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, groups_metadata: Dict[String, G], metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.LabeledOutput where conforms_to(
+        Self, _LabeledTrainingGroupsWeightRouter
+    ) and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
+        """Route row groups and sample weights before returning the training projection."""
+        if not y:
+            raise Error("ValueError: supervised pipeline fit_transform_table requires y")
+        _validate_pipeline_groups[True](self, groups_metadata, "fit_transform_table")
+        var keys = self._fit_weight_keys(metadata, "fit_transform_table")
+        return self._fit_transform_table_with_groups_and_weights(
+            X, y, groups_metadata, metadata, keys, 0,
+        )
+
+    def _fit_transform_table_with_groups_and_weights[G: Copyable & Deinitable, W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        groups_metadata: Dict[String, G], metadata: Dict[String, W],
+        keys: List[Optional[String]], step: Int,
+    ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledTrainingGroupsWeightRouter):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(
+            Self.P.Transformed, Deinitable
+        ):
+            var transformed = self._fit_prefix_with_groups_and_weights(
+                X, y.value(), groups_metadata, metadata, keys[step],
+            )
+            ref final_input = rebind[Self.E.Input](transformed)
+            ref final_target = rebind[Optional[Self.E.Target]](y)
+            comptime if conforms_to(Self.E, _LabeledTrainingGroupsWeightRouter):
+                return self.estimator._fit_transform_table_with_groups_and_weights(
+                    final_input, final_target, groups_metadata, metadata, keys, step + 1,
+                )
+            elif conforms_to(Self.E, _LabeledTrainingGroupsRouter):
+                return self.estimator._fit_transform_table_with_groups(
+                    final_input, final_target, groups_metadata,
+                )
+            elif conforms_to(Self.E, _LabeledFitTransformWeightRoutingPipeline):
+                var copy_index = 0
+                return self.estimator._fit_transform_table_with_routed_weights(
+                    final_input, final_target, metadata, keys, step + 1,
+                    List[Optional[Bool]](), copy_index,
+                )
+            else:
+                if self._fit_routed_terminal(final_input, y.value(), metadata, keys, step + 1):
+                    return self.estimator.transform_table(final_input)
+                return self.estimator.fit_transform_table(final_input, final_target)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 
     def _fit_transform_table_with_groups[G: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],

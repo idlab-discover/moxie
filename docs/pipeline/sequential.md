@@ -779,6 +779,14 @@ sample-weight dictionary as `metadata` and the Boolean dictionary as
 call. This also applies to nested supervised pipelines. Both dictionaries
 are validated before any step fits.
 
+When the supervised pipeline supports joint group and sample-weight routing,
+pass the group dictionary as `groups_metadata` and the weight dictionary as
+`metadata`. The same dictionaries work with `fit`, `fit_transform`,
+`fit_transform_table`, and `fit_transform_output` when the final step supports
+the requested output. Both dictionaries are validated before training, and
+the final step receives the cross-fitted training features. See the
+[grouped mixed-table LDA example](../discriminant_analysis/api.md#grouped-mixed-table-training).
+
 When a prefix implements `TransformCopyRequestProvider`, the pipeline can route
 its `copy` request through `metadata: Dict[String, Bool]`. With LDA as the final
 estimator, `transform`, `transform_table`, and `transform_output` accept this

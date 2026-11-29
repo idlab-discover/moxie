@@ -8,7 +8,7 @@ from moxie.base import clone
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.model_selection import GroupKFold, SplitLabels
-from moxie.pipeline import Pipeline, make_pipeline
+from moxie.pipeline import Passthrough, Pipeline, make_pipeline
 from moxie.preprocessing import StandardScaler, TargetEncoder
 
 from composition import same
@@ -146,6 +146,18 @@ def main() raises:
         )
     with assert_raises(contains="supervised pipeline fit_transform requires y"):
         _ = weighted.fit_transform(train, groups_metadata=metadata, metadata=weight_metadata)
+    with assert_raises(contains="Pipeline.fit_transform_table got unexpected metadata keys"):
+        _ = weighted.fit_transform_table(
+            train, y.copy(), groups_metadata=unexpected, metadata=weight_metadata,
+        )
+    with assert_raises(contains="Pipeline.fit_transform_output got unexpected metadata keys"):
+        _ = weighted.fit_transform_output(
+            train, y.copy(), groups_metadata=metadata, metadata={"unused": weights.copy()},
+        )
+    with assert_raises(contains="supervised pipeline fit_transform_table requires y"):
+        _ = weighted.fit_transform_table(train, groups_metadata=metadata, metadata=weight_metadata)
+    with assert_raises(contains="supervised pipeline fit_transform_output requires y"):
+        _ = weighted.fit_transform_output(train, groups_metadata=metadata, metadata=weight_metadata)
     assert_false(weighted.transformer.__sklearn_is_fitted__())
     assert_false(weighted.estimator.transformer.__sklearn_is_fitted__())
     assert_false(weighted.estimator.estimator.__sklearn_is_fitted__())
@@ -156,7 +168,8 @@ def main() raises:
     )
     var scaled = scaler.fit_transform(weighted_columns, sample_weight=weights)
     var expected_weighted = weighted_reference.fit_transform(scaled, y.copy())
-    var expected_weighted_query = weighted_reference.transform(scaler.transform(columns.transform(query)))
+    var expected_query_columns = columns.transform(query)
+    var expected_weighted_query = weighted_reference.transform(scaler.transform(expected_query_columns))
     _ = weighted.fit(train, y, groups_metadata=metadata, metadata=weight_metadata)
     same(weighted.estimator.transformer.mean_.value(), scaler.mean_.value())
     same(weighted.transform(query), expected_weighted_query)
@@ -171,4 +184,45 @@ def main() raises:
     emit("weighted_training", weighted_projection)
     for feature in range(trained_scaler.mean_.value().size):
         print("weighted_mean", trained_scaler.mean_.value().item(feature))
+
+    var weighted_labeled = weighted.fit_transform_table(
+        train, y.copy(), groups_metadata=metadata, metadata=weight_metadata,
+    )
+    assert_equal(weighted_labeled.schema().names, labeled.schema().names)
+    assert_equal(weighted_labeled.schema().dtypes, labeled.schema().dtypes)
+    same(weighted_labeled.values(), expected_weighted)
+    same(weighted.transformer.transform(query), expected_query_columns)
+    same(weighted.estimator.transformer.mean_.value(), scaler.mean_.value())
+    emit("weighted_labeled", weighted_labeled.values())
+
+    _ = weighted.set_output(transform="default")
+    var weighted_selected = weighted.fit_transform_output(
+        train, y.copy(), groups_metadata=metadata, metadata=weight_metadata,
+    )
+    same(weighted_selected[Dense], expected_weighted)
+    same(weighted.transformer.transform(query), expected_query_columns)
+    same(weighted.estimator.transformer.mean_.value(), scaler.mean_.value())
+    emit("weighted_selected_dense", weighted_selected[Dense])
+
+    # A final pipeline can itself consume both metadata dictionaries.
+    var nested = Pipeline(Passthrough[Table](), clone(weighted))
+    _ = nested.set_output(transform="table")
+    var nested_labeled = nested.fit_transform_table(
+        train, y.copy(), groups_metadata=metadata, metadata=weight_metadata,
+    )
+    assert_equal(nested_labeled.schema().names, labeled.schema().names)
+    same(nested_labeled.values(), expected_weighted)
+    same(nested.estimator.transformer.transform(query), expected_query_columns)
+    same(nested.estimator.estimator.transformer.mean_.value(), scaler.mean_.value())
+    weighted_selected = nested.fit_transform_output(
+        train, y.copy(), groups_metadata=metadata, metadata=weight_metadata,
+    )
+    assert_equal(weighted_selected[Table].schema().names, labeled.schema().names)
+    assert_equal(weighted_selected[Table].schema().dtypes, labeled.schema().dtypes)
+    same(weighted_selected[Table].values(), expected_weighted)
+    same(nested.estimator.transformer.transform(query), expected_query_columns)
+    same(nested.estimator.estimator.transformer.mean_.value(), scaler.mean_.value())
+    emit("weighted_selected_table", weighted_selected[Table].values())
+    same(nested.transform_output(query)[Table].values(), expected_weighted_query)
+    assert_equal(nested.estimator.estimator.estimator.classes_, ["no", "yes"])
     print("PASS: groups and aliased weights route jointly before LDA")

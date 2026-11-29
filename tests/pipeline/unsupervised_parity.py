@@ -12,6 +12,7 @@ from sklearn.frozen import FrozenEstimator
 from sklearn.neighbors import KernelDensity, LocalOutlierFactor
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.utils.metadata_routing import process_routing
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -31,7 +32,10 @@ def main():
         is_clusterer: "sklearn/base.py",
     }
     binaries = ["test_pipeline_cluster"]
-    expected_cases = {"dbscan", "kmeans", "weighted_dbscan_f32", "weighted_dbscan_f64"}
+    expected_cases = {
+        "dbscan", "kmeans", "weighted_dbscan_f32", "weighted_dbscan_f64",
+        "copy_dbscan_f32", "copy_dbscan_f64",
+    }
     if not args.cluster_only:
         sources.update({
             KernelDensity: "sklearn/neighbors/_kde.py",
@@ -92,6 +96,28 @@ def main():
             np.testing.assert_array_equal(native["refit"], refit)
             assert np.any(labels != refit)
             print(f"PASS: nested weighted DBSCAN {suffix} labels and refit exact, max mean error {error:.3g}")
+
+        for dtype, suffix in [(np.float32, "f32"), (np.float64, "f64")]:
+            backing = np.full((len(X), 3), 99, dtype=dtype)
+            backing[:, :2] = X
+            train = backing[:, :2]
+            snapshot = backing.copy()
+            scaler = StandardScaler().set_transform_request(copy="scale_copy").fit(train)
+            direct = make_pipeline(FrozenEstimator(scaler), DBSCAN(eps=0.55, min_samples=2))
+            nested = make_pipeline(StandardScaler(with_mean=False, with_std=False), clone(direct))
+            routed = process_routing(nested, "fit_predict", scale_copy=False)
+            assert routed.pipeline.fit_predict == {"scale_copy": False}
+            direct_input = train.copy()
+            labels = direct.fit_predict(direct_input, scale_copy=False)
+            assert np.any(direct_input != train)
+            np.testing.assert_array_equal(nested.fit_predict(train, scale_copy=True), labels)
+            np.testing.assert_array_equal(
+                nested.fit_predict(train, np.zeros(len(train), dtype=dtype), scale_copy=False),
+                labels,
+            )
+            np.testing.assert_array_equal(backing, snapshot)
+            np.testing.assert_array_equal(actual[f"copy_dbscan_{suffix}"]["labels"], labels)
+            print(f"PASS: nested DBSCAN {suffix} labels match exactly for both copy flags")
 
     centers = np.array([[-1, -1], [1, 1]], dtype=np.float64)
     kmeans = make_pipeline(StandardScaler(), make_pipeline(

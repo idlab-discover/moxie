@@ -330,9 +330,9 @@ def check_mixed_integer_columns():
 
 
 def check_column_training_copy():
-    output = io.run(ROOT, BUILD / "mixed_integer_columns", capture=True).stdout
-    outputs = io.parse_results(output)
     for bits, dtype in ((32, np.float32), (64, np.float64)):
+        output = io.run(ROOT, BUILD / f"column_training_copy_float{bits}", capture=True).stdout
+        outputs = io.parse_results(output)
         X = np.zeros((2, 4), dtype=dtype)[:, ::2]
         named = pd.DataFrame(X, columns=["left", "right"])
         actual = outputs[f"column_training_copy_{bits}"]
@@ -409,8 +409,9 @@ def check_supervised_training_metadata():
     isotonic = io.load_pinned(isotonic_source).IsotonicRegression
     io.pinned_code(isotonic.fit, isotonic_source)
     io.pinned_code(pipeline.Pipeline.fit, PIPELINE)
-    outputs = io.parse_results(io.run(ROOT, BUILD / "mixed_integer_columns", capture=True).stdout)
     for dtype in (np.float32, np.float64):
+        binary = BUILD / f"column_supervised_metadata_{np.dtype(dtype).name}"
+        outputs = io.parse_results(io.run(ROOT, binary, capture=True).stdout)
         X = np.zeros((2, 1), dtype=dtype)
         named = pd.DataFrame(X, columns=["left"])
         y = np.array([0, 8], dtype=dtype)

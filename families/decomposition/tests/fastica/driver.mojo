@@ -88,6 +88,10 @@ def evaluate[dtype: DType]() raises:
         "held_inverse", model.inverse_transform(held_projection, copy=False),
         held_out.shape[0], features,
     )
+    emit_matrix(
+        "held_inplace", model.transform_inplace(held_out), held_out.shape[0], rank,
+    )
+    emit_matrix("held_after", held_out, held_out.shape[0], features)
 
 
 def main() raises:

@@ -16,7 +16,7 @@ from moxie._random import RandomState
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix
 from ._matrix import libm_exp as exp
-from ._matrix import get2, set2, get1, set1, contiguous, identity, seeded_state, feature_names, machine_epsilon
+from ._matrix import get2, set2, get1, set1, contiguous, subtract_row, identity, seeded_state, feature_names, machine_epsilon
 from ._svd_engine import dense_svd
 
 comptime WhitenOption = Variant[String, Bool]
@@ -490,22 +490,36 @@ struct FastICA[dtype: DType = DType.float64](
         if not self.components_:
             raise Error("NotFittedError: This FastICA instance is not fitted yet. Call 'fit' first.")
 
-    def transform(self, X: Self.Input) raises -> Self.Transformed:
-        """Recover sources: (X - mean_) @ components_.T (no centering if whiten=False)."""
+    def _transform_input(self, X: Self.Input) raises -> Self.Input:
         self._check()
         validate_matrix(X)
         if X.shape[1] != self.n_features_in_:
             raise Error("ValueError: X has " + String(X.shape[1]) + " features, but FastICA is expecting "
                 + String(self.n_features_in_) + " features as input.")
-        var x = contiguous(X)
         if self.mean_:
-            for i in range(x.shape[0]):
-                for j in range(x.shape[1]): set2(x, i, j, get2(x, i, j) - get1(self.mean_.value(), j))
-        return x @ self.components_.value().T()
+            return subtract_row(X, self.mean_.value())
+        return contiguous(X)
+
+    def transform(self, X: Self.Input) raises -> Self.Transformed:
+        """Recover sources: (X - mean_) @ components_.T (no centering if whiten=False)."""
+        return self._transform_input(X) @ self.components_.value().T()
 
     def transform(self, X: Self.Input, copy: Bool) raises -> Self.Transformed:
-        """sklearn's `copy` keyword: native inputs are borrowed and never modified."""
+        """Project a borrowed input. Use transform_inplace to allow centering X."""
         return self.transform(X)
+
+    def transform_inplace(self, mut X: Self.Input) raises -> Self.Transformed:
+        """Return owned sources and center mutable X when fitted with whitening.
+
+        X may be a strided view with non-overlapping elements.
+        """
+        var work = self._transform_input(X)
+        var sources = work @ self.components_.value().T()
+        if self.mean_:
+            for i in range(X.shape[0]):
+                for j in range(X.shape[1]):
+                    set2(X, i, j, get2(work, i, j))
+        return sources^
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
         """Mix sources back: X @ mixing_.T + mean_."""

@@ -64,7 +64,7 @@ def check_mixed(case, column, train_categories, test_categories):
 
 def check_composition(case, model, train, test, extra_outputs=(), *,
                       numeric_width=1, numeric_tolerance=1e-12, extra_sources=None, labeled=False,
-                      routed_outputs=None, routed_training=None):
+                      routed_outputs=None, routed_training=None, reference_outputs=None):
     if labeled:
         io.pinned_code(model.set_output, COMPOSE)
         io.pinned_code(model._hstack, COMPOSE)
@@ -123,6 +123,7 @@ def check_composition(case, model, train, test, extra_outputs=(), *,
         ("after_failed_refit", expected_transform),
         *((label, expected_transform) for label in extra_outputs),
         *routed.items(),
+        *(reference_outputs or {}).items(),
     ]:
         errors[label] = io.close(
             actual[label][:, :numeric_width], expected[:, :numeric_width],
@@ -232,17 +233,34 @@ def check_mixed_integer_columns():
          compose.make_column_selector(dtype_include="category")),
     ], remainder=remainder)
     io.pinned_code(model.get_metadata_routing, COMPOSE)
+    weights = np.arange(1, len(train) + 1, dtype=np.float64)
     with config_context(enable_metadata_routing=True):
         unset_remainder = compose.ColumnTransformer(model.transformers, remainder=data.StandardScaler())
         unset_remainder.fit(train)
         assert "remainder" not in unset_remainder.named_transformers_
         with np.testing.assert_raises(UnsetMetadataPassedError):
             unset_remainder.transform(test, copy=False)
+        terminal = data.StandardScaler(with_mean=False, with_std=False).set_fit_request(
+            sample_weight="terminal_weight",
+        )
+        wrapped = pipeline.make_pipeline(model, terminal)
+        io.pinned_code(wrapped.fit, PIPELINE)
+        with np.testing.assert_raises(TypeError):
+            wrapped.fit_transform(train, other=weights)
+        reference_outputs = {
+            "weighted_pipeline_fit": wrapped.fit_transform(train, scale_weight=weights, terminal_weight=weights),
+            "weighted_pipeline_transform": wrapped.transform(test),
+        }
+        wrapped.fit(train, scale_weight=weights, terminal_weight=weights)
+        reference_outputs["weighted_pipeline_after_fit"] = wrapped.transform(test)
+        with np.testing.assert_raises(ValueError):
+            wrapped.fit_transform(train, terminal_weight=weights[:2])
+        reference_outputs["terminal_only_pipeline_fit"] = wrapped.fit_transform(train, terminal_weight=weights)
     check_composition(
         "mixed_integer_columns", model, train, test,
         ("after_fit", "after_dtype_change", "typed_array", "adapted", "reset"),
         numeric_width=2, labeled=True,
-        routed_training={"scale_weight": np.arange(1, len(train) + 1, dtype=np.float64)},
+        routed_training={"scale_weight": weights}, reference_outputs=reference_outputs,
         routed_outputs={
             "routed_false": {"scale_copy": False},
             "routed_parallel": {"scale_copy": True},

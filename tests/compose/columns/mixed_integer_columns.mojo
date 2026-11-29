@@ -401,6 +401,23 @@ def main() raises:
     _ = weighted_adapter.fit(train, metadata=training_metadata)
     result.add("weighted_adapter_after_fit", weighted_adapter.transform(test))
 
+    var terminal = StandardScaler(with_mean=False, with_std=False)
+    _ = terminal.set_fit_request(sample_weight="terminal_weight")
+    var pipeline = make_pipeline(clone(weighted_adapter), terminal^)
+    var pipeline_metadata = training_metadata.copy()
+    pipeline_metadata["terminal_weight"] = sample_weight.copy()
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipeline.fit_transform(train, metadata={"other": sample_weight.copy()})
+    assert_false(pipeline.__sklearn_is_fitted__())
+    result.add("weighted_pipeline_fit", pipeline.fit_transform(train, metadata=pipeline_metadata))
+    result.add("weighted_pipeline_transform", pipeline.transform(test))
+    _ = pipeline.fit(train, metadata=pipeline_metadata)
+    result.add("weighted_pipeline_after_fit", pipeline.transform(test))
+    with assert_raises(contains="sample_weight.shape"):
+        _ = pipeline.fit_transform(train, metadata={"terminal_weight": zeros[DType.float64](Shape(2))})
+    var terminal_only = {"terminal_weight": sample_weight.copy()}
+    result.add("terminal_only_pipeline_fit", pipeline.fit_transform(train, metadata=terminal_only))
+
     result.emit()
     for name in model.get_feature_names_out():
         print(String("name|", name))

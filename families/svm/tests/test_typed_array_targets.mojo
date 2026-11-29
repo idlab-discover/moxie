@@ -34,6 +34,43 @@ def round_trip[Schema: ModelSchema](
     return load_model[Schema](path)
 
 
+def check_strided_linear_features() raises:
+    var backing = nm.zeros[DType.float32](nm.Shape(8, 8))
+    var features = backing.view_with_layout(
+        nm.Shape(8, 2), nm.NDArrayStrides(-4, 2), 29,
+    )
+    var low = UInt64(1) << 63
+    var labels = List[UInt64]()
+    var weights = Dense(nm.Shape(8))
+    for row in range(8):
+        features[nm.Item(row, 0)] = Float32(row) - 3.5
+        features[nm.Item(row, 1)] = Float32(row % 2)
+        labels.append(low + 1 if row < 4 else low)
+        weights[nm.Item(row)] = Float64(row + 1)
+
+    var packed = features.contiguous().astype[DType.float64]()
+    var reference = LinearSVC[UInt64](dual=False, random_state=0, tol=1e-9)
+    var sample_weight = Optional(weights^)
+    _ = reference.fit(packed, labels, sample_weight)
+    var model = clone(reference)
+    _ = model.fit(features, labels, sample_weight)
+    var predictions = model.predict(features)
+    var margins = model.decision_function(features)
+    var expected_margins = reference.decision_function(packed)
+    assert_equal(model.classes_, reference.classes_)
+    assert_equal(predictions, reference.predict(packed))
+    assert_equal(margins.shape, expected_margins.shape)
+    for row in range(8):
+        assert_equal(margins[nm.Item(row)], expected_margins[nm.Item(row)])
+
+    labels[1] = low
+    var score = model.score(features, labels, sample_weight)
+    assert_equal(score, reference.score(packed, labels, sample_weight))
+    report("linear-svc-strided-float32", model.classes_, predictions, score)
+    for row in range(8):
+        print(margins[nm.Item(row)])
+
+
 def check_default_label_conversion(X: Dense, table: ColumnTable[DType.float32]) raises:
     var signed = nm.zeros[DType.int64](nm.Shape(8))
     var unsigned = nm.zeros[DType.uint64](nm.Shape(8))
@@ -219,3 +256,4 @@ def main() raises:
     assert_equal(float32_model.classes_, expected_float32)
     check_default_label_conversion(X64, table)
     check_discrete_labels(X64, table, sample_weight)
+    check_strided_linear_features()

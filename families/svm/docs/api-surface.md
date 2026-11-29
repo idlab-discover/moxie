@@ -132,6 +132,9 @@ It also checks adjacent UInt64 labels above Int64's range, Boolean labels in
 a named table fit, and signed Int16 labels after saving and loading fitted
 models with their typed schemas. Classes and predictions compare exactly.
 Weighted accuracy allows `atol=1e-15` for Float64 division.
+The LinearSVC test also fits and scores a Float32 feature view with reversed
+rows and stepped columns using `List[UInt64]` labels. It compares margins
+with `rtol=2e-6` and `atol=2e-7` for solver stopping and rounding differences.
 
 ```mojo
 from moxie.model_selection import FixedThresholdClassifier

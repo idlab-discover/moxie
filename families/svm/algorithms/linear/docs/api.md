@@ -17,9 +17,12 @@ model.set_params(C=2.0)
 model.fit(X, labels)
 ```
 
-Inputs use `numojo.NDArray[float64]` or `[float32]`, samples in rows. Outputs,
-coefficients and intercepts are Float64. LinearSVC's default label type is
-Float64: target, `classes_` and prediction are `List[Float64]`, each a vector.
+Inputs use `numojo.NDArray[float64]` or `[float32]`, samples in rows.
+LinearSVC reads Float32 features in logical order, including views with
+negative or stepped strides. It packs noncontiguous Float32 features before
+converting them to Float64. Decision values, coefficients and intercepts are
+Float64. By default, LinearSVC uses `List[Float64]` for its target,
+`classes_` and predictions.
 `LinearSVC[String]` uses native string lists; `LinearSVC[Int]` uses integer lists.
 The Int, Int64, Float32, and Float64 label variants expose
 `NumericClassifierClasses` for compositions such as

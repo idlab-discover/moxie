@@ -5,6 +5,7 @@ import subprocess
 
 import numpy as np
 from pandas import DataFrame
+from sklearn.linear_model import _base as linear_base
 from sklearn.svm import LinearSVC, NuSVC, SVC, _base, _classes
 
 from classifier_array_targets_parity import REFERENCE, REVISION, ROOT
@@ -40,7 +41,7 @@ def main():
     assert subprocess.check_output(
         ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
     ).strip() == REVISION
-    for module in (_base, _classes):
+    for module in (_base, _classes, linear_base):
         path = Path(*module.__name__.split(".")).with_suffix(".py")
         expected = subprocess.check_output(
             ["git", "-C", REFERENCE, "show", f"{REVISION}:{path}"]
@@ -105,8 +106,21 @@ def main():
         truth[1] = low
         check_labels(output, name, model, features, y, truth, weights)
 
+    features = np.zeros((16, 4), dtype=np.float32)[7::-1, 1::2]
+    features[:] = X
+    y = np.repeat(np.array([2**63 + 1, 2**63], dtype=np.uint64), 4)
+    truth = y.copy()
+    truth[1] = y[-1]
+    model = LinearSVC(dual=False, random_state=0, tol=1e-9)
+    check_labels(output, "linear-svc-strided-float32", model, features, y, truth, weights)
+    np.testing.assert_allclose(
+        [float(next(output)) for _ in y],
+        model.decision_function(features),
+        rtol=2e-6, atol=2e-7,
+    )
+
     assert next(output, None) is None
-    print("PASS exact integer conversion, typed and restored classes, predictions and scores")
+    print("PASS typed and restored SVM labels, predictions, scores and strided LinearSVC margins")
 
 
 if __name__ == "__main__":

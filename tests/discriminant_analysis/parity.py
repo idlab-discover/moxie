@@ -217,6 +217,8 @@ def check_pipeline_projection(output, *, routed=False, nested=False, runtime_out
         prefix = 'nested_copy_projection'
     if runtime_output:
         prefix = 'nested_runtime_projection' if nested else 'runtime_projection'
+    if routed and nested:
+        prefix = 'nested_weighted_output_projection'
     for line in output.splitlines():
         if line.startswith(f'{prefix}_column '):
             _, dtype, split, name = line.split()
@@ -246,8 +248,15 @@ def check_pipeline_projection(output, *, routed=False, nested=False, runtime_out
         if routed:
             weights = (1 + np.arange(45) % 7).astype(dtype)
             with config_context(enable_metadata_routing=True):
-                scaler.set_fit_request(sample_weight='training_weight')
-                train = pipe.fit_transform(features[:45], y, training_weight=weights)
+                if nested:
+                    scaler.set_fit_request(sample_weight='outer_weight')
+                    inner.set_fit_request(sample_weight='inner_weight')
+                    inner_weights = (1 + (np.arange(45) + 3) % 7).astype(dtype)
+                    train = pipe.fit_transform(
+                        features[:45], y, outer_weight=weights, inner_weight=inner_weights)
+                else:
+                    scaler.set_fit_request(sample_weight='training_weight')
+                    train = pipe.fit_transform(features[:45], y, training_weight=weights)
         elif nested and not runtime_output:
             pipe.fit(features[:45], y)
             train = pipe.transform(features[:45])
@@ -653,6 +662,7 @@ def main():
     output = subprocess.check_output([str(composition), '--composition-parity'], text=True)
     check_pipeline_projection(output)
     check_pipeline_projection(output, routed=True)
+    check_pipeline_projection(output, routed=True, nested=True)
     check_pipeline_projection(output, nested=True)
     check_pipeline_projection(output, runtime_output=True)
     check_pipeline_projection(output, nested=True, runtime_output=True)

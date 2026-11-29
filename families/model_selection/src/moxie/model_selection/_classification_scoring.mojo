@@ -5,7 +5,7 @@ from moxie._labels import StringTarget
 from moxie.base import Predictor
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._confusion import balanced_accuracy_score
-from moxie.metrics._precision_recall import f1_score, precision_score, recall_score
+from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.model_selection._evaluation import TypedScorer
 from numojo import Item, NDArray, Shape, array
 
@@ -18,6 +18,8 @@ def _score_labels[dtype: DType, //, metric: StaticString](
         return accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "balanced_accuracy":
         return balanced_accuracy_score(y, predicted, sample_weight=weights)
+    elif metric == "jaccard":
+        return jaccard_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "precision":
         return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
@@ -34,6 +36,8 @@ def _score_labels[Label: Hashable & Comparable & Copyable & Deinitable, //, metr
         return accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "balanced_accuracy":
         return balanced_accuracy_score(y, predicted, sample_weight=weights)
+    elif metric == "jaccard":
+        return jaccard_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "precision":
         return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
@@ -50,6 +54,8 @@ def _score_labels[metric: StaticString](
         return accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "balanced_accuracy":
         return balanced_accuracy_score(y, predicted, sample_weight=weights)
+    elif metric == "jaccard":
+        return jaccard_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "precision":
         return precision_score(y, predicted, average=average, sample_weight=weights)
     elif metric == "recall":
@@ -127,6 +133,8 @@ struct _ClassificationScorer[
                 return self._score_metric["balanced_accuracy"](y, predicted, weights)
             if self._metric == "f1":
                 return self._score_metric["f1"](y, predicted, weights)
+            if self._metric == "jaccard":
+                return self._score_metric["jaccard"](y, predicted, weights)
             if self._metric == "precision":
                 return self._score_metric["precision"](y, predicted, weights)
             return self._score_metric["recall"](y, predicted, weights)
@@ -193,7 +201,7 @@ comptime F1Macro[
 
 
 def _averaged_metrics() -> List[String]:
-    return ["f1", "precision", "recall"]
+    return ["f1", "jaccard", "precision", "recall"]
 
 
 def _average_suffixes() -> List[String]:

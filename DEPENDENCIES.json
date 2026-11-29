@@ -747,6 +747,8 @@
             "hamming_loss": "moxie.metrics._classification",
             "homogeneity_completeness_v_measure": "moxie.metrics._clustering_information",
             "homogeneity_score": "moxie.metrics._clustering_information",
+            "jaccard_score": "moxie.metrics._precision_recall",
+            "jaccard_score_raw": "moxie.metrics._precision_recall",
             "label_ranking_average_precision_score": "moxie.metrics._multilabel_ranking",
             "label_ranking_loss": "moxie.metrics._multilabel_ranking",
             "log_loss": "moxie.metrics._log_loss",

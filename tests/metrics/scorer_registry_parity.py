@@ -56,7 +56,7 @@ def cv_scores():
     y = np.array([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1])
     scoring = {
         name: get_scorer(name)
-        for name in ("accuracy", "balanced_accuracy", "f1_weighted")
+        for name in ("accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted")
     }
     with config_context(enable_metadata_routing=True):
         for scorer in scoring.values():
@@ -112,7 +112,7 @@ def main():
     expected_names = [
         name for name in get_scorer_names()
         if name in {"accuracy", "balanced_accuracy"}
-        or name.split("_")[0] in {"f1", "precision", "recall"}
+        or name.split("_")[0] in {"f1", "jaccard", "precision", "recall"}
     ]
     actual = native_output(args.registry, expected_warnings=[])
     actual_names = [key.removeprefix("name_") for key in actual if key.startswith("name_")]
@@ -124,7 +124,7 @@ def main():
     aliases = check_existing_aliases(args.aliases)
     print(
         f"Matched {len(expected_names)} registry names, {len(expected)} direct scores, "
-        f"{sum(map(len, cv.values()))} weighted CV scores, 9 shared error cases, "
+        f"{sum(map(len, cv.values()))} weighted CV scores, 10 shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

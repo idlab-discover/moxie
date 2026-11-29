@@ -261,6 +261,13 @@ selection retains the wider precision. The default threshold is the mean.
 Pass `l1_default=` with a function from the model to `Bool` to request the
 `1e-5` threshold when its configuration qualifies for the L1 default.
 
+The [diabetes gallery notebook](../../notebooks/feature_selection/plot_select_from_model_diabetes.ipynb)
+uses this adapter with `RidgeCV` for SelectFromModel, RFE, and RFECV. It passes
+`RidgeCV` directly to `DenseSupervisedCV` for sequential selection. Every
+candidate subset and training fold fits its own model and selects alpha by
+leave-one-out. To reproduce the comparison against pinned scikit-learn, run
+`pixi run -e notebooks notebooks notebooks/feature_selection/plot_select_from_model_diabetes.ipynb`.
+
 Run `python tests/feature_selection/parity_linear_regression_importance.py --typed-coefficients`
 after assembling `builds/deps` to compare single- and multioutput regression
 through all three selectors to pinned scikit-learn. The harness checks supports,

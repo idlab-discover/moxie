@@ -148,6 +148,12 @@ and `WeightedUnsupervisedEstimator` from `moxie.base`. The latter exposes
 `FrozenEstimator` preserves this weighted fit capability and checks fitted
 state without using the weight.
 
+A final estimator can implement `FitPredictWeightRequestProvider` to accept
+weights in `fit_predict` using the same request exposed by
+`FitMetadataRequestProvider`. The pipeline calls the weighted overload when
+that request resolves to a supplied value. DBSCAN implements this capability
+and also accepts routed weights in `fit` through `WeightedUnsupervisedEstimator`.
+
 `PartialFitMetadataRequestProvider.get_partial_fit_request()` returns an owned
 `SampleWeightRequest` for incremental updates. Parents can resolve it with
 the same `route(metadata)` method and forward the value using

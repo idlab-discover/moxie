@@ -28,7 +28,8 @@ from moxie._pipeline_contracts import (
 )
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
-    FitMetadataRequestProvider, FitScoreMetadataRequestProvider, FitTransformWeightRouter,
+    FitMetadataRequestProvider, FitPredictWeightRequestProvider,
+    FitScoreMetadataRequestProvider, FitTransformWeightRouter,
     FitWeightRouter, MetadataRequest,
     InverseTransformCopyRequestProvider, MutableTransformCopyRequestProvider,
     MutableTransformOutputCopyRequestProvider,
@@ -2205,7 +2206,14 @@ def _resolve_optional_step_weights[
         keys.append(requested^)
         return unset
     elif _RoutesOptionalFitWeight[E, projection] and conforms_to(E, FitMetadataRequestProvider):
-        return _resolve_fit_weight(step.get_metadata_routing(), metadata, used, keys)
+        var unset = _resolve_fit_weight(step.get_metadata_routing(), metadata, used, keys)
+        comptime if conforms_to(E, WeightedUnsupervisedEstimator) and (
+            projection or not conforms_to(E, WeightedFitTransformer)
+        ):
+            comptime if W != E.FitWeight:
+                if keys[len(keys) - 1]:
+                    raise Error("TypeError: Pipeline training metadata requires matching sample-weight types")
+        return unset
     else:
         keys.append(None)
         return False
@@ -2274,10 +2282,10 @@ def _fit_optional_weighted_step[E: UnsupervisedEstimator, W: Copyable & Deinitab
     mut step: E, X: E.Input, metadata: Dict[String, W], key: Optional[String],
 ) raises -> Bool:
     comptime if conforms_to(E, WeightedUnsupervisedEstimator & FitMetadataRequestProvider):
-        comptime assert W == E.FitWeight, "Pipeline training metadata requires matching sample-weight types"
-        if key:
-            _ = step.fit(X, sample_weight=rebind[E.FitWeight](metadata[key.value()]))
-            return True
+        comptime if W == E.FitWeight:
+            if key:
+                _ = step.fit(X, sample_weight=rebind[E.FitWeight](metadata[key.value()]))
+                return True
     return False
 
 
@@ -2367,6 +2375,7 @@ struct TransformerPipeline[
     FitPredictor where conforms_to(E, FitPredictor),
     _OptionalRoutedFitPredictor where conforms_to(E, FitPredictor) and (
         _RoutesOptionalFitWeight[P] or conforms_to(E, _OptionalRoutedFitPredictor)
+        or conforms_to(E, FitPredictWeightRequestProvider)
     ),
     _OptionalFitPredictCopyRouter where conforms_to(E, FitPredictor) and (
         _RoutesTrainingCopy[P] or conforms_to(E, _OptionalFitPredictCopyRouter)
@@ -2410,7 +2419,10 @@ struct TransformerPipeline[
     comptime Labels where conforms_to(Self.E, FitPredictor) = Self.E.Labels
     comptime FitPredictMetadataWeight = (
         _OptionalStepFitWeight[Self.P] if _RoutesOptionalFitWeight[Self.P]
-        else (Self.E.FitPredictMetadataWeight if conforms_to(Self.E, _OptionalRoutedFitPredictor) else Int)
+        else (
+            Self.E.FitPredictMetadataWeight if conforms_to(Self.E, _OptionalRoutedFitPredictor)
+            else (Self.E.FitPredictWeight if conforms_to(Self.E, FitPredictWeightRequestProvider) else Int)
+        )
     )
     comptime LabeledOutput where conforms_to(Self.E, LabeledTransformer) = Self.E.LabeledOutput
     comptime TransformOutput where conforms_to(
@@ -2636,7 +2648,7 @@ struct TransformerPipeline[
     ) raises -> Self.Labels where conforms_to(Self, _OptionalRoutedFitPredictor) and conforms_to(
         Self.FitPredictMetadataWeight, Copyable & Deinitable
     ):
-        """Route sample weights to the prefixes that produce training features."""
+        """Route sample weights to training prefixes and the terminal fit_predict."""
         if len(metadata) == 0:
             return self.fit_predict(X, y)
         var used = Set[String]()
@@ -2698,6 +2710,12 @@ struct TransformerPipeline[
         comptime if conforms_to(Self.E, _OptionalRoutedFitPredictor):
             var final_unset = self.estimator._resolve_fit_predict_weights(metadata, used, keys)
             return prefix_unset or final_unset
+        elif conforms_to(Self.E, FitPredictWeightRequestProvider):
+            var final_unset = _resolve_fit_weight(self.estimator.get_metadata_routing(), metadata, used, keys)
+            comptime if W != Self.E.FitPredictWeight:
+                if keys[len(keys) - 1]:
+                    raise Error("TypeError: Pipeline.fit_predict requires matching sample-weight types")
+            return prefix_unset or final_unset
         return prefix_unset
 
     def _fit_predict_optional_routed[W: Copyable & Deinitable](
@@ -2709,8 +2727,14 @@ struct TransformerPipeline[
             ref final_input = rebind[Self.E.Input](transformed)
             comptime if conforms_to(Self.E, _OptionalRoutedFitPredictor):
                 return self.estimator._fit_predict_optional_routed(final_input, y, metadata, keys, index)
-            else:
-                return self.estimator.fit_predict(final_input, y)
+            elif conforms_to(Self.E, FitPredictWeightRequestProvider):
+                comptime if W == Self.E.FitPredictWeight:
+                    var key = keys[index]
+                    if key:
+                        return self.estimator.fit_predict(
+                            final_input, y, sample_weight=rebind[Self.E.FitPredictWeight](metadata[key.value()]),
+                        )
+            return self.estimator.fit_predict(final_input, y)
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 

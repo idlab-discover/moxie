@@ -1,6 +1,10 @@
 """Dense DBSCAN, adapted from scikit-learn (BSD-3-Clause)."""
 import numojo as nm
 from std.math import isfinite
+from moxie.base import WeightedUnsupervisedEstimator
+from moxie.metadata_routing import (
+    FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie.cluster._base import Clusterer
 from moxie.cluster._contracts import Labels
 from moxie.neighbors._contracts import validate_matrix
@@ -50,16 +54,21 @@ struct DBSCANResult(Copyable, Movable):
     var labels: Labels
 
 
-struct DBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
+struct DBSCAN[dtype: DType = DType.float64](
+    Clusterer, WeightedUnsupervisedEstimator, FitPredictWeightRequestProvider, Copyable, Movable,
+):
     comptime Params = DBSCANParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = nm.NDArray[Self.dtype]
     comptime Labels = nm.NDArray[DType.int64]
+    comptime FitWeight = Self.Input
+    comptime FitPredictWeight = Self.Input
     var params: Self.Params
     var labels_: Self.Labels
     var core_sample_indices_: Self.Labels
     var components_: Self.Input
     var n_features_in_: Int
+    var _fit_request: SampleWeightRequest
 
     def __init__(out self, eps: Float64 = 0.5, *, min_samples: Int = 5,
                  metric: String = "euclidean", metric_params: Optional[Metric[Self.dtype]] = None,
@@ -71,6 +80,7 @@ struct DBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
         self.core_sample_indices_ = nm.zeros[DType.int64](nm.Shape(0))
         self.components_ = nm.zeros[Self.dtype](nm.Shape(0, 0))
         self.n_features_in_ = 0
+        self._fit_request = SampleWeightRequest()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self.params.copy()
@@ -96,10 +106,30 @@ struct DBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         result.params = self.params.copy()
+        result._fit_request = self._fit_request.copy()
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how parents route weights to fit and fit_predict."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        return self._fit_request.copy()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, sample_weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        *, ref[sample_weight_origin] sample_weight: Self.FitWeight,
+    ) raises -> ref[self] Self:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit(X, None, sample_weight=Optional[Self.Input](weights^))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         _ = self.fit(X, y, sample_weight=None)
@@ -182,6 +212,15 @@ struct DBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Labels:
         _ = self.fit(X, y)
         return self.labels_.copy()
+
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Self.FitPredictWeight,
+    ) raises -> Self.Labels:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit_predict(X, y, sample_weight=Optional[Self.Input](weights^))
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None, *, sample_weight: Optional[Self.Input]) raises -> Self.Labels:
         _ = self.fit(X, y, sample_weight=sample_weight)

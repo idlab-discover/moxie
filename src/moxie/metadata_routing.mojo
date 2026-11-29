@@ -5,6 +5,7 @@ from std.utils import Variant
 from moxie.base import (
     BaseEstimator,
     ConfigurableTransformOutput,
+    FitPredictor,
     FitTransformer,
     InverseTransformer,
     LabeledTransformer,
@@ -112,6 +113,18 @@ trait FitMetadataRequestProvider(BaseEstimator):
 
     def get_metadata_routing(self) -> SampleWeightRequest:
         """Return an independently owned snapshot of the fit request."""
+        ...
+
+
+trait FitPredictWeightRequestProvider(FitPredictor, FitMetadataRequestProvider):
+    """Accept sample weights in fit_predict under the same request as fit."""
+
+    comptime FitPredictWeight: Copyable & Deinitable
+
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Self.FitPredictWeight,
+    ) raises -> Self.Labels:
         ...
 
 

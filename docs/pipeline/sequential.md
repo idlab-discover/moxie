@@ -1007,19 +1007,26 @@ Training prefers the prefix's `fit_transform` and otherwise calls its
 also applies here, including when only the prefixes request weights.
 `fit_predict` delegates through `FitPredictor` and returns the final
 estimator's training labels directly. Use `metadata` to pass sample weights
-to requesting training prefixes, including prefixes inside nested pipelines.
+to requesting training prefixes and finals, including steps inside nested
+pipelines. A final implementing `FitPredictWeightRequestProvider` uses its
+`set_fit_request` setting for both `fit` and `fit_predict`.
 
 ```mojo
 var scaler = StandardScaler()
 _ = scaler.set_fit_request(sample_weight="scale_weight")
-var clusters = make_pipeline(scaler^, DBSCAN(eps=0.5))
-var labels = clusters.fit_predict(X, metadata={"scale_weight": weights})
+var dbscan = DBSCAN(eps=0.5)
+_ = dbscan.set_fit_request(sample_weight="cluster_weight")
+var clusters = make_pipeline(scaler^, dbscan^)
+var labels = clusters.fit_predict(
+    X, metadata={"scale_weight": scale_weights, "cluster_weight": cluster_weights},
+)
 ```
 
-The typed `Dict[String, Weight]` uses one weight type across the prefixes.
-An empty dictionary uses ordinary `fit_predict`. Unexpected keys and unset
-requests raise before any step fits.
-Terminal sample weights require a separate `fit_predict` request contract.
+Pass the dictionary to the outermost pipeline. `Dict[String, Weight]`
+uses a single weight type, determined by the first step that supports routing
+weights. Every supplied weight must match the type expected by the steps that
+consume it. An empty dictionary uses ordinary `fit_predict`. Unexpected keys
+and unset requests raise before any step fits.
 
 `fit_predict` also accepts `metadata: Dict[String, Bool]` for training
 prefixes that call `fit` followed by `transform`. For example, when a frozen
@@ -1126,8 +1133,9 @@ Use `--cluster-only` to run the clustering comparisons with just
 ## Current boundary
 
 This implementation exposes fit, final-step weighted fit, fit sample-weight
-routing, conditional fit_predict with prefix sample-weight and copy routing,
-predict, conditional transforms, final-step output selection and score, per-sample scores, decision and probability methods,
+routing, conditional `fit_predict` with sample weights for prefixes and the
+final step and with copy routing for prefixes, predict, conditional transforms,
+final-step output selection and score, per-sample scores, decision and probability methods,
 ordered class labels, feature names, input feature counts, configuration,
 typed step access, a typed `named_steps()` view, read-only slicing, length,
 cloning and the two factories. The following sklearn Pipeline

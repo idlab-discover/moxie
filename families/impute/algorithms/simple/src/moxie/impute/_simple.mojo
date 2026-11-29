@@ -9,6 +9,30 @@ from moxie.impute._plumbing import MissingValue, missing_mask, FeatureLayout, se
 from moxie.impute._indicator import MissingIndicator, _indicator_mask
 
 
+def _dropped_feature_warnings(
+    retained: List[Int], n_features: Int, names: Optional[List[String]], strategy: String,
+) -> List[FitWarning]:
+    var warnings = List[FitWarning]()
+    if len(retained) == n_features:
+        return warnings^
+    var dropped = List[String](capacity=n_features - len(retained))
+    var next_retained = 0
+    for j in range(n_features):
+        if next_retained < len(retained) and retained[next_retained] == j:
+            next_retained += 1
+        elif names:
+            dropped.append(names.value()[j].copy())
+        else:
+            dropped.append(String(j))
+    var columns = ", ".join(dropped)
+    warnings.append(FitWarning(
+        "UserWarning",
+        String(t"Skipping features without any observed values: [{columns}]. ")
+        + String(t"At least one non-missing value is needed for imputation with strategy='{strategy}'."),
+    ))
+    return warnings^
+
+
 trait ColumnStrategy(Copyable, Movable, Deinitable):
     def __init__(out self):
         ...
@@ -226,22 +250,7 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
             var next_indicator = MissingIndicator[Self.dtype](missing_values=self._params.missing_values, error_on_new=False)
             next_indicator.fit_mask(mask)
             indicator = next_indicator^
-        var warnings = List[FitWarning]()
-        if len(retained) < X.shape[1]:
-            var dropped = List[String](capacity=X.shape[1] - len(retained))
-            for j in range(X.shape[1]):
-                var value = statistics.unsafe_get(j)
-                if value != value:
-                    if names:
-                        dropped.append(names.value()[j].copy())
-                    else:
-                        dropped.append(String(j))
-            var columns = ", ".join(dropped)
-            warnings.append(FitWarning(
-                "UserWarning",
-                String(t"Skipping features without any observed values: [{columns}]. ")
-                + String(t"At least one non-missing value is needed for imputation with strategy='{strategy}'."),
-            ))
+        var warnings = _dropped_feature_warnings(retained, X.shape[1], names, strategy)
         self.statistics_ = statistics^
         self.indicator_ = indicator^
         self.n_features_in_ = X.shape[1]

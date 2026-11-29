@@ -67,8 +67,8 @@ raises a descriptive ValueError-prefixed Error in that case, rather than reading
 outside the result. Feature names likewise follow statistics validity, including
 NaN callback statistics even with keep_empty_features=True.
 
-Errors use Mojo Error with ValueError/NotFittedError prefixes. Numeric
-`SimpleImputer` and `IntegerSimpleImputer` record a `UserWarning` in
+Errors use Mojo Error with ValueError/NotFittedError prefixes.
+`SimpleImputer`, `IntegerSimpleImputer` and `StringSimpleImputer` record a `UserWarning` in
 `fit_warnings` when the fitted statistics cause columns to be dropped.
 The record lists the original zero-based indices or the names passed to
 `fit_named`, in column order. The native list uses comma-separated labels.
@@ -216,7 +216,8 @@ features and returns owned categorical columns in retained feature order.
 The output dictionaries are inferred from the imputed values for each call.
 The adapter takes an optional Float64 array target and ignores it.
 An all-missing training column dropped by the string imputer is reflected in
-the output width and feature names. The reference also emits a `UserWarning`.
+the output width and feature names. Read the fit diagnostic with
+`get_fit_warnings()`, which returns an owned snapshot with original column indices.
 `add_indicator=True` raises at fit because this output type can only carry string
 categories. Use `StringSimpleImputer` with `StringMatrix` for separate Boolean
 indicators. The stage appears as `simpleimputer` in `make_pipeline`.

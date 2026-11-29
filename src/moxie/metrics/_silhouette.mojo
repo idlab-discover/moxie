@@ -60,9 +60,12 @@ def _requested_size(sample_size: Optional[Int]) raises -> Int:
     return size
 
 
-def _silhouette_samples[dtype: DType](
-    X: NDArray[dtype], partition: _Partition, metric: Metric[dtype],
-    order: List[Int],
+def _silhouette_samples[
+    dtype: DType,
+    MetricFn: def(NDArray[dtype], NDArray[dtype], Int, Int) raises -> Float64,
+](
+    X: NDArray[dtype], partition: _Partition, order: List[Int], metric: MetricFn,
+    *, precomputed: Bool = False,
 ) raises -> NDArray[DType.float64]:
     var samples = len(order)
     var selected_clusters = List[Int](length=partition.counts.size, fill=-1)
@@ -80,7 +83,6 @@ def _silhouette_samples[dtype: DType](
     if len(counts) < 2 or len(counts) >= samples:
         raise Error("ValueError: expected between 2 and n_samples - 1 clusters")
 
-    var precomputed = metric.name == "precomputed"
     if precomputed:
         # The reference accepts a floating diagonal within 100 machine epsilons.
         comptime tolerance = (
@@ -99,14 +101,8 @@ def _silhouette_samples[dtype: DType](
             sums[cluster] = 0.0
         for j in range(samples):
             var column = order[j]
-            if precomputed:
-                var distance = at(X, row, column)
-                if distance < 0:
-                    raise Error("ValueError: precomputed distances must be nonnegative")
-                sums[assignments[j]] += distance
-            elif i != j:
-                # Self-distance is zero even for zero feature vectors under cosine.
-                sums[assignments[j]] += metric.distance(X, row, X, column)
+            var distance = metric(X, X, row, column)
+            sums[assignments[j]] += distance
 
         var own = assignments[i]
         if counts[own] == 1:
@@ -124,6 +120,25 @@ def _silhouette_samples[dtype: DType](
     return result^
 
 
+def _named_silhouette_samples[dtype: DType](
+    X: NDArray[dtype], partition: _Partition, metric: Metric[dtype], order: List[Int],
+) raises -> NDArray[DType.float64]:
+    var precomputed = metric.name == "precomputed"
+
+    def distance(
+        left: NDArray[dtype], right: NDArray[dtype], row: Int, column: Int,
+    ) raises {imm precomputed, imm metric} -> Float64:
+        if precomputed:
+            var value = at(left, row, column)
+            if value < 0:
+                raise Error("ValueError: precomputed distances must be nonnegative")
+            return value
+        # Self-distance is zero even for zero feature vectors under cosine.
+        return 0.0 if row == column else metric.distance(left, row, right, column)
+
+    return _silhouette_samples(X, partition, order, distance, precomputed=precomputed)
+
+
 def silhouette_samples[dtype: DType](
     X: NDArray[dtype], labels: Some[Movable], *,
     metric: String = "euclidean", p: Optional[Float64] = None,
@@ -131,7 +146,18 @@ def silhouette_samples[dtype: DType](
     """Return one silhouette coefficient per row, in input order."""
     var distance = _silhouette_metric[dtype](metric, p)
     var partition = _silhouette_partition(X, labels, distance.name == "precomputed")
-    return _silhouette_samples(X, partition, distance, List[Int](range(X.shape[0])))
+    return _named_silhouette_samples(X, partition, distance, List[Int](range(X.shape[0])))
+
+
+def silhouette_samples[
+    dtype: DType,
+    MetricFn: def(NDArray[dtype], NDArray[dtype], Int, Int) raises -> Float64,
+](
+    X: NDArray[dtype], labels: Some[Movable], *, metric: MetricFn,
+) raises -> NDArray[DType.float64]:
+    """Use a native symmetric distance callback for the per-row coefficients."""
+    var partition = _silhouette_partition(X, labels, False)
+    return _silhouette_samples(X, partition, List[Int](range(X.shape[0])), metric)
 
 
 def _mean_silhouette(values: NDArray[DType.float64]) raises -> Float64:
@@ -159,7 +185,7 @@ def silhouette_score[dtype: DType](
     var order: List[Int]
     with check_random_state(random_state) as rng:
         order = _sample_order(X.shape[0], requested, rng[])
-    return _mean_silhouette(_silhouette_samples(X, partition, distance, order))
+    return _mean_silhouette(_named_silhouette_samples(X, partition, distance, order))
 
 
 def silhouette_score[dtype: DType](
@@ -175,4 +201,43 @@ def silhouette_score[dtype: DType](
     var distance = _silhouette_metric[dtype](metric, p)
     var partition = _silhouette_partition(X, labels, distance.name == "precomputed")
     var order = _sample_order(X.shape[0], requested, random_state)
-    return _mean_silhouette(_silhouette_samples(X, partition, distance, order))
+    return _mean_silhouette(_named_silhouette_samples(X, partition, distance, order))
+
+
+def silhouette_score[
+    dtype: DType,
+    MetricFn: def(NDArray[dtype], NDArray[dtype], Int, Int) raises -> Float64,
+](
+    X: NDArray[dtype], labels: Some[Movable], *, metric: MetricFn,
+    sample_size: Optional[Int] = None, random_state: Optional[Int] = None,
+) raises -> Float64:
+    """Use a native symmetric distance callback, optionally on a seeded subset."""
+    var seed = random_state.or_else(0)
+    if seed < 0 or seed > 0xFFFF_FFFF:
+        raise Error("ValueError: random_state must be in [0, 2**32 - 1]")
+    var requested = _requested_size(sample_size)
+    if requested == 0:
+        return _mean_silhouette(silhouette_samples(X, labels, metric=metric))
+
+    var partition = _silhouette_partition(X, labels, False)
+    var order: List[Int]
+    with check_random_state(random_state) as rng:
+        order = _sample_order(X.shape[0], requested, rng[])
+    return _mean_silhouette(_silhouette_samples(X, partition, order, metric))
+
+
+def silhouette_score[
+    dtype: DType,
+    MetricFn: def(NDArray[dtype], NDArray[dtype], Int, Int) raises -> Float64,
+](
+    X: NDArray[dtype], labels: Some[Movable], *, metric: MetricFn,
+    mut random_state: RandomState, sample_size: Optional[Int] = None,
+) raises -> Float64:
+    """Use a native symmetric distance callback and borrow the sampling stream."""
+    var requested = _requested_size(sample_size)
+    if requested == 0:
+        return _mean_silhouette(silhouette_samples(X, labels, metric=metric))
+
+    var partition = _silhouette_partition(X, labels, False)
+    var order = _sample_order(X.shape[0], requested, random_state)
+    return _mean_silhouette(_silhouette_samples(X, partition, order, metric))

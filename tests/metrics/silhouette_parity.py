@@ -38,6 +38,12 @@ def main():
         "float32_diagonal": (asymmetric, [0, 0, 1], precomputed),
         "float64_diagonal": (perturbed, [0, 0, 1], precomputed),
     })
+
+    def callback(a, b):
+        return 2.5 * abs(float(a[0]) - float(b[0])) + abs(float(a[1]) - float(b[1])) + 0.25
+
+    callback_X, callback_y, _ = fixtures["float32_strided"]
+    fixtures["callback"] = (callback_X, callback_y, {"metric": callback})
     comparisons = 0
     for name, (features, labels, kw) in fixtures.items():
         expected_samples = silhouette_samples(features, labels, **kw)
@@ -64,6 +70,31 @@ def main():
         np.testing.assert_allclose(actual.pop(name), expected, rtol=1e-13, atol=1e-13,
                                    err_msg=name)
         comparisons += len(expected)
+
+    callback_stream = np.random.RandomState(42)
+    callback_seeded = silhouette_score(
+        callback_X, callback_y, metric=callback, sample_size=5, random_state=42,
+    )
+    callback_borrowed = [
+        silhouette_score(callback_X, callback_y, metric=callback, sample_size=5,
+                         random_state=callback_stream)
+        for _ in range(2)
+    ]
+    for name, expected in (
+        ("callback_seeded", [callback_seeded]), ("callback_borrowed", callback_borrowed),
+    ):
+        np.testing.assert_allclose(actual.pop(name), expected, rtol=2e-6, atol=2e-6,
+                                   err_msg=name)
+        comparisons += len(expected)
+
+    def fail(a, b):
+        raise RuntimeError("custom silhouette error")
+
+    with np.testing.assert_raises(RuntimeError):
+        silhouette_samples(callback_X, callback_y, metric=fail)
+    with np.testing.assert_raises(ValueError):
+        silhouette_score(callback_X, callback_y, metric=fail, sample_size=2, random_state=42)
+    assert actual.pop("callback_errors") == [2]
 
     bad_diagonal = distance.copy()
     bad_diagonal[0, 0] = 1
@@ -93,7 +124,7 @@ def main():
     expected = silhouette_cv_scores()
     cv_score = native_output(args.scorer)["cv_silhouette"]
     np.testing.assert_allclose(cv_score, expected, rtol=1e-13, atol=1e-13)
-    print(f"Silhouette parity: {comparisons} values, {len(invalid)} shared error cases, "
+    print(f"Silhouette parity: {comparisons} values, {len(invalid) + 2} shared error cases, "
           f"3 native input checks, and {len(expected)} CV scores ({REVISION})")
 
 

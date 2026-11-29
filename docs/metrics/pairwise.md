@@ -54,6 +54,33 @@ without allocating a feature-sized temporary for each pair. Mixed input
 dtypes are promoted to Float64 and materialize the operands that need
 conversion.
 
+### Custom distances
+
+Pass a native function or closure as `metric` to `pairwise_distances`.
+The callback borrows the original rank-two arrays and receives the row
+index in each array. It returns one Float64 distance. Use captures for
+extra parameters. Each input must be finite and nonempty. The callback
+can define how to compare rows with different feature counts.
+
+```mojo
+from moxie.metrics import pairwise_distances
+from numojo import Item, NDArray
+
+def first_feature_distance(
+    X: NDArray[DType.float64], Y: NDArray[DType.float64], i: Int, j: Int,
+) raises -> Float64:
+    return abs(X[Item(i, 0)] - Y[Item(j, 0)])
+
+def distances(X: NDArray[DType.float64]) raises -> NDArray[DType.float64]:
+    return pairwise_distances(X, metric=first_feature_distance)
+```
+
+For a self-comparison (omitted `Y` or the same array passed twice), the
+result mirrors the computed upper triangle and uses the callback's own
+diagonal values. Distinct arrays evaluate the full rectangular product.
+Callback errors propagate. Results are owned Float64 arrays even when
+scikit-learn would choose Float32 from the input dtype.
+
 ## Matching-row distances
 
 `paired_distances(X, Y, metric="euclidean")` returns an owned rank-one
@@ -167,7 +194,9 @@ python tests/metrics/pairwise_distances_parity.py builds/metrics/pairwise/pairwi
 The comparator verifies the oracle at revision
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. It checks shape, dtype,
 rectangular and self-comparisons, reversed strides, mixed dtypes, missing
-values, and invalid inputs. The paired cases additionally cover matching
+values, and invalid inputs. Custom distance cases cover captured parameters,
+different feature counts, diagonal values, and callback error propagation.
+The paired cases additionally cover matching
 rows, dtype promotion, callback capture and self-comparisons, and cosine
 with zero and near-zero rows. Float32 comparisons allow absolute and
 relative error of `2e-6` for intermediate rounding. The Float64 cases use

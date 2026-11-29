@@ -31,6 +31,44 @@ def _emit[dtype: DType](name: String, values: NDArray[dtype]) raises:
     print(line)
 
 
+def _test_callable() raises:
+    var X = _matrix[DType.float32]([[1, 2], [3, 4], [5, 6]])
+    var reversed = X.view_with_layout(Shape(3, 2), NDArrayStrides(-2, -1), offset=5)
+    var Y = _matrix[DType.int32]([[7], [8]])
+    var offset: Float64 = 0.25
+
+    def cross(
+        A: NDArray[DType.float32], B: NDArray[DType.int32], i: Int, j: Int,
+    ) raises {imm offset} -> Float64:
+        return offset + Float64(A[Item(i, 1)]) * Float64(B[Item(j, 0)])
+
+    _emit("distance_callback_cross", pairwise_distances(reversed, Y, metric=cross))
+
+    def directional(
+        A: NDArray[DType.float32], B: NDArray[DType.float32], i: Int, j: Int,
+    ) raises -> Float64:
+        return Float64(A[Item(i, 0)]) + 2 * Float64(B[Item(j, 0)])
+
+    _emit("distance_callback_self", pairwise_distances(reversed, metric=directional))
+    _emit("distance_callback_same", pairwise_distances(reversed, reversed, metric=directional))
+    _emit("distance_callback_copy", pairwise_distances(reversed, reversed.copy(), metric=directional))
+
+    def fail(
+        A: NDArray[DType.float32], B: NDArray[DType.float32], i: Int, j: Int,
+    ) raises -> Float64:
+        raise Error("custom distance error")
+
+    with assert_raises(contains="custom distance error"):
+        _ = pairwise_distances(reversed, metric=fail)
+    with assert_raises(contains="ValueError:"):
+        _ = pairwise_distances(
+            _matrix[DType.float32]([[nan[DType.float64]()]]), metric=fail,
+        )
+    with assert_raises(contains="ValueError:"):
+        _ = pairwise_distances(reversed, zeros[DType.float32](Shape(0, 2)), metric=fail)
+    print("distance_callback_error_checks", 3)
+
+
 def _test_paired() raises:
     var X = _matrix[DType.float32]([[0, 0], [1, -2], [3, 5], [1e-8, -1e-8]])
     var Y = _matrix[DType.float32]([[0, 0], [-1, 2], [0, 0], [4, -2]])
@@ -90,6 +128,7 @@ def _test_paired() raises:
 
 
 def main() raises:
+    _test_callable()
     var X = _matrix[DType.float64]([[0, 0], [1, -2], [3, 5], [-4, 1]])
     var Y = _matrix[DType.int32]([[1, 0], [2, 2], [-1, -3]])
     for metric in [

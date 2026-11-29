@@ -298,7 +298,8 @@ calibration accepts columns with frozen estimators and for string temperature
 scaling. The pinned scikit-learn comparisons use vectors for these cases.
 Its pooled cross-validation path can misinterpret a target column and its
 initial temperature encoding only recognizes string vectors. Mojo emits no
-Python column-conversion warning. The model-selection adapters take vectors.
+Python column-conversion warning. The model-selection adapters accept these
+same target shapes, with rank-one out-of-fold predictions.
 
 ```mojo
 from moxie.calibration import CalibratedNumericClassifierCV, make_numeric_calibrator
@@ -662,7 +663,7 @@ uses five stratified folds. Supply a splitter or materialized splits to
 override them. The prediction adapter returns Float64 labels in input row
 order and supports `method="predict"`.
 
-For rank-one string labels, construct `CalibratedStringCVAdapter(model)`
+For string vectors or single-column targets, construct `CalibratedStringCVAdapter(model)`
 from a `CalibratedStringClassifierCV`. Its predictions are a `StringTarget`
 in input row order. Pass the fit weights as `metadata`, using the same keys
 as for the Float64 adapter.
@@ -677,8 +678,8 @@ var string_labels = cross_val_predict[type_of(string_adapter)](
 ```
 
 The string adapter uses five stratified folds by default. When supplying a
-custom stratified splitter, pass `split_target=encode_prediction_target(string_y)`
-from `moxie.model_selection` so the splitter can consume its typed class codes.
+custom stratified splitter, pass `split_target=string_adapter.split_target(string_y)`
+so the splitter receives rank-one class codes for either target shape.
 The prediction call accepts only fit metadata keys. Callers with an already
 resolved dictionary can pass it using `fit_metadata`.
 
@@ -688,8 +689,14 @@ the same `metadata` argument as the Float64 adapter. Each fold fits and
 scores with the model's original target type. Out-of-fold predictions
 are a rank-one `NDArray` with the calibrator's label dtype, including when
 the model takes List targets. Int64 labels retain their full precision.
-The adapter defaults to five stratified folds. With an explicit stratified
-splitter, pass `split_target=adapter.split_target(numeric_y)`.
+The adapter defaults to five stratified folds. When passing a splitter that
+expects rank-one class codes, use `split_target=adapter.split_target(numeric_y)`.
+Pass these codes for explicit splitters with Int64 column targets as well,
+since model selection would otherwise pass the Int64 array directly to the
+splitter. The Float64 adapter exposes the same method. All three adapters
+accept a vector or a single-column target of shape `(n_samples, 1)` for
+prediction, scoring, curves and search. The native numeric adapter also
+accepts its estimator's List target type.
 
 For Float32 feature arrays, pass the array alongside the calibrator when
 constructing the adapter, for example `CalibratedCVAdapter(model, X)`. The

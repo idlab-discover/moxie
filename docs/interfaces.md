@@ -145,8 +145,15 @@ weights resolved by `route(metadata)`.
 `PartialFitMetadataRequestProvider.get_partial_fit_request()` returns an owned
 `SampleWeightRequest` for incremental updates. Parents can resolve it with
 the same `route(metadata)` method and forward the value using
-`WeightedIncrementalClassifier`. The caller supplies the class declaration
-through the typed `classes` argument.
+`WeightedIncrementalClassifier`.
+
+`PartialFitClassesRequestProvider.get_partial_fit_classes_request()` returns an
+owned `ClassesRequest` with the same request states and `route(metadata)`
+interface. Its standard key is `classes`. A parent resolves the class
+declaration in the child's `Classes` type and forwards it to the child's
+`partial_fit`. Mojo dictionaries have a single value type, so a parent can
+resolve classes and weights from separate typed dictionaries. A caller can
+also pass `classes` explicitly to a direct estimator call.
 
 ## Estimator tags
 

@@ -1,4 +1,4 @@
-"""Compare the native Naive Bayes sample-weight requests with pinned sklearn."""
+"""Compare the native Naive Bayes classes and sample-weight requests with pinned sklearn."""
 
 import inspect
 from pathlib import Path
@@ -45,20 +45,25 @@ with config_context(enable_metadata_routing=True):
         for method in ("fit", "partial_fit", "score"):
             assert getattr(initial, method).requests["sample_weight"] is None
 
+        assert initial.partial_fit.requests["classes"] is None
         model.set_fit_request(sample_weight="training")
-        model.set_partial_fit_request(sample_weight="sample_weight")
+        model.set_partial_fit_request(classes="class_set", sample_weight="sample_weight")
         model.set_score_request(sample_weight=False)
         model.set_fit_request()
+        model.set_partial_fit_request()
         cloned = base.clone(model)
         assert repr(cloned.get_metadata_routing()) == repr(model.get_metadata_routing())
         parent = routing.MetadataRouter(owner="test").add(method_mapping=mapping, child=cloned)
         fit = parent.route_params(caller="fit", params={"training": training}).child.fit
         update = parent.route_params(
-            caller="partial_fit", params={"sample_weight": weight},
+            caller="partial_fit", params={"sample_weight": weight, "class_set": [1, 0]},
         ).child.partial_fit
         score = parent.route_params(caller="score", params={"sample_weight": weight}).child.score
-        assert set(fit) == set(update) == {"sample_weight"}
+        assert set(fit) == {"sample_weight"}
+        assert set(update) == {"sample_weight", "classes"}
         assert not score
+        first_update = base.clone(cloned).partial_fit(X, y, **update)
+        np.testing.assert_array_equal(first_update.classes_, [0, 1])
         cloned.fit(X, y, **fit)
         fitted_count = cloned.class_count_[0]
         fitted_score = cloned.score(X, scoring_y, **score)
@@ -67,7 +72,7 @@ with config_context(enable_metadata_routing=True):
         assert cloned.class_count_[0] == 9.0
         np.testing.assert_allclose(
             actual.pop(name),
-            [fitted_count, cloned.class_count_[0], fitted_score, direct_score],
+            [fitted_count, cloned.class_count_[0], fitted_score, direct_score, first_update.class_count_[0]],
             rtol=0,
             atol=1e-15,
             err_msg=name,

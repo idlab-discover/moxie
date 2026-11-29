@@ -4,8 +4,9 @@ import numojo as nm
 from numax.core.libm import exp as _libm_exp, log as _libm_log
 from moxie.base import IncrementalClassifier, LogProbabilityPredictor
 from moxie.metadata_routing import (
-    FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
-    PartialFitMetadataRequestProvider, SampleWeightRequest,
+    ClassesRequest, ClassesUpdate, FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
+    PartialFitClassesRequestProvider, PartialFitMetadataRequestProvider,
+    SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie.warnings import FitWarning
 
@@ -20,8 +21,9 @@ trait NaiveBayesClassifier(IncrementalClassifier, LogProbabilityPredictor):
 
 trait NaiveBayesMetadataRequestProvider(
     FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider,
+    PartialFitClassesRequestProvider,
 ):
-    """Expose fit, score, and incremental sample-weight requests."""
+    """Expose fit and score weight requests and both incremental requests."""
 
     pass
 
@@ -29,10 +31,20 @@ trait NaiveBayesMetadataRequestProvider(
 struct _NaiveBayesMetadata(Copyable, Movable):
     var fit_score: FitScoreMetadataRequest
     var partial_fit: SampleWeightRequest
+    var classes: ClassesRequest
 
     def __init__(out self):
         self.fit_score = FitScoreMetadataRequest(SampleWeightRequest(), SampleWeightRequest())
         self.partial_fit = SampleWeightRequest()
+        self.classes = ClassesRequest()
+
+    def set_partial_fit(
+        mut self, classes: ClassesUpdate, sample_weight: SampleWeightUpdate,
+    ) raises:
+        var class_request = self.classes.copy()
+        class_request.set(classes)
+        self.partial_fit.set(sample_weight)
+        self.classes = class_request^
 
 
 comptime _Matrix = List[List[Float64]]

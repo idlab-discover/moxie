@@ -154,9 +154,8 @@ domain and owns its arrays independently, so the model can predict and resume
 `partial_fit` immediately. Float payloads retain their original bit patterns,
 including nonfinite moments produced by arithmetic overflow. Unfitted archives
 preserve configuration and retain the usual fitted-state checks.
-Named fitted models use schema version 3, which preserves feature names and
-any sample-weight requests. Unnamed models retain schema version 1 or 2
-according to their request settings.
+The [family archive rules](../family.md#sample-weight-requests) cover request
+settings, feature names, and signed-weight state.
 
 The focused test in `tests/naive_bayes/test_serialization.mojo` covers native
 files, malformed state and independent updates. Run

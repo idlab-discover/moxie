@@ -181,9 +181,12 @@ The callback type is
 `def(NDArray[dtype], Int, NDArray[dtype], Int) thin raises -> Float64`.
 The two integers select rows in the corresponding borrowed arrays. The
 callback can use their strides to read features without making row copies.
-Supply a pure, symmetric distance that returns finite nonnegative values.
-Exact t-SNE mirrors the upper triangle and evaluates the diagonal. Barnes–Hut
-queries only distinct rows through the bounded neighbor search and stores the
+Supply a pure callback that returns finite nonnegative values. Exact t-SNE
+evaluates the diagonal. With one worker it mirrors the upper triangle.
+With multiple workers it evaluates both directions, matching sklearn's
+parallel cross-queries. Use a symmetric distance for results independent of
+the worker count. Barnes–Hut expects a symmetric distance, queries only
+distinct rows through the bounded neighbor search and stores the
 selected distances in the input dtype before squaring. Native callbacks have
 a fixed signature and use the typed parameter record in place of Python
 callables and keyword dictionaries.
@@ -296,6 +299,10 @@ The tests also exercise sklearn's BallTree rejection on narrow inputs.
 Exact worker checks compare both input dtypes against pinned sklearn's
 pairwise calculation and fitted model, including a bit-for-bit Float32
 Canberra fixture that changes rounding when multiple jobs are requested.
+Exact callable checks compare squared distance matrices bit for bit for
+an asymmetric callback with a nonzero diagonal, for both dtypes and one
+or two workers. Fits allow absolute errors of `1e-6` in KL and `2e-5` in
+coordinates for optimizer rounding.
 Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned
 rows around the normalization cutoff, with zero and opposite rows, and
 compare fits in both input dtypes with one or two workers.

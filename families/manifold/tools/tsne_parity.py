@@ -271,6 +271,37 @@ def pairwise_worker_checks(reference):
             np.testing.assert_allclose(got, expected, atol=2e-5, rtol=0)
 
 
+def ordered_callable_checks(reference):
+    def ordered_distance(left, right):
+        return weighted_distance(left, right) + 1 + float(left[0]) * 0.25
+
+    rng = np.random.RandomState(99)
+    X = rng.randint(-12, 13, size=(17, 5)) / 8
+    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    for dtype in (np.float32, np.float64):
+        data = X.astype(dtype)
+        for jobs in (1, 2):
+            expected = reference.pairwise_distances(data, metric=ordered_distance, n_jobs=jobs)
+            assert np.array_equal(expected, expected.T) == (jobs == 1)
+            assert np.all(expected.diagonal() > 0)
+            got = np.fromstring(native(
+                "parallel_distances", data.dtype, matrix("X", data), "ordered_callable", jobs,
+            ), sep="\n", dtype=np.float32).reshape(expected.shape)
+            np.testing.assert_array_equal(got, (expected ** 2).astype(np.float32))
+            model = reference.TSNE(
+                method="exact", metric=ordered_distance, n_jobs=jobs, init=init.copy(),
+                perplexity=4, max_iter=275, early_exaggeration=1.0, learning_rate=2.0,
+                min_grad_norm=0, random_state=0,
+            )
+            coordinates = model.fit_transform(data)
+            iteration, kl, rate, features, got = native_fit(
+                data, init, metric="ordered_callable", max_iter=275, n_jobs=jobs,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
+            np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
+
+
 def exact_cosine_checks(reference):
     rng = np.random.RandomState(86)
     for dtype in (np.float32, np.float64):
@@ -828,11 +859,13 @@ def main():
     pinned_pairwise = imported("sklearn.metrics._moxie_tsne_pairwise", source("sklearn/metrics/pairwise.py"))
     with patch.object(reference, "pairwise_distances", pinned_pairwise.pairwise_distances):
         pairwise_worker_checks(reference)
+        ordered_callable_checks(reference)
         exact_cosine_checks(reference)
         squared_l2_checks(reference)
         norm_checks = l2_norm_cache_checks(reference)
         nan_euclidean_option_checks(reference)
     print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
+    print("PASS: 4 exact ordered callable distance matrices and 4 fits")
     print("PASS: 4 exact cosine distance matrices and 4 fits with tiny and zero rows")
     print("PASS: 8 exact l2 squared-option distance matrices and 8 fits")
     print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")

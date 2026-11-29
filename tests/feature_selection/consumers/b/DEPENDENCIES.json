@@ -409,6 +409,12 @@
         "moxie.metrics._classification": {
           "file": "src/moxie/metrics/_classification.mojo"
         },
+        "moxie.metrics._clustering": {
+          "file": "src/moxie/metrics/_clustering.mojo"
+        },
+        "moxie.metrics._clustering_information": {
+          "file": "src/moxie/metrics/_clustering_information.mojo"
+        },
         "moxie.metrics._confusion": {
           "file": "src/moxie/metrics/_confusion.mojo"
         },

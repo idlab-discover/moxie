@@ -13,7 +13,12 @@ from moxie._feature_metadata import InputFeatureCount
 from moxie._random import check_random_state
 from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.metrics._brier import brier_score_loss, d2_brier_score
-from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
+from moxie.metrics._clustering import adjusted_rand_score, fowlkes_mallows_score, rand_score
+from moxie.metrics._clustering_information import (
+    adjusted_mutual_info_score, completeness_score, homogeneity_score,
+    mutual_info_score, normalized_mutual_info_score, v_measure_score,
+)
+from moxie.metrics._confusion import balanced_accuracy_score, class_likelihood_ratios, matthews_corrcoef
 from moxie.metrics._log_loss import d2_log_loss_score, log_loss
 from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.metrics._ranking import average_precision_score, roc_auc_score, top_k_accuracy_score
@@ -83,6 +88,7 @@ struct LogisticRegressionCVParams(Copyable, Movable):
                 name in ("accuracy", "balanced_accuracy", "matthews_corrcoef")
                 or _is_ranking_scorer(name)
                 or _is_probability_loss_scorer(name)
+                or _is_unweighted_scorer(name)
                 or _averaged_label_metric(name)
             ):
                 return name.copy()
@@ -232,7 +238,7 @@ def _fold_path[dtype: DType, label_dtype: DType](
     var ranking = _is_ranking_scorer(scoring)
     var probability_loss = _is_probability_loss_scorer(scoring)
     var test_weights = Optional[NDArray[DType.float64]](None)
-    if weighted or not ranking:
+    if not _is_unweighted_scorer(scoring) and (weighted or not ranking):
         test_weights = select_rows(weights, split.test)
     var score_labels = Optional[List[Int]](None)
     var score_targets = List[Int]()
@@ -479,6 +485,8 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
     def _fit(mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.Input]) raises:
         ref params = self._params
         var scoring = params._scoring_name()
+        if (sample_weight or params.class_weight) and _is_unweighted_scorer(scoring):
+            raise Error(t"TypeError: scorer '{scoring}' does not accept sample_weight")
         if params.solver not in ("lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear", "sag", "saga"):
             raise Error(String("NotImplementedError: LogisticRegressionCV solver ", params.solver))
         if not (params.tol >= 0 and isfinite(params.tol)) or params.max_iter < 0:
@@ -695,6 +703,8 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
     ) raises -> Float64:
         self._check_fitted()
         var scoring = self._params._scoring_name()
+        if sample_weight and _is_unweighted_scorer(scoring):
+            raise Error(t"TypeError: scorer '{scoring}' does not accept sample_weight")
         if y.ndim != 1 and (y.ndim != 2 or y.shape[1] != 1):
             raise Error("ValueError: LogisticRegressionCV requires one class label per sample")
         _check_numeric_labels(y)
@@ -795,6 +805,42 @@ def _ranking_score[dtype: DType](
     )
 
 
+def _is_unweighted_scorer(scoring: String) -> Bool:
+    return scoring in (
+        "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
+        "adjusted_rand_score", "rand_score", "fowlkes_mallows_score",
+        "homogeneity_score", "completeness_score", "v_measure_score",
+        "mutual_info_score", "adjusted_mutual_info_score", "normalized_mutual_info_score",
+    )
+
+
+def _unweighted_label_score(scoring: String, truth: List[Int], estimates: List[Int]) raises -> Float64:
+    if scoring in ("positive_likelihood_ratio", "neg_negative_likelihood_ratio"):
+        var positive, negative = class_likelihood_ratios(
+            truth, estimates, replace_undefined_by=(Float64(1), Float64(1)),
+        )
+        return positive if scoring == "positive_likelihood_ratio" else -negative
+    if scoring == "adjusted_rand_score":
+        return adjusted_rand_score(truth, estimates)
+    if scoring == "rand_score":
+        return rand_score(truth, estimates)
+    if scoring == "fowlkes_mallows_score":
+        return fowlkes_mallows_score(truth, estimates)
+    if scoring == "homogeneity_score":
+        return homogeneity_score(truth, estimates)
+    if scoring == "completeness_score":
+        return completeness_score(truth, estimates)
+    if scoring == "v_measure_score":
+        return v_measure_score(truth, estimates)
+    if scoring == "mutual_info_score":
+        return mutual_info_score(truth, estimates)
+    if scoring == "adjusted_mutual_info_score":
+        return adjusted_mutual_info_score(truth, estimates)
+    if scoring == "normalized_mutual_info_score":
+        return normalized_mutual_info_score(truth, estimates)
+    raise Error(t"ValueError: unsupported LogisticRegressionCV scorer '{scoring}'")
+
+
 def _averaged_label_metric(scoring: String) -> Optional[Tuple[String, String]]:
     var parts = scoring.split("_")
     if len(parts) == 0 or len(parts) > 2:
@@ -824,6 +870,8 @@ def _label_score[label_dtype: DType](
         return balanced_accuracy_score(truth, estimates, sample_weight=weights)
     if scoring == "matthews_corrcoef":
         return matthews_corrcoef(truth, estimates, sample_weight=weights)
+    if _is_unweighted_scorer(scoring):
+        return _unweighted_label_score(scoring, truth, estimates)
 
     var averaged = _averaged_label_metric(scoring)
     var metric, average = averaged.take()

@@ -138,6 +138,24 @@ and requires every class to be represented. For binary fits, top-two
 accuracy is always 1 with a nonzero weight total and emits an
 `UndefinedMetricWarning` on stderr. Both ranking scorers accept sample weights.
 
+Use `"positive_likelihood_ratio"` and `"neg_negative_likelihood_ratio"` for
+binary targets. The ratios use the sorted labels observed across the targets
+and predictions. When there are no false positives, the positive scorer uses
+`1.0`. When there are no true negatives, the negative scorer uses `-1.0`.
+The native metric reports the corresponding warnings on stderr and requires
+two observed labels. Fit rejects nonfinite validation scores.
+
+The partition scorers are `"adjusted_rand_score"`, `"rand_score"`,
+`"fowlkes_mallows_score"`, `"homogeneity_score"`, `"completeness_score"`,
+`"v_measure_score"`, `"mutual_info_score"`,
+`"adjusted_mutual_info_score"`, and `"normalized_mutual_info_score"`.
+They compare target and predicted groupings and accept folds with missing
+classes. Use one-dimensional targets or one-column target matrices.
+
+The likelihood-ratio and partition scorers raise if fit receives
+`sample_weight` or `class_weight`, since both produce validation weights in
+the reference. Public `score` also rejects `sample_weight`.
+
 The default `refit=True` selects the first
 maximum of summed fold scores. Warm-start solvers average that candidate's
 parameters across folds to initialize the full-data refit. Ties follow the
@@ -186,7 +204,7 @@ selected value repeated for multiclass fits. An omitted grid gives
 selected ratio of `None` after a refit and `0.0` when averaging folds,
 matching the pinned legacy behavior.
 
-Other named scorers and custom scorers remain open.
+Regression-metric scorer names and custom scorers remain open.
 
 ## Validation
 
@@ -227,6 +245,9 @@ exercise binary label 1 in both class positions, single-class binary
 validation, and missing multiclass fold labels. Probability-loss cases cover
 binary and multiclass targets, effective fit weights, weighted public scores,
 refit and fold averaging, and validation folds that omit fitted classes.
+Likelihood-ratio and partition comparisons cover signed labels, refit and
+fold averaging, and rejection of sample and class weights. Partition cases
+also include a test fold containing just one class.
 Score comparisons use absolute
 tolerances of 3e-7 for Float32 and 3e-12 for Float64. Probability-loss
 comparisons use 2e-6 for Float32 and 2e-8 for Float64 to account for differences

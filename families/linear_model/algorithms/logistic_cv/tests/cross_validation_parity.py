@@ -25,6 +25,8 @@ OPTIMIZE = "sklearn/utils/optimize.py"
 EXTMATH = "sklearn/utils/extmath.py"
 SPLIT = "sklearn/model_selection/_split.py"
 CLASSIFICATION = "sklearn/metrics/_classification.py"
+PARTITION = "sklearn/metrics/cluster/_supervised.py"
+EXPECTED_MI = "sklearn/metrics/cluster/_expected_mutual_info_fast.pyx"
 RANKING = "sklearn/metrics/_ranking.py"
 METRICS_BASE = "sklearn/metrics/_base.py"
 ENCODE = "sklearn/utils/_encode.py"
@@ -37,11 +39,18 @@ LABEL_AVERAGES = ("macro", "micro", "weighted")
 QUALIFIED_LABEL_SCORERS = {f"{metric}_{average}" for metric in LABEL_METRICS for average in LABEL_AVERAGES}
 PROBABILITY_SCORERS = ("neg_log_loss", "neg_brier_score", "d2_log_loss_score", "d2_brier_score")
 
+LIKELIHOOD_SCORERS = ("positive_likelihood_ratio", "neg_negative_likelihood_ratio")
+PARTITION_SCORERS = (
+    "adjusted_rand_score", "rand_score", "fowlkes_mallows_score",
+    "homogeneity_score", "completeness_score", "v_measure_score",
+    "mutual_info_score", "adjusted_mutual_info_score", "normalized_mutual_info_score",
+)
+
 
 def oracle(sag_folder):
     hashes = verify_reference([
         LOGISTIC, LOSS, NEWTON, OPTIMIZE, EXTMATH, SPLIT, CLASSIFICATION, SCORER, RESPONSE,
-        RANKING, METRICS_BASE, ENCODE,
+        RANKING, METRICS_BASE, ENCODE, PARTITION, EXPECTED_MI,
         *LIBLINEAR_SOURCES, *SAG_SOURCES,
         "sklearn/linear_model/_base.py", "sklearn/utils/_random.pxd",
         "sklearn/utils/_typedefs.pxd", "sklearn/_loss/_loss.pxd",
@@ -75,6 +84,15 @@ def oracle(sag_folder):
     ranking._average_binary_score = base._average_binary_score
     ranking._average_multiclass_ovo_score = base._average_multiclass_ovo_score
     scorer = load_pinned(SCORER)
+    partition = load_pinned(PARTITION)
+    for name in PARTITION_SCORERS:
+        metric = getattr(partition, name)
+        pinned_code(metric, PARTITION)
+        scorer._SCORERS[name]._score_func = metric
+    scorer.class_likelihood_ratios = metrics.class_likelihood_ratios
+    pinned_code(metrics.class_likelihood_ratios, CLASSIFICATION)
+    for name in LIKELIHOOD_SCORERS:
+        pinned_code(scorer._SCORERS[name]._score_func, SCORER)
     scorer._get_response_values = load_pinned(RESPONSE)._get_response_values
     for name, metric in (
         ("accuracy", metrics.accuracy_score),
@@ -163,6 +181,12 @@ def fixtures():
                             *PROBABILITY_SCORERS):
                 yield (f"{bits}-{classes}-scoring-{scoring}", bits,
                        scoring_grid | {"scoring": scoring}, X, y, Z, None)
+            for scoring in (LIKELIHOOD_SCORERS if classes == 2 else ()):
+                yield (f"{bits}-{classes}-scoring-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring}, X, y, Z, None)
+                yield (f"{bits}-{classes}-scoring-nonrefit-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring, "refit": False},
+                       X, y, Z, None)
             # One test fold contains a single class. Negative log loss must
             # still use the global class order and the effective fit weights.
             one_class_test = np.flatnonzero(indices == classes - 1)[::2]
@@ -174,6 +198,13 @@ def fixtures():
                    scoring_grid | {"scoring": "neg_log_loss", "refit": False, "cv": splits,
                                    "class_weight": {-3: 1.7}, "fit_intercept": False},
                    X, y[:, None], Z, sw)
+            for scoring in PARTITION_SCORERS:
+                yield (f"{bits}-{classes}-scoring-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring}, X, y, Z, None)
+                if classes == 3:
+                    yield (f"{bits}-{classes}-scoring-missing-class-{scoring}", bits,
+                           scoring_grid | {"scoring": scoring, "cv": splits, "refit": False},
+                           X, y, Z, None)
             for scoring in ("balanced_accuracy", "matthews_corrcoef"):
                 yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
                        scoring_grid | {"scoring": scoring, "refit": False, "cv": splits},
@@ -387,7 +418,7 @@ def rejections(estimator, lines):
     X = np.arange(24.0).reshape(12, 2)
     y = np.arange(12) % 2
     base = dict(Cs=3, cv=3, tol=1e-4, max_iter=100)
-    rejected = set()
+    rejected = {}
     for ident, updates, arrays in (
         ("Cs-count", {"Cs": 0}, {}),
         ("negative-tol", {"tol": -1.0}, {}),
@@ -415,6 +446,15 @@ def rejections(estimator, lines):
         ("nonstandard-f1-suffix", {"scoring": "f1_binary"}, {}),
         ("multiclass-binary-precision", {"scoring": "precision"}, {"y": np.arange(12) % 3}),
         ("single-label-jaccard-samples", {"scoring": "jaccard_samples"}, {"y": np.arange(12) % 3}),
+        ("multiclass-positive-likelihood-ratio", {"scoring": "positive_likelihood_ratio"},
+         {"y": np.arange(12) % 3}),
+        ("weighted-negative-likelihood-ratio", {"scoring": "neg_negative_likelihood_ratio"},
+         {"sw": np.ones(12)}),
+        ("class-weighted-positive-likelihood-ratio",
+         {"scoring": "positive_likelihood_ratio", "class_weight": "balanced"}, {}),
+        ("class-weighted-adjusted-rand-score",
+         {"scoring": "adjusted_rand_score", "class_weight": "balanced"}, {}),
+        ("weighted-adjusted-rand-score", {"scoring": "adjusted_rand_score"}, {"sw": np.ones(12)}),
         ("multiclass-roc-auc", {"scoring": "roc_auc"}, {"y": np.arange(12) % 3}),
         ("average-precision-missing-fold-class", {"scoring": "average_precision", "cv": [
             (np.arange(3, 12), np.array([0, 1])),
@@ -435,8 +475,14 @@ def rejections(estimator, lines):
             estimator(**params, use_legacy_attributes=False).fit(
                 data["X"], data["y"], sample_weight=data.get("sw"),
             )
-        except ValueError:
-            rejected.add(ident)
+        except (ValueError, TypeError) as error:
+            weighted = "sw" in arrays or params.get("class_weight") is not None
+            if weighted and params.get("scoring") in (*LIKELIHOOD_SCORERS, *PARTITION_SCORERS):
+                assert isinstance(error, TypeError) and "sample_weight" in str(error), error
+                rejected[ident] = "TypeError"
+            else:
+                assert isinstance(error, ValueError), error
+                rejected[ident] = "ValueError"
         else:
             raise AssertionError(f"Reference accepted invalid case {ident}")
         if "l1_ratios" in params:
@@ -562,9 +608,9 @@ def main(binary):
     fixtures_file = binary.with_suffix(".txt")
     fixtures_file.write_text("\n".join(lines) + "\n")
     actual = parse_results(subprocess.check_output([binary, fixtures_file], text=True))
-    assert actual.keys() == expected.keys() | rejected
-    for ident in rejected:
-        assert actual[ident]["error"].startswith("ValueError:"), (ident, actual[ident])
+    assert actual.keys() == expected.keys() | rejected.keys()
+    for ident, error_type in rejected.items():
+        assert actual[ident]["error"].startswith(f"{error_type}:"), (ident, actual[ident])
     assert any(
         actual[f"{bits}-{classes}-scoring-accuracy"]["C"]
         != actual[f"{bits}-{classes}-scoring-neg_log_loss"]["C"]

@@ -29,7 +29,7 @@ from the assembled package.
 | BayesianRidge | Dense empirical-Bayes fitting, full posterior covariance and predictive uncertainty; see [API and validation](../algorithms/bayesian/docs/api.md) |
 | ARDRegression | Missing |
 | LogisticRegression | [Dense L-BFGS, Newton-CG, Newton-Cholesky, Newton-CD-Gram, SAG and SAGA](../algorithms/logistic/docs/api.md) with L2 or no penalty. Newton-CD-Gram, SAGA and binary Newton-CD also support L1 and elastic net. Binary LIBLINEAR supports primal L1 and primal or dual L2. |
-| LogisticRegressionCV | [Dense cross-validation with L-BFGS, four Newton solvers, SAG, SAGA and binary LIBLINEAR](../algorithms/logistic_cv/docs/api.md) with C and L1-ratio grids, fold paths, optional refit and legacy fitted snapshots. Scorers include accuracy, balanced accuracy, Matthews correlation, precision, recall, F1, Jaccard, negative log loss, negative Brier loss, D² log-loss and Brier scores, and binary and multiclass ROC AUC. |
+| LogisticRegressionCV | [Dense cross-validation with L-BFGS, four Newton solvers, SAG, SAGA and binary LIBLINEAR](../algorithms/logistic_cv/docs/api.md) with C and L1-ratio grids, fold paths, optional refit and legacy fitted snapshots. Scorers include accuracy, balanced accuracy, Matthews correlation, precision, recall, F1, Jaccard, negative log loss, negative Brier loss, D² log-loss and Brier scores, binary and multiclass ROC AUC, average precision, top-two accuracy, binary likelihood ratios and partition agreement. |
 | PoissonRegressor, GammaRegressor, TweedieRegressor | Missing |
 | HuberRegressor, QuantileRegressor, RANSACRegressor, TheilSenRegressor | Missing |
 | SGDClassifier, SGDRegressor, SGDOneClassSVM | Missing |

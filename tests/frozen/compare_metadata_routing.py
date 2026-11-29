@@ -29,11 +29,14 @@ def main():
     files = ("sklearn/frozen/_frozen.py", "sklearn/isotonic.py",
              "sklearn/base.py", "sklearn/utils/_metadata_requests.py",
              "sklearn/pipeline.py", "sklearn/preprocessing/_data.py",
-             "sklearn/discriminant_analysis.py")
+             "sklearn/discriminant_analysis.py", "sklearn/naive_bayes.py")
     subprocess.run(["git", "-C", str(source), "diff", "--exit-code", "HEAD",
                     "--", *files], check=True)
     Frozen = load("sklearn._moxie_metadata_frozen", source / files[0]).FrozenEstimator
     Isotonic = load("sklearn._moxie_metadata_isotonic", source / files[1]).IsotonicRegression
+    GaussianNB = load(
+        "sklearn._moxie_metadata_naive_bayes", source / "sklearn/naive_bayes.py"
+    ).GaussianNB
 
     with config_context(enable_metadata_routing=True):
         model = Isotonic()
@@ -77,6 +80,32 @@ def main():
         predictions = pipe.predict(np.array([[-2.0], [2.0]]), scaler_copy=False)
         expected["routed_predictions"] = " ".join(map(str, predictions))
 
+        model = GaussianNB().set_partial_fit_request(
+            classes="batch_classes", sample_weight="batch_weights"
+        )
+        frozen = Frozen(model)
+        nested = Frozen(clone(frozen))
+        requests = nested.get_metadata_routing()
+        classes_alias = requests.partial_fit.requests["classes"]
+        weight_alias = requests.partial_fit.requests["sample_weight"]
+        expected["partial_fit_classes_alias"] = classes_alias
+        expected["partial_fit_weight_alias"] = weight_alias
+
+        update_metadata = {classes_alias: [9, 3], weight_alias: [1.0, 2.0, 3.0, 4.0]}
+        X = [[-4.0], [-2.0], [2.0], [4.0]]
+        y = [3, 3, 9, 9]
+        nested.partial_fit(
+            X, y, classes=update_metadata[classes_alias],
+            sample_weight=update_metadata[weight_alias],
+        )
+        expected["partial_fit_classes"] = " ".join(map(str, model.classes_))
+        expected["partial_fit_first_counts"] = " ".join(map(str, model.class_count_))
+        batch = [[-3.0], [3.0]]
+        nested.partial_fit(batch, [3, 9], sample_weight=[4.0, 1.0])
+        frozen.fit(X, y)
+        expected["partial_fit_second_counts"] = " ".join(map(str, model.class_count_))
+        expected["partial_fit_predictions"] = " ".join(map(str, frozen.predict(batch)))
+
     output = subprocess.check_output(
         [str(ROOT / "builds/tests/frozen/test_frozen_metadata")], cwd=ROOT, text=True
     )
@@ -85,6 +114,8 @@ def main():
     assert len(actual) == len(observations)
     for key in ("prediction", "weighted_score"):
         actual[key] = str(float(actual[key]))
+    for key in ("partial_fit_first_counts", "partial_fit_second_counts"):
+        actual[key] = " ".join(str(float(value)) for value in actual[key].split())
     assert actual == expected, (actual, expected)
     print(f"Passed {len(expected)} exact frozen routing comparisons at sklearn {revision}")
 

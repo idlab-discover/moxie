@@ -23,6 +23,7 @@ from moxie.base import (
     DensityMixin,
     OutlierMixin,
     WeightedSupervisedEstimator,
+    WeightedIncrementalClassifier,
     IncrementalClassifier,
     IncrementalRegressor,
     IncrementalTransformer,
@@ -32,9 +33,13 @@ from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._pipeline_contracts import PipelineSlice, PipelineSteps, _SliceBound
 from moxie.compose._base import NamedColumnTransformers
 from moxie.metadata_routing import (
+    ClassesRequest,
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
     MetadataRequest,
+    PartialFitClassesRequestProvider,
+    PartialFitMetadataRequestProvider,
+    SampleWeightRequest,
     TransformCopyRequestProvider,
 )
 from moxie.utils.validation import check_is_fitted
@@ -143,6 +148,8 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     NamedColumnTransformers where conforms_to(E, NamedColumnTransformers),
     NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
     OutlierMixin where conforms_to(E, OutlierMixin),
+    PartialFitClassesRequestProvider where conforms_to(E, PartialFitClassesRequestProvider),
+    PartialFitMetadataRequestProvider where conforms_to(E, PartialFitMetadataRequestProvider),
     PipelineSteps where conforms_to(E, PipelineSteps),
     Predictor where conforms_to(E, Predictor),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
@@ -153,6 +160,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     TransformCopyRequestProvider where conforms_to(E, TransformCopyRequestProvider),
     TransformerMixin where conforms_to(E, TransformerMixin),
     UnsupervisedEstimator where conforms_to(E, UnsupervisedEstimator),
+    WeightedIncrementalClassifier where conforms_to(E, WeightedIncrementalClassifier),
     WeightedSupervisedEstimator where conforms_to(
         E, WeightedSupervisedEstimator
     ),
@@ -169,6 +177,9 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         Self.E, IncrementalClassifier
     ) else NoneType
     comptime Params = FrozenParams[Self.E]
+    comptime PartialFitWeight where conforms_to(
+        Self.E, WeightedIncrementalClassifier
+    ) = Self.E.PartialFitWeight
     comptime Prefix where conforms_to(Self.E, PipelineSteps) = Self.E.Prefix
     comptime Final where conforms_to(Self.E, PipelineSteps) = Self.E.Final
     comptime ClassLabelDType where conforms_to(
@@ -298,6 +309,18 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         """Return the child's fit and score sample-weight requests."""
         return self._estimator[].get_metadata_routing()
 
+    def get_partial_fit_request(self) -> SampleWeightRequest where conforms_to(
+        Self.E, PartialFitMetadataRequestProvider
+    ):
+        """Return the child's incremental sample-weight request."""
+        return self._estimator[].get_partial_fit_request()
+
+    def get_partial_fit_classes_request(self) -> ClassesRequest where conforms_to(
+        Self.E, PartialFitClassesRequestProvider
+    ):
+        """Return the child's incremental classes request."""
+        return self._estimator[].get_partial_fit_classes_request()
+
     def get_classes(self) raises -> Self.Target where conforms_to(
         Self.E, ClassifierClasses
     ):
@@ -383,6 +406,28 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
             X,
             rebind[Self.E.Target](y),
             rebind[Optional[Self.E.Classes]](classes),
+        )
+        return self
+
+    def partial_fit[
+        origin: MutOrigin,
+        x_origin: ImmOrigin,
+        y_origin: ImmOrigin,
+        weight_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *,
+        ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalClassifier):
+        """Forward a weighted update to the shared classifier."""
+        _ = self._estimator[].partial_fit(
+            X,
+            rebind[Self.E.Target](y),
+            rebind[Optional[Self.E.Classes]](classes),
+            sample_weight=sample_weight,
         )
         return self
 

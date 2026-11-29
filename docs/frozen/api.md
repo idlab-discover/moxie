@@ -76,6 +76,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `InputFeatureCount` | `get_n_features_in()`, the native counterpart of delegated `n_features_in_` |
 | `EstimatorTagsProvider` | `get_tags(frozen)` from `moxie.base` returns the child's native tags with `_skip_test=True` |
 | `FitScoreMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit and score sample-weight requests |
+| `PartialFitMetadataRequestProvider`, `PartialFitClassesRequestProvider` | `get_partial_fit_request()` and `get_partial_fit_classes_request()` return the child's incremental requests |
 | `TransformCopyRequestProvider` | `get_transform_request()` and `transform(X, copy=...)` forward the child's copy request and transform overload |
 
 Wrapped `Pipeline` and `FeatureUnion` instances expose the first child's input
@@ -142,10 +143,10 @@ across updates through another shared handle or perform concurrent reads and
 updates; reference counting does not synchronize estimator operations.
 
 These overloads return a mutable borrow of this wrapper, following the shared
-fluent contract. Arbitrary
-extra arguments and incremental sample weights are not part of the shared
-incremental traits and are not synthesized. Nonincremental estimators reject
-`partial_fit` at compile time.
+fluent contract. When the child implements `WeightedIncrementalClassifier`,
+`partial_fit(X, y, classes=..., sample_weight=...)` forwards both optional class
+declarations and the supplied weights to that child. Nonincremental estimators
+reject `partial_fit` at compile time.
 
 ### Cluster identity
 
@@ -183,6 +184,13 @@ The native snapshot has fixed fit and score fields. Each unconfigured request
 is unset. The Python wrapper initially reports an empty routing record until
 its child stores explicit requests. Native request setters are called on the
 child before wrapping, since the wrapper exposes the child by immutable borrow.
+
+For incremental classifiers such as `GaussianNB`, configure
+`model.set_partial_fit_request(classes="batch_classes", sample_weight="batch_weights")`
+before freezing. Resolve the aliases from typed dictionaries with the two
+incremental request snapshots and pass the resolved arguments to `partial_fit`.
+The requests are available before fit and through clones and nested wrappers.
+
 For a frozen `StandardScaler` prefix, configure
 `scaler.set_transform_request(copy="scaler_copy")` before wrapping it.
 A supervised pipeline can then route the Boolean alias through
@@ -341,7 +349,9 @@ pixi run python tests/frozen/compare_metadata_routing.py --sklearn-root ../sciki
 The metadata comparison checks both weight aliases, a frozen prediction after
 weighted fit, the score using the resolved score weight, and the transform
 alias and predictions of a pipeline with a frozen scaler prefix. The fixtures use
-exactly representable values. Moxie's parity task includes these comparisons.
+exactly representable values. The incremental comparison checks both aliases,
+class ordering, class counts after two weighted updates, and predictions from
+the shared frozen GaussianNB. Moxie's parity task includes these comparisons.
 
 ## Upstream test coverage
 

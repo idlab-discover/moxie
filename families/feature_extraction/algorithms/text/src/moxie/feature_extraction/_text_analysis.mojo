@@ -6,6 +6,7 @@ from std.collections import Set
 from std.io import FileHandle
 
 from moxie.feature_extraction._big5 import big5_byte_pairs
+from moxie.feature_extraction._cyrillic_codecs import cyrillic_extensions
 from moxie.feature_extraction._euc_jp import JIS_X_0208, JIS_X_0212
 from moxie.feature_extraction._gbk import GB18030_BMP_RANGES, chinese_byte_tables
 from moxie.feature_extraction._iso8859 import iso8859_extensions
@@ -1626,6 +1627,9 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         var extensions = iso8859_extensions(codec)
         if extensions:
             return _decode_single_byte(bytes, encoding, errors, extensions.value())
+        var cyrillic = cyrillic_extensions(codec)
+        if cyrillic:
+            return _decode_single_byte(bytes, encoding, errors, cyrillic.value())
         var japanese = japanese_byte_tables(codec)
         if japanese:
             var tables = japanese.value()
@@ -1652,7 +1656,8 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
             " UTF-16, UTF-32, ASCII, ISO-8859 parts 1–11 and 13–16,"
-            " Windows-1250 through Windows-1258, Shift_JIS, CP932, EUC-JP, GBK, GB2312,"
+            " Windows-1250 through Windows-1258, KOI8-R, KOI8-U, CP866,"
+            " Shift_JIS, CP932, EUC-JP, GBK, GB2312,"
             " GB18030, Big5, CP950, EUC-KR and CP949"
         )
     return _decode_utf8(bytes, encoding, errors, ascii_only)

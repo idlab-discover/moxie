@@ -68,6 +68,10 @@ It compares transforms, combined predictions, final coefficients, and R²
 with absolute tolerance `1e-8` and relative tolerance `1e-9` to allow for
 independent linear solves. Feature names and response methods match exactly.
 
+The [stacking gallery](../../../notebooks/ensemble/plot_stack_predictors.ipynb)
+compares three base prediction curves, a stacked prediction curve, and the
+final RidgeCV coefficients on the reference gallery's synthetic data.
+
 The implementation uses the model-selection row gather and held-out
 prediction scatter. It writes the meta-matrix directly into one NuMojo
 allocation. Numax `core.array.hstack` requires statically known matrix

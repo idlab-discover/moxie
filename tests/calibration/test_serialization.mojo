@@ -801,7 +801,7 @@ def main() raises:
 
     var archive = Schema.encode(restored)
     var bad = archive.copy()
-    bad.schema_version += 2
+    bad.schema_version = 99
     assert_bad(bad, "unsupported estimator type or state schema")
     bad = archive.copy()
     bad.payloads[0].name = "unknown"
@@ -836,6 +836,28 @@ def main() raises:
     assert_false(Bool(unfitted.feature_names_in_))
     var named_archive = Schema.encode(named)
     assert_equal(named_archive.schema_version, 2)
+    assert_true(named.get_metadata_routing().score.value().isa[NoneType]())
+    assert_true(restored.get_metadata_routing().score.value().isa[NoneType]())
+    var routing_file = "builds/calibration-routing-model.moxie"
+    _ = unfitted.set_score_request(sample_weight=False)
+    save_model[Schema](unfitted, routing_file)
+    var unfitted_routed = load_model[Schema](routing_file)
+    assert_false(unfitted_routed.__sklearn_is_fitted__())
+    var request = unfitted_routed.get_metadata_routing().score.value()
+    assert_true(request.isa[Bool]())
+    assert_false(request[Bool])
+
+    _ = named.set_score_request(sample_weight=String("evaluation_weight"))
+    save_model[Schema](named, routing_file)
+    var routed = load_model[Schema](routing_file)
+    assert_equal(routed.feature_names_in_.value(), names)
+    assert_equal(routed.get_metadata_routing().score.requested_name().value(), "evaluation_weight")
+    assert_equal_predictions(named, routed, X, y)
+    var routed_archive = Schema.encode(routed)
+    assert_equal(routed_archive.schema_version, 3)
+    _ = routed_archive.manifest.pop()
+    assert_bad(routed_archive, "ModelFormatError")
+
     _ = named_archive.manifest.pop()
     assert_bad(named_archive, "ModelFormatError")
     named.feature_names_in_ = List[String](["same", "same"])

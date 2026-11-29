@@ -347,12 +347,45 @@ scikit-learn path resolves them again in `cross_val_predict` and rejects the
 already-resolved key. The pooled alias oracle disables that second routing
 step to check the resulting classifier and calibration weights.
 
+## Score metadata
+
+Use `set_score_request(sample_weight=...)` when a parent such as
+`Pipeline` routes scoring weights to calibration. Pass `True` for the
+`sample_weight` key, an ASCII identifier for an alias, `False` to decline
+weights, or `None` to restore the unset request. The default unset request
+raises if a parent attempts to route `sample_weight`.
+
+```mojo
+var calibration = CalibratedClassifierCV(cv=3)
+_ = calibration.set_score_request(sample_weight=String("evaluation_weight"))
+var pipeline = make_pipeline(StandardScaler(), calibration^)
+_ = pipeline.fit(X, y)
+var accuracy = pipeline.score(X_test, y_test, metadata={
+    "evaluation_weight": test_weights.copy(),
+})
+```
+
+`get_metadata_routing().score` returns an owned snapshot of the wrapper's
+score request. The typed provider's `fit` entry is unset. Use
+`get_estimator_fit_request()` for the base classifier's independent fit
+request. Cloning retains the score request and drops fitted calibration
+state. Direct `score(X, y, sample_weight=...)` uses the supplied weights
+regardless of the request. Pipeline takes a typed metadata dictionary per
+call. It raises if that dictionary contains a key declined by all steps.
+An alias can be passed on its own. The pinned scikit-learn `Pipeline.score`
+also adds its default `sample_weight=None` to the routing call, so its
+validator raises for an alias-only terminal request. The parity check
+resolves the alias through the reference router and compares the resulting
+weighted score using the standard key.
+
 ## Native model files
 
 Choose the schema from `moxie.calibration_serialization` that matches the
 calibrator's base estimator. Each schema accepts fitted and unfitted models.
-Fitted feature names round-trip in calibration state version 2. The schemas
-also read and write version 1 for models without fitted names.
+Calibration state version 3 preserves explicit score requests and optional
+fitted feature names. Earlier models load with an unset score request.
+With an unset request, the schemas write version 2 for fitted feature names
+and version 1 for models without them.
 
 | Base estimator | Schema |
 | --- | --- |
@@ -407,8 +440,8 @@ limits.
 ## Limits and validation
 
 Remaining gaps include sparse estimators, typed estimator labels, arbitrary fit
-metadata, routing calibration's own requests through parent
-estimators, persistence for other base estimators and Matplotlib
+metadata, routing calibration fit weights through parent estimators,
+estimator tags, persistence for other base estimators and Matplotlib
 object interoperability. Temperature ensemble folds with missing training
 classes are rejected explicitly.
 

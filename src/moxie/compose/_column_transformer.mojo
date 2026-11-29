@@ -17,6 +17,7 @@ from std.utils import Variant
 from max.algorithm import parallelize
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from moxie._pipeline import (
+    _ProjectionCopyRoutingPipeline,
     _project_step_with_copy,
     _resolve_projection_step,
     _validate_copy_metadata,
@@ -1181,6 +1182,7 @@ comptime _CONSTRUCTOR_PARAMS: List[String] = [
 struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dtype]](
     ColumnComposer, Copyable, NativeFeatureNamesOut, InputFeatureCount,
     LabeledTransformer, NamedColumnTransformers, ConfigurableTransformOutput,
+    _ProjectionCopyRoutingPipeline,
 ):
     """Applies transformers to columns of a dense array and concatenates the results.
 
@@ -1852,11 +1854,10 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
             raise Error("ValueError: ColumnTransformer table output must preserve the number of input rows")
         return Self.LabeledOutput(output, names)
 
-    def _resolve_transform_copy(self, metadata: Dict[String, Bool]) raises -> Optional[_CopyRequests]:
-        if len(metadata) == 0:
-            return None
-        var accepted = Set[String]()
-        var requests = _CopyRequests()
+    def _collect_transform_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: _CopyRequests,
+    ) raises -> Bool:
         var unset = self._fitted_transformers.value().resolve_transform_copy(
             metadata, accepted, requests,
         )
@@ -1865,8 +1866,67 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
                 metadata, accepted, requests,
             )
             unset = unset or remainder_unset
+        return unset
+
+    def _resolve_transform_copy(self, metadata: Dict[String, Bool]) raises -> Optional[_CopyRequests]:
+        if len(metadata) == 0:
+            return None
+        var accepted = Set[String]()
+        var requests = _CopyRequests()
+        var unset = self._collect_transform_copy(metadata, accepted, requests)
         _validate_copy_metadata("transform", len(metadata), len(accepted), unset, owner="ColumnTransformer")
         return requests^
+
+    def _copy_branch_names(self) -> List[String]:
+        var names = List[String](capacity=Self.L.size + 1)
+        self._fitted_transformers.value().append_names(names)
+        names.append("remainder")
+        return names^
+
+    def _resolve_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        # An empty outer selection can retain an unfitted ColumnTransformer.
+        if not self._fitted_transformers:
+            return False
+        var branches = _CopyRequests()
+        var unset = self._collect_transform_copy(metadata, accepted, branches)
+        for name in self._copy_branch_names():
+            if name in branches:
+                for copy in branches[name]:
+                    requests.append(copy)
+        return unset
+
+    def _projection_copy_branches(
+        self, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> _CopyRequests:
+        # Resolve the fitted layout with empty metadata to recover branch lengths.
+        # Each worker receives a separate branch plan, with no shared cursor.
+        var branches = _CopyRequests()
+        var accepted = Set[String]()
+        _ = self._collect_transform_copy(Dict[String, Bool](), accepted, branches)
+        for name in self._copy_branch_names():
+            if name in branches:
+                for i in range(len(branches[name])):
+                    branches[name][i] = requests[index]
+                    index += 1
+        return branches^
+
+    def _project_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed:
+        self._check_input(X)
+        self._check_feature_count(X.shape[1])
+        return self._transform(
+            _ColumnSource(Pointer(to=X)),
+            requests=self._projection_copy_branches(requests, index),
+        )
+
+    def _project_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed:
+        return self._project_with_copy(X, requests, index)
 
     def _transform(
         self, X: _ColumnSource[Self.dtype, _], mapping: List[Int] = List[Int](),
@@ -2036,6 +2096,7 @@ def _check_unique(names: List[String]) raises:
 struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     TransformerMixin, FitTransformer, LabeledTransformer, UnsupervisedEstimator, Copyable,
     NativeFeatureNamesOut, InputFeatureCount, EstimatorClassName, ConfigurableTransformOutput,
+    _ProjectionCopyRoutingPipeline,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2085,6 +2146,24 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
         self, X: Self.Input, *, metadata: Dict[String, Bool],
     ) raises -> Self.Transformed:
         return self.columns.transform(X, metadata=metadata)
+
+    def _resolve_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self.columns._resolve_projection_copy(metadata, accepted, requests)
+
+    def _project_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed:
+        return self.columns._transform_named(
+            X, self.columns._projection_copy_branches(requests, index),
+        )
+
+    def _project_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed:
+        return self._project_with_copy(X, requests, index)
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         return self.columns.transform_table(X)

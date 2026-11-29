@@ -198,6 +198,15 @@ values and the caller's array stays intact, including with
 sequential union, a later branch can see an earlier branch's in-place changes.
 The final LDA controls the output container and component names.
 
+A [ColumnTransformer](../compose/columns/api.md#mojo-differences) prefix
+also forwards its fitted branches' copy requests. Set an alias on a branch,
+fit the column transformer, and pass the alias to the enclosing pipeline,
+for example `pipe.transform_table(X, metadata={"scale_copy": False})`.
+Use `as_table_transformer()` for a native `ColumnTable` input. Each branch
+receives its own selected columns, so the input and overlapping selections
+retain their original values even through the in-place projection methods.
+The final LDA supplies the output dtype and component names.
+
 With LDA or QDA as the final estimator, `predict`, `predict_proba`,
 `predict_log_proba`, and `decision_function` accept the same Boolean metadata
 dictionary for scaler prefixes, including nested supervised pipelines.

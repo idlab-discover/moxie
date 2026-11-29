@@ -27,6 +27,9 @@ def _weighted_average[dtype: DType](values: nm.NDArray[dtype], weights: nm.NDArr
     return numerator if denominator == 0 else numerator / denominator
 
 
+comptime _discrete_input_dtype[dtype: DType] = dtype.is_integral() or dtype == DType.bool
+
+
 @fieldwise_init
 struct KNNParams[dtype: DType, M: DenseMetric & Deinitable, W: NeighborWeights & Deinitable](Copyable, Movable):
     var missing_values: MissingValue[Self.dtype]
@@ -319,33 +322,33 @@ struct KNNImputer[
         return self.transform(values)
 
     @staticmethod
-    def _promote_integer_input[int_dtype: DType](
-        X: nm.NDArray[int_dtype],
+    def _promote_discrete_input[input_dtype: DType](
+        X: nm.NDArray[input_dtype],
     ) raises -> Self.Input:
-        comptime assert Self.dtype == DType.float64, "integer input promotes to KNNImputer[DType.float64]"
+        comptime assert Self.dtype == DType.float64
         return rebind_var[Self.Input](promote_integer_matrix(X))
 
     def fit[
-        int_dtype: DType,
+        input_dtype: DType,
         origin: MutOrigin,
         x_origin: ImmOrigin,
     ](
         ref[origin] self,
-        ref[x_origin] X: nm.NDArray[int_dtype],
+        ref[x_origin] X: nm.NDArray[input_dtype],
         y: Optional[Self.Target] = None,
-    ) raises -> ref[self] Self:
-        self._fit(Self._promote_integer_input(X), y)
+    ) raises -> ref[self] Self where Self.dtype == DType.float64 and _discrete_input_dtype[input_dtype]:
+        self._fit(Self._promote_discrete_input(X), y)
         return self
 
-    def transform[int_dtype: DType](
-        self, X: nm.NDArray[int_dtype],
-    ) raises -> Self.Transformed:
-        return self.transform(Self._promote_integer_input(X))
+    def transform[input_dtype: DType](
+        self, X: nm.NDArray[input_dtype],
+    ) raises -> Self.Transformed where Self.dtype == DType.float64 and _discrete_input_dtype[input_dtype]:
+        return self.transform(Self._promote_discrete_input(X))
 
-    def fit_transform[int_dtype: DType](
-        mut self, X: nm.NDArray[int_dtype], y: Optional[Self.Target] = None,
-    ) raises -> Self.Transformed:
-        return self.fit_transform(Self._promote_integer_input(X), y)
+    def fit_transform[input_dtype: DType](
+        mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed where Self.dtype == DType.float64 and _discrete_input_dtype[input_dtype]:
+        return self.fit_transform(Self._promote_discrete_input(X), y)
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Impute an array and label the retained features and indicators."""
@@ -355,11 +358,11 @@ struct KNNImputer[
         """Impute a numeric table and check its names against any fitted names."""
         return self._label_output(self.transform(X))
 
-    def transform_table[int_dtype: DType](
+    def transform_table[input_dtype: DType](
         self,
-        X: nm.NDArray[int_dtype],
-    ) raises -> Self.LabeledOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
-        return self.transform_table(Self._promote_integer_input(X))
+        X: nm.NDArray[input_dtype],
+    ) raises -> Self.LabeledOutput where Self.dtype == DType.float64 and _discrete_input_dtype[input_dtype]:
+        return self.transform_table(Self._promote_discrete_input(X))
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -374,12 +377,12 @@ struct KNNImputer[
         """Fit a numeric table and retain its feature names."""
         return self._label_output(self.fit_transform(X, y))
 
-    def fit_transform_table[int_dtype: DType](
+    def fit_transform_table[input_dtype: DType](
         mut self,
-        X: nm.NDArray[int_dtype],
+        X: nm.NDArray[input_dtype],
         y: Optional[Self.Target] = None,
-    ) raises -> Self.LabeledOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
-        return self.fit_transform_table(Self._promote_integer_input(X), y)
+    ) raises -> Self.LabeledOutput where Self.dtype == DType.float64 and _discrete_input_dtype[input_dtype]:
+        return self.fit_transform_table(Self._promote_discrete_input(X), y)
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
@@ -398,9 +401,9 @@ struct KNNImputer[
     def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
         return self._selected_output(self.transform(X))
 
-    def transform_output[int_dtype: DType](
-        self, X: nm.NDArray[int_dtype],
-    ) raises -> Self.TransformOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
+    def transform_output[input_dtype: DType](
+        self, X: nm.NDArray[input_dtype],
+    ) raises -> Self.TransformOutput where Self.dtype == DType.float64 and _discrete_input_dtype[input_dtype]:
         return self._selected_output(self.transform(X))
 
     def fit_transform_output(
@@ -413,9 +416,9 @@ struct KNNImputer[
     ) raises -> Self.TransformOutput:
         return self._selected_output(self.fit_transform(X, y))
 
-    def fit_transform_output[int_dtype: DType](
-        mut self, X: nm.NDArray[int_dtype], y: Optional[Self.Target] = None,
-    ) raises -> Self.TransformOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
+    def fit_transform_output[input_dtype: DType](
+        mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where Self.dtype == DType.float64 and _discrete_input_dtype[input_dtype]:
         return self._selected_output(self.fit_transform(X, y))
 
     def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:

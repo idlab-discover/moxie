@@ -21,12 +21,13 @@ example. `pixi run test` runs native contracts and isolated consumer probes;
 `KNNImputer[dtype=DType.float64]` accepts nonempty rank-two NuMojo NDArrays of
 its selected dtype, Float32 or Float64, including strided views. Outputs have
 the same dtype and row order. `KNNImputer[DType.float64]` also accepts integer
-NDArrays through the concrete `fit`, `transform` and `fit_transform` methods.
-They promote values to Float64 before masking, as scikit-learn's
-`FLOAT_DTYPES` validation does. Use a Float64 marker such as
-`MissingValue[DType.float64](-1)`. The associated transformer input type and
-transformed output type are both Float64, so generic composition takes Float64
-arrays. Categorical arrays, other cross-dtype array calls, sparse arrays and Python
+and Boolean NDArrays through the concrete `fit`, `transform` and
+`fit_transform` methods. They promote values to Float64 before masking, as
+scikit-learn's `FLOAT_DTYPES` validation does. Boolean values become 0 and 1,
+so use a Float64 marker of 0 to treat false as missing or 1 to treat true
+as missing. A NaN marker treats every Boolean cell as observed. Generic
+composition uses the associated Float64 input and output types. Categorical
+arrays, other cross-dtype array calls, sparse arrays and Python
 dataframe integration are outside this API's scope.
 Infinite input values are rejected. A finite missing marker also rejects NaN
 input values, matching scikit-learn validation.
@@ -78,7 +79,7 @@ raises during imputation, values written so far remain in the input.
 
 Use `fit_transform_table(X)` and `transform_table(X)` to return an owned
 `ColumnTable` with positional rows. These methods accept the dense arrays and
-numeric tables described above. Integer arrays passed to
+numeric tables described above. Integer and Boolean arrays passed to
 `KNNImputer[DType.float64]` produce Float64 tables. Fitting from a table
 records its column names and replay with another table checks those names in
 order. Fitting from an array uses generated names `x0`, `x1`, and so on.
@@ -139,6 +140,9 @@ from the reference's native Float32 result, which can exceed ordinary rounding
 tolerance because distance weighting amplifies cancellation. Identical neighbor
 selection at numerical ties is not promised. The suite checks exact output
 shapes and feature names against the original-dtype reference.
+Boolean cases cover contiguous, column-strided and reversed views, the NaN
+marker and both Boolean markers, and compare native table labels with pandas
+output from the reference.
 
 At the pinned revision, `get_feature_names_out` excludes fit-empty features
 even when `keep_empty_features=True` retains zero-valued output columns. This

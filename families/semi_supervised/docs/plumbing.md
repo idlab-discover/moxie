@@ -55,6 +55,11 @@ NuMojo matrix multiplication. RBF uses shared squared norms and matrix products.
 - `classes() raises -> List[Label]`, returning an owned ordered vocabulary.
 - `predict_proba(X) raises -> NDArray[float64]`, returning owned probabilities.
 
+The associated `uses_integer_sentinel` value defaults to whether `Label` is
+`Int`. Self-training uses it to select its public target type. Adapters with
+floating-point scalar aliases can declare `False` explicitly so Mojo 1.0
+resolves the target type in generic callers such as pipelines.
+
 `ScoringEstimatorAdapter` optionally adds delegated `score(X, y)`.
 `ScoreWeightEstimatorAdapter` extends it with `score_with_weights(X, y, weights)`
 and an owned `score_weight_request()` from the base classifier's configuration.
@@ -92,6 +97,8 @@ element types, specify the label type explicitly.
 `NumericClassifierAdapter` selects `Int` explicitly.
 `adapt_floating_classifier` derives `Float32` or `Float64` from the base's
 `NumericClassifierClasses.ClassLabelDType` and uses its ordered class getter.
+The adapter uses the declared floating-point dtype to select tagged
+self-training targets at compile time.
 The adapter uses NuMojo coordinate indexing for strided labels. For a
 strided Float32 response, it calls `contiguous()` before `astype()` because
 the dtype cast reads consecutive elements.

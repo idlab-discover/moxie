@@ -1,5 +1,6 @@
 """Adapt native classifiers with ordered classes for self-training."""
 
+from std.iter import downcast
 from numojo import Item, NDArray, Shape
 from moxie._labels import StringTarget
 from moxie.base import (
@@ -61,6 +62,11 @@ struct ClassifierAdapter[
     )
     comptime Input = Self.E.Input
     comptime Label = Self.L
+    comptime _floating_labels = (
+        downcast[Self.E, NumericClassifierClasses].ClassLabelDType.is_floating_point()
+        if conforms_to(Self.E, NumericClassifierClasses) else False
+    )
+    comptime uses_integer_sentinel = False if Self._floating_labels else Self.Label == Int
     comptime _Weight = (
         List[Float64] if Self.E.SampleWeight == List[Float64] else NDArray[Self.dtype]
     )

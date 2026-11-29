@@ -9,7 +9,7 @@ from moxie._linalg import covariance_inverse
 from moxie.cluster._agglomerative import _root
 from moxie.cluster._centroid_selection import count_order
 from moxie.cluster._contracts import MergeTree, validate_matrix
-from moxie.neighbors._distance import Metric, NormalizedCosine, at
+from moxie.neighbors._distance import Metric, NormalizedCosine, at, inferred_mahalanobis_VI
 from moxie.neighbors._metrics import ball_eligible, kd_eligible
 from moxie.neighbors._unsupervised import NearestNeighbors
 
@@ -541,6 +541,12 @@ struct BruteFeatureMetric(Movable):
         if name == "chebyshev" and metric.w:
             # Infinite-order weighted Minkowski includes exactly the positive-weight coordinates.
             self._metric = Metric[DType.float64]("minkowski", p=Float64("inf"), w=metric.w)
+        elif name == "mahalanobis":
+            var prepared = metric.copy()
+            if not prepared.VI:
+                var precision = inferred_mahalanobis_VI(X)
+                prepared.VI = precision^
+            self._metric = prepared^
         else:
             self._metric = metric.self_query_metric(X)
         self._weight_sum = weight_sum
@@ -571,6 +577,18 @@ struct BruteFeatureMetric(Movable):
             return self._weighted_correlation.value().distance(X, i, j)
         if self._centered_correlation:
             return self._centered_correlation.value().distance(X, i, j)
+        if self._metric.name == "mahalanobis":
+            ref precision = self._metric.VI.value()
+            var features = X.shape[1]
+            var squared: Float64 = 0
+            for row in range(features):
+                # SciPy rounds each row of VI @ delta before taking the final dot.
+                var projected: Float64 = 0
+                for column in range(features):
+                    var delta = at(X, i, column) - at(X, j, column)
+                    projected += delta * at(precision, row, column)
+                squared += (at(X, i, row) - at(X, j, row)) * projected
+            return sqrt(squared)
         if self._squared_norms:
             ref norms = self._squared_norms.value()
             if self._masked_euclidean:

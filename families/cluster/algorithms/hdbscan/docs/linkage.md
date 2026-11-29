@@ -80,6 +80,16 @@ per pair. Weighted Chebyshev reuses the neighbor metric's weighted Minkowski
 distance at infinite order. See the SciPy 1.18.1
 [pairwise formulas](https://github.com/scipy/scipy/blob/e4e854eaa8f18d807cd3496028e257e36caa93cc/scipy/spatial/src/distance_metrics.h).
 
+Brute Mahalanobis linkage and medoid selection reuse the neighbor metric's
+precision validation and inference. Each projected feature is summed in
+feature order before contributing to the final dot product, following
+[SciPy's kernel](https://github.com/scipy/scipy/blob/e4e854eaa8f18d807cd3496028e257e36caa93cc/scipy/spatial/src/distance_impl.h).
+Expanding the quadratic form into one reduction can lose small distances or
+overflow even when the projected distance is finite. Numax's tensor dot
+reassociates the sum, and its BLAS matrix-vector and array dot operations
+require static extents. The two scalar reductions preserve the reference
+order at runtime feature counts without allocating temporary vectors per pair.
+
 Brute Euclidean (`"euclidean"` and `"l2"`) and nan-Euclidean with the default
 missing marker use the reference's squared norm and dot product formula.
 HDBSCAN has already excluded nonfinite rows, so every coordinate participates

@@ -63,7 +63,10 @@ helpers, including analytic orthogonal Lasso/ElasticNet solutions. Incremental,
 CV and classifier runners load recorded reference classes in version-checked
 Python environments. Each runner records its precise comparison scope.
 
-Sparse inputs, Python reflection, metadata-routing APIs, container output and
-warning transport remain deferred. Numerical stress cases and broader custom
-adapter compatibility remain incomplete. Mutual information can evaluate
-feature columns in parallel while preserving random traversal and input ownership.
+SelectFromModel and RFE support typed sample-weight requests from compatible
+adapters. Selectors offer native table output and supported fit warnings are
+recorded on the estimator. Sparse inputs remain deferred. Python reflection
+and process-wide warning emission are outside the native API. Numerical stress
+cases and broader custom adapter compatibility remain incomplete. Mutual
+information can evaluate feature columns in parallel while preserving random
+traversal and input ownership.

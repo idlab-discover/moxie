@@ -7,6 +7,10 @@ from std.math import isfinite
 from moxie.compose._table import ColumnTable
 from moxie.base import ClassifierClasses, ConfigurableTransformOutput, LabeledTransformer, InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
 from moxie.base import NumericClassifierClasses, ProbabilityAvailability
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider, FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
+    FitTransformWeightRouter, FitWeightRouter, SampleWeightRequest,
+)
 from moxie.warnings import FitWarning
 from ._base import SupervisedSelector
 from ._selection import SelectionState, SupportResult
@@ -17,6 +21,16 @@ from ._selector_mixin import (
 from ._model_importance import SelectionEstimator, SelectionClassLabels, aggregate_importances
 
 comptime FeatureCount = Variant[Int, Float64]
+
+comptime _RoutesRFEFitWeights[E: SelectionEstimator] = (
+    conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
+)
+
+
+comptime _RoutesRFEScoreWeights[E: SelectionEstimator] = (
+    conforms_to(E, SupervisedScorer)
+    and conforms_to(E, FitScoreMetadataRequestProvider)
+)
 
 
 def _has_classifier_classes[E: SelectionEstimator]() -> Bool:
@@ -84,6 +98,9 @@ struct _IgnoreRFESteps[E: SelectionEstimator](_RFEStepObserver):
 
 struct RFE[E: SelectionEstimator](
     SupervisedSelector, FitTransformer, SelectorMixin, LabeledTransformer, ConfigurableTransformOutput, Copyable,
+    FitWeightRouter where _RoutesRFEFitWeights[E],
+    FitTransformWeightRouter where _RoutesRFEFitWeights[E],
+    FitScoreMetadataRequestProvider where _RoutesRFEScoreWeights[E],
     Predictor where conforms_to(E, Predictor),
     RegressorMixin where conforms_to(E, RegressorMixin),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
@@ -103,6 +120,7 @@ struct RFE[E: SelectionEstimator](
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.E.Target
     comptime Transformed = Self.Input
+    comptime FitMetadataWeight = Self.Input
     comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime TransformOutput = Variant[Self.Input, Self.LabeledOutput]
     comptime Support = SupportResult
@@ -151,6 +169,43 @@ struct RFE[E: SelectionEstimator](
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, sample_weight_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, *, ref[sample_weight_origin] sample_weight: Self.Input) raises -> ref[self] Self:
         self.fit_named(X, y, List[String](), sample_weight.copy())
         return self
+
+    def _fit_weight_request(self) -> SampleWeightRequest:
+        comptime if conforms_to(Self.E, FitScoreMetadataRequestProvider):
+            return self.estimator.get_metadata_routing().fit.copy()
+        elif conforms_to(Self.E, FitMetadataRequestProvider):
+            return self.estimator.get_metadata_routing()
+        else:
+            return SampleWeightRequest()
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where _RoutesRFEFitWeights[Self.E]:
+        return [self._fit_weight_request()]
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest where _RoutesRFEScoreWeights[Self.E]:
+        return self.estimator.get_metadata_routing()
+
+    @staticmethod
+    def _direct_weight[W: Copyable & Deinitable](
+        request: SampleWeightRequest, metadata: Dict[String, W], method: String,
+    ) raises -> Optional[W]:
+        var name = request.requested_name()
+        if request.value().isa[NoneType]():
+            name = String("sample_weight")
+        for key in metadata:
+            if not name or key != name.value():
+                raise Error(t"TypeError: RFE.{method} got unexpected metadata: {key}")
+        return request.route(metadata)
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.Input, y: Self.Target, *, metadata: Dict[String, Self.Input],
+    ) raises -> ref[self] Self where _RoutesRFEFitWeights[Self.E]:
+        self.fit_named(X, y, List[String](), Self._direct_weight(self._fit_weight_request(), metadata, "fit"))
+        return self
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.Input],
+    ) raises where _RoutesRFEFitWeights[Self.E]:
+        self.fit_named(X, y, List[String](), self._fit_weight_request().route(metadata))
 
     def fit_named(mut self, X: Self.Input, y: Self.Target, names: List[String], sample_weight: Optional[Self.Input] = None) raises:
         var observer = _IgnoreRFESteps[Self.E]()
@@ -255,6 +310,23 @@ struct RFE[E: SelectionEstimator](
         self._fit_for_transform(X, y, List[String]())
         return self.transform(X)
 
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None, *, metadata: Dict[String, Self.Input],
+    ) raises -> Self.Transformed where _RoutesRFEFitWeights[Self.E]:
+        if not y:
+            raise Error("ValueError: RFE requires y")
+        _ = self.fit(X, y.value(), metadata=metadata)
+        return self.transform(X)
+
+    def fit_transform_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.Transformed where _RoutesRFEFitWeights[Self.E]:
+        comptime assert W == Self.Input, "RFE metadata weights must match its input dtype"
+        if not y:
+            raise Error("ValueError: RFE requires y")
+        self.fit_with_routed_weights(X, y.value(), rebind[Dict[String, Self.Input]](metadata))
+        return self.transform(X)
+
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
     ) raises -> ref[self] Self:
@@ -344,6 +416,14 @@ struct RFE[E: SelectionEstimator](
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64 where conforms_to(Self.E, SupervisedScorer):
         self._selection.check()
         return self._estimator.value().score(rebind[Self.E.Input](self.transform(X)), y, rebind[Optional[Self.E.SampleWeight]](sample_weight))
+
+    def score[W: Copyable & Deinitable](
+        self, X: Self.Input, y: Self.Target, *, metadata: Dict[String, W],
+    ) raises -> Float64 where _RoutesRFEScoreWeights[Self.E]:
+        comptime assert W == Self.SampleWeight, "RFE metadata must match the adapter's score weight type"
+        self._selection.check()
+        var weights = Self._direct_weight(self.get_metadata_routing().score, metadata, "score")
+        return self.score(X, y, rebind[Optional[Self.SampleWeight]](weights))
 
     def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
         if self._estimator:

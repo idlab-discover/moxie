@@ -1783,6 +1783,73 @@ def neighbors_classifier_case(training):
     return name, '\n'.join(lines)
 
 
+BOOLEAN_LABEL_IMPORTS = '''
+from moxie.naive_bayes import NumericDomain
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+'''
+
+
+def boolean_classifier_case(training, nb):
+    X = np.array([[-4.], [-3.], [-2.], [2.], [3.], [4.]])
+    query = np.array([[-3.5], [.2], [-.3]])
+    # The pinned wrapper needs -1 for missing labels, so encode False/True as 0/1.
+    y = [0, -1, 0, 1, -1, 1]
+    refit_y = [1, -1, 1, 0, -1, 0]
+    truth = [0, 0, 0]
+    model = make_pipeline(
+        StandardScaler(),
+        training.SelfTrainingClassifier(nb.GaussianNB()),
+    ).fit(X, y)
+    fitted = model[-1]
+    assert fitted.termination_condition_ == 'all_labeled'
+    probabilities = model.predict_proba(query)
+    assert np.any((probabilities > 0.1) & (probabilities < 0.9))
+    refit = sklearn.base.clone(model).fit(X, refit_y)
+
+    def boolean(label):
+        return 'True' if label else 'False'
+
+    def labels(values):
+        return 'List[Bool]([' + ', '.join(map(boolean, values)) + '])'
+
+    def targets(values):
+        entries = ('Optional[Bool]()' if value == -1 else f'Optional[Bool]({boolean(value)})' for value in values)
+        return 'List[Optional[Bool]]([' + ', '.join(entries) + '])'
+
+    name = 'gaussian_nb_self_training_boolean_pipeline'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    lines += [
+        '    var base = ClassifierAdapter(GaussianNB[NumericDomain[DType.bool]]())',
+        '    var model = SelfTrainingClassifier(base^)',
+        '    var pipe = make_pipeline(StandardScaler(), model^)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = pipe.get_classes()',
+        f'    _ = pipe.fit(X, {targets(y)})',
+        f'    assert_equal(pipe.get_classes(), {targets(model.classes_)})',
+        f'    assert_equal(pipe.estimator.transduction_, {targets(fitted.transduction_)})',
+        f'    assert_equal(pipe.estimator.labeled_iter_, {ints(fitted.labeled_iter_)})',
+        f'    assert_equal(pipe.estimator.n_iter_, {fitted.n_iter_})',
+        f'    assert_equal(pipe.estimator.termination_condition_, "{fitted.termination_condition_}")',
+        f'    assert_equal(pipe.predict(query), {labels(model.predict(query))})',
+        f'    assert_equal(pipe.score(query, {targets(truth)}), {literal(model.score(query, truth))})',
+        '    with assert_raises(contains="requires a label for every row"):',
+        f'        _ = pipe.score(query, {targets([-1, 0, 0])})',
+    ]
+    lines += check_array('pipe.predict_proba(query)', probabilities, 2e-9)
+    lines += [
+        '    var cloned = pipe.__sklearn_clone__()',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = cloned.get_classes()',
+        f'    _ = cloned.fit(X, {targets(refit_y)})',
+        f'    assert_equal(cloned.predict(query), {labels(refit.predict(query))})',
+        f'    assert_equal(pipe.predict(query), {labels(model.predict(query))})',
+        f'    _ = cloned.fit(X, {targets(y)})',
+        f'    assert_equal(cloned.predict(query), {labels(model.predict(query))})',
+    ]
+    return name, '\n'.join(lines)
+
+
 TREE_IMPORTS = '''
 from moxie.metadata_routing import FitScoreMetadataRequestProvider
 from moxie.pipeline import make_pipeline
@@ -1929,7 +1996,7 @@ def run_batch(name, preamble, cases, fixtures):
 
 
 def main(named_inputs=False, integral_labels=False, unscored_classifier=False,
-         neighbors_classifier=False, tree_classifier=False):
+         neighbors_classifier=False, tree_classifier=False, boolean_labels=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
     routing_hashes = {}
@@ -2009,6 +2076,15 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         assemble(ROOT)
         result = run_batch('neighbors_classifier', preamble + NEIGHBORS_IMPORTS, [name], [fixture])
         (OUT / 'neighbors_classifier.log').write_text(result.stdout + result.stderr)
+        print(result.stdout + result.stderr, end='')
+        result.check_returncode()
+        return
+    if boolean_labels:
+        nb = reference('reference_nb', 'sklearn/naive_bayes.py')
+        name, fixture = boolean_classifier_case(training, nb)
+        assemble(ROOT)
+        result = run_batch('boolean_labels', preamble + BOOLEAN_LABEL_IMPORTS, [name], [fixture])
+        (OUT / 'boolean_labels.log').write_text(result.stdout + result.stderr)
         print(result.stdout + result.stderr, end='')
         result.check_returncode()
         return
@@ -2157,6 +2233,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['self_training'] = len(cases)
+    name, code = boolean_classifier_case(training, nb)
+    source.append(code)
+    cases.append(name)
+    batches['boolean_labels'] = len(cases)
     for dtype, tolerance in (('float64', 2e-9), ('float32', 5e-5)):
         name, code = string_classifier_adapter_case(
             training, make_pipeline(StandardScaler(), nb.GaussianNB()),
@@ -2287,6 +2367,8 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             )
             if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'
+            if name == 'boolean_labels':
+                imports += BOOLEAN_LABEL_IMPORTS
             if name in calibrated_numeric_batches or name in (
                 'self_training_routing', 'dedicated_self_training_routing', 'svc', 'callable_svc',
             ):
@@ -2371,6 +2453,8 @@ if __name__ == '__main__':
                        help='compare the single-output KNN self-training pipeline')
     scope.add_argument('--tree-classifier', action='store_true',
                        help='compare decision tree self-training with sentinel and tagged labels')
+    scope.add_argument('--boolean-labels', action='store_true',
+                       help='compare the Boolean-label GaussianNB self-training pipeline')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
@@ -2378,7 +2462,7 @@ if __name__ == '__main__':
             main(named_inputs=args.named_inputs, integral_labels=args.integral_labels,
                  unscored_classifier=args.unscored_classifier,
                  neighbors_classifier=args.neighbors_classifier,
-                 tree_classifier=args.tree_classifier)
+                 tree_classifier=args.tree_classifier, boolean_labels=args.boolean_labels)
         except subprocess.CalledProcessError as error:
             (OUT / "compiler.log").write_text((error.stdout or "") + (error.stderr or ""))
             print((error.stderr or "")[:5000])

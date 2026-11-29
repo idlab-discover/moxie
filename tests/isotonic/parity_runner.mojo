@@ -255,13 +255,8 @@ def check_multimetric_search[dtype: DType, list_inputs: Bool](
                 context + " search train scores", tolerance)
     assert_equal(grid.best_index_(), Int(expected[2][0]))
     assert_equal(random.best_index_(), Int(expected[5][0]))
-    comptime if list_inputs:
-        ref features = rebind[List[Scalar[dtype]]](X)
-        compare(grid.best_estimator_().predict(features), predictions[0], context + " grid refit")
-        compare(random.best_estimator_().predict(features), predictions[1], context + " random refit")
-    else:
-        compare(grid.predict(X).tolist(), predictions[0], context + " grid refit")
-        compare(random.predict(X).tolist(), predictions[1], context + " random refit")
+    compare(grid.predict(X).tolist(), predictions[0], context + " grid refit")
+    compare(random.predict(X).tolist(), predictions[1], context + " random refit")
 
 
 def check_named_scorer[
@@ -344,16 +339,10 @@ def check_named_scorer[
     compare([routed_grid.score(X, y, metadata=no_metadata),
              random.score(X, y, metadata=no_metadata)],
             [named_refit_score, named_refit_score], context + " string refit scores", tolerance)
-    comptime if list_inputs or column_inputs:
-        compare(adapter.predict(routed_grid.best_estimator_(), X).tolist(), named_prediction,
-                context + " named grid refit", tolerance)
-        compare(adapter.predict(random.best_estimator_(), X).tolist(), named_prediction,
-                context + " named random refit", tolerance)
-    else:
-        compare(routed_grid.predict(X).tolist(), named_prediction,
-                context + " named grid refit", tolerance)
-        compare(random.predict(X).tolist(), named_prediction,
-                context + " named random refit", tolerance)
+    compare(routed_grid.predict(X).tolist(), named_prediction,
+            context + " named grid refit", tolerance)
+    compare(random.predict(X).tolist(), named_prediction,
+            context + " named random refit", tolerance)
     var search = GridSearchCV[Adapter](
         model, grid, adapter, scoring=List[Adapter.Scorer]([scorer.copy()]),
     )
@@ -371,12 +360,8 @@ def check_named_scorer[
     compare([search.score(X, y, metadata=score_only),
              weighted_random.score(X, y, metadata=score_only)],
             [refit_score, refit_score], context + " weighted refit scores", tolerance)
-    var actual: List[Scalar[dtype]]
-    comptime if list_inputs or column_inputs:
-        actual = adapter.predict(search.best_estimator_(), X).tolist()
-    else:
-        actual = search.predict(X).tolist()
-    compare(actual, prediction, context + " refit", tolerance)
+    compare(search.predict(X).tolist(), prediction, context + " refit", tolerance)
+    compare(weighted_random.predict(X).tolist(), prediction, context + " random refit", tolerance)
 
 
 def check_cv_predictions[dtype: DType](

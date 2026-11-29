@@ -84,10 +84,8 @@ def test_search[dtype: DType, list_inputs: Bool](
     var best = search.best_params_()
     assert_equal(best["y_max"][Float64], 8.0)
     var expected: List[Scalar[dtype]] = [0, 1.5, 1.5, 3.5, 3.5, 5.5, 5.5, 7.5, 7.5, 8]
-    comptime if list_inputs:
-        assert_equal(search.best_estimator_().predict(rebind[List[Scalar[dtype]]](X)), expected)
-    else:
-        assert_equal(search.predict(X).tolist(), expected)
+    assert_equal(search.predict(X).tolist(), expected)
+    comptime if not list_inputs:
         assert_equal(search.transform(X).tolist(), expected)
     assert_false(model.__sklearn_is_fitted__())
 
@@ -583,6 +581,35 @@ def test_column_list_validation() raises:
         )
 
 
+def test_column_list_search_prediction() raises:
+    comptime Adapter = IsotonicCVAdapter[DType.float64, column_inputs=True]
+    var model = IsotonicRegression(out_of_bounds="clip")
+    var X: List[List[Float64]] = [[0], [1], [2], [3], [4], [5], [6], [7], [8], [9]]
+    var y: List[Float64] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    var grid = Dict[String, List[IsotonicSearchValue]]()
+    grid["y_max"] = [IsotonicSearchValue(9.0)]
+    var search = GridSearchCV[Adapter](model, grid, Adapter())
+    with assert_raises(contains="NotFittedError"):
+        _ = search.predict(X)
+    _ = search.fit(X, y)
+    var query: List[List[Float64]] = [[4.5], [-1], [10], [0.5]]
+    var expected: List[Float64] = [4.5, 0, 9, 0.5]
+    var predicted: NDArray[DType.float64] = search.predict(query)
+    assert_equal(predicted.ndim, 1)
+    assert_equal(predicted.tolist(), expected)
+    var invalid: List[List[Float64]] = [[0, 1]]
+    with assert_raises(contains="1 feature"):
+        _ = search.predict(invalid)
+
+    var no_refit = RandomizedSearchCV[Adapter](
+        model, ParameterGrid[IsotonicSearchValue](grid), Adapter(),
+        n_iter=1, random_state=7, refit=False,
+    )
+    _ = no_refit.fit(X, y)
+    with assert_raises(contains="refit=True"):
+        _ = no_refit.predict(query)
+
+
 def main() raises:
     var reversed_x: List[Float64] = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
     var backing = array(reversed_x, [10])
@@ -613,4 +640,5 @@ def main() raises:
     test_search_named_metadata()
     test_multimetric_metadata_validation()
     test_column_list_validation()
+    test_column_list_search_prediction()
     print("PASS: isotonic model selection against pinned sklearn")

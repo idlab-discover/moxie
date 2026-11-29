@@ -13,6 +13,7 @@ from .decomposition._fastica import (
 from .decomposition._kernel_pca import KernelPCA, KernelPower
 from .decomposition._lda import LatentDirichletAllocation, LatentDirichletAllocationParams
 from .decomposition._dictionary import DictionaryLearning
+from .decomposition._online_dictionary import MiniBatchDictionaryLearning
 from .decomposition._sparse_coding import SparseCoder
 from .decomposition._sparse_pca import SparsePCA, MiniBatchSparsePCA
 from .decomposition._nmf import (
@@ -1543,6 +1544,151 @@ struct DictionaryLearningSchema[dtype: DType = DType.float64](ModelSchema):
         model.n_features_in_ = features
         model.n_iter_ = iterations
         model.error_ = history^
+        return model^
+
+
+def _check_online_dictionary_state(
+    features: Int, atoms: Int, steps: Int, iterations: Int, algorithm: String,
+) raises:
+    if features < 0 or atoms < 0 or (features == 0) != (atoms == 0):
+        raise Error("ModelSchemaError: invalid MiniBatchDictionaryLearning fitted dimensions")
+    if steps < 0 or iterations < 0 or iterations > steps or (features == 0 and steps != 0):
+        raise Error("ModelSchemaError: invalid MiniBatchDictionaryLearning iteration counts")
+    if features > 0:
+        if algorithm != "lasso_lars" and algorithm != "lasso_cd":
+            raise Error("ModelSchemaError: invalid learned dictionary solver")
+    elif algorithm != "":
+        raise Error("ModelSchemaError: unfitted MiniBatchDictionaryLearning has a learned solver")
+
+
+struct MiniBatchDictionaryLearningSchema[dtype: DType = DType.float64](ModelSchema):
+    """Version 1 of the dense online dictionary, including state for partial fit."""
+
+    comptime Model = MiniBatchDictionaryLearning[Self.dtype]
+    comptime _type_id = "moxie.decomposition.MiniBatchDictionaryLearning"
+    comptime _rng_words = 624
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        if model.callback:
+            raise Error("ModelSchemaError: MiniBatchDictionaryLearning callback must be cleared before saving")
+        var features = model.n_features_in_
+        if model.components_.ndim != 2 or model.components_.shape[1] != features:
+            raise Error("ModelSchemaError: invalid shape for components_")
+        var atoms = model.components_.shape[0]
+        ref stats = model._stats
+        _check_online_dictionary_state(features, atoms, model.n_steps_, model.n_iter_, stats.algorithm)
+
+        var archive = ModelArchive(Self._type_id, 1)
+        var writer = BinaryWriter()
+        writer.uint(UInt64(dtype_code[Self.dtype]()))
+        _write_optional_int(writer, model.n_components)
+        writer.scalar(model.alpha)
+        writer.integer(model.max_iter)
+        writer.scalar(model.tol)
+        writer.integer(model.batch_size)
+        writer.boolean(model.shuffle)
+        _write_optional_int(writer, model.max_no_improvement)
+        writer.string(model.fit_algorithm)
+        writer.string(model.transform_algorithm)
+        _write_optional_int(writer, model.transform_n_nonzero_coefs)
+        _write_optional_float(writer, model.transform_alpha)
+        _write_optional_int(writer, model.n_jobs)
+        writer.boolean(Bool(model.dict_init))
+        writer.integer(model.verbose)
+        writer.boolean(model.split_sign)
+        _write_optional_int(writer, model.random_state)
+        writer.boolean(model.positive_code)
+        writer.boolean(model.positive_dict)
+        writer.integer(model.transform_max_iter)
+        writer.integer(features)
+        writer.integer(atoms)
+        writer.integer(model.n_steps_)
+        writer.integer(model.n_iter_)
+        writer.string(stats.algorithm)
+        if model.dict_init:
+            ref initial = model.dict_init.value()
+            if initial.ndim != 2 or initial.shape[1] < 1:
+                raise Error("ModelSchemaError: invalid shape for dict_init")
+            _write_dense_array(archive, "dict_init", initial, [initial.shape[0], initial.shape[1]])
+        if features > 0:
+            ref rng = stats.rng
+            writer.integer(rng.state_position())
+            writer.boolean(rng.has_gauss())
+            writer.scalar(rng.cached_gauss())
+            var words = List[UInt32](capacity=Self._rng_words)
+            for i in range(Self._rng_words):
+                words.append(rng.state_word(i))
+            var rng_shape: List[Int] = [Self._rng_words]
+            archive.add_array("rng", rng_shape, words)
+            _write_dense_array(archive, "components_", model.components_, [atoms, features])
+            _write_dense_array(archive, "gram", stats.gram, [atoms, atoms])
+            _write_dense_array(archive, "cross", stats.cross, [atoms, features])
+        archive.manifest = writer^.finish()
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.expect(Self._type_id, 1)
+        archive.validate()
+        var reader = BinaryReader(archive.manifest)
+        _check_dtype[Self.dtype](reader)
+        var count = _read_optional_int(reader)
+        var alpha = reader.scalar[DType.float64]()
+        var max_iter = reader.integer()
+        var tol = reader.scalar[DType.float64]()
+        var batch_size = reader.integer()
+        var shuffle = reader.boolean()
+        var max_no_improvement = _read_optional_int(reader)
+        var fit_algorithm = reader.string()
+        var transform_algorithm = reader.string()
+        var nonzero = _read_optional_int(reader)
+        var transform_alpha = _read_optional_float(reader)
+        var jobs = _read_optional_int(reader)
+        var has_dict_init = reader.boolean()
+        var verbose = reader.integer()
+        var split_sign = reader.boolean()
+        var seed = _read_optional_int(reader)
+        var positive_code = reader.boolean()
+        var positive_dict = reader.boolean()
+        var transform_max_iter = reader.integer()
+        var features = reader.integer()
+        var atoms = reader.integer()
+        var steps = reader.integer()
+        var iterations = reader.integer()
+        var algorithm = reader.string()
+
+        _check_online_dictionary_state(features, atoms, steps, iterations, algorithm)
+        _check_arrays(archive, True, (4 if features > 0 else 0) + Int(has_dict_init))
+        var model = Self.Model(count, alpha=alpha, max_iter=max_iter, tol=tol,
+            batch_size=batch_size, shuffle=shuffle, max_no_improvement=max_no_improvement,
+            fit_algorithm=fit_algorithm, transform_algorithm=transform_algorithm,
+            transform_n_nonzero_coefs=nonzero, transform_alpha=transform_alpha,
+            n_jobs=jobs, verbose=verbose, split_sign=split_sign, random_state=seed,
+            positive_code=positive_code, positive_dict=positive_dict,
+            transform_max_iter=transform_max_iter)
+        if has_dict_init:
+            var initial = archive.array("dict_init")
+            if len(initial.shape) != 2 or initial.shape[1] < 1:
+                raise Error("ModelSchemaError: invalid shape for dict_init")
+            model.dict_init = _decode_dense_array[Self.dtype](initial)
+        if features > 0:
+            var position = reader.integer()
+            var has_gauss = reader.boolean()
+            var cached_gauss = reader.scalar[DType.float64]()
+            var payload = archive.array("rng")
+            if payload.shape != [Self._rng_words]:
+                raise Error("ModelSchemaError: invalid shape for rng")
+            model._stats.rng = RandomState(state_words=payload.values[DType.uint32](),
+                position=position, has_gauss=has_gauss, cached_gauss=cached_gauss)
+            model._stats.algorithm = algorithm^
+            model.components_ = _read_dense_array[Self.dtype](archive, "components_", [atoms, features])
+            model._stats.gram = _read_dense_array[Self.dtype](archive, "gram", [atoms, atoms])
+            model._stats.cross = _read_dense_array[Self.dtype](archive, "cross", [atoms, features])
+        reader.finish()
+        model.n_features_in_ = features
+        model.n_steps_ = steps
+        model.n_iter_ = iterations
         return model^
 
 

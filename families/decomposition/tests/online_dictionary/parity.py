@@ -112,7 +112,9 @@ def main():
         ("threshold", dict(transform="threshold")),
         ("lars-transform", dict(transform="lars")),
         ("partial", dict(mode="partial", batch=2, shuffle=True)),
+        ("partial-with-atom-resampling", dict(mode="partial", count=5, alpha=50, transform="threshold")),
         ("fit-then-partial", dict(mode="fit_partial", shuffle=True, epochs=2)),
+        ("zero-epochs-then-partial", dict(mode="fit_partial", shuffle=True, epochs=0)),
         ("function", dict(mode="function", shuffle=True)),
         ("dictionary-only", dict(mode="dictionary_only", shuffle=True)),
         ("positive-cd", dict(method="cd", transform="lasso_cd", batch=4,
@@ -132,7 +134,7 @@ def main():
                     options = dict(options, solver_iter=8)
                 compare(reference, dtype, name, train, held, init, **options)
                 checked += 1
-    print(f"PASS: {checked} online dictionary cases against local sklearn {REVISION}")
+    print(f"PASS: {checked} online dictionary cases (including restored estimators) against local sklearn {REVISION}")
 
 
 if __name__ == "__main__":

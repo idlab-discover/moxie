@@ -3,12 +3,19 @@ from std.sys import argv
 from std.testing import assert_equal
 from numojo import NDArray, Shape
 from moxie.decomposition import MiniBatchDictionaryLearning, dict_learning_online
+from moxie.decomposition_serialization import MiniBatchDictionaryLearningSchema
+from moxie.serialization import dumps, loads
 from decomposition_testing import read_matrix, emit
 
 
 def report[dtype: DType](step: Int, dictionary: NDArray[dtype], cost: Float64) raises:
     print("callback_step", step)
     print("callback_cost", cost)
+
+
+def restore[dtype: DType](model: MiniBatchDictionaryLearning[dtype]) raises -> MiniBatchDictionaryLearning[dtype]:
+    comptime Schema = MiniBatchDictionaryLearningSchema[dtype]
+    return Schema.decode(loads(dumps(Schema.encode(model))))
 
 
 def evaluate[dtype: DType]() raises:
@@ -58,12 +65,23 @@ def evaluate[dtype: DType]() raises:
         positive_code=positive_code, positive_dict=positive_dict, transform_max_iter=solver_iter,
     )
     if mode == "partial":
-        _ = model.partial_fit(x).partial_fit(held).partial_fit(x)
+        model.callback = None
+        model = restore(model)
+        _ = model.partial_fit(x)
+        model = restore(model)
+        _ = model.partial_fit(held)
+        model = restore(model)
+        _ = model.partial_fit(x)
     elif mode == "fit_partial":
-        _ = model.fit(x).partial_fit(held)
+        _ = model.fit(x)
+        model.callback = None
+        model = restore(model)
+        _ = model.partial_fit(held)
     else:
         var train: NDArray[dtype] = model.fit_transform(x)
         emit("train_code", train)
+    model.callback = None
+    model = restore(model)
     assert_equal(model.components_.shape, Shape(count.or_else(x.shape[1]), x.shape[1]))
     emit("components", model.components_)
     print("n_steps", model.n_steps_)

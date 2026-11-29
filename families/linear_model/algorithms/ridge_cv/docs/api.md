@@ -136,19 +136,34 @@ vector predictions with sorted fitted classes. A rank-two multilabel target
 uses one 0/1 indicator per column. Explicit class weight dictionaries use
 `Int` keys and multilabel weighting supports the balanced mode.
 
+Pass `cv=5` for unshuffled stratified folds with binary or multiclass labels
+and ordinary KFold with multilabel indicators. Use `cv=LinearCV(KFold(...))`,
+`cv=LinearCV(splits)` with a `List[IndexSplit]`, or
+`LinearCV.from_cursor(...)` to supply other fold arrangements. The parameter
+record holds `Optional[LinearCV]`. Keyword updates also accept an integer count.
+
+Explicit folds accept finite nonnegative alphas. They select the first alpha
+with the highest mean validation accuracy and refit a dense RidgeClassifier
+on all samples. The default and `scoring="accuracy"` use subset accuracy for
+multilabel indicators. Fit combines sample and class weights on the full
+target, then slices the combined weights for fold fitting and validation
+scoring. The shared search adapter gathers labels as Int64 and slices weights
+in the feature dtype. The public class and prediction dtype remains
+`label_dtype`. Leave-one-out scoring overrides, other named fold scorers and
+callable classifier scoring remain open.
+
 `alpha_` and `best_score_` are Float64 scalars. `coef_` has shape
 `(n_features,)` for binary classification and `(n_targets, n_features)` for
 multiclass and multilabel. `intercept_` is always an array of length
 `n_targets`. With `store_cv_results=True`, the optional `cv_results_` array
 holds squared weighted leave-one-out residuals in candidate order with shape
 `(n_samples, n_targets, n_alphas)`, including a length-one target axis for
-binary classification. `get_classes()` returns an owned copy of `classes_`.
+binary classification. Explicit folds require `store_cv_results=False`.
+`get_classes()` returns an owned copy of `classes_`.
 
 `get_params()` and `set_params(record)` use `RidgeClassifierCVParams`.
 Keyword updates change supplied values, and the record can reset optional
-values. Cloning copies configuration into an unfitted estimator. Explicit
-folds (`cv=LinearCV(...)`) and scoring overrides remain open under tracking
-PR #8 and raise at fit.
+values. Cloning copies configuration into an unfitted estimator.
 
 ## Validation
 
@@ -173,3 +188,9 @@ multilabel targets, weighted and unweighted fits, and tall, square and wide
 designs. They check selected alphas, class order, predictions and accuracy
 exactly. Coefficients, intercepts, decisions, best scores and stored residuals
 use the same Float64 and Float32 spectral tolerances.
+
+Explicit-fold classifier parity adds stratified counts, a shuffled KFold,
+materialized time-series splits, a multilabel count using ordinary KFold,
+weighted accuracy, zero alpha, tied scores and invalid fold
+configurations. Fold coefficient and intercept comparisons use the same
+dtype-dependent tolerances to cover the dense Ridge refit's rounding.

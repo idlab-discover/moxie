@@ -18,7 +18,7 @@ from the assembled package.
 | enet_path, lasso_path | [Single-target coordinate paths](../algorithms/elastic_net/docs/api.md#single-target-regularization-paths). Residual and Gram solvers are supported. Multi-task paths remain open. |
 | MultiTaskElasticNet, MultiTaskLasso | [Dense multi-task coordinate regression](../algorithms/multitask/docs/api.md) with cyclic or seeded random block updates |
 | RidgeCV | [Dense leave-one-out and explicit fold selection](../algorithms/ridge_cv/docs/api.md), with eigen and SVD leave-one-out modes, weights, per-target leave-one-out alphas and named or callable regression scorers in both modes. |
-| RidgeClassifierCV | [Dense leave-one-out selection](../algorithms/ridge_cv/docs/api.md#ridgeclassifiercv) with default negative squared-error scoring and class and sample weighting. Explicit folds and scoring overrides remain open. |
+| RidgeClassifierCV | [Dense leave-one-out and explicit fold selection](../algorithms/ridge_cv/docs/api.md#ridgeclassifiercv), with class and sample weighting, negative squared-error leave-one-out selection and explicit-fold accuracy scoring. |
 | ElasticNetCV, LassoCV, MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |
 | lars_path, lars_path_gram | [Dense least-angle and Lasso paths](../algorithms/lars/docs/api.md) |
 | Lars, LassoLars | [Dense least-angle estimators](../algorithms/lars/docs/api.md#lars-and-lassolars), with multiple targets, optional Gram input, and full-path or endpoint fitting |

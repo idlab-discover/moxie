@@ -17,6 +17,7 @@ SPLIT = 'sklearn/model_selection/_split.py'
 VALIDATION = 'sklearn/model_selection/_validation.py'
 SEARCH = 'sklearn/model_selection/_search.py'
 REGRESSION = 'sklearn/metrics/_regression.py'
+CLASSIFICATION = 'sklearn/metrics/_classification.py'
 SCORER = 'sklearn/metrics/_scorer.py'
 REGRESSION_SCORERS = {
     'd2_absolute_error_score': 'd2_absolute_error_score',
@@ -37,12 +38,15 @@ RNG = np.random.default_rng(8149)
 
 
 def compare(driver):
-    print('Pinned sources', io.verify_reference([BASE, RIDGE, SPLIT, VALIDATION, SEARCH, REGRESSION, SCORER]))
+    print('Pinned sources', io.verify_reference([BASE, RIDGE, SPLIT, VALIDATION, SEARCH, REGRESSION, CLASSIFICATION, SCORER]))
     regression = io.load_pinned(REGRESSION, register=True)
     for name in REGRESSION_SCORERS.values():
         function = getattr(regression, name)
         io.pinned_code(function, REGRESSION)
         setattr(metrics, name, function)
+    classification = io.load_pinned(CLASSIFICATION, register=True)
+    io.pinned_code(classification.accuracy_score, CLASSIFICATION)
+    metrics.accuracy_score = classification.accuracy_score
     scorer = io.load_pinned(SCORER, register=True)
     split = io.load_pinned(SPLIT, register=True)
     io.load_pinned(VALIDATION, register=True)
@@ -265,10 +269,10 @@ def compare(driver):
     rejected = sum(case[-2] for case in cases)
     print(f'PASS: {len(cases)-rejected} dense RidgeCV fits, {rejected} rejections, {refits} explicit LOO refits')
     print('Maximum absolute errors', maximum)
-    compare_classifier(driver, ridge)
+    compare_classifier(driver, ridge, split)
 
 
-def compare_classifier(driver, ridge):
+def compare_classifier(driver, ridge, split):
     io.pinned_code(ridge.RidgeClassifierCV.fit, RIDGE)
     io.pinned_code(ridge._RidgeClassifierMixin._prepare_data, RIDGE)
     rng = np.random.default_rng(52501)
@@ -276,12 +280,12 @@ def compare_classifier(driver, ridge):
     grid = (0.01, 0.1, 1.0, 10.0, 100.0)
 
     def add(name, X, y, *, alphas=grid, intercept=True, weights=None,
-            class_weight=None, store=True, reject=False):
+            class_weight=None, store=True, folds=None, scoring=None, reject=False):
         for bits, dtype in ((32, np.float32), (64, np.float64)):
             cases.append((f'{name}-{bits}', bits, X.astype(dtype), y,
                           np.asarray(weights, dtype=dtype) if np.ndim(weights) else weights,
                           dict(alphas=alphas, fit_intercept=intercept, class_weight=class_weight,
-                               store_cv_results=store), reject))
+                               store_cv_results=store, cv=folds, scoring=scoring), reject))
 
     for n, p in ((26, 5), (9, 9), (9, 13)):
         X = rng.normal(size=(n, p))
@@ -304,11 +308,39 @@ def compare_classifier(driver, ridge):
     add('weights-shape', X, binary, weights=np.ones((len(binary), 1)), reject=True)
     add('invalid-target-matrix', X, np.column_stack([binary, multiclass]), reject=True)
 
-    fixture = driver.parent / 'classifier_loo.fixtures'
+    X = rng.normal(size=(30, 5))
+    binary = np.where(X[:, 0] + X[:, 1] > 0, -7, 3)
+    multiclass = np.repeat([42, -7, 3], [9, 12, 9])
+    multilabel = np.column_stack([X[:, 0] > 0, X[:, 1] < 0, X[:, 2] > 0]).astype(int)
+    weights = rng.uniform(0.1, 2, len(X))
+    weights[7] = 0
+    add('stratified-binary', X, binary, folds=4, store=False)
+    add('stratified-column-accuracy', X, binary[:, None], folds=4, store=False,
+        scoring='accuracy', weights=weights, class_weight='balanced')
+    add('stratified-multiclass', X, multiclass, folds=3, weights=weights, store=False,
+        class_weight={-7: 0.5, 3: 1.7})
+    add('shuffled-multiclass', X, multiclass, folds='shuffled', weights=0.75, store=False,
+        intercept=False, class_weight='balanced')
+    add('materialized-binary', X, binary, folds='time_series', weights=weights, store=False)
+    add('kfold-multilabel', X, multilabel, folds=4, weights=weights, store=False,
+        class_weight='balanced', scoring='accuracy')
+    # The pinned oracle writes back the validated singleton alpha.
+    add('fold-zero-alpha', X, binary, alphas=[0.0], folds=3, store=False)
+    add('fold-first-tied-alpha', np.zeros_like(X), binary, alphas=(8.0, 0.1, 2.0),
+        folds=3, store=False, intercept=False)
+    add('fold-stored-results-incompatible', X, binary, folds=3, reject=True)
+    add('fold-negative-alpha', X, binary, alphas=(0.1, -1.0), folds=3, store=False, reject=True)
+    add('fold-invalid-count', X, binary, folds=1, store=False, reject=True)
+
+    fixture = driver.parent / 'classifier_cv.fixtures'
     lines = []
     for name, bits, X, y, weights, params, _ in cases:
         options = dict(classifier=1, intercept=int(params['fit_intercept']), store=int(params['store_cv_results']))
         arrays = dict(x=X, y=y, alphas=params['alphas'])
+        if params['cv'] is not None:
+            options['folds'] = params['cv']
+        if params['scoring'] is not None:
+            options['scoring'] = params['scoring']
         if params['class_weight'] is not None:
             options['class_weight'] = 'balanced' if params['class_weight'] == 'balanced' else 'explicit'
         if np.ndim(weights):
@@ -322,7 +354,12 @@ def compare_classifier(driver, ridge):
     maximum = {}
     for name, bits, X, y, weights, params, reject in cases:
         actual = results[name]
-        model = ridge.RidgeClassifierCV(**params)
+        oracle_params = params.copy()
+        if params['cv'] == 'shuffled':
+            oracle_params['cv'] = split.KFold(4, shuffle=True, random_state=41)
+        elif params['cv'] == 'time_series':
+            oracle_params['cv'] = list(split.TimeSeriesSplit(n_splits=3).split(X))
+        model = ridge.RidgeClassifierCV(**oracle_params)
         with warnings.catch_warnings():
             warnings.filterwarnings('ignore', message='A column-vector y was passed.*')
             try:

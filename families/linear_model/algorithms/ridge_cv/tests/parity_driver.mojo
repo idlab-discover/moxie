@@ -14,21 +14,25 @@ def as_array(values: ScalarOrVector) raises -> NDArray[DType.float64]:
     return a^
 
 
-def run[dtype: DType](case_data: Fixture) raises:
-    var alphas = case_data.arrays["alphas"].values.copy()
-    var candidate_grid = ScalarOrVector(alphas[0]) if case_data.flag("scalar") else ScalarOrVector(alphas^)
-    var mode = case_data.text("mode")
-    var x = case_data.array[dtype]("x")
-    var y = case_data.array[dtype]("y")
+def read_cv(case_data: Fixture, n_samples: Int) raises -> Optional[LinearCV]:
     var cv = Optional[LinearCV](None)
     if case_data.has("folds"):
         var folds = case_data.text("folds")
         if folds == "shuffled":
             cv = LinearCV(KFold(4, shuffle=True, random_state=41))
         elif folds == "time_series":
-            cv = LinearCV.from_cursor(TimeSeriesSplit(n_splits=3).split(x.shape[0]))
+            cv = LinearCV.from_cursor(TimeSeriesSplit(n_splits=3).split(n_samples))
         else:
             cv = LinearCV(case_data.integer("folds"))
+    return cv^
+
+
+def run[dtype: DType](case_data: Fixture) raises:
+    var alphas = case_data.arrays["alphas"].values.copy()
+    var candidate_grid = ScalarOrVector(alphas[0]) if case_data.flag("scalar") else ScalarOrVector(alphas^)
+    var mode = case_data.text("mode")
+    var x = case_data.array[dtype]("x")
+    var y = case_data.array[dtype]("y")
     var scoring = Optional[String](None)
     if case_data.has("scoring"):
         scoring = case_data.text("scoring")
@@ -40,7 +44,7 @@ def run[dtype: DType](case_data: Fixture) raises:
         fit_intercept=case_data.flag("intercept"),
         scoring=scoring^,
         scorer=scorer^,
-        cv=cv^,
+        cv=read_cv(case_data, x.shape[0]),
         gcv_mode=Optional(mode.copy()) if mode != "none" else None,
         store_cv_results=case_data.flag("store"),
         alpha_per_target=case_data.flag("per_target"),
@@ -79,13 +83,17 @@ def run_classifier[dtype: DType](case_data: Fixture) raises:
             values[-7] = 0.5
             values[3] = 1.7
             class_weight = ClassWeight.explicit(values^)
+    var x = case_data.array[dtype]("x")
+    var y = case_data.array[DType.int64]("y")
     var alphas = case_data.arrays["alphas"].values.copy()
+    var scoring = Optional[String](None)
+    if case_data.has("scoring"):
+        scoring = case_data.text("scoring")
     var model = RidgeClassifierCV[dtype](
         ScalarOrVector(alphas^), fit_intercept=case_data.flag("intercept"),
         class_weight=class_weight^, store_cv_results=case_data.flag("store"),
+        cv=read_cv(case_data, x.shape[0]), scoring=scoring^,
     )
-    var x = case_data.array[dtype]("x")
-    var y = case_data.array[DType.int64]("y")
     if case_data.has("scalar_weight"):
         _ = model.fit(x, y, sample_weight=case_data.number("scalar_weight"))
     elif case_data.has("weights"):

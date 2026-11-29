@@ -54,6 +54,16 @@ distances to the perplexity search, matching sklearn's `l2` alias. Passing
 `False` gives the default `l2` behavior. Exact `metric="euclidean"` always uses
 its built-in single-square path, regardless of the flag.
 
+Exact `metric="l2"` also accepts `X_norm_squared` and `Y_norm_squared`
+in `TSNEMetricParams[dtype]`, independently or together with `squared`.
+Each cache is a Float64 vector of finite nonnegative squared row norms with
+one entry per sample. This gives one native shape and precision for both
+input dtypes. Sklearn also accepts row and column shapes and ignores Float32
+norm caches. A serial self-query uses the X norms on both sides. Parallel
+queries use the two vectors independently and compute missing norms from
+the input. The dot-product formula can round differently from sklearn's BLAS
+calculation. Barnes–Hut and MDS reject these options.
+
 Exact `metric="nan_euclidean"` also accepts `squared=True`, alongside
 `missing_values` when using a finite sentinel. It squares the rescaled squared
 distance over each pair's common features. Each pair must share a present
@@ -278,7 +288,9 @@ Exact worker checks compare both input dtypes against pinned sklearn's
 pairwise calculation and fitted model, including a bit-for-bit Float32
 Canberra fixture that changes rounding when multiple jobs are requested.
 Exact `l2` tests compare squared distance matrices bit for bit for both flag
-values and one or two workers. Exact squared `nan_euclidean` tests compare
+values and one or two workers. The cache tests also cover X and Y norms
+independently and exercise asymmetric distances with parallel workers.
+Exact squared `nan_euclidean` tests compare
 distance matrices bit for bit on dyadic inputs with and without a finite
 missing-value marker. The corresponding fits allow absolute errors of
 `1e-6` in KL and `2e-5` in coordinates for optimizer rounding.

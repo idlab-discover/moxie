@@ -96,6 +96,12 @@ def check[dtype: DType]() raises:
     with assert_raises(contains="MDS does not support the squared metric parameter"):
         _ = unsupported.fit(contiguous)
 
+    _ = unsupported.set_params(metric_params=MDSMetricParams[dtype](
+        X_norm_squared=zeros[DType.float64](Shape(contiguous.shape[0])),
+    ))
+    with assert_raises(contains="MDS does not support cached squared row norms"):
+        _ = unsupported.fit(contiguous)
+
 
 def check_inferred_metrics[dtype: DType]() raises:
     var contiguous = array[dtype]([0, 0, 2, 0, 0, 1, 3, 3], [4, 2])

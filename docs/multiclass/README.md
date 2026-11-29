@@ -93,6 +93,9 @@ wrappers, OvR with probability enabled, and OvO with a precomputed kernel,
 including the training indices retained for each class pair.
 The LinearSVC group compares all three wrappers with Float64, Int8, Int16,
 Int32 and string component labels using the same sklearn fixtures.
+`--group linear-svc-zero-one-labels` compares OvR and OvO with Bool and
+UInt8, UInt16, UInt32 and UInt64 component labels against the Float64
+component label baseline and pinned sklearn.
 The KernelRidge group covers linear and precomputed kernels in OvR and OvO,
 including OvO's retained pairwise training indices.
 The QDA group checks the default SVD solver and the eigen solver with fixed

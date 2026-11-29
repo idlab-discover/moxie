@@ -14,7 +14,7 @@ from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDis
 from moxie.dummy import DummyClassifier
 from moxie.linear_model import LogisticRegression
 from moxie.metadata_routing import PartialFitMetadataRequestProvider
-from moxie.multiclass import BinaryAdapter, OneVsRestClassifier, StringTarget
+from moxie.multiclass import BinaryAdapter, OneVsRestClassifier, OutputCodeClassifier, StringTarget
 from moxie._naive_bayes_dense import ClassDomain
 from moxie.naive_bayes import GaussianNB, IntListDomain, NumericDomain, StringDomain
 from moxie.svm import LinearSVC
@@ -38,6 +38,9 @@ def check_labels[
     Label: Copyable & Comparable & Deinitable, label_dtype: DType = DType.float64,
 ]() raises:
     comptime Adapter = BinaryAdapter[LinearSVC[Label]]
+    comptime zero_one = Label == Bool or label_dtype in (
+        DType.uint8, DType.uint16, DType.uint32, DType.uint64,
+    )
     comptime assert conforms_to(Adapter, DecisionFunction)
     comptime assert not conforms_to(Adapter, ProbabilityPredictor)
     comptime assert not conforms_to(Adapter, IncrementalClassifier)
@@ -66,6 +69,11 @@ def check_labels[
         var native_codes = rebind_var[List[String]](model.estimator.get_classes())
         assert_equal(native_codes[0], "0")
         assert_equal(native_codes[1], "1")
+    elif Label == Bool:
+        var native_codes = rebind_var[List[Bool]](model.estimator.get_classes())
+        assert_equal(len(native_codes), 2)
+        assert_false(native_codes[0])
+        assert_true(native_codes[1])
     elif Label == Scalar[label_dtype]:
         var native_codes = model.estimator.get_classes()
         assert_equal(len(native_codes), 2)
@@ -98,21 +106,43 @@ def check_labels[
     assert_equal(model.estimator.C, 1.0)
     assert_true(fresh.decision_function(X)[nm.Item(0)] != model.decision_function(X)[nm.Item(0)])
 
-    # Refit with signed codes. The fitted copy still owns its original model.
     y[nm.Item(0)] = -1
     y[nm.Item(1)] = -1
-    assert_equal(model.fit(X, y).predict(X)[nm.Item(0)], -1)
-    check_class_codes(model, -1)
-    comptime if Label == String:
-        var native_codes = rebind_var[List[String]](model.estimator.get_classes())
-        assert_equal(native_codes[0], "-1")
-        assert_equal(native_codes[1], "1")
-    elif Label == Scalar[label_dtype]:
-        var native_codes = model.estimator.get_classes()
-        assert_equal(len(native_codes), 2)
-        assert_equal(rebind[Scalar[label_dtype]](native_codes[0]), Scalar[label_dtype](-1))
-        assert_equal(rebind[Scalar[label_dtype]](native_codes[1]), Scalar[label_dtype](1))
+    var expected: Int64
+    comptime if zero_one:
+        var unit_weights = nm.ones[DType.float64](nm.Shape(4))
+        with assert_raises(contains="require binary codes 0/1"):
+            _ = model.fit(X, y, sample_weight=unit_weights)
+        with assert_raises(contains="require binary codes 0/1"):
+            _ = model.score(X, y)
+        check_class_codes(model, 0)
+        assert_equal(model.predict(X).item(0), 0)
+        for i in range(y.size):
+            y[nm.Item(i)] = 1 if i < 2 else 0
+        _ = model.fit(X, y, sample_weight=unit_weights)
+        expected = 1
+        check_class_codes(model, 0)
+        comptime if Label == Bool:
+            # Seed 3 produces a mixed -1/+1 column for two classes.
+            var output_code = OutputCodeClassifier(clone(model), code_size=1.0, random_state=3)
+            with assert_raises(contains="Boolean component targets require binary codes 0/1"):
+                _ = output_code.fit(X, y)
+            assert_false(output_code.__sklearn_is_fitted__())
+    else:
+        _ = model.fit(X, y)
+        expected = -1
+        check_class_codes(model, -1)
+        comptime if Label == String:
+            var native_codes = rebind_var[List[String]](model.estimator.get_classes())
+            assert_equal(native_codes[0], "-1")
+            assert_equal(native_codes[1], "1")
+        elif Label == Scalar[label_dtype]:
+            var native_codes = model.estimator.get_classes()
+            assert_equal(len(native_codes), 2)
+            assert_equal(rebind[Scalar[label_dtype]](native_codes[0]), Scalar[label_dtype](-1))
+            assert_equal(rebind[Scalar[label_dtype]](native_codes[1]), Scalar[label_dtype](1))
 
+    assert_equal(model.predict(X).item(0), expected)
     check_class_codes(fitted_copy, 0)
     assert_equal(fitted_copy.predict(X)[nm.Item(0)], 0)
 
@@ -122,13 +152,14 @@ def check_labels[
     var short_target = nm.zeros[DType.int64](nm.Shape(3))
     with assert_raises(contains="target length"):
         _ = model.fit(X, short_target)
-    y[nm.Item(0)] = 0
-    with assert_raises(contains="binary codes"):
-        _ = model.fit(X, y)
+    comptime if not zero_one:
+        y[nm.Item(0)] = 0
+        with assert_raises(contains="binary codes"):
+            _ = model.fit(X, y)
     y[nm.Item(0)] = 2
     with assert_raises(contains="binary codes"):
         _ = model.fit(X, y)
-    assert_equal(model.predict(X)[nm.Item(0)], -1)
+    assert_equal(model.predict(X).item(0), expected)
 
 
 def check_logistic_int32_array() raises:
@@ -506,6 +537,11 @@ def main() raises:
     check_labels[Int32, DType.int32]()
     check_labels[Int64, DType.int64]()
     check_labels[String]()
+    check_labels[Bool]()
+    check_labels[UInt8, DType.uint8]()
+    check_labels[UInt16, DType.uint16]()
+    check_labels[UInt32, DType.uint32]()
+    check_labels[UInt64, DType.uint64]()
     check_logistic_int32_array()
     check_lda()
     check_qda[DType.float32]()

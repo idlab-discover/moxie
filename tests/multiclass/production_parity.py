@@ -53,7 +53,8 @@ Tolerances:
   1e-8 absolute for wrapper decisions, or 4e-8 absolute for the raw margins
   used by OutputCode, because of solver reduction order and stopping.
   Native outputs must agree exactly across Float64, Int8, Int16, Int32 and
-  String component labels.
+  String component labels. OvR and OvO also cover Bool and unsigned integer
+  component labels, which accept 0/1 codes.
 - SVC uses the SVM family's public parity tolerance (3e-5 relative / 3e-6
   absolute) for LIBSVM solver, kernel and probability calibration rounding.
 - LDA uses the default SVD solver. Allow 1e-9 relative / 1e-11 absolute for
@@ -149,13 +150,24 @@ GAUSSIAN_NB_TYPE = {
     for name, domain in GAUSSIAN_NB_DOMAIN.items()
 }
 
-LINEAR_SVC_LABELS = {
+LINEAR_SVC_SIGNED_LABELS = {
     "linear-svc-int8": "Int8",
     "linear-svc-int16": "Int16",
     "linear-svc-int32": "Int32",
     "linear-svc-string": "String",
 }
-LINEAR_SVC_VARIANTS = tuple(LINEAR_SVC_LABELS)
+LINEAR_SVC_ZERO_ONE_LABELS = {
+    "linear-svc-bool": "Bool",
+    "linear-svc-uint8": "UInt8",
+    "linear-svc-uint16": "UInt16",
+    "linear-svc-uint32": "UInt32",
+    "linear-svc-uint64": "UInt64",
+}
+LINEAR_SVC_LABELS = LINEAR_SVC_SIGNED_LABELS | LINEAR_SVC_ZERO_ONE_LABELS
+LINEAR_SVC_GROUPS = {
+    "linear-svc": LINEAR_SVC_SIGNED_LABELS,
+    "linear-svc-zero-one-labels": LINEAR_SVC_ZERO_ONE_LABELS,
+}
 
 COMPONENTS = {
     **{name: (model, DISCRETE_NB_TYPE[name] + "()") for name, model in DISCRETE_NB.items()},
@@ -258,7 +270,7 @@ OUTPUT_CODE_RESPONSE = {
     "knn-distance": ("predict_proba", "response[0][Item(i, 1)]"),
     "svc": ("decision_function", "response[Item(i)]"),
     "linear-svc": ("decision_function", "response[Item(i)]"),
-    **{name: ("decision_function", "response[Item(i)]") for name in LINEAR_SVC_VARIANTS},
+    **{name: ("decision_function", "response[Item(i)]") for name in LINEAR_SVC_LABELS},
     "qda": ("decision_function", "Float64(response[Item(i)])"),
     "qda-eigen": ("decision_function", "Float64(response[Item(i)])"),
 }
@@ -587,7 +599,7 @@ def tolerance(c, key):
         return TOLERANCE[f"{dtype}-proba" if key == "proba" else dtype]
     if c["component"] in KERNEL_RIDGE_COMPONENTS:
         return TOLERANCE["kernel-ridge32" if c["dtype"] == "float32" else "kernel-ridge64"]
-    if c["component"] in ("linear-svc", *LINEAR_SVC_VARIANTS):
+    if c["component"] in ("linear-svc", *LINEAR_SVC_LABELS):
         rtol, atol = TOLERANCE["linear-svc"]
         return rtol, 4e-8 if key == "scores" else atol
     if c["component"] in SVC_COMPONENTS:
@@ -625,7 +637,7 @@ def main():
         "logistic-int32-labels": ("logistic-int32-labels",),
         "output-code-stream": ("logistic",),
         "tree": ("tree", "tree-depth2"),
-        "linear-svc": ("linear-svc",),
+        **{group: ("linear-svc",) for group in LINEAR_SVC_GROUPS},
         "svc": SVC_COMPONENTS,
         "lda": ("lda",),
         "qda": ("qda", "qda-eigen"),
@@ -653,11 +665,11 @@ def main():
             assert Path(inspect.getfile(LogisticRegression)).read_bytes() == (
                 REFERENCE / "sklearn/linear_model/_logistic.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in ("linear-svc", "logistic-int32-labels", "output-code-stream", *GAUSSIAN_NB_COMPONENTS):
+        if group in (*LINEAR_SVC_GROUPS, "logistic-int32-labels", "output-code-stream", *GAUSSIAN_NB_COMPONENTS):
             assert Path(inspect.getfile(OutputCodeClassifier)).read_bytes() == (
                 REFERENCE / "sklearn/multiclass.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in ("linear-svc", "svc"):
+        if group in (*LINEAR_SVC_GROUPS, "svc"):
             assert Path(inspect.getfile(svm_classes)).read_bytes() == (
                 REFERENCE / "sklearn/svm/_classes.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
@@ -676,13 +688,16 @@ def main():
             with np.testing.assert_raises_regex(ValueError, "estimator"):
                 OutputCodeClassifier(KernelRidge()).fit([[0.0], [1.0]], [0, 1])
         batch = cases(components)
-        if group == "linear-svc":
+        if group == "linear-svc-zero-one-labels":
+            # Decision-based OutputCode fits nonconstant columns with -1/+1.
+            batch = [c for c in batch if c["wrapper"] != "oc"]
+        if group in LINEAR_SVC_GROUPS:
             # Reuse the sklearn fixtures for every native label type.
             n_baseline = len(batch)
             batch += [
                 dict(c, name=c["name"] + "-native-" + variant.removeprefix("linear-svc-"),
                      component=variant)
-                for variant in LINEAR_SVC_VARIANTS
+                for variant in LINEAR_SVC_GROUPS[group]
                 for c in batch
             ]
         if group == "output-code-stream":
@@ -714,7 +729,7 @@ def main():
             ).read_bytes(), "install the pinned local scikit-learn checkout"
         ref = [reference(c) for c in batch]
         native = run_native(group, batch, ref)
-        if group == "linear-svc":
+        if group in LINEAR_SVC_GROUPS:
             for offset in range(n_baseline, len(native), n_baseline):
                 variant_cases = native[offset:offset + n_baseline]
                 for baseline, variant in zip(native[:n_baseline], variant_cases, strict=True):

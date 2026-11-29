@@ -17,13 +17,24 @@ from .base import (
     clone,
 )
 from .frozen._base import FrozenEstimatorAPI
+from .frozen._frozen import FrozenEstimator
 from .metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
     SampleWeightRequest,
 )
 from .svm._linear import LinearSVC
+from .svm._c_svm import SVC
 from .utils.validation import check_is_fitted
+
+
+def _check_svc_response[Label: Copyable & Comparable & Deinitable](
+    model: SVC[Label],
+) raises:
+    if model.kernel == "precomputed" or model.kernel == "callable":
+        raise Error("ValueError: calibration requires SVC feature input")
+    if len(model.classes_) > 2 and model.decision_function_shape == "ovo":
+        raise Error("ValueError: multiclass SVC calibration requires ovr scores")
 
 
 trait CalibrationEstimator(BaseEstimator, Copyable, Deinitable):
@@ -342,6 +353,14 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             if self._numeric_encoding:
                 ref encoding = self._numeric_encoding.value()[]
                 comptime if Self._domain.supported:
+                    comptime if Self.E == SVC[Self._domain.Label]:
+                        _check_svc_response(rebind[SVC[Self._domain.Label]](self._estimator[]))
+                    elif Self.E == FrozenEstimator[SVC[Self._domain.Label]]:
+                        _check_svc_response(
+                            rebind[FrozenEstimator[SVC[Self._domain.Label]]](
+                                self._estimator[]
+                            ).estimator()
+                        )
                     var classes = rebind_var[List[Self._domain.Label]](
                         self._estimator[].get_classes()
                     )

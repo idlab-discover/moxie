@@ -605,16 +605,32 @@ matching schema below. Each schema restores `classes_`, `get_classes()` and
 | BernoulliNB | `CalibratedListBernoulliNBSchema[dtype]` | `CalibratedFrozenListBernoulliNBSchema[dtype]` |
 | CategoricalNB | `CalibratedListCategoricalNBSchema[dtype]` | `CalibratedFrozenListCategoricalNBSchema[dtype]` |
 | LinearSVC | `CalibratedNumericLinearSVCSchema[Label]` | `CalibratedFrozenNumericLinearSVCSchema[Label]` |
+| SVC | `CalibratedNumericSVCSchema[Label]` | `CalibratedFrozenNumericSVCSchema[Label]` |
 
-Naive Bayes uses `List[Int]` and accepts Float32 or Float64 features. The
-schema's feature dtype defaults to Float64. LinearSVC accepts `Int`,
-`Int64`, `Float32` and `Float64` label types. Its numeric calibration
-schema defaults to `Int` and derives the archived label dtype from the
-specified `Label`. When constructing a calibrator with floating labels,
-pass the same `label_dtype` as for an ordinary fit. For example, load a
-Float32-label calibrator backed by LinearSVC with
-`load_model[CalibratedNumericLinearSVCSchema[Float32]](path)`. List
-archives require a List schema when loading.
+Naive Bayes uses `List[Int]` and accepts Float32 or Float64 features. Its
+schema's feature dtype defaults to Float64. The native List schemas for
+LinearSVC and SVC accept `Int`, `Int64`, `Float32` and `Float64` labels.
+LinearSVC's List schemas default to `Int`, and SVC's default to `Float64`.
+Pass the label type to the schema when it differs from the default. For
+example, load a Float32-label calibrator backed by LinearSVC with
+`load_model[CalibratedNumericLinearSVCSchema[Float32]](path)`.
+
+For an SVC archive, use the schema's `Model` alias to construct the exact
+calibrator type expected by the locked compiler. The schema derives the label
+dtype from `Label`. Use a built-in feature kernel and one-vs-rest scores for
+multiclass calibration.
+
+```mojo
+from moxie.calibration_serialization import CalibratedNumericSVCSchema
+from moxie.serialization import load_model, save_model
+from moxie.svm import SVC
+
+comptime Schema = CalibratedNumericSVCSchema[Int64]
+var model = Schema.Model(SVC[Int64](), cv=3)
+_ = model.fit(X, labels)
+save_model[Schema](model, "calibrated-svc.moxie")
+var restored = load_model[Schema]("calibrated-svc.moxie")
+```
 
 The experimental schema stores current constructor settings, learned class
 order and feature count, and every fitted estimator and calibrator for the
@@ -662,7 +678,10 @@ cases use `norm=True`.
 All five Naive Bayes classifiers have Float32 and Float64 round-trip cases
 for ordinary and frozen adapters. Frozen SVC, Naive Bayes, LDA and QDA cases
 cover binary and multiclass classification, all three methods, automatic pooled
-calibration and explicit ensembles with sample weights. The Float32 Naive
+calibration and explicit ensembles with sample weights. The SVC comparison
+also exercises ordinary and frozen `List[Int64]` archives, and the archive
+contract checks adjacent labels at and above `2**53`.
+The Float32 Naive
 Bayes oracle rounds inputs to Float32 and accumulates discrete counts in
 Float64. For GaussianNB it fits with Float32 features and widens the responses
 for calibration.

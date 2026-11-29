@@ -171,6 +171,30 @@ multilabel fits. Constant components skip child fit as in scikit-learn.
 Clone preserves the prototype's request through its component clone.
 The wrapper's `score` continues to accept explicit sample weights.
 
+For a component implementing `FitWeightRouter`, such as a pipeline, use the
+component's `FitMetadataWeight` type. One dictionary can supply distinct
+aliases to different steps. For example, a `StandardScaler` followed by
+`BinaryAdapter(GaussianNB())` accepts a dictionary of Float64 arrays. Set
+the scaler's fit request to `"scale"` and GaussianNB's to `"train"`. The
+pipeline converts the `"train"` array to GaussianNB's native weight list.
+
+OvR also implements `FitWeightRouter` when its component supports this form
+of routing or the weighted leaf contract above. A parent pipeline can inspect
+the owned request snapshots with `get_fit_weight_requests()` and route the
+same dictionary through OvR. Use compatible dictionary value types across
+the pipeline, and pass the dictionary using the parent's `metadata` keyword.
+OvR consumes the component's requests and leaves sibling keys to the parent.
+The native contract and pinned scikit-learn comparison are reproducible with
+the locked toolchain and assembled dependencies. The comparison checks weighted
+class counts exactly and allows absolute error up to `2e-12` for Float64
+scaling statistics and probabilities to account for rounding.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/multiclass/test_ovr_nested_fit.mojo -o builds/ovr_nested_fit
+builds/ovr_nested_fit
+builds/reference-env/bin/python tests/multiclass/ovr_metadata_parity.py builds/ovr_nested_fit --nested-fit
+```
+
 ## Single-label incremental fitting
 
 `partial_fit(X, y, classes=None)` is available when `E` implements

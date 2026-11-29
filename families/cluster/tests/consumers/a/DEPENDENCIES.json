@@ -751,6 +751,59 @@
           }
         }
       }
+    },
+    {
+      "id": "decomposition",
+      "path": "../../../../decomposition",
+      "modules": {
+        "moxie.decomposition._contracts": {
+          "file": "src/moxie/decomposition/_contracts.mojo"
+        }
+      },
+      "assets": {},
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.decomposition": {}
+        }
+      }
+    },
+    {
+      "id": "svd_engine",
+      "path": "../../../../decomposition/shared/svd_engine",
+      "modules": {
+        "moxie.decomposition._svd_engine": {
+          "file": "src/moxie/decomposition/_svd_engine.mojo"
+        }
+      },
+      "assets": {
+        "licenses/decomposition-svd_engine-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {}
+      }
+    },
+    {
+      "id": "bicluster",
+      "path": "../../../algorithms/bicluster",
+      "modules": {
+        "moxie.cluster._spectral_coclustering": {
+          "file": "src/moxie/cluster/_spectral_coclustering.mojo"
+        }
+      },
+      "assets": {
+        "licenses/bicluster-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.cluster": {
+            "SpectralCoclustering": "moxie.cluster._spectral_coclustering",
+            "SpectralCoclusteringParams": "moxie.cluster._spectral_coclustering"
+          }
+        }
+      }
     }
   ],
   "schema": 1

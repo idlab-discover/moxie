@@ -23,9 +23,8 @@ the family source imports and the live build manifests route both names to
 `moxie.cluster._affinity_propagation`. Their former placeholder declarations
 have been removed. See the [native API](../algorithms/affinity/docs/api.md).
 
-Other algorithm names remain source declarations and are excluded from the
-assembled runtime exports: `SpectralBiclustering` and
-`SpectralCoclustering`. The normal family build compiles the declaration
+`SpectralBiclustering` remains a source declaration outside the
+assembled runtime exports. The normal family build compiles the declaration
 modules as well as the implemented runtime. `pixi run test` includes the existing
 affinity/KMeans contracts and two isolated consumers that exchange fitted estimators;
 `pixi run parity` checks both family-built drivers against local sklearn.
@@ -70,3 +69,6 @@ tree cuts, feature pooling, typed configuration and unsupported options.
 See the [Birch API](../algorithms/birch/docs/api.md) for the CF tree,
 integer/None global-clustering configuration, streaming behavior, and native
 representations of tree handles and optional labels.
+
+`SpectralCoclustering` routes to `moxie.cluster._spectral_coclustering`. See the
+[dense native API](../algorithms/bicluster/docs/api.md) for solver and membership contracts.

@@ -3309,6 +3309,27 @@
         }
       },
       "path": "families/feature_extraction/algorithms/image"
+    },
+    {
+      "id": "bicluster",
+      "path": "families/cluster/algorithms/bicluster",
+      "modules": {
+        "moxie.cluster._spectral_coclustering": {
+          "file": "src/moxie/cluster/_spectral_coclustering.mojo"
+        }
+      },
+      "assets": {
+        "licenses/bicluster-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.cluster": {
+            "SpectralCoclustering": "moxie.cluster._spectral_coclustering",
+            "SpectralCoclusteringParams": "moxie.cluster._spectral_coclustering"
+          }
+        }
+      }
     }
   ],
   "overrides": []

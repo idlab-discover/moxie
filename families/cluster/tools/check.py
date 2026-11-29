@@ -8,6 +8,7 @@ AFFINITY = ROOT/'algorithms/affinity'
 KMEANS = ROOT/'algorithms/kmeans'
 MINIBATCH = ROOT/'algorithms/minibatch'
 SPECTRAL = ROOT/'algorithms/spectral'
+BICLUSTER = ROOT/'algorithms/bicluster'
 FLAGS = ['-O3','--fp-mode=contract=off']
 def environment(c):
     env = os.environ.copy()
@@ -64,8 +65,7 @@ def check_integration():
             assert (ROOT/'builds/deps'/destination).read_bytes() == (owner/source).read_bytes()
         exports.update(project['exports']['packages'].get('moxie.cluster', {}))
     assert exports == json.loads((ROOT/'EXPORTS.json').read_text())['packages']['moxie.cluster']
-    for name in ('SpectralBiclustering', 'SpectralCoclustering'):
-        assert name not in exports
+    assert 'SpectralBiclustering' not in exports
     print('PASS: core cluster owners, source bytes, licenses and supported exports', flush=True)
 
 def compile_one(c,source,name):
@@ -97,6 +97,7 @@ def build(c=ROOT):
         for kind in ('estimator', 'feature', 'hierarchy', 'tree'):
             compile_one(c, ROOT/f'algorithms/hdbscan/tests/{kind}_driver.mojo', f'hdbscan_{kind}_driver')
         compile_one(c,SPECTRAL/'tests/driver.mojo','spectral_driver')
+        compile_one(c,BICLUSTER/'tests/driver.mojo','coclustering_driver')
         compile_one(c,MINIBATCH/'tests/test_minibatch.mojo','test_minibatch')
         compile_one(c,MINIBATCH/'tests/driver.mojo','minibatch_driver')
         compile_one(c,KMEANS/'tests/driver.mojo','kmeans_driver')
@@ -121,6 +122,7 @@ def test(c=ROOT):
     run(ROOT/'builds/test_dbscan')
     run(ROOT/'builds/hdbscan_estimator_driver', 'contracts')
     run(ROOT/'builds/spectral_driver', 'contracts')
+    run(ROOT/'builds/coclustering_driver', 'contracts')
     run(ROOT/'builds/test_mean_shift')
     for child in CONSUMERS:
         test(child)
@@ -168,8 +170,21 @@ def check_spectral():
     assert result.returncode and 'SpectralBiclustering' in result.stderr,result.stderr
     run(sys.executable,SPECTRAL/'tests/parity.py')
 
+def check_coclustering():
+    for consumer in [ROOT, *CONSUMERS]:
+        assemble(consumer)
+        if consumer == ROOT:
+            check_integration()
+        compile_one(consumer, BICLUSTER/'tests/driver.mojo', 'coclustering_driver')
+        run(consumer/'builds/coclustering_driver', 'contracts', c=consumer)
+    run(sys.executable, BICLUSTER/'tests/parity.py')
+
+
 if __name__=='__main__':
     action=sys.argv[1]
+    if action=='spectral-coclustering':
+        check_coclustering()
+        sys.exit(0)
     if action=='spectral':
         check_spectral()
         sys.exit(0)
@@ -194,4 +209,5 @@ if __name__=='__main__':
             run(sys.executable, ROOT/f'algorithms/hdbscan/tests/{kind}_parity.py')
         run(sys.executable,ROOT/'algorithms/mean_shift/tests/parity.py')
         run(sys.executable,SPECTRAL/'tests/parity.py')
+        run(sys.executable,BICLUSTER/'tests/parity.py')
     elif action!='build': raise ValueError(action)

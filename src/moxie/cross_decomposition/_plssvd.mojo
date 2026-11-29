@@ -45,6 +45,7 @@ from moxie.cross_decomposition._pls import (
     check_positive_int,
     check_target,
     compact_float64,
+    normalized,
     not_fitted_error,
     prefixed_feature_names,
     write_back_float64,
@@ -58,20 +59,6 @@ struct PLSSVDParams(Copyable, Movable, Writable):
     var n_components: Int
     var scale: Bool
     var copy_input: Bool
-
-
-def _standardize(x: Matrix, mean: Matrix, std: Matrix) raises -> Matrix:
-    """(x - mean) / std in Float64 on an (n, d) Float64 matrix."""
-    var rows = x.shape[0]
-    var cols = x.shape[1]
-    var out = nm.zeros[DType.float64](Shape(rows, cols))
-    for i in range(rows):
-        for j in range(cols):
-            out.unsafe_set(
-                i * cols + j,
-                (x.unsafe_get(i * cols + j) - mean.unsafe_get(j)) / std.unsafe_get(j),
-            )
-    return out^
 
 
 struct PLSSVD[dtype: DType = DType.float64](
@@ -413,21 +400,26 @@ struct PLSSVD[dtype: DType = DType.float64](
             raise not_fitted_error(Self.name())
         check_matrix(X, "X", Self.name(), 1)
         check_n_features(X.shape[1], self.n_features_in_, Self.name())
-        return _standardize(compact_float64(X), self._x_mean, self._x_std) @ self.x_weights_
+        var xr = normalized(compact_float64(X), self._x_mean, self._x_std, divide=True)
+        return xr @ self.x_weights_
 
     def transform(self, X: Self.Input, y: Self.Target) raises -> Self.PairedTransform:
-        """Paired scores; y may be (n,) or (n, q)."""
+        """Paired scores, broadcasting a singleton y to the fitted target width."""
         var x_scores = self.transform(X)
         check_target(y, Self.name())
         var y2 = as_target_matrix(compact_float64(y))
-        if y2.shape[1] != self._y_mean.shape[0]:
+        var fitted_targets = self._y_mean.shape[0]
+        if y2.shape[1] == 1 and fitted_targets > 1:
+            y2 = nm.broadcast_to(y2, Shape(y2.shape[0], fitted_targets))
+        elif y2.shape[1] != fitted_targets:
             raise Error(
                 "ValueError: y has "
                 + String(y2.shape[1])
                 + " targets, but PLSSVD was fitted with "
-                + String(self._y_mean.shape[0])
+                + String(fitted_targets)
             )
-        var y_scores = _standardize(y2, self._y_mean, self._y_std) @ self.y_weights_
+        var yr = normalized(y2, self._y_mean, self._y_std, divide=True)
+        var y_scores = yr @ self.y_weights_
         return PairedScores(x_scores^, y_scores^)
 
     def fit_transform(

@@ -13,6 +13,9 @@ zero std -> 1), one economy SVD of `X.T @ y`, first `n_components` vectors,
 u-based `svd_flip`. Learned: `x_weights_ (p,k)`, `y_weights_ (q,k)`,
 `n_features_in_`. Bound `n_components <= min(n, p, q)` with scikit-learn's
 message. Transform converts inputs to Float64 before centering, as upstream.
+When projecting targets, a vector or a one-column matrix broadcasts across
+the fitted target columns before centering and scaling. Each output block
+keeps its own row count.
 
 Mojo adaptations: `PLSSVD[dtype=float64]` over NuMojo arrays; `copy` stored as
 `copy_input`; `fit` never mutates inputs and `fit_inplace(mut X, mut y)`

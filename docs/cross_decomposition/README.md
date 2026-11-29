@@ -449,7 +449,7 @@ mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/x
 python tests/cross_decomposition/x_only_inplace_parity.py builds/cross_decomposition_x_only_inplace
 ```
 
-The parity suites cover 133 PLS/CCA and 93 PLSSVD cases against scikit-learn
+The parity suites cover 133 PLS/CCA and 101 PLSSVD cases against scikit-learn
 revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. The runners evaluate
 inference after a native serialization round trip and use a fresh clone for
 each combined in-place fit and projection. Weighted PLS/CCA cases

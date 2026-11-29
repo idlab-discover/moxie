@@ -55,6 +55,21 @@ def validate_vector(x: Dense, length: Int) raises:
             raise Error("ValueError: vector must be finite")
 
 
+def _classifier_array_labels[dtype: DType](
+    target: nm.NDArray[dtype], rows: Int,
+) raises -> List[Float64]:
+    """Read numeric labels in logical order into a Float64 list."""
+    if target.ndim != 1 or target.shape[0] != rows:
+        raise Error("ValueError: expected matching rank-1 vector")
+    var labels = List[Float64](capacity=rows)
+    for i in range(rows):
+        var label = target[nm.Item(i)].cast[DType.float64]()
+        if not isfinite(label):
+            raise Error("ValueError: vector must be finite")
+        labels.append(label)
+    return labels^
+
+
 def pair_index(classes: Int, first: Int, second: Int) raises -> Int:
     """Lexicographic one-vs-one packing: (0,1), (0,2), ..., (k-2,k-1)."""
     if classes < 2 or first < 0 or second <= first or second >= classes:

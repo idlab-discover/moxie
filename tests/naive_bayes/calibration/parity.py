@@ -38,6 +38,7 @@ X, y = samples(80)
 query, _ = samples(24)
 weights = (1 + np.arange(y.size) % 7) / 4
 binary = Path(sys.argv[1]).resolve()
+archive_only = sys.argv[2:] == ["--archives"]
 with tempfile.TemporaryDirectory(dir=binary.parent) as temporary:
     fixture = Path(temporary) / "calibration.txt"
     fixture.write_text(io.case_line("weighted", 64, {}, {
@@ -62,7 +63,12 @@ for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "Cate
         ("/float32", False, np.float32),
         ("/numeric", False, np.float64), ("/frozen_numeric", True, np.float64),
     ]
-    if name != "GaussianNB":
+    if archive_only:
+        variants = [
+            ("/archive_numeric", False, np.float32),
+            ("/frozen_archive_numeric", True, np.float32),
+        ]
+    elif name != "GaussianNB":
         variants.append(("/frozen_float32", True, np.float32))
     for method in ("sigmoid", "isotonic"):
         for variant, frozen, dtype in variants:
@@ -93,7 +99,8 @@ for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "Cate
                 if frozen:
                     io.close(
                         native["base_probabilities"], frozen_base.predict_proba(query_input),
-                        0, 1e-12, ident,
+                        0, 3e-5 if name == "GaussianNB" and dtype == np.float32 else 1e-12,
+                        ident,
                     )
                 print(f"PASS {ident} (max calibrated probability error {error:.3g})")
 assert not actual, actual.keys()

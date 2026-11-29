@@ -84,6 +84,21 @@ tolerances are `1e-7` for sigmoid to account for optimizer rounding and `1e-12`
 for isotonic interpolation. Float32 GaussianNB uses `3e-5` for both methods
 because its moments and base probabilities are computed in Float32.
 
+To compare restored numeric-label calibrators with scikit-learn, compile
+the archive fixture against the same assembly:
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  tests/naive_bayes/calibration/archive_parity_runner.mojo -o builds/nb-calibration-archives
+"${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
+  tests/naive_bayes/calibration/parity.py builds/nb-calibration-archives --archives
+```
+
+The archive fixture round-trips fitted and unfitted calibrators with each
+Float32-feature base estimator and with its frozen counterpart. It compares
+restored class order, predictions and probabilities for weighted sigmoid and
+isotonic calibration. See [the typed archive schemas](../calibration/family.md#native-model-files).
+
 The pre-migration family baseline failed at compilation against current Moxie
 traits, so no passing native or parity baseline is claimed. The implementations
 now return a mutable reference from `fit`, `partial_fit` and `set_params` and

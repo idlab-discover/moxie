@@ -17,6 +17,7 @@ from ._calibration_estimator import (
     validate_integral_labels,
 )
 from ._calibration_splits import CalibrationCV, CalibrationSplit
+from ._naive_bayes_dense import ClassDomain
 from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from .discriminant_analysis_serialization import (
     LinearDiscriminantAnalysisSchema,
@@ -26,7 +27,14 @@ from .frozen import FrozenEstimator
 from .isotonic_serialization import IsotonicRegressionSchema
 from .metadata_routing import SampleWeightRequest
 from .model_selection import KFold, LeaveOneOut, StratifiedKFold
-from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB
+from .naive_bayes import (
+    BernoulliNB,
+    CategoricalNB,
+    ComplementNB,
+    GaussianNB,
+    IntListDomain,
+    MultinomialNB,
+)
 from .naive_bayes_serialization import (
     BernoulliNBSchema,
     CategoricalNBSchema,
@@ -321,10 +329,12 @@ struct _FrozenSVCCodec(_AdapterCodec):
         return adapter.estimator().estimator().n_features_in_
 
 
-struct _GaussianNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[GaussianNB[]]
+struct _GaussianNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[GaussianNB[Self.D, Self.dtype]]
     comptime TypeId: StaticString = (
-        "moxie.calibration.CalibratedClassifierCV.GaussianNB"
+        "moxie.calibration.CalibratedClassifierCV.GaussianNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.GaussianNB"
     )
 
     @staticmethod
@@ -333,22 +343,26 @@ struct _GaussianNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in GaussianNB adapter"
             )
-        return GaussianNBSchema[].encode(adapter.estimator())
+        return GaussianNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(GaussianNBSchema[].decode(archive))
+        return adapt_classifier(GaussianNBSchema[Self.D, Self.dtype].decode(archive))
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenGaussianNBCodec[dtype: DType, type_id: StaticString](_AdapterCodec):
+struct _FrozenGaussianNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
     comptime Adapter = ClassifierCalibrationAdapter[
-        FrozenEstimator[GaussianNB[dtype=Self.dtype]]
+        FrozenEstimator[GaussianNB[Self.D, Self.dtype]]
     ]
-    comptime TypeId = Self.type_id
+    comptime TypeId: StaticString = (
+        "moxie.calibration.CalibratedClassifierCV.FrozenGaussianNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.FrozenGaussianNB"
+    )
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
@@ -356,12 +370,14 @@ struct _FrozenGaussianNBCodec[dtype: DType, type_id: StaticString](_AdapterCodec
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen GaussianNB adapter"
             )
-        return GaussianNBSchema[dtype=Self.dtype].encode(adapter.estimator().estimator())
+        return GaussianNBSchema[Self.D, Self.dtype].encode(
+            adapter.estimator().estimator()
+        )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
         return adapt_classifier(
-            FrozenEstimator(GaussianNBSchema[dtype=Self.dtype].decode(archive))
+            FrozenEstimator(GaussianNBSchema[Self.D, Self.dtype].decode(archive))
         )
 
     @staticmethod
@@ -369,10 +385,12 @@ struct _FrozenGaussianNBCodec[dtype: DType, type_id: StaticString](_AdapterCodec
         return adapter.estimator().estimator().n_features_in_
 
 
-struct _MultinomialNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[MultinomialNB[]]
+struct _MultinomialNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[MultinomialNB[Self.D, Self.dtype]]
     comptime TypeId: StaticString = (
-        "moxie.calibration.CalibratedClassifierCV.MultinomialNB"
+        "moxie.calibration.CalibratedClassifierCV.MultinomialNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.MultinomialNB"
     )
 
     @staticmethod
@@ -381,21 +399,25 @@ struct _MultinomialNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in MultinomialNB adapter"
             )
-        return MultinomialNBSchema[].encode(adapter.estimator())
+        return MultinomialNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(MultinomialNBSchema[].decode(archive))
+        return adapt_classifier(MultinomialNBSchema[Self.D, Self.dtype].decode(archive))
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenMultinomialNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[MultinomialNB[]]]
+struct _FrozenMultinomialNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[
+        FrozenEstimator[MultinomialNB[Self.D, Self.dtype]]
+    ]
     comptime TypeId: StaticString = (
-        "moxie.calibration.CalibratedClassifierCV.FrozenMultinomialNB"
+        "moxie.calibration.CalibratedClassifierCV.FrozenMultinomialNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.FrozenMultinomialNB"
     )
 
     @staticmethod
@@ -404,21 +426,27 @@ struct _FrozenMultinomialNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen MultinomialNB adapter"
             )
-        return MultinomialNBSchema[].encode(adapter.estimator().estimator())
+        return MultinomialNBSchema[Self.D, Self.dtype].encode(
+            adapter.estimator().estimator()
+        )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(FrozenEstimator(MultinomialNBSchema[].decode(archive)))
+        return adapt_classifier(
+            FrozenEstimator(MultinomialNBSchema[Self.D, Self.dtype].decode(archive))
+        )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().estimator().n_features_in_
 
 
-struct _ComplementNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[ComplementNB[]]
+struct _ComplementNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[ComplementNB[Self.D, Self.dtype]]
     comptime TypeId: StaticString = (
-        "moxie.calibration.CalibratedClassifierCV.ComplementNB"
+        "moxie.calibration.CalibratedClassifierCV.ComplementNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.ComplementNB"
     )
 
     @staticmethod
@@ -427,21 +455,25 @@ struct _ComplementNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in ComplementNB adapter"
             )
-        return ComplementNBSchema[].encode(adapter.estimator())
+        return ComplementNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(ComplementNBSchema[].decode(archive))
+        return adapt_classifier(ComplementNBSchema[Self.D, Self.dtype].decode(archive))
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenComplementNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[ComplementNB[]]]
+struct _FrozenComplementNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[
+        FrozenEstimator[ComplementNB[Self.D, Self.dtype]]
+    ]
     comptime TypeId: StaticString = (
-        "moxie.calibration.CalibratedClassifierCV.FrozenComplementNB"
+        "moxie.calibration.CalibratedClassifierCV.FrozenComplementNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.FrozenComplementNB"
     )
 
     @staticmethod
@@ -450,21 +482,27 @@ struct _FrozenComplementNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen ComplementNB adapter"
             )
-        return ComplementNBSchema[].encode(adapter.estimator().estimator())
+        return ComplementNBSchema[Self.D, Self.dtype].encode(
+            adapter.estimator().estimator()
+        )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(FrozenEstimator(ComplementNBSchema[].decode(archive)))
+        return adapt_classifier(
+            FrozenEstimator(ComplementNBSchema[Self.D, Self.dtype].decode(archive))
+        )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().estimator().n_features_in_
 
 
-struct _BernoulliNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[BernoulliNB[]]
+struct _BernoulliNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[BernoulliNB[Self.D, Self.dtype]]
     comptime TypeId: StaticString = (
-        "moxie.calibration.CalibratedClassifierCV.BernoulliNB"
+        "moxie.calibration.CalibratedClassifierCV.BernoulliNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.BernoulliNB"
     )
 
     @staticmethod
@@ -473,21 +511,25 @@ struct _BernoulliNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in BernoulliNB adapter"
             )
-        return BernoulliNBSchema[].encode(adapter.estimator())
+        return BernoulliNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(BernoulliNBSchema[].decode(archive))
+        return adapt_classifier(BernoulliNBSchema[Self.D, Self.dtype].decode(archive))
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenBernoulliNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[BernoulliNB[]]]
+struct _FrozenBernoulliNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[
+        FrozenEstimator[BernoulliNB[Self.D, Self.dtype]]
+    ]
     comptime TypeId: StaticString = (
-        "moxie.calibration.CalibratedClassifierCV.FrozenBernoulliNB"
+        "moxie.calibration.CalibratedClassifierCV.FrozenBernoulliNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.FrozenBernoulliNB"
     )
 
     @staticmethod
@@ -496,21 +538,27 @@ struct _FrozenBernoulliNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen BernoulliNB adapter"
             )
-        return BernoulliNBSchema[].encode(adapter.estimator().estimator())
+        return BernoulliNBSchema[Self.D, Self.dtype].encode(
+            adapter.estimator().estimator()
+        )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(FrozenEstimator(BernoulliNBSchema[].decode(archive)))
+        return adapt_classifier(
+            FrozenEstimator(BernoulliNBSchema[Self.D, Self.dtype].decode(archive))
+        )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().estimator().n_features_in_
 
 
-struct _CategoricalNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[CategoricalNB[]]
+struct _CategoricalNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[CategoricalNB[Self.D, Self.dtype]]
     comptime TypeId: StaticString = (
-        "moxie.calibration.CalibratedClassifierCV.CategoricalNB"
+        "moxie.calibration.CalibratedClassifierCV.CategoricalNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.CategoricalNB"
     )
 
     @staticmethod
@@ -519,21 +567,25 @@ struct _CategoricalNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in CategoricalNB adapter"
             )
-        return CategoricalNBSchema[].encode(adapter.estimator())
+        return CategoricalNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(CategoricalNBSchema[].decode(archive))
+        return adapt_classifier(CategoricalNBSchema[Self.D, Self.dtype].decode(archive))
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenCategoricalNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[CategoricalNB[]]]
+struct _FrozenCategoricalNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[
+        FrozenEstimator[CategoricalNB[Self.D, Self.dtype]]
+    ]
     comptime TypeId: StaticString = (
-        "moxie.calibration.CalibratedClassifierCV.FrozenCategoricalNB"
+        "moxie.calibration.CalibratedClassifierCV.FrozenCategoricalNBFloat32"
+        if Self.dtype == DType.float32
+        else "moxie.calibration.CalibratedClassifierCV.FrozenCategoricalNB"
     )
 
     @staticmethod
@@ -542,11 +594,15 @@ struct _FrozenCategoricalNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen CategoricalNB adapter"
             )
-        return CategoricalNBSchema[].encode(adapter.estimator().estimator())
+        return CategoricalNBSchema[Self.D, Self.dtype].encode(
+            adapter.estimator().estimator()
+        )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(FrozenEstimator(CategoricalNBSchema[].decode(archive)))
+        return adapt_classifier(
+            FrozenEstimator(CategoricalNBSchema[Self.D, Self.dtype].decode(archive))
+        )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -932,32 +988,96 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             seen[name] = True
 
 
-# Each concrete schema has a distinct archive identifier.
+# Each classifier kind has a distinct archive identifier.
 comptime CalibratedClassifierCVSchema = _CalibrationSchema[_LinearSVCCodec]
 comptime CalibratedFrozenLinearSVCClassifierCVSchema = _CalibrationSchema[
     _FrozenLinearSVCCodec
 ]
 comptime CalibratedSVCClassifierCVSchema = _CalibrationSchema[_SVCCodec]
 comptime CalibratedFrozenSVCClassifierCVSchema = _CalibrationSchema[_FrozenSVCCodec]
-comptime CalibratedGaussianNBClassifierCVSchema = _CalibrationSchema[_GaussianNBCodec]
-comptime CalibratedFrozenGaussianNBClassifierCVSchema = _CalibrationSchema[
-    _FrozenGaussianNBCodec[
-        DType.float64, "moxie.calibration.CalibratedClassifierCV.FrozenGaussianNB"
-    ]
+
+# Naive Bayes child schemas validate the feature dtype and label domain.
+
+comptime CalibratedGaussianNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_GaussianNBCodec[D, dtype]]
+
+comptime CalibratedFrozenGaussianNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_FrozenGaussianNBCodec[D, dtype]]
+
+comptime CalibratedMultinomialNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_MultinomialNBCodec[D, dtype]]
+
+comptime CalibratedFrozenMultinomialNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_FrozenMultinomialNBCodec[D, dtype]]
+
+comptime CalibratedComplementNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_ComplementNBCodec[D, dtype]]
+
+comptime CalibratedFrozenComplementNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_FrozenComplementNBCodec[D, dtype]]
+
+comptime CalibratedBernoulliNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_BernoulliNBCodec[D, dtype]]
+
+comptime CalibratedFrozenBernoulliNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_FrozenBernoulliNBCodec[D, dtype]]
+
+comptime CalibratedCategoricalNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_CategoricalNBCodec[D, dtype]]
+
+comptime CalibratedFrozenCategoricalNBSchema[
+    D: ClassDomain = IntListDomain, dtype: DType = DType.float64
+] = _CalibrationSchema[_FrozenCategoricalNBCodec[D, dtype]]
+
+comptime CalibratedGaussianNBClassifierCVSchema = CalibratedGaussianNBSchema[]
+comptime CalibratedGaussianNBFloat32ClassifierCVSchema = CalibratedGaussianNBSchema[
+    dtype=DType.float32
 ]
-comptime CalibratedFrozenGaussianNBFloat32ClassifierCVSchema = _CalibrationSchema[
-    _FrozenGaussianNBCodec[
-        DType.float32, "moxie.calibration.CalibratedClassifierCV.FrozenGaussianNBFloat32"
-    ]
+comptime CalibratedFrozenGaussianNBClassifierCVSchema = CalibratedFrozenGaussianNBSchema[]
+comptime CalibratedFrozenGaussianNBFloat32ClassifierCVSchema = CalibratedFrozenGaussianNBSchema[
+    dtype=DType.float32
 ]
-comptime CalibratedMultinomialNBClassifierCVSchema = _CalibrationSchema[_MultinomialNBCodec]
-comptime CalibratedFrozenMultinomialNBClassifierCVSchema = _CalibrationSchema[_FrozenMultinomialNBCodec]
-comptime CalibratedComplementNBClassifierCVSchema = _CalibrationSchema[_ComplementNBCodec]
-comptime CalibratedFrozenComplementNBClassifierCVSchema = _CalibrationSchema[_FrozenComplementNBCodec]
-comptime CalibratedBernoulliNBClassifierCVSchema = _CalibrationSchema[_BernoulliNBCodec]
-comptime CalibratedFrozenBernoulliNBClassifierCVSchema = _CalibrationSchema[_FrozenBernoulliNBCodec]
-comptime CalibratedCategoricalNBClassifierCVSchema = _CalibrationSchema[_CategoricalNBCodec]
-comptime CalibratedFrozenCategoricalNBClassifierCVSchema = _CalibrationSchema[_FrozenCategoricalNBCodec]
+comptime CalibratedMultinomialNBClassifierCVSchema = CalibratedMultinomialNBSchema[]
+comptime CalibratedMultinomialNBFloat32ClassifierCVSchema = CalibratedMultinomialNBSchema[
+    dtype=DType.float32
+]
+comptime CalibratedFrozenMultinomialNBClassifierCVSchema = CalibratedFrozenMultinomialNBSchema[]
+comptime CalibratedFrozenMultinomialNBFloat32ClassifierCVSchema = CalibratedFrozenMultinomialNBSchema[
+    dtype=DType.float32
+]
+comptime CalibratedComplementNBClassifierCVSchema = CalibratedComplementNBSchema[]
+comptime CalibratedComplementNBFloat32ClassifierCVSchema = CalibratedComplementNBSchema[
+    dtype=DType.float32
+]
+comptime CalibratedFrozenComplementNBClassifierCVSchema = CalibratedFrozenComplementNBSchema[]
+comptime CalibratedFrozenComplementNBFloat32ClassifierCVSchema = CalibratedFrozenComplementNBSchema[
+    dtype=DType.float32
+]
+comptime CalibratedBernoulliNBClassifierCVSchema = CalibratedBernoulliNBSchema[]
+comptime CalibratedBernoulliNBFloat32ClassifierCVSchema = CalibratedBernoulliNBSchema[
+    dtype=DType.float32
+]
+comptime CalibratedFrozenBernoulliNBClassifierCVSchema = CalibratedFrozenBernoulliNBSchema[]
+comptime CalibratedFrozenBernoulliNBFloat32ClassifierCVSchema = CalibratedFrozenBernoulliNBSchema[
+    dtype=DType.float32
+]
+comptime CalibratedCategoricalNBClassifierCVSchema = CalibratedCategoricalNBSchema[]
+comptime CalibratedCategoricalNBFloat32ClassifierCVSchema = CalibratedCategoricalNBSchema[
+    dtype=DType.float32
+]
+comptime CalibratedFrozenCategoricalNBClassifierCVSchema = CalibratedFrozenCategoricalNBSchema[]
+comptime CalibratedFrozenCategoricalNBFloat32ClassifierCVSchema = CalibratedFrozenCategoricalNBSchema[
+    dtype=DType.float32
+]
 comptime CalibratedLDAClassifierCVSchema = _CalibrationSchema[_LDACodec]
 comptime CalibratedQDAClassifierCVSchema = _CalibrationSchema[_QDACodec]
 comptime CalibratedFrozenLDAClassifierCVSchema = _CalibrationSchema[_FrozenLDACodec]

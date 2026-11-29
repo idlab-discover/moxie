@@ -1,14 +1,39 @@
 """Int64 features in a mixed numeric pipeline with a categorical branch."""
 from moxie._categorical import categorical_column
-from moxie.base import clone
-from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, make_column_selector
+from moxie.base import ConfigurableTransformOutput, clone
+from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer, EndColumns, make_column_selector
 from moxie.impute import SimpleImputer
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import OneHotEncoder, StandardScaler
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from parity_io import ResultLine
 from std.math import nan
-from std.testing import assert_equal, assert_false, assert_raises
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
+
+
+def selected_output[T: ConfigurableTransformOutput](
+    model: T, X: T.Input,
+) raises -> T.TransformOutput:
+    return model.transform_output(X)
+
+
+def check_positional_output() raises:
+    comptime Dense = NDArray[DType.float32]
+    comptime Table = ColumnTable[DType.float32]
+    var X = zeros[DType.float32](Shape(2, 1))
+    X.unsafe_set(1, 2.5)
+    var model = ColumnTransformer(EndColumns[DType.float32](), remainder="passthrough")
+    var fitted = model.set_output(transform="table").fit_transform_output(X)
+    assert_true(fitted.isa[Table]())
+    assert_equal(fitted[Table].schema().names, ["remainder__x0"])
+    assert_equal(fitted[Table].schema().dtypes, ["float32"])
+    var selected = selected_output(model, X)
+    assert_true(selected.isa[Table]())
+    assert_equal(selected[Table].values().unsafe_get(1), Float32(2.5))
+    var reset = model.set_output(transform="default").fit_transform_output(X)
+    assert_true(reset.isa[Dense]())
+    assert_equal(reset[Dense].unsafe_get(1), Float32(2.5))
+    assert_true(selected_output(model, X).isa[Dense]())
 
 
 def table(
@@ -31,6 +56,7 @@ def table(
 
 
 def main() raises:
+    check_positional_output()
     var train = table(
         [-4, 0, 7, 0, 13], [10.0, nan[DType.float64](), 30.0, 40.0, 20.0],
         ["red", "blue", "red", "amber", "blue"], True,
@@ -68,11 +94,28 @@ def main() raises:
         ColumnEntry("cat", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), category^),
     )
     with assert_raises(contains="NotFittedError"):
-        _ = model.transform(test)
+        _ = model.transform_output(test)
     var result = ResultLine("mixed_integer_columns")
-    var fitted: NDArray[DType.float64] = model.fit_transform(train.copy())
-    result.add("fit", fitted)
-    result.add("transform", model.transform(test))
+    comptime Dense = NDArray[DType.float64]
+    comptime Table = ColumnTable[DType.float64]
+    assert_true(model.fit_transform_output(train).isa[Dense]())
+    var fitted = model.set_output(transform="table").fit_transform_output(train)
+    assert_true(fitted.isa[Table]())
+    ref training = fitted[Table]
+    assert_equal(training.schema().names, model.get_feature_names_out())
+    assert_equal(training.schema().dtypes, ["float64", "float64", "float64", "float64", "float64"])
+    assert_equal(training.rows(), train.rows())
+    result.add("fit", training.values())
+    var selected = model.set_output(transform=None).transform_output(test)
+    assert_true(selected.isa[Table]())
+    assert_equal(selected[Table].schema().names, training.schema().names)
+    assert_equal(selected[Table].rows(), test.rows())
+    result.add("transform", selected[Table].values())
+    result.add("typed_array", model.transform(test))
+    for mode in ["pandas", "polars", "unknown"]:
+        with assert_raises(contains=mode):
+            _ = model.set_output(transform=mode)
+        assert_true(model.transform_output(test).isa[Table]())
     var float_test = ColumnTable(zeros[DType.float64](Shape(3, 0)), [])
     var count = zeros[DType.float64](Shape(3))
     count.unsafe_set(1, -4)
@@ -96,12 +139,24 @@ def main() raises:
     wrong.add_numeric("count", zeros[DType.int64](Shape(3)))
     wrong.add_categorical("color", categorical_column(zeros[DType.int64](Shape(3))))
     with assert_raises(contains="different categorical domain"):
-        _ = model.fit_transform(wrong)
-    result.add("after_failed_refit", model.transform(test))
+        _ = model.fit_transform_output(wrong)
+    var accepted_names = model.get_feature_names_out()
+    _ = model.set_params(verbose_feature_names_out="duplicate")
+    with assert_raises(contains="unique"):
+        _ = model.fit_transform_output(test)
+    _ = model.set_params(verbose_feature_names_out=True)
+    assert_equal(model.get_feature_names_out(), accepted_names)
+    result.add("after_failed_refit", model.transform_output(test)[Table].values())
     var fresh = clone(model)
     assert_false(fresh.__sklearn_is_fitted__())
-    _ = fresh.fit(train)
-    result.add("after_fit", fresh.transform(test))
+    assert_true(fresh.fit_transform_output(train).isa[Table]())
+    result.add("after_fit", fresh.transform_output(test)[Table].values())
+    var adapted = model.copy().as_table_transformer()
+    result.add("adapted", selected_output(adapted, test)[Table].values())
+    assert_true(adapted.fit_transform_output(train).isa[Table]())
+    var reset = adapted.set_output(transform="default").transform_output(test)
+    result.add("reset", reset[Dense])
+    assert_true(model.transform_output(test).isa[Table]())
     result.emit()
     for name in model.get_feature_names_out():
         print(String("name|", name))

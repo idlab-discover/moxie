@@ -23,6 +23,12 @@ struct GaussianNBAdapter[dtype: DType = DType.float64](
         return self.estimator.classes_.copy()
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         return self.estimator.predict_proba(X).astype[DType.float64]()
+
+    def probability_threshold(self, threshold: Float64) -> Float64:
+        comptime if Self.dtype == DType.float32:
+            return Float64(Float32(threshold))
+        return threshold
+
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         return self.estimator.predict_log_proba(X).astype[DType.float64]()
     def predict(self, X: Self.Input) raises -> List[Int]:

@@ -139,6 +139,10 @@ trait ProbabilisticEstimatorAdapter(Copyable, Movable):
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
 
+    def probability_threshold(self, threshold: Float64) -> Float64:
+        """Represent a cutoff at the precision of the original probabilities."""
+        return threshold
+
 
 trait ScoringEstimatorAdapter(ProbabilisticEstimatorAdapter):
     """Optional delegated score; probability-only estimators need not supply it."""

@@ -53,6 +53,7 @@ comptime _ProbabilityReader[E: SupervisedEstimator, dtype: DType] = (
     def(E, E.Input) thin raises -> NDArray[dtype]
 )
 comptime _AvailabilityCheck[E: SupervisedEstimator] = def(E) thin raises -> Bool
+comptime _ProbabilityThreshold[E: SupervisedEstimator] = def(E, Float64) thin -> Float64
 
 
 struct ClassifierAdapter[
@@ -139,6 +140,7 @@ struct ClassifierAdapter[
     var _read_probabilities: _ProbabilityReader[Self.E, Self.probability_dtype]
     var _check_probabilities: _AvailabilityCheck[Self.E]
     var _check_log_probabilities: _AvailabilityCheck[Self.E]
+    var _probability_threshold: _ProbabilityThreshold[Self.E]
 
     def __init__(
         out self, var estimator: Self.E, *,
@@ -163,6 +165,7 @@ struct ClassifierAdapter[
             has_predict_proba=Self._native_probability_check,
             has_predict_log_proba=has_predict_log_proba,
         )
+        self._probability_threshold = Self._self_training_threshold
 
     def __init__(
         out self, var estimator: Self.E, read_classes: _ClassReader[Self.E], *,
@@ -175,6 +178,13 @@ struct ClassifierAdapter[
             has_predict_proba=Self._native_probability_check,
             has_predict_log_proba=has_predict_log_proba,
         )
+        comptime if conforms_to(Self.E, _SelfTrainingProbability):
+            self._probability_threshold = Self._self_training_threshold
+        elif (
+            Self.E.Probabilities == NDArray[DType.float32]
+            or Self.E.Probabilities == List[NDArray[DType.float32]]
+        ):
+            self._probability_threshold = Self._float32_threshold
 
     def __init__(
         out self,
@@ -206,6 +216,10 @@ struct ClassifierAdapter[
         self._read_probabilities = read_probabilities
         self._check_probabilities = has_predict_proba
         self._check_log_probabilities = has_predict_log_proba
+        comptime if Self.probability_dtype == DType.float32:
+            self._probability_threshold = Self._float32_threshold
+        else:
+            self._probability_threshold = Self._float64_threshold
 
     @staticmethod
     def _ordered_classes(
@@ -220,13 +234,15 @@ struct ClassifierAdapter[
         return model.get_classes()
 
     def clone_unfitted(self) raises -> Self:
-        return Self(
+        var cloned = Self(
             self.estimator.__sklearn_clone__(),
             self._read_classes,
             self._read_probabilities,
             has_predict_proba=self._check_probabilities,
             has_predict_log_proba=self._check_log_probabilities,
         )
+        cloned._probability_threshold = self._probability_threshold
+        return cloned^
 
     @staticmethod
     def _converted_target(y: List[Self.Label]) raises -> Self._ConvertedTarget:
@@ -344,6 +360,23 @@ struct ClassifierAdapter[
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         return Self._response(self._read_probabilities(self.estimator, X))
+
+    def probability_threshold(self, threshold: Float64) -> Float64:
+        return self._probability_threshold(self.estimator, threshold)
+
+    @staticmethod
+    def _float32_threshold(model: Self.E, threshold: Float64) -> Float64:
+        return Float64(Float32(threshold))
+
+    @staticmethod
+    def _float64_threshold(model: Self.E, threshold: Float64) -> Float64:
+        return threshold
+
+    @staticmethod
+    def _self_training_threshold(
+        model: Self.E, threshold: Float64,
+    ) -> Float64 where conforms_to(Self.E, _SelfTrainingProbability):
+        return model._probability_threshold(threshold)
 
     @staticmethod
     def _probability_response[T: Movable](var values: T) raises -> NDArray[DType.float64]:

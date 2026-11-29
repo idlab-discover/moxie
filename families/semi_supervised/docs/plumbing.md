@@ -54,6 +54,10 @@ NuMojo matrix multiplication. RBF uses shared squared norms and matrix products.
 - `fit(mut self, X, y: List[Label]) raises`, replacing learned state.
 - `classes() raises -> List[Label]`, returning an owned ordered vocabulary.
 - `predict_proba(X) raises -> NDArray[float64]`, returning owned probabilities.
+- `probability_threshold(threshold)` returns the cutoff used for comparison.
+  It defaults to the configured Float64 cutoff. An adapter that widens native
+  Float32 probabilities rounds the cutoff to Float32 before widening it,
+  matching the scalar comparison in the pinned reference.
 - `has_predict_proba() raises -> Bool`, defaulting to true. Adapters with
   configuration- or fit-dependent probability methods delegate the query to
   their base. Self-training checks it on the fitted adapter before requesting

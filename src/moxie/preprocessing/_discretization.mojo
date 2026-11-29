@@ -20,7 +20,11 @@ sample_weight)`: explicit init, one run, algorithm='lloyd', max_iter=300,
 tol=1e-4 scaled by the column variance, single-threaded accumulation.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
-from moxie.base import ConfigurableTransformOutput, LabeledTransformer
+from moxie.base import (
+    ConfigurableTransformOutput, LabeledTransformer, WeightedFitTransformer,
+    WeightedUnsupervisedEstimator,
+)
+from moxie.metadata_routing import FitMetadataRequestProvider, SampleWeightRequest, SampleWeightUpdate
 from std.utils import Variant
 from moxie.compose._table import ColumnTable
 from numojo import NDArray, Shape
@@ -246,6 +250,7 @@ def _contains(options: List[String], value: String) -> Bool:
 
 struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
     Preprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
+    FitMetadataRequestProvider, WeightedFitTransformer, WeightedUnsupervisedEstimator,
 ):
     """Bin continuous data into intervals.
 
@@ -262,7 +267,10 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
     comptime TableInput = ColumnTable[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.out_dtype]
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    comptime FitWeight = NDArray[Self.dtype]
+    comptime FitTransformWeight = Self.FitWeight
     var _table_output: Bool
+    var _fit_request: SampleWeightRequest
     var n_bins: Int
     var n_bins_per_feature: Optional[List[Int]]
     var encode: String
@@ -293,6 +301,7 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
         self.subsample = subsample
         self.random_state = random_state
         self._table_output = False
+        self._fit_request = SampleWeightRequest()
         self.bin_edges_ = List[NDArray[DType.float64]]()
         self.n_bins_ = vector[DType.int64](0)
         self.n_features_in_ = 0
@@ -370,6 +379,7 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
         var result = Self()
         _ = result.set_params(self.get_params())
         result._table_output = self._table_output
+        result._fit_request = self._fit_request.copy()
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -380,6 +390,19 @@ struct KBinsDiscretizer[dtype: DType = DType.float64, out_dtype: DType = dtype](
     ) raises -> ref[self] Self:
         self._table_output = _table_output_mode(transform, self._table_output, _OWNER)
         return self
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies weights to fit."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        """Return an independently owned snapshot of the fit request."""
+        return self._fit_request.copy()
 
     # -- validation ---------------------------------------------------------
 

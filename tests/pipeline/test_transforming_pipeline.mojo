@@ -13,7 +13,7 @@ from moxie.metadata_routing import (
 )
 from moxie.pipeline import Passthrough, TransformerPipeline, make_pipeline
 from moxie.preprocessing import (
-    Binarizer, KernelCenterer, MinMaxScaler, Normalizer, PolynomialFeatures,
+    Binarizer, KBinsDiscretizer, KernelCenterer, MinMaxScaler, Normalizer, PolynomialFeatures,
     SplineTransformer, StandardScaler,
 )
 from numojo import NDArray, Shape, zeros
@@ -521,6 +521,44 @@ def add_spline_weight_cases[dtype: DType](
     line.add("spline_weighted_columns", table.values())
 
 
+def add_discretizer_weight_cases[dtype: DType](
+    X: NDArray[dtype], mut line: ResultLine,
+) raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var weights = zeros[dtype](Shape(3))
+    weights.unsafe_set(1, 1)
+    weights.unsafe_set(2, 1)
+    var bins = KBinsDiscretizer[dtype](3, encode="ordinal", strategy="uniform")
+    var prefix = make_pipeline(bins.copy(), Passthrough[Dense]())
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = prefix.fit_transform(X, metadata={"sample_weight": weights.copy()})
+    assert_false(prefix.transformer.__sklearn_is_fitted__())
+    _ = prefix.transformer.set_fit_request(sample_weight="bin_weight")
+    var routed = clone(prefix)
+    var metadata = {"bin_weight": weights.copy()}
+    line.add("bins_weighted_prefix", routed.fit_transform(X, metadata=metadata))
+    assert_equal(routed.transformer.bin_edges_[0].unsafe_get(0), 4)
+    line.add("bins_unweighted_refit", routed.fit_transform(X))
+    assert_equal(routed.transformer.bin_edges_[0].unsafe_get(0), 2)
+    line.add("bins_weighted_refit", routed.fit(X, metadata=metadata).transform(X))
+
+    _ = bins.set_fit_request(sample_weight=True)
+    var terminal = make_pipeline(Passthrough[Dense](), bins.copy())
+    _ = terminal.set_output(transform="table")
+    var selected = terminal.fit_transform_output(X, metadata={"sample_weight": weights.copy()})
+    assert_equal(selected[Table].schema().names, ["x0", "x1"])
+    line.add("bins_weighted_terminal", selected[Table].values())
+
+    _ = bins.set_fit_request(sample_weight="bin_weight")
+    var columns = ColumnTransformer(
+        ColumnEntry[KBinsDiscretizer[dtype], dtype]("bins", bins^, [0])
+    )
+    var table = columns.fit_transform_table(X, metadata=metadata)
+    assert_equal(table.schema().names, ["bins__x0"])
+    line.add("bins_weighted_columns", table.values())
+
+
 def add_simple_copy_cases[dtype: DType](mut line: ResultLine) raises:
     comptime Table = ColumnTable[dtype]
     var X = zeros[dtype](Shape(2, 2))
@@ -596,6 +634,7 @@ def check_scalers[dtype: DType]() raises:
     add_simple_copy_cases[dtype](line)
     add_weighted_projection_cases(X, line)
     add_spline_weight_cases(X, line)
+    add_discretizer_weight_cases(X, line)
     line.emit()
 
 

@@ -126,9 +126,38 @@ def check_warning_lifecycle[dtype: DType]() raises:
     assert_equal(len(online.fit_warnings), 0)
 
 
+def check_minibatch_snapshot[dtype: DType]() raises:
+    var x = counts[dtype](12, 5)
+    var model = MiniBatchNMF[dtype](2, batch_size=5, random_state=0)
+    _ = model.partial_fit(x)
+    var snapshot = model.copy()
+    var next_batch = x.copy()
+    next_batch.unsafe_set(0, 8)
+    _ = snapshot.partial_fit(next_batch)
+    assert_equal(model.n_steps_, 1)
+    assert_equal(snapshot.n_steps_, 2)
+
+    # The two fitted copies resume from the same independent accumulators.
+    _ = model.partial_fit(next_batch)
+    ref original = model.components_.value()
+    ref copied = snapshot.components_.value()
+    assert_equal(original.shape, copied.shape)
+    for i in range(original.size):
+        assert_equal(original.unsafe_get(i), copied.unsafe_get(i))
+
+    var copied_view = copied.view()
+    var original_value = original.unsafe_get(0)
+    copied_view.unsafe_set(0, Scalar[dtype](100))
+    assert_equal(original.unsafe_get(0), original_value)
+    assert_equal(copied.unsafe_get(0), Scalar[dtype](100))
+    assert_false(clone(snapshot).__sklearn_is_fitted__())
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
     check_warning_lifecycle[DType.float32]()
     check_warning_lifecycle[DType.float64]()
+    check_minibatch_snapshot[DType.float32]()
+    check_minibatch_snapshot[DType.float64]()
     print("PASS: NMF contracts in Float32 and Float64")

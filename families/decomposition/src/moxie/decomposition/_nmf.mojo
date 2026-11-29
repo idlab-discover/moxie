@@ -830,7 +830,13 @@ def _rows[dtype: DType](x: NDArray[dtype], start: Int, stop: Int) raises -> NDAr
     return result^
 
 
-struct MiniBatchNMF[dtype: DType = DType.float64](InvertibleDecomposition, UnsupervisedEstimator, FeatureNamesOut, InputFeatureCount):
+struct MiniBatchNMF[dtype: DType = DType.float64](
+    Copyable,
+    InvertibleDecomposition,
+    UnsupervisedEstimator,
+    FeatureNamesOut,
+    InputFeatureCount,
+):
     """Online NMF with multiplicative updates on cycling mini-batches (dense input)."""
     comptime Params = MiniBatchNMFParams
     comptime Input = NDArray[Self.dtype]

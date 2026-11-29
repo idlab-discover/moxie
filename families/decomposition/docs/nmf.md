@@ -40,6 +40,10 @@ reject zeros under `beta_loss <= 0`; `fit` does.
 `non_negative_factorization` returns the factors and iteration count as
 `NMFResult.W`, `H` and `n_iter`. It supports `update_H=False`.
 
+`MiniBatchNMF.copy()` preserves fitted components, online accumulators and
+diagnostics in an independent estimator. Use `clone(model)` to start unfitted
+with the same configuration.
+
 Reference behaviors reproduced: per-call re-seeding from `random_state` for
 initialization, NNDSVD SVD and coordinate-descent shuffles; data-shape scaled
 L1/L2 regularization; float32-eps guards in the divergences; the error check

@@ -210,6 +210,13 @@ The pinned comparison checks labeled Float64 output on reordered inference
 columns, exact feature names, output spans and one-hot values, and a
 `1e-12` absolute and relative tolerance for latent values on this fixture.
 
+The [mixed MiniBatchNMF contract](../../../tests/compose/columns/mixed_minibatch_nmf.mojo)
+feeds median-imputed Int64 and Float64 columns into a seeded, two-component
+`MiniBatchNMF` and encodes categories with dense `OneHotEncoder`. The pinned
+comparison checks labeled Float64 output on reordered inference columns,
+exact feature names, output spans and one-hot values, and a `1e-9` absolute
+and relative tolerance for rounding differences across the mini-batch updates.
+
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in
 declaration order. Negative `n_jobs` uses logical CPUs, not joblib affinity/quota

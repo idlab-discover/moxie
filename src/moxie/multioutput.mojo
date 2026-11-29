@@ -2457,6 +2457,8 @@ struct ClassifierChain[
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
+    LogProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
+    DecisionFunction where conforms_to(E, DecisionFunction),
 ):
     comptime Input = NDArray[Self.dtype]
     comptime _AugmentedInput = NDArray[Self.feature_dtype]
@@ -2465,6 +2467,7 @@ struct ClassifierChain[
     comptime ClassVector = List[String] if Self.string_labels else Self._EncodedTarget
     comptime Prediction = Self.Target
     comptime Probabilities = NDArray[DType.float64]
+    comptime Decision = NDArray[DType.float64]
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime FitParams where conforms_to(Self.E, MultiOutputFitParameters) = Self.E.FitParams
@@ -2929,13 +2932,13 @@ struct ClassifierChain[
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, ProbabilityPredictor):
         return self._outputs(X, "predict_proba")
 
-    def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, ProbabilityPredictor):
+    def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         var result = self.predict_proba(X)
         for i in range(result.shape[0] * result.shape[1]):
             result.unsafe_set(i, log(result.unsafe_get(i)))
         return result^
 
-    def decision_function(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, DecisionFunction):
+    def decision_function(self, X: Self.Input) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
         return self._outputs(X, "decision_function")
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](

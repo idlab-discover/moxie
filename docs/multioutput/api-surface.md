@@ -210,6 +210,14 @@ afterward. `ClassifierChain` reports availability if the configured estimator
 or all fitted links expose probabilities. Inference still requires fitted
 components with usable probabilities.
 
+`ClassifierChain` implements `moxie.base.LogProbabilityPredictor` when
+its component implements `ProbabilityPredictor`. The chain computes
+the logarithm of its positive-class probabilities. Selecting
+`chain_method="predict_log_proba"` still requires the component's own
+log-probability method. The chain also implements `DecisionFunction` when
+the component does. Both methods return Float64 matrices in original
+target order and are available through compositions such as Pipeline.
+
 Classifier chain parameters store this setting as `ChainMethod`, a
 `Variant[String, List[String]]` from `moxie.multioutput`. Use the estimator's
 `Params` type or infer the record from `get_params()`. For a string setting,

@@ -91,7 +91,8 @@ def main(binaries):
                 estimator[-1].set_fit_request(sample_weight=True)
                 model.fit(X, target, sample_weight=weights)
         else:
-            model.fit(X, target, sample_weight=weights)
+            # Pooled cross_val_predict misinterprets column targets in the reference.
+            model.fit(X, target if name.startswith("Frozen") else target[:, None], sample_weight=weights)
 
         case = f"{name}/{dtype}/{method}"
         native = actual.pop(case)
@@ -103,7 +104,7 @@ def main(binaries):
         # The native Newton and sklearn L-BFGS solvers stop at different iterates.
         tolerance = 1e-7 if method == "sigmoid" else 1e-12
         error = io.close(native["probabilities"], model.predict_proba(query), 0, tolerance, case)
-        io.close(native["score"], model.score(X, target, sample_weight=weights), 0, 1e-15, case)
+        io.close(native["score"], model.score(X, target[:, None], sample_weight=weights), 0, 1e-15, case)
         print(f"PASS {case} (max probability error {error:.3g})")
     assert not actual, actual.keys()
 

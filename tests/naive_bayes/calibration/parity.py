@@ -79,7 +79,10 @@ for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "Cate
                 frozen_base = estimator.fit(train.astype(dtype), train_y.astype(target_dtype))
                 estimator = frozen_module.FrozenEstimator(frozen_base)
             model = calibration.CalibratedClassifierCV(estimator, method=method, cv=2)
-            model.fit(X.astype(dtype), y.astype(target_dtype), sample_weight=weights)
+            target = y.astype(target_dtype)
+            if not archive_only and not frozen:
+                target = target[:, None]
+            model.fit(X.astype(dtype), target, sample_weight=weights)
             query_input = query.astype(dtype)
             cases = [case]
             if variant == "/frozen" and name == "GaussianNB":
@@ -88,6 +91,11 @@ for name in ("GaussianNB", "MultinomialNB", "ComplementNB", "BernoulliNB", "Cate
                 native = actual.pop(ident)
                 io.close(native["classes"], model.classes_, 0, 0, ident)
                 io.close(native["predictions"], model.predict(query_input), 0, 0, ident)
+                if not archive_only:
+                    io.close(
+                        native["score"], model.score(X.astype(dtype), y[:, None], weights),
+                        0, 1e-15, ident,
+                    )
                 # Sigmoid convergence permits small optimizer differences.
                 tolerance = 1e-7 if method == "sigmoid" else 1e-12
                 if name == "GaussianNB" and dtype == np.float32:

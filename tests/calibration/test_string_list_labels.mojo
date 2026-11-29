@@ -55,8 +55,7 @@ def main() raises:
         _ = lda.get_classes()
     _ = lda.fit(X, y)
     var before = lda.predict_proba(query)
-    with assert_raises():
-        _ = lda.fit(X, StringTarget(labels(0, 48), 48, 1))
+    _ = lda.fit(X, StringTarget(labels(0, 48), 48, 1))
     var after = lda.predict_proba(query)
     for i in range(15):
         for j in range(3):

@@ -360,8 +360,8 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   domain or `NumericDomain` with Boolean, signed or unsigned integer, Float32,
   or Float64 labels. For example, use
   `CalibratedClassifierCV(adapt_classifier(GaussianNB[NumericDomain[DType.float64]]()), cv=2)`.
-  Calibration takes integral labels in a Float64 vector in the range
-  ±(2⁵³ − 1). It converts targets to the estimator's label representation
+  Calibration takes a Float64 vector or single-column array of integral labels
+  in the range ±(2⁵³ − 1). It converts targets to the estimator's label representation
   and rejects values outside an integer domain's range or values that would
   round in a Float32 label domain. It converts
   features to the classifier's dtype and forwards optional weights. Calibrated
@@ -377,8 +377,8 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   `moxie.calibration.make_numeric_calibrator` to keep its native label container
   and dtype. For example, a Pipeline ending in
   `MultinomialNB[NumericDomain[DType.float32], DType.float32]()` accepts
-  Float32 label arrays and returns Float32 classes and predictions. Its
-  calibrator returns Float64 probabilities. With `NumericDomain[DType.bool]`,
+  Float32 label vectors or single-column arrays and returns Float32 class and
+  prediction vectors. Its calibrator returns Float64 probabilities. With `NumericDomain[DType.bool]`,
   the native calibrator accepts Boolean label arrays and returns Boolean
   classes and predictions. The native path also preserves adjacent UInt64
   classes near the type maximum through fitting and native model archives.
@@ -387,9 +387,10 @@ to the same estimator, following the [shared native contract](../interfaces.md).
 - For a `StringDomain` classifier, construct
   `CalibratedStringClassifierCV(GaussianNB[StringDomain](), cv=2)` from
   `moxie.calibration`. The same constructor accepts the other four classifiers
-  and their fitted `FrozenEstimator` handles. Fit with a rank-one
-  `StringTarget`. Both `predict` and `get_classes()` return `StringTarget`,
-  and the Float64 probability columns follow lexicographic class order.
+  and their fitted `FrozenEstimator` handles. Fit or score with a vector or
+  single-column `StringTarget`. Both `predict` and `get_classes()` return
+  rank-one `StringTarget` values, and the Float64 probability columns follow
+  lexicographic class order.
 
 ### Dense text classification
 

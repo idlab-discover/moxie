@@ -265,8 +265,9 @@ _ = calibrated.fit(X, string_labels)
 var predictions = calibrated.predict(X)
 ```
 
-Use rank-one `StringTarget` values at the calibration boundary, including when
-the base classifier takes a list. Wrap a list with `StringTarget(labels)`.
+Use vector or single-column `StringTarget` values at the calibration boundary,
+including when the base classifier takes a list. Wrap a list with
+`StringTarget(labels)`.
 `classes_`, `get_classes()`, and `predict(X)` return `StringTarget` values
 with the original strings. Probability columns follow sorted class order.
 The classifier fits on the original labels in its own target type and
@@ -288,6 +289,16 @@ The constructor's `label_dtype` parameter defaults to Int64, which also
 covers `List[Int]`. For estimators that expose `NumericClassifierClasses`,
 `make_numeric_calibrator` selects the declared label dtype automatically
 and accepts the same configuration keywords.
+
+Direct `fit` and `score` accept target vectors or `(n_samples, 1)` target
+arrays, including strided arrays, for both numeric calibrators. The Float64
+entry point materializes an owned vector for column input before splitting.
+String and numeric predictions and class arrays remain rank one. Native
+calibration accepts columns with frozen estimators and for string temperature
+scaling. The pinned scikit-learn comparisons use vectors for these cases.
+Its pooled cross-validation path can misinterpret a target column and its
+initial temperature encoding only recognizes string vectors. Mojo emits no
+Python column-conversion warning. The model-selection adapters take vectors.
 
 ```mojo
 from moxie.calibration import CalibratedNumericClassifierCV, make_numeric_calibrator

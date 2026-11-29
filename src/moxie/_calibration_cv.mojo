@@ -681,6 +681,10 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         mut self, X: Self.Input, y: Self.Target, calibration_weight: Optional[Array],
         fit_params: P, base_weight: Optional[Array],
     ) raises where P.Base == Self.E:
+        if y.ndim == 2 and y.shape[1] == 1:
+            return self._fit_using(
+                X, y.reshape(nm.Shape(y.size)), calibration_weight, fit_params, base_weight,
+            )
         # NuMojo's rank-one flat reads assume unit stride.
         if y.ndim == 1 and y.size > 0 and not y.is_c_contiguous():
             return self._fit_using(
@@ -871,6 +875,8 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
+        if y.ndim == 2 and y.shape[1] == 1:
+            return self.score(X, y.reshape(nm.Shape(y.size)), sample_weight)
         if y.ndim == 1 and y.size > 0 and not y.is_c_contiguous():
             return self.score(X, y.contiguous(), sample_weight)
         var predictions = self.predict(X)
@@ -1095,8 +1101,8 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         mut self, X: Self.Input, y: Self.Target, calibration_weight: Optional[Array],
         fit_params: P, base_weight: Optional[Array],
     ) raises where P.Base == Self._Adapter:
-        if y.rank() != 1:
-            raise Error("ValueError: expected one-dimensional string labels")
+        if y.columns() != 1:
+            raise Error("ValueError: expected a string label vector or single-column matrix")
         var encoding = encode_column(y)
         var codes = encoding.index.inverse.astype[DType.float64]()
         var classes = StringTarget(encoding.classes)
@@ -1167,7 +1173,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
             if weight.ndim == 1 and weight.size > 0 and not weight.is_c_contiguous():
                 return self.score(X, y, weight.contiguous())
         var predictions = self.predict(X)
-        if y.rank() != 1 or y.rows() != predictions.rows():
+        if y.columns() != 1 or y.rows() != predictions.rows():
             raise Error("ValueError: expected one string label per sample")
         var w = weights(y.rows(), sample_weight)
         var correct = Float64(0)
@@ -1193,7 +1199,7 @@ struct CalibratedNumericClassifierCV[
     CalibratedClassifier, NumericClassifierClasses, EstimatorTagsProvider, WeightedSupervisedEstimator,
     FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
 ):
-    """Calibrate a classifier with native numeric list or rank-one array labels.
+    """Calibrate a classifier with native numeric lists, vectors or column arrays.
 
     The compiler infers the label storage from the base estimator's target.
     Use make_numeric_calibrator to infer dtype from numeric class metadata.
@@ -1414,8 +1420,8 @@ struct CalibratedNumericClassifierCV[
         mut self, X: Self.Input, y: Self._LabelArray, calibration_weight: Optional[Array],
         fit_params: P, base_weight: Optional[Array],
     ) raises where P.Base == Self._Adapter:
-        if y.ndim != 1 or y.size == 0:
-            raise Error("ValueError: expected nonempty one-dimensional numeric labels")
+        if y.size == 0:
+            raise Error("ValueError: expected nonempty numeric labels")
         var target_domain = NumericDomain[Self.label_dtype].from_classes(y)
         ref encoding = target_domain.encoding
         var codes = encoding.index.inverse.astype[DType.float64]()
@@ -1517,7 +1523,9 @@ struct CalibratedNumericClassifierCV[
         else:
             ref expected = rebind[Self._LabelArray](y)
             ref actual = rebind[Self._LabelArray](predictions)
-            if expected.ndim != 1 or expected.size != actual.size:
+            if (
+                expected.ndim != 1 and (expected.ndim != 2 or expected.shape[1] != 1)
+            ) or expected.size != actual.size:
                 raise Error("ValueError: expected one numeric label per sample")
             size = expected.size
         var w = weights(size, sample_weight)
@@ -1534,7 +1542,7 @@ struct CalibratedNumericClassifierCV[
             else:
                 ref expected = rebind[Self._LabelArray](y)
                 ref actual = rebind[Self._LabelArray](predictions)
-                matches = expected[nm.Item(i)] == actual[nm.Item(i)]
+                matches = NumericDomain[Self.label_dtype].equal_at(expected, actual, i)
             if matches:
                 correct += weight
         return correct / total

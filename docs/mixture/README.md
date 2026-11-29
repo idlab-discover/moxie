@@ -98,7 +98,7 @@ observed before relocation; new exceptional cases fail the parity command.
 Side-by-side notebooks replay `plot_gmm_init`, `plot_concentration_prior` and
 `plot_gmm_selection` against the pinned reference. Run the search notebook with
 `pixi run -e notebooks notebooks notebooks/mixture/plot_gmm_selection.ipynb`.
-The searches use a `Variant[Int, String]` grid and call `fit(X, None)`.
+The Gaussian mixture searches use a `Variant[Int, String]` grid and call `fit(X, None)`.
 `DenseUnsupervisedSearchAdapter` supplies five unshuffled folds and uses
 the estimator's mean log-likelihood score. The negative-BIC adapter delegates
 input validation, fold generation, row selection, fitting and parameter
@@ -133,6 +133,12 @@ the scaler and mixture on its training rows. The grid applier updates the
 pipeline's nested mixture parameters. The notebook compares the fold scores
 and checks the refitted scaler and the search's predictions, probabilities,
 and score on held-out data.
+
+The same shared adapter tunes `BayesianGaussianMixture` by held-out mean log
+likelihood. A `Variant[Float64, String]` grid carries the concentration and
+prior family. The notebook checks the scores and ranks for Dirichlet process
+and Dirichlet distribution candidates, the selected prior and refitted
+component weights, and the search's predictions and scores on held-out rows.
 
 Benchmark tooling remains at `tests/mixture/{gaussian,bayesian}/benchmark.py`;
 run with `pixi run python` after building. It writes under `benchmarks/mixture/`.

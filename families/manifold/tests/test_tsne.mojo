@@ -853,6 +853,31 @@ def cosine_contract[dtype: DType](tiny: Scalar[dtype]) raises:
     assert_equal(at(X, 1, 0), Float64(4))
 
 
+def barnes_hut_euclidean_precision_contract() raises:
+    var X = points[DType.float32]()
+    var backwards = X.view_with_layout(Shape(6, 3), NDArrayStrides(-3, 1), 15)
+    var packed = zeros[DType.float64](backwards.shape)
+    for i in range(backwards.shape[0]):
+        for j in range(backwards.shape[1]):
+            packed.unsafe_set(i * backwards.shape[1] + j, at(backwards, i, j))
+    for metric in ["euclidean", "l2", "sqeuclidean"]:
+        var model = TSNE[DType.float32](
+            metric=metric, perplexity=0.6, init="random", random_state=17,
+            max_iter=260, learning_rate=0.125, angle=0,
+        )
+        var oracle = TSNE[DType.float64](
+            metric=metric, perplexity=0.6, init="random", random_state=17,
+            max_iter=260, learning_rate=0.125, angle=0,
+        )
+        var expected = oracle.fit_transform(packed)
+        var actual = model.fit_transform(backwards)
+        for i in range(expected.size):
+            assert_equal(actual.unsafe_get(i), expected.unsafe_get(i))
+        assert_equal(model.kl_divergence_, oracle.kl_divergence_)
+        assert_equal(model.get_n_features_in(), backwards.shape[1])
+    assert_equal(at(backwards, 0, 0), Float64(5))
+
+
 def weighted_boolean_contract[dtype: DType]() raises:
     var X = zeros[dtype](Shape(6, 5))
     for row in range(6):
@@ -979,6 +1004,7 @@ def main() raises:
         barnes_hut_nan_euclidean_contract[DType.float64](squared)
     cosine_contract[DType.float32](1e-7)
     cosine_contract[DType.float64](1e-16)
+    barnes_hut_euclidean_precision_contract()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

@@ -156,7 +156,8 @@ def check_named_scorer[
     best_index: Int, prediction: List[Scalar[dtype]], train_scores: List[Float64],
     named_test_scores: List[Float64], named_train_scores: List[Float64],
     named_grid_test: List[Float64], named_grid_train: List[Float64],
-    named_best: Int, named_prediction: List[Scalar[dtype]], context: String,
+    named_best: Int, named_prediction: List[Scalar[dtype]],
+    refit_score: Float64, named_refit_score: Float64, context: String,
 ) raises:
     comptime Adapter = IsotonicCVAdapter[dtype, list_inputs]
     comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
@@ -220,6 +221,10 @@ def check_named_scorer[
                 context + " named search train scores", tolerance)
     assert_equal(routed_grid.best_index_(), named_best)
     assert_equal(random.best_index_(), named_best)
+    var no_metadata = Dict[String, Adapter.Scorer.Target]()
+    compare([routed_grid.score(X, y, metadata=no_metadata),
+             random.score(X, y, metadata=no_metadata)],
+            [named_refit_score, named_refit_score], context + " string refit scores", tolerance)
     comptime if list_inputs:
         ref features = rebind[List[Scalar[dtype]]](X)
         compare(routed_grid.best_estimator_().predict(features), named_prediction,
@@ -232,12 +237,22 @@ def check_named_scorer[
         compare(random.predict(X).tolist(), named_prediction,
                 context + " named random refit", tolerance)
     var search = GridSearchCV[Adapter](
-        model, grid, adapter, scoring=List[Adapter.Scorer]([scorer^]),
+        model, grid, adapter, scoring=List[Adapter.Scorer]([scorer.copy()]),
     )
     _ = search.fit(X, y, metadata=metadata)
     compare(search.cv_results_().mean_test_score.tolist(), candidates,
             context + " candidate scores", tolerance)
     assert_equal(search.best_index_(), best_index)
+    var score_only = Dict[String, Adapter.Scorer.Target]()
+    score_only["scoring"] = score_weights.copy()
+    var weighted_random = RandomizedSearchCV[Adapter](
+        model, ParameterGrid[IsotonicSearchValue](grid), adapter,
+        scoring=List[Adapter.Scorer]([scorer^]), n_iter=2, random_state=7,
+    )
+    _ = weighted_random.fit(X, y, metadata=metadata)
+    compare([search.score(X, y, metadata=score_only),
+             weighted_random.score(X, y, metadata=score_only)],
+            [refit_score, refit_score], context + " weighted refit scores", tolerance)
     var actual: List[Scalar[dtype]]
     comptime if list_inputs:
         actual = search.best_estimator_().predict(rebind[List[Scalar[dtype]]](X))
@@ -383,6 +398,9 @@ def run_cases[dtype: DType]() raises:
                     context + " candidate scores", tolerance)
             assert_equal(String(search.best_index_()), String(fields[8]))
             compare(search.predict(X).tolist(), vector[dtype](String(fields[9])), context + " refit")
+            var score_only = {score_alias: array(score_weights, [len(score_weights)])}
+            compare([search.score(X, target, metadata=score_only)],
+                    vector[DType.float64](String(fields[11])), context + " refit score", tolerance)
         elif kind == "model_selection_named":
             var x = vector[dtype](String(fields[1]))
             var y = vector[dtype](String(fields[2]))
@@ -400,17 +418,19 @@ def run_cases[dtype: DType]() raises:
             var named_grid_train = vector[DType.float64](String(fields[14]))
             var named_best = Int(String(fields[15]))
             var named_prediction = vector[dtype](String(fields[16]))
+            var refit_score = vector[DType.float64](String(fields[17]))[0]
+            var named_refit_score = vector[DType.float64](String(fields[18]))[0]
             check_named_scorer[dtype, True](
                 x, y, fit, score, name, folds, candidates, best, prediction, train_scores,
                 named_test, named_train, named_grid_test, named_grid_train,
-                named_best, named_prediction, context,
+                named_best, named_prediction, refit_score, named_refit_score, context,
             )
             check_named_scorer[dtype, False](
                 array(x, [len(x), 1]), array(y, [len(y)]),
                 array(fit, [len(fit)]), array(score, [len(score)]),
                 name, folds, candidates, best, prediction, train_scores,
                 named_test, named_train, named_grid_test, named_grid_train,
-                named_best, named_prediction, context,
+                named_best, named_prediction, refit_score, named_refit_score, context,
             )
         elif kind == "tags":
             var model = IsotonicRegression[dtype]()

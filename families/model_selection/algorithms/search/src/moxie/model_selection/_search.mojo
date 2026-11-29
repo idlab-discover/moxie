@@ -39,6 +39,18 @@ trait SearchAdapter(DefaultCVAdapter, ParameterAdapter, Copyable, Deinitable):
     pass
 
 
+trait RoutedSearchScoringAdapter(SearchAdapter, RoutedScoringAdapter):
+    """Resolve named metadata for post-fit scoring independently of fitting."""
+
+    def route_score_metadata(
+        self,
+        estimator: Self.Scorer.Estimator,
+        metadata: Dict[String, Self.ScoringMetadataValue],
+        scoring: Optional[Self.Scorer],
+    ) raises -> Self.Scorer.Metadata:
+        ...
+
+
 comptime _ParameterApplier[E: BaseEstimator, V: Copyable & Deinitable] = def(
     mut E, Dict[String, V]
 ) thin raises
@@ -589,17 +601,44 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
         Self.A.ScoringMetadataValue if conforms_to(Self.A, RoutedScoringAdapter) else NoneType
     )
 
+    def _routing_scorer(self) raises -> Optional[Self.A.Scorer]:
+        if self.options.multimetric or len(self.options.scoring) != 1:
+            raise Error("ValueError: named search metadata requires a single scorer")
+        comptime if conforms_to(Self.A.Scorer, Copyable):
+            if self.options.explicit_scoring:
+                return self.options.scoring[0].copy()
+        return None
+
     def route_fit_metadata(
         self, metadata: Dict[String, Self.ScoringMetadataValue],
     ) raises -> Tuple[Self.A.Scorer.Metadata, Self.A.Scorer.Metadata] where conforms_to(Self.A, RoutedScoringAdapter):
-        if self.options.multimetric or len(self.options.scoring) != 1:
-            raise Error("ValueError: named search metadata requires a single scorer")
+        var scorer = self._routing_scorer()
         ref named = rebind[Dict[String, Self.A.ScoringMetadataValue]](metadata)
-        var scorer: Optional[Self.A.Scorer] = None
-        comptime if conforms_to(Self.A.Scorer, Copyable):
-            if self.options.explicit_scoring:
-                scorer = self.options.scoring[0].copy()
         return self.options.adapter.route_scoring_metadata(self.estimator, named, scorer)
+
+    def score(
+        self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
+        metadata: Self.A.Scorer.Metadata,
+    ) raises -> Float64:
+        self.check_refit()
+        var metric = self.options.refit.metric(self.options.metric_names, self.options.multimetric)
+        if not self.options.multimetric:
+            metric = 0
+        if metric < 0:
+            raise Error("ValueError: custom multimetric refit has no selected scoring metric; use score_metric")
+        return self.options.scoring[metric].score(self.best_estimator.value(), X, y, metadata)
+
+    def score_with_routed_metadata(
+        self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
+        metadata: Dict[String, Self.ScoringMetadataValue],
+    ) raises -> Float64 where conforms_to(Self.A, RoutedSearchScoringAdapter):
+        self.check_refit()
+        var scorer = self._routing_scorer()
+        ref named = rebind[Dict[String, Self.A.ScoringMetadataValue]](metadata)
+        ref estimator = self.best_estimator.value()
+        var weights = self.options.adapter.route_score_metadata(self.estimator, named, scorer)
+        self.options.adapter.validate_metadata(weights, self.options.adapter.n_samples(X, y))
+        return self.options.scoring[0].score(estimator, X, y, weights)
 
     def _configured_folds(
         self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
@@ -1100,13 +1139,13 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         return self.score(X, y, metadata=Self.Metadata())
 
     def score(self, X: Self.Input, y: Self.Target, *, metadata: Self.Metadata) raises -> Float64:
-        self._core.check_refit()
-        var metric = self._core.options.refit.metric(self._core.options.metric_names, self._core.options.multimetric)
-        if not self._core.options.multimetric:
-            metric = 0
-        if metric < 0:
-            raise Error("ValueError: custom multimetric refit has no selected scoring metric; use score_metric")
-        return self._core.options.scoring[metric].score(self._core.best_estimator.value(), X, y, metadata)
+        return self._core.score(X, y, metadata)
+
+    def score(
+        self, X: Self.Input, y: Self.Target,
+        *, metadata: Dict[String, Self.ScoringMetadataValue],
+    ) raises -> Float64 where conforms_to(Self.A, RoutedSearchScoringAdapter):
+        return self._core.score_with_routed_metadata(X, y, metadata)
 
     def score_metric(self, name: String, X: Self.Input, y: Self.Target, metadata: Self.Metadata) raises -> Float64:
         self._core.check_refit()
@@ -1521,13 +1560,13 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         return self.score(X, y, metadata=Self.Metadata())
 
     def score(self, X: Self.Input, y: Self.Target, *, metadata: Self.Metadata) raises -> Float64:
-        self._core.check_refit()
-        var metric = self._core.options.refit.metric(self._core.options.metric_names, self._core.options.multimetric)
-        if not self._core.options.multimetric:
-            metric = 0
-        if metric < 0:
-            raise Error("ValueError: custom multimetric refit has no selected scoring metric; use score_metric")
-        return self._core.options.scoring[metric].score(self._core.best_estimator.value(), X, y, metadata)
+        return self._core.score(X, y, metadata)
+
+    def score(
+        self, X: Self.Input, y: Self.Target,
+        *, metadata: Dict[String, Self.ScoringMetadataValue],
+    ) raises -> Float64 where conforms_to(Self.A, RoutedSearchScoringAdapter):
+        return self._core.score_with_routed_metadata(X, y, metadata)
 
     def score_metric(self, name: String, X: Self.Input, y: Self.Target, metadata: Self.Metadata) raises -> Float64:
         self._core.check_refit()

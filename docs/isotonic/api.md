@@ -356,6 +356,14 @@ arguments. To supply resolved weights directly, use the separate fit and score
 arguments. `adapter.route_metadata` is available when the caller needs those
 weights separately.
 
+After refit, pass weights for the evaluation data in
+`search.score(X_eval, y_eval, metadata=score_metadata)`, where `score_metadata`
+is a separate typed dictionary keyed by the score request. A default scorer
+uses the estimator's score request and an explicit `IsotonicScorer` uses its
+own request. A string-selected scorer accepts an empty dictionary and scores
+without weights. Fit-only keys are unexpected during scoring. Pass an
+`Optional` weight vector to the same keyword to supply weights directly.
+
 For `cross_val_predict`, pass the typed dictionary directly as
 `metadata`, the native counterpart of scikit-learn's `params`. The adapter
 resolves the fit request before fitting any folds and rejects keys used solely
@@ -417,8 +425,7 @@ training domain.
 ## Scope and validation
 
 Python bindings, automatic heterogeneous dtype coercion, pandas output and
-named metadata forwarding for multiple scorers and the post-fit search
-`score` method remain open.
+named metadata forwarding for multiple scorers remain open.
 For estimator fit and score, pass a weight vector in the same dtype and
 container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,

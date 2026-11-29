@@ -178,9 +178,11 @@ def main():
                 np.testing.assert_array_equal(validation_scores["test_score"], scores)
                 search = GridSearchCV(model, {"y_max": [4.0, 8.0]}, error_score="raise")
                 search.fit(x, y, **metadata)
+                refit_score = search.score(x, y, **{score_alias: metadata[score_alias]})
             add("model_selection_aliases", x, y, fit_weights, metadata[score_alias],
                 score_alias, scores, search.cv_results_["mean_test_score"],
-                str(search.best_index_), search.predict(x), validation_scores["train_score"])
+                str(search.best_index_), search.predict(x), validation_scores["train_score"],
+                refit_score)
 
     def model_selection_named_scorers():
         x = np.arange(10, dtype=dtype)
@@ -212,6 +214,9 @@ def main():
                     model, {"y_max": [4.0, 8.0]}, scoring=scorer, error_score="raise"
                 )
                 search.fit(x, y, **metadata)
+                refit_score = search.score(x, y, scoring=score_weights)
+                with np.testing.assert_raises_regex(TypeError, "training"):
+                    search.score(x, y, training=fit_weights)
             with sklearn.config_context(enable_metadata_routing=True), patch.multiple(
                 validation, check_scoring=scorer_registry.check_scoring,
                 _MultimetricScorer=scorer_registry._MultimetricScorer,
@@ -236,6 +241,9 @@ def main():
                     cv=5, return_train_score=True, error_score="raise",
                 )
                 named_search.fit(x, y, training=fit_weights)
+                named_refit_score = named_search.score(x, y)
+                with np.testing.assert_raises_regex(TypeError, "unused"):
+                    named_search.score(x, y, unused=score_weights)
                 fold_scores = named_search.cv_results_
                 named_grid_test = np.stack(
                     [fold_scores[f"split{i}_test_score"] for i in range(5)], axis=1,
@@ -248,7 +256,8 @@ def main():
                 str(search.best_index_), search.predict(x), validation_scores["train_score"],
                 named_scores["test_score"], named_scores["train_score"],
                 named_grid_test.ravel(), named_grid_train.ravel(),
-                str(named_search.best_index_), named_search.predict(x))
+                str(named_search.best_index_), named_search.predict(x), refit_score,
+                named_refit_score)
 
     def model_selection_predictions():
         x = np.asarray([9, 1, 2, 7, 4, 5, 6, 3, 8, 0], dtype=dtype)

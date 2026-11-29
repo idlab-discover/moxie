@@ -368,9 +368,13 @@ With defaultable metadata, searches also forward the underlying estimator's
 classifier/regressor kind and supervised scoring capability. `score(X, y)` uses
 the selected refit scorer, which may differ from accuracy or R2 when configured,
 as in sklearn. `score(X, y, metadata=request)` supplies typed score metadata.
+With a `RoutedSearchScoringAdapter`, single-scorer searches also accept a typed
+dictionary on this keyword. The adapter resolves the configured estimator's
+default score request or the explicit scorer's request. The search validates
+resolved weights against the evaluation rows and scores the refitted estimator.
 The metadata keyword is required to distinguish it from the shared
 `sample_weight` argument, whose type may be identical. A nonempty
-`sample_weight=` raises with guidance to use metadata; no routing is inferred.
+`sample_weight=` raises with guidance to use the metadata keyword.
 This keyword requirement replaces the old positional metadata call.
 
 A search is copyable when its estimator is copyable. A copy preserves fitted

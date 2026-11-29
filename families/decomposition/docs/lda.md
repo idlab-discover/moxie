@@ -28,7 +28,9 @@ bound; `bound_` stores final training perplexity. `n_iter_`, `n_batch_iter_`,
 No sample weights or inverse transform are part of this estimator.
 
 Mojo adaptations: fit/partial_fit/set_params mutate and return a mutable reference to self;
-get_params returns a typed record and clone is unfitted. The record supports
+get_params returns a typed record and clone is unfitted. `model.copy()`
+preserves fitted arrays, the batch counter and the random stream independently,
+so the copy can continue with `partial_fit`. The record supports
 all settings; named set_params updates support the common iteration, component,
 batch, method and seed settings. Random state accepts an integer or None;
 None uses the shared entropy context. Arrays preserve the selected compile-time

@@ -782,6 +782,52 @@ def check_mixed_minibatch_nmf():
     )
 
 
+def check_mixed_lda():
+    source = "sklearn/decomposition/_lda.py"
+    cython_source = "sklearn/decomposition/_online_lda_fast.pyx"
+    base_source = "sklearn/base.py"
+    reference = io.verify_reference([source, cython_source, base_source])
+    sys.path.insert(0, str(ROOT / "families/decomposition/tests/support"))
+    from oracle import compile_pinned_extension, load_pinned
+
+    fast = compile_pinned_extension(cython_source)
+    lda = load_pinned(source, extensions={"_online_lda_fast": fast}).LatentDirichletAllocation
+    base = io.load_pinned(base_source)
+    lda.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+    for method, path in [
+        (lda.fit, source),
+        (lda.fit_transform, source),
+        (lda._em_step, source),
+        (lda.transform, source),
+        (lda.get_feature_names_out, base_source),
+    ]:
+        io.pinned_code(method, path)
+
+    train = pd.DataFrame({
+        "count": [12, 10, 7, 3, 2, 1],
+        "reading": [0.0, np.nan, 2.0, 7.0, 8.0, 12.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue", "amber"]),
+    })
+    test = pd.DataFrame({
+        "reading": [np.nan, 0.0, 3.0],
+        "color": pd.Categorical(["green", None, "red"]),
+        "count": [0, 0, 9],
+    })
+    numeric = pipeline.make_pipeline(
+        impute.SimpleImputer(strategy="median"),
+        lda(n_components=2, learning_method="online", batch_size=3, max_iter=8, random_state=0),
+    )
+    model = compose.ColumnTransformer([
+        ("num", numeric, compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
+         compose.make_column_selector(dtype_include="category")),
+    ])
+    check_composition(
+        "mixed_lda", model, train, test, ("cloned_transform",),
+        numeric_width=2, numeric_tolerance=1e-7, extra_sources=reference, labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -804,3 +850,4 @@ if __name__ == "__main__":
     check_mixed_fastica()
     check_mixed_factor_analysis()
     check_mixed_minibatch_nmf()
+    check_mixed_lda()

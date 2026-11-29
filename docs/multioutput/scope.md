@@ -52,9 +52,9 @@ original sample order.
   `fit_params` record for direct forwarding or `fit_metadata` for
   component-defined request resolution. Independent updates also accept
   `partial_fit_params` for direct forwarding or `partial_fit_metadata` for
-  component-defined request resolution. Generic parents can discover the
-  typed fit capabilities through the multioutput traits. Discovery of
-  typed incremental metadata and Python reflection remain open.
+  component-defined request resolution. Generic parents can discover typed
+  fit and incremental capabilities through the multioutput traits.
+  Python reflection remains open.
 - Numeric `ColumnTable` input preserves fitted feature names at the wrapper.
   Components receive positional matrices in schema order, including when the
   table mixes numeric or Boolean column dtypes. See the [API](api-surface.md)

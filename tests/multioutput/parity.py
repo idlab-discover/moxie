@@ -19,6 +19,7 @@ def oracle(named=False):
     from sklearn.model_selection import _split, _validation
     from sklearn.model_selection import KFold
     from sklearn.naive_bayes import __file__ as naive_bayes_source
+    from sklearn.neural_network import _multilayer_perceptron
     from sklearn.neighbors import _classification
     from sklearn.tree import _classes
     from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
@@ -34,6 +35,7 @@ def oracle(named=False):
         ('sklearn/model_selection/_split.py', Path(_split.__file__)),
         ('sklearn/model_selection/_validation.py', Path(_validation.__file__)),
         ('sklearn/naive_bayes.py', Path(naive_bayes_source)),
+        ('sklearn/neural_network/_multilayer_perceptron.py', Path(_multilayer_perceptron.__file__)),
         ('sklearn/discriminant_analysis.py', Path(lda_source)),
         ('sklearn/dummy.py', Path(dummy_source)),
         ('sklearn/neighbors/_classification.py', Path(_classification.__file__)),
@@ -141,6 +143,7 @@ def oracle(named=False):
             expected[name + 'RoutedFit'] = model.predict(query).ravel().tolist()
     expected.update(chain_streams(module, np, X, train_features))
     expected.update(components(module, np))
+    expected.update(weighted_regressor_updates(module, np, named=named))
     expected.update(classifier_components(module, np, named=named))
     print(json.dumps(expected))
 
@@ -321,6 +324,28 @@ def components(module, np):
     return out
 
 
+def weighted_regressor_updates(module, np, *, named):
+    from sklearn.neural_network import MLPRegressor
+
+    results = {}
+    for dtype, bits in ((np.float32, 32), (np.float64, 64)):
+        X = np.arange(8, dtype=dtype).reshape(4, 2) * 0.25
+        rows = np.arange(4, dtype=dtype)
+        Y = np.column_stack([rows, (3 - rows) * 0.5])
+        if named:
+            from pandas import DataFrame
+            X = DataFrame(X, columns=['a', 'b'])
+        model = module.MultiOutputRegressor(MLPRegressor(
+            hidden_layer_sizes=(3,), activation='identity', solver='sgd',
+            shuffle=False, learning_rate_init=0.025, random_state=42,
+        ))
+        model.partial_fit(X, Y, sample_weight=np.arange(9, dtype=float)[7::-2])
+        results[f'ComponentsMLPIncrementalFirst{bits}Weighted'] = model.predict(X).ravel().tolist()
+        model.partial_fit(X, Y + 0.5)
+        results[f'ComponentsMLPIncrementalSecond{bits}Weighted'] = model.predict(X).ravel().tolist()
+    return results
+
+
 def classifier_components(module, np, *, named=False):
     """Single-target probability, weight and List-label interoperability."""
     import warnings
@@ -480,7 +505,12 @@ if __name__ == '__main__':
                 continue
             # Scores perform floating-point reductions; discrete predictions,
             # one-neighbor probabilities and seeded permutations must be exact.
-            if name.startswith('Components') and name.endswith('32Weighted'):
+            if name.startswith('ComponentsMLPIncremental'):
+                # Native MLP batches and sklearn's BLAS can round in different orders.
+                tolerance = 2e-6 if name.endswith('32Weighted') else 1e-12
+                matches = all(math.isclose(a, b, rel_tol=tolerance, abs_tol=tolerance)
+                              for a, b in zip(actual[name], reference[name]))
+            elif name.startswith('Components') and name.endswith('32Weighted'):
                 # Float32 Ridge solves: both sides round to float32 (eps 1.2e-7);
                 # values reach ~15, so allow 2e-5 absolute and relative error.
                 matches = all(math.isclose(a, b, rel_tol=2e-5, abs_tol=2e-5)

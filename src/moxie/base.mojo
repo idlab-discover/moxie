@@ -305,6 +305,26 @@ trait IncrementalRegressor(RegressorMixin):
         ...
 
 
+trait WeightedIncrementalRegressor(IncrementalRegressor):
+    """Opt-in weighted update, independent of weighted ordinary fit."""
+
+    comptime PartialFitWeight: Movable
+
+    def partial_fit[
+        origin: MutOrigin,
+        x_origin: ImmOrigin,
+        y_origin: ImmOrigin,
+        weight_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        ref[y_origin] y: Self.Target,
+        *,
+        ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self:
+        ...
+
+
 trait IncrementalClassifier(ClassifierMixin):
     comptime Classes: Movable
 

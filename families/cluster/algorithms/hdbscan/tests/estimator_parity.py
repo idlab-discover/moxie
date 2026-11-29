@@ -246,6 +246,19 @@ def main():
             "metric": "matching", "algorithm": backend, "n_jobs": jobs,
             "min_cluster_size": 2, "store_centers": "both", "alpha": 1.25,
         }))
+    # These weights change membership strengths and the first medoid.
+    hamming_rows = np.array([
+        [2, 2, 4, 4, 4], [2, 3, 3, 2, 3], [2, 4, 4, 3, 3],
+        [2, 3, 4, 2, 2], [2, 4, 3, 2, 2], [2, 2, 4, 3, 2],
+    ])
+    for (metric, backend), jobs in itertools.product(
+        (("hamming", "brute"), ("matching", "auto"), ("matching", "brute")), (1, 2),
+    ):
+        cases.append(("weighted_hamming", np.vstack((hamming_rows, hamming_rows + 10)), {
+            "metric": metric, "metric_params": {"w": [5., 1., 3., 0., 4.]},
+            "algorithm": backend, "n_jobs": jobs, "min_cluster_size": 2,
+            "min_samples": 3, "store_centers": "both", "alpha": 1.25,
+        }))
     for backend in ("auto", "kd_tree", "ball_tree"):
         cases.append(("infinity_alias", groups, {
             "metric": "infinity", "algorithm": backend, "store_centers": "centroid",
@@ -298,6 +311,15 @@ def main():
         }, "KDTree"),
         (x, "contiguous", {"metric": "cosine", "algorithm": "kd_tree"}, "KDTree"),
         (x, "contiguous", {
+            "metric": "hamming", "algorithm": "kd_tree", "metric_params": {"w": [1., 2., 3.]},
+        }, "KDTree"),
+        (x, "contiguous", {
+            "metric": "hamming", "algorithm": "brute", "metric_params": {"w": [1., -2., 3.]},
+        }, "finite and nonnegative"),
+        (x, "contiguous", {
+            "metric": "matching", "metric_params": {"w": [1., 2.]},
+        }, "weights must match features"),
+        (x, "contiguous", {
             "metric": "minkowski", "metric_params": {"p": 3., "w": [1., 2.]},
             "algorithm": "brute",
         }, "weights must match features"),
@@ -333,6 +355,10 @@ def main():
         ({"metric": "matching", "algorithm": backend}, ValueError, "requires algorithm")
         for backend in ("kd_tree", "ball_tree")
     ) + tuple(
+        ({"metric": "hamming", "algorithm": backend, "metric_params": {"w": [1., 2., 3.]}},
+         TypeError, "BallTree Hamming does not accept feature weights")
+        for backend in ("auto", "ball_tree")
+    ) + tuple(
         ({"metric": metric, "algorithm": "brute"}, ValueError, "pairwise distances")
         for metric in ("p", "infinity", "sokalmichener")
     ) + tuple(
@@ -352,15 +378,28 @@ def main():
         result = native(arr, "contiguous", {**options, "copy": True})
         assert result.returncode and message in result.stderr + result.stdout, result
 
+    undefined_weights = (
+        ([0., 0., 0.], "finite positive sum"),
+        ([1., np.inf, 1.], "finite and nonnegative"),
+        ([1., np.nan, 1.], "finite and nonnegative"),
+    )
+    for (weights, message), dtype in itertools.product(undefined_weights, float32_and_float64):
+        result = native(x.astype(dtype), "contiguous", {
+            "metric": "matching", "metric_params": {"w": weights},
+        })
+        assert result.returncode and message in result.stderr + result.stdout, result
+
     report = {
         "reference": REVISION, "source_hashes": hashes, "cases": checked,
         "cuts_per_case": len(cuts),
         "rejections": (len(rejected) + len(metric_errors)) * len(float32_and_float64),
+        "undefined_weight_rejections": len(undefined_weights) * len(float32_and_float64),
     }
     (BUILD / "hdbscan-estimator-parity.json").write_text(json.dumps(report, indent=2, default=np.ndarray.tolist) + "\n")
     print(
         f"PASS: {len(checked)} pinned sklearn estimator comparisons, "
-        f"{len(checked) * len(cuts)} cuts, {report['rejections']} rejections"
+        f"{len(checked) * len(cuts)} cuts, {report['rejections']} rejections, "
+        f"{report['undefined_weight_rejections']} native undefined-weight rejections"
     )
 
 

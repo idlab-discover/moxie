@@ -165,6 +165,10 @@ def _run[dtype: DType]() raises:
         if parameter == "w":
             weights = parameter_values.copy()
         metric_params = Metric[DType.float64]("minkowski", p=power, w=weights^)
+    elif parameter == "w":
+        metric_params = Metric[DType.float64](
+            "hamming" if metric == "matching" else metric, w=parameter_values^,
+        )
     elif parameter == "V":
         if metric == "mahalanobis":
             parameter_values = parameter_values.reshape(nm.Shape(columns, columns))

@@ -205,18 +205,51 @@ def _brute_braycurtis(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Fl
     return numerator / denominator
 
 
-def brute_feature_distance(
-    X: nm.NDArray[DType.float64], metric: Metric[DType.float64], i: Int, j: Int,
-    *, zero_diagonal: Bool = True,
-) raises -> Float64:
-    """Evaluate a pair from data already normalized for the cosine metric."""
-    if zero_diagonal and i == j:
-        return 0
-    if metric.name == "cosine":
-        return NormalizedCosine().distance(X, i, X, j)
-    if metric.name == "braycurtis":
-        return _brute_braycurtis(X, i, j)
-    return metric.distance(X, i, X, j)
+struct BruteFeatureMetric(Movable):
+    """Prepare self-query parameters for brute linkage or medoid selection."""
+
+    var _metric: Metric[DType.float64]
+    var _hamming_weight_sum: Float64
+
+    def __init__(
+        out self, X: nm.NDArray[DType.float64], metric: Metric[DType.float64],
+    ) raises:
+        var weight_sum: Float64 = 0
+        if metric.name == "hamming" and metric.w:
+            ref weights = metric.w.value()
+            if weights.ndim != 1 or weights.shape[0] != X.shape[1]:
+                raise Error("ValueError: HDBSCAN Hamming weights must match features")
+            for feature in range(X.shape[1]):
+                var weight = weights.item(feature)
+                if not isfinite(weight) or weight < 0:
+                    raise Error("ValueError: HDBSCAN Hamming weights must be finite and nonnegative")
+                weight_sum += weight
+            if weight_sum == 0 or not isfinite(weight_sum):
+                raise Error("ValueError: HDBSCAN Hamming weights must have a finite positive sum")
+        else:
+            metric.validate_features(X.shape[1])
+        self._metric = metric.self_query_metric(X)
+        self._hamming_weight_sum = weight_sum
+
+    def distance(
+        self, X: nm.NDArray[DType.float64], i: Int, j: Int, *,
+        zero_diagonal: Bool = True,
+    ) raises -> Float64:
+        """Evaluate a pair from data already normalized for the cosine metric."""
+        if zero_diagonal and i == j:
+            return 0
+        if self._hamming_weight_sum > 0:
+            ref weights = self._metric.w.value()
+            var mismatched: Float64 = 0
+            for feature in range(X.shape[1]):
+                if X.item(i, feature) != X.item(j, feature):
+                    mismatched += weights.item(feature)
+            return mismatched / self._hamming_weight_sum
+        if self._metric.name == "cosine":
+            return NormalizedCosine().distance(X, i, X, j)
+        if self._metric.name == "braycurtis":
+            return _brute_braycurtis(X, i, j)
+        return self._metric.distance(X, i, X, j)
 
 
 def _tree_feature_hierarchy(
@@ -266,8 +299,7 @@ def _feature_hierarchy(
     if backend == "brute":
         if metric.name == "mahalanobis" and metric.V:
             raise Error("ValueError: brute Mahalanobis accepts VI, not covariance V")
-        metric.validate_features(X.shape[1])
-        var prepared = metric.self_query_metric(X)
+        var prepared = BruteFeatureMetric(X, metric)
         # Explicit multiworker cosine compares against column slices, so
         # sklearn does not force the diagonal to zero.
         var zero_diagonal = metric.name != "cosine" or n_jobs <= 1
@@ -275,7 +307,7 @@ def _feature_hierarchy(
         def brute_distance(
             i: Int, j: Int,
         ) raises {imm X, imm prepared, imm alpha, imm zero_diagonal} -> Float64:
-            var value = brute_feature_distance(X, prepared, i, j, zero_diagonal=zero_diagonal)
+            var value = prepared.distance(X, i, j, zero_diagonal=zero_diagonal)
             if isnan(value) or value < 0:
                 raise Error("ValueError: HDBSCAN metric produced an undefined or negative distance")
             return value / alpha
@@ -283,6 +315,10 @@ def _feature_hierarchy(
         var core = _core_distances(X.shape[0], min_samples, brute_distance)
         return _single_linkage(_prim_edges[False](core, brute_distance))
 
+    if metric.name == "hamming" and metric.w:
+        if backend == "kd_tree":
+            raise Error("ValueError: KDTree does not support Hamming distance")
+        raise Error("TypeError: BallTree Hamming does not accept feature weights; use algorithm='brute'")
     if backend == "ball_tree" and metric.name == "mahalanobis" and not metric.VI and metric.V:
         # Share one precision matrix between tree queries and the Prim scan.
         var prepared = Metric[DType.float64](

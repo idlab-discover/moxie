@@ -3461,6 +3461,9 @@
         "moxie.feature_extraction._iso8859": {
           "file": "algorithms/text/src/moxie/feature_extraction/_iso8859.mojo"
         },
+        "moxie.feature_extraction._korean": {
+          "file": "algorithms/text/src/moxie/feature_extraction/_korean.mojo"
+        },
         "moxie.feature_extraction._mapping": {
           "file": "src/moxie/feature_extraction/_mapping.mojo"
         },

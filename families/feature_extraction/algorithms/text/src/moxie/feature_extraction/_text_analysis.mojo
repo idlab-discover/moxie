@@ -8,6 +8,13 @@ from std.io import FileHandle
 from moxie.feature_extraction._big5 import big5_byte_pairs
 from moxie.feature_extraction._gbk import GB18030_BMP_RANGES, chinese_byte_tables
 from moxie.feature_extraction._iso8859 import iso8859_extensions
+from moxie.feature_extraction._korean import (
+    HANGUL_FINAL,
+    HANGUL_INITIAL,
+    HANGUL_MEDIAL,
+    KOREAN_PAIRS,
+    korean_codec_is_euc,
+)
 from moxie.feature_extraction._shift_jis import japanese_byte_tables
 from moxie.feature_extraction._stop_words import ENGLISH_STOP_WORDS
 from moxie.feature_extraction._unicode_data import (
@@ -1633,11 +1640,16 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         var big5 = big5_byte_pairs(codec)
         if big5:
             return _decode_multibyte[False](bytes, encoding, errors, big5.value(), first_lead=0xA1)
+        var korean = korean_codec_is_euc(codec)
+        if korean:
+            return _decode_multibyte[False](
+                bytes, encoding, errors, KOREAN_PAIRS, first_trail=0x41, euc_kr=korean.value(),
+            )
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
             " UTF-16, UTF-32, ASCII, ISO-8859 parts 1–11 and 13–16,"
             " Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK, GB2312,"
-            " GB18030, Big5 and CP950"
+            " GB18030, Big5, CP950, EUC-KR and CP949"
         )
     return _decode_utf8(bytes, encoding, errors, ascii_only)
 
@@ -1660,6 +1672,23 @@ def _decode_gb18030_scalar(first: Int, second: Int, third: Int, fourth: Int) -> 
     return -1
 
 
+def _hangul_component(table: StaticString, byte: Int) -> Int:
+    if 0xA1 <= byte <= 0xD4:
+        return _read_codepoint[2](table.as_bytes(), byte - 0xA1)
+    return 0xFF
+
+
+def _decode_euc_kr_hangul(bytes: Span[UInt8, _]) -> Int:
+    if bytes[2] != 0xA4 or bytes[4] != 0xA4 or bytes[6] != 0xA4:
+        return -1
+    var initial = _hangul_component(HANGUL_INITIAL, Int(bytes[3]))
+    var medial = _hangul_component(HANGUL_MEDIAL, Int(bytes[5]))
+    var final = _hangul_component(HANGUL_FINAL, Int(bytes[7]))
+    if initial == 0xFF or medial == 0xFF or final == 0xFF:
+        return -1
+    return 0xAC00 + (initial * 21 + medial) * 28 + final
+
+
 def _decode_multibyte[japanese: Bool](
     bytes: Span[UInt8, _],
     encoding: String,
@@ -1670,6 +1699,7 @@ def _decode_multibyte[japanese: Bool](
     first_lead: Int = 0x81,
     first_trail: Int = 0x40,
     gb18030: Bool = False,
+    euc_kr: Bool = False,
 ) raises -> String:
     var singles = single_bytes.as_bytes()
     var pairs = byte_pairs.as_bytes()
@@ -1697,7 +1727,18 @@ def _decode_multibyte[japanese: Bool](
                     # Shift_JIS and CP932 skip the lead bytes 0xA0–0xDF.
                     if first >= 0xE0:
                         row -= 0xE0 - 0xA0
-                if 0 <= row < row_count and first_trail <= trail <= last_trail:
+                if euc_kr and first == 0xA4 and trail == 0xD4:
+                    # The codec checks the full length before validating components.
+                    if len(bytes) - offset < 8:
+                        width = len(bytes) - offset
+                    else:
+                        codepoint = _decode_euc_kr_hangul(bytes[offset:offset + 8])
+                        if codepoint >= 0:
+                            width = 8
+                elif (
+                    0 <= row < row_count and first_trail <= trail <= last_trail
+                    and (not euc_kr or (first >= 0xA1 and trail >= 0xA1))
+                ):
                     var scalar = _read_codepoint[4](pairs, row * row_width + trail - first_trail)
                     if scalar != 0xFFFF:
                         codepoint = scalar

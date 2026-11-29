@@ -166,6 +166,11 @@ table is a two-dimensional target, so PLS predictions keep the column
 dimension. Paired scores are Float64 arrays, with one row per row of the
 respective input block.
 
+Fit checks parameters and sample counts before converting the blocks, then
+checks X before reading the target columns. Native tables require numeric
+columns and report a `TypeError` for text columns. A fit that fails these
+checks preserves the previous fitted state and both inputs.
+
 For paired training with a target table, `fit_transform_table(X, y)` labels
 the X scores with the fitted component names. `fit_transform_output(X, y)`
 uses the current `set_output` choice. Both retain dense Y scores and borrow
@@ -500,6 +505,8 @@ reference's `copy=False` transform. The paired training checks compare both
 blocks with the reference, including runtime table output. The in-place
 X-only checks compare labeled X scores, component names, and post-fit input
 values with the reference and exercise both native runtime output modes.
+The fit validation cases compare error precedence and verify input and model
+state after a failed fit.
 Native checks cover component names and output types, input preservation on
 borrowing calls, and in-place workspaces with both fit copy settings. Float64
 comparisons use `1e-10` tolerances. Float32 workspaces and scores use `1e-7`

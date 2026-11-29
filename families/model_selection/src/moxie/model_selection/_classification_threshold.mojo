@@ -15,7 +15,8 @@ from moxie.base import (
 )
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._confusion import balanced_accuracy_score
-from moxie.model_selection._indices import IndexArray, IndexSplit
+from moxie.model_selection._base import CrossValidator
+from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._split import (
     SplitLabels, SplitSize, StratifiedKFold, StratifiedShuffleSplit, select_rows,
 )
@@ -881,12 +882,14 @@ struct _ThresholdCV(Copyable):
 
 
 @fieldwise_init
-struct TunedThresholdParams[E: ClassifierClasses](Copyable):
+struct TunedThresholdParams[
+    E: ClassifierClasses, CV: Copyable & Deinitable = _ThresholdCV,
+](Copyable):
     var estimator: Self.E.Params
     var scoring: Optional[_ThresholdScorer[Self.E.Target]]
     var response_method: String
     var thresholds: _ThresholdGrid
-    var cv: _ThresholdCV
+    var cv: Self.CV
     var refit: Bool
     var random_state: Optional[Int]
     var store_cv_results: Bool
@@ -899,7 +902,9 @@ struct ThresholdCVResults(Copyable):
     var scores: NDArray[DType.float64]
 
 
-struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
+struct TunedThresholdClassifierCV[
+    E: ClassifierClasses & Deinitable, CV: Copyable & Deinitable = _ThresholdCV,
+](
     ClassifierClasses,
     NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
@@ -910,7 +915,7 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
 ):
     """Tune a cutoff on held-out responses from a binary classifier."""
 
-    comptime Params = TunedThresholdParams[Self.E]
+    comptime Params = TunedThresholdParams[Self.E, Self.CV]
     comptime Input = Self.E.Input
     comptime Target = Self.E.Target
     comptime Prediction = Self.Target
@@ -920,11 +925,13 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime _Fixed = FixedThresholdClassifier[Self.E]
     comptime _Weights = Optional[NDArray[DType.float64]]
+    comptime SplitTarget = Self.CV.Target if conforms_to(Self.CV, CrossValidator) else NoneType
+    comptime Groups = Self.CV.Groups if conforms_to(Self.CV, CrossValidator) else NoneType
 
     var _model: Self._Fixed
     var scoring: Optional[_ThresholdScorer[Self.Target]]
     var thresholds: _ThresholdGrid
-    var cv: _ThresholdCV
+    var cv: Self.CV
     var refit: Bool
     var random_state: Optional[Int]
     var store_cv_results: Bool
@@ -938,6 +945,30 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         var cv: _ThresholdCV = 5, refit: Bool = True, random_state: Optional[Int] = None,
         store_cv_results: Bool = False,
         var pos_label: Optional[_ThresholdLabel[Self.E]] = None,
+    ) where Self.CV == _ThresholdCV:
+        self = Self(
+            estimator^, rebind_var[Self.CV](cv^), scoring, response_method^, thresholds^,
+            refit, random_state, store_cv_results, pos_label^,
+        )
+
+    def __init__(
+        out self, var estimator: Self.E, *,
+        scoring: Optional[_ThresholdScorer[Self.Target]] = None,
+        var response_method: String = "auto", var thresholds: _ThresholdGrid = 100,
+        var cv: Self.CV, refit: Bool = True, random_state: Optional[Int] = None,
+        store_cv_results: Bool = False,
+        var pos_label: Optional[_ThresholdLabel[Self.E]] = None,
+    ) where conforms_to(Self.CV, CrossValidator):
+        self = Self(
+            estimator^, cv^, scoring, response_method^, thresholds^, refit,
+            random_state, store_cv_results, pos_label^,
+        )
+
+    def __init__(
+        out self, var estimator: Self.E, var cv: Self.CV,
+        scoring: Optional[_ThresholdScorer[Self.Target]], var response_method: String,
+        var thresholds: _ThresholdGrid, refit: Bool, random_state: Optional[Int],
+        store_cv_results: Bool, var pos_label: Optional[_ThresholdLabel[Self.E]],
     ):
         self._model = Self._Fixed(
             estimator^, response_method=response_method^, pos_label=pos_label^,
@@ -974,11 +1005,9 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
 
     def __sklearn_clone__(self) raises -> Self:
         return Self(
-            clone(self._model.estimator), scoring=self.scoring,
-            response_method=self._model.response_method.copy(),
-            thresholds=self.thresholds.copy(), cv=self.cv.copy(), refit=self.refit,
-            random_state=self.random_state, store_cv_results=self.store_cv_results,
-            pos_label=self._model.pos_label.copy(),
+            clone(self._model.estimator), self.cv.copy(), self.scoring,
+            self._model.response_method.copy(), self.thresholds.copy(), self.refit,
+            self.random_state, self.store_cv_results, self._model.pos_label.copy(),
         )
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -1049,23 +1078,47 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
                 sample_weight=weights,
             )
 
-    def _folds(self, X: Self.Input, y: Self.Target) raises -> List[IndexSplit]:
+    def _folds(self, X: Self.Input, y: Self.Target, count: Int) raises -> List[IndexSplit]:
         var samples = rebind[NDArray[Self._Fixed._InputDType]](X).shape[0]
-        var cursor = StratifiedKFold(self.cv.count).split(samples, Self._split_labels(y))
-        var folds = List[IndexSplit](capacity=self.cv.count)
+        var cursor = StratifiedKFold(count).split(samples, Self._split_labels(y))
+        return Self._collect_folds(cursor^, count)
+
+    @staticmethod
+    def _collect_folds[C: SplitCursor & Deinitable](var cursor: C, count: Int) raises -> List[IndexSplit]:
+        var folds = List[IndexSplit]()
         while True:
             var fold = cursor.next()
             if not fold:
                 break
             folds.append(fold.take())
+        if len(folds) != count:
+            raise Error("ValueError: cv.split and cv.get_n_splits returned inconsistent counts")
         return folds^
+
+    def _splitter_folds[C: CrossValidator](
+        self, X: Self.Input, y: Self.Target, cv: C,
+        var target: Optional[C.Target], var groups: Optional[C.Groups],
+    ) raises -> List[IndexSplit] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Groups, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+        self._model._validate_fit(X, y)
+        var samples = rebind[NDArray[Self._Fixed._InputDType]](X).shape[0]
+        if not target:
+            comptime if C.Target == Self.Target and conforms_to(Self.Target, Copyable):
+                target = rebind_var[C.Target](y.copy())
+            elif C.Target == IndexArray:
+                target = rebind_var[C.Target](Self._split_labels(y).class_codes())
+        var count = cv.get_n_splits(rebind_var[C.Input](samples), target, groups)
+        if not self.refit and count > 1:
+            raise Error("ValueError: several folds require refit=True")
+        return Self._collect_folds(cv.split(rebind_var[C.Input](samples), target, groups), count)
 
     def _fit_response[dtype: DType, probability: Bool](
         mut self, X: Self.Input, y: Self.Target, folds: List[IndexSplit],
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
     ) raises where dtype.is_floating_point() and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         var scoring = self.scoring.or_else(Self._balanced_accuracy)
-        var prefit = Bool(self.cv.mode)
+        var prefit = False
+        comptime if Self.CV == _ThresholdCV:
+            prefit = Bool(rebind[_ThresholdCV](self.cv).mode)
         if self.thresholds.isa[Int]():
             self._store(self._model._fit_tuned_threshold[dtype, probability](
                 X, y, folds, scoring, count=self.thresholds[Int], refit=self.refit,
@@ -1102,8 +1155,30 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         mut self, X: Self.Input, y: Self.Target,
         fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
     ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
-        if self.cv.mode:
-            if self.cv.mode.value() != "prefit":
+        comptime if Self.CV == _ThresholdCV:
+            self._fit_builtin_cv(X, y, fit_weights, score_weights)
+        elif conforms_to(Self.CV, CrossValidator):
+            comptime if (
+                Self.CV.Input == Int and conforms_to(Self.CV.Input, Deinitable)
+                and conforms_to(Self.CV.Target, Deinitable) and conforms_to(Self.CV.Groups, Deinitable)
+                and conforms_to(Self.CV.Splits, SplitCursor & Deinitable)
+            ):
+                var target: Optional[Self.CV.Target] = None
+                var groups: Optional[Self.CV.Groups] = None
+                var folds = self._splitter_folds(X, y, self.cv, target^, groups^)
+                self._fit_folds(X, y, folds, fit_weights, score_weights)
+            else:
+                comptime assert False, "cv must split an Int sample count into a SplitCursor"
+        else:
+            comptime assert False, "cv must be a built-in setting or a copyable CrossValidator"
+
+    def _fit_builtin_cv(
+        mut self, X: Self.Input, y: Self.Target,
+        fit_weights: Optional[Self.SampleWeight], score_weights: Self._Weights,
+    ) raises where Self.CV == _ThresholdCV and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        ref cv = rebind[_ThresholdCV](self.cv)
+        if cv.mode:
+            if cv.mode.value() != "prefit":
                 raise Error("ValueError: the only named CV mode is prefit")
             if self.refit:
                 raise Error("ValueError: cv='prefit' requires refit=False")
@@ -1115,16 +1190,16 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
             return
 
         self._model._validate_fit(X, y)
-        if self.cv.fraction:
+        if cv.fraction:
             if not self.random_state:
                 raise Error("ValueError: fractional CV requires a seed or an application-owned mutable RandomState")
             var rng = RandomState(self.random_state.value())
-            self._fit_fractional(X, y, self.cv.fraction.value(), rng, fit_weights, score_weights)
-        elif self.cv.folds:
-            var folds = _ThresholdCV._copy_folds(self.cv.folds.value())
+            self._fit_fractional(X, y, cv.fraction.value(), rng, fit_weights, score_weights)
+        elif cv.folds:
+            var folds = _ThresholdCV._copy_folds(cv.folds.value())
             self._fit_folds(X, y, folds, fit_weights, score_weights)
         else:
-            self._fit_folds(X, y, self._folds(X, y), fit_weights, score_weights)
+            self._fit_folds(X, y, self._folds(X, y, cv.count), fit_weights, score_weights)
 
     def _fit_fractional(
         mut self, X: Self.Input, y: Self.Target, fraction: Float64, mut rng: RandomState,
@@ -1132,10 +1207,7 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
     ) raises where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         var samples = rebind[NDArray[Self._Fixed._InputDType]](X).shape[0]
         var splitter = StratifiedShuffleSplit(1, test_size=SplitSize(fraction))
-        var cursor = splitter.split(samples, rng, Self._split_labels(y))
-        var fold = cursor.next()
-        var folds = List[IndexSplit](capacity=1)
-        folds.append(fold.take())
+        var folds = Self._collect_folds(splitter.split(samples, rng, Self._split_labels(y)), 1)
         self._fit_folds(X, y, folds, fit_weights, score_weights)
 
     def _fit_folds(
@@ -1159,6 +1231,26 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
                     self._fit_response[DType.float64, False](X, y, folds, fit_weights, score_weights)
                 return
         raise Error("ValueError: estimator does not provide the requested response_method")
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target, *,
+        var groups: Optional[Self.Groups], var split_target: Optional[Self.SplitTarget] = None,
+        fit_weights: Optional[Self.SampleWeight] = None,
+        score_weights: Self._Weights = None,
+    ) raises -> ref[self] Self where conforms_to(Self.CV, CrossValidator) and conforms_to(Self.SplitTarget, Deinitable) and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+        comptime if (
+            Self.CV.Input == Int and conforms_to(Self.CV.Input, Deinitable)
+            and conforms_to(Self.CV.Target, Deinitable) and conforms_to(Self.CV.Groups, Deinitable)
+            and conforms_to(Self.CV.Splits, SplitCursor & Deinitable)
+        ):
+            var folds = self._splitter_folds(
+                X, y, self.cv, rebind_var[Optional[Self.CV.Target]](split_target^),
+                rebind_var[Optional[Self.CV.Groups]](groups^),
+            )
+            self._fit_folds(X, y, folds, fit_weights, score_weights)
+            return self
+        else:
+            comptime assert False, "cv must split an Int sample count into a SplitCursor"
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -1186,14 +1278,15 @@ struct TunedThresholdClassifierCV[E: ClassifierClasses & Deinitable](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         mut rng: RandomState, *,
         fit_weights: Optional[Self.SampleWeight] = None, score_weights: Self._Weights = None,
-    ) raises -> ref[self] Self where conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
+    ) raises -> ref[self] Self where Self.CV == _ThresholdCV and conforms_to(Self.Target, Deinitable) and conforms_to(Self.SampleWeight, Deinitable):
         """Tune on one stratified shuffle split drawn from the borrowed RNG."""
-        if not self.cv.fraction:
+        ref cv = rebind[_ThresholdCV](self.cv)
+        if not cv.fraction:
             raise Error("ValueError: an application-owned RNG requires fractional CV")
         if self.random_state:
             raise Error("ValueError: use either the configured seed or an application-owned RNG")
         self._model._validate_fit(X, y)
-        self._fit_fractional(X, y, self.cv.fraction.value(), rng, fit_weights, score_weights)
+        self._fit_fractional(X, y, cv.fraction.value(), rng, fit_weights, score_weights)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](

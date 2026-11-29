@@ -5,7 +5,10 @@ from moxie._random import RandomState
 from moxie.base import clone
 from moxie.frozen import FrozenEstimator
 from moxie.metrics._classification import accuracy_score
-from moxie.model_selection import FixedThresholdClassifier, IndexSplit, ThresholdCVResults, TunedThresholdClassifierCV, select_rows
+from moxie.model_selection import (
+    FixedThresholdClassifier, GroupShuffleSplit, IndexSplit, SplitSize, StratifiedKFold,
+    ThresholdCVResults, TunedThresholdClassifierCV, select_rows,
+)
 from moxie.naive_bayes import GaussianNB, StringDomain
 from moxie.svm import SVC
 from numojo import Item, NDArray, Shape, array
@@ -34,8 +37,8 @@ def emit(name: String, results: ThresholdCVResults, cutoff: Float64, score: Floa
         print(name, results.thresholds[Item(point)], results.scores[Item(point)])
     print(name + "_best", cutoff, score)
 
-def emit_predictions(
-    name: String, model: TunedThresholdClassifierCV[GaussianNB[StringDomain]],
+def emit_predictions[CV: Copyable & Deinitable](
+    name: String, model: TunedThresholdClassifierCV[GaussianNB[StringDomain], CV],
     X: NDArray[DType.float64],
 ) raises:
     emit(name, model.cv_results_(), model.best_threshold_(), model.best_score_())
@@ -94,6 +97,7 @@ def probability_cases(folds: List[IndexSplit]) raises:
 
     fractional_cases(X, y, fit_weights, score_weights)
     prefit_cases(X, y, score_weights, folds[0])
+    splitter_cases(X, y, fit_weights, score_weights)
 
     var defaults = TunedThresholdClassifierCV(GaussianNB[StringDomain](), store_cv_results=True)
     _ = defaults.fit(X, y, sample_weight=fit_weights)
@@ -133,6 +137,49 @@ def probability_cases(folds: List[IndexSplit]) raises:
     with assert_raises(contains="sample index out of bounds"):
         single[0].test[Item(0)] = 12
         _ = model._fit_tuned_threshold[DType.float64, True](X, y, single, string_accuracy)
+
+
+def splitter_cases(
+    X: NDArray[DType.float64], y: StringTarget, fit_weights: List[Float64],
+    score_weights: NDArray[DType.float64],
+) raises:
+    var stratified = TunedThresholdClassifierCV(
+        GaussianNB[StringDomain](), cv=StratifiedKFold(3, shuffle=True, random_state=17),
+        thresholds=9, scoring=string_accuracy, store_cv_results=True,
+    )
+    _ = stratified.fit(X, y, fit_weights=fit_weights.copy(), score_weights=score_weights.copy())
+    emit_predictions("splitter_stratified", stratified, X)
+    var fresh = clone(stratified)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.get_params().cv.n_splits, 3)
+    var codes = array[DType.int64]([9, 9, 3, 9, 3, 3, 9, 3, 9, 3, 9, 3], [12])
+    _ = fresh.fit(
+        X, y, groups=None, split_target=codes.view(),
+        fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
+    )
+    assert_equal(fresh.best_threshold_(), stratified.best_threshold_())
+    var params = fresh.get_params()
+    params.refit = False
+    _ = fresh.set_params(params)
+    with assert_raises(contains="several folds require refit=True"):
+        _ = fresh.fit(X, y)
+    assert_equal(fresh.best_threshold_(), stratified.best_threshold_())
+
+    var groups = array[DType.int64]([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3], [12])
+    var grouped = TunedThresholdClassifierCV(
+        GaussianNB[StringDomain](),
+        cv=GroupShuffleSplit(1, test_size=SplitSize(2), random_state=17), refit=False,
+        thresholds=9, scoring=string_accuracy, store_cv_results=True,
+    )
+    with assert_raises(contains="groups"):
+        _ = grouped.fit(X, y)
+    _ = grouped.fit(
+        X, y, groups=groups.view(), fit_weights=fit_weights.copy(), score_weights=score_weights.copy(),
+    )
+    emit_predictions("splitter_grouped", grouped, X)
+    with assert_raises(contains="groups"):
+        _ = grouped.fit(X, y, groups=array[DType.int64]([0, 1], [2]))
+    assert_true(grouped.__sklearn_is_fitted__())
 
 
 def prefit_cases(

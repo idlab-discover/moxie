@@ -19,7 +19,6 @@ from .discriminant_analysis import (
     QuadraticDiscriminantAnalysis,
 )
 from .frozen import FrozenEstimator, FrozenEstimatorAPI
-from .linear_model import LogisticRegression
 from .naive_bayes import (
     BernoulliNB,
     CategoricalNB,
@@ -30,6 +29,21 @@ from .naive_bayes import (
 from .pipeline import Pipeline, PipelineEstimator
 from .svm import SVC
 from .svm._linear import LinearSVC
+
+
+comptime _IsNumericArray[Target: Movable] = (
+    Target == nm.NDArray[DType.bool]
+    or Target == nm.NDArray[DType.int8]
+    or Target == nm.NDArray[DType.int16]
+    or Target == nm.NDArray[DType.int32]
+    or Target == nm.NDArray[DType.int64]
+    or Target == nm.NDArray[DType.uint8]
+    or Target == nm.NDArray[DType.uint16]
+    or Target == nm.NDArray[DType.uint32]
+    or Target == nm.NDArray[DType.uint64]
+    or Target == nm.NDArray[DType.float32]
+    or Target == nm.NDArray[DType.float64]
+)
 
 
 def _numeric_classes(labels: List[Int]) raises -> Array:
@@ -67,28 +81,23 @@ def _dense_numeric_classes[Target: Movable](labels: Target) raises -> Array:
     return result^
 
 
-# Dedicated Naive Bayes, discriminant and LinearSVC overloads install archive readers.
-def adapt_classifier[E: NumericClassifierClasses & Deinitable](
+# Prefer the dedicated archive readers where provided.
+def adapt_classifier[E: ClassifierClasses & Deinitable](
     var estimator: FrozenEstimator[E],
 ) -> ClassifierCalibrationAdapter[FrozenEstimator[E]] where (
-    E != LinearSVC[Int] and E != LinearSVC[Int64]
+    (_IsNumericArray[E.Target]
+     or conforms_to(E, NumericClassifierClasses))
+    and conforms_to(E.Target, Deinitable)
+    and E != SVC[]
+    and E != LinearSVC[Int] and E != LinearSVC[Int64]
     and E != LinearSVC[Float32] and E != LinearSVC[Float64]
     and E != LinearDiscriminantAnalysis[DType.float32] and E != LinearDiscriminantAnalysis[]
     and E != QuadraticDiscriminantAnalysis[DType.float32] and E != QuadraticDiscriminantAnalysis[]
     and not conforms_to(E, _BuiltinNaiveBayesClassifier)
 ):
     """Calibrate a fitted dense classifier through its ordered class metadata."""
-    comptime Domain = NumericListTarget[E.Target]
-    comptime ArrayTarget = nm.NDArray[E.ClassLabelDType]
-
     def classes(model: FrozenEstimator[E]) raises -> Array:
-        comptime if Domain.supported:
-            var values = rebind_var[List[Domain.Label]](model.get_classes())
-            return _dense_numeric_classes(values)
-        else:
-            comptime assert E.Target == ArrayTarget, "Calibration requires numeric class storage"
-            var values = rebind_var[ArrayTarget](model.get_classes())
-            return _dense_numeric_classes(values)
+        return _dense_numeric_classes(model.estimator().get_classes())
 
     comptime info = reflect[E]
     return ClassifierCalibrationAdapter(
@@ -250,26 +259,14 @@ def adapt_classifier[dtype: DType](
     return adapter^
 
 
-def adapt_classifier[dtype: DType, label_dtype: DType](
-    var estimator: LogisticRegression[dtype, label_dtype],
-) -> ClassifierCalibrationAdapter[LogisticRegression[dtype, label_dtype]]:
-    """Calibrate decision scores from a typed dense LogisticRegression."""
-    def classes(model: LogisticRegression[dtype, label_dtype]) raises -> Array:
-        return _dense_numeric_classes(model.get_classes())
-
-    return ClassifierCalibrationAdapter(estimator^, classes, "LogisticRegression")
-
-
-def adapt_classifier[E: NumericClassifierClasses & Deinitable](
+def adapt_classifier[E: ClassifierClasses & Deinitable](
     var estimator: E,
 ) -> ClassifierCalibrationAdapter[E] where (
-    E.Target == nm.NDArray[E.ClassLabelDType]
+    _IsNumericArray[E.Target]
     and conforms_to(E.Target, Deinitable)
     and not conforms_to(E, _BuiltinNaiveBayesClassifier)
     and not conforms_to(E, FrozenEstimatorAPI)
     and not conforms_to(E, PipelineEstimator)
-    and E != LogisticRegression[DType.float32, E.ClassLabelDType]
-    and E != LogisticRegression[DType.float64, E.ClassLabelDType]
 ):
     """Calibrate a dense numeric classifier through its ordered class metadata."""
     def classes(model: E) raises -> Array:

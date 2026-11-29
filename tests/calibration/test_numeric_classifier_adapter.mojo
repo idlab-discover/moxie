@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Calibrate dense classifiers through the shared numeric class contract."""
+"""Calibrate dense classifiers through shared ordered class metadata."""
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
 from moxie.calibration import (
     CalibratedClassifierCV, CalibrationDisplay, CalibrationEstimator, adapt_classifier,
 )
+from moxie.frozen import FrozenEstimator
 from moxie.gaussian_process import GaussianProcessClassifier
 from moxie.linear_model import RidgeClassifier
+from moxie.neural_network import MLPClassifier
 
 comptime Array = nm.NDArray[DType.float64]
+comptime MLP = MLPClassifier[DType.float32, DType.int32]
 
 
 def fixture(start: Int, size: Int) raises -> Tuple[Array, Array]:
@@ -35,6 +38,44 @@ def report[E: CalibrationEstimator](
     print(name, classes.item(0), classes.item(1), model.score(X, y))
     for row in range(y.size):
         print(predictions.item(row), probabilities.item(row, 0), probabilities.item(row, 1))
+
+
+def mlp() raises -> MLP:
+    return MLP(
+        [3], activation="tanh", solver="adam", batch_size=8,
+        learning_rate_init=0.02, max_iter=40, tol=0, random_state=42,
+    )
+
+
+def check_mlp(
+    X: Array, y: Array, weights: Array, query: Array, truth: Array,
+) raises:
+    var adapter = adapt_classifier(mlp())
+    assert_true(adapter.uses_probabilities())
+    assert_equal(adapter.display_name(), "MLPClassifier")
+    with assert_raises(contains="NotFittedError"):
+        _ = adapter.class_labels()
+
+    var ordinary = CalibratedClassifierCV(adapter^, cv=3, ensemble=False)
+    _ = ordinary.fit(X, y, sample_weight=weights)
+    var predictions = ordinary.predict(query)
+    _ = ordinary.fit(X, y, sample_weight=weights)
+    var refit_predictions = ordinary.predict(query)
+    for row in range(predictions.size):
+        assert_equal(refit_predictions.item(row), predictions.item(row))
+    assert_false(clone(ordinary).__sklearn_is_fitted__())
+    report("mlp", ordinary, query, truth)
+
+    var prefit = fixture(50, 28)
+    var base = mlp()
+    _ = base.fit(prefit[0].astype[DType.float32](), prefit[1].astype[DType.int32]())
+    var frozen = adapt_classifier(FrozenEstimator(base^))
+    assert_true(frozen.uses_probabilities())
+    assert_equal(frozen.class_labels().item(0), -3.0)
+    var calibrated_frozen = CalibratedClassifierCV(frozen^, cv=3)
+    _ = calibrated_frozen.fit(X, y)
+    assert_equal(len(calibrated_frozen.calibrated_classifiers_), 1)
+    report("frozen_mlp", calibrated_frozen, query, truth)
 
 
 def main() raises:
@@ -73,3 +114,5 @@ def main() raises:
     var probabilities = fitted.estimator().predict_proba(query[0])
     for row in range(query[1].size):
         assert_equal(display.y_prob.item(row), probabilities.item(row, 1))
+
+    check_mlp(train[0], train[1], weights, query[0], query[1])

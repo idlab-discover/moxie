@@ -1,4 +1,5 @@
 """Validate dense t-SNE against pinned Python and Cython sklearn sources."""
+from contextlib import contextmanager
 import importlib.util
 import os
 import subprocess
@@ -555,7 +556,8 @@ def nan_euclidean_option_checks(reference):
     return count
 
 
-def barnes_hut_nan_euclidean_checks(reference, pinned_pairwise):
+@contextmanager
+def pinned_neighbor_queries(reference, pinned_pairwise):
     base = imported("sklearn.neighbors._moxie_tsne_base", source("sklearn/neighbors/_base.py"))
     base.pairwise_distances_chunked = pinned_pairwise.pairwise_distances_chunked
     with patch.dict(sys.modules, {"sklearn.neighbors._base": base}):
@@ -563,10 +565,55 @@ def barnes_hut_nan_euclidean_checks(reference, pinned_pairwise):
             "sklearn.neighbors._moxie_tsne_unsupervised", source("sklearn/neighbors/_unsupervised.py"),
         )
     with patch.object(reference, "NearestNeighbors", neighbors.NearestNeighbors):
-        return compare_barnes_hut_nan_euclidean(reference)
+        yield
 
 
-def compare_barnes_hut_nan_euclidean(reference):
+def barnes_hut_cosine_checks(reference):
+    rng = np.random.RandomState(86)
+    for dtype in (np.float32, np.float64):
+        eps = np.finfo(dtype).eps
+        edge = np.zeros((8, 4), dtype=dtype)
+        edge[:5, 0] = [1, -4, 9 * eps, 10 * eps, 11 * eps]
+        edge[5:7, 1] = [2, -16]
+        ordinary = rng.normal(size=(24, 4)).astype(dtype)
+        for data in (edge, ordinary):
+            initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+            for jobs in (1, 2):
+                nearest = reference.NearestNeighbors(
+                    n_neighbors=7, metric="cosine", n_jobs=jobs,
+                ).fit(data)
+                assert nearest._fit_method == "brute"
+                distances = nearest.kneighbors_graph(mode="distance")
+                assert distances.dtype == np.dtype(dtype)
+                if data is edge:
+                    assert distances[0, 2] > 0.99
+                    assert distances[0, 3] == distances[0, 4] == 0
+                    assert distances[0, 7] == 1
+                distances.data **= 2
+                expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
+                lines = native(
+                    "barnes_hut_objective", data.dtype, matrix("X", data),
+                    matrix("Y", initial), "cosine", 2, 0, jobs,
+                ).splitlines()
+                actual = read_barnes_hut_probabilities(lines[1 + initial.size:], len(data))
+                np.testing.assert_allclose(actual, expected, atol=2e-8, rtol=2e-5)
+                # Keep the fit sensitive to the metric without amplifying BLAS rounding.
+                model = reference.TSNE(
+                    method="barnes_hut", metric="cosine", n_jobs=jobs,
+                    init=initial.copy(), perplexity=2, max_iter=275, early_exaggeration=1,
+                    learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+                )
+                coordinates = model.fit_transform(data)
+                iteration, kl, rate, features, actual = native_fit(
+                    data, initial, method="barnes_hut", metric="cosine", max_iter=275,
+                    perplexity=2, lr=0.125, angle=0, n_jobs=jobs,
+                )
+                assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+                np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+
+
+def barnes_hut_nan_euclidean_checks(reference):
     rng = np.random.RandomState(176)
     X = rng.normal(size=(24, 4))
     init_fixture = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
@@ -1085,7 +1132,10 @@ def main():
     print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")
     print(f"PASS: {standardized_checks} exact standardized Euclidean distance matrices and fits with large feature offsets")
     print(f"PASS: {nan_euclidean_checks} exact nan_euclidean distance matrices and fits, including masked cancellation")
-    masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference, pinned_pairwise)
+    with pinned_neighbor_queries(reference, pinned_pairwise):
+        barnes_hut_cosine_checks(reference)
+        masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
+    print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)

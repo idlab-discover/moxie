@@ -177,6 +177,8 @@ def barnes_hut_objective[dtype: DType]() raises:
             n_jobs = Int(String(args[8]))
             if len(args) > 9:
                 params = TSNEMetricParams[dtype](missing_values=Float64(String(args[9])))
+        elif args[5] == "cosine":
+            n_jobs = Int(String(args[8]))
         else:
             params = weight_params[dtype](String(args[8]))
     var P = _neighbor_probabilities(X, String(args[5]), params, Float64(String(args[6])), n_jobs=n_jobs)

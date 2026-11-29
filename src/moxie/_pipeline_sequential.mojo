@@ -221,7 +221,7 @@ trait _ScoreRoutingPipeline(SupervisedScorer):
 
 
 trait _PredictCopyRoutingPipeline(Predictor):
-    def _resolve_predict_copy(
+    def _resolve_predict_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool:
@@ -229,6 +229,11 @@ trait _PredictCopyRoutingPipeline(Predictor):
 
     def _predict_with_copy(
         self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction:
+        ...
+
+    def _predict_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
     ) raises -> Self.Prediction:
         ...
 
@@ -263,7 +268,7 @@ trait _DecisionCopyRoutingPipeline(DecisionFunction):
 
 
 trait _ScoreCopyRoutingPipeline(SupervisedScorer):
-    def _resolve_score_copy(
+    def _resolve_score_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool:
@@ -271,6 +276,12 @@ trait _ScoreCopyRoutingPipeline(SupervisedScorer):
 
     def _score_with_copy(
         self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        requests: List[Optional[Bool]], step: Int,
+    ) raises -> Float64:
+        ...
+
+    def _score_mutable_with_copy(
+        self, mut X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
         requests: List[Optional[Bool]], step: Int,
     ) raises -> Float64:
         ...
@@ -423,6 +434,7 @@ struct Pipeline[
   SupervisedScorer where conforms_to(E, SupervisedScorer),
   _PredictCopyRoutingPipeline where conforms_to(P, TransformCopyRequestProvider)
       or conforms_to(P, _ProjectionCopyRoutingPipeline)
+      or conforms_to(P, MutableTransformCopyRequestProvider)
       or conforms_to(E, PredictCopyRequestProvider)
       or conforms_to(E, _PredictCopyRoutingPipeline),
   _ScoreRoutingPipeline where conforms_to(E, SupervisedScorer) and (
@@ -431,6 +443,7 @@ struct Pipeline[
   _ScoreCopyRoutingPipeline where conforms_to(E, SupervisedScorer) and (
       conforms_to(P, TransformCopyRequestProvider)
       or conforms_to(P, _ProjectionCopyRoutingPipeline)
+      or conforms_to(P, MutableTransformCopyRequestProvider)
       or conforms_to(E, _ScoreCopyRoutingPipeline)
   ),
   ClassifierMixin where conforms_to(E, ClassifierMixin),
@@ -887,13 +900,17 @@ struct Pipeline[
         _validate_copy_metadata("predict", len(metadata), len(accepted), unset)
         return self._predict_with_copy(X, requests, 0)
 
-    def _resolve_predict_copy(
+    def _resolve_predict_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _PredictCopyRoutingPipeline):
-        var unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        var unset = _resolve_projection_step[mutable_input](
+            self.transformer, metadata, accepted, requests,
+        )
         comptime if conforms_to(Self.E, _PredictCopyRoutingPipeline):
-            var final_unset = self.estimator._resolve_predict_copy(metadata, accepted, requests)
+            var final_unset = self.estimator._resolve_predict_copy[True](
+                metadata, accepted, requests,
+            )
             return unset or final_unset
         elif conforms_to(Self.E, PredictCopyRequestProvider):
             var final_unset = _resolve_copy_request(
@@ -908,18 +925,34 @@ struct Pipeline[
         comptime if conforms_to(Self.P.Transformed, Deinitable):
             var index = step
             var transformed = _project_step_with_copy(self.transformer, X, requests, index)
-            comptime if conforms_to(Self.E, _PredictCopyRoutingPipeline):
-                return self.estimator._predict_with_copy(
-                    rebind[Self.E.Input](transformed), requests, index,
-                )
-            elif conforms_to(Self.E, PredictCopyRequestProvider):
-                var copy = requests[index]
-                if copy:
-                    ref input = rebind[Self.E.Input](transformed)
-                    return self.estimator.predict(input, copy=copy)
-            return self.estimator.predict(rebind[Self.E.Input](transformed))
+            return self._finish_predict_with_copy(transformed^, requests, index)
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _predict_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline):
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var index = step
+            var transformed = _project_mutable_step_with_copy(self.transformer, X, requests, index)
+            return self._finish_predict_with_copy(transformed^, requests, index)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _finish_predict_with_copy(
+        self, var transformed: Self.P.Transformed, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline)
+        and conforms_to(Self.P.Transformed, Deinitable):
+        ref input = rebind[Self.E.Input](transformed)
+        comptime if conforms_to(Self.E, _PredictCopyRoutingPipeline):
+            return self.estimator._predict_mutable_with_copy(
+                input, requests, step,
+            )
+        elif conforms_to(Self.E, PredictCopyRequestProvider):
+            var copy = requests[step]
+            if copy:
+                return self.estimator.predict(input, copy=copy)
+        return self.estimator.predict(input)
 
     def transform(
         self, X: Self.Input,
@@ -1282,13 +1315,17 @@ struct Pipeline[
         _validate_copy_metadata("score", len(copy_metadata), len(accepted), unset)
         return self._score_with_copy(X, y, sample_weight, requests, 0)
 
-    def _resolve_score_copy(
+    def _resolve_score_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _ScoreCopyRoutingPipeline):
-        var unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        var unset = _resolve_projection_step[mutable_input](
+            self.transformer, metadata, accepted, requests,
+        )
         comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
-            var nested_unset = self.estimator._resolve_score_copy(metadata, accepted, requests)
+            var nested_unset = self.estimator._resolve_score_copy[True](
+                metadata, accepted, requests,
+            )
             return unset or nested_unset
         return unset
 
@@ -1299,18 +1336,37 @@ struct Pipeline[
         comptime if conforms_to(Self.P.Transformed, Deinitable):
             var index = step
             var transformed = _project_step_with_copy(self.transformer, X, requests, index)
-            comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
-                return self.estimator._score_with_copy(
-                    rebind[Self.E.Input](transformed), y,
-                    rebind[Optional[Self.E.SampleWeight]](sample_weight), requests, index,
-                )
-            else:
-                return self.estimator.score(
-                    rebind[Self.E.Input](transformed), y,
-                    rebind[Optional[Self.E.SampleWeight]](sample_weight),
-                )
+            return self._finish_score_with_copy(transformed^, y, sample_weight, requests, index)
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _score_mutable_with_copy(
+        self, mut X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        requests: List[Optional[Bool]], step: Int,
+    ) raises -> Float64 where conforms_to(Self, _ScoreCopyRoutingPipeline):
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var index = step
+            var transformed = _project_mutable_step_with_copy(self.transformer, X, requests, index)
+            return self._finish_score_with_copy(transformed^, y, sample_weight, requests, index)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _finish_score_with_copy(
+        self, var transformed: Self.P.Transformed,
+        y: Self.Target, sample_weight: Optional[Self.SampleWeight], requests: List[Optional[Bool]], step: Int,
+    ) raises -> Float64 where conforms_to(Self, _ScoreCopyRoutingPipeline)
+        and conforms_to(Self.P.Transformed, Deinitable):
+        ref input = rebind[Self.E.Input](transformed)
+        comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
+            return self.estimator._score_mutable_with_copy(
+                input, y,
+                rebind[Optional[Self.E.SampleWeight]](sample_weight), requests, step,
+            )
+        else:
+            return self.estimator.score(
+                input, y,
+                rebind[Optional[Self.E.SampleWeight]](sample_weight),
+            )
 
     def _score_weight_request(self) -> SampleWeightRequest where conforms_to(
         Self.E, SupervisedScorer

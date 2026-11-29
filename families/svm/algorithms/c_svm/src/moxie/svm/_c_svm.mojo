@@ -423,6 +423,14 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
             X._numeric_input(), y, feature_names=X.schema().names, sample_weight=sample_weight
         )
 
+    def score[dtype: DType, target_dtype: DType](
+        self, X: ColumnTable[dtype], y: nm.NDArray[target_dtype],
+        sample_weight: Optional[Dense] = None,
+    ) raises -> Float64:
+        return self.score(
+            X._numeric_input(), y, feature_names=X.schema().names, sample_weight=sample_weight
+        )
+
     def predict[dtype: DType](
         self, X: nm.NDArray[dtype], *, feature_names: List[String],
     ) raises -> Self.Prediction:
@@ -483,6 +491,15 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
         else:
             comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
             return self.score(_kernel_float64(X), y, sample_weight)
+
+    def score[dtype: DType, target_dtype: DType](
+        self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
+        *, feature_names: List[String], sample_weight: Optional[Dense] = None,
+    ) raises -> Float64:
+        _check_feature_names(
+            X, feature_names, self.feature_names_in_, self.__sklearn_is_fitted__()
+        )
+        return self.score(X, y, sample_weight)
 
     def decision_function(self, X: Dense) raises -> Dense:
         var result = self._raw_decisions(X)

@@ -15,7 +15,7 @@ baseline scores 0. Fewer than two samples return NaN with a warning on stderr.
 A zero baseline follows IEEE division and emits a runtime warning.
 
 Both functions accept Float32 or Float64 NuMojo probabilities. Targets can be
-Int64, Float32, or Float64 vectors or column matrices, `List[Int]`,
+Int32, Int64, Float32, or Float64 vectors or column matrices, `List[Int]`,
 `List[String]`, or single-column `StringTarget`. A probability vector or
 one-column matrix represents the positive-class probability. Numeric targets
 infer the greater observed label

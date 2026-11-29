@@ -67,7 +67,7 @@ def numeric_contracts[dtype: DType]() raises:
     var reversed_ids = ids.view_with_layout(Shape(3), nm.NDArrayStrides(-1), 2)
     var recovered = cloned.decode(reversed_ids)
     assert_equal(recovered[Item(0)], Scalar[dtype](9))
-    comptime if dtype != DType.int64:
+    comptime if dtype == DType.float32 or dtype == DType.float64:
         var fraction = nm.zeros[dtype](Shape(2))
         fraction[Item(0)] = 1.25
         fraction[Item(1)] = 1.5
@@ -87,6 +87,7 @@ def numeric_contracts[dtype: DType]() raises:
 
 
 def main() raises:
+    numeric_contracts[DType.int32]()
     numeric_contracts[DType.int64]()
     numeric_contracts[DType.float32]()
     numeric_contracts[DType.float64]()

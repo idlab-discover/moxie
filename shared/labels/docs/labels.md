@@ -4,7 +4,7 @@ Import the private engine from `moxie._labels`. It provides class identity and
 validation shared by classifiers and splitters, not a public `LabelEncoder` or
 `LabelBinarizer` estimator. Those remain preprocessing work.
 
-Numeric and Boolean targets are NuMojo `NDArray[bool/int64/float32/float64]` of
+Numeric and Boolean targets are NuMojo `NDArray[bool/int32/int64/float32/float64]` of
 rank one or two. Boolean class arrays retain their dtype and sort false before true.
 `owned_target(y)` makes a compact, independent snapshot, including strided inputs,
 without converting the dtype. Strings use `StringTarget(values: List[String])`
@@ -54,8 +54,9 @@ vectors into their estimator's required output shape.
 continuous, their multioutput variants, multilabel-indicator, or unknown.
 `check_classification_targets` rejects continuous/unknown kinds. Numeric
 multilabel indicators may contain any two integral values, not just 0 and 1.
-Integral floats retain their floating dtype; Int64 values never pass through
-Float64. Float integrality uses sklearn's int64-representable range.
+Integral floats retain their floating dtype. Int32 and Int64 label identity uses
+exact integer comparisons. Float integrality uses sklearn's int64-representable
+range.
 
 For group identifiers use `encode_column(groups, classification=False)`.
 Finite fractional values remain distinct groups; the encoder never truncates
@@ -95,5 +96,6 @@ Run `pixi install --locked`, `pixi run build`, `pixi run test`, and
 `pixi run parity`. Two isolated consumers cover classifier decoding and splitter
 first-appearance encoding. Parity executes original local sklearn target-kind
 and unique function bodies with NumPy dense-array plumbing, then compares native
-results exactly, including Int64 extremes, strings, fractions and empty shapes.
+results exactly, including Int32 and Int64 extremes, strings, fractions and
+empty shapes.
 This establishes the documented helper contracts, not estimator parity.

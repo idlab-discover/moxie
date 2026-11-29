@@ -27,7 +27,7 @@ including string domains and one-vs-rest ROC or precision-recall curves from
 multiclass labels. Binary average precision supports `pos_label`. DET requires
 exactly two observed classes.
 
-Targets use an Int64, Float32 or Float64 NuMojo vector or one-column matrix,
+Targets use an Int32, Int64, Float32 or Float64 NuMojo vector or one-column matrix,
 `List[Int]`, `List[String]`, or a one-column `StringTarget`. Floating
 labels must represent integers in the Int64 range. Binary scores use a finite
 Float32 or Float64 NuMojo vector or one-column matrix. The coordinates for
@@ -355,7 +355,7 @@ excludes zero-weight scores from the final reduction, raises on a zero sum
 of weights and uses IEEE arithmetic for nonfinite averaging weights.
 
 The three sample-wise multilabel metrics take matching rank-two NuMojo
-arrays with one column per label. Targets use Int64, Float32 or Float64
+arrays with one column per label. Targets use Int32, Int64, Float32 or Float64
 indicators, including the reference's two-integer-value encoding in which
 nonzero means relevant. Scores use finite Float32 or Float64 values.
 Coverage error and ranking loss require at least two columns. Label ranking

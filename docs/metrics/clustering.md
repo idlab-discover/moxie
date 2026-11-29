@@ -12,7 +12,7 @@ def main() raises:
     print(adjusted_rand_score(truth, clusters))    # 4/7
 ```
 
-Each partition is a rank-one NuMojo `NDArray` of Int64, Float32, or Float64,
+Each partition is a rank-one NuMojo `NDArray` of Int32, Int64, Float32, or Float64,
 a rank-one `moxie._labels.StringTarget`, a `List[Int]`, or a `List[String]`.
 The two partitions may use different representations and must have equal
 length. Strided numeric inputs are supported. Finite floating-point labels
@@ -204,7 +204,7 @@ score metadata supplies sample weights, matching scikit-learn.
 
 The typed scorer takes reference labels in the estimator's prediction type.
 It accepts the rank-one representations above and also accepts lists of
-Int64, Float32 or Float64 by converting them to rank-one arrays. Use an
+Int32, Int64, Float32 or Float64 by converting them to rank-one arrays. Use an
 adapter specialized on `ClassificationScorer[Estimator]` with the matching
 target type to pass a name to `cross_val_score` or a list of names to
 `cross_validate`. For a predictor fitted without reference labels, use a

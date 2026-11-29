@@ -34,9 +34,9 @@ row-oriented NDArray inputs. It takes a concrete estimator type and the concrete
 target type when it differs from Float64 NDArray. Specify the feature dtype
 when it differs from Float64 and the weight dtype when it differs from the
 feature dtype. Array targets support rank one or two with Boolean, Float32,
-Float64 or Int64 elements. List targets support `Scalar[DType.bool]`, String,
-Int, Int64, Float32 or Float64. Each fold preserves target rank, dtype and
-logical row order. Boolean lists are materialized as vectors when generating
+Float64, Int32 or Int64 elements. List targets support `Scalar[DType.bool]`,
+String, Int, Int32, Int64, Float32 or Float64. Each fold preserves target rank, dtype and
+logical row order. Boolean and Int32 lists are materialized as vectors when generating
 default classifier folds and passed to the estimator and scorer as lists.
 
 For a mixed `ColumnTable`, pass

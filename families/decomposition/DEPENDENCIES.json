@@ -50,6 +50,9 @@
         },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
+        },
+        "moxie.warnings": {
+          "file": "src/moxie/warnings.mojo"
         }
       },
       "path": "../.."

@@ -1,18 +1,56 @@
 # Adapted from sklearn/linear_model/_least_angle.py, scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
-"""Dense Gram least-angle endpoints for fixed-dictionary coding."""
+"""Dense Gram least-angle paths and fixed-dictionary coding."""
 
 from std.math import abs, isfinite, round, sqrt
 
 from mojo_linalg import triangular_solve_inplace
 from numojo import NDArray, NDArrayStrides, Shape, zeros
+from moxie.warnings import FitWarning
 
-from ._linear_base import _entry, check_finite
+from ._linear_base import _entry, check_finite, target_matrix
+
+
+comptime _CHOLESKY_EPS = 2.220446049250313e-16
+
+
+@fieldwise_init
+struct LeastAnglePathResult[dtype: DType](Movable):
+    """Owned least-angle knots, final active set, and iteration diagnostics."""
+
+    var alphas: NDArray[Self.dtype]
+    var active: List[Int]
+    var coefs: NDArray[Self.dtype]
+    var n_iter: Int
+    var warnings: List[FitWarning]
+
+
+struct _PathBuffer[dtype: DType]:
+    var alphas: List[Scalar[Self.dtype]]
+    var rows: List[Scalar[Self.dtype]]
+    var active: List[Int]
+    var warnings: List[FitWarning]
+    var keep_knots: Bool
+    var n_iter: Int
+
+    def __init__(out self, keep_knots: Bool = False):
+        self.alphas = []
+        self.rows = []
+        self.active = []
+        self.warnings = []
+        self.keep_knots = keep_knots
+        self.n_iter = 0
+
+    def record(mut self, alpha: Scalar[Self.dtype], code: NDArray[Self.dtype], row: Int, features: Int):
+        self.alphas.append(alpha)
+        if self.keep_knots:
+            for j in range(features):
+                self.rows.append(code.unsafe_get(row + j))
 
 
 def _extend_factor[dtype: DType](
     gram: NDArray[dtype], order: List[Int], atom: Int, active: Int,
-    mut factor: NDArray[dtype],
+    eps: Scalar[dtype], mut factor: NDArray[dtype],
 ) raises -> Bool:
     var width = factor.shape[1]
     var pivot = _entry(gram, atom, atom)
@@ -30,7 +68,7 @@ def _extend_factor[dtype: DType](
             factor.unsafe_set(active * width + j, value)
             squared += value * value
         pivot -= squared
-    var diagonal = sqrt(abs(pivot))
+    var diagonal = max(sqrt(abs(pivot)), eps)
     if diagonal < Scalar[dtype](1e-7):
         return False
     if not isfinite(diagonal):
@@ -39,10 +77,11 @@ def _extend_factor[dtype: DType](
     return True
 
 
-def _least_angle_target[dtype: DType](
+def _least_angle_target[dtype: DType, *, capture: Bool = False](
     gram: NDArray[dtype], covariance: NDArray[dtype], sample: Int,
     n_features: Int, alpha_min: Float64, max_iter: Int, lasso: Bool,
-    positive: Bool, mut code: NDArray[dtype], mut factor: NDArray[dtype],
+    positive: Bool, eps: Scalar[dtype], mut code: NDArray[dtype],
+    mut factor: NDArray[dtype], mut path: _PathBuffer[dtype],
 ) raises:
     var atoms = gram.shape[0]
     var row = sample * atoms
@@ -63,6 +102,7 @@ def _least_angle_target[dtype: DType](
     var active = 0
     var iteration = 0
     var crossed = False
+    var alpha: Scalar[dtype]
     while True:
         var candidate = active
         var peak = Scalar[dtype](0)
@@ -72,19 +112,26 @@ def _least_angle_target[dtype: DType](
             if j == active or magnitude > peak:
                 candidate = j
                 peak = magnitude
-        var alpha = peak / Scalar[dtype](n_features)
+        alpha = peak / Scalar[dtype](n_features)
         if alpha <= target + equality_tol:
-            if iteration > 0 and abs(alpha - target) > equality_tol:
-                var fraction = (previous_alpha - target) / (previous_alpha - alpha)
-                for j in range(atoms):
-                    var old = previous.unsafe_get(j)
-                    code.unsafe_set(row + j, old + fraction * (code.unsafe_get(row + j) - old))
+            if abs(alpha - target) > equality_tol:
+                if iteration > 0:
+                    var fraction = (previous_alpha - target) / (previous_alpha - alpha)
+                    for j in range(atoms):
+                        var old = previous.unsafe_get(j)
+                        code.unsafe_set(row + j, old + fraction * (code.unsafe_get(row + j) - old))
+                alpha = target
             break
         if iteration >= max_iter or active == atoms:
             break
         if not crossed:
             var atom = order[candidate]
-            if not _extend_factor(gram, order, atom, active, factor):
+            if not _extend_factor(gram, order, atom, active, eps, factor):
+                comptime if capture:
+                    path.warnings.append(FitWarning(
+                        "ConvergenceWarning",
+                        String(t"Regressors in active set degenerate. Dropping a regressor after {iteration} iterations at alpha={alpha}."),
+                    ))
                 correlations.unsafe_set(atom, 0)
                 continue
             order[candidate] = order[active]
@@ -92,7 +139,15 @@ def _least_angle_target[dtype: DType](
             signs.unsafe_set(active, Scalar[dtype](1) if correlations.unsafe_get(atom) > 0 else Scalar[dtype](-1))
             active += 1
         if lasso and iteration > 0 and alpha > previous_alpha:
+            comptime if capture:
+                path.warnings.append(FitWarning(
+                    "ConvergenceWarning",
+                    String(t"Early stopping the lars path at iteration {iteration}. Alpha increased from {previous_alpha} to {alpha}."),
+                ))
             break
+        comptime if capture:
+            if path.keep_knots:
+                path.record(alpha, code, row, atoms)
 
         var direction = zeros[dtype](Shape(active))
         for j in range(active):
@@ -172,7 +227,7 @@ def _least_angle_target[dtype: DType](
                 order[active] = atom
             if lasso:
                 for j in range(active):
-                    if not _extend_factor(gram, order, order[j], j, factor):
+                    if not _extend_factor(gram, order, order[j], j, eps, factor):
                         raise Error("ValueError: LARS active Gram became singular after a drop")
                 for j in range(active, previous_active):
                     var atom = order[j]
@@ -182,6 +237,61 @@ def _least_angle_target[dtype: DType](
                     correlations.unsafe_set(atom, residual)
         previous_alpha = alpha
         iteration += 1
+    comptime if capture:
+        path.record(alpha, code, row, atoms)
+        for j in range(active):
+            path.active.append(order[j])
+        path.n_iter = iteration
+
+
+def lars_path_gram[dtype: DType](
+    Xy: NDArray[dtype], Gram: NDArray[dtype], *, n_samples: Int,
+    max_iter: Int = 500, alpha_min: Float64 = 0, method: String = "lar",
+    eps: Float64 = _CHOLESKY_EPS, return_path: Bool = True,
+    positive: Bool = False,
+) raises -> LeastAnglePathResult[dtype]:
+    """Compute the least-angle path from borrowed sufficient statistics."""
+    if Xy.ndim != 1 or Xy.shape[0] == 0:
+        raise Error("ValueError: Xy must be a nonempty vector")
+    var features = Xy.shape[0]
+    if Gram.ndim != 2 or Gram.shape[0] != features or Gram.shape[1] != features:
+        raise Error("ValueError: Gram and Xy shapes do not match")
+    if n_samples < 1:
+        raise Error("ValueError: n_samples must be positive")
+    if max_iter < 0:
+        raise Error("ValueError: max_iter must be nonnegative")
+    if alpha_min < 0 or not isfinite(Scalar[dtype](alpha_min)):
+        raise Error("ValueError: alpha_min must be finite and nonnegative")
+    var epsilon = Scalar[dtype](eps)
+    if epsilon <= 0 or not isfinite(epsilon):
+        raise Error("ValueError: eps must be positive and finite in the input dtype")
+    if method != "lar" and method != "lasso":
+        raise Error("ValueError: method must be 'lar' or 'lasso'")
+    var lasso = method == "lasso"
+    if positive and not lasso:
+        raise Error("ValueError: Positive constraint not supported for 'lar' coding method.")
+    check_finite(Gram, "Gram", "lars_path_gram")
+    check_finite(Xy, "Xy", "lars_path_gram")
+
+    var capacity = min(features, max_iter)
+    var factor = zeros[dtype](Shape(capacity, capacity))
+    var code = zeros[dtype](Shape(features))
+    var path = _PathBuffer[dtype](return_path)
+    _least_angle_target[capture=True](
+        Gram, target_matrix(Xy), 0, n_samples, alpha_min, max_iter, lasso,
+        positive, epsilon, code, factor, path,
+    )
+    var count = len(path.alphas)
+    var alphas = zeros[dtype](Shape(count))
+    for knot in range(count):
+        alphas.unsafe_set(knot, path.alphas[knot])
+    var coefs = code^
+    if return_path:
+        coefs = zeros[dtype](Shape(features, count))
+        for feature in range(features):
+            for knot in range(count):
+                coefs.unsafe_set(feature * count + knot, path.rows[knot * features + feature])
+    return LeastAnglePathResult(alphas^, path.active.copy(), coefs^, path.n_iter, path.warnings.copy())
 
 
 def least_angle_gram_codes[dtype: DType](
@@ -204,9 +314,11 @@ def least_angle_gram_codes[dtype: DType](
     var capacity = min(atoms, max_iter)
     var factor = zeros[dtype](Shape(capacity, capacity))
     var code = zeros[dtype](Shape(samples, atoms))
+    var path = _PathBuffer[dtype]()
     for sample in range(samples):
         _least_angle_target(
             gram, covariance, sample, n_features, penalty / Float64(n_features),
-            max_iter, lasso, positive, code, factor,
+            max_iter, lasso, positive, Scalar[dtype](_CHOLESKY_EPS),
+            code, factor, path,
         )
     return code^

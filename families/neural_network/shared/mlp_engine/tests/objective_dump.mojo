@@ -207,6 +207,44 @@ def dump_poisson_loss_edges[dtype: DType]() raises:
         print(Float64(delta.unsafe_get(0)))
 
 
+def dump_cross_entropy_edges[dtype: DType]() raises:
+    var y = zeros[dtype](Shape(1, 1))
+    var prediction = zeros[dtype](Shape(1, 1))
+    var delta = zeros[dtype](Shape(1, 1))
+    var no_weights: Optional[ImmPointer[NDArray[dtype], ImmStaticOrigin]] = None
+    var targets: List[Scalar[dtype]] = [0.25, 0, 1, 0, 1]
+    var estimates: List[Scalar[dtype]] = [0.125, 0, 1, nan[dtype](), nan[dtype]()]
+    for i in range(len(targets)):
+        y.unsafe_set(0, targets[i])
+        prediction.unsafe_set(0, estimates[i])
+        print(_loss_and_delta(prediction, y, no_weights, 1, "binary_log_loss", delta))
+        print(Float64(delta.unsafe_get(0)))
+
+    var weights = zeros[dtype](Shape(2))
+    weights.unsafe_set(0, 1)
+    weights.unsafe_set(1, 2)
+    dump_weighted_cross_entropy(weights)
+
+
+def dump_weighted_cross_entropy[dtype: DType, weight_origin: ImmOrigin](
+    ref[weight_origin] weights: NDArray[dtype],
+) raises:
+    var y = zeros[dtype](Shape(2, 2))
+    var prediction = zeros[dtype](Shape(2, 2))
+    var delta = zeros[dtype](Shape(2, 2))
+    y.unsafe_set(0, 1)
+    y.unsafe_set(3, 1)
+    prediction.unsafe_set(0, 0.125)
+    prediction.unsafe_set(1, 0.875)
+    prediction.unsafe_set(2, 0.75)
+    prediction.unsafe_set(3, 0.25)
+    var sample_weight: Optional[ImmPointer[NDArray[dtype], weight_origin]] = Pointer(to=weights)
+    print(_loss_and_delta(prediction, y, sample_weight, 3, "log_loss", delta))
+    print(_loss_and_delta(prediction, y, sample_weight, 3, "binary_log_loss", delta))
+    for i in range(delta.size):
+        print(Float64(delta.unsafe_get(i)))
+
+
 def main() raises:
     check_errors_and_extremes[DType.float32]()
     check_errors_and_extremes[DType.float64]()
@@ -221,3 +259,5 @@ def main() raises:
     dump_hidden_activation_edges[DType.float64]()
     dump_poisson_loss_edges[DType.float32]()
     dump_poisson_loss_edges[DType.float64]()
+    dump_cross_entropy_edges[DType.float32]()
+    dump_cross_entropy_edges[DType.float64]()

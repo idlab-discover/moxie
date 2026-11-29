@@ -1,6 +1,6 @@
 # Adapted from sklearn/linear_model/_least_angle.py, scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
-"""Dense Gram least-angle paths and fixed-dictionary coding."""
+"""Dense least-angle paths and fixed-dictionary coding."""
 
 from std.math import abs, isfinite, round, sqrt
 
@@ -8,7 +8,7 @@ from mojo_linalg import triangular_solve_inplace
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from moxie.warnings import FitWarning
 
-from ._linear_base import _entry, check_finite, target_matrix
+from ._linear_base import _entry, check_finite, gram_matrix, target_matrix, transpose_product
 
 
 comptime _CHOLESKY_EPS = 2.220446049250313e-16
@@ -48,19 +48,37 @@ struct _PathBuffer[dtype: DType]:
                 self.rows.append(code.unsafe_get(row + j))
 
 
-def _extend_factor[dtype: DType](
-    gram: NDArray[dtype], order: List[Int], atom: Int, active: Int,
+def _column_product[dtype: DType](
+    left: NDArray[dtype], col: Int, right: NDArray[dtype], other_col: Int,
+) raises -> Scalar[dtype]:
+    var total = Scalar[dtype](0)
+    for row in range(left.shape[0]):
+        total += _entry(left, row, col) * _entry(right, row, other_col)
+    return total
+
+
+def _cross_product[dtype: DType, *, direct: Bool](
+    matrix: NDArray[dtype], first: Int, second: Int,
+) raises -> Scalar[dtype]:
+    comptime if direct:
+        return _column_product(matrix, first, matrix, second)
+    else:
+        return _entry(matrix, first, second)
+
+
+def _extend_factor[dtype: DType, *, direct: Bool](
+    matrix: NDArray[dtype], order: List[Int], atom: Int, active: Int,
     eps: Scalar[dtype], mut factor: NDArray[dtype],
 ) raises -> Bool:
     var width = factor.shape[1]
-    var pivot = _entry(gram, atom, atom)
+    var pivot = _cross_product[direct=direct](matrix, atom, atom)
     if active > 0:
         var lower = factor.view_with_layout(
             Shape(active, active), NDArrayStrides(width, 1), 0
         )
         var border = zeros[dtype](Shape(active))
         for j in range(active):
-            border.unsafe_set(j, _entry(gram, atom, order[j]))
+            border.unsafe_set(j, _cross_product[direct=direct](matrix, atom, order[j]))
         triangular_solve_inplace(lower, border)
         var squared = Scalar[dtype](0)
         for j in range(active):
@@ -77,19 +95,20 @@ def _extend_factor[dtype: DType](
     return True
 
 
-def _least_angle_target[dtype: DType, *, capture: Bool = False](
-    gram: NDArray[dtype], covariance: NDArray[dtype], sample: Int,
+def _least_angle_target[dtype: DType, *, capture: Bool = False, direct: Bool = False](
+    matrix: NDArray[dtype], covariance: NDArray[dtype], sample: Int,
     n_features: Int, alpha_min: Float64, max_iter: Int, lasso: Bool,
     positive: Bool, eps: Scalar[dtype], mut code: NDArray[dtype],
     mut factor: NDArray[dtype], mut path: _PathBuffer[dtype],
 ) raises:
-    var atoms = gram.shape[0]
+    var atoms = covariance.shape[0]
     var row = sample * atoms
     var order = List[Int](capacity=atoms)
     var signs = zeros[dtype](Shape(factor.shape[1]))
     var correlations = zeros[dtype](Shape(atoms))
     var slopes = zeros[dtype](Shape(atoms))
     var previous = zeros[dtype](Shape(atoms))
+    var sample_direction = zeros[dtype](Shape(matrix.shape[0] if direct else 0, 1))
     for j in range(atoms):
         order.append(j)
         correlations.unsafe_set(j, _entry(covariance, j, sample))
@@ -126,7 +145,7 @@ def _least_angle_target[dtype: DType, *, capture: Bool = False](
             break
         if not crossed:
             var atom = order[candidate]
-            if not _extend_factor(gram, order, atom, active, eps, factor):
+            if not _extend_factor[direct=direct](matrix, order, atom, active, eps, factor):
                 comptime if capture:
                     path.warnings.append(FitWarning(
                         "ConvergenceWarning",
@@ -166,12 +185,22 @@ def _least_angle_target[dtype: DType, *, capture: Bool = False](
         for j in range(active):
             direction.unsafe_set(j, direction.unsafe_get(j) * angular)
 
+        comptime if direct:
+            for i in range(matrix.shape[0]):
+                var value = Scalar[dtype](0)
+                for k in range(active):
+                    value += _entry(matrix, i, order[k]) * direction.unsafe_get(k)
+                sample_direction.unsafe_set(i, value)
+
         var step = peak / angular
         for j in range(active, atoms):
             var atom = order[j]
             var slope = Scalar[dtype](0)
-            for k in range(active):
-                slope += _entry(gram, atom, order[k]) * direction.unsafe_get(k)
+            comptime if direct:
+                slope = _column_product(matrix, atom, sample_direction, 0)
+            else:
+                for k in range(active):
+                    slope += _entry(matrix, atom, order[k]) * direction.unsafe_get(k)
             slope = round(slope * rounding_scale) / rounding_scale
             slopes.unsafe_set(atom, slope)
             var correlation = correlations.unsafe_get(atom)
@@ -218,7 +247,7 @@ def _least_angle_target[dtype: DType, *, capture: Bool = False](
                     signs.unsafe_set(j, -signs.unsafe_get(j))
                     continue
                 # Move the dropped atom to the inactive prefix. Its next
-                # correlation is computed from the original Gram and target.
+                # correlation is computed from the original column products and target.
                 code.unsafe_set(row + atom, 0)
                 active -= 1
                 for k in range(j, active):
@@ -227,13 +256,13 @@ def _least_angle_target[dtype: DType, *, capture: Bool = False](
                 order[active] = atom
             if lasso:
                 for j in range(active):
-                    if not _extend_factor(gram, order, order[j], j, eps, factor):
+                    if not _extend_factor[direct=direct](matrix, order, order[j], j, eps, factor):
                         raise Error("ValueError: LARS active Gram became singular after a drop")
                 for j in range(active, previous_active):
                     var atom = order[j]
                     var residual = _entry(covariance, atom, sample)
                     for k in range(active):
-                        residual -= _entry(gram, atom, order[k]) * code.unsafe_get(row + order[k])
+                        residual -= _cross_product[direct=direct](matrix, atom, order[k]) * code.unsafe_get(row + order[k])
                     correlations.unsafe_set(atom, residual)
         previous_alpha = alpha
         iteration += 1
@@ -258,6 +287,45 @@ def lars_path_gram[dtype: DType](
         raise Error("ValueError: Gram and Xy shapes do not match")
     if n_samples < 1:
         raise Error("ValueError: n_samples must be positive")
+    _validate_path_options[dtype](max_iter, alpha_min, method, eps, positive)
+    check_finite(Gram, "Gram", "lars_path_gram")
+    check_finite(Xy, "Xy", "lars_path_gram")
+    return _path_result[direct=False](
+        Gram, Xy, n_samples, max_iter, alpha_min, method, eps, return_path, positive,
+    )
+
+
+def lars_path[dtype: DType](
+    X: NDArray[dtype], y: NDArray[dtype], *, max_iter: Int = 500,
+    alpha_min: Float64 = 0, method: String = "lar", eps: Float64 = _CHOLESKY_EPS,
+    return_path: Bool = True, positive: Bool = False,
+    precompute: Optional[Bool] = False,
+) raises -> LeastAnglePathResult[dtype]:
+    """Compute a least-angle path for a borrowed, uncentered design and target."""
+    if X.ndim != 2 or X.shape[0] == 0 or X.shape[1] == 0:
+        raise Error("ValueError: X must be a nonempty matrix")
+    var samples = X.shape[0]
+    if y.ndim != 1 or y.shape[0] != samples:
+        raise Error("ValueError: y must be a vector with one entry per sample")
+    _validate_path_options[dtype](max_iter, alpha_min, method, eps, positive)
+    check_finite(X, "X", "lars_path")
+    check_finite(y, "y", "lars_path")
+    var covariance = transpose_product(X, y)
+    check_finite(covariance, "X.T @ y", "lars_path")
+    if precompute.or_else(samples > X.shape[1]):
+        var gram = gram_matrix(X)
+        check_finite(gram, "Gram", "lars_path")
+        return _path_result[direct=False](
+            gram, covariance, samples, max_iter, alpha_min, method, eps, return_path, positive,
+        )
+    return _path_result[direct=True](
+        X, covariance, samples, max_iter, alpha_min, method, eps, return_path, positive,
+    )
+
+
+def _validate_path_options[dtype: DType](
+    max_iter: Int, alpha_min: Float64, method: String, eps: Float64, positive: Bool,
+) raises:
     if max_iter < 0:
         raise Error("ValueError: max_iter must be nonnegative")
     if alpha_min < 0 or not isfinite(Scalar[dtype](alpha_min)):
@@ -267,19 +335,22 @@ def lars_path_gram[dtype: DType](
         raise Error("ValueError: eps must be positive and finite in the input dtype")
     if method != "lar" and method != "lasso":
         raise Error("ValueError: method must be 'lar' or 'lasso'")
-    var lasso = method == "lasso"
-    if positive and not lasso:
+    if positive and method != "lasso":
         raise Error("ValueError: Positive constraint not supported for 'lar' coding method.")
-    check_finite(Gram, "Gram", "lars_path_gram")
-    check_finite(Xy, "Xy", "lars_path_gram")
 
+
+def _path_result[dtype: DType, *, direct: Bool](
+    matrix: NDArray[dtype], Xy: NDArray[dtype], n_samples: Int, max_iter: Int,
+    alpha_min: Float64, method: String, eps: Float64, return_path: Bool, positive: Bool,
+) raises -> LeastAnglePathResult[dtype]:
+    var features = Xy.shape[0]
     var capacity = min(features, max_iter)
     var factor = zeros[dtype](Shape(capacity, capacity))
     var code = zeros[dtype](Shape(features))
     var path = _PathBuffer[dtype](return_path)
-    _least_angle_target[capture=True](
-        Gram, target_matrix(Xy), 0, n_samples, alpha_min, max_iter, lasso,
-        positive, epsilon, code, factor, path,
+    _least_angle_target[capture=True, direct=direct](
+        matrix, target_matrix(Xy), 0, n_samples, alpha_min, max_iter, method == "lasso",
+        positive, Scalar[dtype](eps), code, factor, path,
     )
     var count = len(path.alphas)
     var alphas = zeros[dtype](Shape(count))

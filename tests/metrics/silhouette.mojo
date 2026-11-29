@@ -43,6 +43,51 @@ def _matrix[dtype: DType](values: List[List[Int]]) raises -> NDArray[dtype]:
     return result^
 
 
+def _test_callable(X: NDArray[DType.float32], labels: NDArray[DType.float32]) raises:
+    var weight: Float64 = 2.5
+
+    def distance(
+        A: NDArray[DType.float32], B: NDArray[DType.float32], i: Int, j: Int,
+    ) raises {imm weight} -> Float64:
+        assert_equal(A.shape[0], 8)
+        assert_equal(B.shape[0], 8)
+        return (
+            weight * abs(Float64(A[Item(i, 0)]) - Float64(B[Item(j, 0)]))
+            + abs(Float64(A[Item(i, 1)]) - Float64(B[Item(j, 1)])) + 0.25
+        )
+
+    var values = silhouette_samples(X, labels, metric=distance)
+    assert_equal(values.ndim, 1)
+    assert_equal(values.size, labels.size)
+    var line = "callback " + String(silhouette_score(X, labels, metric=distance))
+    for row in range(values.size):
+        line += " " + String(values[Item(row)])
+    print(line)
+    print("callback_seeded", silhouette_score(
+        X, labels, metric=distance, sample_size=5, random_state=42,
+    ))
+
+    var stream = RandomState(42)
+    assert_equal(
+        silhouette_score(X, labels, metric=distance, random_state=stream),
+        silhouette_score(X, labels, metric=distance),
+    )
+    print("callback_borrowed",
+        silhouette_score(X, labels, metric=distance, sample_size=5, random_state=stream),
+        silhouette_score(X, labels, metric=distance, sample_size=5, random_state=stream))
+
+    def fail(
+        A: NDArray[DType.float32], B: NDArray[DType.float32], i: Int, j: Int,
+    ) raises -> Float64:
+        raise Error("custom silhouette error")
+
+    with assert_raises(contains="custom silhouette error"):
+        _ = silhouette_samples(X, labels, metric=fail)
+    with assert_raises(contains="ValueError:"):
+        _ = silhouette_score(X, labels, metric=fail, sample_size=2, random_state=42)
+    print("callback_errors", 2)
+
+
 def main() raises:
     var labels: List[Int] = [0, 0, 1, 1, 2, 2, 0, 1]
     var X = _matrix[DType.float64](
@@ -89,6 +134,7 @@ def main() raises:
         target[Item(2 * row)] = Float32(labels[row]) - 0.5
     var reversed = backing.view_with_layout(Shape(8, 2), NDArrayStrides(-8, -2), offset=62)
     var reversed_labels = target.view_with_layout(Shape(8), NDArrayStrides(-2), offset=14)
+    _test_callable(reversed, reversed_labels)
     _report("float32_strided", reversed, reversed_labels)
     _report("float32_cosine", reversed, reversed_labels, "cosine")
     _report("constant", zeros[DType.float64](Shape(4, 2)), List[Int]([0, 0, 1, 1]))

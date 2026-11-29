@@ -229,6 +229,13 @@ metrics. The string `metric` accepts `"euclidean"` (default), `"l2"`,
 with nonnegative entries and a zero diagonal. Floating diagonals allow
 100 machine epsilons, as in scikit-learn. Other metric names raise an error.
 
+Both functions also accept the [native pairwise callback](pairwise.md#custom-distances)
+as `metric`. The callback receives the feature array as both operands and
+original row indices even when scoring a random subset. It should compute a
+finite, nonnegative, symmetric distance. Its diagonal values contribute to the
+within-cluster sum, as in scikit-learn. Callbacks should be deterministic and
+side-effect-free because the reducer evaluates each row independently.
+
 `silhouette_score` supports optional `sample_size` and `random_state`.
 Sampling selects a seeded permutation prefix and uses the selected rows and
 labels, plus the corresponding columns for precomputed distances. The seed
@@ -237,11 +244,22 @@ to use the shared process stream. The stream advances only when sampling.
 The per-row results use `NDArray[DType.float64]` for all input dtypes so the
 return type stays fixed when the metric is chosen at runtime.
 
-The reducer uses one row of per-cluster sums. Numax and NuMojo expose no
-row-pair metric suitable for this traversal. The implementation borrows the
-neighbor engine's stride-aware `Metric.distance` and avoids the full matrix
-allocated by the Gaussian process distance helpers. The parity runner
+The reducer uses one row of per-cluster sums for named and custom metrics.
+Numax and NuMojo expose no row-pair metric suitable for this traversal.
+Named metrics borrow the neighbor engine's stride-aware `Metric.distance`.
+The reducer avoids allocating a full pairwise distance matrix. The parity runner
 `tests/metrics/silhouette_parity.py` checks seeded subsets, precomputed
-matrices, strided views, and typed cross-validation scoring. It allows
+matrices, strided views, callback diagonals and failures, and typed
+cross-validation scoring. It allows
 `2e-6` absolute and relative error where scikit-learn rounds intermediate
 results to Float32 and `1e-13` for the tested Float64 paths.
+
+After assembling the current sources, run with locked Mojo and the pinned
+scikit-learn Python environment. [Assembly command](pairwise.md#validation)
+
+```bash
+mkdir -p builds/metrics/silhouette-check
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/metrics/silhouette.mojo -o builds/metrics/silhouette-check/silhouette
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/metrics/scorer.mojo -o builds/metrics/silhouette-check/scorer
+python tests/metrics/silhouette_parity.py builds/metrics/silhouette-check/silhouette builds/metrics/silhouette-check/scorer
+```

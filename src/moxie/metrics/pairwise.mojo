@@ -169,6 +169,24 @@ def pairwise_distances[dtype: DType](
     )
 
 
+def pairwise_distances[
+    x_dtype: DType, y_dtype: DType,
+    MetricFn: def(NDArray[x_dtype], NDArray[y_dtype], Int, Int) raises -> Float64,
+](
+    X: NDArray[x_dtype], Y: NDArray[y_dtype], *, metric: MetricFn,
+) raises -> NDArray[DType.float64]:
+    """Compute distances with a callback borrowing both matrices and row indices."""
+    return _pairwise_callable(X, Y, metric)
+
+
+def pairwise_distances[
+    dtype: DType,
+    MetricFn: def(NDArray[dtype], NDArray[dtype], Int, Int) raises -> Float64,
+](X: NDArray[dtype], *, metric: MetricFn) raises -> NDArray[DType.float64]:
+    """Compute a symmetric matrix including the callback's self-distances."""
+    return _pairwise_callable(X, X, metric)
+
+
 def euclidean_distances[x_dtype: DType, y_dtype: DType](
     X: NDArray[x_dtype], Y: NDArray[y_dtype], *, squared: Bool = False,
 ) raises -> NDArray[_result_dtype(x_dtype, y_dtype)]:
@@ -446,13 +464,12 @@ def pairwise_kernels[dtype: DType](
     )
 
 
-def pairwise_kernels[
+def _pairwise_callable[
     x_dtype: DType, y_dtype: DType,
-    KernelFn: def(NDArray[x_dtype], NDArray[y_dtype], Int, Int) raises -> Float64,
+    PairFn: def(NDArray[x_dtype], NDArray[y_dtype], Int, Int) raises -> Float64,
 ](
-    X: NDArray[x_dtype], Y: NDArray[y_dtype], *, metric: KernelFn,
+    X: NDArray[x_dtype], Y: NDArray[y_dtype], evaluate: PairFn,
 ) raises -> NDArray[DType.float64]:
-    """Call a native kernel with the borrowed arrays and their row indices."""
     _validate_matrix(X, False)
     var same = Int(Pointer(to=X)) == Int(Pointer(to=Y))
     if not same:
@@ -462,14 +479,24 @@ def pairwise_kernels[
     var values = zeros[DType.float64](Shape(rows, columns))
     for i in range(rows):
         for j in range(i + 1 if same else 0, columns):
-            var value = metric(X, Y, i, j)
+            var value = evaluate(X, Y, i, j)
             values.unsafe_set(i * columns + j, value)
             if same:
                 values.unsafe_set(j * columns + i, value)
     if same:
         for i in range(rows):
-            values.unsafe_set(i * columns + i, metric(X, Y, i, i))
+            values.unsafe_set(i * columns + i, evaluate(X, Y, i, i))
     return values^
+
+
+def pairwise_kernels[
+    x_dtype: DType, y_dtype: DType,
+    KernelFn: def(NDArray[x_dtype], NDArray[y_dtype], Int, Int) raises -> Float64,
+](
+    X: NDArray[x_dtype], Y: NDArray[y_dtype], *, metric: KernelFn,
+) raises -> NDArray[DType.float64]:
+    """Call a native kernel with the borrowed arrays and their row indices."""
+    return _pairwise_callable(X, Y, metric)
 
 
 def pairwise_kernels[

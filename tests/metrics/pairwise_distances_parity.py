@@ -38,6 +38,22 @@ def main():
     precomputed = np.array([[2, 3, 1], [4, 2, 0]], dtype=np.int64)
 
     expected = {}
+    reversed_rows = np.array([[1, 2], [3, 4], [5, 6]], dtype=np.float32)[::-1, ::-1]
+    short_rows = np.array([[7], [8]], dtype=np.int32)
+
+    def directional(a, b):
+        return a[0] + 2 * b[0]
+
+    expected.update({
+        "distance_callback_cross": pairwise_distances(
+            reversed_rows, short_rows, metric=lambda a, b: 0.25 + a[1] * b[0],
+        ),
+        "distance_callback_self": pairwise_distances(reversed_rows, metric=directional),
+        "distance_callback_same": pairwise_distances(reversed_rows, reversed_rows, metric=directional),
+        "distance_callback_copy": pairwise_distances(
+            reversed_rows, reversed_rows.copy(), metric=directional,
+        ),
+    })
     for metric in (
         "euclidean", "l2", "sqeuclidean", "manhattan", "cityblock", "l1",
         "cosine", "chebyshev", "minkowski",
@@ -95,7 +111,10 @@ def main():
     for name, oracle in expected.items():
         rows, cols, bits, *values = actual.pop(name)
         assert ((rows,) if cols == -1 else (rows, cols)) == oracle.shape, name
-        expected_bits = 64 if name.endswith("_dispatch") else oracle.dtype.itemsize * 8
+        expected_bits = (
+            64 if name.endswith("_dispatch") or name.startswith("distance_callback_")
+            else oracle.dtype.itemsize * 8
+        )
         assert bits == expected_bits, name
         tol = 2e-6 if oracle.dtype == np.float32 else 1e-13
         np.testing.assert_allclose(
@@ -136,9 +155,19 @@ def main():
         with np.testing.assert_raises(ValueError):
             metric(*inputs, **kwargs)
     assert actual.pop("paired_error_checks") == [len(paired_invalid)]
+
+    def fail(a, b):
+        raise RuntimeError("custom distance error")
+
+    with np.testing.assert_raises(RuntimeError):
+        pairwise_distances(reversed_rows, metric=fail)
+    for invalid_rows in ([[np.nan]], np.empty((0, 2))):
+        with np.testing.assert_raises(ValueError):
+            pairwise_distances(reversed_rows, invalid_rows, metric=fail)
+    assert actual.pop("distance_callback_error_checks") == [3]
     assert not actual
     count = sum(array.size for array in expected.values())
-    errors = len(invalid) + len(paired_invalid)
+    errors = len(invalid) + len(paired_invalid) + 3
     print(f"Matched {count} values in {len(expected)} arrays and {errors} error cases "
           f"against sklearn {REVISION}.")
 

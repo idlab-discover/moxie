@@ -340,7 +340,9 @@ def _weighted_boolean_distance(
     )
 
 
-def _pairwise_squared_norms(X: nm.NDArray[DType.float64]) raises -> nm.NDArray[DType.float64]:
+def _pairwise_squared_norms[mask_missing: Bool = False](
+    X: nm.NDArray[DType.float64], missing_values: Float64 = 0,
+) raises -> nm.NDArray[DType.float64]:
     # Brute linkage and medoid preparation both pass contiguous rows.
     # Match the locked NumPy einsum's two-lane contiguous reduction.
     # Copyright (c) 2011 Mark Wiebe and the University of British Columbia.
@@ -349,21 +351,69 @@ def _pairwise_squared_norms(X: nm.NDArray[DType.float64]) raises -> nm.NDArray[D
     var norms = nm.empty[DType.float64](nm.Shape(X.shape[0]))
     var block_end = features // 8 * 8
     var even_end = features // 2 * 2
+
+    def load_pair(offset: Int) {imm X, imm missing_values} -> SIMD[DType.float64, 2]:
+        var pair = X.unsafe_load[width=2](offset)
+        comptime if mask_missing:
+            return pair.eq(SIMD[DType.float64, 2](missing_values)).select(
+                SIMD[DType.float64, 2](0), pair,
+            )
+        else:
+            return pair
+
     for row in range(X.shape[0]):
         var start = row * features
         var lanes = SIMD[DType.float64, 2](0)
         for block in range(0, block_end, 8):
             comptime for pair_index in range(4):
-                var pair = X.unsafe_load[width=2](start + block + (3 - pair_index) * 2)
+                var pair = load_pair(start + block + (3 - pair_index) * 2)
                 lanes += pair * pair
         for feature in range(block_end, even_end, 2):
-            var pair = X.unsafe_load[width=2](start + feature)
+            var pair = load_pair(start + feature)
             lanes += pair * pair
         if even_end < features:
             var last = X.unsafe_get(start + even_end)
-            lanes[0] += last * last
+            comptime if mask_missing:
+                if last != missing_values:
+                    lanes[0] += last * last
+            else:
+                lanes[0] += last * last
         norms.unsafe_set(row, lanes[0] + lanes[1])
     return norms^
+
+
+def _masked_euclidean_distance(
+    X: nm.NDArray[DType.float64], norms: nm.NDArray[DType.float64],
+    i: Int, j: Int, marker: Float64, zero_diagonal: Bool,
+) raises -> Float64:
+    var dot: Float64 = 0
+    var left_correction: Float64 = 0
+    var right_correction: Float64 = 0
+    var present = 0
+    var features = X.shape[1]
+    for feature in range(features):
+        var left = at(X, i, feature)
+        var right = at(X, j, feature)
+        if left == marker:
+            if right != marker:
+                right_correction += right * right
+        elif right == marker:
+            left_correction += left * left
+        else:
+            dot = left.fma(right, dot)
+            present += 1
+    # sklearn masks out pairs with no overlap even on a self-query diagonal.
+    if present == 0:
+        return Float64("nan")
+    if zero_diagonal and i == j:
+        return 0
+    var squared = (-2 * dot + norms.unsafe_get(i)) + norms.unsafe_get(j)
+    squared = (squared - left_correction) - right_correction
+    if isnan(squared):
+        raise Error("ValueError: HDBSCAN metric produced an undefined distance on shared features")
+    if squared < 0:
+        squared = 0
+    return sqrt((squared / Float64(present)) * Float64(features))
 
 
 struct BruteFeatureMetric(Movable):
@@ -373,6 +423,7 @@ struct BruteFeatureMetric(Movable):
     var _weight_sum: Float64
     var _correlation_anchor: Int
     var _weighted_boolean: Bool
+    var _masked_euclidean: Bool
     var _squared_norms: Optional[nm.NDArray[DType.float64]]
 
     def __init__(
@@ -414,11 +465,12 @@ struct BruteFeatureMetric(Movable):
         self._weight_sum = weight_sum
         self._correlation_anchor = anchor
         self._weighted_boolean = weighted_boolean
+        self._masked_euclidean = name == "nan_euclidean" and not isnan(metric.missing_values)
         self._squared_norms = None
         # HDBSCAN has removed all nonfinite feature rows before this stage.
-        if (name == "euclidean" and pairwise_euclidean) or (
-            name == "nan_euclidean" and isnan(metric.missing_values)
-        ):
+        if self._masked_euclidean:
+            self._squared_norms = _pairwise_squared_norms[True](X, metric.missing_values)
+        elif (name == "euclidean" and pairwise_euclidean) or name == "nan_euclidean":
             self._squared_norms = _pairwise_squared_norms(X)
 
     def distance(
@@ -426,10 +478,14 @@ struct BruteFeatureMetric(Movable):
         zero_diagonal: Bool = True,
     ) raises -> Float64:
         """Evaluate a pair from data already normalized for the cosine metric."""
-        if zero_diagonal and i == j:
+        if zero_diagonal and i == j and not self._masked_euclidean:
             return 0
         if self._squared_norms:
             ref norms = self._squared_norms.value()
+            if self._masked_euclidean:
+                return _masked_euclidean_distance(
+                    X, norms, i, j, self._metric.missing_values, zero_diagonal,
+                )
             # sklearn adds the two norms separately after its BLAS product.
             # Evaluate one pair at a time to keep pairwise storage bounded.
             var dot: Float64 = 0
@@ -522,12 +578,12 @@ def _feature_hierarchy(
         var prepared = BruteFeatureMetric(
             X, metric, correlation_centered, pairwise_euclidean=pairwise_euclidean,
         )
-        # Unweighted Dice and Sokal–Sneath are undefined between empty rows.
-        var allow_undefined_pair = not metric.w and metric.name in ("dice", "sokalsneath")
-        # Sliced cdist evaluates self-distances that pdist + squareform skips.
-        var compute_diagonal = metric.name == "cosine" or allow_undefined_pair or (
-            metric.name == "nan_euclidean" and isnan(metric.missing_values)
-        ) or (
+        # These metrics can legitimately yield NaN for pairs with no overlap.
+        var empty_boolean_pairs = not metric.w and metric.name in ("dice", "sokalsneath")
+        var nan_euclidean = metric.name == "nan_euclidean"
+        var allow_undefined_pair = empty_boolean_pairs or (nan_euclidean and not isnan(metric.missing_values))
+        # Sliced pairwise queries evaluate self-distances that self-queries skip.
+        var compute_diagonal = metric.name == "cosine" or nan_euclidean or empty_boolean_pairs or (
             Bool(metric.w) and (metric.name == "correlation" or _scipy_boolean_metric(metric.name))
         )
         var zero_diagonal = not compute_diagonal or not _uses_sliced_pairwise(n_jobs)

@@ -232,6 +232,8 @@ def _run[dtype: DType]() raises:
         metric_params = Metric[DType.float64](
             metric, VI=parameter_values.reshape(nm.Shape(columns, columns))
         )
+    elif parameter == "missing_values":
+        metric_params = Metric[DType.float64](metric, missing_values=parameter_values.item(0))
     var model = HDBSCAN[dtype](
         min_size, None if samples == -1 else Optional[Int](samples), epsilon,
         None if max_size == -1 else Optional[Int](max_size), metric, metric_params,

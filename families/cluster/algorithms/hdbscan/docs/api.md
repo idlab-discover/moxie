@@ -110,6 +110,17 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   native fit raises a `ValueError`. Scikit-learn can produce a hierarchy
   containing NaN in that case. The native metric reads zero and nonzero
   values directly, so it emits no `DataConversionWarning`.
+- For a numeric missing marker, use `metric="nan_euclidean"` and
+  `metric_params=Metric[DType.float64]("nan_euclidean", missing_values=-99)`.
+  `"auto"` and `"brute"` both use the marker for linkage and medoid distances.
+  Each pair uses its shared observed coordinates and scales the squared
+  distance by the ratio of total features to shared features. Centroids and
+  medoids retain the original feature values. Feature rows containing NaN
+  or infinity still follow HDBSCAN's nonfinite row rules.
+  Pairs without a shared feature have undefined distances. The fit requires
+  at least `min_samples` defined distances per row and raises `ValueError`
+  when this condition fails. The pinned reference can return a hierarchy
+  containing NaN in that case.
 - In the pinned sklearn and SciPy environment, `"p"` and `"infinity"` are tree
   aliases for `"minkowski"` and `"chebyshev"`. Use the canonical names
   for brute fits and medoids. `"sokalmichener"` uses BallTree linkage and
@@ -152,10 +163,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `max(1, logical_cores + 1 + n_jobs)` using the logical CPUs visible to the
   Mojo runtime. Python Joblib settings can give the reference a different CPU
   count. Brute linkage uses computed self-distances when the effective count
-  exceeds one for cosine, nan-Euclidean with the default missing marker,
+  exceeds one for cosine, nan-Euclidean,
   weighted correlation, weighted Boolean metrics, and unweighted Dice and
-  Sokal–Sneath.
-  Otherwise these metrics use a zero diagonal. The estimator
+  Sokal–Sneath. With one effective job these metrics use a zero diagonal,
+  except for nan-Euclidean rows whose features are all missing. The estimator
   raises on zero for feature input.
   This native API uses the shared dense metrics and Mojo estimator traits.
   Python dictionaries, arbitrary Python callables, automatic feature name
@@ -200,6 +211,8 @@ Cosine cases cover zero and near-zero rows, core distances for `n_jobs=1`
 and `n_jobs=2`, and medoids returned in their original feature units.
 Large-offset cases cover brute Euclidean, `"l2"`, nan-Euclidean, and
 unweighted Minkowski with `p=2` across both input dtypes and layouts.
+Numeric missing marker cases cover masking, undefined pairs and cores,
+and centers with the original feature values.
 Weighted correlation cases cover excluded coordinates, signed-stride weight
 views, centered and uncentered distances, both selection methods, serial and
 sliced pairwise calls, nonfinite row filtering, and zero weighted variance or

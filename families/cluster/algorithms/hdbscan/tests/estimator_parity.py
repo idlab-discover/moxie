@@ -54,7 +54,8 @@ def native(X, layout, options, cuts=()):
     params = options.get("metric_params", {})
     metric = get("metric", "euclidean")
     [(parameter, values)] = [
-        (name, np.ravel(params[name])) for name in ("w", "V", "VI") if name in params
+        (name, np.ravel(params[name]))
+        for name in ("w", "V", "VI", "missing_values") if name in params
     ] or [("-", ())]
     args = [
         DRIVER, X.dtype.itemsize * 8, *X.shape,
@@ -190,6 +191,27 @@ def main():
         "algorithm": "brute", "min_cluster_size": 2, "min_samples": 3,
         "store_centers": "both",
     }))
+    marker = -99.
+    # Partial overlap at large offsets exercises both masked corrections.
+    # Direct squared differences give different labels on the Float64 input.
+    masked_offset = 1e8 + np.random.default_rng(0).integers(0, 10, (21, 5))
+    masked_offset = np.column_stack((masked_offset, np.full(len(masked_offset), marker)))
+    masked_offset[::5, 1] = marker
+    masked_offset[2::5, 3] = marker
+    disjoint = np.array([
+        [1., 1., marker, marker], [1., 2., marker, marker], [2., 2., marker, marker],
+        [marker, marker, 4., 4.], [marker, marker, 4., 5.], [marker, marker, 5., 5.],
+    ])
+    for (name, data), backend, jobs in itertools.product(
+        (("nan_euclidean_offset_marker", masked_offset),
+         ("nan_euclidean_disjoint_marker", disjoint)),
+        ("auto", "brute"), (1, 2),
+    ):
+        cases.append((name, data, {
+            "metric": "nan_euclidean", "metric_params": {"missing_values": marker},
+            "algorithm": backend, "n_jobs": jobs, "min_cluster_size": 2,
+            "min_samples": 3, "store_centers": "both",
+        }))
     for method, backend, store in itertools.product(
         ("eom", "leaf"), ("auto", "brute", "kd_tree", "ball_tree"),
         (None, "centroid", "medoid", "both"),
@@ -606,14 +628,22 @@ def main():
         })
         assert result.returncode and message in result.stderr + result.stdout, result
 
-    # The reference can emit a NaN hierarchy when an empty row lacks enough
-    # defined distances. The native fit reports the undefined core explicitly.
-    undefined_core_cases = list(itertools.product(empty_row_metrics, (1, 2), float32_and_float64))
-    for metric, jobs, dtype in undefined_core_cases:
-        arr = empty_boolean_rows.astype(dtype)
+    # The reference can emit a NaN hierarchy when a row lacks enough defined
+    # distances. The native fit reports the undefined core explicitly.
+    all_missing = np.array([[marker, marker], [1., 2.], [1., 3.], [2., 2.], [3., 3.]])
+    undefined_core_inputs = [
+        (metric, empty_boolean_rows, {}, (len(empty_boolean_rows), len(empty_boolean_rows) - 1))
+        for metric in empty_row_metrics
+    ] + [
+        ("nan_euclidean", disjoint, {"missing_values": marker}, (len(disjoint), len(disjoint) - 1)),
+        ("nan_euclidean", all_missing, {"missing_values": marker}, (1, 1)),
+    ]
+    undefined_core_cases = list(itertools.product(undefined_core_inputs, (1, 2), float32_and_float64))
+    for (metric, data, params, sample_counts), jobs, dtype in undefined_core_cases:
+        arr = data.astype(dtype)
         options = {
             "metric": metric, "algorithm": "brute", "n_jobs": jobs,
-            "min_samples": len(empty_boolean_rows) - (jobs == 2),
+            "min_samples": sample_counts[jobs - 1], "metric_params": params,
         }
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")

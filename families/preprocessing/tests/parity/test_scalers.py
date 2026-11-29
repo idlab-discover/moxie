@@ -324,6 +324,40 @@ emit("transformed", model.transform({d.input(X)}))
     expect(tag, 'partial_count', ref.n_samples_seen_, 'count', dtype=X.shape[1])
     expect(tag, 'transformed', ref.transform(X), dtype=dt)
 
+# Resolve transform and inverse-transform copy flags independently on a clone.
+for dt in (np.float32, np.float64):
+    tag = f'std_routed_copy_{dt.__name__}'
+    X = np.array([[0, 10], [2, 6], [5, 1], [9, -3]], dtype=dt)
+    d.case(tag, f'''
+var X = {d.input(X)}
+var configured = StandardScaler[{MOJO[dt]}]()
+_ = configured.set_transform_request(copy=True).set_inverse_transform_request(copy="inverse_copy")
+var model = clone(configured)
+_ = model.fit(X)
+var metadata: Dict[String, Bool] = {{"copy": False, "inverse_copy": True}}
+var forward = model.get_transform_request().route(metadata)
+var inverse = model.get_inverse_transform_request().route(metadata)
+emit_int("forward_copy", Int(forward.value()))
+emit_int("inverse_copy", Int(inverse.value()))
+var Z = model.transform(X, copy=forward)
+emit("transformed", Z)
+emit("restored", model.inverse_transform(Z, copy=inverse))
+''')
+    with config_context(enable_metadata_routing=True):
+        configured = P.StandardScaler().set_transform_request(copy=True)
+        configured.set_inverse_transform_request(copy='inverse_copy')
+        ref = clone(configured).fit(X)
+        methods = MethodMapping().add(caller='transform', callee='transform')
+        methods.add(caller='inverse_transform', callee='inverse_transform')
+        router = MetadataRouter(owner='scaler parity').add(method_mapping=methods, scaler=ref)
+        forward = process_routing(router, 'transform', copy=False).scaler.transform
+        inverse = process_routing(router, 'inverse_transform', inverse_copy=True).scaler.inverse_transform
+        Z = ref.transform(X.copy(), **forward)
+        expect(tag, 'forward_copy', forward['copy'], 'int')
+        expect(tag, 'inverse_copy', inverse['copy'], 'int')
+        expect(tag, 'transformed', Z, dtype=dt)
+        expect(tag, 'restored', ref.inverse_transform(Z, **inverse), dtype=dt)
+
 # Errors and lifecycle edge cases.
 err = {
     'inf': ('var s = StandardScaler()\ns.fit({inf})', ValueError),

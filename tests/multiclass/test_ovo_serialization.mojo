@@ -91,9 +91,10 @@ def test_counts[dtype: DType](emit: Bool) raises:
     var online = clone(model)
     var batch = Dict[String, List[Float64]]()
     batch["batch"] = [3.0, 5.0]
-    _ = online.partial_fit(X[first], y[first], declared^, metadata=batch)
+    _ = online.partial_fit(ColumnTable(X[first], names), y[first], declared^, metadata=batch)
     save_model[Schema](online, path)
     var resumed = load_model[Schema](path)
+    assert_equal(resumed.feature_names_in_.value(), names)
     assert_false(resumed.estimators_[0].__sklearn_is_fitted__())
     assert_true(resumed.estimators_[1].__sklearn_is_fitted__())
     assert_true(resumed.estimators_[2].__sklearn_is_fitted__())
@@ -104,9 +105,11 @@ def test_counts[dtype: DType](emit: Bool) raises:
     check_nb_pairs[dtype](resumed, emit)
 
     batch["batch"] = weights["training"].copy()
-    _ = resumed.partial_fit(X, y, metadata=batch)
+    with assert_raises(contains="feature names"):
+        _ = resumed.partial_fit(ColumnTable(X, ["counts", "tokens", "flags"]), y, metadata=batch)
+    _ = resumed.partial_fit(table, y, metadata=batch)
     _ = online.partial_fit(X, y, metadata=batch)
-    assert_equal(resumed.score(X, y), online.score(X, y))
+    assert_equal(resumed.score(table, y), online.score(X, y))
     check_nb_pairs[dtype](resumed, False)
     if emit:
         print(dtype, "online-resumed")

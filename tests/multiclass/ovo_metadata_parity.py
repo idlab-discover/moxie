@@ -54,6 +54,9 @@ def main():
     if sys.argv[2:] == ["--feature-names"]:
         check_feature_names(binary)
         return
+    if sys.argv[2:] == ["--incremental-feature-names"]:
+        check_incremental_feature_names(binary)
+        return
     lines = iter(subprocess.check_output(
         [binary], text=True,
     ).splitlines())
@@ -196,7 +199,7 @@ def check_serialized(binary):
 
             online = multiclass.OneVsOneClassifier(child)
             first = [0, 3]
-            online.partial_fit(X[first], y[first], classes=[7, -3, 2], batch=[3.0, 5.0])
+            online.partial_fit(table.iloc[first], y[first], classes=[7, -3, 2], batch=[3.0, 5.0])
             assert next(lines).split() == [dtype.__name__, "online-first"]
             for component in online.estimators_:
                 expected = [0]
@@ -204,9 +207,9 @@ def check_serialized(binary):
                     np.testing.assert_array_equal(component.classes_, [0, 1])
                     expected = [1, *component.class_count_]
                 np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), expected)
-            online.partial_fit(X, y, batch=weights)
+            online.partial_fit(table, y, batch=weights)
             assert next(lines).split() == [dtype.__name__, "online-resumed"]
-            nb_error = max(nb_error, check_nb_checkpoint(lines, online, X))
+            nb_error = max(nb_error, check_nb_checkpoint(lines, online, table))
 
         X, y = training_data(np.float64)
         kernel = X @ X.T
@@ -267,6 +270,43 @@ def check_feature_names(binary):
 
     assert next(lines, None) is None
     print(f"PASS: 4 named OvO/MultinomialNB checkpoints match pinned sklearn. Max decision error {error:.3g}.")
+
+
+def check_incremental_feature_names(binary):
+    import pandas as pd
+
+    lines = iter(subprocess.check_output(
+        [binary, "incremental-feature-names"], text=True,
+    ).splitlines())
+    names = ["tokens", "counts", "flags"]
+    error = 0.0
+    with config_context(enable_metadata_routing=True):
+        for dtype in (np.float32, np.float64):
+            X, y = training_data(dtype)
+            table = pd.DataFrame(X, columns=names)
+            reordered = table[["counts", "tokens", "flags"]]
+            child = naive_bayes.MultinomialNB(alpha=0.5)
+            child.set_partial_fit_request(sample_weight="batch")
+            model = multiclass.OneVsOneClassifier(child)
+            model.partial_fit(table, y, classes=[7, -3, 2])
+            assert next(lines).split() == [dtype.__name__, "named-incremental-first"]
+            assert next(lines).split() == model.feature_names_in_.tolist() == names
+            error = max(error, check_nb_checkpoint(lines, model, table))
+
+            weights = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+            np.testing.assert_raises_regex(
+                ValueError, "feature names", model.partial_fit, reordered, y, batch=weights,
+            )
+            model.partial_fit(table, y, batch=weights)
+            assert next(lines).split() == [dtype.__name__, "named-incremental-weighted"]
+            assert next(lines).split() == model.feature_names_in_.tolist() == names
+            for component in model.estimators_:
+                np.testing.assert_array_equal(component.classes_, [0, 1])
+            error = max(error, check_nb_checkpoint(lines, model, table))
+
+    assert next(lines, None) is None
+    print(f"PASS: 4 named incremental OvO/MultinomialNB checkpoints match pinned sklearn. "
+          f"Max decision error {error:.3g}.")
 
 
 if __name__ == "__main__":

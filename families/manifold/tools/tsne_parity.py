@@ -109,11 +109,13 @@ def native(*args):
 def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", max_iter=300,
                exaggeration=1, lr=2, min_grad=0, patience=300, seed=0, perplexity=4,
                method="exact", angle=0.5, feature_weights=None, n_jobs=None, centered=None,
-               squared=None, missing_values=None, norm_cache=None, p=None):
+               squared=None, missing_values=None, norm_cache=None, p=None, variance=None):
     path = matrix("X", X)
     dtype = init.dtype if isinstance(init, np.ndarray) else np.dtype("float32")
     init = matrix("init", init) if isinstance(init, np.ndarray) else init
     options = [] if feature_weights is None else [matrix("weights", feature_weights[None, :])]
+    if variance is not None:
+        options.append(matrix("variance", variance[None, :]))
     if (n_jobs is not None or centered is not None or squared is not None
             or missing_values is not None or norm_cache is not None or p is not None):
         if not options:
@@ -835,6 +837,56 @@ def barnes_hut_finite_minkowski_checks(reference):
     return checks
 
 
+def barnes_hut_standardized_euclidean_checks(reference):
+    source("sklearn/metrics/_dist_metrics.pyx.tp")
+    source("sklearn/metrics/_pairwise_distances_reduction/_argkmin.pyx.tp")
+    source("sklearn/neighbors/_ball_tree.pyx.tp")
+    rng = np.random.RandomState(111)
+    checks = 0
+    for dtype, shape in product((np.float32, np.float64), ((40, 5), (40, 16), (12, 5))):
+        X = rng.normal(size=shape).astype(dtype)
+        V = np.linspace(0.125, 3, shape[1], dtype=dtype)
+        init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+        backend = "ball_tree" if shape == (40, 5) else "brute"
+        values = X.astype(np.float64) if backend == "ball_tree" else X
+        for jobs in (1, 2):
+            nearest = reference.NearestNeighbors(
+                n_neighbors=7, metric="seuclidean", metric_params={"V": V}, n_jobs=jobs,
+            ).fit(X)
+            assert nearest._fit_method == backend
+            distances = nearest.kneighbors_graph(mode="distance")
+            assert distances.dtype == np.dtype(np.float64)
+            rows = np.repeat(np.arange(len(X)), 7)
+            delta = (values[rows] - values[distances.indices]).astype(np.float64)
+            reduced = [sum(row * row / V) for row in delta]
+            rounded = np.array(reduced, dtype=values.dtype)
+            np.testing.assert_allclose(distances.data, np.sqrt(rounded), atol=0, rtol=5e-15)
+            distances.data **= 2
+            expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
+            lines = native(
+                "barnes_hut_objective", X.dtype, matrix("X", X), matrix("Y", init),
+                "seuclidean", 2, 0, jobs, matrix("variance", V[None, :]),
+            ).splitlines()
+            actual = read_barnes_hut_probabilities(lines[1 + init.size:], len(X))
+            np.testing.assert_allclose(actual, expected, atol=5e-12, rtol=5e-10,
+                                       err_msg=f"{dtype}, {shape}, {backend}, n_jobs={jobs}")
+            model = reference.TSNE(
+                method="barnes_hut", metric="seuclidean", metric_params={"V": V}, n_jobs=jobs,
+                init=init.copy(), perplexity=2, max_iter=275, early_exaggeration=1,
+                learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+            )
+            coordinates = model.fit_transform(X)
+            iteration, kl, rate, features, actual = native_fit(
+                X, init, method="barnes_hut", metric="seuclidean", max_iter=275,
+                perplexity=2, lr=0.125, angle=0, n_jobs=jobs, variance=V,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+            np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+            checks += 1
+    return checks
+
+
 def barnes_hut_ratio_checks(reference):
     rng = np.random.RandomState(108)
     checks = 0
@@ -1514,6 +1566,7 @@ def main():
         manhattan_checks = barnes_hut_manhattan_checks(reference)
         chebyshev_checks = barnes_hut_chebyshev_checks(reference)
         minkowski_checks = barnes_hut_finite_minkowski_checks(reference)
+        standardized_neighbor_checks = barnes_hut_standardized_euclidean_checks(reference)
         ratio_checks = barnes_hut_ratio_checks(reference)
         barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
@@ -1522,6 +1575,7 @@ def main():
     print(f"PASS: {manhattan_checks} Barnes–Hut Manhattan probability matrices and fits")
     print(f"PASS: {chebyshev_checks} Barnes–Hut Chebyshev probability matrices and fits")
     print(f"PASS: {minkowski_checks} Barnes–Hut finite Minkowski probability matrices and fits")
+    print(f"PASS: {standardized_neighbor_checks} Barnes–Hut standardized Euclidean probability matrices and fits")
     print(f"PASS: {ratio_checks} Barnes–Hut Canberra/Bray–Curtis probability matrices and fits")
     print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")

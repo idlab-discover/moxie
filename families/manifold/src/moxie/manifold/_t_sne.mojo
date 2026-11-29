@@ -901,6 +901,27 @@ struct _L2NeighborSquared[input_dtype: DType](DenseMetric):
 
 
 @fieldwise_init
+struct _StandardizedNeighborReduced[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+    var variances: List[Float64]
+
+    def validate_features(self, n_features: Int) raises:
+        if len(self.variances) != n_features:
+            raise Error("ValueError: V must match features")
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        var total: Float64 = 0
+        for feature in range(x.shape[1]):
+            var left = at(x, i, feature).cast[Self.dtype]()
+            var right = at(y, j, feature).cast[Self.dtype]()
+            var delta = Float64(left - right)
+            total += delta * delta / self.variances[feature]
+        return Float64(total.cast[Self.dtype]())
+
+
+@fieldwise_init
 struct _AbsoluteDifferenceNeighborDistance[input_dtype: DType, chebyshev: Bool](DenseMetric):
     comptime dtype = Self.input_dtype
 
@@ -1332,10 +1353,16 @@ def _neighbor_probabilities[dtype: DType](
         kernel.validate_features(X.shape[1])
         if kernel.w:
             minkowski_weights = _feature_weights(kernel.w.value())
+    var variances = List[Float64]()
+    if name == "seuclidean" and kernel.V:
+        kernel.validate_features(X.shape[1])
+        ref V = kernel.V.value()
+        for feature in range(V.shape[0]):
+            variances.append(Float64(V.unsafe_get(feature * Int(V.strides[0]))))
     if name == "l2" and not tree_euclidean:
         return _metric_neighbor_probabilities(
             _L2NeighborSquared[dtype](), X, False, perplexity, verbose, workers,
-            euclidean_from_squared=True, round_squared_to_float32=dtype == DType.float32,
+            root_reduced_distance=True, round_squared_to_float32=dtype == DType.float32,
         )
     comptime if dtype == DType.float32:
         var manhattan = kernel.name == "manhattan"
@@ -1356,7 +1383,8 @@ def _neighbor_probabilities[dtype: DType](
             )
         # The reference keeps returned neighbor distances in Float64.
         var tree_minkowski = finite_minkowski and tree_eligible and kernel.p >= 1
-        if use_norms or tree_euclidean or manhattan or chebyshev or ratio_metric or tree_minkowski:
+        var tree_standardized = variances and tree_eligible
+        if use_norms or tree_euclidean or manhattan or chebyshev or ratio_metric or tree_minkowski or tree_standardized:
             var wide = zeros[DType.float64](X.shape)
             for i in range(X.shape[0]):
                 for j in range(X.shape[1]):
@@ -1365,12 +1393,17 @@ def _neighbor_probabilities[dtype: DType](
                 return _metric_neighbor_probabilities(
                     _EuclideanFromNorms[DType.float64](_l2_row_norms(wide, None), None, True),
                     wide, False, perplexity, verbose, workers,
-                    euclidean_from_squared=not squared_euclidean, round_squared_to_float32=True,
+                    root_reduced_distance=not squared_euclidean, round_squared_to_float32=True,
                 )
             if tree_minkowski:
                 return _metric_neighbor_probabilities(
                     _MinkowskiNeighborReduced[DType.float64](kernel.p, minkowski_weights^),
                     wide, False, perplexity, verbose, workers, minkowski_p=kernel.p,
+                )
+            if tree_standardized:
+                return _metric_neighbor_probabilities(
+                    _StandardizedNeighborReduced[DType.float64](variances^),
+                    wide, False, perplexity, verbose, workers, root_reduced_distance=True,
                 )
             return _metric_neighbor_probabilities(
                 Metric[DType.float64](kernel.name), wide, False, perplexity, verbose, workers,
@@ -1380,7 +1413,7 @@ def _neighbor_probabilities[dtype: DType](
             return _metric_neighbor_probabilities(
                 _EuclideanFromNorms[dtype](_l2_row_norms(X, None), None, True),
                 X, False, perplexity, verbose, workers,
-                euclidean_from_squared=not squared_euclidean,
+                root_reduced_distance=not squared_euclidean,
             )
     if name == "cosine":
         var normalized = _cosine_rows(X)
@@ -1398,12 +1431,18 @@ def _neighbor_probabilities[dtype: DType](
             _MinkowskiNeighborReduced[dtype](kernel.p, minkowski_weights^),
             X, False, perplexity, verbose, workers, minkowski_p=kernel.p,
         )
+    if variances:
+        return _metric_neighbor_probabilities(
+            _StandardizedNeighborReduced[dtype](variances^),
+            X, False, perplexity, verbose, workers,
+            root_reduced_distance=True, round_squared_to_float32=dtype == DType.float32,
+        )
     return _metric_neighbor_probabilities(kernel, X, precomputed, perplexity, verbose, workers)
 
 
 def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     kernel: M, X: NDArray[M.dtype], precomputed: Bool, perplexity: Float64, verbose: Int, workers: Int,
-    *, allow_nan: Bool = False, euclidean_from_squared: Bool = False,
+    *, allow_nan: Bool = False, root_reduced_distance: Bool = False,
     round_squared_to_float32: Bool = False, minkowski_p: Optional[Float64] = None,
 ) raises -> List[_Pair]:
     var n = X.shape[0]
@@ -1438,8 +1477,8 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
                 continue
             var distance = distances.unsafe_get(offset)
             var value: Float32
-            if euclidean_from_squared:
-                # Convert the selected reduced distance to a Euclidean distance.
+            if root_reduced_distance:
+                # Take the root only after ranking the reduced distances.
                 var root = (
                     Float64(sqrt(Float32(distance)))
                     if round_squared_to_float32 else sqrt(Float64(distance))

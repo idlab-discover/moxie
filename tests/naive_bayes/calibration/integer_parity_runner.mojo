@@ -1,5 +1,6 @@
 """Validate native integer labels through calibration and archive round trips."""
 
+import numojo as nm
 from numojo import Item, NDArray
 from std.sys import get_defined_int
 from std.testing import assert_equal, assert_false, assert_raises
@@ -60,6 +61,12 @@ def check[E: NumericClassifierClasses & Deinitable, //, Schema: ModelSchema](
     comptime Model = CalibratedNumericClassifierCV[E, dtype]
     var X = fixture.array[DType.float64]("X")
     var y = native_labels(fixture.array[DType.bool]("y"), low, high)
+    var storage = NDArray[dtype](nm.Shape(2 * y.size))
+    var column = storage.view_with_layout(
+        nm.Shape(y.size, 1), nm.NDArrayStrides(-2, 1), 2 * (y.size - 1),
+    )
+    for i in range(y.size):
+        column[Item(i, 0)] = y[Item(i)]
     var sample_weight = fixture.array[DType.float64]("weights")
     var query = fixture.array[DType.float64]("query")
 
@@ -71,7 +78,7 @@ def check[E: NumericClassifierClasses & Deinitable, //, Schema: ModelSchema](
         with assert_raises(contains="NotFittedError"):
             _ = fitted.get_classes()
 
-        _ = fitted.fit(X, rebind[Model.Target](y), sample_weight=sample_weight)
+        _ = fitted.fit(X, rebind[Model.Target](column), sample_weight=sample_weight)
         var archive = Schema.encode(rebind[Schema.Model](fitted))
         var wire = dumps(archive)
         var restored = rebind_var[Model](Schema.decode(loads(wire)))
@@ -87,7 +94,7 @@ def check[E: NumericClassifierClasses & Deinitable, //, Schema: ModelSchema](
         var result = ResultLine(String(name, "/", dtype, "/", method))
         result.add("predictions", prediction_codes(predictions, low, high))
         result.add("probabilities", probabilities)
-        result.scalar("score", restored.score(X, rebind[Model.Target](y), sample_weight.copy()))
+        result.scalar("score", restored.score(X, rebind[Model.Target](column), sample_weight.copy()))
         result.emit()
 
         comptime if dtype == DType.int8 or dtype == DType.uint8:

@@ -33,7 +33,7 @@ def check_string(
     var labels = List[String]()
     for i in range(X.shape[0]):
         labels.append("éland" if i % 2 else "ant")
-    var y = StringTarget(labels)
+    var y = StringTarget(labels, len(labels), 1)
     var x32 = X.astype[DType.float32]()
     var table = ColumnTable(x32, names)
     var reordered = ColumnTable(x32, [names[1], names[0]])
@@ -98,8 +98,8 @@ def check_numeric(X: Array, names: List[String], weights: Array) raises:
 
     _ = model.fit(table, y, sample_weight=weights.copy())
     assert_equal(required_names(model.feature_names_in_()), names)
-    var invalid = Labels(nm.Shape(y.size, 1))
-    with assert_raises(contains="one-dimensional numeric labels"):
+    var invalid = Labels(nm.Shape(y.size, 2))
+    with assert_raises(contains="single-column"):
         _ = model.fit(renamed, invalid)
     assert_equal(required_names(model.feature_names_in_()), names)
     assert_false(Bool(clone(model).feature_names_in_()))

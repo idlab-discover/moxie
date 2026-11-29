@@ -28,6 +28,12 @@ def compare[E: CalibrationEstimator, //, float32_features: Bool = False](
 ) raises:
     var X = fixture.array[DType.float64]("X")
     var y = fixture.array[DType.float64]("y")
+    var storage = nm.zeros[DType.float64](nm.Shape(2 * y.size))
+    var column = storage.view_with_layout(
+        nm.Shape(y.size, 1), nm.NDArrayStrides(-2, 1), 2 * (y.size - 1),
+    )
+    for i in range(y.size):
+        column[nm.Item(i, 0)] = y[nm.Item(i)]
     var weights = fixture.array[DType.float64]("weights")
     var query = fixture.array[DType.float64]("query")
     assert_true(adapter.uses_probabilities())
@@ -50,11 +56,13 @@ def compare[E: CalibrationEstimator, //, float32_features: Bool = False](
         comptime if float32_features:
             var features = X.astype[DType.float32]()
             var samples = query.astype[DType.float32]()
-            _ = model.fit(features, y, sample_weight=weights.copy())
+            _ = model.fit(features, column, sample_weight=weights.copy())
+            result.scalar("score", model.score(features, column, weights.copy()))
             result.add("probabilities", model.predict_proba(samples))
             result.add("predictions", model.predict(samples))
         else:
-            _ = model.fit(X, y, sample_weight=weights.copy())
+            _ = model.fit(X, column, sample_weight=weights.copy())
+            result.scalar("score", model.score(X, column, weights.copy()))
             result.add("probabilities", model.predict_proba(query))
             result.add("predictions", model.predict(query))
         assert_equal(len(model.calibrated_classifiers_), 1 if frozen else 2)
@@ -81,6 +89,16 @@ def compare_numeric[E: ClassifierMixin & Deinitable & Copyable](
 def check_label_range(fixture: Fixture) raises:
     var X = fixture.array[DType.float64]("X")
     var y = fixture.array[DType.float64]("y")
+    var calibrated = CalibratedClassifierCV(adapt_classifier(GaussianNB()), cv=2)
+    _ = calibrated.fit(X, y)
+    var baseline = calibrated.predict_proba(X).tolist()
+    var invalid = y.reshape(nm.Shape(y.size // 2, 2))
+    with assert_raises(contains="one-dimensional array"):
+        _ = calibrated.fit(X, invalid)
+    with assert_raises(contains="one-dimensional array"):
+        _ = calibrated.score(X, invalid)
+    assert_equal(calibrated.predict_proba(X).tolist(), baseline)
+
     var float_labels = adapt_classifier(GaussianNB[NumericDomain[DType.float32]]())
     float_labels.fit(X, y)
     y[nm.Item(0)] = 16777217

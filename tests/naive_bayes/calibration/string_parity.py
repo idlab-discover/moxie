@@ -75,11 +75,13 @@ for name, dtype in models.items():
             for suffix, estimator in [("", classifier()), ("/frozen", frozen.FrozenEstimator(base))]:
                 key = f"{name}/{case}/{method}{suffix}"
                 reference = calibration.CalibratedClassifierCV(estimator, method=method, cv=2)
-                reference.fit(X, y, sample_weight=arrays["weights"])
+                # The pinned pooled and temperature paths require vectors here.
+                target = y if suffix or method == "temperature" else y[:, None]
+                reference.fit(X, target, sample_weight=arrays["weights"])
                 native = actual.pop(key)
                 io.close(native["classes"], [label_ids[v] for v in reference.classes_], 0, 0, key)
                 io.close(native["predictions"], [label_ids[v] for v in reference.predict(query)], 0, 0, key)
-                io.close(native["score"], reference.score(query, query_y, sample_weight=arrays["query_weights"]), 0, 0, key)
+                io.close(native["score"], reference.score(query, query_y[:, None], sample_weight=arrays["query_weights"]), 0, 0, key)
                 # Sigmoid and temperature allow optimizer rounding.
                 # Isotonic only allows reduction and interpolation rounding.
                 tolerance = 1e-12 if method == "isotonic" else 1e-7

@@ -59,9 +59,11 @@ def compare[
 ) raises where E.Target == StringTarget and E.Input == nm.NDArray[dtype]:
     var X = fixture.array[DType.float64]("X")
     var y = labels(fixture.array[DType.int64]("y"), vocabulary)
+    var column = StringTarget(y.values(), y.rows(), 1)
     var weights = fixture.array[DType.float64]("weights")
     var query = fixture.array[DType.float64]("query")
     var query_y = labels(fixture.array[DType.int64]("query_y"), vocabulary)
+    var query_column = StringTarget(query_y.values(), query_y.rows(), 1)
     var query_weights = fixture.array[DType.float64]("query_weights")
     var score_storage = nm.zeros[DType.float64](nm.Shape(query_weights.size * 2))
     var strided_weights = score_storage.view_with_layout(
@@ -81,7 +83,7 @@ def compare[
         assert_equal(model.get_params().n_jobs.value(), 2)
         with assert_raises(contains="NotFittedError"):
             _ = model.predict(query)
-        _ = model.fit(X, y, sample_weight=weights.copy())
+        _ = model.fit(X, column, sample_weight=weights.copy())
         var restored = round_trip[Schema, _](model)
         assert_equal(restored.predict_proba(query).tolist(), model.predict_proba(query).tolist())
         assert_equal(restored.get_classes().values(), model.get_classes().values())
@@ -91,7 +93,7 @@ def compare[
         result.add("classes", indices(model.get_classes(), vocabulary))
         result.add("predictions", indices(model.predict(query), vocabulary))
         result.add("probabilities", model.predict_proba(query))
-        result.scalar("score", model.score(query, query_y, sample_weight=strided_weights.copy()))
+        result.scalar("score", model.score(query, query_column, sample_weight=strided_weights.copy()))
         result.emit()
 
         var frozen = FrozenEstimator(base.copy())
@@ -99,7 +101,7 @@ def compare[
         calibrated = round_trip[FrozenSchema, _](calibrated)
         assert_false(calibrated.__sklearn_is_fitted__())
         assert_equal(calibrated.get_params().estimator.__sklearn_is_fitted__(), True)
-        _ = calibrated.fit(X, y, sample_weight=weights.copy())
+        _ = calibrated.fit(X, column, sample_weight=weights.copy())
         var restored_frozen = round_trip[FrozenSchema, _](calibrated)
         assert_equal(restored_frozen.predict_proba(query).tolist(), calibrated.predict_proba(query).tolist())
         assert_equal(restored_frozen.get_classes().values(), calibrated.get_classes().values())
@@ -109,7 +111,7 @@ def compare[
         frozen_result.add("classes", indices(calibrated.get_classes(), vocabulary))
         frozen_result.add("predictions", indices(calibrated.predict(query), vocabulary))
         frozen_result.add("probabilities", calibrated.predict_proba(query))
-        frozen_result.scalar("score", calibrated.score(query, query_y, sample_weight=query_weights.copy()))
+        frozen_result.scalar("score", calibrated.score(query, query_column, sample_weight=query_weights.copy()))
         frozen_result.emit()
 
         var frozen_classes = rebind_var[StringTarget](frozen.estimator().get_classes())
@@ -128,12 +130,15 @@ def check_fit_lifecycle(fixture: Fixture, vocabulary: List[String]) raises:
     var replacement = List[String](capacity=target.rows())
     for i in range(target.rows()):
         replacement.append("new " + target.get(i))
-    with assert_raises(contains="one-dimensional string labels"):
-        _ = model.fit(X, StringTarget(replacement, target.rows(), 1))
+    var invalid = StringTarget(replacement, target.rows() // 2, 2)
+    with assert_raises(contains="single-column"):
+        _ = model.fit(X, invalid)
+    with assert_raises(contains="one string label per sample"):
+        _ = model.score(X, invalid)
     with assert_raises(contains="inconsistent sample count"):
         _ = model.fit(X, StringTarget(["short", "target"]))
     assert_equal(model.predict(query).values(), baseline)
-    _ = model.fit(X, StringTarget(replacement))
+    _ = model.fit(X, StringTarget(replacement, target.rows(), 1))
     var expected = List[String](capacity=len(baseline))
     for label in baseline:
         expected.append("new " + label)

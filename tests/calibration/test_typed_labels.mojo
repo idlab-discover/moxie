@@ -37,7 +37,7 @@ def check_list_labels(x: Array, w: Array) raises:
     assert_equal(len(clone(model).classes_), 0)
 
     var empty = List[Int64]()
-    with assert_raises(contains="one-dimensional numeric labels"):
+    with assert_raises(contains="nonempty numeric labels"):
         _ = model.fit(x, empty)
     with assert_raises(contains="one numeric label per sample"):
         _ = model.score(x, classes)
@@ -106,9 +106,11 @@ def main() raises:
     var x32 = x.astype[DType.float32]()
     assert_equal(model.score(x32, y, w.copy()), 1.0)
 
-    var invalid = nm.zeros[DType.int64](nm.Shape(12, 1))
-    with assert_raises(contains="one-dimensional numeric labels"):
+    var invalid = nm.zeros[DType.int64](nm.Shape(12, 2))
+    with assert_raises(contains="single-column"):
         _ = model.fit(x, invalid)
+    with assert_raises(contains="one numeric label per sample"):
+        _ = model.score(x, invalid)
     with assert_raises(contains="inconsistent sample count"):
         _ = model.fit(x, classes)
     assert_equal(model.score(x, y, w.copy()), 1.0)

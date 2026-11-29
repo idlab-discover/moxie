@@ -303,7 +303,9 @@ struct SparseCoder[dtype: DType = DType.float64](
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._validate()
-        if self.n_features_in_ > 0 and X.shape[1] != self.n_features_in_: raise Error("ValueError: wrong feature count")
+        # Let sparse_encode validate the rank before accessing any missing axis.
+        if X.ndim == 2 and self.n_features_in_ > 0 and X.shape[1] != self.n_features_in_:
+            raise Error("ValueError: wrong feature count")
         var code = sparse_encode(X, self.dictionary, algorithm=self.transform_algorithm,
             alpha=self.transform_alpha, n_nonzero_coefs=self.transform_n_nonzero_coefs,
             max_iter=self.transform_max_iter, n_jobs=self.n_jobs, positive=self.positive_code)

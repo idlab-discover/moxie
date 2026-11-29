@@ -75,7 +75,9 @@ dtype for unsplit output. Shape and finite-value checks remain enabled with
 or one atom.
 
 SparseCoder can transform and reconstruct before fit. Fit validates inputs and
-sets n_components_/n_features_in_. The dictionary is fixed by configuration.
+sets `n_components_` and `n_features_in_`. Transform requires a rank-2 matrix
+before and after fit. Wrap a single sample in a matrix of shape (1, features).
+The dictionary is fixed by configuration.
 Construction, parameter records, `model.copy()` and `clone(model)` own
 independent dictionary storage. A fitted copy retains fit metadata, including
 the dimensions used to generate feature names. A clone starts with empty fit

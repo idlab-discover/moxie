@@ -380,7 +380,10 @@ does, both training transform methods accept the same typed dictionary as
 produces the training intermediate once. A weighted final fit then applies
 `transform` or `transform_table` to that intermediate. The optional target
 and typed output follow the corresponding unweighted method. The same key can
-serve both requests, or each step can request its own alias.
+serve multiple requests, or each step can request its own alias. These rules
+also apply when the final step is another supervised pipeline. All registered
+requests along the final-step chain are resolved before any step fits, using a
+single weight type across the chain.
 
 ## Probability prediction
 

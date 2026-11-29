@@ -112,11 +112,16 @@ def check_nested[dtype: DType](
         _ = nested.fit(X, y, metadata=invalid)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = nested.fit(X, y, metadata=shared)
+    with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
+        _ = nested.fit_transform(X, y.copy(), metadata=invalid)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = nested.fit_transform_table(X, y.copy(), metadata=shared)
     assert_false(nested.transformer.__sklearn_is_fitted__())
     assert_false(nested.estimator.transformer.__sklearn_is_fitted__())
     assert_false(nested.__sklearn_is_fitted__())
 
     _ = nested.estimator.estimator.set_fit_request(sample_weight=True)
+    result.add("nested_shared_training", nested.fit_transform(X, y.copy(), metadata=shared))
     result.add("nested_shared", nested.fit(X, y, metadata=shared).predict(X))
     result.add("nested_shared_outer_mean", nested.transformer.mean_.value())
     result.add("nested_shared_inner_mean", nested.estimator.transformer.mean_.value())
@@ -132,9 +137,16 @@ def check_nested[dtype: DType](
     }
     var fresh = clone(nested)
     assert_false(fresh.__sklearn_is_fitted__())
+    var table = fresh.fit_transform_table(X, y.copy(), metadata=separate)
+    assert_equal(table.schema().names, ["isotonicregression0"])
+    assert_equal(table.schema().dtypes, [String(dtype)])
+    assert_equal(table.values().shape.tolist(), [4, 1])
+    result.add("nested_separate_labeled_training", table.values())
+    result.add("nested_separate_training", fresh.fit_transform(X, y.copy(), metadata=separate))
     result.add("nested_separate", fresh.fit(X, y, metadata=separate).predict(X))
     result.add("nested_separate_outer_mean", fresh.transformer.mean_.value())
     result.add("nested_separate_inner_mean", fresh.estimator.transformer.mean_.value())
+    result.add("nested_empty_training", fresh.fit_transform(X, y.copy(), metadata={}))
     result.add("nested_empty", fresh.fit(X, y, metadata={}).predict(X))
 
     var inner_only = make_pipeline(
@@ -144,6 +156,7 @@ def check_nested[dtype: DType](
     )
     _ = inner_only.estimator.transformer.set_fit_request(sample_weight=True)
     _ = inner_only.estimator.estimator.set_fit_request(sample_weight=False)
+    result.add("nested_inner_only_training", inner_only.fit_transform(X, y.copy(), metadata=shared))
     result.add("nested_inner_only", inner_only.fit(X, y, metadata=shared).predict(X))
     result.add("nested_inner_only_mean", inner_only.estimator.transformer.mean_.value())
 

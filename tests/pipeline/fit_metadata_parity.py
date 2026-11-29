@@ -26,8 +26,14 @@ def check_nested(X, y, scale_weights, model_weights, Pipeline, StandardScaler, I
     with np.testing.assert_raises(UnsetMetadataPassedError):
         nested.fit(X, y, sample_weight=model_weights)
 
+    with np.testing.assert_raises(TypeError):
+        nested.fit_transform(X, y, sample_weight=model_weights, typo=scale_weights)
+    with np.testing.assert_raises(UnsetMetadataPassedError):
+        nested.fit_transform(X, y, sample_weight=model_weights)
+
     model.set_fit_request(sample_weight=True)
     expected = {
+        "nested_shared_training": nested.fit_transform(X, y, sample_weight=model_weights),
         "nested_shared": nested.fit(X, y, sample_weight=model_weights).predict(X),
         "nested_shared_outer_mean": outer.mean_.copy(),
         "nested_shared_inner_mean": inner.mean_.copy(),
@@ -38,18 +44,27 @@ def check_nested(X, y, scale_weights, model_weights, Pipeline, StandardScaler, I
     inner_weights = model_weights.copy()
     inner_weights[0] = 4
     fresh = clone(nested)
-    fresh.fit(
-        X, y, outer_weights=scale_weights, inner_weights=inner_weights,
-        sample_weight=model_weights,
-    )
+    separate = dict(outer_weights=scale_weights, inner_weights=inner_weights,
+                    sample_weight=model_weights)
+    fresh.set_output(transform="pandas")
+    labeled = fresh.fit_transform(X, y, **separate)
+    assert labeled.columns.tolist() == ["isotonicregression0"]
+    assert labeled.dtypes.iloc[0] == X.dtype
+    np.testing.assert_array_equal(labeled.index, np.arange(len(X)))
+    expected["nested_separate_labeled_training"] = labeled.to_numpy()
+    fresh.set_output(transform="default")
+    expected["nested_separate_training"] = fresh.fit_transform(X, y, **separate)
+    fresh.fit(X, y, **separate)
     expected["nested_separate"] = fresh.predict(X)
     expected["nested_separate_outer_mean"] = fresh["outer"].mean_.copy()
     expected["nested_separate_inner_mean"] = fresh["tail"]["inner"].mean_.copy()
+    expected["nested_empty_training"] = fresh.fit_transform(X, y)
     expected["nested_empty"] = fresh.fit(X, y).predict(X)
 
     inner_only = Pipeline([("identity", "passthrough"), ("tail", tail)])
     inner.set_fit_request(sample_weight=True)
     model.set_fit_request(sample_weight=False)
+    expected["nested_inner_only_training"] = inner_only.fit_transform(X, y, sample_weight=model_weights)
     expected["nested_inner_only"] = inner_only.fit(X, y, sample_weight=model_weights).predict(X)
     expected["nested_inner_only_mean"] = inner.mean_.copy()
     return expected

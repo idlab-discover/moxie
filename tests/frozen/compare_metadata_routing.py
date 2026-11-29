@@ -200,8 +200,8 @@ def main():
         predict_copy_observations["pipeline_predict_copy_predictions"] = predictions
         scaler = StandardScaler().set_transform_request(copy="scaler_copy")
         pipeline = reference_pipeline.make_pipeline(
-            FunctionTransformer(np.copy),
-            reference_pipeline.make_pipeline(scaler, clone(nested)),
+            reference_pipeline.make_pipeline(scaler, FunctionTransformer(np.copy)),
+            reference_pipeline.make_pipeline(FunctionTransformer(np.copy), clone(nested)),
         ).fit(features, targets)
         predictions = pipeline.predict(query, scaler_copy=True, predict_copy=False)
         predict_copy_observations["nested_pipeline_predict_copy_predictions"] = predictions

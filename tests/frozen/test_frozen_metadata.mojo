@@ -373,8 +373,9 @@ def check_pipeline_predict_request() raises:
 
     var scaler = StandardScaler()
     _ = scaler.set_transform_request(copy="scaler_copy")
-    var inner = Pipeline(scaler^, clone(frozen))
-    var nested = Pipeline(Passthrough[Dense](), inner^)
+    var prefix = make_pipeline(scaler^, Passthrough[Dense]())
+    var tail = Pipeline(Passthrough[Dense](), clone(frozen))
+    var nested = Pipeline(prefix^, tail^)
     _ = nested.fit(X, y)
     var fresh_query = array[DType.float64]([2.0, 6.0], [2, 1])
     var predicted = nested.predict(

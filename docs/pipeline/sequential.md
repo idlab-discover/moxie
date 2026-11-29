@@ -583,8 +583,8 @@ var labeled_query = pipe.transform_table(X_query, metadata={"scaler_copy": False
 var predictions_with_metadata = pipe.predict(X_query, metadata={"scaler_copy": False})
 ```
 
-For dense `transform`, the final step can itself be a supervised projection
-pipeline. Pass all copy keys to the outermost `transform` call. Distinct aliases
+For `transform` and `transform_table`, the final step can itself be a supervised
+projection pipeline. Pass all copy keys to the outermost call. Distinct aliases
 allow different values for each prefix, and a shared key reaches every prefix
 that requests it. The pipeline validates all keys before applying any transform.
 
@@ -595,7 +595,7 @@ var nested = make_pipeline(
 _ = nested.fit(X, y)
 _ = nested.transformer.set_transform_request(copy=String("outer_copy"))
 _ = nested.estimator.transformer.set_transform_request(copy=String("inner_copy"))
-var projected = nested.transform(X_query, metadata={"outer_copy": True, "inner_copy": False})
+var projected = nested.transform_table(X_query, metadata={"outer_copy": True, "inner_copy": False})
 ```
 
 `predict`, `predict_proba`, `predict_log_proba` and `decision_function` accept

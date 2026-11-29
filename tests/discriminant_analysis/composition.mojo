@@ -368,23 +368,31 @@ def nested_copy_projection[dtype: DType](emit: Bool) raises:
     _ = pipe.fit(x, labels(45))
     _ = pipe.transformer.set_transform_request(copy=String("outer_copy"))
     _ = pipe.estimator.transformer.set_transform_request(copy=String("inner_copy"))
-    var projected = pipe.transform(query, metadata={"outer_copy": True, "inner_copy": False})
-    assert_equal(projected.shape[0], 7)
-    assert_equal(projected.shape[1], 2)
-    same(projected, pipe.transform(query))
+    var wrong_width = blobs[dtype](7, 3, offset=45)
+    with assert_raises(contains="TypeError: Pipeline.transform_table"):
+        _ = pipe.transform_table(wrong_width, metadata={"inner_copy": False, "unknown": True})
+    var copy_metadata = {"outer_copy": True, "inner_copy": False}
+    var projected = pipe.transform(query, metadata=copy_metadata)
+    var table = pipe.transform_table(query, metadata=copy_metadata)
+    assert_equal(table.values().shape[0], 7)
+    assert_equal(table.values().shape[1], 2)
+    same(table.values(), projected)
+    same(table.values(), pipe.transform(query))
+    assert_equal(table.schema().names, pipe.get_feature_names_out())
+    assert_equal(table.schema().dtypes, [String(dtype), String(dtype)])
     same(query, before)
     if emit:
-        var train = pipe.transform(x)
-        var names = pipe.get_feature_names_out()
-        for name in names:
+        var train = pipe.transform_table(x)
+        for name in train.schema().names:
             print("nested_copy_projection_column", String(dtype), "train", name)
+        for name in table.schema().names:
             print("nested_copy_projection_column", String(dtype), "query", name)
-        for row in range(train.shape[0]):
+        for row in range(train.values().shape[0]):
             print("nested_copy_projection", String(dtype), "train",
-                train.unsafe_get(2 * row), train.unsafe_get(2 * row + 1))
-        for row in range(projected.shape[0]):
+                train.values().item(row, 0), train.values().item(row, 1))
+        for row in range(table.values().shape[0]):
             print("nested_copy_projection", String(dtype), "query",
-                projected.unsafe_get(2 * row), projected.unsafe_get(2 * row + 1))
+                table.values().item(row, 0), table.values().item(row, 1))
 
 
 def routed_fit_weights[

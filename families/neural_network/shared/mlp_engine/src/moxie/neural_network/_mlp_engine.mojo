@@ -238,15 +238,14 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
 ) raises -> Float64:
     comptime assert dtype.is_floating_point()
     var width = prediction.shape[1]
-    var total: Float64 = 0
     var cross_entropy = loss == "log_loss" or loss == "binary_log_loss"
+    var widened_regression = dtype == DType.float32 and not cross_entropy
     # For a single output NumPy reduces along the contiguous sample axis.
     var rows = prediction.shape[0]
-    var pairwise = loss == "binary_log_loss" and width == 1 and rows >= 8
-    var log_terms: Optional[NDArray[dtype]] = empty[dtype](Shape(rows)) if pairwise else None
-    var column_sums = List[Scalar[dtype]](
-        length=width if cross_entropy and not pairwise else 0, fill=0,
-    )
+    var pairwise = not widened_regression and width == 1 and rows >= 8
+    var terms: Optional[NDArray[dtype]] = empty[dtype](Shape(rows)) if pairwise else None
+    var column_sums = zeros[dtype](Shape(width))
+    var widened_total: Float64 = 0
     # sklearn clips probabilities at machine epsilon in the reported loss.
     comptime epsilon = 1.1920928955078125e-7 if dtype == DType.float32 else 2.220446049250313e-16
     for row in range(rows):
@@ -260,41 +259,46 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
             var estimate = prediction.unsafe_get(index)
             var residual = estimate - target
             delta.unsafe_set(index, residual * weight)
-            var contribution: Float64
+            var contribution: Scalar[dtype]
             if loss == "squared_error":
-                contribution = 0.5 * Float64(residual * residual)
+                contribution = residual * residual
             elif loss == "poisson":
                 if target < 0:
                     raise Error("ValueError: Poisson targets must be nonnegative")
-                # Match xlogy(y, y / prediction) - y + prediction before widening.
-                contribution = Float64((_xlogy(target, target / estimate) - target) + estimate)
+                contribution = (_xlogy(target, target / estimate) - target) + estimate
             else:
                 var p = estimate
                 if not isnan(p):
                     p = clamp(p, Scalar[dtype](epsilon), Scalar[dtype](1 - epsilon))
-                var log_term = _xlogy(target, p)
+                contribution = _xlogy(target, p)
                 if loss == "binary_log_loss":
-                    log_term += _xlogy(1 - target, 1 - p)
-                if log_terms:
-                    log_terms.value().unsafe_set(row, weight * log_term)
-                else:
-                    column_sums[j] += weight * log_term
+                    contribution += _xlogy(1 - target, 1 - p)
+            if widened_regression:
+                var value = Float64(contribution)
+                if loss == "squared_error":
+                    value *= 0.5
+                widened_total += Float64(weight) * value
                 continue
-            total += Float64(weight) * contribution
-    if log_terms:
-        var log_sum = Scalar[dtype](0) + _sum_contiguous(log_terms.value(), 0, rows)
-        var mean_sum = Scalar[dtype](0) + log_sum / normalizer.cast[dtype]()
-        return -Float64(mean_sum)
-    if cross_entropy:
-        var mean_sum: Scalar[dtype] = 0
-        for column_sum in column_sums:
-            mean_sum += column_sum / normalizer.cast[dtype]()
-        return -Float64(mean_sum)
+            var weighted = weight * contribution
+            if terms:
+                terms.value().unsafe_set(row, weighted)
+            else:
+                column_sums.unsafe_set(j, column_sums.unsafe_get(j) + weighted)
+    if widened_regression:
+        if loss == "squared_error":
+            widened_total /= Float64(width)
+        return widened_total / normalizer
+    if terms:
+        column_sums.unsafe_set(0, Scalar[dtype](0) + _sum_contiguous(terms.value(), 0, rows))
+    var divisor = normalizer.cast[dtype]()
+    for j in range(width):
+        column_sums.unsafe_set(j, column_sums.unsafe_get(j) / divisor)
+    var mean_sum = Scalar[dtype](0) + _sum_contiguous(column_sums, 0, width)
     # sklearn averages the squared loss across outputs, but uses the
     # unscaled residual for its gradient even in multioutput regression.
     if loss == "squared_error":
-        total /= Float64(width)
-    return total / normalizer
+        return Float64(0.5 * (mean_sum / Scalar[dtype](width)))
+    return -Float64(mean_sum) if cross_entropy else Float64(mean_sum)
 
 
 def _hidden_derivative[dtype: DType](

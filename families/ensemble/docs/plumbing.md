@@ -27,7 +27,7 @@ All implemented modules are in Moxie core, under `src/moxie/ensemble`. All modul
 | random_forest (implemented) | `_forest`; RandomForestClassifier, RandomForestRegressor | ensemble.forest_engine |
 | extra_trees (implemented) | `_forest`; ExtraTreesClassifier, ExtraTreesRegressor | ensemble.forest_engine |
 | random_embedding / algorithms/random_embedding | `_random_embedding`; RandomTreesEmbedding | ensemble.forest_engine, preprocessing.categorical |
-| bagging / algorithms/bagging | `_bagging`; BaggingClassifier, BaggingRegressor | ensemble.forest_engine, dummy.estimators |
+| bagging / algorithms/bagging | `_bagging_classifier`, `_bagging`; BaggingClassifier, BaggingRegressor | ensemble.forest_engine, dummy.estimators |
 | isolation / algorithms/isolation | `_iforest`; IsolationForest | ensemble.bagging |
 
 The native split of sklearn `_forest.py` avoids overlapping ownership among

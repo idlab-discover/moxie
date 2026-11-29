@@ -22,10 +22,39 @@ def cases():
     yield 'small',r.normal(size=(10,2))*1e-10,3,np.ones(10)
 
 
+def check_trial_boundaries(env, driver):
+    # Small integer coordinates give exact squared distances and potentials.
+    rows = np.random.RandomState(2718).randint(-20, 21, size=(32, 3))
+    reports = []
+    for dtype, bits in [(np.float32, 32), (np.float64, 64)]:
+        x = rows.astype(dtype)
+        weights = np.ones(len(x), dtype=dtype)
+        for k in (2, 3, 7, 8, 20, 21):
+            for seed in (0, 42, 117):
+                rng = np.random.RandomState(seed)
+                centers, indices = env['kmeans_plusplus'](
+                    x, k, sample_weight=weights, random_state=rng,
+                )
+                # A zero trial flag tells the driver to use the default.
+                args = [driver, bits, 'seed', len(x), x.shape[1], k, seed,
+                        0, 300, 1e-4, 0, 'k-means++', 0, *x.ravel(), *weights]
+                proc = subprocess.run(list(map(str, args)), capture_output=True, text=True, check=True)
+                out = defaultdict(list)
+                for line in proc.stdout.splitlines():
+                    key, *values = line.split()
+                    out[key].extend(values)
+                context = f'trial-boundary-{k}/{dtype.__name__}/{seed}'
+                np.testing.assert_array_equal(np.array(out['INDEX'], dtype=int), indices, err_msg=context)
+                np.testing.assert_array_equal(np.array(out['CENTER'], dtype=dtype).reshape(centers.shape), centers, err_msg=context)
+                assert int(out['RNG'][0]) == rng.randint(0, 2**32, dtype=np.uint32), context
+                reports.append({'case': context, 'prediction_roundoff': False})
+    return reports
+
+
 def main():
     env = load()
     driver = FAMILY/'builds/kmeans_driver'
-    reports=[]
+    reports = check_trial_boundaries(env, driver)
     for dtype in [np.float32,np.float64]:
         for name,raw,k,raw_weights in cases():
             x=raw.astype(dtype);weights=raw_weights.astype(dtype)

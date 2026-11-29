@@ -1,4 +1,4 @@
-"""Flag new direct std.math exp, log, and pow imports in production Mojo."""
+"""Flag direct std.math exp, log, and pow imports in production Mojo."""
 
 from pathlib import Path, PurePosixPath
 import re
@@ -12,15 +12,6 @@ IMPORT = re.compile(
     r"(?m)^[ \t]*from[ \t]+std\.math[ \t]+import[ \t]*"
     r"(\((?:[^)#]|#[^\n]*\n)*\)|[^\n;#]*)"
 )
-
-# Part 5 of tracking PR #10. Remove an entry when its owner migrates the
-# operation and validates the affected numerical behavior.
-EXISTING_IMPORTS = {
-    "families/cluster/algorithms/kmeans/src/moxie/cluster/_kmeans.mojo": {"log"},
-    "families/svm/algorithms/one_class/src/moxie/svm/_one_class.mojo": {"log"},
-    "src/moxie/preprocessing/_scalers.mojo": {"log"},
-}
-
 
 def imported_operations(source: str) -> set[str]:
     operations = set()
@@ -49,23 +40,16 @@ def production_sources() -> list[str]:
 
 
 def main() -> int:
-    remaining = EXISTING_IMPORTS.copy()
     diagnostics = []
     for name in production_sources():
         found = imported_operations((ROOT / name).read_text(encoding="utf-8"))
-        expected = remaining.pop(name, set())
-        for operation in sorted(found - expected):
-            diagnostics.append(f"{name}: new direct std.math import of {operation}")
-        if missing := expected - found:
-            remaining[name] = missing
-
-    for name, operations in sorted(remaining.items()):
-        diagnostics.append(f"{name}: remove baseline entries for {', '.join(sorted(operations))}")
+        for operation in sorted(found):
+            diagnostics.append(f"{name}: direct std.math import of {operation}")
 
     if diagnostics:
         print("\n".join(diagnostics), file=sys.stderr)
         return 1
-    print(f"std.math import check passed ({len(EXISTING_IMPORTS)} baseline modules)")
+    print("std.math import check passed")
     return 0
 
 

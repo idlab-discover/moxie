@@ -44,6 +44,14 @@ values, class order, weighted fits, and RFECV folds and results. Numerical
 tolerances of 3e-6 for Float32 and 2e-7 for Float64 allow coefficient
 rounding and solver termination differences. Discrete comparisons are exact.
 
+The [Pipeline ANOVA SVM gallery notebook](../../notebooks/feature_selection/plot_feature_selection_pipeline.ipynb)
+fits a univariate selector with `BuiltinScorer[target_type=List[Int]]` before
+the classifier. The selector and classifier receive the same labels.
+Both pipelines choose columns 2, 9 and 19 using zero-based indices. Their
+classification reports and all 25 held-out predictions match exactly.
+The notebook compares the coefficients in both the three-column model space
+and the original 20-column space, including exact zeros in all dropped columns.
+
 ## Logistic regression
 
 `LogisticRegressionImportance` wraps native dense logistic regression for
@@ -101,8 +109,10 @@ With the notebook environment activated and the locked `mojo` on `PATH`, run
 ```sh
 PYTHONPATH="$PWD/families/ensemble/builds/oracle-env/lib/python3.14/site-packages" \
   OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
-  python tools/run_notebooks.py notebooks/feature_selection/plot_rfe_digits.ipynb \
-  notebooks/feature_selection/plot_rfe_with_cross_validation.ipynb
+  python tools/run_notebooks.py \
+    notebooks/feature_selection/plot_feature_selection_pipeline.ipynb \
+    notebooks/feature_selection/plot_rfe_digits.ipynb \
+    notebooks/feature_selection/plot_rfe_with_cross_validation.ipynb
 ```
 
 ## Ridge classifier

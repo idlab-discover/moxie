@@ -293,10 +293,40 @@ def invalid_archives() raises:
         _ = Schema.encode(model)
 
 
+def matrix_covariance_priors() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[]
+    var x = data[DType.float64]()
+    for row in range(x.shape[0]):
+        x.unsafe_set(row * 2 + 1, x.unsafe_get(row * 2))
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    var kinds: List[String] = ["full", "tied"]
+    for kind in kinds:
+        var model = BayesianGaussianMixture(covariance_type=kind, random_state=7)
+        _ = model.fit(x)
+        # The empirical prior is singular with a nonzero off-diagonal.
+        assert_equal(model.covariance_prior_.unsafe_get(0), model.covariance_prior_.unsafe_get(1))
+        assert_true(model.covariance_prior_.unsafe_get(1) > 0)
+        save_model[Schema](model, path)
+        var archive = Schema.encode(model)
+        same_array(load_model[Schema](path).covariance_prior_, model.covariance_prior_)
+
+        # A symmetric matrix with positive diagonals can still have a negative eigenvalue.
+        model.covariance_prior_.unsafe_set(1, 2 * model.covariance_prior_.unsafe_get(0))
+        model.covariance_prior_.unsafe_set(2, model.covariance_prior_.unsafe_get(1))
+        with assert_raises(contains="covariance prior is not positive semidefinite"):
+            save_model[Schema](model, path)
+        assert_equal(dumps(Schema.encode(load_model[Schema](path))), dumps(archive))
+
+        replace_array(archive, "covariance_prior_", [2, 2], [1.0, 2.0, 2.0, 1.0])
+        with assert_raises(contains="covariance prior is not positive semidefinite"):
+            _ = Schema.decode(loads(dumps(archive)))
+
+
 def main() raises:
     unfitted_configuration()
     fitted_round_trips[DType.float32]()
     fitted_round_trips[DType.float64]()
     pending_layout_changes()
     invalid_archives()
+    matrix_covariance_priors()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

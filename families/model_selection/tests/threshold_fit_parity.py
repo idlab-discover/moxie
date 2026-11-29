@@ -121,6 +121,28 @@ def main(executable):
                 model, model.predict_proba(X)[:, 1], model.predict(X) == "zebra"
             )
 
+        unweighted_names = (
+            "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
+            "adjusted_mutual_info_score", "adjusted_rand_score", "completeness_score",
+            "fowlkes_mallows_score", "homogeneity_score", "mutual_info_score",
+            "normalized_mutual_info_score", "rand_score", "v_measure_score",
+        )
+        for name in unweighted_names:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UndefinedMetricWarning)
+                model = TunedThresholdClassifierCV(
+                    GaussianNB(), scoring=name, cv=StratifiedKFold(3), thresholds=grid,
+                    store_cv_results=True,
+                ).fit(X, y)
+            cases["named_" + name] = (
+                model, model.predict_proba(X)[:, 1], model.predict(X) == "zebra"
+            )
+            weighted = get_scorer(name).set_score_request(sample_weight="score_weights")
+            with np.testing.assert_raises_regex(TypeError, "sample_weight"):
+                TunedThresholdClassifierCV(
+                    GaussianNB(), scoring=weighted, cv=StratifiedKFold(3), thresholds=grid,
+                ).fit(X, y, score_weights=score_weights)
+
         scorer = make_scorer(accuracy_score).set_score_request(sample_weight="score_weights")
         for name, cv, refit, split_metadata in (
             ("splitter_stratified", StratifiedKFold(3, shuffle=True, random_state=17), True, {}),

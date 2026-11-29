@@ -167,6 +167,23 @@ def named_scoring_cases(
         _ = model.set_params(params).fit(X, y, fit_weights=None, score_weights=weights.copy())
         emit_predictions("named_" + name, model, X)
 
+    var unweighted_names: List[String] = [
+        "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
+        "adjusted_mutual_info_score", "adjusted_rand_score", "completeness_score",
+        "fowlkes_mallows_score", "homogeneity_score", "mutual_info_score",
+        "normalized_mutual_info_score", "rand_score", "v_measure_score",
+    ]
+    for name in unweighted_names:
+        params.scoring = name.copy()
+        _ = model.set_params(params).fit(X, y)
+        emit_predictions("named_" + name, model, X)
+        var fitted_cutoff = model.best_threshold_()
+        var fitted_score = model.best_score_()
+        with assert_raises(contains="does not accept sample_weight"):
+            _ = model.fit(X, y, fit_weights=None, score_weights=weights.copy())
+        assert_equal(model.best_threshold_(), fitted_cutoff)
+        assert_equal(model.best_score_(), fitted_score)
+
     var cutoff = model.best_threshold_()
     var invalid_names: List[String] = ["not_a_scorer", "roc_auc"]
     for invalid in invalid_names:

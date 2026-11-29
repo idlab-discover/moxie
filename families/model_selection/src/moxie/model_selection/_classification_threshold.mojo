@@ -14,75 +14,14 @@ from moxie.base import (
     ProbabilityPredictor, WeightedSupervisedEstimator, clone,
 )
 from moxie.metrics._classification import accuracy_score
-from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
-from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.model_selection._base import CrossValidator
+from moxie.model_selection._classification_scoring import _score_labels, _score_partition
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._split import (
     SplitLabels, SplitSize, StratifiedKFold, StratifiedShuffleSplit, select_rows,
 )
 from moxie.utils.validation import check_is_fitted
 from numojo import Item, NDArray, Shape, array, linspace, zeros
-
-
-def _threshold_metric[metric: StaticString, average: StaticString](
-    y: StringTarget, predicted: StringTarget, weights: Optional[NDArray[DType.float64]],
-) raises -> Float64:
-    comptime if metric == "accuracy":
-        return accuracy_score(y, predicted, sample_weight=weights)
-    elif metric == "balanced_accuracy":
-        return balanced_accuracy_score(y, predicted, sample_weight=weights)
-    elif metric == "matthews_corrcoef":
-        return matthews_corrcoef(y, predicted, sample_weight=weights)
-    elif metric == "precision":
-        return precision_score(y, predicted, average=String(average), sample_weight=weights)
-    elif metric == "recall":
-        return recall_score(y, predicted, average=String(average), sample_weight=weights)
-    elif metric == "f1":
-        return f1_score(y, predicted, average=String(average), sample_weight=weights)
-    else:
-        comptime assert metric == "jaccard"
-        return jaccard_score(y, predicted, average=String(average), sample_weight=weights)
-
-
-def _threshold_metric[metric: StaticString, average: StaticString, Label: Hashable & Comparable & Copyable & Deinitable](
-    y: List[Label], predicted: List[Label], weights: Optional[NDArray[DType.float64]],
-) raises -> Float64:
-    comptime if metric == "accuracy":
-        return accuracy_score(y, predicted, sample_weight=weights)
-    elif metric == "balanced_accuracy":
-        return balanced_accuracy_score(y, predicted, sample_weight=weights)
-    elif metric == "matthews_corrcoef":
-        return matthews_corrcoef(y, predicted, sample_weight=weights)
-    elif metric == "precision":
-        return precision_score(y, predicted, average=String(average), sample_weight=weights)
-    elif metric == "recall":
-        return recall_score(y, predicted, average=String(average), sample_weight=weights)
-    elif metric == "f1":
-        return f1_score(y, predicted, average=String(average), sample_weight=weights)
-    else:
-        comptime assert metric == "jaccard"
-        return jaccard_score(y, predicted, average=String(average), sample_weight=weights)
-
-
-def _threshold_metric[metric: StaticString, average: StaticString, dtype: DType](
-    y: NDArray[dtype], predicted: NDArray[dtype], weights: Optional[NDArray[DType.float64]],
-) raises -> Float64:
-    comptime if metric == "accuracy":
-        return accuracy_score(y, predicted, sample_weight=weights)
-    elif metric == "balanced_accuracy":
-        return balanced_accuracy_score(y, predicted, sample_weight=weights)
-    elif metric == "matthews_corrcoef":
-        return matthews_corrcoef(y, predicted, sample_weight=weights)
-    elif metric == "precision":
-        return precision_score(y, predicted, average=String(average), sample_weight=weights)
-    elif metric == "recall":
-        return recall_score(y, predicted, average=String(average), sample_weight=weights)
-    elif metric == "f1":
-        return f1_score(y, predicted, average=String(average), sample_weight=weights)
-    else:
-        comptime assert metric == "jaccard"
-        return jaccard_score(y, predicted, average=String(average), sample_weight=weights)
 
 
 def _threshold_grid[dtype: DType](
@@ -891,26 +830,36 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         weights: Optional[NDArray[DType.float64]],
     ) raises -> Float64:
         comptime if Self._UsesStringTarget:
-            return _threshold_metric[metric, average](
-                rebind[StringTarget](y), rebind[StringTarget](predicted), weights,
+            return _score_labels[metric=metric](
+                rebind[StringTarget](y), rebind[StringTarget](predicted), weights, String(average),
             )
         elif Self._UsesList and (Self._ListLabel == Int or Self._ListLabel == String):
-            return _threshold_metric[metric, average](
+            return _score_labels[metric=metric](
                 rebind[List[Self._ListLabel]](y),
-                rebind[List[Self._ListLabel]](predicted), weights,
+                rebind[List[Self._ListLabel]](predicted), weights, String(average),
             )
         elif Self._UsesList:
             comptime dtype = Self.ClassLabelDType
             ref actual = rebind[List[Scalar[dtype]]](y)
             ref estimates = rebind[List[Scalar[dtype]]](predicted)
-            return _threshold_metric[metric, average](
+            return _score_labels[metric=metric](
                 array[dtype](actual, [len(actual)]), array[dtype](estimates, [len(estimates)]),
-                weights,
+                weights, String(average),
             )
         else:
-            return _threshold_metric[metric, average](
-                rebind[Self._Labels](y), rebind[Self._Labels](predicted), weights,
+            return _score_labels[metric=metric](
+                rebind[Self._Labels](y), rebind[Self._Labels](predicted), weights, String(average),
             )
+
+
+    @staticmethod
+    def _score_partition_at_cutoff[metric: StaticString](
+        y: Self.Target, predicted: Self.Prediction,
+        weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        if weights:
+            raise Error(t"TypeError: scorer '{metric}' does not accept sample_weight")
+        return _score_partition(y, predicted, String(metric))
 
 
 comptime _ThresholdGrid = Variant[Int, NDArray[DType.float32], NDArray[DType.float64]]
@@ -1177,12 +1126,21 @@ struct TunedThresholdClassifierCV[
             )
 
         ref name = self.scoring[String]
-        if name == "accuracy":
-            return Self._Fixed._score_labels_at_cutoff["accuracy"]
-        if name == "balanced_accuracy":
-            return Self._Fixed._score_labels_at_cutoff["balanced_accuracy"]
-        if name == "matthews_corrcoef":
-            return Self._Fixed._score_labels_at_cutoff["matthews_corrcoef"]
+        comptime single_label_metrics: InlineArray[StaticString, 5] = [
+            "accuracy", "balanced_accuracy", "matthews_corrcoef",
+            "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
+        ]
+        comptime for metric in single_label_metrics:
+            if name == metric:
+                return Self._Fixed._score_labels_at_cutoff[metric]
+        comptime partition_metrics: InlineArray[StaticString, 9] = [
+            "adjusted_mutual_info_score", "adjusted_rand_score", "completeness_score",
+            "fowlkes_mallows_score", "homogeneity_score", "mutual_info_score",
+            "normalized_mutual_info_score", "rand_score", "v_measure_score",
+        ]
+        comptime for metric in partition_metrics:
+            if name == metric:
+                return Self._Fixed._score_partition_at_cutoff[metric]
 
         comptime metrics: InlineArray[StaticString, 4] = ["precision", "recall", "f1", "jaccard"]
         comptime averages: InlineArray[StaticString, 3] = ["macro", "micro", "weighted"]

@@ -11,6 +11,7 @@ from moxie.feature_extraction._unicode_data import (
     ACCENT_OFFSETS,
     CASED_RANGES,
     CASE_IGNORABLE_RANGES,
+    DECIMAL_RANGES,
     LOWERCASE_PAIRS,
     WHITESPACE_RANGES,
     WORD_RANGES,
@@ -287,12 +288,14 @@ struct _BracketClass(Copyable, Movable):
     var _high: UInt64
     var _negated: Bool
     var _non_ascii: List[Tuple[Int, Int]]
+    var categories: Set[Int]
 
     def __init__(out self, negated: Bool):
         self._low = 0
         self._high = 0
         self._negated = negated
         self._non_ascii = []
+        self.categories = Set[Int]()
 
     def add_range(mut self, lower: Int, upper: Int):
         for cp in range(lower, min(upper, 127) + 1):
@@ -304,7 +307,7 @@ struct _BracketClass(Copyable, Movable):
         if upper >= 128:
             self._non_ascii.append((max(128, lower), upper))
 
-    def contains(self, cp: Int) -> Bool:
+    def contains(self, cp: Int, ascii_only: Bool) -> Bool:
         var present = False
         if cp < 128:
             var bits = self._low if cp < 64 else self._high
@@ -314,7 +317,24 @@ struct _BracketClass(Copyable, Movable):
                 if bounds[0] <= cp <= bounds[1]:
                     present = True
                     break
+        if not present:
+            for category in self.categories:
+                if _category_contains(category, cp, ascii_only):
+                    present = True
+                    break
         return present != self._negated
+
+
+def _category_contains(category: Int, cp: Int, ascii_only: Bool) -> Bool:
+    var present = False
+    if not ascii_only or cp < 128:
+        if category in (ord("d"), ord("D")):
+            present = 48 <= cp <= 57 if cp < 128 else _in_ranges(DECIMAL_RANGES, cp)
+        elif category in (ord("s"), ord("S")):
+            present = (9 <= cp <= 13 or cp == 32) if ascii_only else _is_whitespace(cp)
+        else:
+            present = _is_word(cp)
+    return present != (category < ord("a"))
 
 
 @fieldwise_init
@@ -341,7 +361,7 @@ def _class_tokens(
         var index = len(positions)
         if word != previous_word:
             previous_boundary = index
-        var run_end = index + 1 if characters.contains(cp) else index
+        var run_end = index + 1 if characters.contains(cp, ascii_only) else index
         positions.append(_ClassPosition(offset, run_end, previous_boundary, 0))
         offset += _utf8_width(cp)
         previous_word = word
@@ -550,6 +570,14 @@ def _class_character(body: String, mut i: Int) raises -> Int:
     raise Error("NotImplementedError: unsupported word token_pattern character class")
 
 
+def _category_escape(bytes: Span[UInt8, _], i: Int) -> Optional[Int]:
+    if i + 1 < len(bytes) and Int(bytes[i]) == ord("\\"):
+        var escape = Int(bytes[i + 1])
+        if escape in (ord("d"), ord("D"), ord("s"), ord("S"), ord("w"), ord("W")):
+            return escape
+    return None
+
+
 def _parse_bracket_class(body: String, mut atom_end: Int) raises -> _BracketClass:
     var bytes = body.as_bytes()
     var negated = len(bytes) > 1 and Int(bytes[1]) == ord("^")
@@ -560,14 +588,24 @@ def _parse_bracket_class(body: String, mut atom_end: Int) raises -> _BracketClas
         if i > first and Int(bytes[i]) == ord("]"):
             atom_end = i + 1
             return characters^
-        var lower = _class_character(body, i)
+        var category = _category_escape(bytes, i)
+        var lower = 0
+        if category:
+            i += 2
+        else:
+            lower = _class_character(body, i)
         var upper = lower
         if i + 1 < len(bytes) and Int(bytes[i]) == ord("-") and Int(bytes[i + 1]) != ord("]"):
             i += 1
+            if category or _category_escape(bytes, i):
+                raise Error("ValueError: token_pattern character range requires literal endpoints")
             upper = _class_character(body, i)
             if upper < lower:
                 raise Error("ValueError: token_pattern character range is reversed")
-        characters.add_range(lower, upper)
+        if category:
+            characters.categories.add(category.value())
+        else:
+            characters.add_range(lower, upper)
     raise Error("ValueError: token_pattern character class is unterminated")
 
 
@@ -615,7 +653,12 @@ struct DocumentTokenizer(Copyable, Movable):
             self._lazy = body.endswith("?")
             return
         elif not body.startswith("\\w"):
-            raise Error("NotImplementedError: unsupported word token_pattern")
+            var category = _category_escape(body.as_bytes(), 0)
+            if not category:
+                raise Error("NotImplementedError: unsupported word token_pattern")
+            var characters = _BracketClass(False)
+            characters.categories.add(category.value())
+            self._characters = characters^
         var lengths = _pattern_quantifier(body[byte=atom_end:body.byte_length()])
         self._min_length = lengths[0]
         self._max_length = lengths[1]

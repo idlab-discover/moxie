@@ -183,6 +183,16 @@ With either kind of class, `\\b` tests the adjacent word characters under
 `(?u)` or `(?a)`. The flag leaves literal class membership the same. For
 example, `(?a)[é]+` matches `é`, and `(?a)\\b[é]+\\b` finds no match in
 the standalone word `é`.
+
+The character categories `\d` (decimal digits), `\s` (whitespace), and
+`\w` (word characters) work as single atoms or as bracket class members.
+The uppercase forms `\D`, `\S`, and `\W` match their complements.
+Categories use Unicode 16.0 by default. With `(?a)`, digits are `[0-9]`,
+whitespace is space, tab, newline, carriage return, form feed, or vertical
+tab, and word characters are ASCII alphanumerics and underscore.
+Class membership is the union of its literals, ranges, and categories,
+then inverted for an initial `^`. Range endpoints must be literals.
+For example, `"(?a)[\\d_]+"` extracts ASCII digits and underscores.
 [Python regular expression syntax](https://docs.python.org/3.14/library/re.html#regular-expression-syntax)
 
 Other regex syntax raises when a word tokenizer is built. Use a typed

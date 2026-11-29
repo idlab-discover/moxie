@@ -248,8 +248,19 @@ def test_bracket_class_snapshots_and_validation() raises:
         _ = CountVectorizer(token_pattern="[a-z").build_tokenizer()
     with assert_raises(contains="character class is unterminated"):
         _ = CountVectorizer(token_pattern="[]").build_tokenizer()
+    with assert_raises(contains="character range requires literal endpoints"):
+        _ = CountVectorizer(token_pattern="[\\w-z]+").build_tokenizer()
+    with assert_raises(contains="character range requires literal endpoints"):
+        _ = CountVectorizer(token_pattern="[A-\\d]+").build_tokenizer()
     with assert_raises(contains="unsupported word token_pattern"):
-        _ = CountVectorizer(token_pattern="[\\w]+").build_tokenizer()
+        _ = CountVectorizer(token_pattern="[\\q]+").build_tokenizer()
+
+    var unicode_space = CountVectorizer(token_pattern="\\s+").build_tokenizer()
+    var ascii_space = CountVectorizer(token_pattern="(?a)[\\s]+").build_tokenizer()
+    var bytes: List[UInt8] = [28]
+    var separator = model.decode(Span(bytes))
+    assert_equal(unicode_space(separator), [separator])
+    assert_equal(len(ascii_space(separator)), 0)
 
 
 def test_byte_documents() raises:

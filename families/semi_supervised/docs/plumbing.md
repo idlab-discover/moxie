@@ -78,7 +78,8 @@ The fit request stays unset.
 need not expose unsupported methods. `LogProbabilityEstimatorAdapter` defaults
 `has_predict_log_proba()` to true. Adapters with conditional log probabilities
 override that query. When the generic adapter wraps another self-training
-classifier, it queries that wrapper's log-probability availability directly.
+classifier, it uses a family-local contract for log probabilities and their
+availability. The contract supports wrappers whose adapters lack `predict`.
 For other native classifiers it uses the base's `ProbabilityAvailability`
 when present. A separate probability reader controls only `predict_proba`.
 Self-training checks the fitted adapter before delegating log-probability inference.

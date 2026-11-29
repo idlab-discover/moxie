@@ -571,7 +571,10 @@ base before fit and the fitted base after a successful fit.
 When the adapter supports `predict_log_proba`, the wrapper also exposes
 `has_predict_log_proba()`. That query follows the configured or fitted base
 independently of an explicit probability reader. A nested self-training
-wrapper preserves that distinction.
+wrapper preserves that distinction, even if the inner adapter supplies log
+probabilities without a `predict` method. In this case, call
+`has_predict_log_proba()` and `predict_log_proba(X)` directly on the wrapper.
+The shared `LogProbabilityPredictor` trait also requires `predict`.
 Use `fit`, `get_classes`, and `predict_proba` directly on the self-training
 wrapper. The shared pipeline prediction interface requires the base to
 provide `predict`. To nest self-training with integer sentinel targets, pass
@@ -679,9 +682,10 @@ iteration state against pinned sklearn and checks refits in the direct case.
 The nested case also checks that the inner model returns an owned copy of its
 classes. Probabilities agree within 2e-9 absolute, allowing for rounding in the
 scaler and the graph affinity calculation.
-A separate nested case disables the probability reader and checks log
-probabilities after fitting and cloning. Its 2e-9 absolute tolerance allows
-for rounding in graph probabilities and their logarithms.
+Two nested cases disable probability inference and check log-probability
+availability and values across fitting and cloning. One base lacks a
+`predict` method. Both cases allow 2e-9 absolute error for rounding in graph
+probabilities and their logarithms.
 The probability-only cases check direct and nested fits, including a Float32
 reader returning a strided matrix. The outer adapter uses the inner wrapper
 directly and follows its conditional availability, including when a

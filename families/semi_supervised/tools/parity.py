@@ -108,6 +108,7 @@ from moxie.base import (
 from moxie.metadata_routing import FitScoreMetadataRequest, FitScoreMetadataRequestProvider
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
+from moxie.semi_supervised._self_training import LogProbabilityEstimatorAdapter
 
 @fieldwise_init
 struct UnscoredClassifier[
@@ -191,6 +192,36 @@ def unscored_proba(base: UnscoredClassifier[], X: UnscoredClassifier[].Input) ra
 def unscored_proba_disabled(base: UnscoredClassifier[]) -> Bool:
     return False
 
+@fieldwise_init
+struct LogOnlyAdapter(LogProbabilityEstimatorAdapter):
+    comptime Input = NDArray[DType.float64]
+    comptime Label = Int
+    var graph: LabelPropagation[]
+
+    def clone_unfitted(self) raises -> Self:
+        return Self(self.graph.__sklearn_clone__())
+
+    def fit(mut self, X: Self.Input, y: List[Int]) raises:
+        _ = self.graph.fit(X, y)
+
+    def classes(self) raises -> List[Int]:
+        return self.graph.get_classes()
+
+    def has_predict_proba(self) -> Bool:
+        return False
+
+    def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
+        raise Error("probability inference is disabled")
+
+    def has_predict_log_proba(self) -> Bool:
+        return self.graph.__sklearn_is_fitted__()
+
+    def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
+        var result = self.graph.predict_proba(X)
+        for i in range(result.size):
+            result.unsafe_set(i, log(result.unsafe_get(i)))
+        return result^
+
 comptime UnscoredSelfTraining = SelfTrainingClassifier[NumericClassifierAdapter[UnscoredClassifier[]]]
 
 comptime ProbabilityOnlyClassifier = UnscoredClassifier[False]
@@ -268,6 +299,11 @@ def unscored_classifier_cases(training, graph):
         @available_if(lambda self: hasattr(self, 'model_'))
         def predict_log_proba(self, X):
             return np.log(self.model_.predict_proba(X))
+
+    class LogOnlyWithoutPredict(LogOnlyClassifier):
+        @available_if(lambda self: False)
+        def predict(self, X):
+            return super().predict(X)
 
     X = np.array([[-2.], [-1.9], [-1.8], [1.8], [1.9], [2.]])
     query = np.array([[-1.5], [-0.2], [0.2], [1.5]])
@@ -351,6 +387,7 @@ def unscored_classifier_cases(training, graph):
     yield name, '\n'.join(lines)
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
     yield nested_log_only_case(training, LogOnlyClassifier, X, query, targets)
+    yield nested_log_only_case(training, LogOnlyWithoutPredict, X, query, targets, can_predict=False)
     yield probability_only_classifier_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets)
     yield nested_float32_probability_case(training, ConditionalProbabilityOnlyClassifier, X, query, targets, refit_targets)
     yield float64_score_weight_case(training, graph, X, query, targets)
@@ -567,25 +604,38 @@ def nested_unscored_classifier_case(training, base, X, query, targets):
     return name, '\n'.join(lines)
 
 
-def nested_log_only_case(training, base, X, query, targets):
+def nested_log_only_case(training, base, X, query, targets, *, can_predict=True):
     inner = training.SelfTrainingClassifier(base(), max_iter=0)
     model = training.SelfTrainingClassifier(inner, max_iter=0)
     assert not hasattr(model, 'predict_log_proba')
     model.fit(X, targets)
+    assert hasattr(model, 'predict') == can_predict
     assert not hasattr(model, 'predict_proba')
     assert hasattr(model, 'predict_log_proba')
     assert not hasattr(sklearn.base.clone(model), 'predict_log_proba')
     name = 'nested_self_training_with_only_log_probabilities'
+    if not can_predict:
+        name += '_without_predict'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    if can_predict:
+        lines += [
+            '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0), True)',
+            '    var base = NumericClassifierAdapter(',
+            '        estimator^, unscored_classes, unscored_proba,',
+            '        has_predict_proba=unscored_proba_disabled,',
+            '    )',
+            '    var inner = UnscoredSelfTraining(base^, max_iter=0)',
+        ]
+    else:
+        lines += [
+            '    var base = LogOnlyAdapter(LabelPropagation(gamma=2.0))',
+            '    var inner = SelfTrainingClassifier(base^, max_iter=0)',
+        ]
     lines += [
-        '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0), True)',
-        '    var base = NumericClassifierAdapter(',
-        '        estimator^, unscored_classes, unscored_proba,',
-        '        has_predict_proba=unscored_proba_disabled,',
-        '    )',
-        '    var inner = UnscoredSelfTraining(base^, max_iter=0)',
         '    var nested = NumericClassifierAdapter(inner^)',
         '    var model = SelfTrainingClassifier(nested^, max_iter=0)',
+        f'    comptime assert conforms_to(type_of(model), Predictor) == {can_predict}',
+        f'    comptime assert conforms_to(type_of(model), LogProbabilityPredictor) == {can_predict}',
         '    assert_equal(model.has_predict_log_proba(), False)',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = model.predict_log_proba(query)',

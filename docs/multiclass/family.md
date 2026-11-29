@@ -33,10 +33,10 @@ _ = model.fit(X, y)
 
 Moxie uses an explicit adapter where sklearn accepts a classifier's numeric
 targets directly. `BinaryAdapter` infers the component's `List` of `Bool`,
-`Int`, signed or unsigned 8-, 16-, 32- or 64-bit integers, `Float32`,
-`Float64`, `String` or `moxie.dummy.Label`. It also accepts rank-one
-`StringTarget` or `NDArray` with Boolean, signed or unsigned 8-, 16-, 32-
-or 64-bit integer, Float32 or Float64 elements.
+`Scalar[DType.bool]`, `Int`, signed or unsigned 8-, 16-, 32- or 64-bit
+integers, `Float32`, `Float64`, `String` or `moxie.dummy.Label`. It also
+accepts rank-one `StringTarget` or `NDArray` with Boolean, signed or unsigned
+8-, 16-, 32- or 64-bit integer, Float32 or Float64 elements.
 It converts each rank-one Int64 component target to an owned native target and
 converts the component's predictions back to a rank-one Int64 array. It
 accepts 0/1 codes for class indicators and -1/+1 codes for signed output codes.

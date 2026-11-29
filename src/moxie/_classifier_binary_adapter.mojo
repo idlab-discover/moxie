@@ -94,7 +94,10 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         DType.uint64 if Self.E.Target == nm.NDArray[DType.uint64] else
         DType.float32 if Self.E.Target == nm.NDArray[DType.float32] else DType.float64
     )
-    comptime _uses_bool = Self.E.Target == List[Bool] or Self._array_dtype == DType.bool
+    comptime _uses_scalar_bool = Self.E.Target == List[Scalar[DType.bool]]
+    comptime _uses_bool = (
+        Self.E.Target == List[Bool] or Self._uses_scalar_bool or Self._array_dtype == DType.bool
+    )
     comptime _unsigned_dtypes = (
         DType.uint8, DType.uint16, DType.uint32, DType.uint64,
     )
@@ -105,6 +108,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime _label = (
         DummyLabel if Self._uses_dummy_labels else
         String if Self._uses_string_labels else
+        Scalar[DType.bool] if Self._uses_scalar_bool else
         Bool if Self._uses_bool else
         Scalar[Self._list_int_dtype] if Self._uses_list_int else Self._domain.Label
     )
@@ -121,8 +125,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
             Self._domain.supported or Self._uses_list_int or Self._uses_bool
             or Self._uses_dummy_labels or Self._uses_string_labels or Self._uses_numeric_array
         ), (
-            "BinaryAdapter requires a List of Bool, Int, signed or unsigned 8–64-bit "
-            "integers, Float32, Float64, String, or moxie.dummy.Label, a StringTarget, "
+            "BinaryAdapter requires a List of Bool, Scalar[DType.bool], Int, signed or unsigned "
+            "8–64-bit integers, Float32, Float64, String, or moxie.dummy.Label, a StringTarget, "
             "or NDArray targets with Boolean, 8–64-bit integer, Float32, or Float64 labels"
         )
         comptime assert Self.E.Prediction == Self.E.Target, (
@@ -190,6 +194,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                 labels.append(rebind_var[Self._label](DummyLabel(Int(code))))
             elif Self._uses_string_labels:
                 labels.append(rebind_var[Self._label](String(Int(code))))
+            elif Self._uses_scalar_bool:
+                labels.append(rebind_var[Self._label](Scalar[DType.bool](code == 1)))
             elif Self._uses_bool:
                 labels.append(rebind_var[Self._label](code == 1))
             elif Self._uses_list_int:
@@ -330,6 +336,9 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                 code = Float64(label.integer)
             elif Self._uses_string_labels:
                 result[nm.Item(i)] = Self._string_code(rebind[String](labels[i]))
+                continue
+            elif Self._uses_scalar_bool:
+                result[nm.Item(i)] = 1 if Bool(rebind[Scalar[DType.bool]](labels[i])) else 0
                 continue
             elif Self._uses_bool:
                 result[nm.Item(i)] = 1 if rebind[Bool](labels[i]) else 0

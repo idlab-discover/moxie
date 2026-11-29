@@ -24,6 +24,8 @@ from moxie._pipeline import (
     _validate_copy_metadata,
 )
 from moxie._pipeline_sequential import (
+    _LabeledProjectionCopyRoutingPipeline,
+    _OutputProjectionCopyRoutingPipeline,
     _OptionalStepFitWeight,
     _TrainingCopyWeightRouter,
     _append_optional_step_weight_requests,
@@ -1341,6 +1343,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     ColumnComposer, Copyable, NativeFeatureNamesOut, InputFeatureCount,
     LabeledTransformer, NamedColumnTransformers, ConfigurableTransformOutput,
     _ProjectionCopyRoutingPipeline, _TrainingCopyWeightRouter,
+    _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
 ):
     """Applies transformers to columns of a dense array and concatenates the results.
 
@@ -2360,6 +2363,41 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     ) raises -> Self.Transformed:
         return self._project_with_copy(X, requests, index)
 
+    def _resolve_labeled_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self._resolve_projection_copy(metadata, accepted, requests)
+
+    def _resolve_output_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self._resolve_projection_copy(metadata, accepted, requests)
+
+    def _project_table_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput:
+        var output = self._project_with_copy(X, requests, index)
+        return self._label_output(output, self.get_feature_names_out(), X.shape[0])
+
+    def _project_mutable_table_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput:
+        return self._project_table_with_copy(X, requests, index)
+
+    def _project_output_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self._project_table_with_copy(X, requests, index))
+        return Self.TransformOutput(self._project_with_copy(X, requests, index))
+
+    def _project_output_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput:
+        return self._project_output_with_copy(X, requests, index)
+
     def _transform(
         self, X: _ColumnSource[Self.dtype, _], mapping: List[Int] = List[Int](),
         requests: Optional[_CopyRequests] = None,
@@ -2529,6 +2567,7 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     TransformerMixin, FitTransformer, LabeledTransformer, UnsupervisedEstimator, Copyable,
     NativeFeatureNamesOut, InputFeatureCount, EstimatorClassName, ConfigurableTransformOutput,
     _ProjectionCopyRoutingPipeline, _TrainingCopyWeightRouter,
+    _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2669,6 +2708,41 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
         self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.Transformed:
         return self._project_with_copy(X, requests, index)
+
+    def _resolve_labeled_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self._resolve_projection_copy(metadata, accepted, requests)
+
+    def _resolve_output_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self._resolve_projection_copy(metadata, accepted, requests)
+
+    def _project_table_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput:
+        var output = self._project_with_copy(X, requests, index)
+        return self.columns._label_output(output, self.get_feature_names_out(), X.rows())
+
+    def _project_mutable_table_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput:
+        return self._project_table_with_copy(X, requests, index)
+
+    def _project_output_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput:
+        if self.columns._table_output:
+            return Self.TransformOutput(self._project_table_with_copy(X, requests, index))
+        return Self.TransformOutput(self._project_with_copy(X, requests, index))
+
+    def _project_output_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput:
+        return self._project_output_with_copy(X, requests, index)
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         return self.columns.transform_table(X)

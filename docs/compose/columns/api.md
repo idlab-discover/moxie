@@ -159,10 +159,13 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   for an owned labeled result and `transform_output` to follow the current
   `set_output` setting. All three methods accept native arrays and tables on
   `ColumnTransformer` and tables on `TableColumnTransformer`.
-  When either type is a pipeline prefix, pass the aliases to the enclosing
-  pipeline. The pipeline validates the keys across its steps before projecting.
-  Column selections remain independent even when the pipeline receives a
-  mutable input or runs branches in parallel.
+  Pass the aliases to the enclosing pipeline when either type is a pipeline
+  step. With a column transformer as the final step, the pipeline can route
+  the aliases through `transform_table` and `transform_output`, including
+  their `_inplace` variants. The pipeline validates the keys across its steps
+  before projecting. Column selections remain independent of the caller's
+  input even when the pipeline receives a mutable input or runs branches in
+  parallel.
 - Output feature names need components conforming to the compose
   `FeatureNamesOut` trait or `moxie._feature_metadata.FeatureNamesOut`
   (sklearn checks `hasattr`); others raise sklearn's AttributeError text.

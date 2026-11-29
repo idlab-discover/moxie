@@ -5,7 +5,7 @@ from moxie.base import clone
 from moxie.linear_model import ClassWeight, LinearCV, RidgeCV, RidgeClassifierCV
 from moxie.linear_model._ridge import ScalarOrVector
 from moxie.model_selection import IndexArray, IndexSplit
-from callable_scorer import ValidationScorer
+from callable_scorer import ClassifierValidationScorer, ValidationScorer
 
 
 def check[dtype: DType]() raises:
@@ -254,6 +254,51 @@ def check_classifier[dtype: DType]() raises:
     assert_true(fresh.cv_results_.value().unsafe_get(0) >= 0)
 
 
+def check_classifier_callable[dtype: DType]() raises:
+    var x = zeros[dtype](Shape(8, 1))
+    var y = zeros[DType.int32](Shape(8))
+    for i in range(8):
+        x.unsafe_set(i, Scalar[dtype](i) - 3.5)
+        y.unsafe_set(i, Int32(-4 if i < 4 else 7))
+    var model = RidgeClassifierCV[dtype, DType.int32, ClassifierValidationScorer](
+        scorer=ClassifierValidationScorer(2, False), store_cv_results=True,
+    )
+    _ = model.fit(x, y)
+    var diagnostics = model.cv_results_.value().copy()
+    assert_equal(diagnostics.shape, Shape(8, 1, 3))
+    assert_true(diagnostics.unsafe_get(0) < 0)
+    assert_true(model.best_score_ > 2)
+    assert_equal(model.score(x, y), 1.0)
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    _ = fresh.fit(x, y)
+    assert_equal(fresh.best_score_, model.best_score_)
+    _ = fresh.set_params(scorer=ClassifierValidationScorer(0, True))
+    with assert_raises(contains="classifier callable failed"):
+        _ = fresh.fit(x, y)
+    assert_equal(fresh.best_score_, model.best_score_)
+    assert_equal(fresh.cv_results_.value().unsafe_get(0), diagnostics.unsafe_get(0))
+    _ = fresh.set_params(scoring=String("accuracy"))
+    with assert_raises(contains="provide either scoring or scorer"):
+        _ = fresh.fit(x, y)
+    var params = fresh.get_params()
+    params.scoring = None
+    params.scorer = None
+    _ = fresh.set_params(params).fit(x, y)
+    assert_true(fresh.cv_results_.value().unsafe_get(0) >= 0)
+    _ = fresh.set_params(cv=2, scorer=ClassifierValidationScorer(3, False), store_cv_results=False)
+    _ = fresh.fit(x, y)
+    var folded = RidgeClassifierCV[dtype, DType.int32, ClassifierValidationScorer](
+        cv=2, scorer=ClassifierValidationScorer(2, False),
+    )
+    _ = folded.fit(x, y)
+    assert_equal(folded.alpha_, fresh.alpha_)
+    assert_almost_equal(folded.best_score_ + 1, fresh.best_score_, atol=1e-14)
+    assert_equal(fresh.predict(x).unsafe_get(0), -4)
+    assert_equal(fresh.get_classes().unsafe_get(1), 7)
+    assert_false(Bool(fresh.cv_results_))
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
@@ -261,4 +306,6 @@ def main() raises:
     check_callable[DType.float64]()
     check_classifier[DType.float32]()
     check_classifier[DType.float64]()
+    check_classifier_callable[DType.float32]()
+    check_classifier_callable[DType.float64]()
     print("PASS: RidgeCV and RidgeClassifierCV contracts in Float32 and Float64")

@@ -4,8 +4,8 @@ The spectral residual formulas follow sklearn.linear_model._ridge._RidgeGCV
 at 4358542a1b (BSD-3-Clause, see the linear_model family license).
 """
 from std.math import isfinite
-from numojo import NDArray, Shape, full, zeros
-from moxie.base import DecisionFunction, NumericClassifierClasses, Predictor, WeightedSupervisedEstimator
+from numojo import NDArray, Shape, arange, full, zeros
+from moxie.base import NumericClassifierClasses, Predictor, WeightedSupervisedEstimator
 from moxie.model_selection._classification_scoring import (
     NamedScorer,
     _regression_metrics,
@@ -575,16 +575,37 @@ def _configure_classifier_alpha[dtype: DType](
     model.alpha = ScalarOrVector(params["alpha"])
 
 
-struct _HeldOutClassifier(Copyable, Predictor, DecisionFunction):
+trait RidgeClassifierCVScorer(Copyable, Deinitable):
+    """Score a fitted fold classifier or the leave-one-out decision proxy."""
+
+    def score[E: LinearClassifier & NumericClassifierClasses](
+        self, estimator: E, X: E.Input, y: E.Target,
+        sample_weight: Optional[E.SampleWeight],
+    ) raises -> Float64:
+        ...
+
+
+struct _NoRidgeClassifierCVScorer(RidgeClassifierCVScorer, Copyable):
+    def score[E: LinearClassifier & NumericClassifierClasses](
+        self, estimator: E, X: E.Input, y: E.Target,
+        sample_weight: Optional[E.SampleWeight],
+    ) raises -> Float64:
+        raise Error("ValueError: no custom RidgeClassifierCV scorer configured")
+
+
+@fieldwise_init
+struct _HeldOutClassifier(Copyable, LinearClassifier, NumericClassifierClasses):
     """Expose the spectral leave-one-out decisions as classifier responses."""
 
     comptime Input = NDArray[DType.float64]
-    comptime Prediction = NDArray[DType.int64]
+    comptime ClassLabelDType = DType.int64
+    comptime Target = NDArray[Self.ClassLabelDType]
+    comptime Prediction = Self.Target
     comptime Decision = Self.Input
+    comptime SampleWeight = Self.Input
     comptime Params = NoneType
 
-    def __init__(out self):
-        pass
+    var n_classes: Int
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return None
@@ -595,10 +616,23 @@ struct _HeldOutClassifier(Copyable, Predictor, DecisionFunction):
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self()
+        return self.copy()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        raise Error("ValueError: the leave-one-out classifier only scores held-out decisions")
 
     def __sklearn_is_fitted__(self) -> Bool:
         return True
+
+    def get_classes(self) raises -> Self.Target:
+        return arange[Self.ClassLabelDType](Int64(self.n_classes))
+
+    def score(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return accuracy(y, self.predict(X), sample_weight)
 
     def decision_function(self, X: Self.Input) raises -> Self.Decision:
         return X.view_with_layout(X.shape, X.strides, X.offset)
@@ -608,8 +642,10 @@ struct _HeldOutClassifier(Copyable, Predictor, DecisionFunction):
 
 
 @fieldwise_init
-struct _RidgeClassifierLOOScorer(RidgeCVScorer, Copyable):
-    var named: NamedScorer[_HeldOutClassifier, DType.float64]
+struct _RidgeClassifierLOOScorer[S: RidgeClassifierCVScorer](RidgeCVScorer, Copyable):
+    var proxy: _HeldOutClassifier
+    var named: Optional[NamedScorer[_HeldOutClassifier, DType.float64]]
+    var custom: Optional[Self.S]
     var labels: NDArray[DType.int64]
 
     def score[dtype: DType, E: Predictor](
@@ -617,44 +653,70 @@ struct _RidgeClassifierLOOScorer(RidgeCVScorer, Copyable):
         sample_weight: Optional[NDArray[dtype]],
     ) raises -> Float64:
         comptime if dtype == DType.float64 and E == _HeldOutRegressor:
-            return self.named.score(
-                _HeldOutClassifier(), rebind[NDArray[DType.float64]](X), self.labels,
-                rebind[Optional[NDArray[DType.float64]]](sample_weight),
-            )
+            ref decisions = rebind[NDArray[DType.float64]](X)
+            ref weights = rebind[Optional[NDArray[DType.float64]]](sample_weight)
+            comptime if Self.S != _NoRidgeClassifierCVScorer:
+                if self.custom:
+                    return self.custom.value().score(self.proxy, decisions, self.labels, weights)
+            if not self.named:
+                raise Error("ValueError: no RidgeClassifierCV scorer configured")
+            return self.named.value().score(self.proxy, decisions, self.labels, weights)
         else:
             raise Error("ValueError: expected Float64 leave-one-out decisions")
 
 
 @fieldwise_init
-struct _RidgeClassifierFoldScorer[dtype: DType](Copyable, TypedScorer):
+struct _RidgeClassifierFoldScorer[dtype: DType, S: RidgeClassifierCVScorer](
+    Copyable, TypedScorer,
+):
     comptime Estimator = RidgeClassifier[Self.dtype]
     comptime Input = Self.Estimator.Input
     comptime Target = Self.Estimator.Target
     comptime Metadata = Optional[Self.Estimator.SampleWeight]
 
     var named: Optional[NamedScorer[Self.Estimator, Self.dtype]]
+    var custom: Optional[Self.S]
 
     def score(
         self, estimator: Self.Estimator, X: Self.Input, y: Self.Target,
         metadata: Self.Metadata,
     ) raises -> Float64:
+        comptime if Self.S != _NoRidgeClassifierCVScorer:
+            if self.custom:
+                return self.custom.value().score(estimator, X, y, metadata)
         if self.named:
             return self.named.value().score(estimator, X, y, metadata)
         return estimator.score(X, y, metadata)
 
 
-@fieldwise_init
-struct RidgeClassifierCVParams(Copyable, Movable):
+struct RidgeClassifierCVParams[
+    Scorer: RidgeClassifierCVScorer = _NoRidgeClassifierCVScorer,
+](Copyable, Movable):
     var alphas: ScalarOrVector
     var fit_intercept: Bool
     var scoring: Optional[String]
     var cv: Optional[LinearCV]
     var class_weight: Optional[ClassWeight]
     var store_cv_results: Bool
+    var scorer: Optional[Self.Scorer]
+
+    def __init__(
+        out self, var alphas: ScalarOrVector, fit_intercept: Bool, var scoring: Optional[String],
+        var cv: Optional[LinearCV], var class_weight: Optional[ClassWeight], store_cv_results: Bool,
+        var scorer: Optional[Self.Scorer] = None,
+    ):
+        self.alphas = alphas^
+        self.fit_intercept = fit_intercept
+        self.scoring = scoring^
+        self.cv = cv^
+        self.class_weight = class_weight^
+        self.store_cv_results = store_cv_results
+        self.scorer = scorer^
 
 
 struct RidgeClassifierCV[
     dtype: DType = DType.float64, label_dtype: DType = DType.int64,
+    Scorer: RidgeClassifierCVScorer = _NoRidgeClassifierCVScorer,
 ](Copyable, LinearClassifier, NumericClassifierClasses, WeightedSupervisedEstimator):
     """Dense ridge classifier with leave-one-out or explicit fold selection."""
 
@@ -664,7 +726,7 @@ struct RidgeClassifierCV[
     comptime Decision = Self.Input
     comptime SampleWeight = Self.Input
     comptime ClassLabelDType = Self.label_dtype
-    comptime Params = RidgeClassifierCVParams
+    comptime Params = RidgeClassifierCVParams[Self.Scorer]
 
     var alphas: ScalarOrVector
     var fit_intercept: Bool
@@ -672,6 +734,7 @@ struct RidgeClassifierCV[
     var cv: Optional[LinearCV]
     var class_weight: Optional[ClassWeight]
     var store_cv_results: Bool
+    var scorer: Optional[Self.Scorer]
     var alpha_: Float64
     var best_score_: Float64
     var cv_results_: Optional[Self.Input]
@@ -687,6 +750,7 @@ struct RidgeClassifierCV[
         *,
         fit_intercept: Bool = True,
         var scoring: Optional[String] = None,
+        var scorer: Optional[Self.Scorer] = None,
         var cv: Optional[LinearCV] = None,
         var class_weight: Optional[ClassWeight] = None,
         store_cv_results: Bool = False,
@@ -696,6 +760,7 @@ struct RidgeClassifierCV[
         self.alphas = alphas^
         self.fit_intercept = fit_intercept
         self.scoring = scoring^
+        self.scorer = scorer^
         self.cv = cv^
         self.class_weight = class_weight^
         self.store_cv_results = store_cv_results
@@ -714,12 +779,13 @@ struct RidgeClassifierCV[
         *,
         fit_intercept: Bool = True,
         var scoring: Optional[String] = None,
+        var scorer: Optional[Self.Scorer] = None,
         cv: Int,
         var class_weight: Optional[ClassWeight] = None,
         store_cv_results: Bool = False,
     ) raises:
         self = Self(
-            alphas^, fit_intercept=fit_intercept, scoring=scoring^, cv=LinearCV(cv),
+            alphas^, fit_intercept=fit_intercept, scoring=scoring^, scorer=scorer^, cv=LinearCV(cv),
             class_weight=class_weight^, store_cv_results=store_cv_results,
         )
 
@@ -727,6 +793,7 @@ struct RidgeClassifierCV[
         return Self.Params(
             self.alphas.copy(), self.fit_intercept, self.scoring.copy(),
             self.cv.copy(), self.class_weight.copy(), self.store_cv_results,
+            self.scorer.copy(),
         )
 
     def set_params[origin: MutOrigin, params_origin: ImmOrigin](
@@ -735,6 +802,7 @@ struct RidgeClassifierCV[
         self.alphas = params.alphas.copy()
         self.fit_intercept = params.fit_intercept
         self.scoring = params.scoring.copy()
+        self.scorer = params.scorer.copy()
         self.cv = params.cv.copy()
         self.class_weight = params.class_weight.copy()
         self.store_cv_results = params.store_cv_results
@@ -746,6 +814,7 @@ struct RidgeClassifierCV[
         alphas: Optional[ScalarOrVector] = None,
         fit_intercept: Optional[Bool] = None,
         var scoring: Optional[String] = None,
+        var scorer: Optional[Self.Scorer] = None,
         var cv: Optional[LinearCV] = None,
         var class_weight: Optional[ClassWeight] = None,
         store_cv_results: Optional[Bool] = None,
@@ -756,6 +825,8 @@ struct RidgeClassifierCV[
             self.fit_intercept = fit_intercept.value()
         if scoring:
             self.scoring = scoring^
+        if scorer:
+            self.scorer = scorer^
         if cv:
             self.cv = cv^
         if class_weight:
@@ -770,12 +841,13 @@ struct RidgeClassifierCV[
         alphas: Optional[ScalarOrVector] = None,
         fit_intercept: Optional[Bool] = None,
         var scoring: Optional[String] = None,
+        var scorer: Optional[Self.Scorer] = None,
         cv: Int,
         var class_weight: Optional[ClassWeight] = None,
         store_cv_results: Optional[Bool] = None,
     ) raises -> ref[self] Self:
         return self.set_params(
-            alphas=alphas, fit_intercept=fit_intercept, scoring=scoring^, cv=LinearCV(cv),
+            alphas=alphas, fit_intercept=fit_intercept, scoring=scoring^, scorer=scorer^, cv=LinearCV(cv),
             class_weight=class_weight^, store_cv_results=store_cv_results,
         )
 
@@ -814,6 +886,8 @@ struct RidgeClassifierCV[
     def _fit(
         mut self, X: Self.Input, y: Self.Target, weights: Optional[Self.SampleWeight],
     ) raises:
+        if self.scoring and self.scorer:
+            raise Error("ValueError: provide either scoring or scorer to RidgeClassifierCV")
         # Like sklearn, combine class and sample weights on the full target
         # before either selection mode slices or rescales the weights.
         var prepared = fit_classifier_targets[weight_dtype=DType.float64](
@@ -822,15 +896,19 @@ struct RidgeClassifierCV[
         if self.cv:
             self._fit_folds(X, y, prepared[0], prepared[2])
             return
-        var scorer: Optional[_RidgeClassifierLOOScorer] = None
-        if self.scoring:
+        comptime LOOScorer = _RidgeClassifierLOOScorer[Self.Scorer]
+        var scorer: Optional[LOOScorer] = None
+        if self.scoring or self.scorer:
+            var named: Optional[NamedScorer[_HeldOutClassifier, DType.float64]] = None
+            if self.scoring:
+                named = get_scorer[_HeldOutClassifier](self.scoring.value())
             # _RidgeGCV scores argmax indices of the encoded target and the
             # held-out decision matrix, even for a one-column binary fit.
-            scorer = _RidgeClassifierLOOScorer(
-                get_scorer[_HeldOutClassifier](self.scoring.value()),
+            scorer = LOOScorer(
+                _HeldOutClassifier(prepared[1].shape[1]), named^, self.scorer.copy(),
                 prepared[1].argmax(1).astype[DType.int64](),
             )
-        var regression = RidgeCV[Self.dtype, _RidgeClassifierLOOScorer](
+        var regression = RidgeCV[Self.dtype, LOOScorer](
             self.alphas.copy(), fit_intercept=self.fit_intercept, store_cv_results=self.store_cv_results,
             scorer=scorer^,
         )
@@ -880,11 +958,12 @@ struct RidgeClassifierCV[
         var fit_weights = Optional(weights.astype[Self.dtype]())
         var grid = Dict[String, List[Float64]]()
         grid["alpha"] = candidates^
-        comptime Scorer = _RidgeClassifierFoldScorer[Self.dtype]
-        comptime Adapter = DenseSupervisedAdapter[Model, Model.Target, Self.dtype, S=Scorer]
+        comptime FoldScorer = _RidgeClassifierFoldScorer[Self.dtype, Self.Scorer]
+        comptime Adapter = DenseSupervisedAdapter[Model, Model.Target, Self.dtype, S=FoldScorer]
         var search = GridSearchCV[Adapter](
             Model(fit_intercept=self.fit_intercept), grid,
-            Adapter(_configure_classifier_alpha[Self.dtype], scoring=Scorer(named^)), cv=Optional(splits^),
+            Adapter(_configure_classifier_alpha[Self.dtype], scoring=FoldScorer(named^, self.scorer.copy())),
+            cv=Optional(splits^),
         )
         var score_weights = None if _is_unweighted_scorer(scoring) else fit_weights.copy()
         _ = search.fit(X, labels, fit_weights, score_weights)

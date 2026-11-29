@@ -297,6 +297,12 @@ def compare(driver):
     compare_classifier(driver, ridge, split)
 
 
+def classifier_callable(estimator, X, y, sample_weight=None):
+    decision = estimator.decision_function(X)
+    return (0.5 + 0.25 * float(decision.flat[0]) + 0.125 * len(estimator.classes_)
+            + estimator.score(X, y, sample_weight=sample_weight))
+
+
 def compare_classifier(driver, ridge, split):
     io.pinned_code(ridge.RidgeClassifierCV.fit, RIDGE)
     io.pinned_code(ridge._RidgeClassifierMixin._prepare_data, RIDGE)
@@ -356,6 +362,11 @@ def compare_classifier(driver, ridge, split):
         zero_weight[0] = 0
         add(f'loo-{n}-binary-zero-weight', features, binary_target, scoring='accuracy',
             weights=zero_weight)
+    add('loo-callable-binary', X, binary[:, None], scoring=classifier_callable, weights=0.75)
+    add('loo-callable-multiclass', X, multiclass, scoring=classifier_callable,
+        weights=np.linspace(0.5, 2, len(X)), class_weight={-7: 0.5, 3: 1.7})
+    add('loo-callable-multilabel', X, multilabel, scoring=classifier_callable,
+        class_weight='balanced')
     add('loo-invalid-scorer', X, binary, scoring='invalid', reject=True)
     add('loo-binary-average-precision', X, binary, scoring='average_precision', reject=True)
     add('loo-unweighted-metric', X, multiclass, scoring='adjusted_rand_score', reject=True)
@@ -394,6 +405,11 @@ def compare_classifier(driver, ridge, split):
     add('multiclass-top-two', X, multiclass, folds=3, weights=weights, store=False, scoring='top_k_accuracy')
     add('weighted-fit-unweighted-rand', X, multiclass, folds=3, weights=weights, store=False,
         scoring='adjusted_rand_score')
+    add('fold-callable-binary', X, binary, folds=3, store=False, scoring=classifier_callable,
+        weights=weights, class_weight='balanced')
+    add('fold-callable-multiclass', X, multiclass, folds='shuffled', store=False,
+        scoring=classifier_callable, weights=0.75, class_weight={-7: 0.5, 3: 1.7})
+    add('fold-callable-multilabel', X, multilabel, folds=3, store=False, scoring=classifier_callable)
     add('fold-invalid-scorer', X, binary, folds=3, store=False, scoring='invalid', reject=True)
     # The pinned oracle writes back the validated singleton alpha.
     add('fold-zero-alpha', X, binary, alphas=[0.0], folds=3, store=False)
@@ -410,7 +426,9 @@ def compare_classifier(driver, ridge, split):
         arrays = dict(x=X, y=y, alphas=params['alphas'])
         if params['cv'] is not None:
             options['folds'] = params['cv']
-        if params['scoring'] is not None:
+        if callable(params['scoring']):
+            options['callable'] = 1
+        elif params['scoring'] is not None:
             options['scoring'] = params['scoring']
         if params['class_weight'] is not None:
             options['class_weight'] = 'balanced' if params['class_weight'] == 'balanced' else 'explicit'

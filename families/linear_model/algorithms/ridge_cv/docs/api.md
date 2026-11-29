@@ -139,7 +139,7 @@ matrix. With binary labels, both matrices have one column, so
 For multilabel labels, the scorer also receives one class index per row.
 Ranking scorers receive the Float64 decision matrix. Leave-one-out always
 passes the combined weight vector, so scorers that reject sample weights
-raise even when fit uses unit weights. Callable classifier scoring remains open.
+raise even when fit uses unit weights.
 
 Features use Float32 or Float64. Labels are integer-valued numeric arrays of
 `label_dtype` (Int64 by default). A rank-one or single-column target produces
@@ -178,7 +178,7 @@ retain `label_dtype`, and public `score()` continues to return accuracy.
 multiclass and multilabel. `intercept_` is always an array of length
 `n_targets`. With `store_cv_results=True`, the optional `cv_results_` array
 holds squared weighted leave-one-out residuals by default and raw held-out
-decisions with a named scorer. Both use shape `(n_samples, n_targets, n_alphas)`
+decisions with a named or callable scorer. Both use shape `(n_samples, n_targets, n_alphas)`
 in candidate order, including a length-one target axis for binary
 classification. Explicit folds require `store_cv_results=False`.
 `get_classes()` returns an owned copy of `classes_`.
@@ -186,6 +186,42 @@ classification. Explicit folds require `store_cv_results=False`.
 `get_params()` and `set_params(record)` use `RidgeClassifierCVParams`.
 Keyword updates change supplied values, and the record can reset optional
 values. Cloning copies configuration into an unfitted estimator.
+
+### Callable classifier scoring
+
+Implement `RidgeClassifierCVScorer` on a copyable struct. Pass it as
+`scorer=` to `RidgeClassifierCV[dtype, label_dtype, MyScorer]`. Use either
+`scoring` or `scorer` for a fit. The scorer returns a Float64 value to
+maximize and receives the combined sample and class weights, including unit
+weights when neither is supplied. It can ignore the weights. The callable is
+part of the configuration and is copied on clone. Set `params.scorer = None`
+to remove it.
+
+```mojo
+from moxie.base import NumericClassifierClasses
+from moxie.linear_model import LinearClassifier, RidgeClassifierCV, RidgeClassifierCVScorer
+
+struct ValidationAccuracy(RidgeClassifierCVScorer, Copyable):
+    def score[E: LinearClassifier & NumericClassifierClasses](
+        self, estimator: E, X: E.Input, y: E.Target,
+        sample_weight: Optional[E.SampleWeight],
+    ) raises -> Float64:
+        return estimator.score(X, y, sample_weight)
+
+var model = RidgeClassifierCV[DType.float64, DType.int64, ValidationAccuracy](
+    cv=4, scorer=ValidationAccuracy(),
+)
+```
+
+With explicit folds the scorer receives a fitted RidgeClassifier, validation
+features, Int64 validation labels and weights in the feature dtype. With
+`cv=None` it receives a read-only classifier over the Float64 held-out
+decision matrix. The `X` argument is that matrix and `y` is the Int64
+row-wise argmax of the encoded targets. The proxy returns these decisions
+from `decision_function(X)`, the row-wise argmax from `predict(X)`, and
+the sorted class indices from `get_classes()`. For a binary fit with one
+decision column the proxy class index is always zero. Its accuracy uses
+these encoded labels. The final estimator uses the fitted label domain.
 
 ## Validation
 
@@ -212,6 +248,8 @@ exactly. Coefficients, intercepts, decisions, best scores and stored residuals
 use the same Float64 and Float32 spectral tolerances. Named leave-one-out
 cases cover encoded binary, multiclass and multilabel targets, stored
 decisions, ranking and label scorers, and combined sample and class weights.
+Callable parity covers weighted fold and leave-one-out scores that read fitted
+classes and decisions for binary, multiclass and multilabel data.
 
 Explicit-fold classifier parity adds stratified counts, a shuffled KFold,
 materialized time-series splits, a multilabel count using ordinary KFold,

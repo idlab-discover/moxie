@@ -7,7 +7,7 @@ from moxie.linear_model import LinearCV, RidgeCV, RidgeClassifierCV
 from moxie.linear_model._ridge import ScalarOrVector
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
-from callable_scorer import ValidationScorer
+from callable_scorer import ClassifierValidationScorer, ValidationScorer
 
 
 def check[dtype: DType]() raises:
@@ -74,7 +74,9 @@ def check_classifier[dtype: DType]() raises:
     for i in range(8):
         x.unsafe_set(i, Scalar[dtype](i) - 3.5)
         y.unsafe_set(i, Int64(-7 if i < 4 else 3))
-    var pipe = make_pipeline(StandardScaler[dtype](), RidgeClassifierCV[dtype]())
+    var pipe = make_pipeline(
+        StandardScaler[dtype](), RidgeClassifierCV[dtype, DType.int64, ClassifierValidationScorer](),
+    )
     var predicted = pipe.fit(x, y).predict(x)
     assert_equal(predicted.unsafe_get(0), -7)
     assert_equal(predicted.unsafe_get(7), 3)
@@ -98,6 +100,15 @@ def check_classifier[dtype: DType]() raises:
     _ = fresh.set_params(params).fit(x, y)
     assert_equal(fresh.estimator.alpha_, 2.0)
     assert_equal(fresh.estimator.best_score_, 1.0)
+    assert_equal(fresh.score(x, y), 1.0)
+    params.estimator.scoring = None
+    params.estimator.scorer = ClassifierValidationScorer(2, False)
+    _ = fresh.set_params(params).fit(x, y)
+    var callable_clone = clone(fresh)
+    assert_false(callable_clone.__sklearn_is_fitted__())
+    _ = callable_clone.fit(x, y)
+    assert_equal(callable_clone.estimator.best_score_, fresh.estimator.best_score_)
+    assert_true(fresh.estimator.best_score_ > 2)
     assert_equal(fresh.score(x, y), 1.0)
 
 

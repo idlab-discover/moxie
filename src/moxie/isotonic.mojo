@@ -411,9 +411,13 @@ def isotonic_regression[dtype: DType](
     increasing: Bool = True,
 ) raises -> NDArray[dtype]:
     """Fit an ordered dense vector with borrowed sample weights."""
-    return _isotonic_regression_array(
-        y, _vector(sample_weight, "sample_weight"), y_min, y_max, increasing,
+    # SciPy promotes a rank-zero weight to a length-one vector.
+    var weights = (
+        List[Scalar[dtype]]([sample_weight.item()])
+        if sample_weight.ndim == 0
+        else _vector(sample_weight, "sample_weight")
     )
+    return _isotonic_regression_array(y, weights^, y_min, y_max, increasing)
 
 
 def _isotonic_regression_array[dtype: DType](

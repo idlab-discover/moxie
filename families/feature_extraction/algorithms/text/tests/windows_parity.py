@@ -54,10 +54,9 @@ def vectorizer_inputs():
     ]
 
 
-def check_vectorizers(reference):
-    inputs = vectorizer_inputs()
+def check_vectorizers(reference, inputs, stem):
     calls = [f"case_{index}" for index in range(len(inputs))]
-    validate("windows_count_parity", [
+    validate(f"{stem}_count_parity", [
         count.FILE_HELPER,
         count.HEADER,
         *(count.mojo_case(index, reference, train, query, inspect=train + query, **options)
@@ -68,7 +67,7 @@ def check_vectorizers(reference):
         "from moxie.feature_extraction.text import TfidfTransformer",
         "from moxie.base import clone\nfrom moxie.feature_extraction.text import TfidfVectorizer",
     )
-    validate("windows_tfidf_parity", [
+    validate(f"{stem}_tfidf_parity", [
         count.FILE_HELPER,
         tfidf_header,
         *(tfidf.mojo_case(index, vectorizer, train, query, **options)
@@ -81,7 +80,7 @@ def check_vectorizers(reference):
 def main():
     reference = count.reference_text()["CountVectorizer"]
     check_decoding(reference)
-    check_vectorizers(reference)
+    check_vectorizers(reference, vectorizer_inputs(), "windows")
 
 
 if __name__ == "__main__":

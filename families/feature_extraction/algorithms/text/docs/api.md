@@ -120,19 +120,23 @@ explicit big-endian UTF-16 (`"utf-16-be"` or `"utf-16be"`),
 UTF-32 (`"utf-32"` or `"utf32"`),
 explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
 explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
-ASCII (`"ascii"` or `"us-ascii"`), Latin-1
-(`"latin-1"`, `"latin1"`, `"iso-8859-1"` or `"iso8859-1"`), and Windows-1250
-through Windows-1258. Each Windows code page accepts all three name forms,
-such as `"cp1250"`, `"windows-1250"` or `"1250"`.
+ASCII (`"ascii"` or `"us-ascii"`), ISO-8859 parts 1–11 and 13–16, and
+Windows-1250 through Windows-1258. ISO-8859 names include `"iso8859-7"`,
+`"iso-8859-7"` and the CPython 3.14.7 aliases such as `"greek"`, `"thai"`,
+and `"latin-1"` for ISO-8859-1. Each Windows code page accepts three name
+forms, such as `"cp1250"`, `"windows-1250"` or `"1250"`.
 These names are case-insensitive and accept underscores in place of hyphens.
 UTF-8-SIG strips one leading byte-order mark per document. UTF-16 and UTF-32
 use and strip one leading byte-order mark if present. They use native byte
 order otherwise. With an explicit byte order, a leading U+FEFF is kept as text.
 The error modes are `"strict"`, `"ignore"` and `"replace"`. Every byte is valid
-in Latin-1. The Windows code pages follow Microsoft's version 2.01 mappings.
-For each undefined byte, `"strict"` raises at its byte offset, `"ignore"` skips
-it, and `"replace"` emits U+FFFD. Windows-1258 combining marks are preserved
-by decoding. Configured preprocessing still applies afterward.
+in Latin-1. ISO-8859 mappings follow CPython 3.14.7. The Windows code pages
+follow Microsoft's version 2.01 mappings. For each undefined byte,
+`"strict"` raises a Mojo error with its zero-based byte offset,
+`"ignore"` skips it, and `"replace"` emits U+FFFD.
+Windows-1258 combining marks are preserved by decoding. Configured
+preprocessing still applies afterward.
+[CPython codec sources](https://github.com/python/cpython/tree/v3.14.7/Lib/encodings)
 [Microsoft Windows mapping tables](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/)
 Use `decode(Span(bytes))` to decode a single byte sequence. String content
 is already decoded and passes through unchanged.
@@ -378,6 +382,7 @@ After assembling the text consumer as above, run:
 ```sh
 python families/feature_extraction/algorithms/text/tests/count_parity.py
 python families/feature_extraction/algorithms/text/tests/windows_parity.py
+python families/feature_extraction/algorithms/text/tests/iso8859_parity.py
 ```
 
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
@@ -393,6 +398,10 @@ handles. The tables can be regenerated with
 `algorithms/text/tools/generate_windows_codepages.py` using a directory
 containing Microsoft's version 2.01 mapping files `CP1250.TXT` through
 `CP1258.TXT`. [Microsoft Windows mapping tables](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/)
+The ISO-8859 comparator checks every byte and all three error modes for
+each part, all supported aliases, and counts and TF-IDF from bytes, paths
+and open handles. Regenerate those tables with the locked Python and
+`algorithms/text/tools/generate_iso8859.py`.
 The family contract test `tests/test_count_vectorizer.mojo` checks
 refits, typed callbacks, invalid parameters, byte decoding, a strided inverse
 transform and native TF-IDF composition.

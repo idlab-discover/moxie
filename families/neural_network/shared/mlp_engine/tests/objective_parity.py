@@ -80,6 +80,21 @@ def expected_case(reference, hidden, kind, dtype):
         yield reference["_pack"](coefs, biases)
 
 
+def expected_bias_gradients(reference, rows):
+    residuals = np.array([2**53, 1, -(2**53), 1], dtype=np.float64)
+    row = np.arange(rows)
+    delta = residuals[row % 4].reshape(rows, 1)
+    weights = (1 + row % 2).astype(np.float64)
+    X = np.zeros((rows, 1))
+    model = SimpleNamespace(alpha=0, coefs_=[np.zeros((1, 1))])
+    biases = []
+    for deltas, divisor in ((delta, rows), (delta * weights[:, None], weights.sum())):
+        intercept_grads = [None]
+        reference["_compute_loss_grad"](model, 0, divisor, [X], [deltas], [None], intercept_grads)
+        biases.append(intercept_grads[0][0])
+    return biases
+
+
 def main():
     actual = np.fromstring(
         subprocess.check_output([str(ROOT / "builds/objective_dump")], text=True), sep="\n"
@@ -178,12 +193,20 @@ def main():
             actual[offset:offset + 4], ((estimates - targets) * weights[:, None]).ravel(),
         )
         offset += 4
+    for rows in (7, 8, 127, 128, 129, 173):
+        expected = expected_bias_gradients(reference, rows)
+        end = offset + len(expected)
+        np.testing.assert_array_equal(
+            actual[offset:end], expected, err_msg=f"Float64 bias gradient, {rows=}",
+        )
+        offset = end
     assert offset == len(actual)
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
     print("PASS Float32 and Float64 hidden logistic and ReLU edges against pinned sklearn")
     print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")
+    print("PASS 12 single-output Float64 bias gradient reduction cases against pinned sklearn")
 
 
 if __name__ == "__main__":

@@ -302,6 +302,34 @@ def _hidden_derivative[dtype: DType](
             delta.unsafe_set(i, 0)
 
 
+def _sum_contiguous_delta[dtype: DType](
+    delta: NDArray[dtype], start: Int, count: Int,
+) -> Scalar[dtype]:
+    # NumPy 2.5.3 loops_utils.h.src, BSD-3-Clause (shared/random/LICENSES/NumPy.txt).
+    # The eight lanes preserve the reference's addition order within each leaf.
+    if count > 128:
+        var midpoint = (count // 16) * 8
+        return _sum_contiguous_delta(delta, start, midpoint) + _sum_contiguous_delta(
+            delta, start + midpoint, count - midpoint,
+        )
+    var total = Scalar[dtype](-0.0)
+    var offset = 0
+    if count >= 8:
+        var lanes = delta.unsafe_load[width=8](start)
+        var end = count - count % 8
+        offset = 8
+        while offset < end:
+            lanes += delta.unsafe_load[width=8](start + offset)
+            offset += 8
+        total = ((lanes[0] + lanes[1]) + (lanes[2] + lanes[3])) + (
+            (lanes[4] + lanes[5]) + (lanes[6] + lanes[7])
+        )
+    while offset < count:
+        total += delta.unsafe_get(start + offset)
+        offset += 1
+    return total
+
+
 def loss_gradient[dtype: DType, x_origin: ImmOrigin](
     ref[x_origin] X: NDArray[dtype], y: NDArray[dtype],
     params: LayerTensors[dtype], hidden_activation: String,
@@ -378,10 +406,16 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
                 grad.unsafe_set(index, (Float64(numerator) / normalizer).cast[dtype]())
         gradients.coefs[layer] = grad^
 
-        var bias_grad = sum_axis2d(delta, 0)
-        for j in range(bias_grad.size):
-            bias_grad.unsafe_set(j, (Float64(bias_grad.unsafe_get(j)) / normalizer).cast[dtype]())
-        gradients.intercepts[layer] = bias_grad^
+        # A single-output Float64 delta is contiguous along the sample axis,
+        # where NumPy uses pairwise summation.
+        if dtype == DType.float64 and delta.shape[1] == 1:
+            var total = Scalar[dtype](0) + _sum_contiguous_delta(delta, 0, delta.shape[0])
+            gradients.intercepts[layer].unsafe_set(0, total / normalizer.cast[dtype]())
+        else:
+            var bias_grad = sum_axis2d(delta, 0)
+            for j in range(bias_grad.size):
+                bias_grad.unsafe_set(j, (Float64(bias_grad.unsafe_get(j)) / normalizer).cast[dtype]())
+            gradients.intercepts[layer] = bias_grad^
         if layer > 0:
             delta = delta @ transpose(coefs)
             _hidden_derivative(delta, activations[layer - 1], hidden_activation)

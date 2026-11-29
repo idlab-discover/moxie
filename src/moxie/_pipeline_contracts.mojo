@@ -112,6 +112,48 @@ struct NamedPipelineSteps[Parent: PipelineSteps, parent_origin: ImmOrigin](Sized
         return self._parent[].named_step[Step](name)
 
 
+@fieldwise_init
+struct FlatPipelineSteps[Prefix: BaseEstimator, Tail: PipelineSteps, origin: ImmOrigin](Sized):
+    """Ordered, read-only access to the three steps of a right-nested pipeline."""
+
+    comptime StepAt[index: Int] = Self.Prefix if index == 0 or index == -3 else (
+        Self.Tail.Prefix if index == 1 or index == -2 else Self.Tail.Final
+    )
+
+    var _prefix: Pointer[Self.Prefix, origin=Self.origin]
+    var _tail: Pointer[Self.Tail, origin=Self.origin]
+    var _prefix_name: Pointer[String, origin=Self.origin]
+
+    def __len__(self) -> Int:
+        return 3
+
+    def names(self) -> List[String]:
+        """Return the three names in execution order."""
+        return [self._prefix_name[], self._tail[]._step_name(0), self._tail[]._step_name(1)]
+
+    def step[index: Int](self) -> ref[Self.origin] Self.StepAt[index]:
+        """Borrow the step at a compile-time position, with negative indexing."""
+        comptime position = index + 3 if index < 0 else index
+        comptime assert 0 <= position and position < 3, "pipeline step index out of range"
+        comptime if position == 0:
+            return rebind[Pointer[Self.StepAt[index], origin=Self.origin]](self._prefix)[]
+        else:
+            return rebind[Pointer[Self.StepAt[index], origin=Self.origin]](
+                Pointer(to=self._tail[].step[position - 1]())
+            )[]
+
+    def named_step[Step: BaseEstimator](self, name: StringSpan) raises -> ref[Self.origin] Step:
+        """Borrow the last step with the given name, checking its concrete type."""
+        if name == self._tail[]._step_name(0) or name == self._tail[]._step_name(1):
+            return self._tail[].named_step[Step](name)
+        if name != self._prefix_name[]:
+            raise Error(t"KeyError: no pipeline step named '{name}'")
+        comptime if Self.Prefix == Step:
+            return rebind[Pointer[Step, origin=Self.origin]](self._prefix)[]
+        else:
+            raise Error(t"TypeError: pipeline step '{name}' has a different type")
+
+
 comptime _SliceBound[bound: Int] = (
     2 if bound >= 2 else (1 if bound == -1 else (0 if bound < 0 else bound))
 )

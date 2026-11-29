@@ -1,5 +1,5 @@
 """Contracts and parity driver for the three-argument pipeline factories."""
-from std.testing import assert_equal, assert_false, assert_raises
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
 from moxie.decomposition import PCA
 from moxie.decomposition._pca import ComponentCount
@@ -22,11 +22,23 @@ def check[dtype: DType](fixture: Fixture) raises:
     with assert_raises(contains="NotFittedError"):
         _ = pipe.predict(query)
     _ = pipe.fit(X, y)
-    var names = [pipe.transformer_name, pipe.estimator.transformer_name, pipe.estimator.estimator_name]
+    var steps = pipe.flat_steps()
+    var names = steps.names()
+    assert_equal(len(steps), 3)
     print("names", fixture.id, names[0], names[1], names[2])
 
-    ref fitted_pca = pipe.estimator.named_step[PCA[dtype]]("pca")
+    ref fitted_pca = steps.named_step[PCA[dtype]]("pca")
     assert_equal(fitted_pca.components_.value().shape, Shape(2, X.shape[1]))
+    assert_true(Pointer(to=steps.step[1]()) == Pointer(to=fitted_pca))
+    assert_true(Pointer(to=steps.step[-2]()) == Pointer(to=pipe.estimator.transformer))
+    assert_equal(steps.step[-3]().get_n_features_in(), X.shape[1])
+    assert_equal(steps.step[-1]().n_features_in_, 2)
+    with assert_raises(contains="KeyError: no pipeline step named 'tail'"):
+        _ = steps.named_step[PCA[dtype]]("tail")
+    with assert_raises(contains="TypeError: pipeline step 'pca' has a different type"):
+        _ = steps.named_step[StandardScaler[dtype]]("pca")
+    with assert_raises(contains="TypeError: pipeline step 'standardscaler' has a different type"):
+        _ = steps.named_step[PCA[dtype]]("standardscaler")
     var fresh = clone(pipe)
     assert_false(fresh.transformer.__sklearn_is_fitted__())
     assert_false(fresh.estimator.transformer.__sklearn_is_fitted__())
@@ -47,8 +59,12 @@ def check[dtype: DType](fixture: Fixture) raises:
     var duplicate = make_pipeline(
         StandardScaler[dtype](), StandardScaler[dtype](), LinearRegression[dtype](),
     )
-    print("duplicates", fixture.id, duplicate.transformer_name,
-          duplicate.estimator.transformer_name, duplicate.estimator.estimator_name)
+    var duplicate_names = duplicate.flat_steps().names()
+    print("duplicates", fixture.id, duplicate_names[0], duplicate_names[1], duplicate_names[2])
+    var duplicate_steps = duplicate.flat_steps()
+    duplicate.transformer_name = "scale"
+    assert_equal(duplicate_steps.names()[0], "scale")
+    assert_true(Pointer(to=duplicate_steps.named_step[StandardScaler[dtype]]("scale")) == Pointer(to=duplicate.transformer))
 
     var reducer = make_pipeline(
         StandardScaler[dtype](with_std=False), StandardScaler[dtype](with_mean=False),
@@ -60,8 +76,12 @@ def check[dtype: DType](fixture: Fixture) raises:
     assert_equal(training.shape, Shape(X.shape[0], 2))
     var projected = reducer.transform(query)
     assert_equal(projected.shape, Shape(query.shape[0], 2))
-    print("reducer_names", fixture.id, reducer.transformer_name,
-          reducer.estimator.transformer_name, reducer.estimator.estimator_name)
+    var reducer_steps = reducer.flat_steps()
+    var reducer_names = reducer_steps.names()
+    print("reducer_names", fixture.id, reducer_names[0], reducer_names[1], reducer_names[2])
+    assert_equal(reducer_steps.named_step[StandardScaler[dtype]]("standardscaler-1").with_std, False)
+    assert_equal(reducer_steps.named_step[StandardScaler[dtype]]("standardscaler-2").with_mean, False)
+    assert_equal(reducer_steps.step[2]().components_.value().shape, Shape(2, X.shape[1]))
     var features = reducer.get_feature_names_out()
     assert_equal(len(features), 2)
     print("reducer_features", fixture.id, features[0], features[1])

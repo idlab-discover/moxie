@@ -560,7 +560,12 @@ It assigns automatic names across all three arguments and returns a
 `tail` (or `tail-1` if the first step is named `tail`). In the example,
 `pcr.estimator.named_step[PCA[]]("pca")` borrows PCA and
 `params.estimator.transformer.n_components` accesses its typed parameter.
-Step counts, slices and qualified parameter keys follow that nesting.
+Use `pcr.flat_steps()` for a read-only view of the three estimators in execution
+order. `len(steps)` is three, `steps.names()` returns the automatic names, and
+`steps.step[1]()` and `steps.named_step[PCA[]]("pca")` both borrow the fitted
+PCA. Indices are compile-time integers and can be negative. Name lookup takes
+the expected estimator type. The pipeline must outlive the view and any
+borrowed step.
 The [PCR parity test](../../tests/pipeline/three_step_parity.py) compares held-out
 predictions, training scores, a clone refitted with one component, leaf names
 and input feature counts against pinned scikit-learn in Float32 and Float64.
@@ -571,10 +576,11 @@ an unsupervised final estimator. For example,
 returns an `UnsupervisedPipeline[A, UnsupervisedPipeline[B, E]]`. Pass only
 `X` or pass `None` as the target. In this example the scalers are named
 `standardscaler-1` and `standardscaler-2`, and the PCA step is available
-through `pipe.estimator.named_step[PCA[]]("pca")`. Update its typed configuration
-through `params.estimator.estimator.n_components`. Step access and slices
-follow the nested structure. The same parity test checks training and held-out
-projections, inverse transforms, scores and clone refits.
+through `pipe.flat_steps().named_step[PCA[]]("pca")`. Update its typed configuration
+through `params.estimator.estimator.n_components`. The pipeline's immediate step
+access, slices and qualified parameter keys follow the typed nesting. The same
+parity test checks training and held-out projections, inverse transforms, scores
+and clone refits.
 
 Mojo uses fixed-arity overloads because each step has its own static type.
 Other sequences can nest typed pipelines explicitly. Pipeline does not implement

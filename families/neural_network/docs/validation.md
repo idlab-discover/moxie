@@ -27,7 +27,13 @@ compositions.
 The `mlp-incremental` target compiles the public incremental trait and error
 contracts and tests 200 successive estimator snapshots, including updates
 after ordinary fit. It checks the next draw of explicit RNG streams,
-class domains and missing classes, and runs the public comparison below.
+class domains and missing classes. It also compares eight component snapshots
+from routed `MultiOutputClassifier` batches in both feature dtypes. The first
+batch supplies aliased per-output class domains and sample weights. The next
+batch supplies weights and uses the stored domains. The pinned oracle resolves
+the class alias with the Python router and supplies the result through the
+parent's explicit `classes` argument. The public comparison below applies the
+same fitted-state and prediction tolerances to both routes.
 
 Numerical comparisons run original method bodies from local scikit-learn revision
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. They cover six RBM kernel workloads

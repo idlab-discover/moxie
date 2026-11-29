@@ -1144,10 +1144,31 @@ var score = pipe.score(X_query, metadata={"validation_weight": weights.view()})
 `UnsetMetadataPassedError`. Unknown keys raise `TypeError`. The explicit
 `sample_weight` overload bypasses request routing. Fit requests and score
 requests are independent, and a clone preserves both requests.
-With an alias, the pinned scikit-learn `Pipeline.score` rejects its own implicit
-`sample_weight=None`. The typed dictionary carries only the supplied key.
-The parity check exercises the pinned metadata router and terminal scorer for
-aliases.
+The pinned scikit-learn `Pipeline.score` rejects its implicit
+`sample_weight=None` when the final estimator requests a weight alias or
+doesn't accept weights. For those cases the parity check uses the pinned
+metadata router and terminal scorer with the supplied keys.
+
+Use `copy_metadata: Dict[String, Bool]` to route transform copy requests
+during optional-target scoring. Each key follows the prefix's
+`set_transform_request(copy=...)` setting, including prefixes inside nested
+pipelines. The outer call borrows the query immutably, so a first transform
+that needs to mutate its input gets an independent dense copy. Later
+transforms can reuse pipeline-owned intermediates. All metadata keys are
+validated before the first transform.
+
+```mojo
+_ = pipe.transformer.set_transform_request(copy=String("scale_copy"))
+var score = pipe.score(
+    X_query,
+    metadata={"validation_weight": weights.view()},
+    copy_metadata={"scale_copy": False},
+)
+```
+
+Use `copy_metadata` by itself for unweighted scoring, including KernelDensity,
+or combine it with the explicit `sample_weight` keyword where supported. Mojo
+uses separate typed dictionaries for Boolean flags and array weights.
 
 A concrete final-step method beyond these traits is accessible on
 `pipe.estimator`, with input already transformed by the caller.
@@ -1155,12 +1176,12 @@ Configuration-dependent methods retain final-step validation.
 
 The [native scoring contract](../../tests/pipeline/test_pipeline_cluster_score.mojo)
 covers both dtypes, strided weights, invalid shapes, unfitted estimators,
-request settings and clone behavior.
+copy and weight requests, input preservation and clone behavior.
 After assembling `builds/deps`, run the scoped comparison with locked Mojo
 and Python from a scikit-learn build of the pinned checkout.
 
 ```sh
-mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/pipeline -I tests/compose/support \
     tests/pipeline/test_pipeline_cluster_score.mojo -o builds/pipeline_cluster_score
 python tests/pipeline/cluster_score_parity.py builds/pipeline_cluster_score
 ```

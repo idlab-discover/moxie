@@ -300,6 +300,54 @@ emit_names("names_after_failed_fit", model.get_feature_names_out())
         expect(tag, 'reordered', 'feature names must match', 'error')
         expect(tag, 'mixed', 'mixed ColumnTable', 'error')
 
+# Runtime output selection survives clone and refit, including weighted fitting.
+for dt in (np.float32, np.float64):
+    tag = f'std_selected_output_{dt.__name__}'
+    X = np.array([[0, 10], [2, 6], [5, 1], [9, -3]], dtype=dt)
+    query = np.array([[7, 0], [3, 8]], dtype=dt)
+    weights = np.array([1, 3, 2, 4], dtype=dt)
+    names = ['mass', 'height']
+    d.case(tag, f'''
+comptime Array = NDArray[{MOJO[dt]}]
+comptime Table = ColumnTable[{MOJO[dt]}]
+var X = {d.input(X)}
+var query = {d.input(query)}
+var weights = {d.input(weights)}
+var model = StandardScaler[{MOJO[dt]}]()
+var default_result = model.fit_transform_output(X, sample_weight=weights)
+emit("default", default_result[Array])
+_ = model.set_output(transform="table")
+var inferred = model.transform_output(query)
+emit("inferred", inferred[Table].values())
+emit_names("inferred_names", inferred[Table].schema().names)
+var weighted_fit = model.fit_transform_output(X, sample_weight=weights)
+emit("weighted_fit", weighted_fit[Table].values())
+var fresh = clone(model)
+var named_fit = fresh.fit_transform_output(Table(X, ["mass", "height"]))
+emit("named_fit", named_fit[Table].values())
+emit_names("named_fit_names", named_fit[Table].schema().names)
+_ = fresh.set_output(transform="default")
+var reset = fresh.transform_output(Table(query, ["mass", "height"]))
+emit("reset", reset[Array])
+''')
+    ref = P.StandardScaler()
+    expect(tag, 'default', ref.fit_transform(X, sample_weight=weights), dtype=dt)
+    if pd is not None:
+        ref.set_output(transform='pandas')
+    inferred = ref.transform(query)
+    expect(tag, 'inferred', np.asarray(inferred), dtype=dt)
+    expect(tag, 'inferred_names', list(inferred.columns) if pd is not None
+           else list(ref.get_feature_names_out()), 'names')
+    expect(tag, 'weighted_fit', np.asarray(ref.fit_transform(X, sample_weight=weights)), dtype=dt)
+    fresh = clone(ref)
+    named_fit = fresh.fit_transform(pd.DataFrame(X, columns=names) if pd is not None else X)
+    expect(tag, 'named_fit', np.asarray(named_fit), dtype=dt)
+    expect(tag, 'named_fit_names', list(named_fit.columns) if pd is not None
+           else list(fresh.get_feature_names_out(names)), 'names')
+    fresh.set_output(transform='default')
+    expect(tag, 'reset', fresh.transform(pd.DataFrame(query, columns=names)
+                                         if pd is not None else query), dtype=dt)
+
 # Resolve independently named weights at the parent boundary, then fit a clone.
 for dt in (np.float32, np.float64):
     tag = f'std_routed_weights_{dt.__name__}'

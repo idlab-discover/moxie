@@ -83,6 +83,28 @@ Fitting an unnamed matrix generates `x0`, `x1`, and so on. Dense callers can
 also use `fit_named` to supply their own names. A clone starts unfitted.
 The table constructor copies the scaled matrix into owned table storage.
 
+### Runtime output selection
+
+`StandardScaler` implements `ConfigurableTransformOutput`. Select an owned
+native table with `set_output(transform="table")`. The default mode returns an
+owned `NDArray`, and `transform=None` preserves the current setting. An unfitted
+clone retains the setting, as does a refit. `transform_output` and
+`fit_transform_output` return `Variant[NDArray[dtype], ColumnTable[dtype]]`.
+Both methods accept arrays and homogeneous numeric tables. Positional
+`fit_transform_output` also accepts `sample_weight=weights`.
+
+```mojo
+var scaler = StandardScaler()
+var selected = scaler.set_output(transform="table").fit_transform_output(training)
+ref scaled_train = selected[ColumnTable[DType.float64]]
+```
+
+Use `transform` and `fit_transform` for statically typed arrays, or
+`transform_table` and `fit_transform_table` for statically typed tables.
+`"table"` corresponds to sklearn's `"pandas"` mode and requires unique column
+names. The native table uses positional rows. Unsupported output modes raise
+at `set_output`.
+
 ## Sample-weight requests
 
 `StandardScaler.set_fit_request(sample_weight=...)` and

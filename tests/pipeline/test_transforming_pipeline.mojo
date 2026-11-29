@@ -1,5 +1,6 @@
 """Inverse transforms and input feature counts on transformer-only pipelines."""
 from moxie.base import InverseTransformer, UnsupervisedEstimator, clone
+from moxie.frozen import FrozenEstimator
 from moxie.impute import SimpleImputer
 from moxie.metadata_routing import InverseTransformCopyRequestProvider, MetadataRequest
 from moxie.pipeline import TransformerPipeline, make_pipeline
@@ -60,8 +61,10 @@ def check_inverse_copy_arguments() raises:
     outer.set("outer_copy")
     var inner = MetadataRequest["copy"]()
     inner.set("inner_copy")
-    var left = make_pipeline(InverseCopyProbe(outer^), InverseCopyProbe(inner.copy()))
-    var right = make_pipeline(InverseCopyProbe(inner.copy()), InverseCopyProbe(inner^))
+    var prefix = FrozenEstimator(InverseCopyProbe(outer^))
+    var final = FrozenEstimator(InverseCopyProbe(inner.copy()))
+    var left = make_pipeline(prefix^, InverseCopyProbe(inner.copy()))
+    var right = make_pipeline(InverseCopyProbe(inner^), FrozenEstimator(final^))
     var pipe = make_pipeline(left^, right^)
     assert_equal(pipe.inverse_transform(0, metadata={}), 1111)
     assert_equal(pipe.inverse_transform(0, metadata={"outer_copy": False, "inner_copy": True}), 2223)

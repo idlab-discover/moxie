@@ -113,6 +113,24 @@ def main():
         predictions = pipe.predict(np.array([[-2.0], [2.0]]), scaler_copy=False)
         expected["routed_predictions"] = " ".join(map(str, predictions))
 
+        inverse_input = np.array([[0.0], [4.0]])
+        scaler = FitOnlyScaler().set_inverse_transform_request(copy="inverse_copy")
+        scaler.fit(inverse_input)
+        frozen_scaler = Frozen(clone(Frozen(scaler)))
+        inverse_alias = frozen_scaler.get_metadata_routing().inverse_transform.requests["copy"]
+        pipe = reference_pipeline.make_pipeline(FitOnlyScaler(), frozen_scaler).fit(inverse_input)
+        transformed = pipe.transform(inverse_input)
+        in_place = transformed.copy()
+        recovered = pipe.inverse_transform(in_place, **{inverse_alias: False})
+        np.testing.assert_array_equal(recovered, inverse_input)
+        np.testing.assert_array_equal(in_place.ravel(), [-1.0, 1.0])
+        np.testing.assert_array_equal(
+            recovered, pipe.inverse_transform(transformed, **{inverse_alias: True})
+        )
+        np.testing.assert_array_equal(transformed.ravel(), [-1.5, -0.5])
+        expected["inverse_copy_alias"] = inverse_alias
+        expected["inverse_copy_recovered"] = " ".join(map(str, recovered.ravel()))
+
         features = np.array([[1.0], [3.0], [5.0], [7.0]])
         targets = np.array([5.0, 11.0, 17.0, 23.0])
         model = PLSRegression(n_components=1).set_predict_request(copy="predict_copy")
@@ -188,7 +206,7 @@ def main():
         )
     for key in ("prediction", "weighted_score"):
         actual[key] = str(float(actual[key]))
-    for key in ("fit_only_weights", "routed_fit_scaled",
+    for key in ("fit_only_weights", "routed_fit_scaled", "inverse_copy_recovered",
                 "partial_fit_first_counts", "partial_fit_second_counts"):
         actual[key] = " ".join(str(float(value)) for value in actual[key].split())
     assert actual == expected, (actual, expected)

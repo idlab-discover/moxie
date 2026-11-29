@@ -154,6 +154,32 @@ def compare(actual, snapshots, *, expect_end=True):
     return case + 1, worst
 
 
+def compare_poisson_overflow(reference, actual):
+    for dtype in (np.float32, np.float64):
+        X = np.zeros((6, 1), dtype=dtype)
+        y = np.ones(6, dtype=dtype)
+        model = reference.MLPRegressor(
+            loss="poisson", hidden_layer_sizes=(), solver="sgd",
+            alpha=0, max_iter=1, random_state=1,
+        )
+        with warnings.catch_warnings(), np.errstate(over="ignore"):
+            warnings.simplefilter("ignore", reference.ConvergenceWarning)
+            model.fit(X, y)
+            for rows in (1, 2):
+                extreme = np.zeros((rows, 1), dtype=dtype)
+                extreme[0, 0] = -10000
+                assert str(np.isposinf(model.predict(extreme)[0])) == next(actual) == "True"
+                with np.testing.assert_raises_regex(ValueError, "infinity"):
+                    model.score(extreme, y[:rows])
+
+            X[[4, 2], 0] = -10000
+            model.set_params(early_stopping=True, validation_fraction=1 / 3).fit(X, y)
+        assert str(np.isnan(model.validation_scores_[0])) == next(actual) == "True"
+        assert str(np.isneginf(model.best_validation_score_)) == next(actual) == "True"
+    assert next(actual, None) is None
+    print("PASS Poisson overflow in public scores and held-out validation against pinned sklearn")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=FAMILY / "builds/mlp_dump")
@@ -173,9 +199,12 @@ def main():
     ))
     namespace, _, _ = split_oracle["load_reference"]()
     reference.train_test_split = namespace["train_test_split"]
-    count, worst = compare(actual, fitted_snapshots(reference, early_stopping=True))
+    count, worst = compare(
+        actual, fitted_snapshots(reference, early_stopping=True), expect_end=False,
+    )
     print(f"PASS {count} public MLP validation-stopping fits against pinned sklearn")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
+    compare_poisson_overflow(reference, actual)
 
 
 if __name__ == "__main__":

@@ -59,6 +59,10 @@ or `predict_proba[DType.float64](X)` and `predict_log_proba[DType.float64](X)`
 for probabilities to retain L-BFGS output precision.
 Class selection uses the native solver precision
 before rounding. SGD and Adam coefficients retain the input dtype.
+MLPRegressor's public `score` raises a Mojo `Error` with a `ValueError` prefix
+if a prediction is nonfinite. For example, a Poisson prediction can overflow
+even for finite features. Early stopping records a NaN validation score for
+such an epoch, and that epoch cannot replace the best checkpoint.
 
 - `hidden_layer_sizes` is a `List[Int]`. An empty list selects a network with no
   hidden layer. `batch_size=None` means automatic batch sizing.

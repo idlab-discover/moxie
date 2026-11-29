@@ -348,7 +348,9 @@ def _regression_validation_score[dtype: DType](
     var weight_ptr: Optional[ImmPointer[NDArray[dtype], origin_of(weights._value)]] = None
     if weights:
         weight_ptr = Pointer(to=weights.value())
-    return _regression_score(y, _as_float64(prediction), weights, weight_ptr)
+    return _regression_score(
+        y, _as_float64(prediction), weights, weight_ptr, validation=True,
+    )
 
 
 def _indicator_value[dtype: DType](y: NDArray[dtype], row: Int, column: Int) raises -> Scalar[dtype]:
@@ -454,6 +456,7 @@ def _regression_score[dtype: DType, weight_origin: ImmOrigin](
     y: NDArray[dtype], prediction: NDArray[DType.float64],
     weights: Optional[NDArray[dtype]],
     weight_ptr: Optional[ImmPointer[NDArray[dtype], weight_origin]],
+    *, validation: Bool = False,
 ) raises -> Float64:
     var rows = prediction.shape[0]
     var outputs = prediction.shape[1]
@@ -461,12 +464,14 @@ def _regression_score[dtype: DType, weight_origin: ImmOrigin](
     if target.shape[1] != outputs:
         raise Error("ValueError: y and predictions must have the same output width")
     var mass = _weight_sum(weight_ptr, rows)
-    if rows < 2:
-        return nan[DType.float64]()
     # A fitted Poisson model can overflow at inference even for finite inputs.
     for i in range(prediction.size):
         if not isfinite(prediction.unsafe_get(i)):
-            return nan[DType.float64]()
+            if validation:
+                return nan[DType.float64]()
+            raise Error("ValueError: expected finite predictions for R2 scoring")
+    if rows < 2:
+        return nan[DType.float64]()
     var score: Float64 = 0
     for output in range(outputs):
         var mean: Float64 = 0

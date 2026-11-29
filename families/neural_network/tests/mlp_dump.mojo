@@ -1,6 +1,8 @@
 """Public estimator fixtures for mlp_parity.py."""
 
-from numojo import NDArray, Shape, zeros
+from numojo import NDArray, Shape, ones, zeros
+from std.math import inf, isnan
+from std.testing import assert_raises
 from moxie.neural_network import MLPClassifier, MLPRegressor
 from moxie.warnings import FitWarning
 
@@ -147,9 +149,33 @@ def run_cases[dtype: DType](warm_start: Bool, early_stopping: Bool = False) rais
                         emit(reg.predict[DType.float64](X))
 
 
+def dump_poisson_overflow[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(6, 1))
+    var y = ones[dtype](Shape(6))
+    var model = MLPRegressor[dtype](
+        "poisson", [], solver="sgd", alpha=0, max_iter=1, random_state=1,
+    )
+    _ = model.fit(X, y)
+    for rows in [1, 2]:
+        var extreme = zeros[dtype](Shape(rows, 1))
+        extreme.unsafe_set(0, -10000)
+        print(model.predict(extreme).unsafe_get(0) == inf[dtype]())
+        with assert_raises(contains="expected finite predictions for R2 scoring"):
+            _ = model.score(extreme, ones[dtype](Shape(rows)))
+
+    # Seed 1 puts rows 4 and 2 in the validation set after initialization.
+    X.unsafe_set(4, -10000)
+    X.unsafe_set(2, -10000)
+    _ = model.set_params(early_stopping=True, validation_fraction=1.0 / 3).fit(X, y)
+    print(isnan(model.validation_scores_().value()[0]))
+    print(model.best_validation_score_().value() == -inf[DType.float64]())
+
+
 def main() raises:
     for warm_start in [False, True]:
         run_cases[DType.float32](warm_start)
         run_cases[DType.float64](warm_start)
     run_cases[DType.float32](False, early_stopping=True)
     run_cases[DType.float64](False, early_stopping=True)
+    dump_poisson_overflow[DType.float32]()
+    dump_poisson_overflow[DType.float64]()

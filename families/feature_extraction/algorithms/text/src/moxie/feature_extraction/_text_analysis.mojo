@@ -21,6 +21,11 @@ from moxie.feature_extraction._unicode_data import (
     WHITESPACE_RANGES,
     WORD_RANGES,
 )
+from moxie.feature_extraction._unicode_names import (
+    DERIVED_NAME_RANGES,
+    HANGUL_NAMES,
+    UNICODE_NAMES,
+)
 from moxie.feature_extraction._windows_codepages import windows_codepage_extensions
 
 comptime DEFAULT_TOKEN_PATTERN = "(?u)\\b\\w\\w+\\b"
@@ -567,23 +572,119 @@ def _take_position_assertion(
     return _TokenStep.DOCUMENT_END
 
 
+def _hex_digit(byte: Int) -> Int:
+    if ord("0") <= byte <= ord("9"):
+        return byte - ord("0")
+    if ord("a") <= byte <= ord("f"):
+        return byte - ord("a") + 10
+    if ord("A") <= byte <= ord("F"):
+        return byte - ord("A") + 10
+    return -1
+
+
 def _hex_escape(bytes: Span[UInt8, _], mut i: Int, width: Int) raises -> Int:
     var cp = 0
     for _ in range(width):
-        var byte = _pattern_byte(bytes, i)
-        var digit: Int
-        if ord("0") <= byte <= ord("9"):
-            digit = byte - ord("0")
-        elif ord("a") <= byte <= ord("f"):
-            digit = byte - ord("a") + 10
-        elif ord("A") <= byte <= ord("F"):
-            digit = byte - ord("A") + 10
-        else:
+        var digit = _hex_digit(_pattern_byte(bytes, i))
+        if digit < 0:
             raise Error("ValueError: incomplete hexadecimal escape in token_pattern")
         cp = 16 * cp + digit
         i += 1
     if cp > 0x10FFFF:
         raise Error("ValueError: Unicode escape out of range in token_pattern")
+    return cp
+
+
+def _name_record_separator(byte: Int) -> Bool:
+    return byte == ord("|") or byte == ord("\n")
+
+
+def _find_unicode_name(name: StringSpan, table: StaticString) -> Int:
+    var key = name.as_bytes()
+    var data = table.as_bytes()
+    var left = 0
+    var right = len(data)
+    while left < right:
+        var start = left + (right - left) // 2
+        # Step over a separator at the midpoint by searching backward to the
+        # record it terminates. Both bounds are already record boundaries.
+        while start > left and not _name_record_separator(Int(data[start - 1])):
+            start -= 1
+        var end = start
+        while end < right and not _name_record_separator(Int(data[end])):
+            end += 1
+        var name_end = end - 6
+        var width = name_end - start
+        var comparison = len(key) - width
+        for j in range(min(len(key), width)):
+            if key[j] != data[start + j]:
+                comparison = Int(key[j]) - Int(data[start + j])
+                break
+        if comparison == 0:
+            return _read_codepoint(data[name_end:end], 0)
+        if comparison < 0:
+            right = start
+        else:
+            left = end + 1
+    return -1
+
+
+def _derived_name_codepoint(suffix: StringSpan, ranges: StaticString) -> Int:
+    var bytes = suffix.as_bytes()
+    if not 4 <= len(bytes) <= 6 or Int(bytes[0]) == ord("0"):
+        return -1
+    var cp = 0
+    for byte in bytes:
+        var digit = _hex_digit(Int(byte))
+        if digit < 0:
+            return -1
+        cp = 16 * cp + digit
+    return cp if _in_ranges(ranges, cp) else -1
+
+
+def _unicode_name_codepoint(raw_name: StringSpan) raises -> Int:
+    # Unicode names use ASCII. Fold only its lowercase letters, preserving
+    # spaces and hyphens as part of the name.
+    if raw_name.byte_length() > 256:
+        return -1
+    var bytes = List[UInt8](capacity=raw_name.byte_length())
+    for byte in raw_name.as_bytes():
+        if byte >= 128:
+            return -1
+        if ord("a") <= Int(byte) <= ord("z"):
+            bytes.append(byte - 32)
+        else:
+            bytes.append(byte)
+    var name = String(from_utf8=Span(bytes))
+    comptime hangul_prefix = "HANGUL SYLLABLE "
+    if name.startswith(hangul_prefix):
+        return _find_unicode_name(name[byte=hangul_prefix.byte_length():name.byte_length()], HANGUL_NAMES)
+    comptime for index in range(len(DERIVED_NAME_RANGES)):
+        comptime prefix, ranges = DERIVED_NAME_RANGES[index]
+        if name.startswith(prefix):
+            var cp = _derived_name_codepoint(name[byte=prefix.byte_length():name.byte_length()], ranges)
+            if cp >= 0:
+                return cp
+    return _find_unicode_name(name[byte=0:name.byte_length()], UNICODE_NAMES)
+
+
+def _named_escape(pattern: String, mut i: Int) raises -> Int:
+    var bytes = pattern.as_bytes()
+    if _pattern_byte(bytes, i) != ord("{"):
+        raise Error("ValueError: missing { after Unicode name escape in token_pattern")
+    i += 1
+    var start = i
+    while i < len(bytes) and Int(bytes[i]) != ord("}"):
+        i += 1
+    if i == len(bytes):
+        raise Error("ValueError: unterminated Unicode name escape in token_pattern")
+    if i == start:
+        raise Error("ValueError: empty Unicode name escape in token_pattern")
+    var name = pattern[byte=start:i]
+    var cp = _unicode_name_codepoint(name)
+    if cp < 0:
+        raise Error(String("ValueError: undefined character name in token_pattern: ", name))
+    i += 1
     return cp
 
 
@@ -615,6 +716,8 @@ def _escaped_literal(pattern: String, mut i: Int, in_class: Bool) raises -> Int:
         return _hex_escape(bytes, i, 4)
     if quoted == ord("U"):
         return _hex_escape(bytes, i, 8)
+    if quoted == ord("N"):
+        return _named_escape(pattern, i)
 
     if _is_octal_digit(quoted) and (
         in_class or quoted == ord("0") or

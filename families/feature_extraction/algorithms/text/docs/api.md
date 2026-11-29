@@ -305,7 +305,14 @@ including as range endpoints. Octal escapes take up to three digits and
 represent values through `\377`. Outside a class, an octal escape starts with
 zero or contains exactly three octal digits. Inside a class, `\b` matches a
 backspace. For example, the Mojo string `"[\\u00E9-\\u00EB]+"` matches runs
-of é, ê, and ë. Named Unicode escapes and backreferences raise.
+of é, ê, and ë. A named escape matches a Unicode character by its Unicode
+16.0 name or formal alias. For example, the Mojo string `"\\\\N{EM DASH}+"`
+matches runs of em dashes. Names are case-insensitive.
+Named escapes also work inside bracket classes and as range endpoints.
+Spaces and hyphens within names are significant. Unknown names, malformed
+escapes, and named sequences of multiple code points raise a Mojo `Error`
+with a `ValueError` prefix. The name data is compiled into the package.
+Backreferences raise.
 The default tokenizer scans code points directly. Custom patterns use
 scratch storage proportional to the document's code-point count at each
 level of nesting in alternations, lookarounds, atomic groups, or quantified
@@ -414,6 +421,16 @@ The Shift_JIS and CP932 comparator checks every single byte and byte pair,
 seeded longer sequences, all three error modes, codec aliases, and both
 vectorizers with bytes, filenames and open handles. Regenerate the tables with
 the locked Python and `algorithms/text/tools/generate_shift_jis.py`.
+Run `algorithms/text/tests/named_escape_parity.py` with the text child's
+`tools` directory on `PYTHONPATH` and the Unicode 16.0.0
+`NameAliases.txt` and `DerivedName.txt` paths as positional arguments.
+It checks canonical names, formal aliases, derived names, invalid patterns,
+and both vectorizers. The same inputs in the same order, followed by the
+output path, regenerate `_unicode_names.mojo` with
+`algorithms/text/tools/generate_unicode_names.py` using the locked Python.
+The files come from the Unicode Character Database.
+[Name aliases](https://www.unicode.org/Public/16.0.0/ucd/NameAliases.txt)
+[Derived names](https://www.unicode.org/Public/16.0.0/ucd/extracted/DerivedName.txt)
 The family contract test `tests/test_count_vectorizer.mojo` checks
 refits, typed callbacks, invalid parameters, byte decoding, a strided inverse
 transform and native TF-IDF composition.

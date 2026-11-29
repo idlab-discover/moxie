@@ -582,9 +582,15 @@ def test_literal_pattern_escapes() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
     with assert_raises(contains="Unicode escape out of range"):
         _ = CountVectorizer(token_pattern="\\U00110000").build_tokenizer()
-    for pattern in ["a\\", "(a)\\1", "[\\8]", "\\N{EM DASH}"]:
+    for pattern in ["a\\", "(a)\\1", "[\\8]"]:
         with assert_raises(contains="unsupported word token_pattern escape"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+    var named = CountVectorizer(
+        token_pattern="(?x)[\\N{latin small letter e with acute}-\\N{LATIN SMALL LETTER E WITH DIAERESIS}]+",
+    )
+    _ = named.fit(docs)
+    assert_equal(named.get_feature_names_out(), ["éé", "êé", "ë"])
+    assert_equal(clone(named).build_tokenizer()(docs[0]), ["éé", "ë", "êé"])
 
 
 def test_bracket_class_snapshots_and_validation() raises:

@@ -317,8 +317,26 @@ def test_fixed_token_group_repetition() raises:
     assert_equal(len(impossible("abab")), 0)
     var stationary = CountVectorizer(token_pattern="(?:()){4294967294}").build_tokenizer()
     assert_equal(stationary("é"), ["", ""])
-    for pattern in ["(?:ab){2,3}", "(?:ab){4294967295}", "(a){2}(b)"]:
+    for pattern in ["(?:ab){4294967295}", "(a){2}(b)"]:
         with assert_raises():
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
+def test_bounded_group_repetition() raises:
+    var model = CountVectorizer(token_pattern="(a|é){2,4}")
+    var greedy = model.build_tokenizer()
+    assert_equal(greedy("aéaaab"), ["a"])
+    var params = model.get_params()
+    params.token_pattern = String("(a|é){2,4}?")
+    _ = model.set_params(params)
+    assert_equal(clone(model).build_tokenizer()("aéaaab"), ["é", "a"])
+    assert_equal(greedy("aéaaab"), ["a"])
+
+    for pattern in ["(ab){4,2}", "(?:é){2,4294967295}", "(?:a){2,4}??"]:
+        with assert_raises():
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+    for pattern in ["(?:a?){2,4}", "(?:a|){0,3}", "(?:a){2,}"]:
+        with assert_raises(contains="unsupported word token_pattern group repetition"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
@@ -593,6 +611,7 @@ def main() raises:
     test_grouped_token_alternation()
     test_optional_token_groups()
     test_fixed_token_group_repetition()
+    test_bounded_group_repetition()
     test_verbose_token_patterns()
     test_scoped_token_pattern_flags()
     test_position_assertions()

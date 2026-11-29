@@ -454,7 +454,7 @@ struct _TokenStep(Copyable, Movable):
     comptime END_OR_FINAL_NEWLINE = 8
     comptime LINE_START = 9
     comptime LINE_END = 10
-    comptime FIXED_GROUP_REPEAT = 11
+    comptime GROUP_REPEAT = 11
 
     var kind: Int
     var characters: _BracketClass
@@ -696,11 +696,13 @@ def _take_scoped_flags(bytes: Span[UInt8, _], mut i: Int, inherited: UInt8) rais
 def _parse_token_group(
     pattern: String, mut i: Int, mut steps: List[_TokenStep], mut has_capture: Bool,
     flags: UInt8, *, require_close: Bool,
-) raises:
+) raises -> Bool:
     var bytes = pattern.as_bytes()
     var verbose = (flags & _PATTERN_VERBOSE) != 0
     var ascii_only = (flags & _PATTERN_ASCII) != 0
     var branch_offsets: List[Int] = [len(steps)]
+    var branch_consumes = False
+    var all_branches_consume = True
     while True:
         _skip_pattern_trivia(bytes, i, verbose)
         if i >= len(bytes):
@@ -719,18 +721,20 @@ def _parse_token_group(
                 steps.append(_TokenStep(_TokenStep.CAPTURE_START, empty^))
             else:
                 group_flags = _take_scoped_flags(bytes, i, flags)
-            _parse_token_group(
+            var group_consumes = _parse_token_group(
                 pattern, i, steps, has_capture, group_flags, require_close=True,
             )
             if capture:
                 steps.append(_TokenStep(_TokenStep.CAPTURE_END, _BracketClass(False)))
             var bounds = _take_quantifier(pattern, i, verbose)
-            if bounds[1] > 1 and bounds[0] != bounds[1]:
-                raise Error("NotImplementedError: unsupported word token_pattern group repetition")
-            if bounds[0] > 1:
+            var minimum, maximum, lazy = bounds
+            branch_consumes |= minimum > 0 and group_consumes
+            if maximum > 1:
+                if minimum != maximum and (maximum == Int.MAX or not group_consumes):
+                    raise Error("NotImplementedError: unsupported word token_pattern group repetition")
                 steps.append(_TokenStep(
-                    _TokenStep.FIXED_GROUP_REPEAT, _BracketClass(False),
-                    minimum=bounds[0], maximum=bounds[1], branch_offsets=[group_start],
+                    _TokenStep.GROUP_REPEAT, _BracketClass(False),
+                    minimum, maximum, lazy, branch_offsets=[group_start],
                 ))
             elif bounds[1] == 0:
                 while len(steps) > group_start:
@@ -749,6 +753,8 @@ def _parse_token_group(
             break
         elif byte == ord("|"):
             branch_offsets.append(len(steps))
+            all_branches_consume &= branch_consumes
+            branch_consumes = False
             i += 1
         else:
             var assertion = _take_position_assertion(
@@ -775,6 +781,7 @@ def _parse_token_group(
                 empty.add_range(literal, literal)
                 characters = empty^
             var bounds = _take_quantifier(pattern, i, verbose)
+            branch_consumes |= bounds[0] > 0
             steps.append(_TokenStep(
                 _TokenStep.REPEAT, characters^, bounds[0], bounds[1], bounds[2],
                 ascii_only=ascii_only,
@@ -790,6 +797,7 @@ def _parse_token_group(
         steps.append(_TokenStep(
             _TokenStep.ALTERNATIVES, _BracketClass(False), branch_offsets=branch_offsets^,
         ))
+    return all_branches_consume and branch_consumes
 
 
 struct _TokenMatch(ImplicitlyCopyable, Equatable):
@@ -869,8 +877,36 @@ def _match_token_steps(
     while k > start_step:
         k -= 1
         ref step = steps[k]
-        if step.kind == _TokenStep.FIXED_GROUP_REPEAT:
+        if step.kind == _TokenStep.GROUP_REPEAT:
             var group_start = step.branch_offsets[0]
+            if step.minimum != step.maximum:
+                # Variable ranges here consume at least one code point per
+                # iteration. Counts above the document length cannot match.
+                if step.minimum > end:
+                    for i in range(end + 1):
+                        suffix[i] = _TokenChoices()
+                    k = group_start
+                    continue
+                var continuation = suffix.copy()
+                for _ in range(min(step.maximum, end) - step.minimum):
+                    var previous = suffix.copy()
+                    _match_token_steps(
+                        steps, group_start, k, codepoints, boundaries,
+                        suffix, current, reachable,
+                    )
+                    # A greedy repeat tries the body first. A lazy repeat
+                    # tries the continuation before any further iterations.
+                    for i in range(end + 1):
+                        var body = suffix[i]
+                        var stop = continuation[i]
+                        var preferred = stop if step.lazy else body
+                        var fallback = body if step.lazy else stop
+                        suffix[i] = _TokenChoices(
+                            preferred.first if preferred.first.end >= 0 else fallback.first,
+                            preferred.nonempty if preferred.nonempty.end >= 0 else fallback.nonempty,
+                        )
+                    if suffix == previous:
+                        break
             # Each pass prepends one required iteration to the continuation.
             # An identical table is a fixed point, even for a nullable body.
             for _ in range(step.minimum):
@@ -1021,7 +1057,7 @@ struct DocumentTokenizer(Copyable, Movable):
         if (flags & _PATTERN_CHARACTER_MODES) == _PATTERN_CHARACTER_MODES:
             raise Error("ValueError: token_pattern flags 'a' and 'u' are incompatible")
         var steps = List[_TokenStep]()
-        _parse_token_group(
+        _ = _parse_token_group(
             pattern, start, steps, self._has_capture, flags, require_close=False,
         )
         self._steps = steps^

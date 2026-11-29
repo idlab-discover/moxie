@@ -421,39 +421,10 @@ def _repetition_bound(digits: Span[UInt8, _]) raises -> Int:
     var count = 0
     for byte in digits:
         var digit = Int(byte) - 48
-        if not 0 <= digit <= 9:
-            raise Error("ValueError: token_pattern repetition must use decimal digits")
         if count > (max_repeat - digit) // 10:
             raise Error("ValueError: token_pattern repetition is too large")
         count = 10 * count + digit
     return count
-
-
-def _pattern_quantifier(quantifier: StringSpan) raises -> Tuple[Int, Int]:
-    if quantifier == "":
-        return (1, 1)
-    if quantifier == "+":
-        return (1, Int.MAX)
-    if quantifier == "?":
-        return (0, 1)
-    if quantifier == "*":
-        return (0, Int.MAX)
-    if quantifier.startswith("{") and quantifier.endswith("}"):
-        var repetition = quantifier[byte=1:quantifier.byte_length() - 1]
-        var bounds = repetition.split(",")
-        if len(bounds) == 1:
-            if bounds[0].byte_length() != 0:
-                var lower = _repetition_bound(bounds[0].as_bytes())
-                return (lower, lower)
-        elif len(bounds) == 2:
-            var lower = _repetition_bound(bounds[0].as_bytes())
-            if bounds[1].byte_length() == 0:
-                return (lower, Int.MAX)
-            var upper = _repetition_bound(bounds[1].as_bytes())
-            if upper < lower:
-                raise Error("ValueError: token_pattern repetition bounds are reversed")
-            return (lower, upper)
-    raise Error("NotImplementedError: unsupported word token_pattern")
 
 
 def _category_escape(bytes: Span[UInt8, _], i: Int) -> Optional[Int]:
@@ -557,6 +528,33 @@ struct _TokenStep(Copyable, Movable):
 
 def _pattern_byte(bytes: Span[UInt8, _], i: Int) -> Int:
     return Int(bytes[i]) if i < len(bytes) else -1
+
+
+def _take_braced_quantifier(
+    bytes: Span[UInt8, _], mut i: Int,
+) raises -> Optional[Tuple[Int, Int]]:
+    var lower_start = i + 1
+    var lower_end = lower_start
+    while ord("0") <= _pattern_byte(bytes, lower_end) <= ord("9"):
+        lower_end += 1
+    var comma = _pattern_byte(bytes, lower_end) == ord(",")
+    var stop = lower_end
+    if comma:
+        stop += 1
+        while ord("0") <= _pattern_byte(bytes, stop) <= ord("9"):
+            stop += 1
+    # Leave a literal brace for the atom parser. Interpret the bounds only
+    # after recognizing the entire quantifier, even if the digits overflow.
+    if _pattern_byte(bytes, stop) != ord("}") or (not comma and stop == lower_start):
+        return None
+    var lower = _repetition_bound(bytes[lower_start:lower_end])
+    var upper = lower
+    if comma:
+        upper = Int.MAX if stop == lower_end + 1 else _repetition_bound(bytes[lower_end + 1:stop])
+        if upper < lower:
+            raise Error("ValueError: token_pattern repetition bounds are reversed")
+    i = stop + 1
+    return (lower, upper)
 
 
 def _take_position_assertion(
@@ -762,9 +760,9 @@ def _literal_character(pattern: String, mut i: Int, *, in_class: Bool = False) r
     var byte = _pattern_byte(pattern.as_bytes(), i)
     if byte == ord("\\"):
         return _escaped_literal(pattern, i, in_class)
-    if byte >= 0 and byte != ord("[") and (in_class or byte not in (
+    if byte >= 0 and (in_class or byte not in (
         ord("."), ord("^"), ord("$"), ord("*"), ord("+"), ord("?"),
-        ord("{"), ord("}"), ord("("), ord(")"), ord("|"),
+        ord("["), ord("("), ord(")"), ord("|"),
     )):
         for scalar in pattern[byte=i:pattern.byte_length()].codepoints():
             var cp = Int(scalar)
@@ -803,23 +801,24 @@ def _skip_pattern_trivia(bytes: Span[UInt8, _], mut i: Int, verbose: Bool) raise
 
 
 def _take_quantifier(
-    pattern: String, mut i: Int, verbose: Bool,
+    bytes: Span[UInt8, _], mut i: Int, verbose: Bool,
 ) raises -> Tuple[Int, Int, Bool, Bool]:
-    var bytes = pattern.as_bytes()
     _skip_pattern_trivia(bytes, i, verbose)
-    var start = i
     var byte = _pattern_byte(bytes, i)
+    var minimum = 1
+    var maximum = Int.MAX
     if byte == ord("{"):
+        minimum, maximum = _take_braced_quantifier(bytes, i).or_else((1, 1))
+    elif byte == ord("+"):
         i += 1
-        while i < len(bytes) and Int(bytes[i]) != ord("}"):
-            i += 1
-        if i == len(bytes):
-            raise Error("NotImplementedError: unsupported word token_pattern")
+    elif byte == ord("*") or byte == ord("?"):
         i += 1
-    elif byte in (ord("+"), ord("*"), ord("?")):
-        i += 1
-    var minimum, maximum = _pattern_quantifier(pattern[byte=start:i])
-    var modifier = _pattern_byte(bytes, i) if i > start else -1
+        minimum = 0
+        if byte == ord("?"):
+            maximum = 1
+    else:
+        return (1, 1, False, False)
+    var modifier = _pattern_byte(bytes, i)
     var lazy = modifier == ord("?")
     var possessive = modifier == ord("+")
     i += Int(lazy or possessive)
@@ -987,7 +986,7 @@ def _parse_token_group(
                 steps.append(_TokenStep(
                     _TokenStep.ATOMIC_GROUP, _BracketClass(False), branch_offsets=[group_start],
                 ))
-            var bounds = _take_quantifier(pattern, i, verbose)
+            var bounds = _take_quantifier(bytes, i, verbose)
             var minimum, maximum, lazy, possessive = bounds
             branch_consumes |= minimum > 0 and group_consumes
             branch_width = _extend_pattern_width(branch_width, group_width, minimum, maximum)
@@ -1047,10 +1046,12 @@ def _parse_token_group(
                 characters = empty^
                 i += 2
             else:
+                if byte == ord("{") and _take_braced_quantifier(bytes, i):
+                    raise Error("ValueError: nothing to repeat or multiple repeat in token_pattern")
                 var literal = _literal_character(pattern, i)
                 empty.add_pattern_range(literal, literal, flags)
                 characters = empty^
-            var bounds = _take_quantifier(pattern, i, verbose)
+            var bounds = _take_quantifier(bytes, i, verbose)
             branch_consumes |= bounds[0] > 0
             branch_width = _extend_pattern_width(branch_width, 1, bounds[0], bounds[1])
             steps.append(_TokenStep(

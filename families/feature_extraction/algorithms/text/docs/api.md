@@ -243,8 +243,8 @@ word character mode. These assertions consume no characters and cannot be
 quantified. Only the flags described above are accepted.
 
 Quantify a literal, wildcard, category or bracket class with `+`, `?`, `*`,
-`{n}`, `{n,}`, `{n,m}`, `{,m}` or `{,}`. Bounds are decimal integers from zero
-through 4,294,967,294, and lengths count code points. Append `?` to make a
+`{n}`, `{n,}`, `{n,m}`, `{,m}` or `{,}`. Bounds use ASCII digits and range
+from zero through 4,294,967,294. Lengths count code points. Append `?` to make a
 quantifier lazy. Greedy quantifiers try longer matches first and lazy
 quantifiers try shorter ones first. Both can adjust their length to match the
 rest of the pattern. With `"\\b(\\w{2,4})"`, the tokenizer extracts `"abcd"`
@@ -252,6 +252,11 @@ from `"abcdef"`. A trailing boundary alone selects `"cdef"`. Matches
 start at the earliest viable position and never overlap. After an empty
 match, the tokenizer can still return a nonempty match at the same position.
 For example, `"\\w*?"` produces `["", "a", "", "b", ""]` on `"ab"`.
+
+Braces outside a recognized quantifier are literal. For example, `\w+{}`
+matches a word followed by `{}`, and `a{2` matches the literal text
+`a{2`. A complete quantifier with reversed or oversized bounds raises
+a Mojo `Error`, as does a complete quantifier with no repeatable atom.
 
 Join whole-pattern alternatives with `|`, as in `[a-z]+|[0-9]+`.
 At each start position, the first matching branch in written order wins.
@@ -357,9 +362,11 @@ A bracket class can contain ranges and take a quantifier, as in
 `[A-Za-zé]+`, `[β-δ]{2,4}` or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending
 code-point order, and an initial `^` to negate the class.
 Use a backslash in the regex to quote
-any of `\`, `[`, `]`, `^` and `-`. A `]` is also literal as the first class
-member, and a `-` can appear at either edge. Quantifiers,
-including lazy quantifiers, and the optional capture apply as above.
+any of `\`, `[`, `]`, `^` and `-`. An unescaped `[` is a literal class
+member or range endpoint. A `]` is also literal as the first class member,
+and a `-` can appear at either edge. Possible nested sets and set operators
+follow the ordinary class rules silently, omitting Python's `FutureWarning`.
+Quantifiers, including lazy quantifiers, and the optional capture apply as above.
 With any class, `\\b` tests the adjacent word characters under
 `(?u)` or `(?a)`. The flag leaves literal class membership the same. For
 example, `(?a)[é]+` matches `é`, and `(?a)\\b[é]+\\b` finds no match in
@@ -426,6 +433,7 @@ After assembling the text consumer as above, run:
 
 ```sh
 python families/feature_extraction/algorithms/text/tests/count_parity.py
+python families/feature_extraction/algorithms/text/tests/literal_pattern_parity.py
 python families/feature_extraction/algorithms/text/tests/named_capture_parity.py
 python families/feature_extraction/algorithms/text/tests/windows_parity.py
 python families/feature_extraction/algorithms/text/tests/iso8859_parity.py
@@ -442,6 +450,9 @@ lazy and possessive repetitions, case-insensitive matching, wildcard and line
 modes, zero-length matches, stop words and n-grams. It checks both accent
 helpers across all Unicode scalar values and mixed combining sequences.
 The count comparator also checks all 256 Latin-1 byte values.
+The literal pattern comparator checks brace quantifiers, literal braces,
+unescaped opening brackets, and invalid repeats through the tokenizer and
+compares both vectorizers with those punctuation patterns.
 The named capture comparator checks Unicode identifiers, invalid names,
 captures in repeated groups and assertions, and both vectorizers with string
 and byte content, filenames, and open handles. Regenerate the identifier

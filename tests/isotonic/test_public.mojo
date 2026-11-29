@@ -1,5 +1,6 @@
 """Public exports and fluent contracts, also compiled outside the repository."""
 from numojo import NDArrayStrides, Shape, array, zeros
+from std.math import isnan
 from std.testing import assert_equal, assert_false, assert_true, assert_raises
 from moxie.base import RegressorMixin, WeightedSupervisedEstimator, clone, get_tags
 from moxie.isotonic import IsotonicRegression, isotonic_regression, check_increasing
@@ -199,6 +200,38 @@ def exercise_output[dtype: DType]() raises:
     assert_equal(table.values().tolist(), expected)
 
 
+def exercise_interpolator_shape[dtype: DType]() raises:
+    var model = IsotonicRegression[dtype](out_of_bounds="clip")
+    var x: List[Scalar[dtype]] = [0, 2]
+    var y: List[Scalar[dtype]] = [1, 5]
+    var buffer: List[Scalar[dtype]] = [0, 99, 1, 99, 2, 99, 3]
+    var backing = array(buffer, [7])
+    var queries = backing.view_with_layout(Shape(2, 2), NDArrayStrides(-4, 2), 4)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.f_(queries)
+    _ = model.fit(x, y)
+    var prediction = model.f_(queries)
+    assert_equal(prediction.shape.tolist(), [2, 2])
+    assert_equal(prediction.item(0, 0), 5)
+    assert_true(isnan(prediction.item(0, 1)))
+    assert_equal(prediction.item(1, 0), 1)
+    assert_equal(prediction.item(1, 1), 3)
+    assert_equal(backing.tolist(), buffer)
+    backing.unsafe_set(0, 2)
+    assert_equal(prediction.item(1, 0), 1)
+    with assert_raises(contains="1 feature"):
+        _ = model.predict(queries)
+    var single: List[Scalar[dtype]] = [0]
+    _ = model.fit(single, single)
+    var column = array(x, [2, 1])
+    with assert_raises(contains="single-knot interpolator requires a 1d query"):
+        _ = model.f_(column)
+    var transformed = model.transform(column)
+    assert_equal(transformed.shape.tolist(), [2])
+    var constant: List[Scalar[dtype]] = [0, 0]
+    assert_equal(transformed.tolist(), constant)
+
+
 def main() raises:
     exercise[DType.float32]()
     exercise[DType.float64]()
@@ -208,5 +241,7 @@ def main() raises:
     exercise_dense_helpers[DType.float64]()
     exercise_output[DType.float32]()
     exercise_output[DType.float64]()
+    exercise_interpolator_shape[DType.float32]()
+    exercise_interpolator_shape[DType.float64]()
     exercise_metadata()
     print("PASS: isotonic public exports, fluent contracts, metadata requests, output and dtypes")

@@ -1,7 +1,7 @@
 """Read oracle fixtures produced by check_parity.py; no Python runtime."""
 from std.sys import argv
 from std.testing import assert_equal, assert_raises, assert_true
-from numojo import NDArray, array
+from numojo import NDArray, Shape, array
 from moxie.base import get_tags
 from moxie.compose import ColumnTable
 from moxie.pipeline import make_pipeline
@@ -292,6 +292,29 @@ def run_cases[dtype: DType]() raises:
                 assert_equal(predictions.ndim, 1)
                 compare(predictions.tolist(), expected, context + " NDArray")
                 compare(model.f_(query), expected, context + " List")
+        elif kind == "interpolator_shape":
+            var x = vector[dtype](String(fields[1]))
+            var y = vector[dtype](String(fields[2]))
+            var model = IsotonicRegression[dtype](out_of_bounds=String(fields[3]))
+            _ = model.fit(x, y)
+            var values = vector[dtype](String(fields[4]))
+            var shape = Shape()
+            if String(fields[5]) != "-":
+                var dimensions = List[Int]()
+                for part in fields[5].split(","):
+                    dimensions.append(Int(String(part)))
+                shape = Shape(dimensions)
+            var query = array(values, [1])[0] if shape.ndim == 0 else array(values, shape.tolist())
+            if fields[6] == "rank error":
+                with assert_raises(contains="single-knot interpolator requires a 1d query"):
+                    _ = model.f_(query)
+            elif fields[6] == "bounds error":
+                with assert_raises(contains="outside the interpolation range"):
+                    _ = model.f_(query)
+            else:
+                var result = model.f_(query)
+                assert_equal(result.shape.tolist(), shape.tolist(), context)
+                compare(result.tolist(), vector[dtype](String(fields[6])), context)
         elif kind == "default_output":
             var x = vector[dtype](String(fields[1]))
             var y = vector[dtype](String(fields[2]))

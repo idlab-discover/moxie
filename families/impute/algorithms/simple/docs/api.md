@@ -90,11 +90,21 @@ most-frequent columns and the reference's numeric-zero fill.
 
 Floating `SimpleImputer` implements the shared `LabeledTransformer` trait.
 Call `fit_transform_table(X)` or `transform_table(X)` to receive an owned
-`ColumnTable` in the model's dtype. These methods select the result type at
-the call site in place of scikit-learn's runtime `set_output` setting. A
-dense `ColumnTable` input to `fit_transform_table` records its names.
-Later table inputs must match those names in order. With array input, output
-uses the names from `fit_named` or generates `x0`, `x1`, and so on.
+`ColumnTable` in the model's dtype. For runtime selection, floating
+`SimpleImputer` also implements `ConfigurableTransformOutput`. Call
+`set_output(transform="table")` or `set_output(transform="default")`, then
+call `fit_transform_output(X)` or `transform_output(X)`. Both methods return
+a `Variant[NDArray[dtype], ColumnTable[dtype]]` with an owned payload.
+`"default"` selects the array. A call to `set_output()` preserves the
+current selection, as do refits, clones and parameter updates. Invalid mode
+strings raise `ValueError` in `set_output`. The typed
+`fit_transform` and `transform` methods always return arrays for floating
+models, including when called by a typed pipeline.
+
+A dense `ColumnTable` input to `fit_transform_table` or `fit_transform_output`
+records its names. Later table inputs must match those names in order in
+either runtime mode. With array input, table output uses the names from
+`fit_named` or generates `x0`, `x1`, and so on.
 Dropped features are omitted and indicator columns follow the imputed values
 in fitted order.
 

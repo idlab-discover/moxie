@@ -3,7 +3,7 @@ import numojo as nm
 from std.math import isfinite
 from std.utils import Variant
 from moxie._feature_metadata import FeatureNamesOut
-from moxie.base import LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from moxie.impute._base import Imputer
@@ -74,6 +74,7 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
     Imputer,
     FeatureNamesOut,
     LabeledTransformer where dtype == DType.float32 or dtype == DType.float64,
+    ConfigurableTransformOutput where dtype == DType.float32 or dtype == DType.float64,
     Copyable,
     Movable,
 ):
@@ -83,7 +84,9 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
     comptime _floating = Self.dtype == DType.float32 or Self.dtype == DType.float64
     comptime Transformed = Self.Result
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Input, Self.LabeledOutput]
     var _params: Self.Params
+    var _table_output: Bool
     var _layout: FeatureLayout
     var statistics_: nm.NDArray[DType.float64]
     var indicator_: Optional[MissingIndicator[Self.dtype]]
@@ -95,6 +98,7 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
         comptime assert Self._floating or Self.dtype == DType.int8 or Self.dtype == DType.int16 or Self.dtype == DType.int32 or Self.dtype == DType.int64 or Self.dtype == DType.uint8 or Self.dtype == DType.uint16 or Self.dtype == DType.uint32 or Self.dtype == DType.uint64
         comptime assert Self.Result == (nm.NDArray[Self.dtype] if Self._floating else Variant[nm.NDArray[Self.dtype], nm.NDArray[DType.float64]]), "use IntegerSimpleImputer for integer inputs"
         self._params = Self.Params(missing_values=missing_values, strategy=strategy, fill_value=fill_value, copy=copy, add_indicator=add_indicator, keep_empty_features=keep_empty_features, callback=callback)
+        self._table_output = False
         self._layout = FeatureLayout()
         self.statistics_ = nm.zeros[DType.float64](nm.Shape(0))
         self.indicator_ = None
@@ -112,7 +116,9 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
         ref[origin] self,
         ref[params_origin] params: Self.Params,
     ) raises -> ref[self] Self:
+        var table_output = self._table_output
         self = Self(missing_values=params.missing_values, strategy=params.strategy, fill_value=params.fill_value, copy=params.copy_input, add_indicator=params.add_indicator, keep_empty_features=params.keep_empty_features, callback=params.callback)
+        self._table_output = table_output
         return self
 
     def _updated_params(self, *, missing_values: Optional[MissingValue[Self.dtype]] = None, strategy: Optional[String] = None, copy: Optional[Bool] = None, add_indicator: Optional[Bool] = None, keep_empty_features: Optional[Bool] = None, callback: Optional[Self.Callback] = None) raises -> Self.Params:
@@ -143,6 +149,7 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
     def __sklearn_clone__(self) raises -> Self:
         var result = Self(callback=self._params.callback)
         _ = result.set_params(self._params)
+        result._table_output = self._table_output
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -321,18 +328,22 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput where Self._floating:
         """Return the transformed matrix with fitted or generated column names."""
-        var values = self._transform(X)
-        return ColumnTable(values, self.get_feature_names_out())
+        return self._label_output(self._transform(X))
 
     def transform_table(
         self, X: Self.LabeledOutput,
     ) raises -> Self.LabeledOutput where Self._floating:
         """Transform a dense named table, checking any fitted feature names."""
-        var input_names: Optional[List[String]] = None
-        if self.feature_names_in_:
-            input_names = X.schema().names.copy()
-        var names = self.get_feature_names_out(input_names)
-        return ColumnTable(self._transform(X.values()), names)
+        return self._label_output(self._transform_named(X))
+
+    def _transform_named(self, X: Self.LabeledOutput) raises -> Self.Input:
+        self._layout.state.check_features(self.n_features_in_)
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: input_features differ from fitted names")
+        return self._transform(X.values())
+
+    def _label_output(self, values: Self.Input) raises -> Self.LabeledOutput:
+        return ColumnTable(values, self.get_feature_names_out())
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -348,6 +359,41 @@ struct SimpleImputer[dtype: DType = DType.float64, Callback: ColumnStrategy = No
         ref values = X.values()
         self.fit_named(values, X.schema().names, y)
         return self.transform_table(values)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self where Self._floating:
+        """Select the container returned by the runtime transform methods."""
+        if transform:
+            var mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error(t"ValueError: SimpleImputer output must be 'default' or 'table', got '{mode}'")
+            self._table_output = mode == "table"
+        return self
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput where Self._floating:
+        return self._selected_output(self._transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput where Self._floating:
+        return self._selected_output(self._transform_named(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where Self._floating:
+        _ = self.fit(X, y)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where Self._floating:
+        ref values = X.values()
+        self.fit_named(values, X.schema().names, y)
+        return self.transform_output(values)
+
+    def _selected_output(self, var values: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self._label_output(values))
+        return Self.TransformOutput(values^)
 
     def inverse_transform(self, X: Self.Transformed) raises -> nm.NDArray[DType.float64]:
         comptime if Self._floating:

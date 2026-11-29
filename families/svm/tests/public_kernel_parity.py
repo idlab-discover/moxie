@@ -15,6 +15,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from sklearn import config_context
+from sklearn.pipeline import Pipeline
 import sklearn.svm._base as installed_base
 import sklearn.svm._classes as installed_classes
 
@@ -202,19 +203,29 @@ def configure_metadata(model, kind):
     return model
 
 
+def fit_reference(model, x, y, sw, kind):
+    if kind == 2:
+        with config_context(enable_metadata_routing=True):
+            Pipeline([("identity", "passthrough"), ("svm", model)]).fit(x, training_weight=sw)
+    else:
+        model.fit(x, y, sample_weight=sw)
+
+
 def named_inputs(x, query):
     names = [f"column_{i}" for i in range(x.shape[1])]
     return pd.DataFrame(x, columns=names), pd.DataFrame(query, columns=names)
 
 
 def main():
+    names = ("SVC", "NuSVC", "OneClassSVM", "SVR", "NuSVR")
     parser = argparse.ArgumentParser()
     parser.add_argument("--round-trip", action="store_true", help="compare restored native models")
-    round_trip = parser.parse_args().round_trip
+    parser.add_argument("--estimator", choices=names, help="compare only the selected estimator")
+    args = parser.parse_args()
+    round_trip = args.round_trip
     classes = reference_classes()
     rng = np.random.RandomState(194)
     results = []
-    names = ("SVC", "NuSVC", "OneClassSVM", "SVR", "NuSVR")
     for kind, name in enumerate(names):
         for kernel in ("linear", "poly", "rbf", "sigmoid", "precomputed"):
             for variant in range(4):
@@ -222,6 +233,8 @@ def main():
                 query = rng.normal(size=(7, 3)) * .4
                 y = np.array([-7, 4, 19])[np.arange(18) % (2 if variant < 2 else 3)] if kind < 2 else rng.normal(size=18)
                 sw = np.ones(18) if variant % 2 == 0 else rng.uniform(.7, 1.4, 18)
+                if args.estimator and name != args.estimator:
+                    continue
                 config = dict(kernel=kernel, gamma="scale" if variant == 0 else "auto" if variant == 1 else .7,
                               degree=2, coef0=.2, tol=1e-6, shrinking=bool(variant % 2), max_iter=-1)
                 if kind < 2:
@@ -249,7 +262,7 @@ def main():
                 with warnings.catch_warnings(record=True) as fit_warnings:
                     warnings.simplefilter("always")
                     expected = configure_metadata(classes[name](**config), kind)
-                    expected.fit(x, sample_weight=sw) if kind == 2 else expected.fit(x, y, sample_weight=sw)
+                    fit_reference(expected, x, y, sw, kind)
                     got = native(x, y, sw, query, kind, config, single, round_trip=round_trip, mixed=mixed)
                     compare_fit_warnings(fit_warnings, got)
                     warnings.simplefilter("ignore")
@@ -264,6 +277,8 @@ def main():
             if edge == "constant":
                 x[:] = .5
             y = np.array([-7, 4])[np.arange(12) % 2] if kind < 2 else rng.normal(size=12)
+            if args.estimator and name != args.estimator:
+                continue
             sw = np.ones(12)
             if edge == "masked":
                 sw[0], sw[3] = 0, -.1
@@ -281,7 +296,7 @@ def main():
                 warnings.simplefilter("always")
                 expected = configure_metadata(classes[name](**config), kind)
                 try:
-                    expected.fit(x, sample_weight=sw) if kind == 2 else expected.fit(x, y, sample_weight=sw)
+                    fit_reference(expected, x, y, sw, kind)
                 except ValueError:
                     native(x, y, sw, query, kind, config, expect_error=True, round_trip=round_trip)
                     results.append(dict(estimator=name, edge=edge, rejected=True))
@@ -293,7 +308,9 @@ def main():
                 if kind != 2:
                     np.testing.assert_allclose(got["score"], expected.score(x, y, sample_weight=sw), rtol=3e-5, atol=3e-6)
                 results.append(dict(estimator=name, edge=edge, iterations_native=got["n_iter_"].tolist(), iterations_reference=np.atleast_1d(expected.n_iter_).tolist()))
-    filename = "public-kernel-round-trip.json" if round_trip else "public-kernel-parity.json"
+    mode = "round-trip" if round_trip else "parity"
+    estimator = f"-{args.estimator}" if args.estimator else ""
+    filename = f"public-kernel-{mode}{estimator}.json"
     (ROOT / "builds" / filename).write_text(
         json.dumps(dict(revision=REVISION, cases=results), indent=2) + "\n"
     )

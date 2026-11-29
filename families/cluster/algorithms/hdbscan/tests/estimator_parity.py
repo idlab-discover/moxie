@@ -297,6 +297,20 @@ def main():
         cases.append((f"inferred_{metric}", groups, {
             "metric": metric, "algorithm": "brute", "store_centers": "both",
         }))
+    constant_feature = np.column_stack((np.zeros(len(tied)), tied[:, 0]))
+    mixed_zero_variance = constant_feature.copy()
+    # Cross-group pairs have infinite distance and supply defined sliced cores.
+    mixed_zero_variance[3:, 0] = 1
+    for data, params, jobs in (
+        (constant_feature, {}, 1),
+        (constant_feature, {"V": [0., 1.]}, 1),
+        (mixed_zero_variance, {"V": [0., 1.]}, 2),
+    ):
+        cases.append(("seuclidean_zero_variance", data, {
+            "metric": "seuclidean", "metric_params": params, "algorithm": "brute",
+            "n_jobs": jobs, "min_samples": 1, "min_cluster_size": 2,
+            "allow_single_cluster": True, "store_centers": "both",
+        }))
     # Nonzero feature values differ inside each group. Boolean conversion
     # would collapse the distances and change the resulting hierarchy.
     categorical = np.array([
@@ -728,6 +742,8 @@ def main():
         ("nan_euclidean", disjoint, {"missing_values": marker}, (len(disjoint), len(disjoint) - 1)),
         ("nan_euclidean", all_missing, {"missing_values": marker}, (1, 1)),
         ("correlation", constant_correlation, {}, (2, 1)),
+        ("seuclidean", constant_feature, {}, (2, 1)),
+        ("seuclidean", constant_feature, {"V": [0., 1.]}, (2, 1)),
         # One positive weight gives every centered row zero variance.
         ("correlation", x, {"w": [0., 1., 0.]}, (2, 1)),
         *degenerate_correlation_inputs,

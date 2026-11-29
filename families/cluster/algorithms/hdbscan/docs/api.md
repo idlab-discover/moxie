@@ -174,6 +174,14 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   infer precision when no matrix is supplied and accept explicit `VI`. The
   reference's SciPy pairwise path rejects a covariance argument, and Moxie
   reports that restriction as a `ValueError`.
+- Brute standardized Euclidean distance (`metric="seuclidean"`) uses inferred
+  sample variances or a supplied Float64 `Metric("seuclidean", V=variances)`.
+  With a zero variance, equal coordinates yield an undefined pair and unequal
+  coordinates can yield infinite distance. The fit skips undefined pairs when
+  selecting core distances and raises if a row has fewer than `min_samples`
+  defined distances. One effective job supplies a zero diagonal, so a constant
+  feature can still give a defined core when `min_samples=1`. Sliced calls
+  evaluate the diagonal with the supplied or inferred variances.
 - `copy` accepts a boolean or the pinned default `"warn"`. The native input
   is borrowed for all values, including `copy=False` on precomputed input.
   The configuration record calls this field `copy_input` to keep its Mojo

@@ -669,12 +669,14 @@ def _feature_hierarchy(
         # weights exclude every nonzero coordinate in those rows.
         var empty_row_pairs = metric.name in ("braycurtis", "dice", "sokalsneath")
         var nan_euclidean = metric.name == "nan_euclidean"
-        var correlation = metric.name == "correlation"
-        var allow_undefined_pair = empty_row_pairs or correlation or (
+        var may_have_undefined_diagonal = empty_row_pairs or metric.name in (
+            "correlation", "seuclidean",
+        )
+        var allow_undefined_pair = may_have_undefined_diagonal or (
             nan_euclidean and not isnan(metric.missing_values)
         )
         # Sliced pairwise queries evaluate self-distances that self-queries skip.
-        var compute_diagonal = metric.name == "cosine" or nan_euclidean or empty_row_pairs or correlation or (
+        var compute_diagonal = metric.name == "cosine" or nan_euclidean or may_have_undefined_diagonal or (
             Bool(metric.w) and _scipy_boolean_metric(metric.name)
         )
         var sliced = _uses_sliced_pairwise(n_jobs)

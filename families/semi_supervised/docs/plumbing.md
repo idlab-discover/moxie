@@ -110,8 +110,9 @@ element types, specify the label type explicitly.
 `NumericClassifierAdapter` selects `Int` explicitly.
 `adapt_floating_classifier` derives `Float32` or `Float64` from the base's
 `NumericClassifierClasses.ClassLabelDType` and uses its ordered class getter.
-The adapter uses the declared floating-point dtype to select tagged
-self-training targets at compile time.
+The overload with an explicit class reader derives the dtype from the
+reader's rank-one array result, which must match the base's target type.
+Both forms select tagged self-training targets at compile time.
 `adapt_integral_classifier` selects the base's declared integral label
 dtype and tagged targets. Array conversions copy scalar values at their
 declared dtype, preserving class identities and probability-column order.

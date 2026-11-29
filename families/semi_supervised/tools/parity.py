@@ -1779,16 +1779,16 @@ from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.tree import DecisionTreeClassifier
 
-comptime Tree = DecisionTreeClassifier[label_dtype=DType.int64]
-
-def tree_classes(estimator: Tree) raises -> Tree.Target:
+def tree_classes[dtype: DType](
+    estimator: DecisionTreeClassifier[label_dtype=dtype],
+) raises -> DecisionTreeClassifier[label_dtype=dtype].Target:
     if len(estimator.classes_) != 1:
         raise Error("ValueError: expected one fitted class vector")
     return estimator.classes_[0].copy()
 '''
 
 
-def tree_classifier_case(training):
+def tree_classifier_case(training, label_dtype):
     tree = reference('sklearn.tree._moxie_reference_classes', 'sklearn/tree/_classes.py')
     X = np.array([[-3], [-2], [-2], [-2], [-2], [-1], [0], [1], [2], [3]], dtype=np.float32)
     query = np.array([[-3], [-2], [0], [1], [3]], dtype=np.float32)
@@ -1804,24 +1804,47 @@ def tree_classifier_case(training):
     probabilities = model.predict_proba(query)
     assert np.any((probabilities > 0) & (probabilities < 1))
     refit = sklearn.base.clone(model).fit(X, refit_y)
-    name = 'float32_tree_self_training_pipeline'
+    name = f'tree_self_training_pipeline_{label_dtype}_labels'
+    if label_dtype == 'int64':
+        base = 'NumericClassifierAdapter[Tree]'
+        labels = targets = classes = ints
+    else:
+        base = 'adapt_floating_classifier'
+        label_type = 'Float32' if label_dtype == 'float32' else 'Float64'
+        # sklearn treats -1 as missing. Decode its smallest real class to -1
+        # to check that the inferred native tagged target preserves that class.
+        def label(code):
+            return f'{label_type}({-1 if code == 3 else code})'
+
+        def labels(codes):
+            return f'List[{label_type}]([' + ', '.join(map(label, codes)) + '])'
+
+        def targets(codes):
+            values = ('None' if code == -1 else f'Optional({label(code)})' for code in codes)
+            return f'List[Optional[{label_type}]]([' + ', '.join(values) + '])'
+
+        classes = targets
+
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, 'float32') + array('query', query, 'float32')
     lines += [
-        '    var base = NumericClassifierAdapter[Tree](Tree(random_state=0), tree_classes)',
+        f'    comptime Tree = DecisionTreeClassifier[label_dtype=DType.{label_dtype}]',
+        f'    var base = {base}(Tree(random_state=0), tree_classes[DType.{label_dtype}])',
         '    var model = SelfTrainingClassifier(base^)',
         '    var pipe = make_pipeline(StandardScaler[DType.float32](), model^)',
+        f'    var y = {targets(y)}',
+        f'    var refit_y = {targets(refit_y)}',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = pipe.predict_proba(query)',
-        f'    _ = pipe.fit(X, {ints(y)})',
-        f'    assert_equal(pipe.get_classes(), {ints(model.classes_)})',
+        '    _ = pipe.fit(X, y)',
+        f'    assert_equal(pipe.get_classes(), {classes(model.classes_)})',
         f'    assert_equal(pipe.estimator.labeled_iter_, {ints(fitted.labeled_iter_)})',
         f'    assert_equal(pipe.estimator.n_iter_, {fitted.n_iter_})',
         f'    assert_equal(pipe.estimator.termination_condition_, "{fitted.termination_condition_}")',
-        f'    var expected = {ints(fitted.transduction_)}',
+        f'    var expected = {labels(fitted.transduction_)}',
         '    for i in range(len(expected)):',
         '        assert_equal(pipe.estimator.transduction_[i].value(), expected[i])',
-        f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
-        f'    assert_equal(pipe.score(query, {ints(truth)}), {literal(model.score(query, truth))})',
+        f'    assert_equal(pipe.predict(query), {labels(model.predict(query))})',
+        f'    assert_equal(pipe.score(query, {targets(truth)}), {literal(model.score(query, truth))})',
     ]
     lines += check_array('pipe.predict_proba(query)', probabilities, 0.0)
     lines += ['    var log_proba = pipe.predict_log_proba(query)']
@@ -1834,15 +1857,15 @@ def tree_classifier_case(training):
         '    var cloned = pipe.__sklearn_clone__()',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = cloned.get_classes()',
-        f'    _ = cloned.fit(X, {ints(refit_y)})',
-        f'    assert_equal(cloned.get_classes(), {ints(refit.classes_)})',
-        f'    assert_equal(cloned.predict(query), {ints(refit.predict(query))})',
-        f'    assert_equal(pipe.get_classes(), {ints(model.classes_)})',
+        '    _ = cloned.fit(X, refit_y)',
+        f'    assert_equal(cloned.get_classes(), {classes(refit.classes_)})',
+        f'    assert_equal(cloned.predict(query), {labels(refit.predict(query))})',
+        f'    assert_equal(pipe.get_classes(), {classes(model.classes_)})',
     ]
     lines += check_array('cloned.predict_proba(query)', refit.predict_proba(query), 0.0)
     lines += [
-        f'    _ = cloned.fit(X, {ints(y)})',
-        f'    assert_equal(cloned.get_classes(), {ints(model.classes_)})',
+        '    _ = cloned.fit(X, y)',
+        f'    assert_equal(cloned.get_classes(), {classes(model.classes_)})',
     ]
     return name, '\n'.join(lines)
 
@@ -1941,9 +1964,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         result.check_returncode()
         return
     if tree_classifier:
-        name, fixture = tree_classifier_case(training)
+        names, fixtures = zip(*(tree_classifier_case(training, dtype)
+                                for dtype in ('int64', 'float32', 'float64')))
         assemble(ROOT)
-        result = run_batch('tree_classifier', preamble + TREE_IMPORTS, [name], [fixture])
+        result = run_batch('tree_classifier', preamble + TREE_IMPORTS, names, fixtures)
         (OUT / 'tree_classifier.log').write_text(result.stdout + result.stderr)
         print(result.stdout + result.stderr, end='')
         result.check_returncode()
@@ -2298,7 +2322,7 @@ if __name__ == '__main__':
     scope.add_argument('--neighbors-classifier', action='store_true',
                        help='compare the single-output KNN self-training pipeline')
     scope.add_argument('--tree-classifier', action='store_true',
-                       help='compare the Float32 decision tree self-training pipeline')
+                       help='compare decision tree self-training with Int64, Float32, and Float64 labels')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')

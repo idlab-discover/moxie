@@ -400,10 +400,13 @@ Use `SelfTrainingClassifier(adapt_floating_classifier(base^))` when the
 classifier declares Float32 or Float64 labels through
 `NumericClassifierClasses`. The adapter selects the label type and tagged
 self-training targets. The base can use plain lists or rank-one arrays.
+For a base with rank-one array targets and a typed class reader, use
+`adapt_floating_classifier(base^, read_classes)`. The reader's result
+determines the label dtype and the adapter selects tagged targets.
 For classifiers that expose floating-point targets without a declared
-label dtype, specify the label type on `ClassifierAdapter` and pass
-`integer_sentinel=False` to `SelfTrainingClassifier` so the locked compiler
-can resolve the tagged target type.
+label dtype or an array class reader, specify the label type on
+`ClassifierAdapter` and pass `integer_sentinel=False` to
+`SelfTrainingClassifier` so the locked compiler can resolve the tagged target type.
 
 Use `List[Optional[Float32]]` or `List[Optional[Float64]]` for fit and
 pipeline score. `None` marks an unlabeled row, so `-1` is available as a class
@@ -494,10 +497,14 @@ Self-training needs feature rows for its labeled subsets. The generic adapter
 raises at fit when the base declares precomputed pairwise input, including
 KNN with `metric="precomputed"`.
 
-A native `DecisionTreeClassifier[label_dtype=DType.int64]` also returns a
-list of probability matrices and a list of fitted class vectors. Use the
-same single-output class reader pattern with the tree's target type. Its
-default feature dtype is Float32, so a preceding scaler should be
+A native `DecisionTreeClassifier` also returns a list of probability matrices
+and a list of fitted class vectors. Use the same single-output class reader
+pattern with the tree's target type. For its default Float64 labels or for
+`label_dtype=DType.float32`, construct the adapter with
+`adapt_floating_classifier(tree^, read_tree_classes)`. This gives the wrapper
+`List[Optional[Float64]]` or `List[Optional[Float32]]` fit targets respectively.
+Use `NumericClassifierAdapter` for an Int64 tree with the integer sentinel.
+The tree's default feature dtype is Float32, so a preceding scaler should be
 `StandardScaler[DType.float32]()`. The adapter preserves the tree's Float64
 probability and log-probability matrices and delegates scoring.
 
@@ -593,13 +600,15 @@ match exactly. The probability tolerance is 1e-12 absolute for rounding in
 feature scaling and distance weights. The fixture also checks clone and refit,
 malformed probability lists, and rejection of precomputed distances.
 
-`python families/semi_supervised/tools/parity.py --tree-classifier` checks a
-Float32 pipeline ending in self-training with a multiclass decision tree
-against pinned sklearn. The fixture checks exact classes, probabilities from
-leaf counts, predictions, score and self-training state, including cloning
-and refitting with different classes. Finite log probabilities allow
-1e-12 absolute error for logarithm rounding. Log probabilities for zero
-counts match exactly as negative infinity.
+`python families/semi_supervised/tools/parity.py --tree-classifier` checks
+Float32 feature pipelines ending in self-training with multiclass decision
+trees against pinned sklearn. It covers Int64, Float32, and Float64 tree
+labels. The floating-point cases decode the oracle's smallest class as
+`-1` to verify that tagged targets preserve it as a class. The fixtures check
+exact classes, probabilities from leaf counts, predictions, score and
+self-training state, including cloning and refitting with different classes.
+Finite log probabilities allow 1e-12 absolute error for logarithm rounding.
+Log probabilities for zero counts match exactly as negative infinity.
 
 `python families/semi_supervised/tools/parity.py --unscored-classifier`
 checks direct and nested self-training pipelines with a base exposing fit,

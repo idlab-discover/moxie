@@ -58,6 +58,7 @@ struct ClassifierAdapter[
         )
     ),
     probability_dtype: DType = DType.float64,
+    tagged_targets: Bool = False,
 ](
     ProbabilisticEstimatorAdapter,
     PredictingEstimatorAdapter where conforms_to(E, Predictor),
@@ -81,11 +82,13 @@ struct ClassifierAdapter[
         Self._declared_label_dtype.is_integral()
         and Self.Label == Scalar[Self._declared_label_dtype]
     )
-    # Resolve string labels, floating dtypes and native Int lists before comparing scalar aliases.
+    # Resolve explicit tagged targets and known label types before comparing scalar aliases.
     comptime uses_integer_sentinel = (
-        False if Self.Label == String or Self._declared_label_dtype.is_floating_point() else (
-            True if Self.E.Target == List[Int] else (
-                False if Self._typed_integral_labels else Self.Label == Int
+        False if Self.tagged_targets else (
+            False if Self.Label == String or Self._declared_label_dtype.is_floating_point() else (
+                True if Self.E.Target == List[Int] else (
+                    False if Self._typed_integral_labels else Self.Label == Int
+                )
             )
         )
     )
@@ -358,6 +361,25 @@ def adapt_floating_classifier[
         "expected a classifier with Float32 or Float64 class labels"
     )
     return ClassifierAdapter[E, Scalar[E.ClassLabelDType]](estimator^)
+
+
+def adapt_floating_classifier[
+    E: SupervisedEstimator & ProbabilityPredictor & Copyable & Deinitable,
+    label_dtype: DType,
+    //,
+](
+    var estimator: E, read_classes: def(E) thin raises -> NDArray[label_dtype],
+) -> ClassifierAdapter[E, Scalar[label_dtype], tagged_targets=True]:
+    """Infer the tagged label type from the fitted class vector reader."""
+    comptime assert label_dtype in (DType.float32, DType.float64), (
+        "expected a classifier with Float32 or Float64 class labels"
+    )
+    comptime assert E.Target == NDArray[label_dtype], (
+        "the fitted class reader must return the base classifier's target type"
+    )
+    return ClassifierAdapter[E, Scalar[label_dtype], tagged_targets=True](
+        estimator^, rebind[_ClassReader[E]](read_classes)
+    )
 
 
 def adapt_integral_classifier[

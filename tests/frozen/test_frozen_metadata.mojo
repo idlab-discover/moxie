@@ -717,6 +717,33 @@ def check_inverse_transform_request() raises:
     var values = recovered.tolist()
     print("inverse_copy_recovered", values[0], values[1])
 
+    var wrapped = FrozenEstimator(FrozenEstimator(pipe^))
+    assert_equal(wrapped.inverse_transform(transformed, metadata={}).tolist(), X.tolist())
+    assert_equal(wrapped.inverse_transform(transformed, metadata={"inverse_copy": True}).tolist(), X.tolist())
+    var direct = wrapped.inverse_transform(transformed, metadata={"inverse_copy": False})
+    assert_equal(transformed.tolist(), [-1.5, -0.5])
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = wrapped.inverse_transform(transformed, metadata={"copy": False})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = wrapped.inverse_transform(transformed, metadata={"inverse_copy": False, "unknown": True})
+    var direct_values = direct.tolist()
+    print("frozen_pipeline_inverse_copy", direct_values[0], direct_values[1])
+
+    var outer = StandardScaler()
+    _ = outer.set_inverse_transform_request(copy="outer_inverse").fit(X)
+    var parent = make_pipeline(FrozenEstimator(outer^), clone(wrapped))
+    var parent_input = parent.transform(X)
+    var parent_values = parent.inverse_transform(
+        parent_input, metadata={"inverse_copy": False, "outer_inverse": True},
+    ).tolist()
+    assert_equal(parent_values, X.tolist())
+    assert_equal(parent_input.tolist(), [-1.75, -1.25])
+    print("nested_frozen_pipeline_inverse_copy", parent_values[0], parent_values[1])
+
+    var unfitted_pipeline = FrozenEstimator(make_pipeline(StandardScaler(), StandardScaler()))
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted_pipeline.inverse_transform(scaled, metadata={"copy": False})
+
 
 def predict_with_copy[
     M: PredictCopyRequestProvider,

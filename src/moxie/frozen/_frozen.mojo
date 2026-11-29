@@ -41,6 +41,7 @@ from moxie._pipeline import (
     _PredictCopyRoutingPipeline, _ProjectionCopyPipeline,
     _InferenceCopyRoutingPipeline, _ProbabilityCopyRoutingPipeline,
     _LogProbabilityCopyRoutingPipeline, _DecisionCopyRoutingPipeline,
+    _InverseCopyRoutingPipeline,
     _LabeledProjectionCopyPipeline, _OutputProjectionCopyPipeline,
 )
 from moxie._pipeline_contracts import PipelineSlice, PipelineSteps, _SliceBound
@@ -190,6 +191,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     _ProbabilityCopyRoutingPipeline where conforms_to(E, _ProbabilityCopyRoutingPipeline),
     _LogProbabilityCopyRoutingPipeline where conforms_to(E, _LogProbabilityCopyRoutingPipeline),
     _DecisionCopyRoutingPipeline where conforms_to(E, _DecisionCopyRoutingPipeline),
+    _InverseCopyRoutingPipeline where conforms_to(E, _InverseCopyRoutingPipeline),
     _ProjectionCopyPipeline where conforms_to(E, _ProjectionCopyPipeline),
     _LabeledProjectionCopyPipeline where conforms_to(E, _LabeledProjectionCopyPipeline),
     _OutputProjectionCopyPipeline where conforms_to(E, _OutputProjectionCopyPipeline),
@@ -735,6 +737,23 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self, X: Self.Transformed
     ) raises -> Self.Input where conforms_to(Self.E, InverseTransformer):
         return self._estimator[].inverse_transform(X)
+
+    def inverse_transform(
+        self, X: Self.Transformed, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Input where conforms_to(Self.E, _InverseCopyRoutingPipeline):
+        """Forward inverse copy metadata through the wrapped pipeline."""
+        return self._estimator[].inverse_transform(X, metadata=metadata)
+
+    def _resolve_inverse_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self.E, _InverseCopyRoutingPipeline):
+        return self._estimator[]._resolve_inverse_copy(metadata, accepted, requests)
+
+    def _inverse_with_copy(
+        self, X: Self.Transformed, mut requests: List[Optional[Bool]],
+    ) raises -> Self.Input where conforms_to(Self.E, _InverseCopyRoutingPipeline):
+        return self._estimator[]._inverse_with_copy(X, requests)
 
     def transform_table(
         self, X: Self.Input,

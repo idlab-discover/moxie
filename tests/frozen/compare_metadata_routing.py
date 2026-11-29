@@ -134,6 +134,22 @@ def main():
         expected["inverse_copy_alias"] = inverse_alias
         expected["inverse_copy_recovered"] = " ".join(map(str, recovered.ravel()))
 
+        wrapped = Frozen(Frozen(pipe))
+        direct = wrapped.inverse_transform(transformed.copy(), **{inverse_alias: False})
+        np.testing.assert_array_equal(direct, wrapped.inverse_transform(transformed, **{inverse_alias: True}))
+        expected["frozen_pipeline_inverse_copy"] = " ".join(map(str, direct.ravel()))
+
+        outer = FitOnlyScaler().set_inverse_transform_request(copy="outer_inverse").fit(inverse_input)
+        parent = reference_pipeline.make_pipeline(Frozen(outer), wrapped)
+        parent_input = parent.transform(inverse_input)
+        np.testing.assert_array_equal(parent_input.ravel(), [-1.75, -1.25])
+        with np.testing.assert_raises_regex(TypeError, "unexpected argument"):
+            parent.inverse_transform(parent_input, outer_inverse=True, **{inverse_alias: False})
+        nested = outer.inverse_transform(
+            wrapped.inverse_transform(parent_input.copy(), **{inverse_alias: False}), copy=True,
+        )
+        expected["nested_frozen_pipeline_inverse_copy"] = " ".join(map(str, nested.ravel()))
+
         features = np.array([[1.0], [3.0], [5.0], [7.0]])
         targets = np.array([5.0, 11.0, 17.0, 23.0])
         projection = PLSRegression(n_components=1, scale=False)
@@ -558,6 +574,7 @@ def main():
     for key in ("prediction", "weighted_score"):
         actual[key] = str(float(actual[key]))
     for key in ("fit_only_weights", "routed_fit_scaled", "inverse_copy_recovered",
+                "frozen_pipeline_inverse_copy", "nested_frozen_pipeline_inverse_copy",
                 "partial_fit_first_counts", "partial_fit_second_counts"):
         actual[key] = " ".join(str(float(value)) for value in actual[key].split())
     assert actual == expected, (actual, expected)

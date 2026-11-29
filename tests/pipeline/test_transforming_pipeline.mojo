@@ -129,7 +129,7 @@ def check_inverse_copy_arguments() raises:
     var final = FrozenEstimator(CopyProbe(inner.copy()))
     var left = make_pipeline(prefix^, CopyProbe(inner.copy()))
     var right = make_pipeline(CopyProbe(inner^), FrozenEstimator(final^))
-    var pipe = make_pipeline(left^, right^)
+    var pipe = make_pipeline(FrozenEstimator(left^), FrozenEstimator(FrozenEstimator(right^)))
     assert_equal(pipe.inverse_transform(0, metadata={}), 1111)
     assert_equal(pipe.inverse_transform(0, metadata={"outer_copy": False, "inner_copy": True}), 2223)
     assert_equal(pipe.inverse_transform(0, metadata={"inner_copy": False}), 3331)

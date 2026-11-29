@@ -41,6 +41,42 @@ normalizing accuracy, zero-one loss, or single-label Hamming loss. Multilabel
 Hamming loss follows the reference's IEEE infinity or NaN result for zero
 total weight. It does so without a Python runtime warning.
 
+## Confusion matrix display
+
+```mojo
+from moxie.metrics import ConfusionMatrixDisplay
+
+def main() raises:
+    var truth: List[String] = ["cat", "dog", "dog"]
+    var prediction: List[String] = ["cat", "cat", "dog"]
+    var display = ConfusionMatrixDisplay.from_predictions(truth, prediction)
+    display.figure_.value().savefig("confusion.svg")
+```
+
+`from_predictions` uses the sorted union of the true and predicted classes
+unless you pass `labels`. Pass `display_labels` to rename the ticks without
+changing which classes contribute. `from_estimator(classifier, X, y)` calls
+the fitted classifier's typed `predict` once. The target and prediction
+representations must match. Both factories support `List[Int]`,
+`List[String]`, single-column `StringTarget`, and Boolean, Int64, Float32,
+and Float64 label arrays. They inherit the dense confusion matrix's target
+validation, including rejection of empty targets and all-zero weights.
+
+The factories return exact Int64 counts by default. Choose
+`ConfusionMatrixDisplay[DType.float64]` for Float64 sample weights or
+`normalize="true"`, `"pred"`, or `"all"`. Direct construction takes a
+nonempty square matrix, infers its dtype, and copies it, including strided
+views. It numbers unnamed classes from zero. Call `plot()` after direct
+construction or to refresh the diagram after editing its data.
+
+The factories render immediately. `plot()` updates `figure_` in place.
+All three entry points accept `include_values`, `colorbar`, and
+`xticks_rotation="horizontal"` or `"vertical"`. The native heatmap uses
+one blue palette and formats numbers with Mojo's scalar display.
+`figure_` contains an owned SVG snapshot with `to_svg()` and `savefig(path)`.
+Matplotlib axes, colormap objects, format strings, and artist styling
+arguments have no native counterpart in this API.
+
 ## Hinge loss
 
 `hinge_loss(y_true, pred_decision, labels=None, sample_weight=None)` returns

@@ -22,10 +22,18 @@ def _index_pairs[Label: _Label](
     y_true: List[Label], y_pred: List[Label], labels: Optional[List[Label]],
     *, binary_only: Bool = False,
 ) raises -> _LabelPairs:
+    var observed = List[Label]()
+    return _index_pairs(y_true, y_pred, labels, observed, binary_only=binary_only)
+
+
+def _index_pairs[Label: _Label](
+    y_true: List[Label], y_pred: List[Label], labels: Optional[List[Label]],
+    mut observed: List[Label],
+    *, binary_only: Bool = False,
+) raises -> _LabelPairs:
     var rows = len(y_true)
     _check_rows(rows, len(y_pred))
     var index = Dict[Label, Int]()
-    var observed = List[Label]()
     if binary_only or not labels:
         for row in range(rows):
             if index.get(y_true[row], -1) == -1:

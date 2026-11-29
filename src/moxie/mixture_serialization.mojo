@@ -493,28 +493,25 @@ def _check_zero_iteration_stick_breaking_floors[dtype: DType](
             raise Error(DOF_MESSAGE)
 
 
-def _check_zero_iteration_dirichlet_tied_dof[dtype: DType](
-    model: BayesianGaussianMixture[dtype],
+def _check_tied_dof_count_bound[dtype: DType](
+    posterior: NDArray[dtype], dof: Float64, dof_floor: Float64, message: StaticString,
 ) raises:
-    # The old weight prior was at most the smallest concentration, up to
-    # storage rounding. Subtract it to bound the average effective count.
-    ref concentration = model.weight_concentration_[0]
-    var smallest = Float64(_logical_value(concentration, 0))
+    # Each component adds its count to the same prior. The smallest stored
+    # posterior bounds that prior from above, up to storage rounding.
+    var smallest = Float64(_logical_value(posterior, 0))
     var largest = smallest
-    for index in range(1, concentration.size):
-        var value = Float64(_logical_value(concentration, index))
+    for index in range(1, posterior.size):
+        var value = Float64(_logical_value(posterior, index))
         smallest = min(smallest, value)
         largest = max(largest, value)
     comptime Sum = Compensated[DType.float64, 1]
     var average = Sum(0.0, 0.0)
-    for index in range(concentration.size):
-        var difference = Float64(_logical_value(concentration, index)) - smallest
-        average = average + Sum(difference / Float64(concentration.size), 0.0)
-    var dof = Float64(_logical_value(model.degrees_of_freedom_, 0))
-    var dof_floor = Float64(model.n_features_in_ - 1)
-    var tolerance = 4 * dtype_eps[dtype]() + Float64(concentration.size) * dtype_eps[DType.float64]()
+    for index in range(posterior.size):
+        var difference = Float64(_logical_value(posterior, index)) - smallest
+        average = average + Sum(difference / Float64(posterior.size), 0.0)
+    var tolerance = 4 * dtype_eps[dtype]() + Float64(posterior.size) * dtype_eps[DType.float64]()
     if average.value - (dof - dof_floor) > tolerance * max(largest, dof):
-        raise Error("ModelSchemaError: BayesianGaussianMixture tied degrees of freedom are below the Dirichlet count bound")
+        raise Error(message)
 
 
 def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
@@ -626,7 +623,16 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
         if concentration_count == 2:
             _check_zero_iteration_stick_breaking_floors(model)
         elif kind == "tied":
-            _check_zero_iteration_dirichlet_tied_dof(model)
+            var dof = Float64(_logical_value(model.degrees_of_freedom_, 0))
+            var dof_floor = Float64(features - 1)
+            _check_tied_dof_count_bound(
+                model.weight_concentration_[0], dof, dof_floor,
+                "ModelSchemaError: BayesianGaussianMixture tied degrees of freedom are below the Dirichlet count bound",
+            )
+            _check_tied_dof_count_bound(
+                model.mean_precision_, dof, dof_floor,
+                "ModelSchemaError: BayesianGaussianMixture tied degrees of freedom are below the mean precision count bound",
+            )
 
     if model.n_iter_ != len(model.lower_bounds_):
         raise Error("ModelSchemaError: BayesianGaussianMixture history length differs from n_iter_")

@@ -128,9 +128,12 @@ input. Native tables use positional rows and require unique expanded names.
   `knot_positions`. Both appear in the `Params` records. `set_params(degree=2)`
   or `set_params(knots="quantile")` clears the alternative form. Float degrees
   and 3-tuples are unrepresentable, so those sklearn errors cannot occur.
-* **`powers_()` is a method.** It computes the powers on demand, as sklearn's
-  property does. This keeps the fitted state at O(degree × n_features) instead
-  of O(n_output × n_features).
+* **Call `powers_()` to inspect the fitted exponents.** The method raises before
+  fit and returns a fresh Int64 array with shape
+  `(n_output_features_, n_features_in_)`. It computes the exponents directly
+  into that array from the fitted expansion, using one term at a time. This
+  preserves the on-demand behavior of sklearn's property. The array is
+  independent of the estimator and of results from other calls.
 * **`bsplines_[j]` is a `BSpline` record, not a SciPy object.** It has:
   - `t`, the Float64 knots;
   - `k`, the degree;

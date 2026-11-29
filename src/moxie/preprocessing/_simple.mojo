@@ -5,6 +5,8 @@
 See docs/api.md for the native adaptations, including typed dtypes,
 in-place methods and compile-time selection of returned norms.
 """
+from moxie.base import LabeledTransformer
+from moxie.compose._table import ColumnTable
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from numojo import NDArray, Shape
 from moxie.preprocessing._base import Preprocessor
@@ -14,6 +16,7 @@ from moxie.preprocessing._common import (
     check_writable,
 )
 from moxie.preprocessing import _dense_transforms as engine
+from moxie.preprocessing._scalers import _check_table_names
 
 
 def _norm_code(norm: String, owner: String) raises -> Int:
@@ -134,12 +137,15 @@ struct NormalizerParams(Copyable, Movable):
     var copy_input: Bool
 
 
-struct Normalizer[dtype: DType = DType.float64](Preprocessor, NativeFeatureNamesOut, Copyable):
+struct Normalizer[dtype: DType = DType.float64](
+    Preprocessor, NativeFeatureNamesOut, LabeledTransformer, Copyable,
+):
     """Normalize samples individually to unit norm. Stateless: transform works unfitted."""
     comptime Params = NormalizerParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     var norm: String
     var copy_input: Bool
     var n_features_in_: Int
@@ -242,6 +248,35 @@ struct Normalizer[dtype: DType = DType.float64](Preprocessor, NativeFeatureNames
         _ = self.fit(X, y)
         return self.transform(X)
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Transform to an owned dense table using the fitted output names."""
+        var names = self.get_feature_names_out()
+        return Self.LabeledOutput(self.transform(X), names)
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        check_fitted(self.n_features_in_ > 0, "Normalizer")
+        _check_table_names(X, self.feature_names_in_)
+        return self.transform_table(X.values())
+
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         check_fitted(self.n_features_in_ > 0, "Normalizer")
         return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
@@ -257,12 +292,15 @@ struct BinarizerParams(Copyable, Movable):
     var copy_input: Bool
 
 
-struct Binarizer[dtype: DType = DType.float64](Preprocessor, NativeFeatureNamesOut, Copyable):
+struct Binarizer[dtype: DType = DType.float64](
+    Preprocessor, NativeFeatureNamesOut, LabeledTransformer, Copyable,
+):
     """Threshold features: values > threshold map to 1, others to 0. Stateless."""
     comptime Params = BinarizerParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     var threshold: Float64
     var copy_input: Bool
     var n_features_in_: Int
@@ -361,6 +399,35 @@ struct Binarizer[dtype: DType = DType.float64](Preprocessor, NativeFeatureNamesO
         _ = self.fit(X, y)
         return self.transform(X)
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Transform to an owned dense table using the fitted output names."""
+        var names = self.get_feature_names_out()
+        return Self.LabeledOutput(self.transform(X), names)
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        check_fitted(self.n_features_in_ > 0, "Binarizer")
+        _check_table_names(X, self.feature_names_in_)
+        return self.transform_table(X.values())
+
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         check_fitted(self.n_features_in_ > 0, "Binarizer")
         return feature_names_in(self.n_features_in_, self.feature_names_in_, input_features)
@@ -375,12 +442,15 @@ struct KernelCentererParams(Copyable, Movable):
     pass
 
 
-struct KernelCenterer[dtype: DType = DType.float64](Preprocessor, Copyable, NativeFeatureNamesOut):
+struct KernelCenterer[dtype: DType = DType.float64](
+    Preprocessor, NativeFeatureNamesOut, LabeledTransformer, Copyable,
+):
     """Center an arbitrary kernel matrix K (equivalent to centering phi(X))."""
     comptime Params = KernelCentererParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     var K_fit_rows_: NDArray[Self.dtype]
     var K_fit_all_: Scalar[Self.dtype]
     var n_features_in_: Int
@@ -503,6 +573,35 @@ struct KernelCenterer[dtype: DType = DType.float64](Preprocessor, Copyable, Nati
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Transform to an owned dense table using the fitted output names."""
+        var names = self.get_feature_names_out()
+        return Self.LabeledOutput(self.transform(X), names)
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        check_fitted(self.n_features_in_ > 0, "KernelCenterer")
+        _check_table_names(X, self.feature_names_in_)
+        return self.transform_table(X.values())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         check_fitted(self.__sklearn_is_fitted__(), "KernelCenterer")

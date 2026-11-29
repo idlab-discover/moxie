@@ -162,6 +162,25 @@ def main(executable):
                     GaussianNB(), scoring="average_precision", cv=3, thresholds=grid,
                 ).fit(X, invalid_y)
 
+        zero_one = (y == "zebra").astype(np.int64)
+        for name in ("neg_brier_score", "d2_brier_score"):
+            scorer = get_scorer(name).set_score_request(sample_weight="score_weights")
+            model = TunedThresholdClassifierCV(
+                GaussianNB(), scoring=scorer, cv=StratifiedKFold(3), thresholds=grid,
+                store_cv_results=True,
+            ).fit(X, zero_one, score_weights=score_weights)
+            cases["named_" + name] = (
+                model, model.predict_proba(X)[:, 1], model.predict(X)
+            )
+            with np.testing.assert_raises_regex(ValueError, "greater than 1"):
+                TunedThresholdClassifierCV(
+                    GaussianNB(), scoring=scorer, cv=3, thresholds=grid,
+                ).fit(X, binary_y, score_weights=score_weights)
+            with np.testing.assert_raises_regex(ValueError, "could not convert string"):
+                TunedThresholdClassifierCV(
+                    GaussianNB(), scoring=scorer, cv=3, thresholds=grid,
+                ).fit(X, y, score_weights=score_weights)
+
         for invalid_y in (y, np.where(y == "ant", 2, 7)):
             with np.testing.assert_raises_regex(ValueError, "pos_label"):
                 TunedThresholdClassifierCV(

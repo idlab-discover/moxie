@@ -14,6 +14,7 @@ from moxie.base import (
     ProbabilityAvailability, ProbabilityPredictor, WeightedSupervisedEstimator, clone,
 )
 from moxie.metrics._classification import accuracy_score
+from moxie.metrics._brier import brier_score_loss, d2_brier_score
 from moxie.metrics._ranking import average_precision_score, roc_auc_score
 from moxie.model_selection._base import CrossValidator
 from moxie.model_selection._classification_scoring import _score_labels, _score_partition
@@ -984,6 +985,47 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             return roc_auc_score(y, scores, sample_weight=weights)
 
     @staticmethod
+    def _score_brier_at_cutoff[skill: Bool](
+        y: Self.Target, predicted: Self.Prediction,
+        weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        # The reference feeds the actual hard labels to the probability metric.
+        comptime if Self.Target == List[Int]:
+            ref labels = rebind[List[Int]](predicted)
+            var scores = NDArray[DType.float64](Shape(len(labels)))
+            for row in range(len(labels)):
+                scores[Item(row)] = Float64(labels[row])
+            ref actual = rebind[List[Int]](y)
+            comptime if skill:
+                return d2_brier_score(actual, scores, sample_weight=weights)
+            else:
+                return -brier_score_loss(actual, scores, sample_weight=weights)
+        elif Self._UsesList:
+            comptime dtype = Self.ClassLabelDType
+            ref actual = rebind[List[Scalar[dtype]]](y)
+            ref labels = rebind[List[Scalar[dtype]]](predicted)
+            return Self._brier_cutoff[skill](
+                _list_label_vector(actual), _list_label_vector(labels), weights,
+            )
+        else:
+            return Self._brier_cutoff[skill](
+                rebind[Self._Labels](y), rebind[Self._Labels](predicted), weights,
+            )
+
+    @staticmethod
+    def _brier_cutoff[skill: Bool, dtype: DType](
+        y: NDArray[dtype], labels: NDArray[dtype],
+        weights: Optional[NDArray[DType.float64]],
+    ) raises -> Float64:
+        var scores = NDArray[DType.float64](labels.shape)
+        for row in range(labels.size):
+            scores[Item(row)] = Float64(labels[Item(row)])
+        comptime if skill:
+            return d2_brier_score(y, scores, sample_weight=weights)
+        else:
+            return -brier_score_loss(y, scores, sample_weight=weights)
+
+    @staticmethod
     def _score_partition_at_cutoff[metric: StaticString](
         y: Self.Target, predicted: Self.Prediction,
         weights: Optional[NDArray[DType.float64]],
@@ -1289,6 +1331,14 @@ struct TunedThresholdClassifierCV[
                 return Self._Fixed._score_ranking_at_cutoff[True], self._named_positive_label(name)
             else:
                 raise Error(t"ValueError: scorer '{name}' requires numeric positive label 1")
+
+        if name == "neg_brier_score" or name == "d2_brier_score":
+            comptime if conforms_to(Self.E, NumericClassifierClasses):
+                if name == "neg_brier_score":
+                    return Self._Fixed._score_brier_at_cutoff[False], self._pos_label.copy()
+                return Self._Fixed._score_brier_at_cutoff[True], self._pos_label.copy()
+            else:
+                raise Error(t"ValueError: scorer '{name}' requires numeric predicted labels")
 
         comptime metrics: InlineArray[StaticString, 4] = ["precision", "recall", "f1", "jaccard"]
         comptime averages: InlineArray[StaticString, 3] = ["macro", "micro", "weighted"]

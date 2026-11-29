@@ -72,6 +72,11 @@ binary ROC AUC objective. `"average_precision"` uses positive label `1`
 and requires that label among the fitted classes. These objectives accept
 `score_weights` and rank the hard predictions at each cutoff by numeric label
 order, matching scikit-learn's threshold scorer.
+`"neg_brier_score"` maximizes the negative Brier loss and `"d2_brier_score"`
+maximizes the Brier skill score. Both accept `score_weights` and evaluate
+the hard labels at each cutoff as probabilities, matching scikit-learn.
+Use numeric labels 0 and 1 for these objectives. String labels and hard
+predictions outside the probability range raise during fit.
 The unweighted names are `positive_likelihood_ratio`,
 `neg_negative_likelihood_ratio`, `adjusted_mutual_info_score`,
 `adjusted_rand_score`, `completeness_score`, `fowlkes_mallows_score`,

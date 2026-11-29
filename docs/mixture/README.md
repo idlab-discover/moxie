@@ -134,6 +134,12 @@ pipeline's nested mixture parameters. The notebook compares the fold scores
 and checks the refitted scaler and the search's predictions, probabilities,
 and score on held-out data.
 
+The scaled search also compares candidates by negative BIC using the
+notebook's typed callable adapter. The scorer uses the fitted scaler to
+transform the validation rows and passes those transformed rows to the fitted
+mixture's `bic`. After refitting, `search.score` reports negative BIC on the
+held-out rows in the refitted scaler's feature space.
+
 The same shared adapter tunes `BayesianGaussianMixture` by held-out mean log
 likelihood. A `Variant[Float64, String]` grid carries the concentration and
 prior family. The notebook checks the scores and ranks for Dirichlet process

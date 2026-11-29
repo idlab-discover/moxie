@@ -143,6 +143,14 @@ def main() raises:
         _ = terminal.fit(X, y, groups_metadata=unexpected)
     with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
         _ = terminal.fit_transform(X, y.copy(), groups_metadata=unexpected)
+    with assert_raises(contains="Pipeline.fit_transform_table got unexpected metadata keys"):
+        _ = terminal.fit_transform_table(X, y.copy(), groups_metadata=unexpected)
+    with assert_raises(contains="Pipeline.fit_transform_output got unexpected metadata keys"):
+        _ = terminal.fit_transform_output(X, y.copy(), groups_metadata=unexpected)
+    with assert_raises(contains="supervised pipeline fit_transform_table requires y"):
+        _ = terminal.fit_transform_table(X, groups_metadata=metadata)
+    with assert_raises(contains="supervised pipeline fit_transform_output requires y"):
+        _ = terminal.fit_transform_output(X, groups_metadata=metadata)
     assert_false(terminal.estimator.transformer.__sklearn_is_fitted__())
     assert_false(terminal.estimator.estimator.__sklearn_is_fitted__())
     with assert_raises(contains="groups are required"):
@@ -159,10 +167,33 @@ def main() raises:
     emit("terminal_training", terminal_training)
     emit("terminal_inference", terminal_inference)
 
+    var terminal_table = terminal.fit_transform_table(X, y.copy(), groups_metadata=metadata)
+    var terminal_output = terminal.fit_transform_output(X, y.copy(), groups_metadata=metadata)
+    var terminal_labeled = terminal.set_output(transform="table").fit_transform_output(
+        X, y.copy(), groups_metadata=metadata,
+    )
+    same(terminal_table.values(), training)
+    same(terminal_output[NDArray[DType.float64]], training)
+    same(terminal_labeled[Table].values(), training)
+    assert_equal(terminal_table.schema().names, ["lineardiscriminantanalysis0"])
+    assert_equal(terminal_labeled[Table].schema().names, terminal_table.schema().names)
+    same(terminal.transform(X), inference)
+    emit("terminal_table", terminal_table.values())
+    emit("terminal_selected_dense", terminal_output[NDArray[DType.float64]])
+    emit("terminal_selected_table", terminal_labeled[Table].values())
+
     var terminal_in_prefix = Pipeline(terminal^, LDA(n_components=1))
     same(
         terminal_in_prefix.fit_transform(X, y.copy(), groups_metadata=metadata),
         expected_training,
     )
     same(terminal_in_prefix.transform(X), expected_inference)
+    same(
+        terminal_in_prefix.fit_transform_table(X, y.copy(), groups_metadata=metadata).values(),
+        expected_training,
+    )
+    var prefixed_output = terminal_in_prefix.fit_transform_output(
+        X, y.copy(), groups_metadata=metadata,
+    )
+    same(prefixed_output[NDArray[DType.float64]], expected_training)
     print("PASS: grouped TargetEncoder–LDA pipeline as final estimator and inside a prefix")

@@ -500,6 +500,7 @@ def check_grouped_training(output):
     assert set(results) == {
         'training', 'inference', 'nested_training', 'nested_inference',
         'terminal_training', 'terminal_inference', 'terminal_fit_inference',
+        'terminal_table', 'terminal_selected_dense', 'terminal_selected_table',
     }
     with config_context(enable_metadata_routing=True):
         cv = ORACLE['split'].GroupKFold(3).set_split_request(groups=True)
@@ -518,6 +519,16 @@ def check_grouped_training(output):
                     sign * np.asarray(results[prefix + method]), expected, rtol=0, atol=1e-10,
                     err_msg=prefix + method,
                 )
+        training_table = terminal.set_output(transform='pandas').fit_transform(X, y, groups=groups)
+        assert training_table.columns.tolist() == ['lineardiscriminantanalysis0']
+        expected = training_table.to_numpy().ravel()
+        sign = -1 if np.dot(results['terminal_training'], expected) < 0 else 1
+        for method in ('terminal_table', 'terminal_selected_dense', 'terminal_selected_table'):
+            np.testing.assert_allclose(
+                sign * np.asarray(results[method]), expected, rtol=0, atol=1e-10,
+                err_msg=method,
+            )
+        terminal.set_output(transform='default')
         terminal.fit(X, y, groups=groups)
         fit_inference = terminal.transform(X).ravel()
         sign = -1 if np.dot(results['terminal_fit_inference'], fit_inference) < 0 else 1
@@ -525,7 +536,7 @@ def check_grouped_training(output):
             sign * np.asarray(results['terminal_fit_inference']), fit_inference, rtol=0, atol=1e-10,
             err_msg='terminal_fit_inference',
         )
-    print('PASS: pinned sklearn direct, nested-prefix, and nested-final grouped LDA projections')
+    print('PASS: pinned sklearn grouped LDA projections, including nested-final output modes')
 
 
 def check_training_metadata(output):

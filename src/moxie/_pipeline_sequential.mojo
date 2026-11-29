@@ -22,6 +22,8 @@ from moxie._pipeline import (
     _project_step_with_copy, _resolve_copy_request, _resolve_projection_step,
     _validate_copy_metadata, _TrainingCopyWeightRouter, _fit_transform_weight_router,
     _resolve_fit_weight,
+    _InferenceCopyRoutingPipeline, _ProbabilityCopyRoutingPipeline,
+    _LogProbabilityCopyRoutingPipeline, _DecisionCopyRoutingPipeline,
     _LabeledProjectionCopyPipeline,
     _OutputProjectionCopyPipeline,
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
@@ -471,35 +473,6 @@ def _predict_final_with_copy[E: Predictor](
         if copy:
             return final.predict(X, copy=copy)
     return final.predict(X)
-
-
-trait _InferenceCopyRoutingPipeline(InputEstimator):
-    def _resolve_inference_copy[mutable_input: Bool = False](
-        self, metadata: Dict[String, Bool], mut accepted: Set[String],
-        mut requests: List[Optional[Bool]],
-    ) raises -> Bool:
-        ...
-
-
-trait _ProbabilityCopyRoutingPipeline(ProbabilityPredictor):
-    def _predict_proba_mutable_with_copy(
-        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
-    ) raises -> Self.Probabilities:
-        ...
-
-
-trait _LogProbabilityCopyRoutingPipeline(LogProbabilityPredictor):
-    def _predict_log_proba_mutable_with_copy(
-        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
-    ) raises -> Self.Probabilities:
-        ...
-
-
-trait _DecisionCopyRoutingPipeline(DecisionFunction):
-    def _decision_function_mutable_with_copy(
-        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
-    ) raises -> Self.Decision:
-        ...
 
 
 trait _ScoreCopyRoutingPipeline(SupervisedScorer):

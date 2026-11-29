@@ -498,6 +498,24 @@ def check_mutable_transform_request() raises:
           first_log_probability[0], first_log_probability[1], first_log_probability[2], first_log_probability[3])
     print("first_mutable_prefix_decision", first_decision[0], first_decision[1])
 
+    var wrapped = FrozenEstimator(FrozenEstimator(classifier.estimator.copy()))
+    assert_equal(wrapped.predict_proba(classification_query, metadata=metadata).tolist(), first_probability)
+    assert_equal(wrapped.predict_log_proba(classification_query, metadata=metadata).tolist(), first_log_probability)
+    assert_equal(wrapped.decision_function(classification_query, metadata=metadata).tolist(), first_decision)
+    assert_equal(wrapped.decision_function(classification_query, metadata={}).tolist(), first_decision)
+
+    var outer_scaler = classifier.transformer.copy()
+    _ = outer_scaler.set_transform_request(copy="outer_copy")
+    var outer = Pipeline(outer_scaler^, clone(wrapped))
+    var outer_metadata = {alias_name: False, "outer_copy": True}
+    assert_equal(outer.predict_proba(classification_query, metadata=outer_metadata).tolist(), probabilities)
+    assert_equal(outer.predict_log_proba(classification_query, metadata=outer_metadata).tolist(), log_probabilities)
+    assert_equal(outer.decision_function(classification_query, metadata=outer_metadata).tolist(), decisions)
+    outer_metadata["unknown"] = True
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = outer.decision_function(classification_query, metadata=outer_metadata)
+    assert_equal(classification_query.tolist(), [3.5, 4.5])
+
 
 def check_first_mutable_transform_view[dtype: DType](observation: String) raises:
     var X = array[dtype]([1, 3, 5, 7], [4, 1])

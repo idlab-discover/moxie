@@ -323,6 +323,14 @@ The native pipeline call borrows the caller's input and allows in-place
 operations on owned intermediates. In sklearn, a first step that receives
 `copy=False` can modify the caller's input.
 
+Frozen pipelines also accept the Boolean dictionary on `predict_proba`,
+`predict_log_proba`, and `decision_function` when the wrapped pipeline
+supports the corresponding method. These calls route transform aliases
+through the prefixes of both pipelines when the frozen pipeline is a final
+step. The same validation and input ownership rules apply. The pinned
+scikit-learn parent pipeline rejects aliases requested inside a frozen final
+pipeline for these methods as well.
+
 The direct `predict(X, copy=...)` overload takes mutable `X`. `False` centers
 it in place, and `True` or an absent key preserves it. The snapshot and
 overload are available through clones and nested wrappers. Call `predict(X)`

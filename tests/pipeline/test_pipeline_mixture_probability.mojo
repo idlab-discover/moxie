@@ -1,6 +1,7 @@
 """Check typed probability forwarding through a scaled mixture and its refits."""
 from std.testing import assert_equal, assert_raises
 from moxie.base import ClassifierMixin, LogProbabilityPredictor, clone
+from moxie.frozen import FrozenEstimator
 from moxie.mixture import GaussianMixture
 from moxie.pipeline import UnsupervisedPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -60,6 +61,19 @@ def check_mixture[dtype: DType](name: String) raises:
     _ = nested.transformer.set_transform_request(copy=None)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = nested.predict_proba(query, metadata={"copy": False})
+
+    var wrapped = FrozenEstimator(pipe.copy())
+    assert_equal(
+        wrapped.predict_proba(query, metadata={"inner_copy": False}).tolist(),
+        probabilities.tolist(),
+    )
+    var passthrough_scaler = Scaler(with_mean=False, with_std=False)
+    _ = passthrough_scaler.set_transform_request(copy="outer_copy").fit(X)
+    var outer = make_pipeline(passthrough_scaler^, clone(wrapped))
+    assert_equal(
+        outer.predict_proba(query, metadata={"outer_copy": True, "inner_copy": False}).tolist(),
+        probabilities.tolist(),
+    )
 
     var fresh = clone(pipe)
     with assert_raises(contains="NotFittedError"):

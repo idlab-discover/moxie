@@ -1,3 +1,4 @@
+from std.utils import Variant
 from std.testing import assert_equal, assert_raises
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
@@ -41,10 +42,88 @@ def emit(result: StringImputationResult) raises:
             print(Int(result.indicators.unsafe_get(i * result.indicators.shape[1] + k)))
 
 
+def emit_mixed(result: MixedStringSimpleImputer.Transformed) raises:
+    print(result.shape[0], result.shape[1])
+    for i in range(result.shape[0]):
+        for j in range(result.values.columns()):
+            var value = result.values.get(i, j).value().copy()
+            if value.isa[Int]():
+                print("int", value[Int])
+            else:
+                print("string", value[String])
+        for k in range(result.indicators.shape[1]):
+            print("bool", Int(result.indicators.unsafe_get(i * result.indicators.shape[1] + k)))
+
+
+def emit_mixed(labeled: MixedStringSimpleImputer.LabeledOutput) raises:
+    for name in labeled.names:
+        print(name)
+    emit_mixed(labeled.result)
+
+
+def mixed_output() raises:
+    comptime Result = MixedStringSimpleImputer.Transformed
+    comptime Labeled = MixedStringSimpleImputer.LabeledOutput
+    var X = StringMatrix(["red", None, "blue", None, None, None], 3, 2)
+    var query = StringMatrix([None, "0", "", None], 2, 2)
+    var model = MixedStringSimpleImputer(
+        strategy="most_frequent", keep_empty_features=True, add_indicator=True, copy=False,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_output(query)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_table(query)
+    var plain = model.fit_transform_output(X)
+    emit_mixed(plain[Result])
+    emit_mixed(labeled_fit(model, X))
+    var selected = configured_fit(model, X, "table")
+    emit_mixed(selected[Labeled])
+
+    _ = model.set_output(transform="table")
+    var names: List[String] = ["color", "empty"]
+    model.fit_named(X, names)
+    names[0] = "changed"
+    _ = model.set_output()
+    with assert_raises(contains="output must be 'default' or 'table'"):
+        _ = model.set_output(transform="pandas")
+    var named = model.transform_output(query)
+    emit_mixed(named[Labeled])
+    var labeled = model.transform_table(query)
+    emit_mixed(labeled)
+
+    var cloned = clone(model)
+    with assert_raises(contains="NotFittedError"):
+        _ = cloned.transform_output(query)
+    _ = cloned.set_params(copy=True)
+    var refitted = cloned.fit_transform_output(X)
+    emit_mixed(refitted[Labeled])
+    var reset = model.set_output(transform="default").transform_output(query)
+    emit_mixed(reset[Result])
+
+    labeled.result.values.set(0, 0, Variant[String, Int](String("changed")))
+    query.set(0, 1, "changed")
+    assert_equal(named[Labeled].result.values.get(0, 0).value()[String], "blue")
+    assert_equal(named[Labeled].result.values.get(0, 1).value()[String], "0")
+    assert_equal(model.transform(query).values.get(0, 0).value()[String], "blue")
+    assert_equal(named[Labeled].names[0], "color")
+    assert_equal(refitted[Labeled].names[0], "x0")
+
+    model.fit_named(X, ["color", "missingindicator_color"])
+    with assert_raises(contains="unique"):
+        _ = model.transform_table(query)
+    _ = model.set_output(transform="table")
+    with assert_raises(contains="unique"):
+        _ = model.transform_output(query)
+    assert_equal(model.transform(query).shape[1], 4)
+
+    var dropped = MixedStringSimpleImputer(strategy="most_frequent")
+    var missing = StringMatrix([None, None], 2, 1)
+    var empty = dropped.set_output(transform="table").fit_transform_output(missing)
+    emit_mixed(empty[Labeled])
+
+
 def main() raises:
     comptime Table = ColumnTable[DType.float64]
-    comptime assert not conforms_to(MixedStringSimpleImputer, LabeledTransformer)
-    comptime assert not conforms_to(MixedStringSimpleImputer, ConfigurableTransformOutput)
     var X = StringMatrix(["blue", None, "x", None, None, "y", "amber", None, "x"], 3, 3)
     var query = StringMatrix([None, "new", None, "", None, "z"], 2, 3)
     var model = StringSimpleImputer(strategy="most_frequent", add_indicator=True, copy=False)
@@ -103,3 +182,5 @@ def main() raises:
     with assert_raises(contains="unique"):
         _ = model.transform_output(query)
     assert_equal(model.transform(query).values.columns(), 2)
+
+    mixed_output()

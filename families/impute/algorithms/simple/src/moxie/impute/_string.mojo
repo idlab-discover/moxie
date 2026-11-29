@@ -1,5 +1,6 @@
 """Owned nullable text and simple imputation for string inputs."""
 import numojo as nm
+from std.collections import Set
 from std.utils import Variant
 from moxie._categorical import CategoricalColumn, StringCategories, categorical_column
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut
@@ -114,6 +115,24 @@ struct _StringResult[mixed_output: Bool](Copyable, Movable):
 comptime StringImputationResult = _StringResult[False]
 
 
+struct _LabeledMixedStringImputation(Copyable, Movable):
+    """Owned string-or-integer values and Boolean indicators with names."""
+
+    var result: _StringResult[True]
+    var names: List[String]
+
+    def __init__(out self, var result: _StringResult[True], var names: List[String]) raises:
+        if len(names) != result.shape[1]:
+            raise Error("ValueError: column names must match the result width")
+        var seen = Set[String]()
+        for name in names:
+            if name in seen:
+                raise Error("ValueError: native column names must be unique")
+            seen.add(name.copy())
+        self.result = result^
+        self.names = names^
+
+
 struct StringSimpleParams(Copyable, Movable):
     var missing_values: Optional[String]
     var strategy: String
@@ -132,8 +151,7 @@ struct StringSimpleParams(Copyable, Movable):
 
 
 struct _StringSimpleImputer[mixed_output: Bool](
-    Imputer, Copyable, Movable, LabeledTransformer where not mixed_output,
-    ConfigurableTransformOutput where not mixed_output,
+    Imputer, Copyable, Movable, LabeledTransformer, ConfigurableTransformOutput,
 ):
     """Impute strings, with opt-in typed support for numeric zero fills."""
 
@@ -142,7 +160,7 @@ struct _StringSimpleImputer[mixed_output: Bool](
     comptime Target = StringMatrix
     comptime Values = _StringCells[Self.mixed_output]
     comptime Transformed = _StringResult[Self.mixed_output]
-    comptime LabeledOutput = ColumnTable[DType.float64]
+    comptime LabeledOutput = _LabeledMixedStringImputation if Self.mixed_output else ColumnTable[DType.float64]
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     var _params: Self.Params
     var _table_output: Bool
@@ -330,35 +348,45 @@ struct _StringSimpleImputer[mixed_output: Bool](
         _ = self.fit(X, y)
         return self.transform(X)
 
-    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput where not Self.mixed_output:
-        """Return retained text features followed by Boolean indicator columns."""
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Name retained features followed by Boolean indicator columns."""
         return self._label_output(self.transform(X))
 
-    def _label_output(self, result: Self.Transformed) raises -> Self.LabeledOutput where not Self.mixed_output:
+    def _label_output(self, var result: Self.Transformed) raises -> Self.LabeledOutput:
         var names = self.get_feature_names_out()
+        comptime if Self.mixed_output:
+            var mixed = rebind_var[_StringResult[True]](result^)
+            return rebind_var[Self.LabeledOutput](_LabeledMixedStringImputation(mixed^, names^))
+        else:
+            return rebind_var[Self.LabeledOutput](
+                Self._string_table(rebind[StringImputationResult](result), names)
+            )
+
+    @staticmethod
+    def _string_table(result: StringImputationResult, names: List[String]) raises -> ColumnTable[DType.float64]:
         var rows = result.values.rows()
         var width = result.values.columns()
-        var table = Self.LabeledOutput(nm.zeros[DType.float64](nm.Shape(rows, 0)), [])
+        var table = ColumnTable[DType.float64](nm.zeros[DType.float64](nm.Shape(rows, 0)), [])
         for j in range(width):
             var column = List[String](capacity=rows)
             for i in range(rows):
                 var value = result.values.get(i, j)
                 if not value:
                     raise Error("ValueError: retained string imputation output contains a missing cell")
-                column.append(rebind[String](value.value().copy()))
+                column.append(value.value().copy())
             table.add_strings(names[j], column)
         _append_indicator_columns(table, result.indicators, names, start=width)
         return table^
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
-    ) raises -> Self.LabeledOutput where not Self.mixed_output:
+    ) raises -> Self.LabeledOutput:
         _ = self.fit(X, y)
         return self.transform_table(X)
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
-    ) raises -> ref[self] Self where not Self.mixed_output:
+    ) raises -> ref[self] Self:
         """Select the container returned by the runtime transform methods."""
         if transform:
             var mode = transform.value()
@@ -367,15 +395,15 @@ struct _StringSimpleImputer[mixed_output: Bool](
             self._table_output = mode == "table"
         return self
 
-    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput where not Self.mixed_output:
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
         var result = self.transform(X)
         if self._table_output:
-            return Self.TransformOutput(self._label_output(result))
+            return Self.TransformOutput(self._label_output(result^))
         return Self.TransformOutput(result^)
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
-    ) raises -> Self.TransformOutput where not Self.mixed_output:
+    ) raises -> Self.TransformOutput:
         _ = self.fit(X, y)
         return self.transform_output(X)
 

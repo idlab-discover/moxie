@@ -17,22 +17,29 @@ calibration_path = "sklearn/calibration.py"
 bayes_path = "sklearn/naive_bayes.py"
 split_path = "sklearn/model_selection/_split.py"
 selection_path = "sklearn/model_selection/_validation.py"
+search_path = "sklearn/model_selection/_search.py"
 validation_path = "sklearn/utils/validation.py"
 routing_path = "sklearn/utils/_metadata_requests.py"
 io.verify_reference([
-    calibration_path, bayes_path, split_path, selection_path, validation_path, routing_path,
+    calibration_path, bayes_path, split_path, selection_path, search_path,
+    validation_path, routing_path,
 ])
 assert Path(_metadata_requests.__file__).read_bytes() == (io.REFERENCE / routing_path).read_bytes()
 
 split = io.load_pinned(split_path, register=True)
-selection = io.load_pinned(selection_path)
+selection = io.load_pinned(selection_path, register=True)
+search = io.load_pinned(search_path)
 validation = io.load_pinned(validation_path)
 selection._check_method_params = validation._check_method_params
+search._check_method_params = validation._check_method_params
 calibration = io.load_pinned(calibration_path)
 calibration._check_method_params = validation._check_method_params
 gaussian_nb = io.load_pinned(bayes_path).GaussianNB
 io.pinned_code(selection.cross_val_predict, selection_path)
 io.pinned_code(selection.cross_val_score, selection_path)
+io.pinned_code(selection.validation_curve, selection_path)
+io.pinned_code(search.GridSearchCV.fit, search_path)
+assert search._fit_and_score is selection._fit_and_score
 io.pinned_code(calibration.CalibratedClassifierCV.fit, calibration_path)
 io.pinned_code(gaussian_nb.fit, bayes_path)
 assert selection.check_cv is split.check_cv
@@ -45,14 +52,48 @@ calibration_weights = 1.0 + (rows * 5) % 11
 training_weights = 1.0 + (rows * 2) % 7
 scoring_weights = 1.0 + (rows * 7) % 13
 lines = subprocess.check_output([sys.argv[1]], text=True).splitlines()
+
+
+def check_search(offset, name, model, y, params, *, curve=False):
+    methods = ["sigmoid", "isotonic"]
+    grid = search.GridSearchCV(
+        model, {"method": methods, "cv": [2, 3]},
+        return_train_score=True, error_score="raise",
+    ).fit(X, y, **params)
+    expected = np.array([
+        [grid.cv_results_[f"split{fold}_{kind}_score"][candidate]
+         for kind in ("train", "test")]
+        for candidate in range(len(grid.cv_results_["params"]))
+        for fold in range(grid.n_splits_)
+    ])
+    observed = np.loadtxt(StringIO("\n".join(lines[offset : offset + len(expected)])))
+    np.testing.assert_allclose(observed, expected, atol=2e-15, rtol=0)
+    best, score = lines[offset + len(expected)].split()
+    assert int(best) == grid.best_index_
+    np.testing.assert_allclose(
+        float(score), grid.score(X, y, scoring_weight=scoring_weights), atol=2e-15, rtol=0,
+    )
+    error = np.max(np.abs(observed - expected))
+    print(f"PASS routed {name} grid search: {expected.size} fold scores, max error {error:.3g}, and weighted refit score")
+    offset += len(expected) + 1
+    if curve:
+        train, test = selection.validation_curve(
+            model, X, y, param_name="method", param_range=methods,
+            params=params, error_score="raise",
+        )
+        expected = np.column_stack((train.ravel(), test.ravel()))
+        observed = np.loadtxt(StringIO("\n".join(lines[offset : offset + len(expected)])))
+        np.testing.assert_allclose(observed, expected, atol=2e-15, rtol=0)
+        error = np.max(np.abs(observed - expected))
+        print(f"PASS routed validation curve: {expected.size} fold scores, max error {error:.3g}")
+        offset += len(expected)
+    return offset
+
+
 native = np.loadtxt(StringIO("\n".join(lines[: len(rows)])))
 score_count = 5
 offset = len(rows)
 native_scores = np.asarray(lines[offset : offset + score_count], dtype=np.float64)
-offset += score_count
-native_strings = np.array([line.split() for line in lines[offset : offset + len(rows)]])
-offset += len(rows)
-native_string_scores = np.asarray(lines[offset : offset + score_count], dtype=np.float64)
 offset += score_count
 
 with config_context(enable_metadata_routing=True):
@@ -60,6 +101,7 @@ with config_context(enable_metadata_routing=True):
     model = calibration.CalibratedClassifierCV(base, cv=2)
     model.set_fit_request(sample_weight=True).set_score_request(sample_weight="scoring_weight")
     params = {"sample_weight": calibration_weights, "training_weight": training_weights}
+    scoring_params = {**params, "scoring_weight": scoring_weights}
     for column, name, kwargs in (
         (0, "routed default folds", {"params": params}),
         (1, "unweighted default folds", {}),
@@ -78,9 +120,14 @@ with config_context(enable_metadata_routing=True):
     np.testing.assert_allclose(native_scores, expected_scores, atol=2e-15, rtol=0)
     error = np.max(np.abs(native_scores - expected_scores))
     print(f"PASS routed fit and score: {len(expected_scores)} outer fold scores, max error {error:.3g}")
+    offset = check_search(offset, "Float64", model, y, scoring_params, curve=True)
 
 assert np.any(native[:, 0] != native[:, 1]), "routing must change at least one prediction"
 
+native_strings = np.array([line.split() for line in lines[offset : offset + len(rows)]])
+offset += len(rows)
+native_string_scores = np.asarray(lines[offset : offset + score_count], dtype=np.float64)
+offset += score_count
 string_y = np.array(["éland", "ant", "yak"])[labels]
 with config_context(enable_metadata_routing=True):
     for column, cv_kwargs in (
@@ -98,6 +145,7 @@ with config_context(enable_metadata_routing=True):
     np.testing.assert_allclose(native_string_scores, expected, atol=2e-15, rtol=0)
     error = np.max(np.abs(native_string_scores - expected))
     print(f"PASS routed string fit and score: {len(expected)} scores, max error {error:.3g}")
+    offset = check_search(offset, "string", model, string_y, scoring_params)
 
 integer_y = (1 << 54) + labels
 with config_context(enable_metadata_routing=True):
@@ -126,4 +174,6 @@ with config_context(enable_metadata_routing=True):
         np.testing.assert_allclose(scores, expected, atol=2e-15, rtol=0)
         error = np.max(np.abs(scores - expected))
         print(f"PASS routed {name}: {predicted.size} predictions, {len(scores)} scores, max score error {error:.3g}")
+        if name == "Int64 array":
+            offset = check_search(offset, name, model, numeric_y, scoring_params)
 assert offset == len(lines)

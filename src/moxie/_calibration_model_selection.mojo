@@ -2,12 +2,14 @@
 """Dense calibration support for model selection."""
 
 from std.collections import Set
+from std.utils import Variant
 from numojo import Item, NDArray
 from ._labels import StringTarget
 from .base import ClassifierClasses, SupervisedScorer
 from .metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
 from ._calibration_algorithms import Array
 from ._calibration_cv import (
+    CalibratedClassifierParams,
     CalibratedClassifierCV,
     CalibratedNumericClassifierCV,
     CalibratedStringClassifierCV,
@@ -18,6 +20,7 @@ from .model_selection import (
     IndexSplit,
     RoutedPredictionAdapter,
     RoutedScoringAdapter,
+    SearchAdapter,
     SplitLabels,
     StratifiedKFold,
     StringPredictionAdapter,
@@ -28,12 +31,37 @@ from .model_selection import (
 
 
 comptime _Weights = Dict[String, Array]
+comptime CalibrationSearchValue = Variant[String, Bool, Int, type_of(None)]
+
+
+def _configure[E: CalibrationEstimator](
+    mut configuration: CalibratedClassifierParams[E],
+    params: Dict[String, CalibrationSearchValue],
+) raises:
+    for key in params:
+        ref value = params[key]
+        if key == "method" and value.isa[String]():
+            configuration.method = value[String].copy()
+        elif key == "ensemble" and value.isa[Bool]():
+            configuration.ensemble = value[Bool]
+        elif key == "ensemble" and value.isa[String]():
+            configuration.ensemble = value[String].copy()
+        elif key == "cv" and value.isa[Int]():
+            configuration.cv = value[Int]
+        elif key == "cv" and value.isa[type_of(None)]():
+            configuration.cv = None
+        elif key == "n_jobs" and value.isa[Int]():
+            configuration.n_jobs = value[Int]
+        elif key == "n_jobs" and value.isa[type_of(None)]():
+            configuration.n_jobs = None
+        else:
+            raise Error("ValueError: unsupported calibration search parameter or value type: " + key)
 
 
 struct _CalibratedAccuracy[
     E: SupervisedScorer & FitScoreMetadataRequestProvider & Deinitable,
     Y: Movable & Deinitable,
-](TypedScorer):
+](TypedScorer, Copyable):
     comptime Estimator = Self.E
     comptime Input = Array
     comptime Target = Self.Y
@@ -118,11 +146,12 @@ def _stratified_folds(n: Int, var labels: IndexArray) raises -> List[IndexSplit]
 
 
 struct CalibratedCVAdapter[E: CalibrationEstimator](
-    RoutedScoringAdapter, RoutedPredictionAdapter,
+    RoutedScoringAdapter, RoutedPredictionAdapter, SearchAdapter,
 ):
     """Route named fit and score weights for Float64 calibration."""
 
     comptime Scorer = _CalibratedAccuracy[CalibratedClassifierCV[Self.E], Array]
+    comptime Value = CalibrationSearchValue
     comptime PredictionDType = DType.float64
     comptime FitMetadataValue = Array
     comptime ScoringMetadataValue = Array
@@ -133,6 +162,14 @@ struct CalibratedCVAdapter[E: CalibrationEstimator](
     def __init__(out self, estimator: Self.Scorer.Estimator):
         """Infer the calibration adapter type from the estimator."""
         pass
+
+    def configure(
+        self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value],
+    ) raises:
+        if len(params):
+            var configuration = estimator.get_params()
+            _configure(configuration, params)
+            _ = estimator.set_params(configuration)
 
     def n_samples(self, X: Array, y: Array) raises -> Int:
         if X.ndim != 2 or y.ndim != 1 or X.shape[0] != y.size:
@@ -186,7 +223,7 @@ struct CalibratedCVAdapter[E: CalibrationEstimator](
 
 struct CalibratedNumericCVAdapter[
     E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64,
-](RoutedScoringAdapter, RoutedPredictionAdapter):
+](RoutedScoringAdapter, RoutedPredictionAdapter, SearchAdapter):
     """Route CV weights for numeric array and list targets.
 
     Out-of-fold predictions use a rank-one array of the native label dtype.
@@ -197,6 +234,7 @@ struct CalibratedNumericCVAdapter[
     comptime _Domain = Self._BaseAdapter._domain
     comptime Target = Self._Model.Target
     comptime Scorer = _CalibratedAccuracy[Self._Model, Self.Target]
+    comptime Value = CalibrationSearchValue
     comptime PredictionDType = Self.label_dtype
     comptime FitMetadataValue = Array
     comptime ScoringMetadataValue = Array
@@ -208,6 +246,14 @@ struct CalibratedNumericCVAdapter[
     def __init__(out self, estimator: CalibratedNumericClassifierCV[Self.E, Self.label_dtype]):
         """Infer the classifier and label dtype from the calibrator."""
         pass
+
+    def configure(
+        self, mut estimator: Self._Model, params: Dict[String, Self.Value],
+    ) raises:
+        if len(params):
+            var configuration = estimator.get_params()
+            _configure(configuration, params)
+            _ = estimator.set_params(configuration)
 
     def n_samples(self, X: Array, y: Self.Target) raises -> Int:
         var count = self._target_count(y)
@@ -284,11 +330,12 @@ struct CalibratedNumericCVAdapter[
 
 
 struct CalibratedStringCVAdapter[E: ClassifierClasses & Deinitable](
-    RoutedScoringAdapter, StringPredictionAdapter,
+    RoutedScoringAdapter, StringPredictionAdapter, SearchAdapter,
 ):
     """Use native string labels throughout model selection."""
 
     comptime Scorer = _CalibratedAccuracy[CalibratedStringClassifierCV[Self.E], StringTarget]
+    comptime Value = CalibrationSearchValue
     comptime ScoringMetadataValue = Array
 
     def __init__(out self):
@@ -297,6 +344,14 @@ struct CalibratedStringCVAdapter[E: ClassifierClasses & Deinitable](
     def __init__(out self, estimator: Self.Scorer.Estimator):
         """Infer the adapter type from the calibrator."""
         pass
+
+    def configure(
+        self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value],
+    ) raises:
+        if len(params):
+            var configuration = estimator.get_params()
+            _configure(configuration, params)
+            _ = estimator.set_params(configuration)
 
     def n_samples(self, X: Array, y: StringTarget) raises -> Int:
         if X.ndim != 2 or y.rank() != 1 or X.shape[0] != y.rows():

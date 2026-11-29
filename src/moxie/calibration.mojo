@@ -22,6 +22,7 @@ from ._calibration_splits import CalibrationCV, CalibrationSplit
 
 from ._calibration_frozen import FrozenCalibrationEstimator
 from ._calibration_model_selection import (
+    CalibrationSearchValue,
     CalibratedCVAdapter,
     CalibratedNumericCVAdapter,
     CalibratedStringCVAdapter,

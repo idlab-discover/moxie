@@ -15,11 +15,10 @@ Derived from moxie `scaffold-v1.1`; reference: local scikit-learn
 | `SparseCoder`, `sparse_encode` | OMP (SparseCoder default), threshold, Lasso CD, LARS and Lasso LARS | [sparse_coding.md](docs/sparse_coding.md) |
 | `DictionaryLearning`, `dict_learning` | Batch dictionary factorization with LARS or coordinate descent | [dictionary.md](docs/dictionary.md) |
 | `MiniBatchDictionaryLearning`, `dict_learning_online` | Online dictionary factorization, early stopping and partial fit | [online_dictionary.md](docs/online_dictionary.md) |
+| `SparsePCA`, `MiniBatchSparsePCA` | Sparse loadings for dense inputs, ridge projection and reconstruction | [sparse_pca.md](docs/sparse_pca.md) |
 | `KernelPCA` | centered named/precomputed kernels, dense/randomized eigenspaces, learned inverse maps | [kernel_pca.md](docs/kernel_pca.md) |
 | `LatentDirichletAllocation` | batch/online variational Bayes, partial_fit, transform, score/perplexity | [lda.md](docs/lda.md) |
 | `randomized_svd` | gesdd (Jacobi) and gesvd (Golub-Kahan) drivers | [svd_engine](shared/svd_engine/docs/api.md) |
-
-See [scope](docs/scope.md) for the remaining raising declarations.
 
 ```sh
 pixi install --locked

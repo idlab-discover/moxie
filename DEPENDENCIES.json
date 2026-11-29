@@ -2382,13 +2382,15 @@
             "OnlineDictionaryLearningResult": "moxie.decomposition._online_dictionary",
             "MiniBatchNMF": "moxie.decomposition._nmf",
             "MiniBatchNMFParams": "moxie.decomposition._nmf",
-            "MiniBatchSparsePCA": "moxie.decomposition._api",
+            "MiniBatchSparsePCA": "moxie.decomposition._sparse_pca",
+            "MiniBatchSparsePCAParams": "moxie.decomposition._sparse_pca",
             "NMF": "moxie.decomposition._nmf",
             "NMFParams": "moxie.decomposition._nmf",
             "NMFResult": "moxie.decomposition._nmf",
             "PCA": "moxie.decomposition._pca",
             "PCAParams": "moxie.decomposition._pca",
-            "SparsePCA": "moxie.decomposition._api",
+            "SparsePCA": "moxie.decomposition._sparse_pca",
+            "SparsePCAParams": "moxie.decomposition._sparse_pca",
             "TruncatedSVD": "moxie.decomposition._truncated_svd",
             "TruncatedSVDParams": "moxie.decomposition._truncated_svd",
             "dict_learning": "moxie.decomposition._dictionary",
@@ -2401,11 +2403,8 @@
       },
       "id": "decomposition",
       "modules": {
-        "moxie.decomposition._api": {
-          "file": "src/moxie/decomposition/_api.mojo"
-        },
-        "moxie.decomposition._api_types": {
-          "file": "src/moxie/decomposition/_api_types.mojo"
+        "moxie.decomposition._sparse_pca": {
+          "file": "src/moxie/decomposition/_sparse_pca.mojo"
         },
         "moxie.decomposition._base": {
           "file": "src/moxie/decomposition/_base.mojo"

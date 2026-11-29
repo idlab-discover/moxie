@@ -11,13 +11,12 @@ learned inverse maps; see [kernel_pca.md](kernel_pca.md)), SparseCoder/sparse_en
 (all five dense coding modes; see [sparse_coding.md](sparse_coding.md)), and randomized_svd (both
 drivers) from `shared/svd_engine`. Batch [DictionaryLearning and dict_learning](dictionary.md)
 and [MiniBatchDictionaryLearning and dict_learning_online](online_dictionary.md)
-support LARS and coordinate descent. The guides document adaptations and tolerances.
+support LARS and coordinate descent, as do [SparsePCA and MiniBatchSparsePCA](sparse_pca.md).
+The guides document adaptations and tolerances.
 
 "arpack" is served by an exact truncated factorization: on dense input the
 leading singular triplets are what ARPACK converges to, so every `tol` is
 satisfied; no Lanczos iteration is performed.
-
-The remaining raising declarations are SparsePCA and MiniBatchSparsePCA.
 
 `SparseCoder` defaults to OMP and `sparse_encode` defaults to Lasso LARS.
 

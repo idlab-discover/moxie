@@ -49,8 +49,10 @@ scorer structs. `get_scorer` and `get_scorer_names` expose the
 [dense classification label scorer registry](metrics/classification.md#named-classification-scorers),
 whose result implements `TypedScorer`.
 [Custom scorers and scoring checks](metrics/classification.md#custom-scorers-and-scoring-checks)
-are available through `make_scorer` and `check_scoring`. Families also retain their private metric helpers and
-`moxie.calibration.calibration_curve` remains in the calibration module.
+are available through `make_scorer` and `check_scoring`, with typed
+multimetric groups for cross-validation and search. Families also retain their
+private metric helpers. `moxie.calibration.calibration_curve` remains in the
+calibration module.
 
 [Dense log loss](metrics/log_loss.md) and [dense ranking metrics](metrics/ranking.md)
 are also available, including ROC AUC and average precision for multiclass
@@ -61,8 +63,8 @@ contingency and pair confusion matrices, Rand and adjusted Rand scores, and
 Fowlkes–Mallows, mutual information and its normalized and adjusted variants,
 homogeneity, completeness, V-measure, Calinski–Harabasz, Davies–Bouldin,
 and silhouette coefficients. Remaining work includes more silhouette distance
-options, pairwise kernels and distances, additional scorer names, generic
-scorer factories and validation, and display objects.
+options, pairwise kernels and distances, additional scorer names, and display
+objects.
 
 ## `sklearn.datasets`
 

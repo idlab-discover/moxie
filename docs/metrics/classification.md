@@ -256,8 +256,39 @@ propagate as Mojo errors.
 name. Passing a typed scorer checks its estimator type at compile time and
 returns that scorer. Omitting `scoring` or passing `None` delegates to the
 estimator's `score` and requires the `SupervisedScorer` capability.
-For multiple metrics, supply typed scorers through the model-selection
-adapter and validation APIs.
+
+For multiple metrics, pass a `List[String]` of distinct registry names, a
+`Dict[String, String]` mapping metric names to registry names, or a
+`Dict[String, S]` mapping metric names to one concrete copyable scorer type
+`S`. All three forms require a nonempty collection and nonempty metric names.
+The returned `MultiMetricScorer[S]` owns its configuration and preserves list
+order or dictionary iteration order. Its `score(estimator, X, y, metadata)`
+returns a `Dict[String, Float64]`. Each scorer receives the same typed
+metadata, calls its own estimator response, and propagates errors.
+
+Use the group's `scorers()` and `metric_names()` with `cross_validate` or
+the dense search constructors. These methods return owned copies in matching
+order. Model selection fits once per fold and uses its own `ErrorPolicy` for
+per-metric errors.
+
+```mojo
+from moxie.linear_model import LogisticRegression
+from moxie.metrics import ClassificationScorer, check_scoring
+from moxie.model_selection import DenseSupervisedAdapter, cross_validate
+from numojo import NDArray
+
+comptime E = LogisticRegression[]
+comptime Labels = NDArray[DType.int64]
+comptime Adapter = DenseSupervisedAdapter[E, Labels, S=ClassificationScorer[E]]
+
+def evaluate(X: NDArray[DType.float64], y: Labels) raises:
+    var estimator = E()
+    var scoring = check_scoring(estimator, scoring=["f1_macro", "accuracy"])
+    var result = cross_validate[Adapter](
+        estimator, X, y, Adapter(),
+        scorers=scoring.scorers(), metric_names=scoring.metric_names(),
+    )
+```
 
 ## Validation
 
@@ -333,4 +364,14 @@ custom scoring checks. Label-based scores use an absolute tolerance of
 ```sh
 mojo build -I builds/deps tests/metrics/scorer_factory.mojo -o builds/metrics/scorer_factory
 "$SKLEARN_PYTHON" tests/metrics/scorer_factory_parity.py builds/metrics/scorer_factory
+```
+
+The multimetric contract checks ordered registry names, aliases, custom typed
+scorers, invalid collections, and scoring errors. The pinned comparison checks
+four direct scores and six weighted CV scores at an absolute tolerance of
+`1e-14`.
+
+```sh
+mojo build -I builds/deps tests/metrics/multimetric_scoring.mojo -o builds/metrics/multimetric_scoring
+"$SKLEARN_PYTHON" tests/metrics/multimetric_scoring_parity.py builds/metrics/multimetric_scoring
 ```

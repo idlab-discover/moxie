@@ -1,7 +1,8 @@
 """Lifecycle contracts for Normalizer, Binarizer and KernelCenterer."""
 from numojo import NDArray, Shape, full, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import LabeledTransformer, clone
+from moxie.compose import ColumnTable
 from moxie.preprocessing import (
     Preprocessor, Normalizer, Binarizer, KernelCenterer, binarize, normalize,
 )
@@ -13,6 +14,12 @@ from moxie.preprocessing._simple import (
 def generic_transform[P: Preprocessor](model: P, X: P.Input) raises -> P.Transformed:
     # Compile-time trait conformance plus generic dispatch.
     return model.transform(X)
+
+
+def generic_fit_transform_table[P: LabeledTransformer](
+    mut model: P, X: P.Input, y: Optional[P.Target],
+) raises -> P.LabeledOutput:
+    return model.fit_transform_table(X, y)
 
 
 def matrix(rows: Int, cols: Int, start: Float64 = 0) raises -> NDArray[DType.float64]:
@@ -147,9 +154,58 @@ def test_functions() raises:
     assert_equal(binarize(empty).shape[0], 0)
 
 
+def test_labeled_output() raises:
+    var X = matrix(2, 2)
+    var table = ColumnTable(X, ["left", "right"])
+    var reordered = ColumnTable(X, ["right", "left"])
+    var normalizer = Normalizer(copy=False)
+    var binarizer = Binarizer(copy=False)
+    var centerer = KernelCenterer()
+    with assert_raises(contains="NotFittedError"):
+        _ = normalizer.transform_table(X)
+    with assert_raises(contains="NotFittedError"):
+        _ = binarizer.transform_table(table)
+    with assert_raises(contains="NotFittedError"):
+        _ = centerer.transform_table(table)
+
+    var normalized = normalizer.fit_transform_table(table)
+    assert_equal(normalized.schema().names, ["left", "right"])
+    assert_equal(normalized.values().item(0, 0), normalizer.transform(X).item(0, 0))
+    with assert_raises(contains="match feature_names_in_ in order"):
+        _ = normalizer.transform_table(reordered)
+    var cloned = clone(normalizer)
+    with assert_raises(contains="NotFittedError"):
+        _ = cloned.transform_table(table)
+    var generated = generic_fit_transform_table(normalizer, X, None)
+    assert_equal(generated.schema().names, ["x0", "x1"])
+    assert_equal(normalizer.transform_table(reordered).schema().names, ["x0", "x1"])
+
+    var binary = binarizer.fit_transform_table(table)
+    assert_equal(binary.schema().names, ["left", "right"])
+    assert_equal(binary.values().item(1, 1), Float64(1))
+    assert_equal(table.values().item(1, 1), Float64(0.5))
+    with assert_raises(contains="match feature_names_in_ in order"):
+        _ = binarizer.transform_table(reordered)
+
+    var centered = centerer.fit_transform_table(table)
+    assert_equal(centered.schema().names, ["kernelcenterer0", "kernelcenterer1"])
+    with assert_raises(contains="match feature_names_in_ in order"):
+        _ = centerer.transform_table(reordered)
+    var nonsquare = ColumnTable(matrix(3, 2), ["a", "b"])
+    with assert_raises(contains="square"):
+        _ = centerer.fit_transform_table(nonsquare)
+    assert_equal(centerer.transform_table(table).schema().names, centered.schema().names)
+
+    var mixed = table.copy()
+    mixed.add_strings("text", ["one", "two"])
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = normalizer.fit(mixed)
+
+
 def main() raises:
     test_normalizer()
     test_binarizer()
     test_kernel_centerer()
     test_functions()
+    test_labeled_output()
     print("PASS simple estimator lifecycle contracts")

@@ -116,6 +116,8 @@ same steps give by hand.
   with expanded feature names. QuantileTransformer and PowerTransformer also
   provide [labeled output](api/quantiles.md#labeled-output), as does
   [KBinsDiscretizer](api/discretization.md#labeled-output) for both dense encodings.
+  [Normalizer, Binarizer and KernelCenterer](api/simple.md#labeled-output)
+  expose the same methods.
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline

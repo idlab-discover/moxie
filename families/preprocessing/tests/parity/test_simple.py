@@ -4,12 +4,19 @@ Tolerances: Float64 rtol 1e-12 and Float32 rtol 4e-6 (atol 1e-6 for centered
 kernels, which cancel). Norm accumulation order differs from NumPy's
 pairwise/SIMD reductions only in final-bit rounding.
 """
+import json
+
 import numpy as np
 
 from harness import Driver, oracle
 
 sk = oracle()
 from sklearn import preprocessing as P
+
+try:
+    import pandas as pd
+except ImportError:
+    pd = None  # The standalone preprocessing environment has no pandas dependency.
 
 rng = np.random.RandomState(0)
 d = Driver('simple')
@@ -89,6 +96,53 @@ emit("inplace", inplace)
 emit_names("names", kc.get_feature_names_out())''')
     expected[(tag, 'inplace')] = expected[(tag, 'test')]
 
+# Labeled output keeps fitted names or generates names after an array fit.
+for dt in (np.float64, np.float32):
+    X = np.array([[4, -2, 0], [-2, 5, 1], [0, 1, 3]], dtype=dt)
+    Xt = np.array([[1, -2, 3], [0, 0, 0]], dtype=dt)
+    names = ['north', 'east', 'south']
+    for class_name, params in (
+        ('Normalizer', dict(norm='l1')),
+        ('Binarizer', dict(threshold=1.5)),
+        ('KernelCenterer', {}),
+    ):
+        tag = f'labeled_{class_name}_{dt.__name__}'
+        ref = getattr(P, class_name)(**params)
+        if pd is not None:
+            ref.set_output(transform='pandas')
+            train = pd.DataFrame(X, columns=names, index=[20, 10, 40])
+            test = pd.DataFrame(Xt, columns=names, index=[80, 60])
+        else:
+            train, test = X, Xt
+        dense = ref.fit_transform(X)
+        dense_names = list(ref.get_feature_names_out())
+        labeled = ref.fit_transform(train)
+        labeled_names = list(ref.get_feature_names_out(names))
+        inference = ref.transform(test)
+        for key, result, columns in (
+            ('dense', dense, dense_names),
+            ('labeled', labeled, labeled_names),
+            ('inference', inference, labeled_names),
+        ):
+            expected[(tag, key)] = np.asarray(result)
+            expected[(tag, key + '_names')] = list(result.columns) if pd is not None else columns
+        arguments = ', '.join(f'{key}={json.dumps(value)}' for key, value in params.items())
+        d.case(tag, f"""
+var X = {d.input(X)}
+var train = ColumnTable(X, {d.strings(names)})
+var test = ColumnTable({d.input(Xt)}, {d.strings(names)})
+var model = {class_name}[{MOJO[dt]}]({arguments})
+var dense = model.fit_transform_table(X)
+var labeled = model.fit_transform_table(train)
+var inference = model.transform_table(test)
+emit("dense", dense.values())
+emit_names("dense_names", dense.schema().names)
+emit("labeled", labeled.values())
+emit_names("labeled_names", labeled.schema().names)
+emit("inference", inference.values())
+emit_names("inference_names", inference.schema().names)
+""")
+
 # Error behavior: NaN/inf rejection, bad norm, non-square kernel.
 nan_X = np.array([[1.0, np.nan]])
 d.case('errors', f'''var X = {d.input(nan_X)}
@@ -115,7 +169,8 @@ try:
 except e:
     emit_error("unfitted", e)''')
 
-out = d.run(imports='from moxie.preprocessing import Normalizer, Binarizer, KernelCenterer, normalize, binarize, add_dummy_feature')
+out = d.run(imports='''from moxie.compose import ColumnTable
+from moxie.preprocessing import Normalizer, Binarizer, KernelCenterer, normalize, binarize, add_dummy_feature''')
 for (tag, name), value in expected.items():
     got = out.get(tag, {})
     if 'error' in got:

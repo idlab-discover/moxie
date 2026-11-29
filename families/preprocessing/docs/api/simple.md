@@ -43,9 +43,24 @@ Both forms of `normalize` return a new array even with `copy=False`.
 Memory: copying transforms allocate the result only; norms and centering use
 O(1) (Normalizer/Binarizer) or O(n_fit) (KernelCenterer) extra storage.
 
+## Labeled output
+
+All three estimators accept `fit(table)` and implement `LabeledTransformer`
+through `fit_transform_table(X)` and `transform_table(X)`. Pass a Float32 or
+Float64 matrix or a same-dtype `ColumnTable` backed by a single numeric matrix.
+Labeled results own a copy of the transformed values in the original dtype
+and use positional rows. A table fit records column names and checks their
+order during table inference. Normalizer and Binarizer preserve the fitted
+names or generate `x0, x1, ...` after an array fit. KernelCenterer uses
+`kernelcenterer0, kernelcenterer1, ...` for both input forms and still accepts
+rectangular test kernels. Labeled inference requires a fit to establish output
+names, including for Normalizer and Binarizer. Output selection uses these
+explicit methods in place of sklearn's pandas output configuration.
+
 Parity (`tests/parity/test_simple.py`): Float32/Float64 Gaussian, zero-row,
 subnormal, wide and single-element inputs; every norm/axis pair with returned
 norms; three thresholds; dummy values; linear-kernel centering of training and
-test kernels; NaN, invalid norm, non-square and unfitted errors. Tolerances:
+test kernels; labeled output values, dtypes and column names; NaN, invalid
+norm, non-square and unfitted errors. Tolerances:
 Float64 rtol 1e-12, Float32 rtol 4e-6 with atol 1e-6 for cancelling kernels,
 because reduction order differs from NumPy's pairwise/SIMD loops.

@@ -15,14 +15,17 @@ from oracle import SOURCE, _function, _module
 def check_named_input(da, runner):
     path = 'sklearn/utils/validation.py'
     routing_path = 'sklearn/utils/_metadata_requests.py'
+    output_path = 'sklearn/utils/_set_output.py'
     assert not subprocess.check_output(
-        ['git', '-C', str(SOURCE), 'status', '--porcelain', '--', path, routing_path], text=True
+        ['git', '-C', str(SOURCE), 'status', '--porcelain', '--', path, routing_path, output_path],
+        text=True,
     )
     namespace = vars(validation).copy()
     _, check_names_out, check_names = _function(
         path, ['_get_feature_names', '_check_feature_names_in', '_check_feature_names'], namespace
     )
     routing = _module('sklearn.utils._da_pinned_routing', routing_path)
+    (set_output,) = _function(output_path, ['set_output'], {}, cls='_SetOutputMixin')
     output = subprocess.check_output([str(runner), '--named-parity'], text=True)
     seen = set()
     with (
@@ -36,16 +39,17 @@ def check_named_input(da, runner):
             assert (kind, dtype) not in seen, (kind, dtype)
             seen.add((kind, dtype))
             assert names.startswith('[') and names.endswith(']'), names
-            _compare(da, routing, kind, dtype, names[1:-1].split(', '), values)
+            _compare(da, routing, set_output, kind, dtype, names[1:-1].split(', '), values)
     assert seen == {
         (kind, dtype)
-        for kind in ['lda', 'qda', 'projection', 'rank_reduced_projection']
+        for kind in ['lda', 'qda', 'projection', 'rank_reduced_projection',
+                     'runtime_train', 'runtime_query']
         for dtype in ['float32', 'float64']
     }, seen
     print('Named-table, labeled projection and routed score parity PASS in Float32 and Float64')
 
 
-def _compare(da, routing, kind, dtype, names, values):
+def _compare(da, routing, set_output, kind, dtype, names, values):
     columns = ['mass', 'âge']
     X = pd.DataFrame(
         [[0, 0], [-2, -2], [-2, -1], [-1, -1], [-1, -2], [1, 3], [1, 2], [2, 1], [2, 2]],
@@ -63,7 +67,18 @@ def _compare(da, routing, kind, dtype, names, values):
     model = cls().fit(X, y)
     # Float32 sklearn rounds intermediate values that Moxie computes in Float64.
     tol = 5e-4 if dtype == 'float32' else 1e-10
-    if kind in ('projection', 'rank_reduced_projection'):
+    if kind in ('runtime_train', 'runtime_query'):
+        set_output(model, transform='pandas')
+        set_output(model)
+        frame = model.fit_transform(X, y) if kind == 'runtime_train' else model.transform(X)
+        assert frame.columns.tolist() == names
+        assert frame.shape == (len(X), 1)
+        assert frame.dtypes.iloc[0] == np.dtype(dtype)
+        expected = frame.to_numpy()[:, 0]
+        actual = np.array(ast.literal_eval(values[0]))
+        actual *= np.sign(np.dot(actual, expected))
+        np.testing.assert_allclose(actual, expected, atol=tol, rtol=tol)
+    elif kind in ('projection', 'rank_reduced_projection'):
         expected = model.transform(X)
         feature_names = model.get_feature_names_out().tolist()
         assert names == feature_names[:expected.shape[1]]

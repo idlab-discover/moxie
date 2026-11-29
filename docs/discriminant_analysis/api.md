@@ -60,6 +60,7 @@ and call `pipe.fit_transform(X, y.copy())` for training data or
 | `score(X, y, sample_weight=None)` | yes | yes | accuracy (`Float64`) |
 | `transform(X)`, `fit_transform(X, y)` | yes (not `lsqr`) | no | `(n, min(rank, n_components))` |
 | `transform_table(X)`, `fit_transform_table(X, y)` | yes (not `lsqr`) | no | `ColumnTable[dtype]` with component names |
+| `set_output`, `transform_output(X)`, `fit_transform_output(X, y)` | yes (projections require `svd` or `eigen`) | no | Runtime selection of native array or named table |
 | `get_feature_names_out(input_features=None)` | yes | no | `lineardiscriminantanalysis0`, ... |
 | `get_n_features_in()` | yes | yes | `n_features_in_`; `NotFittedError` before fit |
 | `get_classes()` | yes | yes | owned `List[L]` in fitted order, raises `NotFittedError` before fit |
@@ -134,7 +135,26 @@ count, the table names only the columns present. A zero-width projection
 retains all rows and has an empty column schema. `get_feature_names_out()`
 reports the fitted component limit.
 
-The same methods work on a [supervised Pipeline](../pipeline/sequential.md#supervised-predictors-with-transforms)
+For runtime container selection on an LDA instance, call
+`set_output(transform="table")` or `set_output(transform="default")` and
+use `transform_output` or `fit_transform_output`. They accept the same
+positional and named inputs and return a `Variant[NDArray[dtype], ColumnTable[dtype]]`.
+An omitted mode or `None` keeps the current selection. The selection survives
+refit, clone, and native archive round trips. All four statically typed
+projection methods remain available for direct calls and compositions.
+
+```mojo
+_ = lda.set_output(transform="table")
+var output = lda.transform_output(X_query)
+if output.isa[ColumnTable[DType.float64]]():
+    var names = output[ColumnTable[DType.float64]].schema().names
+```
+
+The native table uses positional rows. Requests for pandas or Polars output
+raise a `ValueError` at configuration time.
+
+`fit_transform_table` and `transform_table` also work on a
+[supervised Pipeline](../pipeline/sequential.md#supervised-predictors-with-transforms)
 with LDA as its final estimator.
 When StandardScaler is the prefix, both `transform` and `transform_table`
 can route its requested copy option through a typed Boolean metadata dictionary.
@@ -211,8 +231,11 @@ change preserves LDA's fitted projection state and QDA's fitted class factors
 on load. LDA uses version 2 when it saves a prior-renormalization warning,
 including a warning retained after a failed refit. LDA version 3 and QDA
 version 2 preserve fitted feature names. LDA version 3 also preserves the
-warning when present. With built-in `Int` or `String` encoding and neither
-names nor warnings, archives use version 1. Loaders accept earlier versions.
+warning when present. With built-in `Int` or `String` encoding, a model with
+no names, warnings, or score request uses version 1 for default output.
+LDA uses version 6 for a score request with default output, and version 7
+for runtime table output, including any configured score request.
+Loaders accept earlier versions.
 QDA archives preserve optional fitted
 covariances independently of the current `store_covariance` setting. Loading
 validates array shapes, class order, feature names and required learned fields.
@@ -407,5 +430,5 @@ QDA: `means_` `(K, p)`, `priors_`, `rotations_` (List of `(p, n_k)`), `scalings_
 - `get_params` returns a typed `LinearDiscriminantAnalysisParams` / `QuadraticDiscriminantAnalysisParams`
   record. `set_params` takes that record, or keyword `Optional` values (a nullable parameter
   such as `n_components` takes `Optional[Optional[Int]]`, e.g. `n_components=Optional[Int](1)`).
-- Python reflection, pickling, pandas inputs, transform output configuration
-  and array-API dispatch remain open.
+- Python reflection, pickling, pandas input and output, pipeline output
+  configuration, and array-API dispatch remain open.

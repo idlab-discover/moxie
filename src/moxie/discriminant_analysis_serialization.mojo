@@ -390,7 +390,8 @@ struct LinearDiscriminantAnalysisSchema[
     comptime _LabelStateVersion = 4
     comptime _Covariance = _CovarianceArchive[Self.CovarianceCodec]
     comptime _CovarianceStateVersion = 5
-    comptime StateVersion = 6
+    comptime _ScoreRequestStateVersion = 6
+    comptime StateVersion = 7
     comptime _CodecStateVersion = (
         Self._CovarianceStateVersion if Self._Covariance.UsesCodec
         else Self._LabelStateVersion if Self._Labels.UsesCustomCodec
@@ -407,9 +408,12 @@ struct LinearDiscriminantAnalysisSchema[
             version = Self._CodecStateVersion
         var request = model.get_metadata_routing().score.value()
         var has_request = not request.isa[NoneType]()
-        var archive = ModelArchive(Self.TypeId, Self.StateVersion if has_request else version)
+        var archive_version = Self._ScoreRequestStateVersion if has_request else version
+        if model._table_output:
+            archive_version = Self.StateVersion
+        var archive = ModelArchive(Self.TypeId, archive_version)
         var writer = BinaryWriter()
-        if has_request:
+        if has_request or model._table_output:
             writer.uint(UInt64(version))
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         Self._Covariance.write(writer, model.covariance_estimator)
@@ -446,6 +450,8 @@ struct LinearDiscriminantAnalysisSchema[
             writer.boolean(has_warning)
         if has_names:
             _write_feature_names(writer, model.feature_names_in_.value())
+        if model._table_output:
+            writer.boolean(has_request)
         if has_request:
             _write_score_request(writer, request)
         archive.manifest = writer^.finish()
@@ -460,8 +466,9 @@ struct LinearDiscriminantAnalysisSchema[
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
         var version = UInt64(schema_version)
-        var has_request = version == UInt64(Self.StateVersion)
-        if has_request:
+        var table_output = version == UInt64(Self.StateVersion)
+        var has_request = version == UInt64(Self._ScoreRequestStateVersion)
+        if has_request or table_output:
             version = reader.uint()
         if version < 1 or version > UInt64(Self._CovarianceStateVersion):
             raise Error("ModelSchemaError: unsupported discriminant schema version")
@@ -514,6 +521,9 @@ struct LinearDiscriminantAnalysisSchema[
             model.fit_warnings.append(FitWarning("UserWarning", PRIOR_RENORMALIZATION_MESSAGE))
         if has_names:
             model.feature_names_in_ = _read_feature_names(reader, model.n_features_in_)
+        if table_output:
+            _ = model.set_output(transform="table")
+            has_request = reader.boolean()
         if has_request:
             _ = model.set_score_request(sample_weight=_read_score_request(reader))
         reader.finish()

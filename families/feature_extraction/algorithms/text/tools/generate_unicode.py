@@ -1,7 +1,10 @@
 """Generate native Unicode 16.0 tables with the locked CPython toolchain."""
 
+from _sre import unicode_tolower
+from collections import defaultdict
 from itertools import groupby
 from pathlib import Path
+from re._casefix import _EXTRA_CASES
 import unicodedata
 
 VERSION = "16.0.0"
@@ -49,6 +52,40 @@ def lowercase():
     ]
 
 
+def regex_case_groups():
+    # re.IGNORECASE uses simple lowercase and the regex engine's extra
+    # equivalences, including dotless i, long s and Greek final sigma.
+    groups = defaultdict(list)
+    for cp in range(LIMIT):
+        lower = unicode_tolower(cp)
+        if lower != cp or lower in _EXTRA_CASES:
+            key = min((lower, *_EXTRA_CASES.get(lower, ())))
+            groups[key].extend((cp, lower))
+    entries = []
+    members = []
+    for group in groups.values():
+        codepoints = sorted(set(group))
+        entries.extend((cp, len(members)) for cp in codepoints)
+        members.extend((len(codepoints), *codepoints))
+    return [value for pair in sorted(entries) for value in pair], members
+
+
+def regex_wide_range_cases():
+    # When a range reaches beyond the BMP, CPython also compares against the
+    # first uppercase code point of the lowercased input. Record only results
+    # that the ordinary regex case groups do not already cover.
+    def case_key(lower):
+        return min((lower, *_EXTRA_CASES.get(lower, ())))
+
+    exceptions = []
+    for cp in range(LIMIT):
+        lower = unicode_tolower(cp)
+        upper = ord(chr(lower).upper()[0])
+        if upper != lower and case_key(unicode_tolower(upper)) != case_key(lower):
+            exceptions.append((upper, cp))
+    return [value for pair in sorted(exceptions) for value in pair]
+
+
 def accent_mappings():
     offsets = []
     characters = []
@@ -72,6 +109,7 @@ def main():
     assert unicodedata.unidata_version == VERSION
     context = [sigma_context(cp) for cp in range(LIMIT)]
     accent_offsets, accent_characters = accent_mappings()
+    case_offsets, case_members = regex_case_groups()
     tables = {
         "WORD_RANGES": ranges(lambda cp: chr(cp).isalnum() or cp == 0x5F),
         "WHITESPACE_RANGES": ranges(lambda cp: chr(cp).isspace()),
@@ -79,6 +117,9 @@ def main():
         "CASED_RANGES": ranges(lambda cp: context[cp] == "cased"),
         "CASE_IGNORABLE_RANGES": ranges(lambda cp: context[cp] == "ignorable"),
         "LOWERCASE_PAIRS": lowercase(),
+        "REGEX_CASE_OFFSETS": case_offsets,
+        "REGEX_CASE_MEMBERS": case_members,
+        "REGEX_WIDE_RANGE_CASES": regex_wide_range_cases(),
         "ACCENT_OFFSETS": accent_offsets,
         "ACCENT_CHARACTERS": accent_characters,
     }

@@ -476,6 +476,24 @@ def test_scoped_token_pattern_flags() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
+def test_case_insensitive_token_patterns() raises:
+    var model = CountVectorizer(token_pattern="(?i)([a-z]+)", lowercase=False)
+    var tokenize = model.build_tokenizer()
+    var doc = "Iiİı KkK Ssſ Éé"
+    assert_equal(tokenize(doc), ["Iiİı", "KkK", "Ssſ"])
+    var analyzer = model.build_analyzer()
+    assert_equal(analyzer(doc), ["Iiİı", "KkK", "Ssſ"])
+    var scoped = CountVectorizer(
+        token_pattern="(?ai)[a-z]+|(?u:é+)|(?-i:ſ+)",
+    ).build_tokenizer()
+    assert_equal(scoped("Ssſ Éé Kk"), ["Ss", "ſ", "Éé", "k"])
+    var negated = CountVectorizer(token_pattern="(?i)[^σ]+").build_tokenizer()
+    assert_equal(negated("Σaσbς"), ["a", "b"])
+    for pattern in ["(?i-i:a)", "a(?i)b", "(?-i)a"]:
+        with assert_raises(contains="token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_position_assertions() raises:
     var tokenize = CountVectorizer(token_pattern="^(\\w+?)$").build_tokenizer()
     assert_equal(tokenize("é猫\n"), ["é猫"])
@@ -534,7 +552,9 @@ def test_wildcard_and_line_modes() raises:
     assert_equal(literal("a..\n"), [".."])
     with assert_raises(contains="incompatible"):
         _ = CountVectorizer(token_pattern="(?a)(?us).").build_tokenizer()
-    for pattern in ["(?si).", "a(?m)."]:
+    var case_dotall = CountVectorizer(token_pattern="(?si)a.").build_tokenizer()
+    assert_equal(case_dotall("A\n"), ["A\n"])
+    for pattern in ["(?sL).", "a(?m)."]:
         with assert_raises(contains="unsupported word token_pattern"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
@@ -712,6 +732,7 @@ def main() raises:
     test_token_pattern_possessive_quantifiers()
     test_verbose_token_patterns()
     test_scoped_token_pattern_flags()
+    test_case_insensitive_token_patterns()
     test_position_assertions()
     test_empty_token_pattern_matches()
     test_wildcard_and_line_modes()

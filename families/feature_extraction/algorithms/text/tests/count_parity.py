@@ -806,6 +806,40 @@ def scoped_flag_count_cases(reference, start):
     ]
 
 
+IGNORE_CASE_DOCS = [
+    "Café CAFÉ café CAFE CaFé", "Iiİı KkK Ssſ Éé",
+    "Σσς Μμµ Ιιι\u0345 ẞß SS ss", "𐐀𐐁𐐨𐐩 😀 ٣ 3",
+    "prefixCaFé PREFIXCAFE caféxyz CAFÉXYZ XYZ", "Éé aA Aa AA Cafe\u0301 ŉʼ",
+]
+IGNORE_CASE_PATTERNS = (
+    r"(?i)(café)",
+    r"(?ui)\b[a-z]+\b",
+    r"(?ai)\b[a-z]+\b",
+    r"(?ai)[éÉ]+|(?ui:é+)",
+    r"(?i)[^iſkÉ\d\s]+",
+    r"(?i)[S-Z\d_]+",
+    r"(?i)[Μ-Ω\u0345]+",
+    r"(?i)(?:σ|µ|ß|i)+",
+    r"(?i)[𐐀-𐐁]+",
+    r"(?i)[\u0130-\U00010401]+",
+    r"(?i)[\u021f-\U00010d63]",
+    r"(?i)(?<=prefix)(café)(?!xyz)|(?-i:XYZ)",
+    r"(?ai)(?u:[a-z]+)(?-i:[a-z]+)",
+    r"(?ix: ca f é ) | (?i: [a-z] (?-i: [a-z] ) )",
+    r"(?i)(?a:[i])|(?a-i:[i])|[i]",
+    r"(?i)\w+|[\W\d]",
+)
+
+
+def ignore_case_count_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, IGNORE_CASE_DOCS, IGNORE_CASE_DOCS[::-1],
+                  inspect=IGNORE_CASE_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(IGNORE_CASE_PATTERNS)
+    ]
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -944,6 +978,7 @@ def main():
     cases.extend(nullable_group_count_cases(reference, len(cases)))
     cases.extend(verbose_count_cases(reference, len(cases)))
     cases.extend(scoped_flag_count_cases(reference, len(cases)))
+    cases.extend(ignore_case_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

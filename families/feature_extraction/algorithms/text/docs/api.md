@@ -161,7 +161,8 @@ A leading `(?u)` or no character-mode flag uses Unicode word characters.
 `(?a)` uses ASCII alphanumerics and underscore for word characters and
 boundaries. `(?s)` lets the wildcard `.` consume U+000A. Without this
 flag, the wildcard consumes any other code point. `(?m)` enables line
-anchors. Flags may share a leading group or occupy consecutive leading
+anchors. `(?i)` enables case-insensitive literals and character classes.
+Flags may share a leading group or occupy consecutive leading
 groups, as in `(?usm)` or `(?u)(?sm)`. The `a` and `u` flags are mutually
 exclusive. These flags affect tokenization only. Preprocessing still applies
 Unicode lowercasing and any configured accent handling.
@@ -170,8 +171,8 @@ Use a leading `(?x)` for verbose patterns. Outside bracket classes, it
 ignores unescaped ASCII spaces, tabs, line feeds, carriage returns, vertical
 tabs and form feeds. It also skips comments starting with an unescaped `#`
 and ending at the next unescaped line feed or the end of the pattern.
-Enable `s`, `m`, or `x` for a noncapturing group with `(?smx:...)`.
-Disable any of them after `-`, as in `(?-s:...)` or `(?m-sx:...)`.
+Enable `i`, `s`, `m`, or `x` for a noncapturing group with `(?ismx:...)`.
+Disable any of them after `-`, as in `(?-i:...)` or `(?m-sx:...)`.
 Use `(?a:...)` or `(?u:...)` to switch the character categories and word
 boundaries within a group. For example, `(?a:\w+)(?u:\d+)` matches
 ASCII word characters followed by Unicode decimal digits. Combine a
@@ -181,6 +182,15 @@ An inline comment `(?#...)` works in either verbose mode and ends at
 the first unescaped closing parenthesis. Place spaces and
 comments between atoms or before a quantifier. Keep the characters of
 an escape, group opener, or quantifier together, including a lazy suffix.
+
+Case-insensitive matching uses single-code-point equivalences. In Unicode
+mode, `(?i)[a-z]` includes `İ`, `ı`, `ſ` and `K` as well as ASCII
+letters. With `(?ai)`, only ASCII letters have case equivalents. A negated
+class excludes the case equivalents of its literal and range members.
+Categories and word boundaries still follow the selected character mode.
+The tokenizer returns slices with the original casing. The analyzer applies
+its configured preprocessing before tokenization, so use `lowercase=False`
+to preserve the document's casing in the output features.
 
 Use `^` or `\A` to match the start of a document. Use `$`, `\Z`, or `\z` to
 match its end. If the document ends in U+000A, `$` also matches immediately
@@ -373,9 +383,9 @@ python families/feature_extraction/algorithms/text/tests/windows_parity.py
 The comparator executes the pinned scikit-learn vectorizer and tokenizer method
 bodies and compares dense counts, feature names, analyzer output and inverse
 transforms exactly, including Unicode and ASCII word patterns with greedy,
-lazy and possessive repetitions, wildcard and line modes, zero-length matches,
-stop words and n-grams. It checks both accent helpers across all Unicode scalar
-values and mixed combining sequences.
+lazy and possessive repetitions, case-insensitive matching, wildcard and line
+modes, zero-length matches, stop words and n-grams. It checks both accent
+helpers across all Unicode scalar values and mixed combining sequences.
 The count comparator also checks all 256 Latin-1 byte values.
 The Windows comparator checks every byte and all three error modes for each
 Windows code page, as well as counts and TF-IDF from bytes, paths and open
@@ -390,7 +400,11 @@ transform and native TF-IDF composition.
 The generated Unicode tables can be rebuilt with the locked Python from
 `algorithms/text/tools/generate_unicode.py`. They derive from [Unicode
 16.0.0](https://www.unicode.org/versions/Unicode16.0.0/) as exposed by CPython
-3.14.7 and carry the accompanying Unicode license. Hangul syllables use the
+3.14.7 and carry the accompanying Unicode license. The regex tables use
+CPython's simple lowercase, its extra regex case equivalences, and its
+uppercase fallback for ranges that extend beyond the Basic Multilingual Plane.
+[CPython regex compiler](https://github.com/python/cpython/blob/v3.14.7/Lib/re/_compiler.py)
+Hangul syllables use the
 arithmetic decomposition in the [Unicode 16.0 core specification §3.12.2](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/#G24646).
 
 ## TF-IDF from documents

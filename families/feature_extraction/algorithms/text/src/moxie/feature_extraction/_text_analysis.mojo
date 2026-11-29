@@ -13,6 +13,9 @@ from moxie.feature_extraction._unicode_data import (
     CASE_IGNORABLE_RANGES,
     DECIMAL_RANGES,
     LOWERCASE_PAIRS,
+    REGEX_CASE_MEMBERS,
+    REGEX_CASE_OFFSETS,
+    REGEX_WIDE_RANGE_CASES,
     WHITESPACE_RANGES,
     WORD_RANGES,
 )
@@ -223,22 +226,63 @@ struct _BracketClass(Copyable, Movable):
         if upper >= 128:
             self._non_ascii.append((max(128, lower), upper))
 
-    def contains(self, cp: Int, ascii_only: Bool) -> Bool:
-        var present = False
+    def add_pattern_range(mut self, lower: Int, upper: Int, flags: UInt8):
+        self.add_range(lower, upper)
+        if (flags & _PATTERN_IGNORE_CASE) == 0:
+            return
+        if (flags & _PATTERN_ASCII) != 0:
+            comptime bases = (ord("A"), ord("a"))
+            comptime for i in range(2):
+                comptime base = bases[i]
+                var start = max(lower, base)
+                var stop = min(upper, base + 25)
+                if start <= stop:
+                    self.add_range(start ^ 32, stop ^ 32)
+            return
+        # Add case equivalents when parsing, so matching can use the same
+        # character membership test and keep the original document slices.
+        var offsets = REGEX_CASE_OFFSETS.as_bytes()
+        var members = REGEX_CASE_MEMBERS.as_bytes()
+        var index = _find_pair(REGEX_CASE_OFFSETS, lower - 1) + 1
+        while index < len(offsets) // 12:
+            if _read_codepoint(offsets, 2 * index) > upper:
+                break
+            var group = _read_codepoint(offsets, 2 * index + 1)
+            var size = _read_codepoint(members, group)
+            for i in range(group + 1, group + 1 + size):
+                var cp = _read_codepoint(members, i)
+                if not self._has_literal(cp):
+                    self.add_range(cp, cp)
+            index += 1
+        if upper > 0xFFFF:
+            # CPython's wide-range opcode also checks the simple uppercase
+            # of the lowercased input, including the first of an expansion.
+            var wide_cases = REGEX_WIDE_RANGE_CASES.as_bytes()
+            var entry = _find_pair(REGEX_WIDE_RANGE_CASES, lower - 1) + 1
+            while entry < len(wide_cases) // 12:
+                if _read_codepoint(wide_cases, 2 * entry) > upper:
+                    break
+                var cp = _read_codepoint(wide_cases, 2 * entry + 1)
+                if not self._has_literal(cp):
+                    self.add_range(cp, cp)
+                entry += 1
+
+    def _has_literal(self, cp: Int) -> Bool:
         if cp < 128:
             var bits = self._low if cp < 64 else self._high
-            present = ((bits >> UInt64(cp % 64)) & 1) != 0
-        else:
-            for bounds in self._non_ascii:
-                if bounds[0] <= cp <= bounds[1]:
-                    present = True
-                    break
-        if not present:
-            for category in self.categories:
-                if _category_contains(category, cp, ascii_only):
-                    present = True
-                    break
-        return present != self._negated
+            return ((bits >> UInt64(cp % 64)) & 1) != 0
+        for bounds in self._non_ascii:
+            if bounds[0] <= cp <= bounds[1]:
+                return True
+        return False
+
+    def contains(self, cp: Int, ascii_only: Bool) -> Bool:
+        if self._has_literal(cp):
+            return not self._negated
+        for category in self.categories:
+            if _category_contains(category, cp, ascii_only):
+                return not self._negated
+        return self._negated
 
 
 def _category_contains(category: Int, cp: Int, ascii_only: Bool) -> Bool:
@@ -401,7 +445,7 @@ def _category_escape(bytes: Span[UInt8, _], i: Int) -> Optional[Int]:
     return None
 
 
-def _parse_bracket_class(body: String, mut i: Int) raises -> _BracketClass:
+def _parse_bracket_class(body: String, mut i: Int, flags: UInt8) raises -> _BracketClass:
     var bytes = body.as_bytes()
     i += 1
     var negated = i < len(bytes) and Int(bytes[i]) == ord("^")
@@ -429,7 +473,7 @@ def _parse_bracket_class(body: String, mut i: Int) raises -> _BracketClass:
         if category:
             characters.categories.add(category.value())
         else:
-            characters.add_range(lower, upper)
+            characters.add_pattern_range(lower, upper, flags)
     raise Error("ValueError: token_pattern character class is unterminated")
 
 
@@ -438,6 +482,7 @@ comptime _PATTERN_UNICODE = UInt8(2)
 comptime _PATTERN_DOTALL = UInt8(4)
 comptime _PATTERN_MULTILINE = UInt8(8)
 comptime _PATTERN_VERBOSE = UInt8(16)
+comptime _PATTERN_IGNORE_CASE = UInt8(32)
 comptime _PATTERN_CHARACTER_MODES = _PATTERN_ASCII | _PATTERN_UNICODE
 
 
@@ -675,6 +720,8 @@ def _pattern_flag(byte: Int) -> UInt8:
         return _PATTERN_MULTILINE
     if byte == ord("x"):
         return _PATTERN_VERBOSE
+    if byte == ord("i"):
+        return _PATTERN_IGNORE_CASE
     return 0
 
 
@@ -847,7 +894,7 @@ def _parse_token_group(
             var characters: _BracketClass
             var category = _category_escape(bytes, i)
             if byte == ord("["):
-                characters = _parse_bracket_class(pattern, i)
+                characters = _parse_bracket_class(pattern, i, flags)
             elif byte == ord("."):
                 characters = _BracketClass(True)
                 if (flags & _PATTERN_DOTALL) == 0:
@@ -859,7 +906,7 @@ def _parse_token_group(
                 i += 2
             else:
                 var literal = _literal_character(pattern, i)
-                empty.add_range(literal, literal)
+                empty.add_pattern_range(literal, literal, flags)
                 characters = empty^
             var bounds = _take_quantifier(pattern, i, verbose)
             branch_consumes |= bounds[0] > 0

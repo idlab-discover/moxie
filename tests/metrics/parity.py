@@ -21,6 +21,7 @@ from sklearn.metrics import (
     precision_recall_fscore_support,
     precision_score,
     recall_score,
+    silhouette_score,
     zero_one_loss,
 )
 from sklearn.model_selection import KFold, cross_val_score
@@ -244,9 +245,24 @@ def check_confusion_reference_errors():
     return len(cases) + 1
 
 
-def cv_scores(metric, *, weighted=True):
+def cv_data():
     X = np.array([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5])[:, None]
     y = np.array([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1])
+    return X, y
+
+
+def silhouette_cv_scores():
+    def score(model, X, _y):
+        return silhouette_score(X, model.predict(X))
+
+    X, y = cv_data()
+    return cross_val_score(
+        GaussianNB(), X, y, cv=KFold(3), scoring=score, error_score="raise",
+    )
+
+
+def cv_scores(metric, *, weighted=True):
+    X, y = cv_data()
     if not weighted:
         return cross_val_score(
             GaussianNB(), X, y, cv=KFold(3), scoring=make_scorer(metric), error_score="raise",
@@ -634,6 +650,7 @@ def main():
         "cv_f1": cv_scores(f1_score),
         "cv_ari": cv_scores(adjusted_rand_score, weighted=False),
         "cv_ami": cv_scores(adjusted_mutual_info_score, weighted=False),
+        "cv_silhouette": silhouette_cv_scores(),
     }
     compare(native_output(args.scorer), scores)
     if args.classification_report is not None:

@@ -65,6 +65,9 @@
         "moxie.metrics._report": {
           "file": "src/moxie/metrics/_report.mojo"
         },
+        "moxie.metrics._silhouette": {
+          "file": "src/moxie/metrics/_silhouette.mojo"
+        },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
         },
@@ -758,6 +761,8 @@
             "roc_curve": "moxie.metrics._ranking",
             "root_mean_squared_error": "moxie.metrics._regression",
             "root_mean_squared_error_raw": "moxie.metrics._regression",
+            "silhouette_samples": "moxie.metrics._silhouette",
+            "silhouette_score": "moxie.metrics._silhouette",
             "top_k_accuracy_score": "moxie.metrics._ranking",
             "v_measure_score": "moxie.metrics._clustering_information",
             "zero_one_loss": "moxie.metrics._classification"
@@ -778,6 +783,8 @@
             "normalized_mutual_info_score": "moxie.metrics._clustering_information",
             "pair_confusion_matrix": "moxie.metrics._clustering",
             "rand_score": "moxie.metrics._clustering",
+            "silhouette_samples": "moxie.metrics._silhouette",
+            "silhouette_score": "moxie.metrics._silhouette",
             "v_measure_score": "moxie.metrics._clustering_information"
           },
           "moxie.utils": {

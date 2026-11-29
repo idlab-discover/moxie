@@ -261,16 +261,41 @@ def dump_binary_loss_reductions[dtype: DType]() raises:
             weight_sum += weight
         var no_weights: Optional[ImmPointer[NDArray[dtype], ImmStaticOrigin]] = None
         print(_loss_and_delta(prediction, y, no_weights, Float64(rows), "binary_log_loss", delta))
-        dump_weighted_binary_loss(prediction, y, weights, Float64(weight_sum), delta)
+        dump_weighted_loss(prediction, y, weights, Float64(weight_sum), "binary_log_loss", delta)
 
 
-def dump_weighted_binary_loss[dtype: DType, weight_origin: ImmOrigin](
+def dump_weighted_loss[dtype: DType, weight_origin: ImmOrigin](
     prediction: NDArray[dtype], y: NDArray[dtype],
     ref[weight_origin] weights: NDArray[dtype], weight_sum: Float64,
-    mut delta: NDArray[dtype],
+    loss: String, mut delta: NDArray[dtype],
 ) raises:
     var sample_weight: Optional[ImmPointer[NDArray[dtype], weight_origin]] = Pointer(to=weights)
-    print(_loss_and_delta(prediction, y, sample_weight, weight_sum, "binary_log_loss", delta))
+    print(_loss_and_delta(prediction, y, sample_weight, weight_sum, loss, delta))
+
+
+def dump_regression_loss_reductions() raises:
+    comptime dtype = DType.float64
+    var shapes: List[Tuple[Int, Int]] = [(7, 1), (8, 1), (129, 1), (129, 3), (17, 9)]
+    var losses: List[String] = ["squared_error", "poisson"]
+    for shape in shapes:
+        var rows = shape[0]
+        var width = shape[1]
+        var y = zeros[dtype](Shape(rows, width))
+        var prediction = zeros[dtype](Shape(rows, width))
+        var delta = zeros[dtype](Shape(rows, width))
+        var weights = zeros[dtype](Shape(rows))
+        var weight_sum = 0
+        for row in range(rows):
+            var weight = 1 + row % 2
+            weights.unsafe_set(row, Scalar[dtype](weight))
+            weight_sum += weight
+            for j in range(width):
+                var estimate = 94906266 if (row + j) % 8 == 0 else 1 + j % 3
+                prediction.unsafe_set(row * width + j, Float64(estimate))
+        var no_weights: Optional[ImmPointer[NDArray[dtype], ImmStaticOrigin]] = None
+        for loss in losses:
+            print(_loss_and_delta(prediction, y, no_weights, Float64(rows), loss, delta))
+            dump_weighted_loss(prediction, y, weights, Float64(weight_sum), loss, delta)
 
 
 def dump_bias_gradients() raises:
@@ -312,3 +337,4 @@ def main() raises:
     dump_binary_loss_reductions[DType.float32]()
     dump_binary_loss_reductions[DType.float64]()
     dump_bias_gradients()
+    dump_regression_loss_reductions()

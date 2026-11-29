@@ -43,10 +43,12 @@ gradient at zero activations, even when the incoming gradient is nonfinite.
 Both dtypes are checked exactly against the pinned activation functions.
 
 The Poisson objective evaluates `xlogy(y, y / prediction) - y + prediction`
-in the working dtype before widening for the batch reduction. The gradient
-still uses `prediction - y`. Exact Float32 and Float64 probes compare the
-loss and residual against the pinned reference for adjacent large values,
-zero targets, and zero or infinite predictions.
+in the working dtype. The gradient still uses `prediction - y`. Exact
+Float32 and Float64 probes compare the loss and residual against the pinned
+reference for adjacent large values, zero targets, and zero or infinite
+predictions. Another 20 exact probes cover weighted and unweighted Float64
+squared error and Poisson reductions with single and multiple outputs,
+including the contiguous reduction boundaries at eight and 128 samples.
 
 Cross-entropy probes compare the loss and residual exactly against the
 pinned reference in both dtypes for clipped binary probabilities, NaN,

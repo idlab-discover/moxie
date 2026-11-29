@@ -37,7 +37,9 @@ def check_inplace(records, reference, x, y):
                     # Float32 PLS projection normalizes in the input dtype.
                     tolerance = 1e-7 if dtype == "float32" else 1e-10
                     expected = (*scores, visible_x, visible_y)
-                    for encoded, block in zip(records.pop((name, case)), expected, strict=True):
+                    components, *values = records.pop((name, case))
+                    assert components.split(",") == model.get_feature_names_out().tolist()
+                    for encoded, block in zip(values, expected, strict=True):
                         check_values(encoded, block, tolerance, f"{name},{case}")
                     comparisons += 1
     return comparisons

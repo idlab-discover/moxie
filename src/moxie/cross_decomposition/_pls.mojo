@@ -1987,11 +1987,35 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         _ = self.fit_inplace(X, y)
         return self.transform(X)
 
+    def fit_transform_x_table_inplace(
+        mut self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.LabeledOutput:
+        var scores = self.fit_transform_x_inplace(X, y)
+        return ColumnTable(scores, self.get_feature_names_out())
+
+    def fit_transform_x_output_inplace(
+        mut self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.TransformOutput:
+        var scores = self.fit_transform_x_inplace(X, y)
+        return _selected_output(self, self._table_output, scores^)
+
     def fit_transform_x_inplace(
         mut self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
     ) raises -> Self.Transformed:
         _ = self.fit_inplace(X, y)
         return self.transform(X)
+
+    def fit_transform_x_table_inplace(
+        mut self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.LabeledOutput:
+        var scores = self.fit_transform_x_inplace(X, y)
+        return ColumnTable(scores, self.get_feature_names_out())
+
+    def fit_transform_x_output_inplace(
+        mut self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
+    ) raises -> Self.TransformOutput:
+        var scores = self.fit_transform_x_inplace(X, y)
+        return _selected_output(self, self._table_output, scores^)
 
     def fit_transform_x_inplace(
         mut self, mut X: Self.Input, mut y: Self.Target,

@@ -5,6 +5,7 @@ from std.sys import argv
 from std.testing import assert_equal, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.decomposition import (
     FactorAnalysis, FastICA, KernelPCA, PCA, IncrementalPCA, TruncatedSVD, NMF, MiniBatchNMF,
     LatentDirichletAllocation, SparseCoder,
@@ -238,7 +239,7 @@ def test_factor_analysis[dtype: DType](path: String) raises:
     assert_equal(model.score(X), restored.score(X))
 
     var archive = Schema.encode(restored)
-    archive.schema_version = 3
+    archive.schema_version = 4
     with assert_raises(contains="unsupported estimator type or state schema"):
         _ = Schema.decode(archive)
     archive.schema_version = 2
@@ -262,6 +263,31 @@ def test_factor_analysis[dtype: DType](path: String) raises:
     _ = singular.fit(zeros[dtype](Shape(3, 2)))
     var degenerate = Schema.decode(Schema.encode(singular))
     assert_true(isinf(degenerate.loglike_[0]) and degenerate.loglike_[0] > 0)
+
+    var names: List[String] = ["first", "second", "third"]
+    var table = ColumnTable(X, names)
+    var named = FactorAnalysis[dtype](1, max_iter=1)
+    _ = named.fit(table)
+    save_model[Schema](named, path)
+    var loaded = load_model[Schema](path)
+    assert_equal(loaded.feature_names_in_.value(), names)
+    assert_equal(loaded.fit_warnings[0].message, named.fit_warnings[0].message)
+    same_array(loaded.transform(table), named.transform(table))
+    same_array(loaded.score_samples(table), named.score_samples(table))
+    var reordered = ColumnTable(X, ["second", "first", "third"])
+    with assert_raises(contains="feature names should match"):
+        _ = loaded.score(reordered)
+    var named_archive = Schema.encode(loaded)
+    assert_equal(named_archive.schema_version, 3)
+    _ = named_archive.manifest.pop()
+    with assert_raises(contains="truncated"):
+        _ = Schema.decode(named_archive)
+    loaded.feature_names_in_ = List[String](length=3, fill="duplicate")
+    with assert_raises(contains="feature names must be unique"):
+        _ = Schema.encode(loaded)
+    loaded.feature_names_in_ = List[String](length=1, fill="short")
+    with assert_raises(contains="invalid FactorAnalysis feature name count"):
+        _ = Schema.encode(loaded)
 
 
 def test_fastica[dtype: DType](path: String) raises:

@@ -1,8 +1,8 @@
 """Stable pipeline capability traits, re-exported by moxie.pipeline."""
 from moxie.base import (
-    BaseEstimator, DecisionFunction, InputEstimator, InverseTransformer, LogProbabilityPredictor, Predictor,
-    ProbabilityPredictor, SampleScorer, SupervisedScorer, TransformerMixin, UnsupervisedScorer,
-    WeightedUnsupervisedScorer,
+    BaseEstimator, ClassifierClasses, DecisionFunction, InputEstimator, InverseTransformer,
+    LogProbabilityPredictor, Predictor, ProbabilityPredictor, SampleScorer, SupervisedScorer,
+    TransformerMixin, UnsupervisedScorer, WeightedUnsupervisedScorer,
 )
 from moxie._feature_metadata import FeatureNamesOut
 from moxie.utils.validation import check_is_fitted
@@ -237,6 +237,7 @@ struct PipelineSlice[
     comptime Probabilities where conforms_to(Self.Selected, ProbabilityPredictor) = Self.Selected.Probabilities
     comptime Decision where conforms_to(Self.Selected, DecisionFunction) = Self.Selected.Decision
     comptime SampleScores where conforms_to(Self.Selected, SampleScorer) = Self.Selected.SampleScores
+    comptime Classes where conforms_to(Self.Selected, ClassifierClasses) = Self.Selected.Target
     comptime SupervisedTarget where conforms_to(Self.Selected, SupervisedScorer) = Self.Selected.Target
     comptime SampleWeight = (
         Self.Selected.SampleWeight if conforms_to(Self.Selected, SupervisedScorer) else Int
@@ -323,6 +324,13 @@ struct PipelineSlice[
     ) raises -> Self.SampleScores where Self._size > 0 and conforms_to(Self.Selected, SampleScorer):
         return self.estimator().score_samples(X)
 
+    def classes_(self) raises -> Self.Classes where Self._size > 0 and conforms_to(Self.Selected, ClassifierClasses):
+        """Return the fitted classes of the last selected classifier."""
+        return self.estimator().get_classes()
+
+    def get_classes(self) raises -> Self.Classes where Self._size > 0 and conforms_to(Self.Selected, ClassifierClasses):
+        return self.classes_()
+
     def score(
         self, X: Self.Input, y: Self.SupervisedTarget,
         sample_weight: Optional[Self.SampleWeight] = None,
@@ -379,6 +387,7 @@ struct FlatPipelineSlice[
     comptime Probabilities where conforms_to(Self._Selected, ProbabilityPredictor) = Self._Selected.Probabilities
     comptime Decision where conforms_to(Self._Selected, DecisionFunction) = Self._Selected.Decision
     comptime SampleScores where conforms_to(Self._Selected, SampleScorer) = Self._Selected.SampleScores
+    comptime Classes where conforms_to(Self._Selected, ClassifierClasses) = Self._Selected.Target
     comptime SupervisedTarget where conforms_to(Self._Selected, SupervisedScorer) = Self._Selected.Target
     comptime SampleWeight = (
         Self._Selected.SampleWeight if conforms_to(Self._Selected, SupervisedScorer) else Int
@@ -542,6 +551,13 @@ struct FlatPipelineSlice[
                 comptime assert False, "pipeline needs destructible intermediate values"
         else:
             return self._selected().score_samples(rebind[Self._Selected.Input](X))
+
+    def classes_(self) raises -> Self.Classes where Self._size > 0 and conforms_to(Self._Selected, ClassifierClasses):
+        """Return the fitted classes of the last selected classifier."""
+        return self._selected().get_classes()
+
+    def get_classes(self) raises -> Self.Classes where Self._size > 0 and conforms_to(Self._Selected, ClassifierClasses):
+        return self.classes_()
 
     def score(
         self, X: Self.Input, y: Self.SupervisedTarget,

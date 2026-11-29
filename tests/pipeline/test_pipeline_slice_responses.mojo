@@ -28,14 +28,20 @@ def main() raises:
         StandardScaler(), StandardScaler(with_mean=False), LogisticRegression(tol=1e-10),
     )
     var full = classifier.flat_slice[]()
+    var immediate = classifier.slice[]()
+    var class_tail = classifier.flat_slice[1]()
+    var last = classifier.flat_slice[-1]()
     with assert_raises(contains="NotFittedError"):
         _ = full.predict_log_proba(query)
     with assert_raises(contains="NotFittedError"):
         _ = full.decision_function(query)
+    with assert_raises(contains="NotFittedError"):
+        _ = immediate.classes_()
+    with assert_raises(contains="NotFittedError"):
+        _ = last.get_classes()
     _ = classifier.fit(X, y)
 
     var first = classifier.step[0]().transform(query)
-    var last = classifier.flat_slice[-1]()
     var prepared = classifier.flat_steps().step[1]().transform(first)
     var log_probabilities = full.predict_log_proba(query)
     var decisions = full.decision_function(query)
@@ -52,6 +58,26 @@ def main() raises:
     line.add("immediate_decision", classifier.slice[-1]().decision_function(first))
     line.add("flat_tail_log", classifier.flat_slice[1]().predict_log_proba(first))
     line.add("leaf_decision", last.decision_function(prepared))
+    line.emit()
+
+    var classes = full.classes_()
+    comptime assert type_of(classes) == NDArray[DType.int64]
+    assert_equal(classes.shape, Shape(2))
+    line = ResultLine("classes")
+    line.add("flat_full", classes)
+    classes.unsafe_set(0, Int64(42))
+    assert_equal(full.get_classes().item(0), Int64(-2))
+    line.add("immediate_full", immediate.classes_())
+    line.add("immediate_tail", classifier.slice[-1]().classes_())
+    line.add("flat_tail", class_tail.get_classes())
+    line.add("flat_leaf", last.classes_())
+
+    for i in range(9):
+        y.unsafe_set(i, Int64(13 if i < 4 else 3))
+    _ = classifier.fit(X, y)
+    line.add("refitted_immediate", immediate.get_classes())
+    line.add("refitted_tail", class_tail.classes_())
+    line.add("refitted_leaf", last.get_classes())
     line.emit()
 
     var outlier = make_pipeline(

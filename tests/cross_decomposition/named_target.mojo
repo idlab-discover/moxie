@@ -632,7 +632,87 @@ def check_plssvd_x_only[dtype: DType]() raises:
         )
 
 
+@no_inline
+def check_named_fit_validation[flavor: Int]() raises:
+    var model = _PLS[flavor, F64](params=PLSParams(2, True, "nipals", 500, 1e-6, False))
+    var x = inputs[F64]()
+    var names: List[String] = ["x0", "x1", "x2"]
+    var features = ColumnTable(x, names)
+    var target = ColumnTable(targets[F64](False), ["zeta", "alpha"])
+    var expected = model.fit_transform(features, target)
+    var short_text = text_target[F64]()
+    var text = ColumnTable(zeros[F64](Shape(6, 0)), List[String]())
+    text.add_strings("label", ["a", "b", "c", "d", "e", "f"])
+
+    _ = model.set_params(n_components=0)
+    with assert_raises(contains="InvalidParameterError"):
+        _ = model.fit(x, short_text)
+    with assert_raises(contains="InvalidParameterError"):
+        _ = model.fit_inplace(features, short_text)
+    _ = model.set_params(n_components=2)
+
+    with assert_raises(contains="inconsistent numbers of samples: [6, 4]"):
+        _ = model.fit_transform(features, short_text)
+    with assert_raises(contains="inconsistent numbers of samples: [6, 4]"):
+        _ = model.fit_transform_inplace(x, short_text)
+
+    var nonfinite = x.copy()
+    nonfinite.unsafe_set(0, Float64("nan"))
+    var nonfinite_table = ColumnTable(nonfinite, names)
+    with assert_raises(contains="Input X contains NaN"):
+        _ = model.fit_transform_table(nonfinite, text)
+    with assert_raises(contains="Input X contains NaN"):
+        _ = model.fit_transform_x_output(nonfinite_table, text)
+    with assert_raises(contains="Input X contains NaN"):
+        _ = model.fit_transform_output_inplace(nonfinite_table, text)
+
+    with assert_raises(contains="TypeError"):
+        _ = model.fit_inplace(features, text)
+    assert_equal(text.string_column(0), ["a", "b", "c", "d", "e", "f"])
+    assert_equal(model.feature_names_in_.value(), names)
+    same_array(x, inputs[F64]())
+    same_array(features.values(), x)
+    same_scores(model.transform(features, target), expected)
+    print(model.name() + "|named_fit_validation")
+
+
+@no_inline
+def check_plssvd_named_fit_validation() raises:
+    var model = PLSSVD(n_components=2, copy=False)
+    var x = inputs[F64]()
+    var names: List[String] = ["x0", "x1", "x2"]
+    var features = ColumnTable(x, names)
+    var target = ColumnTable(targets[F64](False), ["zeta", "alpha"])
+    var expected = model.fit_transform(features, target)
+    var short_text = text_target[F64]()
+    var text = ColumnTable(zeros[F64](Shape(6, 0)), List[String]())
+    text.add_strings("label", ["a", "b", "c", "d", "e", "f"])
+
+    _ = model.set_params(n_components=0)
+    with assert_raises(contains="InvalidParameterError"):
+        _ = model.fit_inplace(features, short_text)
+    _ = model.set_params(n_components=2)
+    with assert_raises(contains="inconsistent numbers of samples: [6, 4]"):
+        _ = model.fit_transform(features, short_text)
+
+    var nonfinite = x.copy()
+    nonfinite.unsafe_set(0, Float64("nan"))
+    with assert_raises(contains="Input X contains NaN"):
+        _ = model.fit_transform_x_output(ColumnTable(nonfinite, names), text)
+
+    with assert_raises(contains="TypeError"):
+        _ = model.fit_inplace(features, text)
+    assert_equal(model.feature_names_in_.value(), names)
+    same_array(features.values(), x)
+    same_scores(model.transform(features, target), expected)
+    print(model.name() + "|named_fit_validation")
+
+
 def main() raises:
+    check_named_fit_validation[_REGRESSION]()
+    check_named_fit_validation[_CANONICAL]()
+    check_named_fit_validation[_CCA]()
+    check_plssvd_named_fit_validation()
     check_pls(PLSRegression(n_components=2, copy=False))
     check_pls(PLSCanonical(n_components=2, algorithm="svd", copy=False))
     check_pls(CCA(n_components=2, copy=False))

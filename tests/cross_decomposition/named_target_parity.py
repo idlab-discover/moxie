@@ -97,6 +97,40 @@ def check_mutable_inference(records, reference, x, y):
     return comparisons
 
 
+def check_fit_validation(records, reference, x, y):
+    comparisons = 0
+    for name in ("PLSRegression", "PLSCanonical", "CCA", "PLSSVD"):
+        assert not records.pop((name, "named_fit_validation"))
+        features = pd.DataFrame(x.copy(), columns=["x0", "x1", "x2"])
+        targets = pd.DataFrame(y.copy(), columns=["zeta", "alpha"])
+        model = getattr(reference, name)(n_components=2, copy=False).fit(
+            features.copy(), targets.copy()
+        )
+        expected = model.transform(features, targets)
+        short_text = pd.DataFrame({"label": list("abcd")})
+        text = pd.DataFrame({"label": list("abcdef")})
+        nonfinite = features.copy()
+        nonfinite.iloc[0, 0] = np.nan
+        model.set_params(n_components=0)
+        with np.testing.assert_raises_regex(ValueError, "'n_components' parameter"):
+            model.fit(features, short_text)
+        model.set_params(n_components=2)
+        with np.testing.assert_raises_regex(
+            ValueError, r"inconsistent numbers of samples: \[6, 4\]"
+        ):
+            model.fit_transform(features, short_text)
+        with np.testing.assert_raises_regex(ValueError, "Input X contains NaN"):
+            model.fit_transform(nonfinite, text)
+        with np.testing.assert_raises_regex(ValueError, "could not convert string"):
+            model.fit(features, text)
+        np.testing.assert_array_equal(features, x)
+        np.testing.assert_array_equal(text["label"], list("abcdef"))
+        for actual, original in zip(model.transform(features, targets), expected, strict=True):
+            np.testing.assert_array_equal(actual, original)
+        comparisons += 4
+    return comparisons
+
+
 def main(runner):
     verify_reference()
     reference = load_reference()
@@ -142,6 +176,7 @@ def main(runner):
     comparisons += check_inplace(records, reference, x, y)
     comparisons += check_x_only(records, reference, x, y)
     comparisons += check_mutable_inference(records, reference, x, y)
+    comparisons += check_fit_validation(records, reference, x, y)
 
     i = np.arange(6)
     single = pd.DataFrame({"single": ((i * i + 2 * i) % 13 - 6).astype(np.float32)})

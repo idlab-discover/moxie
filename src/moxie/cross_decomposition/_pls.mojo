@@ -1438,11 +1438,17 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
 
         y may be (n,) or (n,q). For copy=False mutation use `fit_inplace`.
         """
-        self._validate_fit_inputs(X, y)
+        self._validate_params()
+        check_consistent_length(X.shape[0], y.shape[0])
+        check_matrix(X, "X", Self.name(), 2)
+        self._fit_checked_features(X, y)
+        return self
+
+    def _fit_checked_features(mut self, X: Self.Input, y: Self.Target) raises:
+        self._check_fit_target(X, y)
         var xk = compact_float64(X)
         var yk = as_target_matrix(compact_float64(y))
         self._fit_workspace(xk, yk, y.ndim == 1)
-        return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
@@ -1457,20 +1463,48 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         ref[origin] self, ref[x_origin] X: Self.Input, y: ColumnTable[Self.dtype],
     ) raises -> ref[self] Self:
         """Fit with target columns in table order."""
-        return self.fit(X, y._numeric_input())
+        _ = self._fit_named_target(X, y)
+        return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
     ) raises -> ref[self] Self:
         """Fit with target columns in table order."""
-        return self.fit(X, y._numeric_input())
+        _ = self._fit_named_target(X, y)
+        return self
 
     def _fit_named(mut self, X: ColumnTable[Self.dtype], y: Self.Target) raises -> Self.Input:
+        self._validate_params()
+        check_consistent_length(X.rows(), y.shape[0])
         var values = X._numeric_input()
+        check_matrix(values, "X", Self.name(), 2)
         var names = X.schema().names.copy()
-        _ = self.fit(values, y)
+        self._fit_checked_features(values, y)
         self.feature_names_in_ = names^
         return values^
+
+    def _fit_named_target(
+        mut self, X: Self.Input, y: ColumnTable[Self.dtype],
+    ) raises -> Self.Target:
+        self._validate_params()
+        check_consistent_length(X.shape[0], y.rows())
+        check_matrix(X, "X", Self.name(), 2)
+        var target = y._numeric_input()
+        self._fit_checked_features(X, target)
+        return target^
+
+    def _fit_named_target(
+        mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
+    ) raises -> Tuple[Self.Input, Self.Target]:
+        self._validate_params()
+        check_consistent_length(X.rows(), y.rows())
+        var values = X._numeric_input()
+        check_matrix(values, "X", Self.name(), 2)
+        var target = y._numeric_input()
+        var names = X.schema().names.copy()
+        self._fit_checked_features(values, target)
+        self.feature_names_in_ = names^
+        return (values^, target^)
 
     def fit_inplace[origin: MutOrigin](
         ref[origin] self, mut X: Self.Input, mut y: Self.Target
@@ -1481,7 +1515,16 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         scaled and deflated residuals, exactly like scikit-learn's in-place
         workspaces. Float32 inputs are converted, so they are never modified.
         """
-        self._validate_fit_inputs(X, y)
+        self._validate_params()
+        check_consistent_length(X.shape[0], y.shape[0])
+        check_matrix(X, "X", Self.name(), 2)
+        self._fit_inplace_checked_features(X, y)
+        return self
+
+    def _fit_inplace_checked_features(
+        mut self, mut X: Self.Input, mut y: Self.Target,
+    ) raises:
+        self._check_fit_target(X, y)
         var xk = compact_float64(X)
         var yk = as_target_matrix(compact_float64(y))
         self._fit_workspace(xk, yk, y.ndim == 1)
@@ -1492,15 +1535,17 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
                     write_back_float64(y, yk.reshape(Shape(yk.shape[0])))
                 else:
                     write_back_float64(y, yk)
-        return self
 
     def fit_inplace[origin: MutOrigin](
         ref[origin] self, mut X: ColumnTable[Self.dtype], mut y: Self.Target
     ) raises -> ref[self] Self:
         """Fit a named table, honoring copy with writable matrix storage."""
-        var names = X.schema().names.copy()
+        self._validate_params()
+        check_consistent_length(X.rows(), y.shape[0])
         var values = _mutable_table_workspace(X)
-        _ = self.fit_inplace(values, y)
+        check_matrix(values, "X", Self.name(), 2)
+        var names = X.schema().names.copy()
+        self._fit_inplace_checked_features(values, y)
         self.feature_names_in_ = names^
         return self
 
@@ -1508,20 +1553,28 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         ref[origin] self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
     ) raises -> ref[self] Self:
         """Fit with a writable matrix-backed target or a gathered target workspace."""
+        self._validate_params()
+        check_consistent_length(X.shape[0], y.rows())
+        check_matrix(X, "X", Self.name(), 2)
         var target = _mutable_table_workspace(y)
-        return self.fit_inplace(X, target)
+        self._fit_inplace_checked_features(X, target)
+        return self
 
     def fit_inplace[origin: MutOrigin](
         ref[origin] self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],
     ) raises -> ref[self] Self:
         """Fit with a writable matrix-backed target or a gathered target workspace."""
-        var target = _mutable_table_workspace(y)
-        return self.fit_inplace(X, target)
-
-    def _validate_fit_inputs(self, X: Self.Input, y: Self.Target) raises:
         self._validate_params()
-        check_consistent_length(X.shape[0], y.shape[0])
-        check_matrix(X, "X", Self.name(), 2)
+        check_consistent_length(X.rows(), y.rows())
+        var values = _mutable_table_workspace(X)
+        check_matrix(values, "X", Self.name(), 2)
+        var target = _mutable_table_workspace(y)
+        var names = X.schema().names.copy()
+        self._fit_inplace_checked_features(values, target)
+        self.feature_names_in_ = names^
+        return self
+
+    def _check_fit_target(self, X: Self.Input, y: Self.Target) raises:
         check_target(y, Self.name())
         var n = X.shape[0]
         var p = X.shape[1]
@@ -2003,13 +2056,15 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         mut self, X: Self.Input, y: ColumnTable[Self.dtype],
     ) raises -> Self.PairedTransform:
         """Use the target columns in table order."""
-        return self.fit_transform(X, y._numeric_input())
+        var target = self._fit_named_target(X, y)
+        return self.transform(X, target)
 
     def fit_transform(
         mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
     ) raises -> Self.PairedTransform:
         """Use the target columns in table order."""
-        return self.fit_transform(X, y._numeric_input())
+        var blocks = self._fit_named_target(X, y)
+        return self.transform(blocks[0], blocks[1])
 
     def fit_transform_x(
         mut self, X: Self.Input, y: ColumnTable[Self.dtype],
@@ -2022,8 +2077,8 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         mut self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
     ) raises -> Self.Transformed:
         """Fit both named blocks and return only the dense X scores."""
-        var values = self._fit_named(X, y._numeric_input())
-        return self.transform(values)
+        var blocks = self._fit_named_target(X, y)
+        return self.transform(blocks[0])
 
     def fit_transform_x_table(
         mut self, X: Self.Input, y: ColumnTable[Self.dtype],

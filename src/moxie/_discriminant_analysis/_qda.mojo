@@ -18,9 +18,9 @@ from ._labels import (
     ClassLabel,
     class_counts,
     encode_labels,
-    integer_array_labels,
+    numeric_array_labels,
     sorted_unique,
-    supports_integer_array_labels,
+    supports_numeric_array_labels,
 )
 from ._work import (
     Work,
@@ -369,10 +369,10 @@ struct QuadraticDiscriminantAnalysis[
     ](
         ref[origin] self, ref[x_origin] X: NDArray[Self.dtype],
         ref[y_origin] y: NDArray[target_dtype],
-    ) raises -> ref[self] Self where supports_integer_array_labels[Self.L, target_dtype]:
-        """Fit with integer labels from a native vector or single column."""
+    ) raises -> ref[self] Self where supports_numeric_array_labels[Self.L, target_dtype]:
+        """Fit with numeric class labels from a native vector or single column."""
         self._reset()
-        self._fit(X, integer_array_labels[Self.L](y))
+        self._fit(X, numeric_array_labels[Self.L](y))
         return self
 
     def fit[
@@ -380,10 +380,10 @@ struct QuadraticDiscriminantAnalysis[
     ](
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
         ref[y_origin] y: NDArray[target_dtype],
-    ) raises -> ref[self] Self where supports_integer_array_labels[Self.L, target_dtype]:
-        """Fit named features and integer array labels."""
+    ) raises -> ref[self] Self where supports_numeric_array_labels[Self.L, target_dtype]:
+        """Fit named features and numeric class labels."""
         self._reset()
-        self._fit_named(X, integer_array_labels[Self.L](y))
+        self._fit_named(X, numeric_array_labels[Self.L](y))
         return self
 
     def _fit_named(mut self, X: ColumnTable[Self.dtype], y: List[Self.L]) raises:
@@ -518,7 +518,7 @@ struct QuadraticDiscriminantAnalysis[
     def score[target_dtype: DType](
         self, X: ColumnTable[Self.dtype], y: NDArray[target_dtype],
         sample_weight: Optional[NDArray[Self.dtype]] = None,
-    ) raises -> Float64 where supports_integer_array_labels[Self.L, target_dtype]:
+    ) raises -> Float64 where supports_numeric_array_labels[Self.L, target_dtype]:
         self._check_named_input(X)
         return self.score(X._numeric_input(), y, sample_weight)
 
@@ -602,6 +602,6 @@ struct QuadraticDiscriminantAnalysis[
     def score[target_dtype: DType](
         self, X: NDArray[Self.dtype], y: NDArray[target_dtype],
         sample_weight: Optional[NDArray[Self.dtype]] = None,
-    ) raises -> Float64 where supports_integer_array_labels[Self.L, target_dtype]:
+    ) raises -> Float64 where supports_numeric_array_labels[Self.L, target_dtype]:
         var predicted = self.predict(X)
-        return accuracy(predicted, integer_array_labels[Self.L](y), sample_weight, ESTIMATOR)
+        return accuracy(predicted, numeric_array_labels[Self.L](y), sample_weight, ESTIMATOR)

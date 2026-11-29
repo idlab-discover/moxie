@@ -51,8 +51,8 @@ def check_named_input(da, runner):
     print('Named-table, labeled projection and routed score parity PASS in Float32 and Float64')
 
 
-def check_integer_array_targets(da, runner):
-    """Compare integer target fits, weighted scores, and LDA projections."""
+def check_numeric_array_targets(da, runner):
+    """Compare numeric target fits, weighted scores, and LDA projections."""
     seen = set()
     output = subprocess.check_output([str(runner)], text=True)
     for line in output.splitlines():
@@ -62,7 +62,12 @@ def check_integer_array_targets(da, runner):
         assert (kind, dtype) not in seen, (kind, dtype)
         seen.add((kind, dtype))
         X = pd.DataFrame({'length': np.array([2, 3, 5, -5, -3, -2], dtype=dtype)})
-        if kind == 'projection-int32':
+        if kind.endswith('-float'):
+            target_dtype = np.float64 if dtype == 'float32' else np.float32
+            low = -500
+            target = np.empty(12, dtype=target_dtype)[::-2]
+            target[:] = [500] * 3 + [low] * 3
+        elif kind == 'projection-int32':
             target = np.array([500] * 3 + [-500] * 3, dtype=np.int32)
         else:
             target_dtype, low = (np.uint64, 2**63) if kind == 'qda-uint64' else (np.int64, 2**53)
@@ -70,7 +75,7 @@ def check_integer_array_targets(da, runner):
             target[:] = [low + 1] * 3 + [low] * 3
         # sklearn rounds some Float32 intermediates that Moxie evaluates in Float64.
         tol = 5e-4 if dtype == 'float32' else 1e-10
-        if kind in ('projection', 'projection-int32'):
+        if kind in ('projection', 'projection-int32', 'projection-float'):
             expected = da.LinearDiscriminantAnalysis().fit_transform(X.to_numpy(), target)
             actual = np.array(ast.literal_eval(values[0])).reshape(expected.shape)
             actual *= np.sign(np.vdot(actual, expected))
@@ -79,10 +84,12 @@ def check_integer_array_targets(da, runner):
 
         cls = {
             'lda': da.LinearDiscriminantAnalysis,
+            'lda-float': da.LinearDiscriminantAnalysis,
+            'qda-float': da.QuadraticDiscriminantAnalysis,
             'qda': da.QuadraticDiscriminantAnalysis,
             'qda-uint64': da.QuadraticDiscriminantAnalysis,
         }[kind]
-        if kind in ('qda', 'qda-uint64'):
+        if kind in ('qda', 'qda-uint64', 'qda-float'):
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter('always', DataConversionWarning)
                 model = cls().fit(X, target[:, None])
@@ -102,10 +109,36 @@ def check_integer_array_targets(da, runner):
         )
     assert seen == {
         (kind, dtype)
-        for kind in ('lda', 'qda', 'projection', 'qda-uint64', 'projection-int32')
+        for kind in ('lda', 'qda', 'projection', 'qda-uint64', 'projection-int32',
+                     'lda-float', 'qda-float', 'projection-float')
         for dtype in ('float32', 'float64')
     }, seen
-    print('Integer target parity PASS for LDA, QDA, and LDA projection in Float32 and Float64')
+    _check_float_target_validation(da)
+    print(f'Numeric target parity PASS for LDA, QDA, and LDA projection ({len(seen)} cases)')
+
+
+def _check_float_target_validation(da):
+    path = 'sklearn/utils/multiclass.py'
+    subprocess.run(['git', '-C', str(SOURCE), 'diff', '--quiet', 'HEAD', '--', path], check=True)
+    multiclass = _module('sklearn.utils._da_pinned_multiclass', path)
+    X = np.array([2, 3, 5, -5, -3, -2], dtype=np.float64)[:, None]
+    with patch.multiple(
+        da, unique_labels=multiclass.unique_labels,
+        check_classification_targets=multiclass.check_classification_targets,
+    ):
+        for cls in (da.LinearDiscriminantAnalysis, da.QuadraticDiscriminantAnalysis):
+            y = np.array([500.] * 3 + [-500.] * 3)
+            for value, message in [
+                (0.5, 'Unknown label type'), (np.nan, 'NaN'), (np.inf, 'infinity'),
+                (2.**63, 'Unknown label type'),
+            ]:
+                bad = y.copy()
+                bad[0] = value
+                with np.errstate(invalid='ignore'), np.testing.assert_raises_regex(ValueError, message):
+                    cls().fit(X, bad)
+            y[:3] = -(2.**63)
+            assert cls().fit(X, y).classes_[0] == -(2.**63)
+    print('Pinned float target validation PASS for fractional and non-finite values and int64 bounds')
 
 
 def _compare(da, routing, set_output, kind, dtype, names, values):

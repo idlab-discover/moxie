@@ -90,7 +90,7 @@ The default label type also works with the multiclass
 Weighted scoring rejects NaN, infinity, all-zero weights and weights whose sum
 is zero, as in scikit-learn. Signed weights with a nonzero sum are accepted.
 
-## Integer target arrays
+## Numeric target arrays
 
 Pass a signed or unsigned integer `NDArray` of shape `(n_samples,)` or
 `(n_samples, 1)` to LDA or QDA `fit` and `score`, or to any LDA training
@@ -100,6 +100,14 @@ unsigned integers up to UInt32. To preserve the array's integer type in
 `classes_` and predictions, set `L` to its scalar type. For example, use
 `QuadraticDiscriminantAnalysis[DType.float64, UInt64]()` for UInt64 targets,
 including labels above the signed 64-bit range.
+
+The same methods accept Float32 and Float64 target arrays containing finite,
+whole numbers in the signed 64-bit range. Fractional values are continuous
+targets and raise an error. The default `Int` label type converts these values
+exactly. Select a matching label type, such as
+`LinearDiscriminantAnalysis[DType.float64, Float32]()`, to preserve the
+target's floating dtype in `classes_` and predictions. The target dtype is
+independent of the feature dtype.
 
 The estimator reads strided targets in row order without modifying them.
 It accepts a single column silently where scikit-learn can emit a Python

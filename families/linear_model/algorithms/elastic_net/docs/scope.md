@@ -19,8 +19,8 @@ Float32 tolerance is 3e-4 for reduction order. Target-scaled absolute tolerances
 Float64 iteration counts are enforced by the script. Raw reports are ignored
 under builds/parity. Tests are correctness evidence, not performance claims.
 
-Unfinished dense work includes multi-task paths,
-MultiTaskLasso, MultiTaskElasticNet and CV. Sparse matrices/targets and sparse
+Unfinished dense work includes multi-task paths and CV. See the
+[multi-task estimator API](../../multitask/docs/api.md) for ordinary fitting. Sparse matrices/targets and sparse
 coefficient conversion remain deferred under session-plan/SPARSITY-SCOPE.md.
 Fit parity also checks computed and supplied Gram matrices, weighted and
 zero-target fits, cyclic and seeded random selection, warm refits,

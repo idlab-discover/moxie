@@ -16,8 +16,8 @@ counts. Float32 tolerance is 3e-4; Float64 is 1e-8, scaled by target norm.
 The elastic_net child checks public estimators and paths, including computed
 and supplied Gram matrices in fits and seeded random selection.
 
-Unfinished dense work includes Gram paths and multi-task group updates. The old
-RNG probes and private handoffs are retained as evidence.
+The shared single-target dual-gap objective is also consumed by the
+[dense multi-task estimators](../../../algorithms/multitask/docs/api.md).
 No local RNG substitutes for the common primitive. Sparse coordinate branches
 remain deferred by session-plan/SPARSITY-SCOPE.md; no implicit densification.
 Reference revision: 4358542a1bd39af2e7e1cbace8b9fed067473c5b.

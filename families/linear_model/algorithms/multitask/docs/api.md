@@ -1,0 +1,72 @@
+# Dense multi-task coordinate regression
+
+`MultiTaskElasticNet[dtype]` and `MultiTaskLasso[dtype]` fit all target
+columns together. For centered or weighted data, the coordinate solver shrinks
+the vector of coefficients for each feature as one group. The objective adds
+`alpha * l1_ratio * sum_j(norm2(coef[:, j]))` and
+`alpha * (1 - l1_ratio) * sum(coef**2) / 2` to the sum of squared residuals
+divided by twice the sample count. MultiTaskLasso fixes the
+ratio at 1. MultiTaskElasticNet defaults to 0.5.
+
+Both estimators default to Float64, `alpha=1`, `fit_intercept=True`,
+`copy_X=True`, `max_iter=1000`, `tol=1e-4`, `warm_start=False`,
+`random_state=None`, and `selection="cyclic"`. Use `selection="random"`
+with an integer seed for repeatable feature selection. A missing seed uses
+Moxie's shared random state. The implementation uses the pinned reference's
+block updates, early dual-gap check, and Gap Safe screening. [Multiresponse block
+descent](https://arxiv.org/abs/1311.6529v1) and [Gap Safe
+screening](https://arxiv.org/abs/1703.07285v2) describe the underlying methods.
+
+- Inputs are Float32 or Float64 NuMojo matrices with rows for samples. Targets
+  require shape `(samples, tasks)`, including `(samples, 1)` for a singleton
+  task. X and y use the same compile-time dtype. Strided inputs are accepted.
+- `fit` accepts a nonnegative finite weight vector with positive mass. Weights
+  are normalized to sum to the sample count. Scalar fit weights are ignored,
+  following the pinned reference.
+- `coef_` has shape `(tasks, features)`. `intercept_` has shape `(tasks,)`,
+  including an all-zero vector when intercept fitting is disabled. `predict`
+  returns a same-dtype `(samples, tasks)` matrix. `score` is uniform-average
+  R² and accepts optional sample weights.
+- `n_iter_` counts completed sweeps and can be zero. `dual_gap_` reports the
+  solver gap divided by the sample count. `eps_` is the solver's unnormalized
+  gap threshold. The native `converged_` flag records the stopping outcome in
+  place of a Python convergence warning.
+- Both settings of `copy_X` preserve caller data. Training owns its centered,
+  rescaled and feature-contiguous working storage. Fit and parameter updates
+  return the mutable estimator borrow. Clone retains configuration and starts
+  unfitted. A warm fit starts from an independent coefficient copy, requires
+  the same feature and task counts, and publishes new state after a successful
+  solve. Set `warm_start=False` to fit a new shape. Use a typed parameter record
+  to reset `random_state` to `None`.
+- Float reduction order and backend arithmetic can change iteration counts
+  near stopping cutoffs. The residual and weights use selected-dtype storage.
+  A nonfinite objective or coefficient result raises an error.
+
+The solver uses NuMojo transpose for compact feature and target columns, stdlib
+`hypot` for task group norms, and the family dual-gap calculation. Numax
+`linalg.blas.dot`, `nrm2`, and `axpy` and their fixed-size array overloads
+require compile-time vector lengths. Tensor `axpy` returns a new vector.
+Fused residual updates and correlations use runtime sample counts and operate
+over existing compact storage without allocating in the update loop.
+
+Multi-task regularization paths and CV remain open in the tracking issue.
+Sparse input follows the existing family-wide sparse deferral.
+
+## Focused checks
+
+With the repository's locked Mojo and MAX on PATH, run these from the Moxie
+root. The parity check loads the pinned scikit-learn estimator source and compiles
+its pinned Cython oracle. The generated Cython copy initializes the sparse-only
+`R_sum` argument to `None` so dense calls can pass the Cython initialization
+check. Dense calculations never read its contents. The suite uses absolute and relative tolerances of
+`3e-5` for Float32 and `2e-10` for Float64 to account for
+backend reduction order. Short capped runs and zero-sweep fits also compare
+iteration counts.
+
+```sh
+python families/linear_model/tools/check.py multitask-test
+python families/linear_model/tools/check.py multitask-parity-only
+python shared/assembly/tools/assemble_family.py --consumer "$PWD" --lock DEPENDENCIES.json --output builds/deps
+mojo build -O1 --fp-mode=contract=off -I builds/deps families/linear_model/algorithms/multitask/tests/composition.mojo -o builds/multitask-composition
+builds/multitask-composition
+```

@@ -16,7 +16,7 @@ from the assembled package.
 | Ridge, RidgeClassifier, ridge_regression | Dense direct, iterative and positive solvers, including SAG/SAGA |
 | ElasticNet, Lasso | Cyclic and random residual and Gram fitting, including supplied Gram matrices, and single-target `path` static methods. `sparse_coef_` is a sparse deferral |
 | enet_path, lasso_path | [Single-target coordinate paths](../algorithms/elastic_net/docs/api.md#single-target-regularization-paths). Residual and Gram solvers are supported. Multi-task paths remain open. |
-| MultiTaskElasticNet, MultiTaskLasso | Missing block coordinate solver and estimators |
+| MultiTaskElasticNet, MultiTaskLasso | [Dense multi-task coordinate regression](../algorithms/multitask/docs/api.md) with cyclic or seeded random block updates |
 | RidgeCV, RidgeClassifierCV | Missing estimators and validation integration |
 | ElasticNetCV, LassoCV, MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |
 | lars_path_gram | [Dense Gram least-angle and Lasso paths](../algorithms/lars/docs/api.md) |

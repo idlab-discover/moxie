@@ -209,18 +209,57 @@ def _pipeline_feature_names[P: TransformerMixin, E: BaseEstimator](
         raise Error("AttributeError: Estimator " + first_name + " does not provide get_feature_names_out")
 
 
-trait _LabeledTrainingCopyRouter(LabeledTransformer):
+trait _TrainingProjectionCopyRouter(BaseEstimator):
+    def _resolve_training_projection_copy[labeled: Bool](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool: ...
+
+
+trait _LabeledTrainingCopyRouter(LabeledTransformer, _TrainingProjectionCopyRouter):
     def _fit_transform_table_with_copy(
         mut self, X: Self.Input, y: Optional[Self.Target],
         requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.LabeledOutput: ...
 
 
-trait _OutputTrainingCopyRouter(ConfigurableTransformOutput):
+trait _OutputTrainingCopyRouter(ConfigurableTransformOutput, _TrainingProjectionCopyRouter):
     def _fit_transform_output_with_copy(
         mut self, X: Self.Input, y: Optional[Self.Target],
         requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.TransformOutput: ...
+
+
+comptime _RoutesLabeledTrainingCopy[P: BaseEstimator, E: BaseEstimator] = (
+    conforms_to(E, LabeledTransformer)
+    and (_RoutesTrainingCopy[P] or conforms_to(E, _LabeledTrainingCopyRouter))
+)
+comptime _RoutesOutputTrainingCopy[P: BaseEstimator, E: BaseEstimator] = (
+    conforms_to(E, ConfigurableTransformOutput)
+    and (_RoutesTrainingCopy[P] or conforms_to(E, _OutputTrainingCopyRouter))
+)
+
+
+def _resolve_terminal_training_projection_copy[labeled: Bool, E: BaseEstimator](
+    step: E, metadata: Dict[String, Bool], mut accepted: Set[String],
+    mut requests: List[Optional[Bool]],
+) raises -> Bool:
+    comptime if conforms_to(E, _TrainingProjectionCopyRouter):
+        comptime if (labeled and conforms_to(E, _LabeledTrainingCopyRouter)) or (
+            not labeled and conforms_to(E, _OutputTrainingCopyRouter)
+        ):
+            return step._resolve_training_projection_copy[labeled](metadata, accepted, requests)
+    return False
+
+
+def _training_projection_copy_requests[labeled: Bool, E: _TrainingProjectionCopyRouter](
+    step: E, metadata: Dict[String, Bool], method: String,
+) raises -> List[Optional[Bool]]:
+    var accepted = Set[String]()
+    var requests = List[Optional[Bool]]()
+    var unset = step._resolve_training_projection_copy[labeled](metadata, accepted, requests)
+    _validate_copy_metadata(method, len(metadata), len(accepted), unset)
+    return requests^
 
 
 trait _FitWeightRoutingPipeline(SupervisedEstimator):
@@ -607,10 +646,9 @@ struct Pipeline[
   _FitCopyRoutingPipeline where _RoutesTrainingCopy[P] or conforms_to(E, _FitCopyRoutingPipeline),
   _TrainingCopyRouter where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
       and (_RoutesTrainingCopy[P] or _RoutesTrainingCopy[E]),
-  _LabeledTrainingCopyRouter where conforms_to(E, LabeledTransformer)
-      and (_RoutesTrainingCopy[P] or conforms_to(E, _LabeledTrainingCopyRouter)),
-  _OutputTrainingCopyRouter where conforms_to(E, ConfigurableTransformOutput)
-      and (_RoutesTrainingCopy[P] or conforms_to(E, _OutputTrainingCopyRouter)),
+  _TrainingProjectionCopyRouter where _RoutesLabeledTrainingCopy[P, E] or _RoutesOutputTrainingCopy[P, E],
+  _LabeledTrainingCopyRouter where _RoutesLabeledTrainingCopy[P, E],
+  _OutputTrainingCopyRouter where _RoutesOutputTrainingCopy[P, E],
   _FitWeightRoutingPipeline where _RoutesFitWeights[P, E],
   FitWeightRouter where _RoutesFitWeights[P, E] and conforms_to(
       _PipelineFitMetadataWeight[P, E], Copyable & Deinitable
@@ -1396,6 +1434,16 @@ struct Pipeline[
         var index = 0
         return self._fit_transform_with_copy(X, y, requests, index)
 
+    def _resolve_training_projection_copy[labeled: Bool](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        var prefix_unset = self._resolve_prefix_training_copy(metadata, accepted, requests)
+        var final_unset = _resolve_terminal_training_projection_copy[labeled](
+            self.estimator, metadata, accepted, requests,
+        )
+        return prefix_unset or final_unset
+
     def _training_copy_requests(
         self, metadata: Dict[String, Bool],
     ) raises -> List[Optional[Bool]] where conforms_to(Self, _TrainingCopyRouter):
@@ -1642,12 +1690,12 @@ struct Pipeline[
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Bool],
     ) raises -> Self.TransformOutput where conforms_to(Self, _OutputTrainingCopyRouter):
-        """Route copy requests to the prefix transforms used during training."""
+        """Route copy requests to the transforms used during training."""
         if len(metadata) == 0:
             return self.fit_transform_output(X, y)
         if not y:
             raise Error("ValueError: supervised pipeline fit_transform_output requires y")
-        var requests = self._fit_copy_requests(metadata, "fit_transform_output")
+        var requests = _training_projection_copy_requests[False](self, metadata, "fit_transform_output")
         var index = 0
         return self._fit_transform_output_with_copy(X, y, requests, index)
 
@@ -1702,7 +1750,7 @@ struct Pipeline[
         if not y:
             raise Error("ValueError: supervised pipeline fit_transform_output requires y")
         var keys = self._fit_weight_keys(metadata, "fit_transform_output")
-        var requests = self._fit_copy_requests(copy_metadata, "fit_transform_output")
+        var requests = _training_projection_copy_requests[False](self, copy_metadata, "fit_transform_output")
         var copy_index = 0
         return self._fit_transform_output_with_routed_weights(
             X, y, metadata, keys, 0, requests, copy_index,
@@ -1830,12 +1878,12 @@ struct Pipeline[
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Bool],
     ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledTrainingCopyRouter):
-        """Route copy requests to the prefix transforms used during training."""
+        """Route copy requests to the transforms used during training."""
         if len(metadata) == 0:
             return self.fit_transform_table(X, y)
         if not y:
             raise Error("ValueError: supervised pipeline fit_transform_table requires y")
-        var requests = self._fit_copy_requests(metadata, "fit_transform_table")
+        var requests = _training_projection_copy_requests[True](self, metadata, "fit_transform_table")
         var index = 0
         return self._fit_transform_table_with_copy(X, y, requests, index)
 
@@ -1890,7 +1938,7 @@ struct Pipeline[
         if not y:
             raise Error("ValueError: supervised pipeline fit_transform_table requires y")
         var keys = self._fit_weight_keys(metadata, "fit_transform_table")
-        var requests = self._fit_copy_requests(copy_metadata, "fit_transform_table")
+        var requests = _training_projection_copy_requests[True](self, copy_metadata, "fit_transform_table")
         var copy_index = 0
         return self._fit_transform_table_with_routed_weights(
             X, y, metadata, keys, 0, requests, copy_index,
@@ -2623,10 +2671,9 @@ struct TransformerPipeline[
     ),
     FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
     _OptionalFitCopyRouter where _RoutesTrainingCopy[P] or conforms_to(E, _OptionalFitCopyRouter),
-    _LabeledTrainingCopyRouter where conforms_to(E, LabeledTransformer)
-        and (_RoutesTrainingCopy[P] or conforms_to(E, _LabeledTrainingCopyRouter)),
-    _OutputTrainingCopyRouter where conforms_to(E, ConfigurableTransformOutput)
-        and (_RoutesTrainingCopy[P] or conforms_to(E, _OutputTrainingCopyRouter)),
+    _TrainingProjectionCopyRouter where _RoutesLabeledTrainingCopy[P, E] or _RoutesOutputTrainingCopy[P, E],
+    _LabeledTrainingCopyRouter where _RoutesLabeledTrainingCopy[P, E],
+    _OutputTrainingCopyRouter where _RoutesOutputTrainingCopy[P, E],
     _TrainingCopyRouter where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
         and (_RoutesTrainingCopy[P] or _RoutesTrainingCopy[E]),
     _OptionalFitWeightRoutingPipeline where (
@@ -3176,6 +3223,17 @@ struct TransformerPipeline[
         var index = 0
         return self._fit_transform_with_copy(X, y, requests, index)
 
+    def _resolve_training_projection_copy[labeled: Bool](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        self._validate_names()
+        var prefix_unset = _resolve_training_step_copy(self.transformer, metadata, accepted, requests)
+        var final_unset = _resolve_terminal_training_projection_copy[labeled](
+            self.estimator, metadata, accepted, requests,
+        )
+        return prefix_unset or final_unset
+
     def _training_copy_requests(
         self, metadata: Dict[String, Bool],
     ) raises -> List[Optional[Bool]] where conforms_to(Self, _TrainingCopyRouter):
@@ -3370,10 +3428,10 @@ struct TransformerPipeline[
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Bool],
     ) raises -> Self.TransformOutput where conforms_to(Self, _OutputTrainingCopyRouter):
-        """Route copy requests to the prefix transforms used during training."""
+        """Route copy requests to the transforms used during training."""
         if len(metadata) == 0:
             return self.fit_transform_output(X, y)
-        var requests = self._fit_copy_requests(metadata, "fit_transform_output")
+        var requests = _training_projection_copy_requests[False](self, metadata, "fit_transform_output")
         var index = 0
         return self._fit_transform_output_with_copy(X, y, requests, index)
 
@@ -3431,7 +3489,7 @@ struct TransformerPipeline[
         var keys = self._training_weight_keys[True, Self.ProjectionFitMetadataWeight](
             metadata, "fit_transform_output",
         )
-        var requests = self._fit_copy_requests(copy_metadata, "fit_transform_output")
+        var requests = _training_projection_copy_requests[False](self, copy_metadata, "fit_transform_output")
         var index = 0
         var copy_index = 0
         return self._fit_transform_output_optional_routed(X, y, metadata, keys, index, requests, copy_index)
@@ -3560,10 +3618,10 @@ struct TransformerPipeline[
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Bool],
     ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledTrainingCopyRouter):
-        """Route copy requests to the prefix transforms used during training."""
+        """Route copy requests to the transforms used during training."""
         if len(metadata) == 0:
             return self.fit_transform_table(X, y)
-        var requests = self._fit_copy_requests(metadata, "fit_transform_table")
+        var requests = _training_projection_copy_requests[True](self, metadata, "fit_transform_table")
         var index = 0
         return self._fit_transform_table_with_copy(X, y, requests, index)
 
@@ -3621,7 +3679,7 @@ struct TransformerPipeline[
         var keys = self._training_weight_keys[True, Self.ProjectionFitMetadataWeight](
             metadata, "fit_transform_table",
         )
-        var requests = self._fit_copy_requests(copy_metadata, "fit_transform_table")
+        var requests = _training_projection_copy_requests[True](self, copy_metadata, "fit_transform_table")
         var index = 0
         var copy_index = 0
         return self._fit_transform_table_optional_routed(X, y, metadata, keys, index, requests, copy_index)

@@ -242,16 +242,20 @@ def check_column_terminal_output():
     })
     with config_context(enable_metadata_routing=True):
         probe = CopyProbe().set_transform_request(copy="branch_copy")
+        # Keep the transform-only probe in the prefix so sklearn routes it
+        # through the fit-then-transform path used for intermediate steps.
         columns = compose.ColumnTransformer([
             ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"),
-                                           data.StandardScaler(), probe),
+                                           data.StandardScaler(), probe, "passthrough"),
              compose.make_column_selector(dtype_include="number")),
             ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
              compose.make_column_selector(dtype_include="category")),
         ])
         wrapped = pipeline.make_pipeline("passthrough", columns)
         io.pinned_code(wrapped.transform, PIPELINE)
+        io.pinned_code(wrapped.fit_transform, PIPELINE)
         io.pinned_code(columns.transform, COMPOSE)
+        io.pinned_code(columns.fit_transform, COMPOSE)
         wrapped.fit(train)
         with np.testing.assert_raises(TypeError):
             wrapped.transform(test, branch_copy=True, unknown=False)
@@ -269,6 +273,23 @@ def check_column_terminal_output():
         assert labeled_true.iloc[0, 1] == 10.0
         assert labeled_false.iloc[0, 1] == -10.0
 
+        train_default_false = wrapped.set_output(transform="default").fit_transform(
+            train, branch_copy=False,
+        )
+        assert isinstance(train_default_false, np.ndarray)
+        wrapped.set_output(transform="pandas")
+        train_labeled_true = wrapped.fit_transform(train, branch_copy=True)
+        train_labeled_false = wrapped.fit_transform(train, branch_copy=False)
+        for value in (train_labeled_true, train_labeled_false):
+            assert isinstance(value, pd.DataFrame)
+            assert value.columns.tolist() == names
+            assert value.index.equals(train.index)
+        assert train_labeled_true.iloc[0, 1] == 10.0
+        assert train_labeled_false.iloc[0, 1] == -10.0
+        with np.testing.assert_raises(TypeError):
+            wrapped.fit_transform(train, branch_copy=True, unknown=False)
+        after_invalid_training = wrapped.transform(test)
+
     case = "column_terminal_output"
     output = io.run(ROOT, BUILD / case, capture=True).stdout
     actual = io.parse_results(output)[case]
@@ -278,7 +299,12 @@ def check_column_terminal_output():
         "configured_false": labeled_false.to_numpy(),
         "explicit_true_mutable": labeled_true.to_numpy(),
         "unrouted": unrouted.to_numpy(),
+        "train_default_false": train_default_false,
+        "train_explicit_true": train_labeled_true.to_numpy(),
+        "train_configured_false": train_labeled_false.to_numpy(),
+        "after_invalid_training": after_invalid_training.to_numpy(),
     }
+    assert actual.keys() == expected.keys()
     errors = []
     for name, value in expected.items():
         errors.append(io.close(actual[name][:, :2], value[:, :2], 1e-12, 1e-12, name))

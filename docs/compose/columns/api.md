@@ -162,10 +162,12 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   Pass the aliases to the enclosing pipeline when either type is a pipeline
   step. With a column transformer as the final step, the pipeline can route
   the aliases through `transform_table` and `transform_output`, including
-  their `_inplace` variants. The pipeline validates the keys across its steps
-  before projecting. Column selections remain independent of the caller's
-  input even when the pipeline receives a mutable input or runs branches in
-  parallel.
+  their `_inplace` variants. For training output, pass the Boolean dictionary
+  as `metadata` to `fit_transform_table` or `fit_transform_output`. The pipeline
+  validates the keys across its steps before fitting or transforming and
+  labels the output from the same training pass. Column selections remain
+  independent of the caller's input even when the pipeline receives a mutable
+  input or runs branches in parallel.
 - Output feature names need components conforming to the compose
   `FeatureNamesOut` trait or `moxie._feature_metadata.FeatureNamesOut`
   (sklearn checks `hasattr`); others raise sklearn's AttributeError text.

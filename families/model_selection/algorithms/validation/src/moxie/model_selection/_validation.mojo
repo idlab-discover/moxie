@@ -977,6 +977,36 @@ struct _DefaultPermutationCV[A: DefaultCVAdapter, origin: ImmOrigin](Permutation
         return self.adapter[].default_cv(X, y)
 
 
+comptime _PermutationSplitTarget[A: CVAdapter, C: CrossValidator] = def(
+    A.Scorer.Target,
+) thin raises -> C.Target
+
+
+@fieldwise_init
+struct _SplitterPermutationCV[
+    A: CVAdapter, C: CrossValidator, adapter_origin: ImmOrigin, splitter_origin: ImmOrigin,
+](
+    PermutationCV where C.Input == Int and C.Groups == IndexArray and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable),
+):
+    comptime Adapter = Self.A
+    var adapter: Pointer[Self.A, Self.adapter_origin]
+    var splitter: Pointer[Self.C, Self.splitter_origin]
+    var split_target: Optional[_PermutationSplitTarget[Self.A, Self.C]]
+    var split_groups: Optional[IndexArray]
+
+    def split(
+        mut self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
+        groups: Optional[SplitLabels],
+    ) raises -> List[IndexSplit] where Self.C.Input == Int and Self.C.Groups == IndexArray and conforms_to(Self.C.Input, Deinitable) and conforms_to(Self.C.Target, Deinitable) and conforms_to(Self.C.Splits, SplitCursor & Deinitable):
+        var target = Optional[Self.C.Target](None)
+        if self.split_target:
+            target = self.split_target.value()(y)
+        return _splitter_folds(
+            self.splitter[], self.adapter[].n_samples(X, y), y, target^,
+            rebind[Optional[Self.C.Groups]](self.split_groups),
+        )
+
+
 @fieldwise_init
 struct PermutationTestResult(Movable):
     var score: Float64
@@ -1124,6 +1154,54 @@ def permutation_test_score[A: DefaultCVAdapter](
     return permutation_test_score[A](
         estimator, X, y, adapter, fit_metadata=A.Scorer.Metadata(),
         score_metadata=A.Scorer.Metadata(), scoring=scoring^, cv=cv,
+        groups=groups, n_permutations=n_permutations, random_state=random_state,
+    )
+
+
+def permutation_test_score[C: CrossValidator, //, A: CVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, scoring: A.Scorer, *, cv: C,
+    fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
+    split_target: Optional[_PermutationSplitTarget[A, C]] = None,
+    groups: Optional[SplitLabels] = None, n_permutations: Int = 100, random_state: Int = 0,
+) raises -> PermutationTestResult where C.Input == Int and C.Groups == IndexArray and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Split the original and every shuffled target using the same configuration."""
+    var split_groups = Optional[IndexArray](None)
+    if groups:
+        split_groups = groups.value().group_codes()
+    comptime Provider = _SplitterPermutationCV[A, C, origin_of(adapter), origin_of(cv)]
+    var provider = Provider(Pointer(to=adapter), Pointer(to=cv), split_target, split_groups^)
+    return permutation_test_score[Provider](
+        estimator, X, y, adapter, scoring, provider, fit_metadata, score_metadata,
+        groups=groups, n_permutations=n_permutations, random_state=random_state,
+    )
+
+
+def permutation_test_score[C: CrossValidator, //, A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
+    var scoring: Optional[A.Scorer] = None,
+    split_target: Optional[_PermutationSplitTarget[A, C]] = None,
+    groups: Optional[SplitLabels] = None, n_permutations: Int = 100, random_state: Int = 0,
+) raises -> PermutationTestResult where C.Input == Int and C.Groups == IndexArray and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    if not scoring:
+        scoring = adapter.default_scorer()
+    return permutation_test_score[A](
+        estimator, X, y, adapter, scoring.value(), cv=cv, split_target=split_target,
+        fit_metadata=fit_metadata, score_metadata=score_metadata,
+        groups=groups, n_permutations=n_permutations, random_state=random_state,
+    )
+
+
+def permutation_test_score[C: CrossValidator, //, A: DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, var scoring: Optional[A.Scorer] = None,
+    split_target: Optional[_PermutationSplitTarget[A, C]] = None,
+    groups: Optional[SplitLabels] = None, n_permutations: Int = 100, random_state: Int = 0,
+) raises -> PermutationTestResult where conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and C.Groups == IndexArray and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    return permutation_test_score[A](
+        estimator, X, y, adapter, cv=cv, scoring=scoring^, split_target=split_target,
+        fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),
         groups=groups, n_permutations=n_permutations, random_state=random_state,
     )
 

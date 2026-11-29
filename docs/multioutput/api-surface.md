@@ -449,3 +449,12 @@ Each update borrows the resolved parameters and receives its own target
 column. For classifier updates, supply class vectors with `classes=`.
 To route weights with other metadata, include the weight in the component's
 record and validate it in the resolver.
+
+Generic parents can use these same traits with `MultiOutputRegressor` and
+`MultiOutputClassifier` when the wrapped component implements them. The
+parent calls `child.route_partial_fit_metadata(metadata)` before updating,
+then passes the resolved record to `child.partial_fit_with_params(X, Y, params)`
+for regression or `child.partial_fit_with_params(X, Y, classes, params)`
+for classification. The update borrows the record without resolving it again.
+An unfitted classifier requires one class vector per output and accepts
+`None` on subsequent batches.

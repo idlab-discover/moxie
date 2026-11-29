@@ -774,6 +774,8 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     MultiOutputFitParameters where conforms_to(E, MultiOutputFitParameters),
     MultiOutputFitMetadata where conforms_to(E, MultiOutputFitMetadata),
     IncrementalRegressor where conforms_to(E, IncrementalRegressor),
+    MultiOutputRegressorPartialFitParameters where conforms_to(E, MultiOutputRegressorPartialFitParameters),
+    MultiOutputRegressorPartialFitMetadata where conforms_to(E, MultiOutputRegressorPartialFitMetadata),
     WeightedIncrementalRegressor where conforms_to(E, WeightedIncrementalRegressor),
     PartialFitMetadataRequestProvider where conforms_to(
         E, WeightedIncrementalRegressor & PartialFitMetadataRequestProvider
@@ -1080,14 +1082,29 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[params_origin] partial_fit_params: Self.PartialFitParams[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputRegressorPartialFitParameters):
-        """Update each output with the component's typed incremental arguments."""
+        """Update each output using the component's typed incremental arguments."""
+        self.partial_fit_with_params(X, y, partial_fit_params)
+        return self
+
+    def partial_fit_with_params(
+        mut self, X: Self.Input, y: Self.Target,
+        partial_fit_params: Self.PartialFitParams[],
+    ) raises where conforms_to(Self.E, MultiOutputRegressorPartialFitParameters):
+        """Apply a typed parent's resolved arguments to each output."""
         _features(X, self.n_features_in_)
 
         def update(mut model: Self.E, column: Self.E.Target) raises {imm X, imm partial_fit_params}:
             model.partial_fit_with_params(rebind[Self.E.Input](X), column, partial_fit_params)
 
         self._update_columns(X, y, update)
-        return self
+
+    def route_partial_fit_metadata(
+        self, metadata: Self.PartialFitMetadata[],
+    ) raises -> Self.PartialFitParams[] where conforms_to(
+        Self.E, MultiOutputRegressorPartialFitMetadata,
+    ):
+        """Resolve metadata using the configured component's requests."""
+        return self.estimator.route_partial_fit_metadata(metadata)
 
     def partial_fit[
         origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
@@ -1102,7 +1119,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         Self.E, MultiOutputRegressorPartialFitMetadata,
     ):
         """Resolve component requests before applying an incremental batch."""
-        var params = self.estimator.route_partial_fit_metadata(partial_fit_metadata)
+        var params = self.route_partial_fit_metadata(partial_fit_metadata)
         _ = self.partial_fit(X, y, partial_fit_params=params)
         return self
 
@@ -1119,7 +1136,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         Self.E, MultiOutputRegressorPartialFitMetadata,
     ):
         """Resolve component requests before applying an incremental batch."""
-        var params = self.estimator.route_partial_fit_metadata(partial_fit_metadata)
+        var params = self.route_partial_fit_metadata(partial_fit_metadata)
         _ = self.partial_fit(X, y, partial_fit_params=params)
         return self
 
@@ -1236,6 +1253,8 @@ struct MultiOutputClassifier[
     MultiOutputFitParameters where conforms_to(E, MultiOutputFitParameters),
     MultiOutputFitMetadata where conforms_to(E, MultiOutputFitMetadata),
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
+    MultiOutputClassifierPartialFitParameters where conforms_to(E, MultiOutputClassifierPartialFitParameters),
+    MultiOutputClassifierPartialFitMetadata where conforms_to(E, MultiOutputClassifierPartialFitMetadata),
     PartialFitClassesRequestProvider where conforms_to(
         E, IncrementalClassifier & PartialFitClassesRequestProvider
     ),
@@ -1720,7 +1739,16 @@ struct MultiOutputClassifier[
         classes: Optional[Self.Classes] = None,
         *, ref[params_origin] partial_fit_params: Self.PartialFitParams[],
     ) raises -> ref[self] Self where conforms_to(Self.E, MultiOutputClassifierPartialFitParameters):
-        """Update each output with its class vector and the typed incremental arguments."""
+        """Update each output using the component's typed incremental arguments."""
+        self.partial_fit_with_params(X, y, classes, partial_fit_params)
+        return self
+
+    def partial_fit_with_params(
+        mut self, X: Self.Input, y: Self.Target,
+        classes: Optional[Self.Classes],
+        partial_fit_params: Self.PartialFitParams[],
+    ) raises where conforms_to(Self.E, MultiOutputClassifierPartialFitParameters):
+        """Apply a typed parent's resolved arguments to each output."""
         _features(X, self.n_features_in_)
 
         def update(
@@ -1732,7 +1760,14 @@ struct MultiOutputClassifier[
             )
 
         self._update_columns(X, y, classes, update)
-        return self
+
+    def route_partial_fit_metadata(
+        self, metadata: Self.PartialFitMetadata[],
+    ) raises -> Self.PartialFitParams[] where conforms_to(
+        Self.E, MultiOutputClassifierPartialFitMetadata,
+    ):
+        """Resolve metadata using the configured component's requests."""
+        return self.estimator.route_partial_fit_metadata(metadata)
 
     def partial_fit[
         origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
@@ -1748,7 +1783,7 @@ struct MultiOutputClassifier[
         Self.E, MultiOutputClassifierPartialFitMetadata,
     ):
         """Resolve component requests before applying an incremental batch."""
-        var params = self.estimator.route_partial_fit_metadata(partial_fit_metadata)
+        var params = self.route_partial_fit_metadata(partial_fit_metadata)
         _ = self.partial_fit(X, y, classes, partial_fit_params=params)
         return self
 
@@ -1766,7 +1801,7 @@ struct MultiOutputClassifier[
         Self.E, MultiOutputClassifierPartialFitMetadata,
     ):
         """Resolve component requests before applying an incremental batch."""
-        var params = self.estimator.route_partial_fit_metadata(partial_fit_metadata)
+        var params = self.route_partial_fit_metadata(partial_fit_metadata)
         _ = self.partial_fit(X, y, classes, partial_fit_params=params)
         return self
 

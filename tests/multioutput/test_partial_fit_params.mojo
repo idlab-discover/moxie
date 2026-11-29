@@ -137,6 +137,21 @@ def emit[dtype: DType](name: String, values: NDArray[dtype]) raises:
         print(name, value)
 
 
+def update_regressor[E: MultiOutputRegressorPartialFitMetadata](
+    mut child: E, X: E.Input, y: E.Target, metadata: E.PartialFitMetadata,
+) raises:
+    var params = child.route_partial_fit_metadata(metadata)
+    child.partial_fit_with_params(X, y, params)
+
+
+def update_classifier[E: MultiOutputClassifierPartialFitMetadata](
+    mut child: E, X: E.Input, y: E.Target, metadata: E.PartialFitMetadata,
+    classes: Optional[E.Classes] = None,
+) raises:
+    var params = child.route_partial_fit_metadata(metadata)
+    child.partial_fit_with_params(X, y, classes, params)
+
+
 def main() raises:
     var X = NDArray[DType.float64](Shape(3, 1))
     var y = NDArray[DType.float64](Shape(3, 2))
@@ -242,3 +257,33 @@ def main() raises:
     ).predict(table))
     emit("routed_clf_classes_0", named_classifier.classes_[0])
     emit("routed_clf_classes_1", named_classifier.classes_[1])
+
+    var child_regressor = clone(routed_regressor)
+    with assert_raises(contains="unexpected incremental metadata"):
+        update_regressor(
+            child_regressor, X, y, BatchMetadata({"extra": [2]}, {}),
+        )
+    assert_false(child_regressor.__sklearn_is_fitted__())
+    update_regressor(child_regressor, X, y, routed_first)
+    emit("parent_reg_first", child_regressor.predict(X))
+    update_regressor(child_regressor, X, y, routed_next)
+    emit("parent_reg_next", child_regressor.predict(X))
+    for model in child_regressor.estimators_:
+        assert_equal(model.updates, 2)
+
+    var child_classifier = clone(named_classifier)
+    with assert_raises(contains="first partial_fit requires classes"):
+        update_classifier(child_classifier, X, labels, routed_first)
+    assert_false(child_classifier.__sklearn_is_fitted__())
+    update_classifier(child_classifier, X, labels, routed_first, classes^)
+    emit("parent_clf_first", child_classifier.predict(X))
+    with assert_raises(contains="unexpected incremental metadata"):
+        update_classifier(
+            child_classifier, X, labels, BatchMetadata({}, {"extra": False}),
+        )
+    for model in child_classifier.estimators_:
+        assert_equal(model.updates, 1)
+    update_classifier(child_classifier, X, labels, routed_next)
+    emit("parent_clf_next", child_classifier.predict(X))
+    emit("parent_clf_classes_0", child_classifier.classes_[0])
+    emit("parent_clf_classes_1", child_classifier.classes_[1])

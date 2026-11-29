@@ -50,7 +50,8 @@ scikit-learn Pipeline routing. These comparisons are exact.
 Run `python tests/multioutput/parity.py --partial-fit-params` after building
 `test_partial_fit_params` to compare incremental predictions and classifier
 class order exactly against the pinned reference. The fixture covers direct
-forwarding, aliased metadata, omitted values and rejection of unexpected keys.
+and trait-generic parent forwarding, aliased metadata, omitted values and
+rejection of unexpected keys.
 Incremental metadata parity covers standard-name weights and aliases across
 successive GaussianNB and MLPRegressor batches, including signed weights for
 GaussianNB. MLPRegressor predictions use 2e-6 for Float32 and 1e-12 for

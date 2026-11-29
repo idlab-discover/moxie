@@ -84,6 +84,25 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
                     self.classes_ = classes.copy()
                 return super().partial_fit(X, y, rows=rows, last=last)
 
+        class IncrementalParent:
+            def __init__(self, child):
+                self.child = child
+
+            def get_metadata_routing(self):
+                return metadata_routing.MetadataRouter(owner=type(self).__name__).add(
+                    child=self.child,
+                    method_mapping=metadata_routing.MethodMapping().add(
+                        caller='partial_fit', callee='partial_fit',
+                    ),
+                )
+
+            def partial_fit(self, X, y, *, classes=None, **metadata):
+                routed = metadata_routing.process_routing(self, 'partial_fit', **metadata)
+                if classes is not None:
+                    self.child.partial_fit(X, y, classes=classes, **routed.child.partial_fit)
+                else:
+                    self.child.partial_fit(X, y, **routed.child.partial_fit)
+
         i = np.arange(3)
         X = i.reshape(-1, 1).astype(float)
         labels = np.column_stack([10 + i, 20 + i])
@@ -134,6 +153,25 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             result['routed_clf_next'] = classifier.predict(X).ravel().tolist()
             result['routed_clf_classes_0'] = classifier.estimators_[0].classes_.tolist()
             result['routed_clf_classes_1'] = classifier.estimators_[1].classes_.tolist()
+
+            for name, child, target, class_vectors in [
+                ('reg', module.MultiOutputRegressor(
+                    Regressor().set_partial_fit_request(rows='batch_rows', last=True),
+                ), y, None),
+                ('clf', module.MultiOutputClassifier(
+                    Classifier().set_partial_fit_request(rows='batch_rows', last=True),
+                ), labels, classes),
+            ]:
+                parent = IncrementalParent(child)
+                parent.partial_fit(X, target, classes=class_vectors, batch_rows=[1, 2], last=True)
+                result[f'parent_{name}_first'] = child.predict(X).ravel().tolist()
+                with np.testing.assert_raises(TypeError):
+                    parent.partial_fit(X, target, extra=False)
+                parent.partial_fit(X, target, batch_rows=[1, 2], last=False)
+                result[f'parent_{name}_next'] = child.predict(X).ravel().tolist()
+                if class_vectors is not None:
+                    for idx, estimator in enumerate(child.estimators_):
+                        result[f'parent_clf_classes_{idx}'] = estimator.classes_.tolist()
         print(json.dumps(result))
         return
     if fit_params:

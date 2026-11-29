@@ -78,12 +78,11 @@ Call `get_tags(model)` from `moxie.base` on any of the four wrappers,
 before or after fit. The result is a value snapshot. All four wrappers
 report two-dimensional input support and set the one-dimensional input
 tag to false. The classifier wrappers set `_skip_test=True`, matching
-scikit-learn's generic estimator-check flag. The parity runner compares
-all three fields exactly.
-
-The shared Mojo tag record covers input rank and `_skip_test`. The
-classifier and regressor capability traits identify the estimator kind,
-and the multioutput fit methods require a target matrix.
+scikit-learn's generic estimator-check flag. All four report
+`target_tags.required=True`, `single_output=False`, and `multi_output=True`,
+matching scikit-learn's tags. A one-column target matrix is valid in the
+native API. The parity runner compares all six tag fields exactly. The
+classifier and regressor capability traits identify the estimator kind.
 
 ## Model files
 

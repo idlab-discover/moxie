@@ -208,6 +208,11 @@ struct ColumnTable[dtype: DType = DType.float64](Copyable, Movable):
             result.append(self._copy_category[Domain](index))
         return result^
 
+    def has_categorical_domain[Domain: CategoryDomain](self, index: Int) raises -> Bool:
+        """Check the domain of an explicitly stored categorical column."""
+        self._check_index(index, "category")
+        return self._added_columns[-1 - self._locations[index]].isa[CategoricalColumn[Domain]]()
+
     def _copy_category[Domain: CategoryDomain](self, index: Int) raises -> CategoricalColumn[Domain]:
         comptime Column = CategoricalColumn[Domain]
         ref column = self._added_columns[-1 - self._locations[index]]

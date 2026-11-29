@@ -245,9 +245,12 @@ Put alternatives inside a noncapturing group, such as
 supported atom, assertion or nested group and can be empty, as in
 `(?:|a)`. The first branch that allows the rest of the pattern to match
 wins. After an empty match, a retry can consume characters through that
-branch's suffix or a later branch. The pattern can have one capturing group
-`(...)`, which can also contain alternatives. It gives the token text,
-while the full match controls where the next search begins.
+branch's suffix or a later branch. The pattern can have one capturing group,
+`(...)` or `(?P<name>...)`, which can also contain alternatives. It gives
+the token text, while the full match controls where the next search begins.
+Named groups accept Python identifiers, including Unicode 16.0 identifiers
+under either character mode. The tokenizer returns the captured strings
+as a `List[String]`.
 A branch that matches without the capture contributes an empty string. For
 example, this Mojo string matches ordinals and extracts only the following word.
 
@@ -322,7 +325,7 @@ Named escapes also work inside bracket classes and as range endpoints.
 Spaces and hyphens within names are significant. Unknown names, malformed
 escapes, and named sequences of multiple code points raise a Mojo `Error`
 with a `ValueError` prefix. The name data is compiled into the package.
-Backreferences raise.
+Numeric and named backreferences raise.
 The default tokenizer scans code points directly. Custom patterns use
 scratch storage proportional to the document's code-point count at each
 level of nesting in alternations, lookarounds, atomic groups, or quantified
@@ -405,6 +408,7 @@ After assembling the text consumer as above, run:
 
 ```sh
 python families/feature_extraction/algorithms/text/tests/count_parity.py
+python families/feature_extraction/algorithms/text/tests/named_capture_parity.py
 python families/feature_extraction/algorithms/text/tests/windows_parity.py
 python families/feature_extraction/algorithms/text/tests/iso8859_parity.py
 python families/feature_extraction/algorithms/text/tests/shift_jis_parity.py
@@ -417,6 +421,10 @@ lazy and possessive repetitions, case-insensitive matching, wildcard and line
 modes, zero-length matches, stop words and n-grams. It checks both accent
 helpers across all Unicode scalar values and mixed combining sequences.
 The count comparator also checks all 256 Latin-1 byte values.
+The named capture comparator checks Unicode identifiers, invalid names,
+captures in repeated groups and assertions, and both vectorizers with string
+and byte content, filenames, and open handles. Regenerate the identifier
+ranges with the locked Python and `algorithms/text/tools/generate_unicode.py`.
 The Windows comparator checks every byte and all three error modes for each
 Windows code page, as well as counts and TF-IDF from bytes, paths and open
 handles. The tables can be regenerated with

@@ -15,6 +15,8 @@ from moxie.feature_extraction._unicode_data import (
     CASED_RANGES,
     CASE_IGNORABLE_RANGES,
     DECIMAL_RANGES,
+    IDENTIFIER_CONTINUE_RANGES,
+    IDENTIFIER_START_RANGES,
     LOWERCASE_PAIRS,
     REGEX_CASE_MEMBERS,
     REGEX_CASE_OFFSETS,
@@ -880,6 +882,23 @@ def _extend_pattern_width(width: Int, atom_width: Int, minimum: Int, maximum: In
     return width + minimum * atom_width
 
 
+def _take_capture_name(pattern: String, mut i: Int) raises:
+    var bytes = pattern.as_bytes()
+    var start = i
+    while i < len(bytes) and Int(bytes[i]) != ord(">"):
+        i += 1
+    if i == len(bytes):
+        raise Error("ValueError: unterminated group name in token_pattern")
+    if i == start:
+        raise Error("ValueError: missing group name in token_pattern")
+    var allowed = IDENTIFIER_START_RANGES
+    for scalar in pattern[byte=start:i].codepoints():
+        if not _in_ranges(allowed, Int(scalar)):
+            raise Error("ValueError: bad character in group name in token_pattern")
+        allowed = IDENTIFIER_CONTINUE_RANGES
+    i += 1
+
+
 def _parse_token_group(
     pattern: String, mut i: Int, mut steps: List[_TokenStep], mut has_capture: Bool,
     flags: UInt8, *, require_close: Bool,
@@ -903,6 +922,14 @@ def _parse_token_group(
             var group_start = len(steps)
             i += 1
             var capture = _pattern_byte(bytes, i) != ord("?")
+            if not capture and _pattern_byte(bytes, i + 1) == ord("P"):
+                var extension = _pattern_byte(bytes, i + 2)
+                if extension == ord("="):
+                    raise Error("NotImplementedError: named backreferences in token_pattern")
+                if extension == ord("<"):
+                    i += 3
+                    _take_capture_name(pattern, i)
+                    capture = True
             var group_flags = flags
             var lookaround = -1
             var lookbehind = False

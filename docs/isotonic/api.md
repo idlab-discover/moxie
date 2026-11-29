@@ -102,6 +102,14 @@ preserves the estimator dtype and input row order, and names the column
 methods give the labeled result a static Mojo type. Rows are indexed by
 position.
 
+`IsotonicRegression` implements `moxie.base.LabeledTransformer`. A supervised
+pipeline ending in isotonic regression exposes the same labeled methods.
+For example, `make_pipeline(StandardScaler(), IsotonicRegression())` scales
+the input before `fit_transform_table(X, y.copy())` and
+`transform_table(X_query)` return the `isotonicregression0` column. The
+pipeline takes the required target as an optional value. Pass `y.copy()`
+to keep the original array available or `y^` to transfer it.
+
 ## Ordering, ties, and boundaries
 
 Fit sorts observations by X, then by y. Duplicate X values are replaced by
@@ -292,13 +300,13 @@ for in-place fitting and typed configuration differences.
 `pixi run python tools/isotonic_checks.py test` covers trait conformance,
 validation, clone/copy ownership, repeat fits, 1-D and one-column equivalence,
 strided arrays, direction, bounds, weighted R², and native persistence.
-`pixi run python tools/isotonic_checks.py parity` compares 861 Float64 and
-727 Float32 deterministic cases, including Float32 R² underflow and overflow,
+`pixi run python tools/isotonic_checks.py parity` compares 863 Float64 and
+729 Float32 deterministic cases, including Float32 R² underflow and overflow,
 extreme interpolation in both dtypes,
 both public helpers with Lists and NDArrays, default and labeled transform
-output, scaler pipeline predictions and weighted scoring, scoring dense column
-targets with and without weights directly and through a scaler pipeline,
-interpolator reconstruction, validation edges, warning
+output, scaler pipeline predictions, labeled tables and weighted scoring,
+scoring dense column targets with and without weights directly and through a
+scaler pipeline, interpolator reconstruction, validation edges, warning
 diagnostics, sample-weight requests and input tags, against the pinned Python
 module and Cython tie engine. The scikit-learn
 support wheel and SciPy come from the locked Pixi environment. Float64 uses

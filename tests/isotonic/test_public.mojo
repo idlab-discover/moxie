@@ -189,7 +189,11 @@ def exercise_output[dtype: DType]() raises:
     var backing: List[Scalar[dtype]] = [0, 99, 1, 99, 2]
     var base = array(backing, [len(backing)])
     var queries = base.view_with_layout(Shape(3), NDArrayStrides(-2), 4)
+    with assert_raises(contains="requires y"):
+        _ = model.fit_transform_table(queries)
     var table = model.transform_table(queries)
+    var training = model.fit_transform_table(array(x, [3, 1]), array(y, [3]))
+    assert_equal(training.values().tolist(), y)
     _ = model.fit(x, x)
     var expected: List[Scalar[dtype]] = [4, 2, 1]
     assert_equal(table.values().tolist(), expected)

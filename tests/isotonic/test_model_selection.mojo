@@ -514,11 +514,29 @@ def test_search_named_metadata() raises:
     with assert_raises(contains="one value per sample"):
         _ = random_search.fit(X, y, metadata=wrong_length, groups=groups.copy())
     assert_false(random_search.__sklearn_is_fitted__())
-    var multi = GridSearchCV[Adapter](
-        model, grid, adapter, scoring=List[String](["r2", "neg_mean_absolute_error"]),
+    var names: List[String] = ["r2", "neg_mean_absolute_error"]
+    var multi = Grid(
+        model, grid, adapter, scoring=names, cv=GroupKFold(3), refit=String("r2"),
     )
-    with assert_raises(contains="named search metadata requires a single scorer"):
-        _ = multi.fit(X, y, metadata=metadata)
+    with assert_raises(contains="unexpected metadata estimator_score"):
+        _ = multi.fit(X, y, metadata=metadata, groups=groups.copy())
+    var fit_only = {"training": weights.copy()}
+    _ = multi.fit(X, y, metadata=fit_only, groups=groups.copy())
+    assert_equal(multi.n_splits_(), 3)
+    assert_equal(multi.cv_results_().scores.metric_names, names)
+    var r2 = Adapter.Scorer("r2")
+    _ = r2.set_score_request(sample_weight="scoring")
+    var scorers: List[Adapter.Scorer] = [r2^, Adapter.Scorer("neg_mean_absolute_error")]
+    var weighted_multi = GridSearchCV[Adapter](
+        model, grid, adapter, scoring=scorers^, metric_names=names^,
+        refit=String("r2"), error_score=ErrorPolicy(False, -123.0),
+    )
+    fit_only["scoring"] = weights.copy()
+    _ = weighted_multi.fit(X, y, metadata=fit_only, cv=KFold(3))
+    fit_only["scoring"] = [1.0]
+    with assert_raises(contains="one value per sample"):
+        _ = weighted_multi.fit(X, y, metadata=fit_only, cv=KFold(3))
+    assert_false(weighted_multi.__sklearn_is_fitted__())
 
     _ = model.set_fit_request(sample_weight=None)
     var unset = GridSearchCV[Adapter](model, grid, adapter)

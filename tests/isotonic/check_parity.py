@@ -192,6 +192,9 @@ def main():
         with sklearn.config_context(enable_metadata_routing=True), patch.multiple(
             validation, check_scoring=scorer_registry.check_scoring,
             _MultimetricScorer=scorer_registry._MultimetricScorer,
+        ), patch.multiple(
+            search_module, _check_multimetric_scoring=scorer_registry._check_multimetric_scoring,
+            _MultimetricScorer=scorer_registry._MultimetricScorer,
         ):
             model = reference.IsotonicRegression(out_of_bounds="clip")
             model.set_fit_request(sample_weight="training").set_score_request(sample_weight="unused")
@@ -211,6 +214,34 @@ def main():
                 test = np.column_stack([results[f"test_{name}"] for name in scorers]).ravel()
                 train = np.column_stack([results[f"train_{name}"] for name in scorers]).ravel()
                 add("model_selection_multimetric", x, y, fit, metadata.get("scoring"), test, train)
+
+                space = {"y_max": [4.0, 8.0]}
+                refit = next(iter(scorers))
+                grid = search_module.GridSearchCV(
+                    model, space, scoring=scorers, refit=refit,
+                    return_train_score=True, error_score="raise",
+                )
+                random = search_module.RandomizedSearchCV(
+                    model, space, scoring=scorers, refit=refit, random_state=7, n_iter=2,
+                    return_train_score=True, error_score="raise",
+                )
+                for search in (grid, random):
+                    search.fit(x, y, **metadata)
+
+                def fold_scores(search, split):
+                    return np.stack([
+                        np.column_stack([
+                            search.cv_results_[f"split{i}_{split}_{name}"]
+                            for name in scorers
+                        ])
+                        for i in range(search.n_splits_)
+                    ], axis=1).ravel()
+
+                add("model_selection_multimetric_search", x, y, fit, metadata.get("scoring"),
+                    fold_scores(grid, "test"), fold_scores(grid, "train"),
+                    str(grid.best_index_), grid.predict(x),
+                    fold_scores(random, "test"), fold_scores(random, "train"),
+                    str(random.best_index_), random.predict(x))
 
     def model_selection_named_scorers():
         x = np.arange(10, dtype=dtype)

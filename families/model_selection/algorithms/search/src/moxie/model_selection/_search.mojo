@@ -12,7 +12,7 @@ from moxie.model_selection._base import CrossValidator, SearchEstimator
 from moxie.model_selection._evaluation import EstimatorScore, ParameterAdapter, TypedScorer, _NamedScorer
 from moxie.model_selection._validation import (
     DefaultCVAdapter, DenseUnsupervisedAdapter, RoutedScoringAdapter, _NativePredictionAdapter,
-    _TargetlessCallableScorer, _TargetlessScorerFunction,
+    _RoutedMultimetricScoringAdapter, _TargetlessCallableScorer, _TargetlessScorerFunction,
     _collect_splits, _cross_validate, _resolve_cv_scorers, _scatter_prediction,
     _splitter_folds,
 )
@@ -28,6 +28,7 @@ from std.iter import downcast
 from std.math import sqrt, isnan
 from std.memory import bitcast
 from std.time import perf_counter_ns
+from std.utils import Variant
 
 
 trait SearchScorer(TypedScorer, Copyable):
@@ -609,12 +610,28 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
                 return self.options.scoring[0].copy()
         return None
 
+    comptime SharedScoreMetadata = Tuple[Self.A.Scorer.Metadata, Self.A.Scorer.Metadata]
+    comptime PerMetricMetadata = Tuple[Self.A.Scorer.Metadata, List[Self.A.Scorer.Metadata]]
+    comptime RoutedFitMetadata = Variant[Self.SharedScoreMetadata, Self.PerMetricMetadata]
+
     def route_fit_metadata(
         self, metadata: Dict[String, Self.ScoringMetadataValue],
-    ) raises -> Tuple[Self.A.Scorer.Metadata, Self.A.Scorer.Metadata] where conforms_to(Self.A, RoutedScoringAdapter):
-        var scorer = self._routing_scorer()
+    ) raises -> Self.RoutedFitMetadata where conforms_to(Self.A, RoutedScoringAdapter):
         ref named = rebind[Dict[String, Self.A.ScoringMetadataValue]](metadata)
-        return self.options.adapter.route_scoring_metadata(self.estimator, named, scorer)
+        comptime if (
+            conforms_to(Self.A, _RoutedMultimetricScoringAdapter)
+            and conforms_to(Self.A.Scorer.Metadata, Defaultable)
+        ):
+            if self.options.multimetric:
+                return Self.RoutedFitMetadata(
+                    self.options.adapter.route_multimetric_metadata(
+                        self.estimator, named, self.options.scoring,
+                    )
+                )
+        var scorer = self._routing_scorer()
+        return Self.RoutedFitMetadata(
+            self.options.adapter.route_scoring_metadata(self.estimator, named, scorer),
+        )
 
     def score(
         self, X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
@@ -685,6 +702,7 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
         X: Self.A.Scorer.Input, y: Self.A.Scorer.Target,
         fit_metadata: Self.A.Scorer.Metadata, score_metadata: Self.A.Scorer.Metadata,
         var cv: Optional[List[IndexSplit]],
+        *, score_metadata_by_metric: List[Self.A.Scorer.Metadata] = [],
     ) raises:
         self.reset()
         var metric = self.options.refit.metric(self.options.metric_names, self.options.multimetric)
@@ -711,7 +729,13 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
         for c in range(nc):
             var configured = clone(self.estimator)
             self.options.adapter.configure(configured, candidates[c])
-            var result = _cross_validate[Self.A](configured, X, y, self.options.adapter, self.options.scoring, self.options.metric_names, splits, fit_metadata, score_metadata, return_train_score=self.options.return_train_score, error_score=self.options.error_score, allow_all_failed=True)
+            var result = _cross_validate[Self.A](
+                configured, X, y, self.options.adapter, self.options.scoring,
+                self.options.metric_names, splits, fit_metadata, score_metadata,
+                return_train_score=self.options.return_train_score,
+                error_score=self.options.error_score, allow_all_failed=True,
+                score_metadata_by_metric=score_metadata_by_metric,
+            )
             for f in range(nf):
                 failures += Int(result.status[f].failed)
                 fit_times[Item(c, f)] = result.status[f].fit_time
@@ -813,8 +837,8 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     comptime ClassLabelDType where conforms_to(
         Self.E, NumericClassifierClasses
     ) = Self.E.ClassLabelDType
-    comptime SplitTarget = _Search[Self.A, Self.R, Self.CV].SplitTarget
-    comptime Groups = _Search[Self.A, Self.R, Self.CV].Groups
+    comptime SplitTarget = Self._Core.SplitTarget
+    comptime Groups = Self._Core.Groups
     comptime SampleWeight = Self.E.SampleWeight if conforms_to(Self.E, SupervisedScorer) else Int
     comptime Params = SearchParams[Self.A, ParameterGrid[Self.A.Value], Self.R, Self.CV]
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
@@ -827,7 +851,8 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         Self.A.ScoringMetadataValue if conforms_to(Self.A, RoutedScoringAdapter) else NoneType
     )
 
-    var _core: _Search[Self.A, Self.R, Self.CV]
+    comptime _Core = _Search[Self.A, Self.R, Self.CV]
+    var _core: Self._Core
     var _space: ParameterGrid[Self.A.Value]
 
     def __init__(out self, estimator: Self.E, param_grid: ParameterGrid[Self.A.Value], adapter: Self.A, *, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[Self.CV] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
@@ -1007,10 +1032,10 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, metadata: Dict[String, Self.ScoringMetadataValue],
     ) raises -> ref[self] Self where conforms_to(Self.A, RoutedScoringAdapter):
-        """Route named metadata to the estimator and the configured single scorer."""
+        """Route named metadata to the estimator and its configured scorers."""
         self._core.reset()
         var routed = self._core.route_fit_metadata(metadata)
-        return self.fit(X, y, routed[0], routed[1])
+        return self._fit_routed(X, y, routed, None)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -1019,7 +1044,8 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     ) raises -> ref[self] Self where conforms_to(Self.A, RoutedScoringAdapter) and conforms_to(Self.CV, CrossValidator) and conforms_to(Self.SplitTarget, Deinitable):
         self._core.reset()
         var routed = self._core.route_fit_metadata(metadata)
-        return self.fit(X, y, routed[0], routed[1], groups=groups, split_target=split_target^)
+        var splits = self._core.splitter_folds(X, y, split_target^, groups)
+        return self._fit_routed(X, y, routed, Optional(splits^))
 
     def fit[C: CrossValidator, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -1028,12 +1054,29 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     ) raises -> ref[self] Self where conforms_to(Self.A, RoutedScoringAdapter) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
         self._core.reset()
         var routed = self._core.route_fit_metadata(metadata)
-        return self.fit(X, y, routed[0], routed[1], cv=cv, split_target=split_target^, groups=groups)
+        var splits = _splitter_folds(
+            cv, self._core.options.adapter.n_samples(X, y), y, split_target^, groups,
+        )
+        return self._fit_routed(X, y, routed, Optional(splits^))
+
+    def _fit_routed[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        metadata: Self._Core.RoutedFitMetadata, var cv: Optional[List[IndexSplit]],
+    ) raises -> ref[self] Self:
+        comptime if conforms_to(Self.Metadata, Defaultable):
+            if metadata.isa[Self._Core.PerMetricMetadata]():
+                ref routed = metadata[Self._Core.PerMetricMetadata]
+                return self._fit(
+                    X, y, routed[0], Self.Metadata(), cv^, score_metadata_by_metric=routed[1],
+                )
+        ref routed = metadata[Self._Core.SharedScoreMetadata]
+        return self._fit(X, y, routed[0], routed[1], cv^)
 
     def _fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         fit_metadata: Self.Metadata, score_metadata: Self.Metadata,
         var cv: Optional[List[IndexSplit]],
+        *, score_metadata_by_metric: List[Self.Metadata] = [],
     ) raises -> ref[self] Self:
         self._core.reset()
         var cursor = ParameterGrid[Self.A.Value](self._space.param_grid)
@@ -1043,7 +1086,10 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
             if not candidate:
                 break
             candidates.append(candidate.value().copy())
-        self._core.fit(candidates, X, y, fit_metadata, score_metadata, cv^)
+        self._core.fit(
+            candidates, X, y, fit_metadata, score_metadata, cv^,
+            score_metadata_by_metric=score_metadata_by_metric,
+        )
         return self
 
     def fit[C: CrossValidator, origin: MutOrigin, x_origin: ImmOrigin](
@@ -1218,8 +1264,8 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
     comptime ClassLabelDType where conforms_to(
         Self.E, NumericClassifierClasses
     ) = Self.E.ClassLabelDType
-    comptime SplitTarget = _Search[Self.A, Self.R, Self.CV].SplitTarget
-    comptime Groups = _Search[Self.A, Self.R, Self.CV].Groups
+    comptime SplitTarget = Self._Core.SplitTarget
+    comptime Groups = Self._Core.Groups
     comptime SampleWeight = Self.E.SampleWeight if conforms_to(Self.E, SupervisedScorer) else Int
     comptime Params = SearchParams[Self.A, RandomSearchSpace[Self.D], Self.R, Self.CV]
     comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
@@ -1232,7 +1278,8 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         Self.A.ScoringMetadataValue if conforms_to(Self.A, RoutedScoringAdapter) else NoneType
     )
 
-    var _core: _Search[Self.A, Self.R, Self.CV]
+    comptime _Core = _Search[Self.A, Self.R, Self.CV]
+    var _core: Self._Core
     var _space: RandomSearchSpace[Self.D]
 
     def __init__(out self, estimator: Self.E, param_distributions: List[List[ParameterDomain[Self.D]]], adapter: Self.A, *, n_iter: Int = 10, random_state: Optional[Int] = None, scoring: Optional[List[Self.A.Scorer]] = None, metric_names: Optional[List[String]] = None, cv: Optional[Self.CV] = None, refit: Self.R = Self.R(), return_train_score: Bool = False, error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000)))) raises:
@@ -1395,10 +1442,10 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, metadata: Dict[String, Self.ScoringMetadataValue],
     ) raises -> ref[self] Self where conforms_to(Self.A, RoutedScoringAdapter):
-        """Route named metadata to the estimator and the configured single scorer."""
+        """Route named metadata to the estimator and its configured scorers."""
         self._core.reset()
         var routed = self._core.route_fit_metadata(metadata)
-        return self.fit(X, y, routed[0], routed[1])
+        return self._fit_routed(X, y, routed, None)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -1407,7 +1454,8 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
     ) raises -> ref[self] Self where conforms_to(Self.A, RoutedScoringAdapter) and conforms_to(Self.CV, CrossValidator) and conforms_to(Self.SplitTarget, Deinitable):
         self._core.reset()
         var routed = self._core.route_fit_metadata(metadata)
-        return self.fit(X, y, routed[0], routed[1], groups=groups, split_target=split_target^)
+        var splits = self._core.splitter_folds(X, y, split_target^, groups)
+        return self._fit_routed(X, y, routed, Optional(splits^))
 
     def fit[C: CrossValidator, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -1416,12 +1464,29 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
     ) raises -> ref[self] Self where conforms_to(Self.A, RoutedScoringAdapter) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
         self._core.reset()
         var routed = self._core.route_fit_metadata(metadata)
-        return self.fit(X, y, routed[0], routed[1], cv=cv, split_target=split_target^, groups=groups)
+        var splits = _splitter_folds(
+            cv, self._core.options.adapter.n_samples(X, y), y, split_target^, groups,
+        )
+        return self._fit_routed(X, y, routed, Optional(splits^))
+
+    def _fit_routed[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        metadata: Self._Core.RoutedFitMetadata, var cv: Optional[List[IndexSplit]],
+    ) raises -> ref[self] Self:
+        comptime if conforms_to(Self.Metadata, Defaultable):
+            if metadata.isa[Self._Core.PerMetricMetadata]():
+                ref routed = metadata[Self._Core.PerMetricMetadata]
+                return self._fit(
+                    X, y, routed[0], Self.Metadata(), cv^, score_metadata_by_metric=routed[1],
+                )
+        ref routed = metadata[Self._Core.SharedScoreMetadata]
+        return self._fit(X, y, routed[0], routed[1], cv^)
 
     def _fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         fit_metadata: Self.Metadata, score_metadata: Self.Metadata,
         var cv: Optional[List[IndexSplit]],
+        *, score_metadata_by_metric: List[Self.Metadata] = [],
     ) raises -> ref[self] Self:
         self._core.reset()
         var cursor = ParameterSampler[Self.D](self._space.domains, self._space.n_iter, random_state=self._space.random_state)
@@ -1431,7 +1496,10 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
             if not candidate:
                 break
             candidates.append(rebind[Dict[String, Self.A.Value]](candidate.value()).copy())
-        self._core.fit(candidates, X, y, fit_metadata, score_metadata, cv^)
+        self._core.fit(
+            candidates, X, y, fit_metadata, score_metadata, cv^,
+            score_metadata_by_metric=score_metadata_by_metric,
+        )
         return self
 
     def fit[C: CrossValidator, origin: MutOrigin, x_origin: ImmOrigin](

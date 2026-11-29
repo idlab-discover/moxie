@@ -1,15 +1,16 @@
-"""Lifecycle and capability contracts for native linear-kernel SVC selectors."""
+"""Lifecycle and capability contracts for native linear-kernel SVM classifier selectors."""
 import numojo as nm
 from moxie.base import ClassifierClasses, DecisionFunction, LogProbabilityPredictor, clone
 from moxie.feature_selection import (
     DenseSupervisedCV,
+    NuSVCImportance,
     RFE,
     RFECV,
     SVCImportance,
     SelectFromModel,
     SequentialCV,
 )
-from moxie.svm import SVC
+from moxie.svm import NuSVC, SVC
 from moxie.pipeline import Pipeline
 from moxie.preprocessing import MinMaxScaler
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
@@ -111,3 +112,24 @@ def main() raises:
     _ = pipe.fit(X, replacement)
     assert_equal(pipe.get_classes(), ["b", "c"])
     print("PASS SVCImportance contracts")
+    test_nu_svc_pipeline()
+    print("PASS NuSVCImportance Float32 Pipeline contract")
+
+
+def test_nu_svc_pipeline() raises:
+    comptime E = NuSVCImportance[String, DType.float32]
+    var X = nm.array[DType.float32]([-2, 0, 2, 0, -3, 1, 3, 1], [4, 2])
+    var y: List[String] = ["é", "z", "é", "z"]
+    var pipe = Pipeline(
+        MinMaxScaler[DType.float32](), RFE(E(NuSVC[String](kernel="linear", nu=0.5))),
+    )
+    comptime assert conforms_to(type_of(pipe), ClassifierClasses)
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.get_classes()
+    _ = pipe.fit(X, y)
+    assert_equal(pipe.get_classes(), ["z", "é"])
+    assert_equal(pipe.predict(X), y)
+    comptime assert type_of(pipe.decision_function(X)) == nm.NDArray[DType.float64]
+    var fresh = clone(pipe)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.get_classes()

@@ -225,9 +225,9 @@ RFE and RFECV.
 
 ## Linear-kernel NuSVC
 
-`NuSVCImportance[Label]` specializes `DenseFeatureImportance` for dense
-Float64 features. Pass a configured `NuSVC[Label]` to use it with
-`SelectFromModel`, `RFE`, or `RFECV`.
+`NuSVCImportance[Label, dt]` specializes `DenseFeatureImportance` for dense
+features and sample weights. Pass a configured `NuSVC[Label]` to use it with
+`SelectFromModel`, `RFE`, or `RFECV`. The dtype defaults to Float64.
 
 ```mojo
 from moxie.feature_selection import NuSVCImportance, RFE
@@ -236,16 +236,24 @@ from moxie.svm import NuSVC
 var selector = RFE(NuSVCImportance[String](NuSVC[String](kernel="linear", nu=0.3)))
 ```
 
-The typed adapter resolves `"auto"` and `"coef_"` to the fitted model's
-Float64 coefficients. A nonlinear kernel raises when the selector queries
-coefficients. RFE and RFECV preserve the model's ordered labels, decision
-values and runtime probability setting. Fit and score weights use Float64.
+Use `NuSVCImportance[Label, DType.float32]` for Float32 features and weights.
+The adapter promotes features and weights to Float64 for NuSVC and
+materializes noncontiguous inputs before promotion. The selector transforms
+features in the input dtype. It uses the fitted Float64 coefficients for
+selection with `"auto"` or `"coef_"`, which you can read with
+`selection_importances()`. The compatibility accessor `importances(getter)`
+returns coefficients in the selector's feature dtype.
+
+A nonlinear kernel raises when the selector queries coefficients. RFE and
+RFECV preserve the model's ordered labels, Float64 decision values and
+runtime probability setting.
 
 After live assembly, run
 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python tests/feature_selection/parity_svc.py --nu-svc`.
 The fixtures compare binary Int64 labels above 2**53 and multiclass strings
-with pinned scikit-learn and LIBSVM. Masks, ranks, class order and predictions
-match exactly. Continuous comparisons use the SVM owner's tolerances of
+with pinned scikit-learn and LIBSVM, including strided Float32 features and
+weights. Masks, ranks, class order and predictions match exactly. Continuous
+comparisons use the SVM owner's tolerances of
 `atol=3e-6` and `rtol=3e-5` for solver and calibration outputs.
 
 ## Decision trees

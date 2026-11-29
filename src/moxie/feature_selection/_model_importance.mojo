@@ -52,6 +52,7 @@ struct DenseFeatureImportance[
     coefficient_dtype: DType = dt,
     coefficients: Optional[def(E) thin raises -> nm.NDArray[coefficient_dtype]] = None,
     l1_default: Optional[def(E) thin -> Bool] = None,
+    promote_float32_input: Bool = False,
 ](
     SelectionEstimator,
     SupervisedEstimator,
@@ -67,10 +68,15 @@ struct DenseFeatureImportance[
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     DecisionFunction where conforms_to(E, DecisionFunction),
 ) where conforms_to(E.Target, Copyable & Deinitable):
-    """Adapt a supervised dense estimator with fitted importances or coefficients."""
+    """Adapt a supervised dense estimator with fitted importances or coefficients.
+
+    Opt into promote_float32_input for Float32 features with a Float64 model.
+    The selector keeps its own input dtype and uses the fitted importance dtype.
+    """
 
     comptime dtype = Self.dt
     comptime Input = nm.NDArray[Self.dtype]
+    comptime _promote_input = Self.promote_float32_input and Self.dtype == DType.float32
     comptime Target: Copyable & Deinitable = Self.E.Target
     comptime Params = Self.E.Params
     comptime SampleWeight = Self.Input
@@ -87,7 +93,10 @@ struct DenseFeatureImportance[
 
     def __init__(out self, var model: Self.E):
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
-        comptime assert Self.E.Input == Self.Input, "selector and model input dtypes must match"
+        comptime if Self._promote_input:
+            comptime assert Self.E.Input == Self._Float64Vector, "promoted features require a Float64 model"
+        else:
+            comptime assert Self.E.Input == Self.Input, "selector and model input dtypes must match"
         comptime if Self.coefficients:
             comptime assert Self.coefficient_dtype == Self.dtype or Self.coefficient_dtype == DType.float64, (
                 "expected dense coefficients of the input dtype or Float64"
@@ -134,7 +143,10 @@ struct DenseFeatureImportance[
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
-        _ = self.model.fit(rebind[Self.E.Input](X), y)
+        comptime if Self._promote_input:
+            _ = self.model.fit(rebind[Self.E.Input](Self._wide_features(X)), y)
+        else:
+            _ = self.model.fit(rebind[Self.E.Input](X), y)
         return self
 
     def fit[
@@ -144,7 +156,15 @@ struct DenseFeatureImportance[
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self where conforms_to(Self.E, WeightedSupervisedEstimator):
-        ref features = rebind[Self.E.Input](X)
+        comptime if Self._promote_input:
+            self._fit_weighted(rebind[Self.E.Input](Self._wide_features(X)), y, sample_weight)
+        else:
+            self._fit_weighted(rebind[Self.E.Input](X), y, sample_weight)
+        return self
+
+    def _fit_weighted(
+        mut self, features: Self.E.Input, y: Self.Target, sample_weight: Self.SampleWeight,
+    ) raises where conforms_to(Self.E, WeightedSupervisedEstimator):
         comptime if Self.E.SampleWeight == Self.Input:
             _ = self.model.fit(
                 features, y, sample_weight=rebind[Self.E.SampleWeight](sample_weight),
@@ -156,15 +176,24 @@ struct DenseFeatureImportance[
             )
         else:
             raise Error("ValueError: model does not support dense selector sample weights")
-        return self
 
     def predict(self, X: Self.Input) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
-        return self.model.predict(rebind[Self.E.Input](X))
+        comptime if Self._promote_input:
+            return self.model.predict(rebind[Self.E.Input](Self._wide_features(X)))
+        else:
+            return self.model.predict(rebind[Self.E.Input](X))
 
     def score(
         self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64 where conforms_to(Self.E, SupervisedScorer):
-        ref features = rebind[Self.E.Input](X)
+        comptime if Self._promote_input:
+            return self._score(rebind[Self.E.Input](Self._wide_features(X)), y, sample_weight)
+        else:
+            return self._score(rebind[Self.E.Input](X), y, sample_weight)
+
+    def _score(
+        self, features: Self.E.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+    ) raises -> Float64 where conforms_to(Self.E, SupervisedScorer):
         comptime if Self.E.SampleWeight == Self.Input:
             return self.model.score(features, y, rebind[Optional[Self.E.SampleWeight]](sample_weight))
         elif Self.E.SampleWeight == Self._Float64Vector:
@@ -185,13 +214,22 @@ struct DenseFeatureImportance[
         return self.model.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
-        return self.model.predict_proba(rebind[Self.E.Input](X))
+        comptime if Self._promote_input:
+            return self.model.predict_proba(rebind[Self.E.Input](Self._wide_features(X)))
+        else:
+            return self.model.predict_proba(rebind[Self.E.Input](X))
 
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityPredictor):
-        return self.model.predict_log_proba(rebind[Self.E.Input](X))
+        comptime if Self._promote_input:
+            return self.model.predict_log_proba(rebind[Self.E.Input](Self._wide_features(X)))
+        else:
+            return self.model.predict_log_proba(rebind[Self.E.Input](X))
 
     def decision_function(self, X: Self.Input) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
-        return self.model.decision_function(rebind[Self.E.Input](X))
+        comptime if Self._promote_input:
+            return self.model.decision_function(rebind[Self.E.Input](Self._wide_features(X)))
+        else:
+            return self.model.decision_function(rebind[Self.E.Input](X))
 
     def classes_(self) raises -> Self.Classes where conforms_to(Self.E, ClassifierClasses):
         return self.get_classes()
@@ -200,7 +238,12 @@ struct DenseFeatureImportance[
         return self.model.get_classes()
 
     @staticmethod
+    def _wide_features(X: Self.Input) raises -> Self._Float64Vector:
+        return Self._cast[DType.float64](X)
+
+    @staticmethod
     def _cast[source: DType, //, target: DType](values: nm.NDArray[source]) raises -> nm.NDArray[target]:
+        # NuMojo astype reads linear offsets, so materialize strided inputs first.
         if values.is_c_contiguous():
             return values.astype[target]()
         return values.contiguous().astype[target]()

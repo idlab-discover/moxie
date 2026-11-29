@@ -326,8 +326,10 @@ var selector = SelectFromModel(
 )
 ```
 
-Use the model's feature dtype for `dtype`. The adapter reads an owned rank-one
-importance vector through `"auto"` or `"feature_importances_"`.
+Use the model's feature dtype for `dtype`. For a Float64 model with Float32
+selector inputs, set `promote_float32_input=True` to widen features when
+calling the model. The adapter reads an owned rank-one importance vector
+through `"auto"` or `"feature_importances_"`.
 `SelectFromModel` computes thresholds and ranks features in the model's
 importance dtype, including Float64 importances for Float32 input. Transformed
 features keep the input dtype. The adapter's `feature_importances()` accessor

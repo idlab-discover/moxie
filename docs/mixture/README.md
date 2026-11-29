@@ -89,6 +89,13 @@ diagonal, and spherical covariances. These differences cancel the prior in
 each array. Each comparison allows four storage-dtype epsilons scaled by the
 largest of the four stored values being compared. Tied covariances store a
 single degrees-of-freedom value, so there is no component difference to check.
+For a zero-iteration Dirichlet-process fit, the first concentration minus one
+also gives an absolute count. The mean precision must be at least this count,
+and the degrees of freedom must be at least the count plus the number of
+features minus one. For tied covariances the degrees-of-freedom check uses the
+average count. These lower bounds allow four storage-dtype epsilons scaled by
+the larger of the posterior and one plus the count used in the comparison,
+with a Float64 summation allowance for tied degrees of freedom.
 Fitted full and tied covariance priors must be positive semidefinite within a
 rounding tolerance.
 The check scales the lower triangle by its largest absolute entry and adds

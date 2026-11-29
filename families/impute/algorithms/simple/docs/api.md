@@ -101,17 +101,26 @@ strings raise `ValueError` in `set_output`. The typed
 `fit_transform` and `transform` methods always return arrays for floating
 models, including when called by a typed pipeline.
 
-A dense `ColumnTable` input to `fit_transform_table` or `fit_transform_output`
-records its names. Later table inputs must match those names in order in
-either runtime mode. With array input, table output uses the names from
-`fit_named` or generates `x0`, `x1`, and so on.
+The floating estimator accepts a numeric `ColumnTable[dtype]` in `fit`,
+`transform`, and `fit_transform`, as well as in the labeled and runtime
+output methods. The table can hold a dense floating block and separately
+stored Float32, Float64, Int64, or Boolean columns. The shared table
+conversion gathers these columns in schema order and converts them to the
+estimator's floating dtype before missing-value masking. Scikit-learn can
+infer a different dtype from a dataframe's original columns. The native
+table overloads use the estimator's explicit dtype. String and categorical
+columns require the categorical adapters.
+
+Fitting with a table records its names in `feature_names_in_`. Later table
+inputs must match those names in order in either runtime mode. Array inputs
+are positional, and an array refit clears the fitted names. With array
+input, table output uses the names from `fit_named` or generates `x0`, `x1`,
+and so on.
 Dropped features are omitted and indicator columns follow the imputed values
 in fitted order.
 
 Native tables have positional rows and require unique output names. An
 indicator name that collides with a retained feature name raises `ValueError`.
-Mixed-storage tables are rejected by the dense overloads. Use the categorical
-adapters for selections from mixed tables.
 
 `StringSimpleImputer` implements `LabeledTransformer` for `StringMatrix` input.
 `fit_transform_table(X)` uses generated feature names. Call
@@ -151,6 +160,10 @@ The [labeled string parity runner](../tests/integration/labeled_string_parity.py
 compares the matching Mojo driver with the pinned scikit-learn default and
 pandas outputs. It checks exact shapes, output names, string values, integer
 zeros and Boolean indicators.
+The [floating output runner](../tests/integration/labeled_output_parity.py)
+compares numeric table fit and replay with pinned scikit-learn on dataframes
+cast to the selected native dtype. It checks exact shapes, dtypes, values
+and labeled column names in both floating dtypes.
 
 With the locked toolchain and pandas installed for the reference check, run
 from the repository root:

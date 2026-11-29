@@ -206,6 +206,14 @@ struct SimpleImputer[
         self._fit(X, y)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self._DenseTable,
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self where Self._floating:
+        """Fit from numeric table columns and retain their names."""
+        self.fit_named(X._numeric_input(), X.schema().names, y)
+        return self
+
     def _fit(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
         names: Optional[List[String]] = None,
@@ -319,6 +327,13 @@ struct SimpleImputer[
                 return rebind_var[Self.Transformed](Variant[nm.NDArray[Self.dtype], nm.NDArray[DType.float64]](self._transform(self._promote_integer_input(X))))
             return rebind_var[Self.Transformed](Variant[nm.NDArray[Self.dtype], nm.NDArray[DType.float64]](self._transform(X)))
 
+    def transform(self, X: Self._DenseTable) raises -> Self.Transformed where Self._floating:
+        """Impute numeric table columns after checking fitted names in order."""
+        self._layout.state.check_features(self.n_features_in_)
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: input_features differ from fitted names")
+        return self.transform(X._numeric_input())
+
     def transform[output_dtype: DType](self, X: nm.NDArray[output_dtype]) raises -> nm.NDArray[output_dtype]:
         comptime assert Self._floating, "cross-dtype transform is supported only for floating estimators"
         comptime assert output_dtype == DType.float32 or output_dtype == DType.float64
@@ -358,6 +373,13 @@ struct SimpleImputer[
         _ = self.fit(X, y)
         return self.transform(X)
 
+    def fit_transform(
+        mut self, X: Self._DenseTable, y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed where Self._floating:
+        var values = X._numeric_input()
+        self.fit_named(values, X.schema().names, y)
+        return self.transform(values)
+
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Return the transformed matrix with fitted or generated column names."""
         return self._label_output(self.transform(X))
@@ -365,14 +387,8 @@ struct SimpleImputer[
     def transform_table(
         self, X: Self._DenseTable,
     ) raises -> Self.LabeledOutput where Self._floating:
-        """Transform a dense named table, checking any fitted feature names."""
-        return self._label_output(self._transform_named(X))
-
-    def _transform_named(self, X: Self._DenseTable) raises -> Self.Transformed:
-        self._layout.state.check_features(self.n_features_in_)
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: input_features differ from fitted names")
-        return self.transform(X.values())
+        """Transform a numeric table and label the result."""
+        return self._label_output(self.transform(X))
 
     def _label_output(self, var values: Self.Transformed) raises -> Self.LabeledOutput:
         comptime if Self._floating:
@@ -393,10 +409,8 @@ struct SimpleImputer[
     def fit_transform_table(
         mut self, X: Self._DenseTable, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput where Self._floating:
-        """Fit from a dense named table and retain its feature names."""
-        ref values = X.values()
-        self.fit_named(values, X.schema().names, y)
-        return self.transform_table(values)
+        """Fit from a numeric table and label the result."""
+        return self._label_output(self.fit_transform(X, y))
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
@@ -413,7 +427,7 @@ struct SimpleImputer[
         return self._selected_output(self.transform(X))
 
     def transform_output(self, X: Self._DenseTable) raises -> Self.TransformOutput where Self._floating:
-        return self._selected_output(self._transform_named(X))
+        return self._selected_output(self.transform(X))
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -424,9 +438,7 @@ struct SimpleImputer[
     def fit_transform_output(
         mut self, X: Self._DenseTable, y: Optional[Self.Target] = None,
     ) raises -> Self.TransformOutput where Self._floating:
-        ref values = X.values()
-        self.fit_named(values, X.schema().names, y)
-        return self.transform_output(values)
+        return self._selected_output(self.fit_transform(X, y))
 
     def _selected_output(self, var values: Self.Transformed) raises -> Self.TransformOutput:
         if self._table_output:

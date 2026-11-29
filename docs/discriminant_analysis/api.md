@@ -185,6 +185,14 @@ it. The in-place methods preserve `X` when the flag is `True` or omitted and
 reject unknown keys before any transform. Both return the same LDA projection
 as the borrowed-input methods, with Float64 values for either input dtype.
 
+A pipeline with a frozen PLSRegression prefix can also train its final LDA
+in one call. Prefit PLSRegression with its numeric target, then pass the
+class labels to `fit`, `fit_transform`, `fit_transform_table`, or
+`fit_transform_output`. The frozen prefix uses its existing projection and
+the final LDA receives the labels. All four methods accept
+`metadata={"pls_copy": False}` for the aliased transform request and preserve
+the borrowed training input.
+
 A [FeatureUnion](../pipeline/feature-union.md#route-transform-copy-requests)
 prefix also forwards its branches' copy requests when a pipeline ends in LDA.
 For example, combine a Float64 frozen PLSRegression requesting `pls_copy`

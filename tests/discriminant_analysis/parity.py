@@ -396,6 +396,49 @@ def check_mutable_prefix_output(output):
     print('PASS: pinned sklearn frozen PLS → LDA copy routing, 24 projection and 4 query comparisons')
     check_union_lda_projection(output, pls, frozen)
     check_training_copy_output(output, frozen)
+    check_frozen_pls_training(output, pls, frozen)
+
+
+def check_frozen_pls_training(output, pls, frozen):
+    """Compare training with the frozen prefix's numeric target supplied only at prefit."""
+    projections = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('frozen_pls_training '):
+            _, dtype, flag, *values = line.split()
+            projections[dtype, int(flag)].append([float(value) for value in values])
+    assert set(projections) == {
+        (dtype, flag) for dtype in ('float32', 'float64') for flag in (-1, 0, 1)
+    }
+    with config_context(enable_metadata_routing=True):
+        # The Float32 fixture rounds before PLS promotes its projection to Float64.
+        for dtype, tolerance in ((np.float32, 2e-6), (np.float64, 1e-10)):
+            train = composition_features(45).astype(dtype)
+            y = np.arange(len(train)) % 3
+            prefix = pls(1, scale=False).fit(train, train[:, 0])
+            prefix.set_transform_request(copy='pls_copy')
+            lda = DA.LinearDiscriminantAnalysis(n_components=1).set_output(transform='pandas')
+            pipe = ORACLE['pipeline'].make_pipeline(frozen(prefix), lda)
+            for flag in (-1, 0, 1):
+                metadata = {} if flag < 0 else {'pls_copy': bool(flag)}
+                fitted = pipe.fit(train.copy(), y, **metadata)
+                separate = fitted.transform(train.copy()).to_numpy().ravel()
+                table = pipe.fit_transform(train.copy(), y, **metadata)
+                assert table.columns.tolist() == ['lineardiscriminantanalysis0']
+                reference = table.to_numpy().ravel()
+                actual = np.asarray(projections[dtype.__name__, flag])
+                assert actual.shape == (len(train), 5)
+                for method, values, expected in zip(
+                    ('fit then transform', 'fit_transform', 'table', 'dense output', 'table output'),
+                    actual.T, (separate, reference, reference, reference, reference),
+                ):
+                    # A different SVD implementation may choose the opposite component sign.
+                    if np.dot(values, expected) < 0:
+                        values = -values
+                    np.testing.assert_allclose(
+                        values, expected, rtol=tolerance, atol=tolerance,
+                        err_msg=f'{method}, {dtype.__name__}, copy flag={flag}',
+                    )
+    print('PASS: pinned sklearn frozen PLS → LDA, 30 training comparisons')
 
 
 def check_training_copy_output(output, frozen):

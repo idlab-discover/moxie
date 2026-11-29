@@ -4,6 +4,7 @@ from numojo import Item, NDArray
 from std.collections import Set
 from std.iter import downcast
 from moxie._feature_metadata import InputFeatureCount
+from moxie.frozen._base import FrozenEstimatorAPI
 from moxie.base import (
     BaseEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
     TransformerMixin, FitTransformer, LabeledTransformer, ConfigurableTransformOutput,
@@ -119,7 +120,10 @@ def _fit_transform[P: TransformerMixin, T: Copyable & Deinitable](
 def _fit_transform_fallback_step[P: TransformerMixin, T: Copyable & Deinitable](
     mut step: P, X: P.Input, y: T,
 ) raises:
-    comptime if conforms_to(P, SupervisedEstimator):
+    comptime if conforms_to(P, FrozenEstimatorAPI):
+        # Frozen fit only checks fitted state. Its original target is unused.
+        check_is_fitted(step)
+    elif conforms_to(P, SupervisedEstimator):
         comptime assert P.Target == T, "pipeline target types must match"
         _ = step.fit(X, rebind[P.Target](y))
     elif conforms_to(P, UnsupervisedEstimator):

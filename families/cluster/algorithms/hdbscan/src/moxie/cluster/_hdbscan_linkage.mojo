@@ -416,29 +416,30 @@ def _masked_euclidean_distance(
     return sqrt((squared / Float64(present)) * Float64(features))
 
 
-def _correlation_row_sum(
-    X: nm.NDArray[DType.float64], start: Int, count: Int,
+def numpy_pairwise_sum(
+    values: nm.NDArray[DType.float64], start: Int, count: Int,
 ) -> Float64:
+    """Sum a contiguous range of prepared Float64 data."""
     # NumPy's contiguous Float64 reduction order (see LICENSES/numpy.txt).
     comptime lanes = 8
     comptime block_size = 128
     if count > block_size:
         var half = (count // 2) // lanes * lanes
-        return _correlation_row_sum(X, start, half) + _correlation_row_sum(
-            X, start + half, count - half,
+        return numpy_pairwise_sum(values, start, half) + numpy_pairwise_sum(
+            values, start + half, count - half,
         )
 
     var total = Float64(-0.0)
     var tail = count - count % lanes
     if tail > 0:
-        var partial = X.unsafe_load[lanes](start)
+        var partial = values.unsafe_load[lanes](start)
         for feature in range(lanes, tail, lanes):
-            partial += X.unsafe_load[lanes](start + feature)
+            partial += values.unsafe_load[lanes](start + feature)
         total = ((partial[0] + partial[1]) + (partial[2] + partial[3])) + (
             (partial[4] + partial[5]) + (partial[6] + partial[7])
         )
     for feature in range(tail, count):
-        total += X.unsafe_get(start + feature)
+        total += values.unsafe_get(start + feature)
     return total
 
 
@@ -454,7 +455,7 @@ struct _CenteredCorrelation(Movable):
         var features = X.shape[1]
         for i in range(X.shape[0]):
             # Linkage and medoid callers both prepare contiguous Float64 rows.
-            var mean = (0.0 + _correlation_row_sum(X, i * features, features)) / Float64(features)
+            var mean = (0.0 + numpy_pairwise_sum(X, i * features, features)) / Float64(features)
             self.means.unsafe_set(i, mean)
             var squared_norm: Float64 = 0
             for feature in range(features):

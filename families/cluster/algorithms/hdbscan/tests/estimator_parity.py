@@ -460,6 +460,17 @@ def main():
         }),
     ])
 
+    # The two middle samples have nearly equal weighted distance sums.
+    # A sequential sum selects the wrong Float64 medoid on the 16-row fixture.
+    medoid_order = [13, 12, 0, 6, 2, 1, 8, 7, 4, 5, 10, 15, 9, 11, 14, 3]
+    medoid_rng = np.random.default_rng(2)
+    for order in (medoid_order, *(medoid_rng.permutation(n) for n in (7, 8, 9, 127, 128, 130))):
+        cases.append((f"medoid_pairwise_sum_{len(order)}", np.array(order)[:, None] * .137, {
+            "metric": "manhattan", "algorithm": "brute",
+            "min_samples": 1, "min_cluster_size": 2, "allow_single_cluster": True,
+            "cluster_selection_epsilon": 90., "store_centers": "both", "copy": True,
+        }))
+
     offset_rng = np.random.default_rng(84)
     profiles = offset_rng.permutation(np.vstack([
         profile + offset_rng.integers(-5, 6, size=(8, 3))

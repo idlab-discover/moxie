@@ -12,6 +12,7 @@ from moxie.cluster._hdbscan_linkage import (
     dense_brute_hierarchy,
     dense_callable_hierarchy,
     dense_feature_hierarchy,
+    numpy_pairwise_sum,
 )
 from moxie.cluster._hdbscan_tree import FlatClustering, labels_at_cut, tree_to_labels
 from moxie.neighbors._distance import Metric, NormalizedCosine
@@ -201,15 +202,16 @@ def _weighted_centers[dtype: DType](
                     NormalizedCosine.normalize_rows(data)
             var best = Float64("inf")
             var best_row = 0
+            var weighted_distances = nm.empty[DType.float64](nm.Shape(len(rows)))
             for i in range(len(rows)):
-                var total = Float64(0)
                 for j in range(len(rows)):
                     var distance: Float64
                     if metric_function:
                         distance = callable_feature_distance(data, metric_function.value(), i, j)
                     else:
                         distance = prepared.value().distance(data, i, j)
-                    total += distance * flat.probabilities.unsafe_get(rows[j])
+                    weighted_distances.unsafe_set(j, distance * flat.probabilities.unsafe_get(rows[j]))
+                var total = 0.0 + numpy_pairwise_sum(weighted_distances, 0, len(rows))
                 if isnan(total) or total < best:
                     best = total
                     best_row = i

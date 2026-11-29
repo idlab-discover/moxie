@@ -1,6 +1,7 @@
 """Aggregate scoring through dense cluster pipelines."""
 from moxie.base import UnsupervisedScorer, WeightedUnsupervisedScorer, clone
 from moxie.cluster import BisectingKMeans, DBSCAN, KMeans, MiniBatchKMeans
+from moxie.frozen import FrozenEstimator
 from moxie.metadata_routing import ScoreMetadataRequestProvider
 from moxie.neighbors import KernelDensity
 from moxie.pipeline import UnsupervisedPipeline, make_pipeline
@@ -49,6 +50,57 @@ def emit_routed_score(name: String, score: Float64):
     line.emit()
 
 
+def check_frozen_score[dtype: DType](
+    X: NDArray[dtype], query: NDArray[dtype], mut weights: NDArray[dtype],
+    initial: NDArray[dtype], suffix: String,
+) raises:
+    comptime Clusterer = KMeans[dtype]
+    comptime Scaler = StandardScaler[dtype]
+    comptime Frozen = FrozenEstimator[FrozenEstimator[Clusterer]]
+    comptime assert conforms_to(Frozen, WeightedUnsupervisedScorer & ScoreMetadataRequestProvider)
+    comptime assert conforms_to(FrozenEstimator[KernelDensity[dtype]], UnsupervisedScorer)
+    comptime assert not conforms_to(FrozenEstimator[KernelDensity[dtype]], WeightedUnsupervisedScorer)
+    comptime assert not conforms_to(FrozenEstimator[DBSCAN[dtype]], UnsupervisedScorer)
+    comptime assert not conforms_to(FrozenEstimator[DBSCAN[dtype]], ScoreMetadataRequestProvider)
+
+    var scaler = Scaler()
+    _ = scaler.fit(X)
+    var clusterer = Clusterer(2, init=initial.copy(), n_init=1)
+    _ = clusterer.set_score_request(sample_weight="validation_weight")
+    var scaled_query = scaler.transform(query)
+    var unfitted = FrozenEstimator(clone(clusterer))
+    assert_equal(unfitted.get_score_request().requested_name().value(), "validation_weight")
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.score(scaled_query, sample_weight=weights.view())
+
+    _ = clusterer.fit(scaler.transform(X))
+    var frozen = FrozenEstimator(FrozenEstimator(clusterer^))
+    var ordinary = unweighted_score(frozen, scaled_query)
+    var weighted = frozen.score(scaled_query, sample_weight=weights.view())
+    assert_true(weighted < ordinary)
+    assert_equal(frozen.score(scaled_query, sample_weight=None), ordinary)
+    _ = frozen.fit(scaled_query)
+    assert_equal(frozen.score(scaled_query, sample_weight=weights.view()), weighted)
+
+    var pipe = make_pipeline(Scaler(), clone(frozen))
+    var metadata = {"validation_weight": weights.view()}
+    _ = pipe.fit(X)
+    assert_equal(pipe.score(query), ordinary)
+    assert_equal(pipe.score(query, metadata=metadata), weighted)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.score(query, metadata={"sample_weight": weights.view()})
+    with assert_raises(contains="weights must have shape"):
+        _ = pipe.score(query, metadata={"validation_weight": zeros[dtype](Shape(2))})
+    var copied = clone(pipe)
+    _ = copied.fit(X)
+    assert_equal(copied.score(query, metadata=metadata), weighted)
+
+    var line = ResultLine("frozen_kmeans_" + suffix)
+    line.scalar("ordinary", ordinary)
+    line.scalar("weighted", pipe.score(query, metadata=metadata))
+    line.emit()
+
+
 def check_dtype[dtype: DType](suffix: String) raises:
     comptime Dense = NDArray[dtype]
     comptime Scaler = StandardScaler[dtype]
@@ -80,6 +132,8 @@ def check_dtype[dtype: DType](suffix: String) raises:
     var initial = full[dtype](Shape(2, 2), -1)
     initial.unsafe_set(2, 1)
     initial.unsafe_set(3, 1)
+
+    check_frozen_score(X, query, weights, initial, suffix)
 
     var kmeans = make_pipeline(Scaler(), KMeans[dtype](2, init=initial.copy(), n_init=1))
     check_score(kmeans, X, query, Optional[Dense](weights.view()), invalid, "kmeans_" + suffix)

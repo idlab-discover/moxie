@@ -14,7 +14,7 @@ from moxie.metadata_routing import (
 )
 from moxie._feature_metadata import InputFeatureCount
 from moxie._discriminant_analysis_contracts import DiscriminantClassifier
-from ._labels import ClassLabel, sorted_unique, encode_labels, class_counts
+from ._labels import ClassLabel, sorted_unique, encode_labels, class_counts, integer_array_labels
 from ._work import (
     Work,
     log,
@@ -354,11 +354,31 @@ struct QuadraticDiscriminantAnalysis[
     ) raises -> ref[self] Self:
         """Fit the numeric table and record its column names in order."""
         self._reset()
-        ref values = X.values()
-        var names = X.schema().names.copy()
-        self._fit(values, y)
-        self.feature_names_in_ = names^
+        self._fit_named(X, y)
         return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: NDArray[Self.dtype],
+        ref[y_origin] y: NDArray[DType.int64],
+    ) raises -> ref[self] Self where Self.L == Int or Self.L == Int64:
+        """Fit with integer labels from a native vector or single column."""
+        self._reset()
+        self._fit(X, integer_array_labels[Self.L](y))
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
+        ref[y_origin] y: NDArray[DType.int64],
+    ) raises -> ref[self] Self where Self.L == Int or Self.L == Int64:
+        """Fit named features and integer array labels."""
+        self._reset()
+        self._fit_named(X, integer_array_labels[Self.L](y))
+        return self
+
+    def _fit_named(mut self, X: ColumnTable[Self.dtype], y: List[Self.L]) raises:
+        var names = X.schema().names.copy()
+        self._fit(X.values(), y)
+        self.feature_names_in_ = names^
 
     def _fit(mut self, X: NDArray[Self.dtype], y: List[Self.L]) raises:
         self._validate_params()
@@ -484,6 +504,13 @@ struct QuadraticDiscriminantAnalysis[
         self._check_named_input(X)
         return self.score(X.values(), y, sample_weight)
 
+    def score(
+        self, X: ColumnTable[Self.dtype], y: NDArray[DType.int64],
+        sample_weight: Optional[NDArray[Self.dtype]] = None,
+    ) raises -> Float64 where Self.L == Int or Self.L == Int64:
+        self._check_named_input(X)
+        return self.score(X.values(), y, sample_weight)
+
     def _joint_log_likelihood(self, X: NDArray[Self.dtype]) raises -> Work:
         """Log posterior up to a constant (ESL eq. 4.12), shape (n, n_classes)."""
         if not self._state.is_fitted():
@@ -560,3 +587,10 @@ struct QuadraticDiscriminantAnalysis[
     ) raises -> Float64:
         """Mean (optionally weighted) accuracy of `predict(X)` against y."""
         return accuracy(self.predict(X), y, sample_weight, ESTIMATOR)
+
+    def score(
+        self, X: NDArray[Self.dtype], y: NDArray[DType.int64],
+        sample_weight: Optional[NDArray[Self.dtype]] = None,
+    ) raises -> Float64 where Self.L == Int or Self.L == Int64:
+        var predicted = self.predict(X)
+        return accuracy(predicted, integer_array_labels[Self.L](y), sample_weight, ESTIMATOR)

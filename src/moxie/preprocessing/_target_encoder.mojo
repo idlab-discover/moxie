@@ -420,6 +420,7 @@ struct TargetEncoder[
     comptime Transformed = NDArray[DType.float64]
     comptime LabeledOutput = ColumnTable[DType.float64]
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
+    comptime TargetMean = Variant[Float64, NDArray[DType.float64]]
     var _table_output: Bool
     var categories: Optional[List[List[Optional[Self.K.Domain.Value]]]]
     var target_type: String
@@ -544,6 +545,13 @@ struct TargetEncoder[
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._core.fitted
+
+    def get_target_mean(self) raises -> Self.TargetMean:
+        """Return a scalar for binary or continuous targets, or owned class means."""
+        check_fitted(self._core.fitted, "TargetEncoder")
+        if self.target_type_ == "multiclass":
+            return Self.TargetMean(self.target_mean_.copy())
+        return Self.TargetMean(self.target_mean_.unsafe_get(0))
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,

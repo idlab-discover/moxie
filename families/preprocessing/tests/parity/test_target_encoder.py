@@ -267,6 +267,9 @@ def run_case(tag, kind, y, kw, *, column_y=False, global_seed=None, test=True, g
     body += [f'emit("fit", enc.fit_transform(Xtr, y{native_groups}))',
              'for k in range(len(enc.encodings_)):\n    emit("enc_" + String(k), enc.encodings_[k])',
              'emit("mean", enc.target_mean_)',
+             'var fitted_mean = enc.get_target_mean()',
+             'if fitted_mean.isa[Float64]():\n    emit_scalar("fitted_mean", fitted_mean[Float64])\n'
+             'else:\n    emit("fitted_mean", fitted_mean[NDArray[DType.float64]])',
              'emit_names("type", [enc.target_type_])',
              f'text_categories[{KIND[kind]}]("cat", enc.categories_)',
              'emit_names("names", enc.get_feature_names_out())',
@@ -275,6 +278,7 @@ def run_case(tag, kind, y, kw, *, column_y=False, global_seed=None, test=True, g
     for k, e in enumerate(ref.encodings_):
         expect(tag, f'enc_{k}', np.asarray(e, dtype=np.float64))
     expect(tag, 'mean', np.atleast_1d(np.asarray(ref.target_mean_, dtype=np.float64)))
+    expect(tag, 'fitted_mean', np.asarray(ref.target_mean_, dtype=np.float64))
     expect(tag, 'type', [ref.target_type_], 'names')
     for j, cats in enumerate(ref.categories_):
         expect(tag, f'cat_{j}', [text(v) for v in cats.tolist()], 'names')

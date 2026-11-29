@@ -253,6 +253,11 @@ Learned attributes:
 - `categories_` matches the encoders above.
 - `target_type_` is a String.
 - `target_mean_` is a Float64 vector of one entry, or one per class.
+- `get_target_mean()` returns `TargetEncoder.TargetMean`, a Mojo
+  `Variant[Float64, NDArray[DType.float64]]`. Binary and continuous fits
+  return the scalar arm. Multiclass fits return an owned vector in
+  `classes_` order, including when the fit has a single class. The method
+  raises `NotFittedError` before fit.
 - `classes_` is `Optional[Y.Labels]`, None for continuous targets.
 - `n_features_in_` and `feature_names_in_` as usual. `fit_named` and
   `fit_transform_named` record input names.
@@ -349,9 +354,9 @@ the full-data encodings.
   from all rows without group labels. To use grouped splits
   through `ColumnTransformer`, configure `cv` with a `TargetEncoderSplits`
   snapshot for the exact row order of the input passed to the composition.
-* `target_mean_` is always a vector. sklearn stores a scalar for binary and
-  continuous targets. A Float32 target's mean is the NumPy Float32 value, stored
-  as Float64.
+* Use `get_target_mean()` for sklearn's scalar or vector result shape.
+  The `target_mean_` field provides a uniform vector for typed callers.
+  Both APIs represent a Float32 target's NumPy Float32 mean as Float64.
 * Targets must be one-dimensional (or one column). sklearn accepts a
   multilabel-indicator target with `target_type="multiclass"`; Moxie raises.
 * sklearn defects not reproduced: with `target_type="multiclass"` and exactly
@@ -417,6 +422,7 @@ Estimator cases cover:
 - a caller-owned RandomState over two calls.
 
 Each case compares the `fit_transform` output, `encodings_`, `target_mean_`,
+the shape and values of `get_target_mean()`,
 `target_type_`, `categories_`, `classes_`, feature names (generated, supplied
 and fitted), `transform` of training and unseen data, and plain `fit`. Error
 cases check that both sides raise: parameter validation, inconsistent lengths,

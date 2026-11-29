@@ -50,10 +50,16 @@ def _vector[dtype: DType](values: NDArray[dtype], name: String) raises -> List[S
     return values.tolist()
 
 
+def _single_column[dtype: DType](
+    values: NDArray[dtype], name: String, column: String,
+) raises -> List[Scalar[dtype]]:
+    if values.ndim != 1 and (values.ndim != 2 or values.shape[1] != 1):
+        raise Error("ValueError: " + name + " should be a 1d array or 2d array with 1 " + column)
+    return values.tolist()
+
+
 def _feature[dtype: DType](X: NDArray[dtype]) raises -> List[Scalar[dtype]]:
-    if X.ndim != 1 and (X.ndim != 2 or X.shape[1] != 1):
-        raise Error("ValueError: X should be a 1d array or 2d array with 1 feature")
-    return X.tolist()
+    return _single_column(X, "X", "feature")
 
 
 def _validate[dtype: DType = DType.float64](values: List[Scalar[dtype]], name: String) raises:
@@ -821,13 +827,14 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     ) raises -> Float64:
         if sample_weight:
             return self.score(X, y, sample_weight.value())
-        return self.score(_feature(X), _vector(y, "y"))
+        return self.score(_feature(X), _single_column(y, "y", "output"))
 
     def score(
         self, X: Self.Input, y: Self.Target, sample_weight: Self.SampleWeight,
     ) raises -> Float64:
         return self.score(
-            _feature(X), _vector(y, "y"), _vector(sample_weight, "sample_weight"),
+            _feature(X), _single_column(y, "y", "output"),
+            _vector(sample_weight, "sample_weight"),
         )
 
     def set_output[origin: MutOrigin](

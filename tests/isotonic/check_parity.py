@@ -279,7 +279,15 @@ def main():
         target = np.asarray([12, 4, 0, 4, 8, 1], dtype=dtype)
         weights = np.asarray([1, 0, 2, 3, 1, 2], dtype=dtype)
         score = regression.r2_score(target, expected, sample_weight=weights)
-        add("pipeline", x, y, query, expected, target, weights, score)
+        column = target[:, None]
+        column_score = regression.r2_score(column, expected, sample_weight=weights)
+        unweighted_column_score = regression.r2_score(column, expected)
+        direct = reference.IsotonicRegression(out_of_bounds="clip").fit(x, y)
+        direct_predicted = direct.predict(query)
+        add("pipeline", x, y, query, expected, target, weights, score,
+            column_score, unweighted_column_score,
+            regression.r2_score(column, direct_predicted, sample_weight=weights),
+            regression.r2_score(column, direct_predicted))
 
     def default_output():
         x = np.asarray([0, 1, 2], dtype=dtype)

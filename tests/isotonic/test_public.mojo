@@ -76,6 +76,17 @@ def exercise_views[dtype: DType]() raises:
     var target = array(index_values, [3])
     _ = model.fit(X, target)
     assert_equal(model.score(X, target, sample_weight=weights), 1.0)
+    var score_target = backing.view_with_layout(Shape(3, 1), NDArrayStrides(-2, 1), 5)
+    assert_equal(model.score(X, score_target), 1.0)
+    assert_equal(model.score(X, score_target, sample_weight=weights), 1.0)
+    with assert_raises(contains="y should be a 1d array or 2d array with 1 output"):
+        _ = model.score(X, zeros[dtype](Shape(3, 2)))
+    with assert_raises(contains="y should be a 1d array or 2d array with 1 output"):
+        _ = model.score(X, zeros[dtype](Shape(3, 1, 1)))
+    with assert_raises(contains="inconsistent numbers of samples"):
+        _ = model.score(X, zeros[dtype](Shape(2, 1)))
+    with assert_raises(contains="sample_weight should be a 1d array"):
+        _ = model.score(X, score_target, sample_weight=score_target)
     with assert_raises(contains="1 feature"):
         _ = model.fit(zeros[dtype](Shape(3, 2)), target)
     with assert_raises(contains="y should be a 1d array"):

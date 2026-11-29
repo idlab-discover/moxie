@@ -4,7 +4,7 @@ from numojo import NDArray, NDArrayStrides, Item, Shape
 from std.testing import assert_equal, assert_false, assert_raises
 
 from moxie.base import clone
-from moxie.model_selection import FixedThresholdClassifier
+from moxie.model_selection import FixedThresholdClassifier, TunedThresholdClassifierCV
 from moxie.naive_bayes import GaussianNB, NumericDomain
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -55,6 +55,47 @@ def check[dtype: DType]() raises:
     _ = fixed.fit(X, y, metadata=metadata)
     result.add("fixed_predictions", fixed.predict(X))
     result.add("fixed_probabilities", fixed.predict_proba(X))
+
+    var tuner = TunedThresholdClassifierCV(
+        clone(pipe), cv=3, thresholds=11, scoring="accuracy", store_cv_results=True,
+    )
+    var score_weights = NDArray[DType.float64](Shape(12))
+    for i in range(12):
+        score_weights[Item(i)] = Float64(1 + (i * 3) % 7)
+    _ = tuner.fit(X, y, metadata=metadata, score_weights=score_weights.view())
+    var cutoff = tuner.best_threshold_()
+    var curve = tuner.cv_results_()
+    var predictions = tuner.predict(X)
+    result.scalar("tuned_cutoff", cutoff)
+    result.add("tuned_thresholds", curve.thresholds)
+    result.add("tuned_scores", curve.scores)
+    result.add("tuned_predictions", predictions)
+    result.add("tuned_probabilities", tuner.predict_proba(X))
+    assert_false(clone(tuner).__sklearn_is_fitted__())
+    with assert_raises(contains="unexpected metadata"):
+        _ = tuner.fit(X, y, metadata={"typo": scale.view()})
+    with assert_raises():
+        _ = tuner.fit(X, y, metadata={"scale_weights": X.view()})
+    assert_equal(tuner.best_threshold_(), cutoff)
+    assert_equal(tuner.predict(X).tolist(), predictions.tolist())
+
+    var held_out = TunedThresholdClassifierCV(
+        clone(pipe), cv=0.5, random_state=42, refit=False, thresholds=11,
+        scoring="accuracy", store_cv_results=True,
+    )
+    _ = held_out.fit(X, y, metadata=metadata, score_weights=score_weights.view())
+    result.scalar("held_out_cutoff", held_out.best_threshold_())
+    result.add("held_out_thresholds", held_out.cv_results_().thresholds)
+    result.add("held_out_scores", held_out.cv_results_().scores)
+    result.add("held_out_predictions", held_out.predict(X))
+    result.add("held_out_probabilities", held_out.predict_proba(X))
+
+    var outer = make_pipeline(StandardScaler[dtype](), clone(tuner))
+    _ = outer.transformer.set_fit_request(sample_weight="outer_weights")
+    var nested_metadata = metadata.copy()
+    nested_metadata["outer_weights"] = scale.view()
+    _ = outer.fit(X, y, metadata=nested_metadata)
+    result.add("nested_predictions", outer.predict(X))
 
     _ = fresh.fit(X, y, metadata={"scale_weights": scale.copy()})
     result.add("scale_only_counts", fresh.estimator.class_count_)

@@ -19,7 +19,14 @@ from moxie.metadata_routing import (
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._discriminant_analysis_contracts import LinearDiscriminantTransformer
 from moxie.warnings import FitWarning
-from ._labels import ClassLabel, sorted_unique, encode_labels, class_counts, integer_array_labels
+from ._labels import (
+    ClassLabel,
+    class_counts,
+    encode_labels,
+    integer_array_labels,
+    sorted_unique,
+    supports_integer_array_labels,
+)
 from ._work import (
     Work,
     log,
@@ -614,19 +621,23 @@ struct LinearDiscriminantAnalysis[
         _ = self._fit_named(X, y)
         return self
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, target_dtype: DType
+    ](
         ref[origin] self, ref[x_origin] X: NDArray[Self.dtype],
-        ref[y_origin] y: NDArray[DType.int64],
-    ) raises -> ref[self] Self where Self.L == Int or Self.L == Int64:
+        ref[y_origin] y: NDArray[target_dtype],
+    ) raises -> ref[self] Self where supports_integer_array_labels[Self.L, target_dtype]:
         """Fit with integer labels from a native vector or single column."""
         self._reset()
         self._fit(X, integer_array_labels[Self.L](y))
         return self
 
-    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, target_dtype: DType
+    ](
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
-        ref[y_origin] y: NDArray[DType.int64],
-    ) raises -> ref[self] Self where Self.L == Int or Self.L == Int64:
+        ref[y_origin] y: NDArray[target_dtype],
+    ) raises -> ref[self] Self where supports_integer_array_labels[Self.L, target_dtype]:
         """Fit named features and integer array labels."""
         self._reset()
         _ = self._fit_named(X, integer_array_labels[Self.L](y))
@@ -741,10 +752,10 @@ struct LinearDiscriminantAnalysis[
         self._check_named_input(X)
         return self.score(X._numeric_input(), y, sample_weight)
 
-    def score(
-        self, X: ColumnTable[Self.dtype], y: NDArray[DType.int64],
+    def score[target_dtype: DType](
+        self, X: ColumnTable[Self.dtype], y: NDArray[target_dtype],
         sample_weight: Optional[NDArray[Self.dtype]] = None,
-    ) raises -> Float64 where Self.L == Int or Self.L == Int64:
+    ) raises -> Float64 where supports_integer_array_labels[Self.L, target_dtype]:
         self._check_named_input(X)
         return self.score(X._numeric_input(), y, sample_weight)
 
@@ -826,10 +837,10 @@ struct LinearDiscriminantAnalysis[
         """Mean (optionally weighted) accuracy of `predict(X)` against y."""
         return accuracy(self.predict(X), y, sample_weight, ESTIMATOR)
 
-    def score(
-        self, X: NDArray[Self.dtype], y: NDArray[DType.int64],
+    def score[target_dtype: DType](
+        self, X: NDArray[Self.dtype], y: NDArray[target_dtype],
         sample_weight: Optional[NDArray[Self.dtype]] = None,
-    ) raises -> Float64 where Self.L == Int or Self.L == Int64:
+    ) raises -> Float64 where supports_integer_array_labels[Self.L, target_dtype]:
         var predicted = self.predict(X)
         return accuracy(predicted, integer_array_labels[Self.L](y), sample_weight, ESTIMATOR)
 
@@ -898,15 +909,15 @@ struct LinearDiscriminantAnalysis[
         var values = self._fit_named(X, y.value())
         return self.transform(values)
 
-    def fit_transform(
-        mut self, X: NDArray[Self.dtype], y: NDArray[DType.int64],
-    ) raises -> NDArray[Self.dtype] where Self.L == Int or Self.L == Int64:
+    def fit_transform[target_dtype: DType](
+        mut self, X: NDArray[Self.dtype], y: NDArray[target_dtype],
+    ) raises -> NDArray[Self.dtype] where supports_integer_array_labels[Self.L, target_dtype]:
         _ = self.fit(X, y)
         return self.transform(X)
 
-    def fit_transform(
-        mut self, X: ColumnTable[Self.dtype], y: NDArray[DType.int64],
-    ) raises -> NDArray[Self.dtype] where Self.L == Int or Self.L == Int64:
+    def fit_transform[target_dtype: DType](
+        mut self, X: ColumnTable[Self.dtype], y: NDArray[target_dtype],
+    ) raises -> NDArray[Self.dtype] where supports_integer_array_labels[Self.L, target_dtype]:
         self._reset()
         var values = self._fit_named(X, integer_array_labels[Self.L](y))
         return self.transform(values)
@@ -931,14 +942,14 @@ struct LinearDiscriminantAnalysis[
         """Fit with named input and return a labeled projection of the training data."""
         return Self._projection_table(self.fit_transform(X, y))
 
-    def fit_transform_table(
-        mut self, X: NDArray[Self.dtype], y: NDArray[DType.int64],
-    ) raises -> ColumnTable[Self.dtype] where Self.L == Int or Self.L == Int64:
+    def fit_transform_table[target_dtype: DType](
+        mut self, X: NDArray[Self.dtype], y: NDArray[target_dtype],
+    ) raises -> ColumnTable[Self.dtype] where supports_integer_array_labels[Self.L, target_dtype]:
         return Self._projection_table(self.fit_transform(X, y))
 
-    def fit_transform_table(
-        mut self, X: ColumnTable[Self.dtype], y: NDArray[DType.int64],
-    ) raises -> ColumnTable[Self.dtype] where Self.L == Int or Self.L == Int64:
+    def fit_transform_table[target_dtype: DType](
+        mut self, X: ColumnTable[Self.dtype], y: NDArray[target_dtype],
+    ) raises -> ColumnTable[Self.dtype] where supports_integer_array_labels[Self.L, target_dtype]:
         return Self._projection_table(self.fit_transform(X, y))
 
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
@@ -961,14 +972,14 @@ struct LinearDiscriminantAnalysis[
         """Fit on named input and project it using the selected container."""
         return self._selected_output(self.fit_transform(X, y))
 
-    def fit_transform_output(
-        mut self, X: NDArray[Self.dtype], y: NDArray[DType.int64],
-    ) raises -> Self.TransformOutput where Self.L == Int or Self.L == Int64:
+    def fit_transform_output[target_dtype: DType](
+        mut self, X: NDArray[Self.dtype], y: NDArray[target_dtype],
+    ) raises -> Self.TransformOutput where supports_integer_array_labels[Self.L, target_dtype]:
         return self._selected_output(self.fit_transform(X, y))
 
-    def fit_transform_output(
-        mut self, X: ColumnTable[Self.dtype], y: NDArray[DType.int64],
-    ) raises -> Self.TransformOutput where Self.L == Int or Self.L == Int64:
+    def fit_transform_output[target_dtype: DType](
+        mut self, X: ColumnTable[Self.dtype], y: NDArray[target_dtype],
+    ) raises -> Self.TransformOutput where supports_integer_array_labels[Self.L, target_dtype]:
         return self._selected_output(self.fit_transform(X, y))
 
     def _selected_output(self, var projection: Self.Transformed) raises -> Self.TransformOutput:

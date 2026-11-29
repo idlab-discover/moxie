@@ -92,13 +92,18 @@ is zero, as in scikit-learn. Signed weights with a nonzero sum are accepted.
 
 ## Integer target arrays
 
-For direct calls with `Int` or `Int64` class labels, pass a native
-`NDArray[DType.int64]` of shape `(n_samples,)` or `(n_samples, 1)` to LDA or
-QDA `fit` and `score`, or to any LDA training projection method. Both
-positional feature matrices and named tables accept these targets. A single
-column is read in row order without sklearn's Python conversion warning.
-The estimator reads the target without modifying it and preserves integer
-values exactly. Learned classes, predictions, and the typed composition
+Pass a signed or unsigned integer `NDArray` of shape `(n_samples,)` or
+`(n_samples, 1)` to LDA or QDA `fit` and `score`, or to any LDA training
+projection method. Both positional feature matrices and named tables accept
+these targets. The default `Int` label type accepts signed integers and
+unsigned integers up to UInt32. To preserve the array's integer type in
+`classes_` and predictions, set `L` to its scalar type. For example, use
+`QuadraticDiscriminantAnalysis[DType.float64, UInt64]()` for UInt64 targets,
+including labels above the signed 64-bit range.
+
+The estimator reads strided targets in row order without modifying them.
+It accepts a single column silently where scikit-learn can emit a Python
+conversion warning. Learned classes, predictions, and the typed composition
 contract use `List[L]`.
 
 ## Named dense inputs

@@ -670,6 +670,38 @@ def test_shuffle_cv() raises:
     assert_same(fresh.transform(X), model.transform(X))
 
 
+def test_fit_warning_lifecycle() raises:
+    var X = table()
+    var y = target()
+    var model = TargetEncoder(shuffle=False)
+    assert_equal(len(model.fit_warnings), 0)
+    _ = model.fit_transform(X, y)
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.fit_warnings[0].category, "FutureWarning")
+    var fitted = model.copy()
+    var fresh = clone(model)
+    assert_equal(len(fresh.fit_warnings), 0)
+
+    _ = model.set_params(cv=11)
+    with assert_raises():
+        _ = model.fit_transform(X, y)
+    assert_equal(len(model.fit_warnings), 1)
+    _ = model.transform(X)
+    assert_equal(len(model.fit_warnings), 1)
+
+    _ = model.set_params(cv=KFold(5), shuffle=Optional[Bool]())
+    _ = model.fit_transform_named(X, ["color", "size"], y)
+    assert_equal(len(model.fit_warnings), 0)
+    assert_equal(len(fitted.fit_warnings), 1)
+    _ = fitted.fit_named(X, ["color", "size"], y)
+    assert_equal(len(fitted.fit_warnings), 0)
+
+    var rng = RandomState(0)
+    var caller_seeded = TargetEncoder()
+    _ = caller_seeded.fit_transform(X, y, rng)
+    assert_equal(len(caller_seeded.fit_warnings), 1)
+
+
 def main() raises:
     test_lifecycle()
     test_labeled_output()
@@ -687,4 +719,5 @@ def main() raises:
     test_predefined_cv()
     test_repeated_cv()
     test_shuffle_cv()
+    test_fit_warning_lifecycle()
     print("PASS target encoder lifecycle contracts")

@@ -49,6 +49,11 @@ def main() raises:
     assert_false(model.__sklearn_is_fitted__())
 
     var training = model.fit_transform(train, y.copy())
+    var automatic = model.named_transformers_[TargetEncoder[]]("automatic")
+    assert_equal(len(automatic.fit_warnings), 1)
+    assert_equal(automatic.fit_warnings[0].category, "FutureWarning")
+    var explicit = model.named_transformers_[TargetEncoder[]]("target")
+    assert_equal(len(explicit.fit_warnings), 0)
     var fitted_training = model.transform(train)
     # The first red row belongs to class 0. Its out-of-fold encoding excludes itself.
     assert_equal(training.unsafe_get(1), 0.0)

@@ -313,8 +313,14 @@ the full-data encodings.
 * `categories="auto"` is `None`. `smooth="auto"` is `None` and a float is an
   `Optional[Float64]`: write `smooth=Optional[Float64](5.0)` or `smooth=5.0`.
 * `shuffle` and `random_state` keep sklearn's 1.9 position. Their `"deprecated"`
-  defaults are `None` (shuffle on, unseeded). Moxie has no warning channel, so
-  setting them emits no FutureWarning. `shuffle` is an `Optional[Bool]`.
+  defaults are `None` (shuffle on, unseeded). `shuffle` is an
+  `Optional[Bool]`. A successful `fit_transform` records one `FutureWarning`
+  in `fit_warnings` if either option has a value or if the caller passes a
+  `RandomState` directly. To configure shuffling and seeding without the
+  warning, set them on the splitter passed as `cv`. Explicit `random_state=None`
+  selects the default in Mojo and records no warning by itself. A successful
+  plain `fit` clears the record. Failed fits and inference preserve it.
+  See the [shared fit warning contract](../../../../docs/interfaces.md#fit-warnings).
 * `random_state` is `Optional[Int]`. An integer reseeds a fresh NumPy-compatible
   `RandomState` on every `fit_transform` (sklearn's `check_random_state(int)`).
   `None` leases the process default stream of `moxie._random` (reseed with

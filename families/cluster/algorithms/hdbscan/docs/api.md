@@ -74,6 +74,16 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   one finite, nonnegative entry per feature. For Chebyshev, a positive
   weight includes that coordinate in the maximum and a zero weight excludes
   it. Brute linkage and medoid selection both use the supplied weights.
+- Unweighted `metric="correlation"` uses brute linkage with either
+  `algorithm="auto"` or `"brute"`. Linkage and medoid selection subtract
+  the rounded Float64 row mean before computing cosine distance. The
+  native row reduction can differ from NumPy's pairwise summation on wider
+  inputs, especially when the features differ by only a few ulps.
+  A row whose centered values all vanish has an undefined distance to
+  other rows. One effective job supplies a zero diagonal, so such a row
+  can have a defined core when `min_samples=1`. Sliced pairwise calls also
+  evaluate the diagonal. As with other undefined pairs, the native fit
+  raises `ValueError` when any core distance is undefined.
 - For weighted correlation, use `metric="correlation"` with
   `metric_params=Metric[DType.float64]("correlation", w=weights)`.
   Both `"auto"` and `"brute"` use the same weighted distance for linkage and
@@ -160,8 +170,8 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `max(1, logical_cores + 1 + n_jobs)` using the logical CPUs visible to the
   Mojo runtime. Python Joblib settings can give the reference a different CPU
   count. Brute linkage uses computed self-distances when the effective count
-  exceeds one for cosine, nan-Euclidean, Bray–Curtis, Dice, Sokal–Sneath,
-  weighted correlation, and the other weighted Boolean metrics.
+  exceeds one for cosine, nan-Euclidean, Bray–Curtis, correlation, Dice,
+  Sokal–Sneath, and the other weighted Boolean metrics.
   With one effective job these metrics use a zero diagonal,
   except for nan-Euclidean rows whose features are all missing. The estimator
   raises on zero for feature input.
@@ -210,6 +220,9 @@ Large-offset cases cover brute Euclidean, `"l2"`, nan-Euclidean, and
 unweighted Minkowski with `p=2` across both input dtypes and layouts.
 Numeric missing marker cases cover masking, undefined pairs and cores,
 and centers with the original feature values.
+Unweighted correlation cases cover high offsets, both input layouts,
+serial and sliced pairwise calls, and defined and undefined cores for
+constant rows.
 Weighted correlation cases cover excluded coordinates, signed-stride weight
 views, centered and uncentered distances, both selection methods, serial and
 sliced pairwise calls, nonfinite row filtering, and zero weighted variance or

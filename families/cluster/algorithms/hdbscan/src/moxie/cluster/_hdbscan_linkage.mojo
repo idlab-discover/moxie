@@ -5,6 +5,7 @@ import numojo as nm
 from std.builtin.sort import sort
 from std.math import abs, isfinite, isnan, max, min, sqrt
 from std.sys import num_logical_cores
+from moxie._dense import sum_axis2d
 from moxie._linalg import covariance_inverse
 from moxie.cluster._agglomerative import _root
 from moxie.cluster._centroid_selection import count_order
@@ -416,6 +417,37 @@ def _masked_euclidean_distance(
     return sqrt((squared / Float64(present)) * Float64(features))
 
 
+struct _CenteredCorrelation(Movable):
+    """Cache SciPy's row centering and cosine norms without copying the features."""
+
+    var means: nm.NDArray[DType.float64]
+    var norms: nm.NDArray[DType.float64]
+
+    def __init__(out self, X: nm.NDArray[DType.float64]) raises:
+        self.means = sum_axis2d(X, 1)
+        self.norms = nm.empty[DType.float64](nm.Shape(X.shape[0]))
+        for i in range(X.shape[0]):
+            # SciPy sums first and divides once, then subtracts the rounded mean.
+            var mean = self.means.unsafe_get(i) / Float64(X.shape[1])
+            self.means.unsafe_set(i, mean)
+            var squared_norm: Float64 = 0
+            for feature in range(X.shape[1]):
+                var centered = at(X, i, feature) - mean
+                squared_norm += centered * centered
+            self.norms.unsafe_set(i, sqrt(squared_norm))
+
+    def distance(self, X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Float64:
+        var left_mean = self.means.unsafe_get(i)
+        var right_mean = self.means.unsafe_get(j)
+        var dot: Float64 = 0
+        for feature in range(X.shape[1]):
+            dot += (at(X, i, feature) - left_mean) * (at(X, j, feature) - right_mean)
+        var similarity = dot / (self.norms.unsafe_get(i) * self.norms.unsafe_get(j))
+        if isnan(similarity):
+            return similarity
+        return 1 - min(Float64(1), max(Float64(-1), similarity))
+
+
 struct BruteFeatureMetric(Movable):
     """Prepare self-query parameters for brute linkage or medoid selection."""
 
@@ -425,6 +457,7 @@ struct BruteFeatureMetric(Movable):
     var _weighted_boolean: Bool
     var _masked_euclidean: Bool
     var _squared_norms: Optional[nm.NDArray[DType.float64]]
+    var _centered_correlation: Optional[_CenteredCorrelation]
 
     def __init__(
         out self, X: nm.NDArray[DType.float64], metric: Metric[DType.float64],
@@ -467,11 +500,14 @@ struct BruteFeatureMetric(Movable):
         self._weighted_boolean = weighted_boolean
         self._masked_euclidean = name == "nan_euclidean" and not isnan(metric.missing_values)
         self._squared_norms = None
+        self._centered_correlation = None
         # HDBSCAN has removed all nonfinite feature rows before this stage.
         if self._masked_euclidean:
             self._squared_norms = _pairwise_squared_norms[True](X, metric.missing_values)
         elif (name == "euclidean" and pairwise_euclidean) or name == "nan_euclidean":
             self._squared_norms = _pairwise_squared_norms(X)
+        elif name == "correlation" and not metric.w:
+            self._centered_correlation = _CenteredCorrelation(X)
 
     def distance(
         self, X: nm.NDArray[DType.float64], i: Int, j: Int, *,
@@ -480,6 +516,8 @@ struct BruteFeatureMetric(Movable):
         """Evaluate a pair from data already normalized for the cosine metric."""
         if zero_diagonal and i == j and not self._masked_euclidean:
             return 0
+        if self._centered_correlation:
+            return self._centered_correlation.value().distance(X, i, j)
         if self._squared_norms:
             ref norms = self._squared_norms.value()
             if self._masked_euclidean:
@@ -582,10 +620,13 @@ def _feature_hierarchy(
         # weights exclude every nonzero coordinate in those rows.
         var empty_row_pairs = metric.name in ("braycurtis", "dice", "sokalsneath")
         var nan_euclidean = metric.name == "nan_euclidean"
-        var allow_undefined_pair = empty_row_pairs or (nan_euclidean and not isnan(metric.missing_values))
+        var correlation = metric.name == "correlation"
+        var allow_undefined_pair = empty_row_pairs or (correlation and not metric.w) or (
+            nan_euclidean and not isnan(metric.missing_values)
+        )
         # Sliced pairwise queries evaluate self-distances that self-queries skip.
-        var compute_diagonal = metric.name == "cosine" or nan_euclidean or empty_row_pairs or (
-            Bool(metric.w) and (metric.name == "correlation" or _scipy_boolean_metric(metric.name))
+        var compute_diagonal = metric.name == "cosine" or nan_euclidean or empty_row_pairs or correlation or (
+            Bool(metric.w) and _scipy_boolean_metric(metric.name)
         )
         var zero_diagonal = not compute_diagonal or not _uses_sliced_pairwise(n_jobs)
 

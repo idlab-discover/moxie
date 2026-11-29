@@ -39,8 +39,9 @@ NaN and infinite feature rows raise at this kernel boundary. The [estimator](api
 
 - `brute` computes pairwise distances on demand. Both the core distances and
   pair distances use the same alpha scaling. By default the diagonal contributes
-  zero to each row's neighborhood when its self-distance is defined.
-  Cosine, nan-Euclidean, Bray–Curtis, Dice, Sokal–Sneath, weighted correlation,
+  zero to each row's neighborhood. Nan-Euclidean preserves an undefined
+  diagonal for entirely missing rows.
+  Cosine, nan-Euclidean, Bray–Curtis, Dice, Sokal–Sneath, correlation,
   and the other weighted Boolean metrics use the computed self-distance when
   the effective job count exceeds one. Unweighted Dice and Sokal–Sneath reuse
   the neighbors metric. For Bray–Curtis, Dice and Sokal–Sneath the core pass
@@ -101,6 +102,14 @@ and distances between large, nearly equal vectors.
 The estimator passes `pairwise_euclidean=False`
 for a declared Minkowski metric because canonicalizing unweighted
 `p=2` to Euclidean still selects the direct-distance SciPy path in sklearn.
+
+Unweighted correlation caches the rounded mean and centered norm of each row.
+It uses the shared Float64 `sum_axis2d` reduction to obtain the means and
+computes centered products on demand. It holds two scalars per row and avoids
+allocating a centered feature matrix for SciPy's centered cosine calculation.
+The shared reduction can round differently from NumPy's pairwise summation
+for wider inputs. If a centered row has zero norm, core selection skips its
+undefined distances under the same rules as for the other brute metrics above.
 
 Weighted correlation uses Float64 products over contributing coordinates.
 With `correlation_centered=True` it first computes weighted means.

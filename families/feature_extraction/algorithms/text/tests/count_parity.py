@@ -417,6 +417,27 @@ def wildcard_count_cases(reference, start):
     ]
 
 
+LITERAL_ESCAPE_DOCS = [
+    "Aaa Z café café é ê ë 日 😀😀 ! #", "A1\tB2\r\nC3\nD4 é-猫 😀",
+    "@mail #tag ?end . [a] é 日", "Aa\tÆ\næ 😀 Z9 q é7 ÿ", "",
+]
+LITERAL_ESCAPE_PATTERNS = (
+    r"(\x41\w*)", r"[\u00E9-\u00eb]+", r"(\U0001F600+)",
+    r"(?a)(\u00E9+)", r"[\x41-\132]+", r"(?:\x41|\u00e9)\w*",
+    r"(\141+)", r"[\11\12\15]+", r"[\t\n\r]+",
+    r"(?:\x5B|\?)(\w+)", r"(\#\w+)", r"(\é+)", r"(\x41\061\t)", r"\3517", r"[\377]+",
+)
+
+
+def literal_escape_count_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, LITERAL_ESCAPE_DOCS, LITERAL_ESCAPE_DOCS[::-1],
+                  inspect=LITERAL_ESCAPE_DOCS, token_pattern=pattern,
+                  lowercase=False, ngram_range=(1, 2))
+        for i, pattern in enumerate(LITERAL_ESCAPE_PATTERNS)
+    ]
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -540,6 +561,7 @@ def main():
             token_pattern=pattern, lowercase=False, ngram_range=(1, 2),
         ))
     cases.extend(wildcard_count_cases(reference, len(cases)))
+    cases.extend(literal_escape_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

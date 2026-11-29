@@ -394,25 +394,6 @@ def _pattern_quantifier(suffix: StringSpan) raises -> Tuple[Int, Int, Bool]:
     raise Error("NotImplementedError: unsupported word token_pattern")
 
 
-def _class_character(body: String, mut i: Int) raises -> Int:
-    var bytes = body.as_bytes()
-    var cp = Int(bytes[i])
-    if cp == ord("\\") and i + 1 < len(bytes):
-        cp = Int(bytes[i + 1])
-        i += 2
-        if cp in (ord("\\"), ord("["), ord("]"), ord("^"), ord("-")):
-            return cp
-    elif cp < 128 and cp != ord("[") and cp != ord("\\"):
-        i += 1
-        return cp
-    elif cp >= 128:
-        for scalar in body[byte=i:body.byte_length()].codepoints():
-            cp = Int(scalar)
-            i += _utf8_width(cp)
-            return cp
-    raise Error("NotImplementedError: unsupported word token_pattern character class")
-
-
 def _category_escape(bytes: Span[UInt8, _], i: Int) -> Optional[Int]:
     if i + 1 < len(bytes) and Int(bytes[i]) == ord("\\"):
         var escape = Int(bytes[i + 1])
@@ -437,13 +418,13 @@ def _parse_bracket_class(body: String, mut i: Int) raises -> _BracketClass:
         if category:
             i += 2
         else:
-            lower = _class_character(body, i)
+            lower = _literal_character(body, i, in_class=True)
         var upper = lower
         if i + 1 < len(bytes) and Int(bytes[i]) == ord("-") and Int(bytes[i + 1]) != ord("]"):
             i += 1
             if category or _category_escape(bytes, i):
                 raise Error("ValueError: token_pattern character range requires literal endpoints")
-            upper = _class_character(body, i)
+            upper = _literal_character(body, i, in_class=True)
             if upper < lower:
                 raise Error("ValueError: token_pattern character range is reversed")
         if category:
@@ -515,21 +496,90 @@ def _take_position_assertion(
     return _TokenStep.DOCUMENT_END
 
 
-def _literal_character(pattern: String, mut i: Int) raises -> Int:
+def _hex_escape(bytes: Span[UInt8, _], mut i: Int, width: Int) raises -> Int:
+    var cp = 0
+    for _ in range(width):
+        var byte = _pattern_byte(bytes, i)
+        var digit: Int
+        if ord("0") <= byte <= ord("9"):
+            digit = byte - ord("0")
+        elif ord("a") <= byte <= ord("f"):
+            digit = byte - ord("a") + 10
+        elif ord("A") <= byte <= ord("F"):
+            digit = byte - ord("A") + 10
+        else:
+            raise Error("ValueError: incomplete hexadecimal escape in token_pattern")
+        cp = 16 * cp + digit
+        i += 1
+    if cp > 0x10FFFF:
+        raise Error("ValueError: Unicode escape out of range in token_pattern")
+    return cp
+
+
+def _is_octal_digit(byte: Int) -> Bool:
+    return ord("0") <= byte <= ord("7")
+
+
+def _escaped_literal(pattern: String, mut i: Int, in_class: Bool) raises -> Int:
+    var bytes = pattern.as_bytes()
+    var quoted = _pattern_byte(bytes, i + 1)
+    i += 2
+    if quoted == ord("a"):
+        return 7
+    if quoted == ord("b") and in_class:
+        return 8
+    if quoted == ord("f"):
+        return 12
+    if quoted == ord("n"):
+        return ord("\n")
+    if quoted == ord("r"):
+        return ord("\r")
+    if quoted == ord("t"):
+        return ord("\t")
+    if quoted == ord("v"):
+        return 11
+    if quoted == ord("x"):
+        return _hex_escape(bytes, i, 2)
+    if quoted == ord("u"):
+        return _hex_escape(bytes, i, 4)
+    if quoted == ord("U"):
+        return _hex_escape(bytes, i, 8)
+
+    if _is_octal_digit(quoted) and (
+        in_class or quoted == ord("0") or
+        (_is_octal_digit(_pattern_byte(bytes, i)) and _is_octal_digit(_pattern_byte(bytes, i + 1)))
+    ):
+        var cp = quoted - ord("0")
+        for _ in range(2):
+            var byte = _pattern_byte(bytes, i)
+            if not _is_octal_digit(byte):
+                break
+            cp = 8 * cp + byte - ord("0")
+            i += 1
+        if cp > 0xFF:
+            raise Error("ValueError: octal escape out of range in token_pattern")
+        return cp
+
+    if quoted >= 0 and not (
+        ord("A") <= quoted <= ord("Z") or
+        ord("a") <= quoted <= ord("z") or
+        ord("0") <= quoted <= ord("9")
+    ):
+        for scalar in pattern[byte=i - 1:pattern.byte_length()].codepoints():
+            var cp = Int(scalar)
+            i += _utf8_width(cp) - 1
+            return cp
+    raise Error("NotImplementedError: unsupported word token_pattern escape")
+
+
+def _literal_character(pattern: String, mut i: Int, *, in_class: Bool = False) raises -> Int:
     var byte = _pattern_byte(pattern.as_bytes(), i)
     if byte == ord("\\"):
-        var quoted = _pattern_byte(pattern.as_bytes(), i + 1)
-        if quoted in (
-            ord("\\"), ord("."), ord("^"), ord("$"), ord("*"), ord("+"),
-            ord("?"), ord("{"), ord("}"), ord("["), ord("]"), ord("("),
-            ord(")"), ord("|"), ord("-"),
-        ):
-            i += 2
-            return quoted
-    elif byte not in (
-        -1, ord("."), ord("^"), ord("$"), ord("*"), ord("+"), ord("?"),
-        ord("{"), ord("}"), ord("["), ord("("), ord(")"), ord("|"),
-    ):
+        return _escaped_literal(pattern, i, in_class)
+    if byte >= 0 and byte != ord("[") and (in_class or byte not in (
+        ord("."), ord("^"), ord("$"), ord("*"), ord("+"), ord("?"),
+        ord("{"), ord("}"), ord("("), ord(")"), ord("|"),
+    )):
         for scalar in pattern[byte=i:pattern.byte_length()].codepoints():
             var cp = Int(scalar)
             i += _utf8_width(cp)

@@ -1,3 +1,4 @@
+from std.math import inf
 from std.sys import argv
 from std.testing import assert_equal, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
@@ -9,7 +10,7 @@ from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
 
 def contract[dtype: DType](solver: String) raises:
-    var classes = 2 if solver == "newton-cd" else 3
+    var classes = 2 if solver in ("newton-cd", "liblinear") else 3
     var outputs = 1 if classes == 2 else classes
     var coordinate = solver in ("newton-cd", "newton-cd-gram")
     var ratios: List[Float64] = [0.25, 0.0] if coordinate else [0.0]
@@ -22,6 +23,7 @@ def contract[dtype: DType](solver: String) raises:
     var X = data.view_with_layout(Shape(15, 2), NDArrayStrides(4, 2), 0)
     var model = LogisticRegressionCV[dtype, DType.int32](
         Cs=[0.02, 1.0, 2.0], cv=3, solver=solver.copy(), l1_ratios=ratios.copy(),
+        random_state=937, dual=solver == "liblinear", intercept_scaling=2.0,
     )
     with assert_raises():
         _ = model.predict(X)
@@ -38,6 +40,9 @@ def contract[dtype: DType](solver: String) raises:
     assert_true(not unfitted.__sklearn_is_fitted__())
     var opts = unfitted.get_params()
     assert_equal(opts.solver, solver)
+    assert_equal(opts.random_state.or_else(-1), 937)
+    assert_equal(opts.dual, solver == "liblinear")
+    assert_equal(opts.intercept_scaling, 2.0)
     assert_equal(opts.l1_ratios.value()[0], ratios[0])
     assert_equal(model.l1_ratios_.unsafe_get(0), ratios[0])
     opts.n_jobs = 2
@@ -68,6 +73,14 @@ def contract[dtype: DType](solver: String) raises:
     assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
     opts.Cs = 1
     opts.fit_intercept = False
+    if solver == "liblinear":
+        opts.Cs = List[Float64](length=1, fill=inf[DType.float64]())
+        _ = model.set_params(opts)
+        with assert_raises():
+            _ = model.fit(X, y)
+        assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
+        opts.Cs = 1
+        opts.random_state = None
     _ = model.set_params(opts).fit(X, y)
     assert_equal(model.C_, Float64(Scalar[dtype](0.0001)))
     assert_equal(model.coefs_paths_.shape, Shape(3, len(ratios), 1, outputs, 2))
@@ -128,6 +141,8 @@ def run[dtype: DType](fx: Fixture) raises:
         var splits = List[IndexSplit]()
         var suffixes = ["_a", "_b"]
         for suffix in suffixes:
+            if not fx.has("train" + suffix):
+                continue
             splits.append(IndexSplit(
                 fx.array[DType.int64]("train" + suffix), fx.array[DType.int64]("test" + suffix),
             ))
@@ -139,6 +154,12 @@ def run[dtype: DType](fx: Fixture) raises:
     params.max_iter = fx.integer("max_iter")
     if fx.has("solver"):
         params.solver = fx.text("solver")
+    if fx.has("dual"):
+        params.dual = fx.flag("dual")
+    if fx.has("intercept_scaling"):
+        params.intercept_scaling = fx.number("intercept_scaling")
+    if fx.has("random_state"):
+        params.random_state = fx.integer("random_state")
     if fx.has("penalty"):
         params.penalty = fx.text("penalty")
     if fx.has("l1_ratios"):
@@ -177,7 +198,7 @@ def run[dtype: DType](fx: Fixture) raises:
 
 def main() raises:
     if len(argv()) == 1:
-        for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram"]:
+        for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear"]:
             contract[DType.float32](solver)
             contract[DType.float64](solver)
         penalty_contract[DType.float32]()

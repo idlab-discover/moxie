@@ -8,6 +8,13 @@ L-BFGS, `newton-cg`, and `newton-cholesky` support L2 regularization.
 `newton-cd` supports binary fits with L2, L1, or elastic net, and
 `newton-cd-gram` supports the same penalties for binary and multinomial fits.
 
+Binary `liblinear` supports primal L1, primal L2 and dual L2. Set
+`dual=True` for dual L2. Every training fold must contain both classes,
+and all C candidates must be finite. With the default penalty, supply
+an all-zero or all-one ratio grid, or omit it for L2. Set `random_state` to a native integer
+seed for reproducible paths with serial or parallel folds. Omitting the
+seed uses the shared default random stream.
+
 ```mojo
 from moxie.linear_model import LogisticRegressionCV
 
@@ -20,15 +27,16 @@ var probabilities = model.fit(X, y).predict_proba(X)
 
 An integer `Cs` generates that many log-spaced strengths from 1e-4 to 1e4
 and defaults to 10. Explicit strengths are evaluated in the supplied order.
-Use positive infinity for an unpenalized candidate. An integer `cv`
-defaults to five unshuffled stratified folds. Pass a `LinearCV` with a
+Solvers that support unpenalized fits accept positive infinity as a candidate.
+An integer `cv` defaults to five unshuffled stratified folds. Pass a `LinearCV` with a
 `KFold` or explicit native splits to choose another partition. Use
 `LinearCV.from_cursor` to supply splits from a native splitter with metadata.
 `n_jobs` controls independent fold workers. Pass `l1_ratios` as a nonempty
 `List[Float64]` with ratios in [0, 1]. Omit it to search L2 only. The
 ratio determines L2 (0), L1 (1), or elastic net (a value between them).
 Each fold starts a separate path for each ratio and warm-starts successive
-C values in the supplied order.
+C values in the supplied order. LIBLINEAR starts each candidate fresh and
+draws a new solver seed at each C.
 
 The deprecated `penalty` keyword defaults to `"deprecated"`, which selects
 the objective by ratio as described above. Explicit `"l2"` and `"l1"` fix the
@@ -40,9 +48,12 @@ options without Python deprecation warnings.
 The scorer is weighted accuracy. Fit computes class weights once over the
 full training data and uses the resulting sample weights for both fold
 training and validation. The default `refit=True` selects the first
-maximum of summed fold scores, averages that candidate's parameters across
-folds, and uses the average to initialize a full-data refit. Ties follow the
-input C order, then the input ratio order. With `refit=False`, each fold
+maximum of summed fold scores. Warm-start solvers average that candidate's
+parameters across folds to initialize the full-data refit. Ties follow the
+input C order, then the input ratio order. For LIBLINEAR, the fold fits
+use the configured `dual` and `intercept_scaling` settings. The full-data
+refit starts fresh in primal mode with unit intercept scaling, matching the
+pinned scikit-learn call. With `refit=False`, each fold
 selects its own first maximum. The final parameters, `C_`, and elastic net
 `l1_ratio_` are averages of those selections. For `refit=False`, the pinned
 reference reports `l1_ratio_=0` for fixed penalties with a supplied ratio grid
@@ -65,8 +76,8 @@ sorted class. `scores_` and `n_iter_` have shape `(folds, ratios, Cs)`.
 The ratio axis uses the numeric Float64 grid in `l1_ratios_`. An omitted grid
 uses `[0.0]` for L2 and `[1.0]` for L1 in place of the reference's `[None]`.
 
-Additional LogisticRegressionCV work includes stochastic solvers, binary
-LIBLINEAR, scorer selection, and legacy fitted attributes.
+Additional LogisticRegressionCV work includes SAG, SAGA, scorer selection,
+and legacy fitted attributes.
 
 ## Validation
 
@@ -110,3 +121,11 @@ Two unpenalized Float32 multinomial Gram cases use the pinned Float64 oracle
 because the reference promotes its Newton step and then fails on mixed
 dtypes. Accuracy can change at a decision boundary when the solvers round an
 almost-zero intercept or class margin differently.
+
+The binary LIBLINEAR checks use the pinned sklearn wrapper and C++ engine.
+They cover primal L1, primal L2, dual L2, explicit penalties, weighted and
+scaled intercepts, fold averaging, and two-iteration budgets. The short
+budgets check fold iteration counts and exercise the seeded solver paths.
+Absolute tolerances are 2e-6 for paths, coefficients, intercepts, and
+probabilities, and 5e-6 for decisions. The Mojo wrapper widens Float32 inputs
+for the engine and returns arrays in the feature dtype.

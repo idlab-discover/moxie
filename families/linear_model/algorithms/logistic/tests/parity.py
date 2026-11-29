@@ -2,7 +2,6 @@
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
-import runpy
 import subprocess
 import sys
 from unittest.mock import patch
@@ -19,48 +18,18 @@ from sklearn.utils import _array_api, fixes
 
 FAMILY = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(FAMILY / "tools"))
-from parity_io import REFERENCE, case_line, close, load_pinned, parse_results, pinned_code, verify_reference
+from parity_io import case_line, close, load_pinned, parse_results, pinned_code, verify_reference
 from pinned_coordinate import load as load_pinned_coordinate
+from pinned_liblinear import SOURCES as LIBLINEAR_SOURCES, SVM_BASE, load as load_pinned_liblinear
 from pinned_sag import SOURCES as SAG_SOURCES, load as load_pinned_sag
 
 LOSS = "sklearn/linear_model/_linear_loss.py"
 LOGISTIC = "sklearn/linear_model/_logistic.py"
 NEWTON = "sklearn/linear_model/_glm/_newton_solver.py"
 OPTIMIZE = "sklearn/utils/optimize.py"
-SVM_BASE = "sklearn/svm/_base.py"
-LIBLINEAR = "sklearn/svm/src/liblinear"
 LINEAR_BASE = "sklearn/linear_model/_base.py"
 EXTMATH = "sklearn/utils/extmath.py"
 OUTPUT = FAMILY / "builds/logistic"
-
-
-def pinned_liblinear():
-    """Adapt the existing engine oracle to sklearn's dense train_wrap layout."""
-    engine_tests = FAMILY.parent / "svm/shared/liblinear/tests"
-    source = REFERENCE / LIBLINEAR
-    binary = OUTPUT / "liblinear_oracle"
-    subprocess.run(
-        ["g++", "-O3", "-ffp-contract=off", "-std=c++17", f"-I{source}",
-         engine_tests / "oracle.cpp", source / "linear.cpp", source / "tron.cpp", "-o", binary],
-        check=True,
-    )
-    adapter = runpy.run_path(str(engine_tests / "parity.py"))
-
-    def train_wrap(X, y, sparse, solver, tol, bias, C, cw, max_iter, seed, epsilon, sw):
-        assert not sparse and solver in (0, 6, 7)
-        if tol <= 0:
-            raise ValueError("eps <= 0")
-        fixture = OUTPUT / "liblinear_reference.txt"
-        adapter["write_case"](
-            fixture, X.astype(np.float64), y, sw, cw, solver, c=C, epsilon=epsilon,
-            tol=tol, fit=bias > 0, scale=bias, limit=max_iter, seed=seed,
-        )
-        coef, intercept, iterations, _ = adapter["invoke"](binary, fixture)
-        if bias > 0:
-            coef = np.column_stack((coef, intercept / bias))
-        return coef, iterations.astype(np.int32)
-
-    return train_wrap
 
 
 def unsupported_oracle_branch(*args, **kwargs):
@@ -69,9 +38,7 @@ def unsupported_oracle_branch(*args, **kwargs):
 
 def oracle(*, coordinate=False):
     hashes = verify_reference([
-        LOSS, LOGISTIC, NEWTON, OPTIMIZE, SVM_BASE, "sklearn/svm/_liblinear.pyx",
-        f"{LIBLINEAR}/linear.cpp", f"{LIBLINEAR}/linear.h", f"{LIBLINEAR}/tron.cpp",
-        f"{LIBLINEAR}/tron.h", "sklearn/svm/src/newrand/newrand.h",
+        LOSS, LOGISTIC, NEWTON, OPTIMIZE, *LIBLINEAR_SOURCES,
         LINEAR_BASE, EXTMATH, *SAG_SOURCES,
         "sklearn/_loss/_loss.pxd", "sklearn/utils/_random.pxd", "sklearn/utils/_typedefs.pxd",
     ])
@@ -452,7 +419,7 @@ def reference(model_type, params, arrays):
 
 def main():
     model_type = oracle(coordinate=True)
-    with patch.object(_liblinear, "train_wrap", pinned_liblinear()):
+    with patch.object(_liblinear, "train_wrap", load_pinned_liblinear(OUTPUT)):
         compare(model_type)
 
 

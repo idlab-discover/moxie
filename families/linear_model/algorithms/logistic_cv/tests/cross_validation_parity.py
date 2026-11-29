@@ -2,17 +2,20 @@
 from pathlib import Path
 import subprocess
 import sys
+from unittest.mock import patch
 import warnings
 
 import numpy as np
 from sklearn import __version__ as support_version
 from sklearn.linear_model import _cd_fast
+from sklearn.svm import _liblinear
 from sklearn.utils import _array_api, fixes
 
 FAMILY = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(FAMILY / "tools"))
 from parity_io import case_line, load_pinned, parse_results, pinned_code, verify_reference
 from pinned_coordinate import load as load_pinned_coordinate
+from pinned_liblinear import SOURCES as LIBLINEAR_SOURCES, SVM_BASE, load as load_pinned_liblinear
 
 LOGISTIC = "sklearn/linear_model/_logistic.py"
 LOSS = "sklearn/linear_model/_linear_loss.py"
@@ -22,7 +25,8 @@ SPLIT = "sklearn/model_selection/_split.py"
 
 
 def oracle():
-    print(f"Pinned scikit-learn source hashes {verify_reference([LOGISTIC, LOSS, NEWTON, OPTIMIZE, SPLIT])}")
+    hashes = verify_reference([LOGISTIC, LOSS, NEWTON, OPTIMIZE, SPLIT, *LIBLINEAR_SOURCES])
+    print(f"Pinned scikit-learn source hashes {hashes}")
     print(f"Support wheel {support_version}")
     # The locked support wheel predates these namespace and Cython spellings.
     if not hasattr(_cd_fast, "enet_coordinate_descent_sparse"):
@@ -44,6 +48,8 @@ def oracle():
     split = load_pinned(SPLIT)
     logistic = load_pinned(LOGISTIC)
     logistic.check_cv = split.check_cv
+    logistic._fit_liblinear = load_pinned(SVM_BASE)._fit_liblinear
+    pinned_code(logistic._fit_liblinear, SVM_BASE)
     assert logistic.LinearModelLoss is loss.LinearModelLoss
     assert logistic.NewtonCholeskySolver is newton.NewtonCholeskySolver
     assert logistic._newton_cg is optimize._newton_cg
@@ -149,6 +155,37 @@ def fixtures():
                     yield ident, bits, params, X, y, Z, sw
 
 
+        rng_liblinear = np.random.default_rng(64)
+        indices = rng_liblinear.permutation(np.arange(63) % 2)
+        y = np.array([-3, 8])[indices]
+        X = (rng_liblinear.normal(size=(len(y), 5)) + 0.9 * indices[:, None]).astype(dtype)
+        Z = rng_liblinear.normal(size=(20, 5)).astype(dtype)
+        sw = rng_liblinear.choice([0, .3, 1, 2], len(y)).astype(dtype)
+        base = dict(solver="liblinear", Cs=[0.8, 0.06, 2.5], cv=3, refit=True,
+                    fit_intercept=True, random_state=392, tol=1e-8, max_iter=200)
+        for mode, options in (
+            ("primal-l2", {}),
+            ("primal-l1", {"l1_ratios": [1.0, 1.0]}),
+            ("dual-l2", {"dual": True}),
+            ("explicit-l1", {"penalty": "l1", "l1_ratios": [0.25, 0.0]}),
+        ):
+            for scenario, updates, weights in (
+                ("refit", {"intercept_scaling": 2.3, "class_weight": "balanced"}, sw),
+                ("nonrefit", {"refit": False, "fit_intercept": False}, None),
+                ("short-budget", {"max_iter": 2, "intercept_scaling": 0.6}, None),
+            ):
+                yield (f"{bits}-liblinear-{mode}-{scenario}", bits,
+                       base | options | updates, X, y, Z, weights)
+
+
+def add_solver_options(params, native):
+    for key in ("solver", "penalty", "intercept_scaling", "random_state"):
+        if key in params:
+            native[key] = params[key]
+    if "dual" in params:
+        native["dual"] = int(params["dual"])
+
+
 def rejections(estimator, lines):
     """Verify invalid input is rejected by both implementations."""
     X = np.arange(24.0).reshape(12, 2)
@@ -165,6 +202,15 @@ def rejections(estimator, lines):
         ("lbfgs-l1", {"l1_ratios": [.5]}, {}),
         ("negative-ratio", {"solver": "newton-cd", "l1_ratios": [-.1]}, {}),
         ("newton-cd-multiclass", {"solver": "newton-cd"}, {"y": np.arange(12) % 3}),
+        ("liblinear-multiclass", {"solver": "liblinear"}, {"y": np.arange(12) % 3}),
+        ("liblinear-mixed", {"solver": "liblinear", "l1_ratios": [0., 1.]}, {}),
+        ("liblinear-elasticnet", {"solver": "liblinear", "penalty": "elasticnet", "l1_ratios": [.5]}, {}),
+        ("liblinear-dual-l1", {"solver": "liblinear", "dual": True, "l1_ratios": [1.]}, {}),
+        ("lbfgs-dual", {"dual": True}, {}),
+        ("liblinear-invalid-seed", {"solver": "liblinear", "random_state": -1}, {}),
+        ("liblinear-one-class-fold", {"solver": "liblinear", "cv": [
+            (np.flatnonzero(y == 0), np.flatnonzero(y == 1))
+        ]}, {}),
         ("unknown-penalty", {"penalty": "none"}, {}),
         ("explicit-lbfgs-l1", {"penalty": "l1"}, {}),
         ("explicit-lbfgs-elasticnet", {"penalty": "elasticnet", "l1_ratios": [0.]}, {}),
@@ -184,12 +230,15 @@ def rejections(estimator, lines):
             raise AssertionError(f"Reference accepted invalid case {ident}")
         if "l1_ratios" in params:
             data["l1_ratios"] = params["l1_ratios"]
-        lines.append(case_line(ident, 64, {
-            "solver": params.get("solver", "lbfgs"),
-            "penalty": params.get("penalty", "deprecated"),
-            "count": params["Cs"], "folds": params["cv"], "tol": params["tol"],
-            "max_iter": params["max_iter"], "class_weight": "none", "refit": 1, "intercept": 1,
-        }, data))
+        native = dict(count=params["Cs"], tol=params["tol"], max_iter=params["max_iter"],
+                      class_weight="none", refit=1, intercept=1)
+        add_solver_options(params, native)
+        if isinstance(params["cv"], int):
+            native["folds"] = params["cv"]
+        else:
+            for suffix, (train, test) in zip(("a", "b"), params["cv"]):
+                data[f"train_{suffix}"], data[f"test_{suffix}"] = train, test
+        lines.append(case_line(ident, 64, native, data))
     return rejected
 
 
@@ -216,8 +265,8 @@ def check_boundary_score(actual, reference, X, y, test):
 def main(binary):
     estimator, stratified_folds = oracle()
     lines, expected = [], {}
-    solvers = {}
-    with warnings.catch_warnings():
+    solver_options = {}
+    with warnings.catch_warnings(), patch.object(_liblinear, "train_wrap", load_pinned_liblinear(binary.parent)):
         warnings.simplefilter("ignore")
         for ident, bits, params, X, y, Z, sw in fixtures():
             arrays = dict(X=X, y=y, Z=Z)
@@ -228,11 +277,8 @@ def main(binary):
                                  class_weight="explicit" if isinstance(params.get("class_weight"), dict)
                                  else params.get("class_weight", "none"),
                                  count=params["Cs"] if isinstance(params["Cs"], int) else 10)
-            if "solver" in params:
-                native_params["solver"] = params["solver"]
-            if "penalty" in params:
-                native_params["penalty"] = params["penalty"]
-            solvers[ident] = params.get("solver", "lbfgs")
+            add_solver_options(params, native_params)
+            solver_options[ident] = params
             if params.get("l1_ratios") is not None:
                 arrays["l1_ratios"] = params["l1_ratios"]
             if not isinstance(params["Cs"], int):
@@ -249,7 +295,7 @@ def main(binary):
             except ValueError as error:
                 # The pinned Gram solver promotes the unpenalized multinomial
                 # step internally, then sends mixed dtypes to the Float64 loss.
-                if not (bits == 32 and solvers[ident] == "newton-cd-gram"
+                if not (bits == 32 and params.get("solver") == "newton-cd-gram"
                         and ident.endswith("-unpenalized") and np.unique(y).size > 2
                         and "Buffer dtype mismatch" in str(error)):
                     raise
@@ -282,7 +328,8 @@ def main(binary):
         result = actual[ident]
         assert result.keys() == oracle_result.keys(), (ident, result)
         bits = int(ident.split("-")[0])
-        solver = solvers[ident]
+        params = solver_options[ident]
+        solver = params.get("solver", "lbfgs")
         errors = maximum.setdefault(solver, {})
         for field, value in oracle_result.items():
             if field == "l1_ratio":
@@ -293,12 +340,14 @@ def main(binary):
                 continue
             if field == "iterations" and not ident.endswith(("-short-budget", "-tie")):
                 assert result[field].shape == value.shape, ident
-                assert np.all((result[field] >= 0) & (result[field] <= 100)), ident
+                assert np.all((result[field] >= 0) & (result[field] <= params["max_iter"])), ident
                 continue
             atol = 0
             if field in ("Cs", "C", "scores", "score"):
                 atol = 3e-7 if bits == 32 else 3e-12
-            if (solver in ("newton-cd", "newton-cd-gram")
+            if solver == "liblinear" and field in ("coef", "intercept", "path", "decision", "probability"):
+                atol = 5e-6 if field == "decision" else 2e-6
+            elif (solver in ("newton-cd", "newton-cd-gram")
                     and field in ("coef", "intercept", "path", "decision", "probability")):
                 atol = {"coef": 2e-6, "intercept": 2e-6, "path": 1e-5,
                         "decision": 5e-6, "probability": 5e-7}[field]

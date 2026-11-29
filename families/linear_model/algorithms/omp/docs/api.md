@@ -62,3 +62,42 @@ triangular solve and accumulation-order differences. Counts and premature
 flags are exact on the checked cases. Very close to the requested tolerance
 (including zero on non-exact systems), rounding in the residual calculations
 can change whether the final step meets the threshold.
+
+## OrthogonalMatchingPursuit
+
+Import `OrthogonalMatchingPursuit[dtype]` from `moxie.linear_model`. The dense
+regressor accepts Float32 or Float64 `X` and same-dtype vector or matrix
+targets. The default dtype is Float64. Constructor defaults are
+`n_nonzero_coefs=None`, `tol=None`, `fit_intercept=True`, and
+`precompute=None` (scikit-learn's `"auto"`). The fit centers data when
+fitting an intercept and leaves feature scales alone. With `tol=None`
+the default count is `max(n_features // 10, 1)`. A finite, nonnegative
+`tol` sets a squared residual threshold and overrides the count.
+
+`fit(X, y)` borrows the inputs and returns a mutable borrow of the fitted
+model. A successful refit replaces the learned state. `predict(X)` returns
+a vector for one target, including a one-column target matrix, or a matrix
+with one column per target. `score(X, y, sample_weight=None)` returns
+uniform-average R². Sample weights apply to scoring. Clone preserves the
+constructor configuration in an unfitted estimator. Change settings with
+keyword `set_params` or pass an edited `OrthogonalMatchingPursuitParams`
+record from `get_params()` to reset an optional setting to `None`.
+
+`coef_` is shaped `(features,)` for one target and `(targets, features)`
+otherwise. The feature axis remains present for single-feature fits, where
+scikit-learn can squeeze it away. Coefficients and predictions preserve the
+configured dtype, including Float32 with `precompute=False` and
+`fit_intercept=False`, where the reference uses Float64. `intercept_` is
+always a vector with one entry per target, with zeros when the intercept is
+disabled. `n_iter_` is a list with one count per target and `premature_`
+records the early-stop warning per target. `n_nonzero_coefs_` is the resolved
+count, or `None` in tolerance mode. `n_features_in_` records the number of
+feature columns. The array API accepts positional features.
+
+The same focused commands above compile and exercise the estimator. Parity
+checks learned state, predictions and weighted and unweighted R² against the
+pinned estimator with the same tolerances as the solver checks. The native
+contracts cover parameter resets, cloning, refits, singleton axes and errors.
+When a residual correlation is close to the solver's machine-epsilon cutoff,
+rounding can change the iteration count and premature-stop flag even when
+the fitted coefficients and predictions agree within tolerance.

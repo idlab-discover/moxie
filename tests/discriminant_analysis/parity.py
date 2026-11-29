@@ -477,6 +477,47 @@ def check_column_lda_projection(output):
                                            atol=TOLERANCE[np.float64], err_msg=f'{kind} copy={copy}')
     print('PASS: pinned sklearn ColumnTransformer → LDA, four copy-routing projection comparisons')
 
+    weighted = defaultdict(list)
+    prefix = defaultdict(list)
+    means = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('column_lda_weighted '):
+            _, kind, split, value = line.split()
+            weighted[kind, split].append(float(value))
+        elif line.startswith('column_lda_weighted_prefix '):
+            _, kind, *values = line.split()
+            prefix[kind].append([float(value) for value in values])
+        elif line.startswith('column_lda_weighted_mean '):
+            _, kind, value = line.split()
+            means[kind].append(float(value))
+    assert set(weighted) == {(kind, split) for kind in ('array', 'table') for split in ('train', 'query')}
+    rows = np.arange(len(train))
+    with config_context(enable_metadata_routing=True):
+        scaler = ORACLE['data'].StandardScaler().set_fit_request(sample_weight='column_weight')
+        next_scaler = ORACLE['data'].StandardScaler().set_fit_request(sample_weight='next_weight')
+        columns = compose.ColumnTransformer([
+            ('scaled', scaler, [0, 1]),
+            ('raw', 'passthrough', [1, 2, 3]),
+        ])
+        lda = DA.LinearDiscriminantAnalysis(n_components=1)
+        pipe = ORACLE['pipeline'].make_pipeline(
+            columns, ORACLE['pipeline'].make_pipeline(next_scaler, lda),
+        )
+        pipe.fit(train, rows % 3, column_weight=1 + rows % 7, next_weight=1 + (rows + 3) % 7)
+        expected_train = pipe.transform(train).ravel()
+        expected_query = pipe.transform(query).ravel()
+        expected_prefix = pipe.steps[0][1].transform(train)[:, :2]
+        expected_mean = pipe.steps[1][1].steps[0][1].mean_
+        for kind in ('array', 'table'):
+            np.testing.assert_allclose(prefix[kind], expected_prefix, rtol=1e-10, atol=1e-10)
+            np.testing.assert_allclose(means[kind], expected_mean, rtol=1e-10, atol=1e-10)
+            sign = -1 if np.dot(weighted[kind, 'train'], expected_train) < 0 else 1
+            for split, expected in (('train', expected_train), ('query', expected_query)):
+                np.testing.assert_allclose(sign * np.asarray(weighted[kind, split]), expected,
+                                           rtol=TOLERANCE[np.float64], atol=TOLERANCE[np.float64],
+                                           err_msg=f'{kind} weighted {split}')
+    print('PASS: pinned sklearn weighted ColumnTransformer → nested LDA, four projection comparisons')
+
 
 def check_pipeline_routed_inference(output, *, nested=False):
     prefix = 'nested_routed_inference' if nested else 'routed_inference'

@@ -27,17 +27,24 @@ def _indicator_table(
     mask: nm.NDArray[DType.bool], names: List[String],
 ) raises -> ColumnTable[DType.float64]:
     """Attach names while preserving Boolean column storage."""
-    if len(names) != mask.shape[1]:
+    var table = ColumnTable(nm.zeros[DType.float64](nm.Shape(mask.shape[0], 0)), [])
+    _append_indicator_columns(table, mask, names)
+    return table^
+
+
+def _append_indicator_columns(
+    mut table: ColumnTable[DType.float64], mask: nm.NDArray[DType.bool],
+    names: List[String], start: Int = 0,
+) raises:
+    if len(names) - start != mask.shape[1]:
         raise Error("ValueError: indicator names must match the mask width")
     var rows = mask.shape[0]
-    var table = ColumnTable(nm.zeros[DType.float64](nm.Shape(rows, 0)), [])
-    for j in range(len(names)):
+    for j in range(mask.shape[1]):
         var column = mask.view_with_layout(
             nm.Shape(rows), nm.NDArrayStrides(mask.strides[0]),
             mask.offset + j * Int(mask.strides[1]),
         )
-        table.add_numeric(names[j], column)
-    return table^
+        table.add_numeric(names[start + j], column)
 
 
 struct IndicatorParams[dtype: DType](Copyable, Movable):

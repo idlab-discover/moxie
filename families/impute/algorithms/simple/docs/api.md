@@ -103,6 +103,20 @@ indicator name that collides with a retained feature name raises `ValueError`.
 Mixed-storage tables are rejected by the dense overloads. Use the categorical
 adapters for selections from mixed tables.
 
+`StringSimpleImputer` implements `LabeledTransformer` for `StringMatrix` input.
+`fit_transform_table(X)` uses generated feature names. Call
+`fit_named(X, names)` followed by `transform_table(X)` to use supplied names.
+The owned `ColumnTable[DType.float64]` stores retained values as raw UTF-8
+columns and appends fitted indicator columns as Boolean arrays. The Float64
+type parameter describes the empty dense backing block. The table preserves
+positional rows even when every feature is dropped. Names must be unique.
+Use the typed result of `MixedStringSimpleImputer.transform` for columns
+that can contain both text and integer zero.
+
+The [labeled string parity runner](../tests/integration/labeled_string_parity.py)
+compares the matching Mojo driver with the pinned scikit-learn pandas output.
+It checks exact shapes, names, string values and Boolean indicators.
+
 With the locked toolchain and pandas installed for the reference check, run
 from the repository root:
 
@@ -110,8 +124,10 @@ from the repository root:
 simple=families/impute/algorithms/simple
 mkdir -p builds/impute-labeled
 python shared/assembly/tools/assemble_family.py --consumer "$simple" --lock "$simple/DEPENDENCIES.json" --output "$simple/builds/deps"
-mojo build -O3 --fp-mode=contract=off -I "$simple/builds/deps" "$simple/tests/integration/labeled_output.mojo" -o builds/impute-labeled/labeled_output
-python "$simple/tests/integration/labeled_output_parity.py" builds/impute-labeled/labeled_output
+for test in labeled_output labeled_string; do
+    mojo build -O3 --fp-mode=contract=off -I "$simple/builds/deps" "$simple/tests/integration/$test.mojo" -o "builds/impute-labeled/$test"
+    python "$simple/tests/integration/${test}_parity.py" "builds/impute-labeled/$test"
+done
 ```
 
 ## Labeled missing indicators

@@ -5,6 +5,8 @@ from moxie.base import (
     InputEstimator,
     SupervisedEstimator,
     UnsupervisedEstimator,
+    UnsupervisedScorer,
+    WeightedUnsupervisedScorer,
     Predictor,
     SupervisedScorer,
     ClassifierMixin,
@@ -46,6 +48,7 @@ from moxie.metadata_routing import (
     PartialFitMetadataRequestProvider,
     PredictCopyRequestProvider,
     SampleWeightRequest,
+    ScoreMetadataRequestProvider,
     TransformCopyRequestProvider,
 )
 from moxie.utils.validation import check_is_fitted
@@ -170,16 +173,19 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     RegressorMixin where conforms_to(E, RegressorMixin),
     SampleScorer where conforms_to(E, SampleScorer),
+    ScoreMetadataRequestProvider where conforms_to(E, ScoreMetadataRequestProvider),
     SupervisedEstimator where conforms_to(E, SupervisedEstimator),
     SupervisedScorer where conforms_to(E, SupervisedScorer),
     TransformCopyRequestProvider where conforms_to(E, TransformCopyRequestProvider),
     TransformerMixin where conforms_to(E, TransformerMixin),
     UnsupervisedEstimator where conforms_to(E, UnsupervisedEstimator),
+    UnsupervisedScorer where conforms_to(E, UnsupervisedScorer),
     WeightedIncrementalClassifier where conforms_to(E, WeightedIncrementalClassifier),
     WeightedSupervisedEstimator where conforms_to(
         E, WeightedSupervisedEstimator
     ),
     WeightedUnsupervisedEstimator where conforms_to(E, WeightedUnsupervisedEstimator),
+    WeightedUnsupervisedScorer where conforms_to(E, WeightedUnsupervisedScorer),
 ):
     """No-op fit, preserved fitted clone, and conditional inference forwarding.
 
@@ -220,6 +226,9 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
             Self.E, WeightedSupervisedEstimator
         ) else NoneType
     )
+    comptime ScoreWeight = Self.E.ScoreWeight if conforms_to(
+        Self.E, WeightedUnsupervisedScorer
+    ) else NoneType
     comptime Transformed where conforms_to(
         Self.E, TransformerMixin
     ) = Self.E.Transformed
@@ -339,6 +348,12 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     ):
         """Return the child's incremental sample-weight request."""
         return self._estimator[].get_partial_fit_request()
+
+    def get_score_request(self) -> SampleWeightRequest where conforms_to(
+        Self.E, ScoreMetadataRequestProvider
+    ):
+        """Return the child's independent score sample-weight request."""
+        return self._estimator[].get_score_request()
 
     def get_partial_fit_classes_request(self) -> ClassesRequest where conforms_to(
         Self.E, PartialFitClassesRequestProvider
@@ -513,8 +528,17 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
 
     def score(
         self, X: Self.Input, y: Optional[Self.Target] = None
-    ) raises -> Float64 where conforms_to(Self.E, DensityMixin):
+    ) raises -> Float64 where conforms_to(Self.E, UnsupervisedScorer):
         return self._estimator[].score(X, rebind[Optional[Self.E.Target]](y))
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Optional[Self.ScoreWeight],
+    ) raises -> Float64 where conforms_to(Self.E, WeightedUnsupervisedScorer):
+        return self._estimator[].score(
+            X, rebind[Optional[Self.E.Target]](y),
+            sample_weight=rebind[Optional[Self.E.ScoreWeight]](sample_weight),
+        )
 
     def has_predict_proba(self) raises -> Bool where conforms_to(
         Self.E, ProbabilityAvailability

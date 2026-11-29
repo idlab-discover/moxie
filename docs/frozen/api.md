@@ -65,6 +65,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | --- | --- |
 | `Predictor` | `predict`, preserving the associated prediction type |
 | `SupervisedScorer` | `score`, including optional sample weights |
+| `UnsupervisedScorer`, `WeightedUnsupervisedScorer` | `score(X, y=None)` and, for weighted scorers, the keyword-only `sample_weight` overload |
 | `ClassifierMixin`, `RegressorMixin` | Corresponding trait identity and scoring |
 | `ClusterIdentity` | Cluster identity through `moxie.base.is_clusterer` |
 | `ProbabilityPredictor`, `LogProbabilityPredictor` | `predict_proba`, `predict_log_proba` |
@@ -77,6 +78,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `EstimatorTagsProvider` | `get_tags(frozen)` from `moxie.base` returns the child's native tags with `_skip_test=True` |
 | `FitMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit-only sample-weight request |
 | `FitScoreMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit and score sample-weight requests |
+| `ScoreMetadataRequestProvider` | `get_score_request()` returns the child's independent score sample-weight request |
 | `WeightedUnsupervisedEstimator` | `fit(X, sample_weight=...)` checks fitted state |
 | `PartialFitMetadataRequestProvider`, `PartialFitClassesRequestProvider` | `get_partial_fit_request()` and `get_partial_fit_classes_request()` return the child's incremental requests |
 | `TransformCopyRequestProvider` | `get_transform_request()` and `transform(X, copy=...)` forward the child's copy request and transform overload |
@@ -202,6 +204,15 @@ The combined snapshot has fixed fit and score fields. Each unconfigured request
 is unset. The Python wrapper initially reports an empty routing record until
 its child stores explicit requests. Native request setters are called on the
 child before wrapping, since the wrapper exposes the child by immutable borrow.
+
+For a fitted clusterer such as `KMeans`, set
+`model.set_score_request(sample_weight="validation_weight")` before wrapping
+it. Use `frozen.score(X, sample_weight=weights)` for direct scoring. A pipeline
+ending in the frozen clusterer accepts
+`pipe.score(X, metadata={"validation_weight": weights})`. The pipeline resolves
+the alias through `get_score_request()`, and the wrapper forwards the resolved
+weights to the fitted clusterer. Both the request and weighted scoring work
+through clones and nested frozen wrappers.
 
 For incremental classifiers such as `GaussianNB`, configure
 `model.set_partial_fit_request(classes="batch_classes", sample_weight="batch_weights")`

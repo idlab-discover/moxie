@@ -7,6 +7,7 @@ import numpy as np
 from sklearn import config_context
 from sklearn.cluster import BisectingKMeans, KMeans, MiniBatchKMeans
 from sklearn.exceptions import UnsetMetadataPassedError
+from sklearn.frozen import FrozenEstimator
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.utils.metadata_routing import process_routing
@@ -35,6 +36,7 @@ def main(binary):
         StandardScaler: "sklearn/preprocessing/_data.py",
         KMeans: "sklearn/cluster/_kmeans.py",
         BisectingKMeans: "sklearn/cluster/_bisect_k_means.py",
+        FrozenEstimator: "sklearn/frozen/_frozen.py",
     }
     sources[process_routing] = "sklearn/utils/_metadata_requests.py"
     io.verify_reference([*sources.values(), "sklearn/cluster/_k_means_lloyd.pyx"])
@@ -49,7 +51,7 @@ def main(binary):
         for model in ("kmeans", "minibatch", "bisecting")
         for route in ("", "_routed")
         for dtype in ("f32", "f64")
-    }
+    } | {"frozen_kmeans_f32", "frozen_kmeans_f64"}
     with config_context(enable_metadata_routing=False):
         # Both implementations learn the same two centers on repeated points.
         # Float32 scaling and reduction round differently across implementations.
@@ -58,6 +60,24 @@ def main(binary):
             query = np.array([[3, -2], [4, 4], [8, 7]], dtype=dtype)
             weights = np.array([-1, 1, -1, 2, -1, 4], dtype=dtype)[1::2]
             init = np.array([[-1, -1], [1, 1]], dtype=dtype)
+            scaler = StandardScaler().fit(X)
+            clusterer = KMeans(2, init=init, n_init=1).fit(scaler.transform(X))
+            frozen = FrozenEstimator(FrozenEstimator(clusterer))
+            pipe = make_pipeline(StandardScaler(), frozen).fit(X)
+            result = actual[f"frozen_kmeans_{suffix}"]
+            error = io.close(
+                result["ordinary"], pipe.score(query), 0, atol, "frozen KMeans score"
+            )
+            with config_context(enable_metadata_routing=True):
+                clusterer.set_score_request(sample_weight="validation_weight")
+                error = max(
+                    error,
+                    io.close(
+                        result["weighted"], score_with_alias(pipe, query, weights),
+                        0, atol, "frozen KMeans routed score",
+                    ),
+                )
+            print(f"PASS: frozen KMeans {suffix} pipeline scores, maximum error {error:.3g}")
             cases = {
                 "kmeans": make_pipeline(
                     StandardScaler(),

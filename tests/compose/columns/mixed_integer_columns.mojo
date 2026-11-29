@@ -256,6 +256,12 @@ def check_training_copy[dtype: DType]() raises:
         flags["final_copy"] = left
         result.add("pipeline_positional" + suffix, positional_pipeline.fit_transform(X, metadata=flags))
         result.add("pipeline_named" + suffix, table_pipeline.fit_transform(named, metadata=flags))
+        result.add("joint_pipeline_positional" + suffix, positional_pipeline.fit_transform(
+            X, metadata=weight_metadata, copy_metadata=flags,
+        ))
+        result.add("joint_pipeline_named" + suffix, table_pipeline.fit_transform(
+            named, metadata=weight_metadata, copy_metadata=flags,
+        ))
         _ = table_pipeline.fit(named, metadata={"left_copy": left, "right_copy": not left})
         result.add("pipeline_named_after_fit" + suffix, table_pipeline.transform(named))
     assert_equal(backing.unsafe_get(4), input_before.unsafe_get(4))
@@ -522,6 +528,24 @@ def main() raises:
     with assert_raises(contains="unexpected metadata keys"):
         _ = pipeline.fit_transform(train, metadata={"other": sample_weight.copy()})
     assert_false(pipeline.__sklearn_is_fitted__())
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipeline.fit_transform(train, metadata=pipeline_metadata, copy_metadata={"extra": False})
+    assert_false(pipeline.transformer.__sklearn_is_fitted__())
+    assert_false(pipeline.estimator.__sklearn_is_fitted__())
+    result.add("joint_pipeline_fit", pipeline.fit_transform(
+        train, metadata=pipeline_metadata, copy_metadata=joint_copy,
+    ))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipeline.fit_transform(
+            train, metadata={"other": sample_weight.copy()}, copy_metadata=joint_copy,
+        )
+    result.add("joint_pipeline_after_invalid_refit", pipeline.transform(test))
+    result.add("joint_pipeline_no_copy", pipeline.fit_transform(
+        train, metadata=pipeline_metadata, copy_metadata={},
+    ))
+    result.add("joint_pipeline_no_weights", pipeline.fit_transform(
+        train, metadata={}, copy_metadata=joint_copy,
+    ))
     result.add("weighted_pipeline_fit", pipeline.fit_transform(train, metadata=pipeline_metadata))
     result.add("weighted_pipeline_transform", pipeline.transform(test))
     _ = pipeline.fit(train, metadata=pipeline_metadata)

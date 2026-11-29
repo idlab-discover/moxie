@@ -181,6 +181,9 @@ checks the mean and standard deviation of the training scores. After
 refitting, `search.score` reports negative BIC on the held-out rows in the
 refitted scaler's feature space. `search.score_samples` returns the refitted
 pipeline's per-row log likelihoods.
+The same BIC grid runs in Float32 and Float64. Search score tables use Float64
+for either input dtype. The refitted Float32 pipeline returns Float32
+probabilities and per-row log likelihoods.
 
 The same shared adapter tunes `BayesianGaussianMixture` by held-out mean log
 likelihood. A `Variant[Float64, String]` grid carries the concentration and

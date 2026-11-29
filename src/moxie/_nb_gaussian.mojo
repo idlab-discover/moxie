@@ -6,7 +6,7 @@ from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import FitScoreMetadataRequest, SampleWeightRequest, SampleWeightUpdate
 from moxie._naive_bayes_common import NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names
 from moxie._naive_bayes_common import _scalar_weights
-from moxie.base import WeightedIncrementalClassifier, WeightedSupervisedEstimator
+from moxie.base import ClassifierClasses, WeightedIncrementalClassifier, WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie._naive_bayes_common import NaiveBayesClassifier, _Matrix, _check_prior, _log
 from moxie._naive_bayes_dense import (
@@ -104,7 +104,7 @@ struct GaussianNBParams(Copyable, Movable):
 
 struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
-    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
 ):
     """Gaussian classifier; the compile-time domain selects the target type."""
     comptime Array = NDArray[Self.dtype]
@@ -215,6 +215,11 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
+
+    def get_classes(self) raises -> Self.Target:
+        """Return an owned copy of the fitted labels in probability-column order."""
+        check_is_fitted(self)
+        return self.classes_.copy()
 
     def fit[
         origin: MutOrigin,

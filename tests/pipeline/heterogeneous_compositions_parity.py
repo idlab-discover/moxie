@@ -36,7 +36,8 @@ def check_tree_and_gaussian():
     query = np.column_stack((2 * i + 0.5, 12 + (5 * i) % 11))
     expected = np.where(i % 2 == 0, 7, -2)
     binary = ROOT / "builds/tests/pipeline/test_heterogeneous_compositions"
-    actual = io.parse_results(io.run(ROOT, binary, capture=True).stdout)
+    output = io.run(ROOT, binary, capture=True).stdout
+    actual = io.parse_results(output)
     assert set(actual) == {"tree", "gaussian"}
 
     for name, estimator, dtype, params, tolerance in (
@@ -59,6 +60,18 @@ def check_tree_and_gaussian():
                                0, tolerance, f"{name} refit probabilities")
         print(f"PASS: {name} classes, predictions and score exact; "
               f"max probability error {max(error, refit_error):.3g}", flush=True)
+
+    nested = make_pipeline(StandardScaler(), make_pipeline(StandardScaler(), GaussianNB()))
+    string_classes = {
+        line.split()[0]: line.split()[1:]
+        for line in output.splitlines()
+        if line.startswith("gaussian_string_")
+    }
+    nested.fit(X, np.where(group == 0, "zebra", "ant"))
+    np.testing.assert_array_equal(string_classes["gaussian_string_classes"], nested.classes_)
+    nested.fit(X, np.where(group == 0, "bee", "yak"))
+    np.testing.assert_array_equal(string_classes["gaussian_string_refit"], nested.classes_)
+    print("PASS: nested GaussianNB string classes and refit class order exact", flush=True)
 
 
 if __name__ == "__main__":

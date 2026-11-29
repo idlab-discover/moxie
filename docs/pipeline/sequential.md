@@ -299,6 +299,12 @@ all three SVM classifiers exactly.
 LogisticRegression probability columns use `1e-12` absolute tolerance for
 solver rounding.
 
+With GaussianNB, `pipe.classes_()` preserves the chosen label domain,
+including numeric arrays, `StringTarget` and the default `List[Int]`.
+The [heterogeneous parity check](../../tests/pipeline/heterogeneous_compositions_parity.py)
+compares numeric classes and their probability columns in a two-step pipeline,
+and checks string class order before and after refitting a nested pipeline.
+
 ## Decision values
 
 `pipe.decision_function(X)` is available when the final estimator implements

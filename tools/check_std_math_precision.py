@@ -17,11 +17,8 @@ IMPORT = re.compile(
 # operation and validates the affected numerical behavior.
 EXISTING_IMPORTS = {
     "families/cluster/algorithms/kmeans/src/moxie/cluster/_kmeans.mojo": {"log"},
-    "families/svm/algorithms/c_svm/src/moxie/svm/_c_svm.mojo": {"log"},
-    "families/svm/algorithms/nu_svm/src/moxie/svm/_nu_svm.mojo": {"log"},
     "families/svm/algorithms/one_class/src/moxie/svm/_one_class.mojo": {"log"},
     "families/svm/shared/liblinear/src/moxie/svm/_liblinear.mojo": {"exp", "log"},
-    "families/svm/shared/libsvm/src/moxie/svm/_libsvm.mojo": {"exp", "log"},
     "src/moxie/preprocessing/_scalers.mojo": {"log"},
 }
 

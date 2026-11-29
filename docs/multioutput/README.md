@@ -47,6 +47,10 @@ including stratified classifier responses and missing classes in forest and
 tree folds. Build `test_int32_chain_cv` and run
 `python tests/multioutput/parity.py --int32-chain-cv` to compare predictions,
 probabilities, and out-of-fold features for Int32 targets exactly.
+Build `test_chain_cv_warnings` and run
+`python tests/multioutput/parity.py --chain-cv-warnings` to compare warning
+categories, messages and order exactly for built-in stratified and
+unstratified chain CV.
 Mixed-dtype parity covers Float32 input with Float64 augmentation
 using Ridge and RidgeClassifier, with the same 1e-12 tolerance as the other
 Float64 Ridge cases. Fit metadata parity covers standard-name regression

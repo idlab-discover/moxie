@@ -5,6 +5,7 @@ from max.algorithm import parallelize
 import numojo as nm
 
 from moxie.base import BaseEstimator, clone
+from moxie.warnings import FitWarning
 
 
 def validate_targets[dtype: DType](y: nm.NDArray[dtype], rows: Int) raises:
@@ -167,3 +168,10 @@ trait ChainResponses(Movable):
     def cross_val_response(self, estimator: Self.Estimator, X: Self.Input,
                           y: Self.Target, method: String) raises -> Self.Response:
         ...
+
+    def cross_val_response_with_warnings(
+        self, estimator: Self.Estimator, X: Self.Input, y: Self.Target,
+        method: String, mut warnings: List[FitWarning],
+    ) raises -> Self.Response:
+        """Return the response and optionally append diagnostics for the fit."""
+        return self.cross_val_response(estimator, X, y, method)

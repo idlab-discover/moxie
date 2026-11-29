@@ -14,7 +14,7 @@ REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
            nested_fit_metadata=False, fit_params=False, partial_fit_params=False,
            probability_availability=False, boolean_targets=False, strided_responses=False,
-           strided_fit_weights=False, int32_chain_cv=False):
+           strided_fit_weights=False, int32_chain_cv=False, chain_cv_warnings=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -155,6 +155,25 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         ).fit(X, y)
         expected['cv_decision_features'] = chain.estimators_[1].X_[:, 1].tolist()
         print(json.dumps(expected))
+        return
+    if chain_cv_warnings:
+        import warnings
+        from sklearn.naive_bayes import GaussianNB
+
+        X = np.arange(8, dtype=np.float64).reshape(-1, 1)
+        y = np.column_stack((X[:, 0] != 0, X[:, 0] >= 4)).astype(np.int64)
+        result = []
+        for key, cv in [('integer', 2), ('stratified', StratifiedKFold(2)), ('plain', KFold(2))]:
+            chain = module.ClassifierChain(GaussianNB(), chain_method='predict_proba', cv=cv)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter('always')
+                chain.fit(X, y)
+            result.extend(f'{key} {warning.category.__name__} {warning.message}' for warning in caught)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            module.RegressorChain(DummyRegressor(), cv=StratifiedKFold(2)).fit(X, y.astype(np.float64))
+        result.extend(f'regression {warning.category.__name__} {warning.message}' for warning in caught)
+        print(json.dumps(result))
         return
     if boolean_targets:
         from sklearn.naive_bayes import GaussianNB
@@ -1258,12 +1277,24 @@ if __name__ == '__main__':
             strided_responses='--strided-responses' in sys.argv,
             strided_fit_weights='--strided-fit-weights' in sys.argv,
             int32_chain_cv='--int32-chain-cv' in sys.argv,
+            chain_cv_warnings='--chain-cv-warnings' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
+        if '--chain-cv-warnings' in sys.argv:
+            reference = json.loads(subprocess.check_output(
+                command + ['--chain-cv-warnings'], env=env, text=True,
+            ))
+            output = subprocess.check_output(
+                [str(ROOT / 'builds/tests/multioutput/test_chain_cv_warnings')], env=env, text=True,
+            )
+            actual = output.splitlines()
+            assert actual == reference, (actual, reference)
+            print(f'PASS: {len(reference)} exact sklearn chain CV warnings')
+            sys.exit(0)
         if '--strided-responses' in sys.argv:
             reference = json.loads(subprocess.check_output(
                 command + ['--strided-responses'], env=env, text=True,

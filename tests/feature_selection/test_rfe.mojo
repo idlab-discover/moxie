@@ -2,9 +2,10 @@ import numojo as nm
 from moxie._feature_metadata import FeatureNamesOut
 from std.testing import assert_equal, assert_true, assert_false, assert_raises, assert_almost_equal
 from std.math import nan, inf
-from moxie.base import clone, Predictor, SupervisedScorer, RegressorMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
+from moxie.base import ClassifierClasses, clone, Predictor, SupervisedScorer, RegressorMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
 from moxie.linear_model import Lasso, ElasticNet
 from moxie.feature_selection import RFE, FeatureCount, LassoImportance, ElasticNetImportance, SelectorMixin, SelectionState, SelectionEstimator, SelectionClassLabels
+from moxie.feature_selection import DecisionTreeClassifierImportance
 
 @fieldwise_init
 struct MaskSelector[dt: DType](SelectorMixin, Copyable, Movable):
@@ -272,6 +273,9 @@ struct RoutingProbe[capabilities: Bool](
 
 
 def routing() raises:
+    comptime StringTree = DecisionTreeClassifierImportance[string_labels=True]
+    comptime assert not conforms_to(RFE[StringTree], ClassifierClasses)
+    comptime assert not conforms_to(RFE[LassoImportance[]], ClassifierClasses)
     comptime assert not conforms_to(RFE[RoutingProbe[False]], Predictor)
     comptime assert conforms_to(RFE[RoutingProbe[True]], LogProbabilityPredictor)
     comptime assert conforms_to(RFE[RoutingProbe[True]], DecisionFunction)

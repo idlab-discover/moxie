@@ -19,7 +19,7 @@ import parity_io as oracle
 HEADER = """\
 import numojo as nm
 from std.testing import assert_equal, assert_raises
-from moxie.base import ProbabilityAvailability, clone
+from moxie.base import ClassifierClasses, ProbabilityAvailability, clone
 from moxie.feature_selection import (
     DenseFeatureImportance, DenseSupervisedCV, FeatureCount, RFE, RFECV, SVCImportance,
     SelectFromModel, SequentialCV,
@@ -141,6 +141,9 @@ def fixture(dtype, labels, selector_type, svc, typed_coefficients):
             add("    _ = nonlinear.selection_importances()")
     else:
         add("comptime assert conforms_to(type_of(selector), ProbabilityAvailability)")
+        add("comptime assert conforms_to(type_of(selector), ClassifierClasses)")
+        add('with assert_raises(contains="NotFittedError"):')
+        add("    _ = selector.get_classes()")
         exact("selector.has_predict_proba()", True)
     target = "y.copy()" if name == "SelectFromModel" else "y"
     add(f'_ = selector.fit(X, {target}{", sample_weight=weights" if weighted else ""})')
@@ -163,6 +166,8 @@ def fixture(dtype, labels, selector_type, svc, typed_coefficients):
         numbers.append(reference.threshold_)
     else:
         exact("selector.ranking_()", reference.ranking_)
+        exact("selector.get_classes()", reference.classes_)
+        exact("selector.classes_()", reference.classes_)
     if name == "RFECV":
         add("var results = selector.cv_results_()")
         for key, values in reference.cv_results_.items():

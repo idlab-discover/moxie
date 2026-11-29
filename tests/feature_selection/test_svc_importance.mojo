@@ -1,14 +1,17 @@
 """Lifecycle and capability contracts for native linear-kernel SVC selectors."""
 import numojo as nm
-from moxie.base import DecisionFunction, LogProbabilityPredictor, clone
+from moxie.base import ClassifierClasses, DecisionFunction, LogProbabilityPredictor, clone
 from moxie.feature_selection import (
     DenseSupervisedCV,
     RFE,
     RFECV,
     SVCImportance,
     SelectFromModel,
+    SequentialCV,
 )
 from moxie.svm import SVC
+from moxie.pipeline import Pipeline
+from moxie.preprocessing import MinMaxScaler
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 
@@ -90,4 +93,21 @@ def main() raises:
     _ = model.fit(X, replacement)
     assert_equal(model.classes_(), ["b", "c"])
     assert_equal(snapshot.classes_(), ["z", "é"])
+
+    var pipe = Pipeline(
+        MinMaxScaler[DType.float32](), RFECV[CV](clone(model), cv=SequentialCV(2)),
+    )
+    comptime assert conforms_to(type_of(pipe), ClassifierClasses)
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.get_classes()
+    _ = pipe.fit(X, y)
+    var ordered = pipe.get_classes()
+    assert_equal(ordered, ["z", "é"])
+    ordered[0] = "changed"
+    assert_equal(pipe.classes_(), ["z", "é"])
+    var unfitted = clone(pipe)
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.get_classes()
+    _ = pipe.fit(X, replacement)
+    assert_equal(pipe.get_classes(), ["b", "c"])
     print("PASS SVCImportance contracts")

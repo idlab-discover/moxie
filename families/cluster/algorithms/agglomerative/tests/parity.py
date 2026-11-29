@@ -86,6 +86,23 @@ def main():
                         np.testing.assert_allclose(out['INVERSE'],expected.inverse_transform(transformed).ravel(),atol=tol,rtol=tol,err_msg=context)
                         np.testing.assert_array_equal(out['COUNT'],[expected.n_clusters_,data.shape[1],1,data.shape[1]],err_msg=context)
                         reports.append(context)
+        for name, data in cases:
+            for k in sorted({1, 2, data.shape[1]}):
+                def edge_pool(values, axis):
+                    assert axis == 1 and values.dtype == dtype
+                    return 3 * values[:, 0] - values[:, -1]
+
+                expected = oracle['FeatureAgglomeration'](
+                    k, pooling_func=edge_pool, compute_distances=True,
+                ).fit(data)
+                out = run(dtype, 'feature_edges', data, 'ward', 'euclidean', k)
+                transformed = expected.transform(data)
+                np.testing.assert_array_equal(out['LABEL'], expected.labels_)
+                np.testing.assert_array_equal(out['TRANSFORM'].reshape(transformed.shape), transformed)
+                np.testing.assert_array_equal(
+                    out['INVERSE'].reshape(data.shape), expected.inverse_transform(transformed),
+                )
+                reports.append(f'{dtype.__name__}/{name}/feature/custom-pool/{k}')
         for linkage in ['single','complete','average']:
             data=np.array([[np.nan,2,7],[np.inf,np.nan,5],[-np.inf,99,np.nan]],dtype=dtype)
             expected=oracle['linkage_tree'](data,linkage=linkage,affinity='precomputed',return_distance=True)
@@ -108,7 +125,7 @@ def main():
             run(np.float64,'tree',x,'complete','cosine',expect_error=True)
         else:raise AssertionError('Expected nonfinite cosine distance rejection')
         reports.append(f'float64/cosine-magnitude-rejection/{magnitude}')
-    report=dict(revision=REV,source_hashes=hashes,cases=reports,numpy=np.__version__,scipy=scipy.__version__,python=sys.version,platform=platform.platform(),seed=731,threads=1,flags=['-O3','--fp-mode=contract=off'],tolerance='2e-12 distances and Float64 mean outputs; exact children, labels, shapes and counts',oracle='Pinned sklearn Python and Cython MST/union-find/descendant bodies; Cython distance ABI adapted to SciPy cdist; original SciPy linkage for other paths',assembly_receipt=json.loads(RECEIPT.read_text()))
+    report=dict(revision=REV,source_hashes=hashes,cases=reports,numpy=np.__version__,scipy=scipy.__version__,python=sys.version,platform=platform.platform(),seed=731,threads=1,flags=['-O3','--fp-mode=contract=off'],tolerance='2e-12 distances and Float64 mean outputs; exact custom pools, children, labels, shapes and counts',oracle='Pinned sklearn Python and Cython MST/union-find/descendant bodies; Cython distance ABI adapted to SciPy cdist; original SciPy linkage for other paths',assembly_receipt=json.loads(RECEIPT.read_text()))
     (FAMILY/'builds/agglomerative-parity.json').write_text(json.dumps(report,indent=2)+'\n')
     print(f'PASS: {len(reports)} agglomerative differential configurations')
 

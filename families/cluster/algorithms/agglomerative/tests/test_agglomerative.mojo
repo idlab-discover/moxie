@@ -1,7 +1,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone, UnsupervisedEstimator, FitTransformer
-from moxie.cluster import AgglomerativeClustering, FeatureAgglomeration, ward_tree, linkage_tree, Clusterer
+from moxie.cluster import AgglomerativeClustering, FeatureAgglomeration, FeaturePooling, ward_tree, linkage_tree, Clusterer
 from moxie.cluster._agglomerative import FullTree
 
 
@@ -176,7 +176,53 @@ def check[dtype: DType]() raises:
     assert_equal(features.labels_.size, 3)
 
 
+@fieldwise_init
+struct FirstFeature(FeaturePooling):
+    var shift: Float64
+
+    def pool[dtype: DType](self, values: Span[Scalar[dtype], _]) raises -> Float64:
+        if self.shift < 0:
+            raise Error("test pooling error")
+        return Float64(values[0]) + self.shift
+
+
+def check_custom_pooling[dtype: DType]() raises:
+    var backing = nm.zeros[dtype](nm.Shape(2, 3))
+    for i in range(backing.size):
+        backing.unsafe_set(i, Scalar[dtype](i))
+    var x = backing.view_with_layout(nm.Shape(2, 3), nm.Strides(3, -1), 2)
+    var model = FeatureAgglomeration[dtype, FirstFeature](1, native_pooling=FirstFeature(2))
+    with assert_raises():
+        _ = model.transform(x)
+    var pooled = transform_dispatch(model, x, Optional[nm.NDArray[dtype]](None))
+    assert_equal(pooled.item(0, 0), 4.0)
+    assert_equal(pooled.item(1, 0), 7.0)
+    assert_equal(model.inverse_transform(pooled).item(1, 2), 7.0)
+    assert_equal(model.get_feature_names_out()[0], "featureagglomeration0")
+
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.fit_transform(x).item(0, 0), 4.0)
+    var params = model.get_params()
+    params.native_pooling = FirstFeature(5)
+    _ = model.set_params(params)
+    assert_equal(model.transform(x).item(0, 0), 7.0)
+    assert_equal(fresh.transform(x).item(0, 0), 4.0)
+    _ = model.set_params(native_pooling=Optional[FirstFeature](FirstFeature(-1)))
+    with assert_raises():
+        _ = model.transform(x)
+    _ = model.set_params(native_pooling=Optional[FirstFeature](None))
+    assert_equal(model.transform(x).item(0, 0), 1.0)
+    _ = model.set_params(n_clusters=Optional[Int](3), native_pooling=Optional[FirstFeature](FirstFeature(1))).fit(x)
+    var singleton_pools = model.transform(x)
+    assert_equal(singleton_pools.shape[1], 3)
+    for column in range(3):
+        var cluster = Int(model.labels_.item(column))
+        assert_equal(singleton_pools.item(0, cluster), Float64(x.item(0, column)) + 1)
+
 def main() raises:
+    check_custom_pooling[DType.float32]()
+    check_custom_pooling[DType.float64]()
     check[DType.float32]()
     check[DType.float64]()
     var cosine_overflow = nm.full[DType.float64](nm.Shape(2,2), 1e200)

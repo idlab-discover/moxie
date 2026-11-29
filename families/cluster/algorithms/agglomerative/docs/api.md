@@ -43,9 +43,8 @@ the upper triangle. Other metrics raise a clear error.
 Constructor defaults match sklearn: `n_clusters=2`, `metric="euclidean"`,
 `memory=None`, `connectivity=None`, `compute_full_tree="auto"`, `linkage="ward"`,
 `distance_threshold=None`, and `compute_distances=False`. FeatureAgglomeration
-adds `pooling_func="mean"`, the native spelling of `np.mean`. Only default mean
-pooling is currently supported; other pooling functions raise. Python metric
-and pooling callables are not accepted by these statically typed signatures.
+adds `pooling_func="mean"`, the native spelling of `np.mean`. For custom
+pooling, pass a typed `native_pooling` strategy as described below.
 `FullTree` (from `moxie.cluster._agglomerative`) represents `"auto"`, `True`, or
 `False` and supports implicit conversion in the constructor. Use
 `FullTree(False)` when setting an optional keyword parameter.
@@ -74,14 +73,55 @@ prediction method for unseen samples. FeatureAgglomeration has no `fit_predict`.
 ## Feature transformation
 
 FeatureAgglomeration fits the transposed input and assigns one label per feature.
-`transform` and `fit_transform` return `(n_samples,n_clusters)` Float64 means,
-including for Float32 input, matching sklearn's `bincount` mean path.
+`transform` and `fit_transform` return a `(n_samples,n_clusters)` Float64
+array. Default mean pooling matches sklearn's `bincount` mean path, including
+for Float32 input.
 `inverse_transform` broadcasts each cluster value to its member features; it
 accepts rank 1 or 2 and preserves the supplied value dtype. This reconstructs
 pooled features, not the original unpooled values. With a Float32 estimator,
 cast reconstructed Float64 data back to Float32 before calling `transform` again.
 `get_feature_names_out` returns `featureagglomeration0`, etc.; optional input
 names must match the fitted feature count. Arrays carry no input feature names.
+
+### Custom pooling
+
+Implement `FeaturePooling` and use its type as the second estimator parameter.
+
+```mojo
+from moxie.cluster import FeatureAgglomeration, FeaturePooling
+
+struct RangePooling(FeaturePooling):
+    def __init__(out self):
+        pass
+
+    def pool[dtype: DType](self, values: Span[Scalar[dtype], _]) -> Float64:
+        var low = values[0]
+        var high = values[0]
+        for value in values:
+            if value < low:
+                low = value
+            if value > high:
+                high = value
+        return Float64(high - low)
+
+var features = FeatureAgglomeration[DType.float64, RangePooling](
+    n_clusters=2, native_pooling=RangePooling(),
+)
+```
+
+Mojo calls the strategy for each sample and cluster with a borrowed, nonempty
+span in original feature order and input dtype. This is the row-wise equivalent
+of applying a sklearn callable on each group's columns with `axis=1`.
+Strategies can hold copyable configuration and raise errors. The scalar return
+type keeps the transformer's output Float64 for both input dtypes. Python
+callable return dtypes and reducers that depend on other rows have no equivalent
+in this interface.
+
+The strategy is copied by `get_params` and clone. Replace it with another
+instance of the same type using `set_params(native_pooling=Optional[RangePooling](RangePooling()))`
+or clear it with `set_params(native_pooling=Optional[RangePooling](None))` to
+restore mean pooling. Pooling changes apply to the next transform using the
+existing fitted labels. A different strategy type requires a new estimator.
 
 ## Tree helpers
 
@@ -129,8 +169,11 @@ Children, labels, shapes, and counts compare exactly. Float64 linkage distances
 and pooled means use `rtol=atol=2e-12`, allowing scalar evaluation-order rounding
 on the tested bounded inputs. Tests cover ties, duplicates, identical inputs,
 metric aliases, precomputed distances, both dtypes, all cluster counts selected
-by the suite, thresholds, helper outputs, and feature reconstruction. Native
-contracts additionally cover negative strides, invalid input, optional outputs,
+by the suite, thresholds, helper outputs, and feature reconstruction. A custom
+order-sensitive reducer matches the pinned sklearn callable exactly after
+widening its output to Float64. Native contracts cover custom pooling on
+negative strides, strategy errors and replacement after fit, as well as invalid
+input, optional outputs,
 clone/copy ownership, fluent generic dispatch, parameter updates, refits, and
 unfitted transform errors. Both isolated consumers import and execute all four
 exports. Compile-failure tests check the absence of sample prediction and

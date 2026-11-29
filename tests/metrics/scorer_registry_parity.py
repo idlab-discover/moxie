@@ -10,7 +10,7 @@ from sklearn import config_context
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import get_scorer, get_scorer_names
+from sklearn.metrics import get_scorer, get_scorer_names, hamming_loss, zero_one_loss
 from sklearn.model_selection import KFold, cross_val_score, cross_validate
 
 from parity import REVISION, compare, native_output, verify_oracle
@@ -370,6 +370,40 @@ def partition_cv_scores():
     return {f"cv_partition_{name}": result[f"test_{name}"] for name in PARTITION_NAMES}
 
 
+def boolean_scores():
+    truth = np.array([True, True, False, False, False, False])[::-1]
+    prediction = FixedPrediction(np.array([False, True, False, False, False, True]))
+    weights = np.array([1.0, 4.0, 2.0, 3.0, 5.0, 2.0])
+    names = (
+        "accuracy", "balanced_accuracy", "f1", "precision", "recall", "jaccard",
+        "matthews_corrcoef", "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
+    )
+    scores = {}
+    for name in names:
+        scorer = get_scorer(name)
+        if name in LIKELIHOOD_NAMES:
+            score = scorer(prediction, None, truth)
+        else:
+            score = scorer(prediction, None, truth, sample_weight=weights)
+        scores["bool_" + name] = [score]
+    indicators = np.array([[True, False], [False, True], [True, True], [False, True]])
+    predicted = np.array([[True, True], [False, True], [True, False], [False, False]])
+    model = FixedPrediction(predicted)
+    for name in ("accuracy", "f1_samples", "precision_micro", "recall_weighted", "jaccard_samples"):
+        scores["bool_multilabel_" + name] = [
+            get_scorer(name)(model, None, indicators, sample_weight=weights[:4])
+        ]
+    for loss in (hamming_loss, zero_one_loss):
+        scores["bool_multilabel_" + loss.__name__] = [
+            loss(indicators, predicted, sample_weight=weights[:4])
+        ]
+    with np.testing.assert_raises(ValueError):
+        get_scorer("f1")(model, None, indicators)
+    with np.testing.assert_raises(ValueError):
+        get_scorer("accuracy")(prediction, None, np.array([True]))
+    return scores
+
+
 def check_existing_aliases(executable):
     result = subprocess.run([executable.resolve()], text=True, capture_output=True, check=True)
     truth = [0, 1, 2, 0, 2, 1]
@@ -390,6 +424,15 @@ def check_existing_aliases(executable):
             for name in names
             for representation in representations
         }
+        bool_truth = np.array([False, True, False, False, True, True])
+        bool_model = FixedPrediction(np.array([True, True, False, False, False, True]))
+        expected.update({
+            f"bool_{storage}_{name}": [
+                get_scorer(name)(bool_model, None, bool_truth, sample_weight=weights)
+            ]
+            for storage in ("list", "array")
+            for name in names
+        })
     np.testing.assert_equal(
         [line.partition(":")[0] for line in result.stderr.splitlines()],
         [warning.category.__name__ for warning in recorded],
@@ -427,7 +470,7 @@ def main():
     scores = {key: value for key, value in actual.items() if not key.startswith("name_")}
     expected = (
         named_scores(expected_names) | probability_scores() | roc_auc_scores()
-        | decision_scores | partition_scores()
+        | decision_scores | partition_scores() | boolean_scores()
     )
     expected["int64_neg_mean_squared_error"] = [
         get_scorer("neg_mean_squared_error")(
@@ -456,7 +499,7 @@ def main():
         f"{sum(map(len, cv.values()))} weighted CV scores, "
         f"{sum(map(len, likelihood_cv.values()))} unweighted likelihood-ratio CV scores, "
         f"{sum(map(len, partition_cv.values()))} unweighted partition CV scores, "
-        f"{42 + 3 * len(PARTITION_NAMES)} shared error cases, "
+        f"{44 + 3 * len(PARTITION_NAMES)} shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

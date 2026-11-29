@@ -67,7 +67,7 @@ def oracle():
 DRIVER = """import numojo as nm
 from moxie.impute import IterativeBound, IterativeImputer
 from moxie.impute._plumbing import MissingValue
-from moxie._random import seed_global_random_state
+from moxie._random import RandomState, seed_global_random_state
 from moxie.linear_model import BayesianRidge
 
 @no_inline
@@ -77,18 +77,27 @@ def emit[dtype: DType](X: nm.NDArray[dtype]) raises:
         print(Float64(X.unsafe_get(i)))
 
 @no_inline
+def rng_probe(var state: RandomState) -> Tuple[Int, UInt32]:
+    return (state.state_position(), state.next_uint32())
+
+@no_inline
 def report[dtype: DType](
     name: String, model: IterativeImputer[dtype],
     fitted: nm.NDArray[dtype], transformed: nm.NDArray[dtype],
     second: Optional[nm.NDArray[dtype]],
+    first_replay_state: Tuple[Int, UInt32],
 ) raises:
     print(name)
     emit(fitted)
     emit(transformed)
     if second:
         emit(second.value())
-    var fitted_state = model.random_state_.value().copy()
-    print(fitted_state.next_uint32())
+    var fitted_state = rng_probe(model.random_state_.value().copy())
+    print(fitted_state[0], fitted_state[1])
+    print(first_replay_state[0], first_replay_state[1])
+    if second:
+        var replay_state = rng_probe(model.get_random_state())
+        print(replay_state[0], replay_state[1])
     print(model.n_iter_, model.n_features_in_, model.n_features_with_missing_)
     for feature_name in model.get_feature_names_out():
         print(feature_name)
@@ -279,6 +288,13 @@ def replay_events(lines):
     return events
 
 
+def rng_probe(source):
+    snapshot = np.random.RandomState()
+    state = source.get_state()
+    snapshot.set_state(state)
+    return state[2], snapshot.randint(2**32, dtype="uint32")
+
+
 def main():
     iterative, bayesian = oracle()
     expected = {}
@@ -309,16 +325,17 @@ def main():
                 fitted = reference.fit_transform(X)
             if repeat:
                 fitted = reference.fit_transform(X)
-            fitted_rng = np.random.RandomState()
-            fitted_rng.set_state(reference.random_state_.get_state())
-            next_word = fitted_rng.randint(2**32, dtype="uint32")
+            rng_states = [rng_probe(reference.random_state_)]
             log = StringIO()
             with redirect_stdout(log):
                 transformed = reference.transform(Z)
+            rng_states.append(rng_probe(reference.random_state_))
             second = reference.transform(Z) if posterior else None
+            if posterior:
+                rng_states.append(rng_probe(reference.random_state_))
             assert fitted.dtype.name == transformed.dtype.name == dtype, name
             expected[name] = (
-                reference, fitted, transformed, second, next_word,
+                reference, fitted, transformed, second, rng_states,
                 replay_events(log.getvalue().splitlines()),
             )
             function = f"case_{len(calls)}"
@@ -340,9 +357,14 @@ def main():
             definitions += [
                 f'    print("replay {name}")',
                 "    var transformed = model.transform(Z)",
+                "    var first_replay_state = rng_probe(model.get_random_state())",
             ]
             second_expr = "model.transform(Z)" if posterior else "None"
-            definitions += [f'    report[DType.{dtype}]("{name}", model, fitted, transformed, {second_expr})', ""]
+            definitions += [
+                f'    report[DType.{dtype}]("{name}", model, fitted, transformed, '
+                f"{second_expr}, first_replay_state)",
+                "",
+            ]
             calls.append(f"    {function}()")
 
     build = FAMILY / "builds" / "iterative"
@@ -361,7 +383,7 @@ def main():
     )
     records = iter(output.splitlines())
     worst = {"float64": 0.0, "float32": 0.0}
-    for name, (model, fitted, transformed, second, next_word, events) in expected.items():
+    for name, (model, fitted, transformed, second, rng_states, events) in expected.items():
         line = next(records)
         while line.startswith("[IterativeImputer]"):
             line = next(records)
@@ -383,7 +405,9 @@ def main():
             observed = np.array([float(next(records)) for _ in range(want.size)]).reshape(shape)
             np.testing.assert_allclose(observed, want, rtol=tolerance, atol=tolerance, err_msg=name)
             worst[dtype] = max(worst[dtype], np.max(np.abs(observed - want), initial=0))
-        assert int(next(records)) == next_word, name
+        for state in rng_states:
+            observed_state = tuple(map(int, next(records).split()))
+            assert observed_state == state, (name, observed_state, state)
         counts = tuple(map(int, next(records).split()))
         assert counts == (model.n_iter_, model.n_features_in_,
                           getattr(model, "n_features_with_missing_", 0)), (name, counts)

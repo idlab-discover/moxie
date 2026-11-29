@@ -444,6 +444,17 @@ struct IterativeImputer[
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ != 0
 
+    def get_random_state(self) raises -> RandomState:
+        """Return an independent snapshot of the fitted generator's current state."""
+        if not self.__sklearn_is_fitted__():
+            raise Error("NotFittedError: IterativeImputer")
+        if not self._params.random_state:
+            var stream = check_random_state()
+            return stream[].copy()
+        if self._posterior_stream:
+            return self._posterior_stream.value().snapshot()
+        return self.random_state_.value().copy()
+
     def _validate_params(self) raises:
         comptime if Self.R != BayesianRidge[Self.dtype] and not conforms_to(
             Self.R, IterativePosteriorRegressor,

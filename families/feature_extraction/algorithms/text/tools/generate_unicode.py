@@ -122,6 +122,8 @@ def main():
         "REGEX_WIDE_RANGE_CASES": regex_wide_range_cases(),
         "ACCENT_OFFSETS": accent_offsets,
         "ACCENT_CHARACTERS": accent_characters,
+        "IDENTIFIER_START_RANGES": ranges(lambda cp: chr(cp).isidentifier()),
+        "IDENTIFIER_CONTINUE_RANGES": ranges(lambda cp: ("_" + chr(cp)).isidentifier()),
     }
     target = Path(__file__).resolve().parents[1] / "src/moxie/feature_extraction/_unicode_data.mojo"
     target.write_text(

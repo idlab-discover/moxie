@@ -9,7 +9,7 @@
 | ElasticNet, ElasticNetParams, Lasso, LassoParams, enet_path, lasso_path, CoordinatePathResult | [Coordinate estimators](../algorithms/elastic_net/docs/api.md) |
 | BayesianRidge, BayesianRidgeParams | [Bayesian ridge](../algorithms/bayesian/docs/api.md) |
 | LogisticRegression, LogisticRegressionParams | [Logistic regression](../algorithms/logistic/docs/api.md) |
-| orthogonal_mp_gram, OMPGramResult | [Gram orthogonal matching pursuit](../algorithms/omp/docs/api.md) |
+| orthogonal_mp, orthogonal_mp_gram, OMPGramResult | [Orthogonal matching pursuit](../algorithms/omp/docs/api.md) |
 
 The capability traits `LinearRegressor`, `LinearClassifier`,
 `ProbabilisticLinearClassifier`, `OnlineLinearRegressor`, and

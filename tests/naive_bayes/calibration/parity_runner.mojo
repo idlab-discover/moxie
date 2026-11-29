@@ -1,9 +1,12 @@
 """Native contract and differential fixture for dense Naive Bayes calibration."""
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
-from moxie.base import clone
+import numojo as nm
+
+from moxie.base import ClassifierMixin, clone
 from moxie.calibration import (
     CalibratedClassifierCV,
+    ClassifierCalibrationAdapter,
     CalibrationEstimator,
     FrozenCalibrationEstimator,
     adapt_classifier,
@@ -15,8 +18,10 @@ from moxie.naive_bayes import (
     ComplementNB,
     GaussianNB,
     MultinomialNB,
+    NumericDomain,
 )
 from parity_io import Fixture, ResultLine, fixture_lines
+
 
 def compare[E: CalibrationEstimator, //, float32_features: Bool = False](
     var adapter: E, name: String, fixture: Fixture, frozen: Bool = False,
@@ -65,13 +70,42 @@ def compare[E: CalibrationEstimator, //, float32_features: Bool = False](
         result.emit()
 
 
+def compare_numeric[E: ClassifierMixin & Deinitable & Copyable](
+    var adapter: ClassifierCalibrationAdapter[E], name: String, fixture: Fixture,
+) raises -> E:
+    compare(adapter.copy(), name + "/numeric", fixture)
+    adapter.fit(fixture.array[DType.float64]("train"), fixture.array[DType.float64]("train_y"))
+    return adapter.estimator().copy()
+
+
+def check_label_range(fixture: Fixture) raises:
+    var X = fixture.array[DType.float64]("X")
+    var y = fixture.array[DType.float64]("y")
+    var float_labels = adapt_classifier(GaussianNB[NumericDomain[DType.float32]]())
+    float_labels.fit(X, y)
+    y[nm.Item(0)] = 16777217
+    with assert_raises(contains="label cannot be represented exactly as Float32"):
+        float_labels.fit(X, y)
+    assert_equal(float_labels.class_labels().item(0), -3.0)
+    assert_equal(float_labels.class_labels().item(1), 9.0)
+
+    var int_labels = y.astype[DType.int64]()
+    int_labels[nm.Item(0)] = 9007199254740993
+    var model = GaussianNB[NumericDomain[DType.int64]]()
+    _ = model.fit(X, int_labels)
+    var frozen = adapt_classifier(FrozenEstimator(model^))
+    with assert_raises(contains="classification requires integral numeric labels"):
+        _ = frozen.class_labels()
+
+
 def main() raises:
     var lines = fixture_lines()
     assert_equal(len(lines), 1)
     var fixture = Fixture(lines[0])
     compare(adapt_classifier(GaussianNB()), "GaussianNB", fixture)
     compare[float32_features=True](
-        adapt_classifier(GaussianNB[dtype=DType.float32]()), "GaussianNB/float32", fixture,
+        adapt_classifier[DType.float32](GaussianNB[dtype=DType.float32]()),
+        "GaussianNB/float32", fixture,
     )
     compare(adapt_classifier(MultinomialNB()), "MultinomialNB", fixture)
     compare(adapt_classifier(ComplementNB()), "ComplementNB", fixture)
@@ -146,3 +180,40 @@ def main() raises:
         adapt_classifier(FrozenEstimator(categorical32.estimator().copy())),
         "CategoricalNB/frozen_float32", fixture, frozen=True,
     )
+
+    var numeric_gaussian = compare_numeric(
+        adapt_classifier(GaussianNB[NumericDomain[DType.float64]]()), "GaussianNB", fixture,
+    )
+    compare(
+        adapt_classifier(FrozenEstimator(numeric_gaussian^)),
+        "GaussianNB/frozen_numeric", fixture, frozen=True,
+    )
+    var numeric_multinomial = compare_numeric(
+        adapt_classifier(MultinomialNB[NumericDomain[DType.int64]]()), "MultinomialNB", fixture,
+    )
+    compare(
+        adapt_classifier(FrozenEstimator(numeric_multinomial^)),
+        "MultinomialNB/frozen_numeric", fixture, frozen=True,
+    )
+    var numeric_complement = compare_numeric(
+        adapt_classifier(ComplementNB[NumericDomain[DType.float32]]()), "ComplementNB", fixture,
+    )
+    compare(
+        adapt_classifier(FrozenEstimator(numeric_complement^)),
+        "ComplementNB/frozen_numeric", fixture, frozen=True,
+    )
+    var numeric_bernoulli = compare_numeric(
+        adapt_classifier(BernoulliNB[NumericDomain[DType.float64]]()), "BernoulliNB", fixture,
+    )
+    compare(
+        adapt_classifier(FrozenEstimator(numeric_bernoulli^)),
+        "BernoulliNB/frozen_numeric", fixture, frozen=True,
+    )
+    var numeric_categorical = compare_numeric(
+        adapt_classifier(CategoricalNB[NumericDomain[DType.int64]]()), "CategoricalNB", fixture,
+    )
+    compare(
+        adapt_classifier(FrozenEstimator(numeric_categorical^)),
+        "CategoricalNB/frozen_numeric", fixture, frozen=True,
+    )
+    check_label_range(fixture)

@@ -36,15 +36,12 @@ def check_projection[dtype: DType]() raises:
     var wrong_width = blobs[dtype](7, 3, offset=45)
     with assert_raises(contains="TypeError: Pipeline.transform_output"):
         _ = pipe.transform_output(wrong_width, metadata={"pls_copy": False, "unknown": True})
-    with assert_raises(contains="TypeError: Pipeline.transform_output"):
-        _ = pipe.estimator.transform_output(query, metadata={"pls_copy": False})
     with assert_raises(contains="TypeError: Pipeline.transform_table"):
         _ = pipe.transform_table(
             wrong_width, metadata={"pls_copy": False, "unknown": True}
         )
-    with assert_raises(contains="TypeError: Pipeline.transform_table"):
-        _ = pipe.estimator.transform_table(query, metadata={"pls_copy": False})
     var expected = pipe.transform(query)
+    var expected_first = pipe.estimator.transform(query)
     same(pipe.transform_table(query, metadata=Dict[String, Bool]()).values(), expected)
     for copy in [True, False]:
         var metadata = {"scale_copy": True, "pls_copy": copy}
@@ -53,23 +50,35 @@ def check_projection[dtype: DType]() raises:
         same(dense[Array], expected)
         var table = pipe.transform_table(query, metadata=metadata)
         same(table.values(), expected)
+        var first_metadata = {"pls_copy": copy}
+        var first_dense = pipe.estimator.transform_output(query, metadata=first_metadata)
+        same(first_dense[Array], expected_first)
+        var first_table = pipe.estimator.transform_table(query, metadata=first_metadata)
+        same(first_table.values(), expected_first)
         assert_equal(table.schema().names, ["lineardiscriminantanalysis0"])
         assert_equal(table.schema().dtypes, ["float64"])
         same(query, before)
         _ = pipe.set_output(transform="table")
         var labeled = pipe.transform_output(query, metadata=metadata)
         same(labeled[Table].values(), expected)
+        var first_labeled = pipe.estimator.transform_output(query, metadata=first_metadata)
+        same(first_labeled[Table].values(), expected_first)
+        assert_equal(first_labeled[Table].schema().names, ["lineardiscriminantanalysis0"])
         assert_equal(labeled[Table].schema().names, ["lineardiscriminantanalysis0"])
         assert_equal(labeled[Table].schema().dtypes, ["float64"])
         same(query, before)
         ref values = labeled[Table].values()
         ref table_values = table.values()
+        ref first_output_values = first_labeled[Table].values()
+        ref first_table_values = first_table.values()
         for row in range(values.shape[0]):
             print("mutable_prefix_output", String(dtype), Int(copy), values.item(row, 0))
             print("mutable_prefix_table", String(dtype), Int(copy), table_values.item(row, 0))
+            print("first_mutable_prefix_output", String(dtype), Int(copy), first_output_values.item(row, 0))
+            print("first_mutable_prefix_table", String(dtype), Int(copy), first_table_values.item(row, 0))
 
 
 def main() raises:
     check_projection[DType.float32]()
     check_projection[DType.float64]()
-    print("PASS: mutable intermediate copy routing for LDA output and table")
+    print("PASS: mutable prefix copy routing for LDA output and table")

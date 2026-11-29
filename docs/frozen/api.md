@@ -230,9 +230,11 @@ In a sequential pipeline, `transform(X, metadata=...)` can route this request
 to a frozen step that receives an intermediate from a preceding transform.
 For example, `pipe.transform(X, metadata={"projection_copy": False})` lets a
 frozen PLS step normalize the array produced by an earlier StandardScaler.
-The same routing applies to `predict(X, metadata=...)` and
-`score(X, y, copy_metadata=...)` when the frozen transform receives the
-intermediate as a prefix of a nested supervised pipeline.
+The same routing applies to `predict(X, metadata=...)`, classifier inference,
+and `score(X, y, copy_metadata=...)`. When a frozen PLS step is first, the
+pipeline gives it an independent copy of the borrowed input if the caller
+supplies its requested flag. The caller's array is preserved even with
+`copy=False`.
 
 Configure `scaler.set_inverse_transform_request(copy="inverse_copy")` before
 freezing to request copy metadata independently for the inverse method. Pass

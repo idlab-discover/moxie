@@ -139,10 +139,15 @@ input. Native tables use positional rows and require unique expanded names.
   - `coefficients()`, which builds sklearn's identity-like `c` (wrapped for
     periodic splines);
   - `evaluate(x, nu=0)`, with SciPy's `spl(x, nu)` semantics.
-* **Configuration is snapshotted at fit.** `transform` and the feature names
-  use the configuration recorded at `fit`. sklearn reads `extrapolation`,
-  `include_bias`, `order`, `handle_missing` and `interaction_only` again at
-  transform time. Natively, `set_params` takes effect at the next fit.
+* **Spline transform options.** As in sklearn, changing `order` or
+  `handle_missing` takes effect on the next `transform`, including table
+  output. An invalid value raises at fit or transform. Both options use the
+  fitted basis, output width and feature names.
+* **Fitted basis configuration.** Refit to change the spline basis,
+  `extrapolation` or `include_bias`, or to change the polynomial expansion
+  configuration. Moxie uses the fitted configuration for these settings so
+  values and names stay consistent with the learned output width. sklearn
+  also reads some basis options again during transform.
 * **`sparse_output=True` raises `ValueError` at fit.** Sparse output is deferred.
   Sparse PolynomialFeatures input is unavailable by type.
 * **Float32 quantile knots with `sample_weight`.** sklearn computes these knots

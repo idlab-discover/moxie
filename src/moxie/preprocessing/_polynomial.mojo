@@ -1016,8 +1016,6 @@ struct SplineTransformer[dtype: DType = DType.float64](
     var _fitted: Bool
     var _extrapolation: String
     var _include_bias: Bool
-    var _order: String
-    var _handle_missing: String
 
     def __init__(out self, n_knots: Int = 5, degree: Int = 3, *, knots: String = "uniform", extrapolation: String = "constant", include_bias: Bool = True, order: String = "C", handle_missing: String = "error", sparse_output: Bool = False):
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64, "Float32/Float64 only"
@@ -1039,8 +1037,6 @@ struct SplineTransformer[dtype: DType = DType.float64](
         self._fitted = False
         self._extrapolation = "constant"
         self._include_bias = True
-        self._order = "C"
-        self._handle_missing = "error"
 
     def __init__(out self, n_knots: Int = 5, degree: Int = 3, *, knots: NDArray[DType.float64], extrapolation: String = "constant", include_bias: Bool = True, order: String = "C", handle_missing: String = "error", sparse_output: Bool = False):
         """Explicit sorted knot positions, shape (n_knots, n_features); `n_knots` is ignored."""
@@ -1153,14 +1149,17 @@ struct SplineTransformer[dtype: DType = DType.float64](
         var e = self.extrapolation
         if e != "error" and e != "constant" and e != "linear" and e != "continue" and e != "periodic":
             raise Error("ValueError: The 'extrapolation' parameter of SplineTransformer must be a str among {'constant', 'continue', 'error', 'linear', 'periodic'}. Got '" + e + "' instead.")
+        self._validate_transform_options()
+        require_dense_output(self.sparse_output)
+
+    def _validate_transform_options(self) raises:
         _check_order(self.order, "SplineTransformer")
         if self.handle_missing != "error" and self.handle_missing != "zeros":
             raise Error("ValueError: The 'handle_missing' parameter of SplineTransformer must be a str among {'error', 'zeros'}. Got '" + self.handle_missing + "' instead.")
-        require_dense_output(self.sparse_output)
 
-    def _check_X(self, X: Self.Input, min_samples: Int, handle_missing: String, fitting: Bool) raises:
+    def _check_X(self, X: Self.Input, min_samples: Int, fitting: Bool) raises:
         _check_shape(X, min_samples, "SplineTransformer")
-        if handle_missing == "zeros":
+        if self.handle_missing == "zeros":
             return  # sklearn: ensure_all_finite=False (NaN and infinity pass)
         if fitting:
             _check_finite(X, "ValueError: Input X contains NaN values and `SplineTransformer` is configured to error in this case (handle_missing='error'). To avoid this error, set handle_missing='zeros' to encode missing values as splines with value 0 or ensure no missing values in X.", "X ")
@@ -1292,8 +1291,6 @@ struct SplineTransformer[dtype: DType = DType.float64](
         self.n_features_out_ = p * n_splines - p * (0 if self.include_bias else 1)
         self._extrapolation = self.extrapolation
         self._include_bias = self.include_bias
-        self._order = self.order
-        self._handle_missing = self.handle_missing
         self.n_features_in_ = p
         self.feature_names_in_ = None
         self._fitted = True
@@ -1317,7 +1314,7 @@ struct SplineTransformer[dtype: DType = DType.float64](
 
     def _start(self, X: Self.Input) raises:
         self._validate_params()
-        self._check_X(X, 2, self.handle_missing, True)
+        self._check_X(X, 2, True)
 
     def fit[
         origin: MutOrigin,
@@ -1488,13 +1485,14 @@ struct SplineTransformer[dtype: DType = DType.float64](
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """Spline values are computed in Float64 and stored in X's dtype."""
         check_fitted(self._fitted, "SplineTransformer")
-        self._check_X(X, 1, self._handle_missing, False)
+        self._validate_transform_options()
+        self._check_X(X, 1, False)
         check_n_features("SplineTransformer", self.n_features_in_, X.shape[1])
         var n = X.shape[0]
         var p = X.shape[1]
         var n_splines = self.bsplines_[0].n_splines()
         var keep = n_splines - (0 if self._include_bias else 1)
-        var out = _output[Self.dtype](n, p * keep, self._order)
+        var out = _output[Self.dtype](n, p * keep, self.order)
         var degree = self.bsplines_[0].k
         var work = List[Float64](length=2 * degree + 2, fill=0)
         var values = List[Float64](length=n_splines, fill=0)

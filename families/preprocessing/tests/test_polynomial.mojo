@@ -375,11 +375,63 @@ def test_labeled_features() raises:
     assert_equal(labeled_transform(spline, X).schema().names[3], "x1_sp_0")
 
 
+def test_spline_transform_options() raises:
+    var X = arange[DType.float64](4, 2)
+    var names: List[String] = ["mass", "height"]
+    var model = SplineTransformer(n_knots=3, degree=2)
+    _ = model.fit_named(X, names).set_output(transform="table")
+    var expected_names = model.get_feature_names_out()
+    var baseline = model.transform(X)
+    var missing = X.copy()
+    missing.unsafe_set(1, Float64("nan"))
+    var named = ColumnTable(missing, names)
+    with assert_raises(contains="Input X contains NaN"):
+        _ = model.transform_output(named)
+
+    _ = model.set_params(order="F", handle_missing="zeros")
+    var selected = model.transform_output(named)
+    ref table = selected[ColumnTable[DType.float64]]
+    assert_true(table.values().flags.F_CONTIGUOUS)
+    assert_false(table.values().flags.C_CONTIGUOUS)
+    assert_equal(table.schema().names, expected_names)
+    assert_equal(table.values().shape[1], model.n_features_out_)
+    for j in range(4, model.n_features_out_):
+        assert_equal(table.values().item(0, j), 0)
+        assert_equal(table.values().item(1, j), baseline.item(1, j))
+
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.order, "F")
+    assert_equal(fresh.handle_missing, "zeros")
+    _ = model.set_params(order="invalid")
+    with assert_raises(contains="'order' parameter"):
+        _ = model.transform(X)
+    _ = model.set_params(order="C", handle_missing="invalid")
+    with assert_raises(contains="'handle_missing' parameter"):
+        _ = model.transform(X)
+    _ = model.set_params(handle_missing="error")
+    with assert_raises(contains="Input X contains NaN"):
+        _ = model.transform_output(named)
+    assert_true(model.transform(X).flags.C_CONTIGUOUS)
+    assert_equal(model.get_feature_names_out(), expected_names)
+
+    _ = model.set_params(degree=1, extrapolation="error", include_bias=False)
+    var outside = arange[DType.float64](2, 2, start=-4)
+    assert_equal(model.transform(outside).shape[1], 8)
+    assert_equal(model.get_feature_names_out(), expected_names)
+    _ = model.fit_named(X, names)
+    assert_equal(model.n_features_out_, 4)
+    assert_equal(len(model.get_feature_names_out()), 4)
+    with assert_raises(contains="beyond the limits of the knots"):
+        _ = model.transform(outside)
+
+
 def main() raises:
     test_polynomial_values()
     test_polynomial_lifecycle()
     test_spline_values()
     test_spline_lifecycle()
+    test_spline_transform_options()
     test_labeled_features()
     test_selected_output()
     print("PASS polynomial and spline lifecycle contracts")

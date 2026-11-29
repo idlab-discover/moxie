@@ -462,6 +462,45 @@ var reset_test = model.set_output(transform="default").transform_output(named_in
 emit("reset_test", reset_test[Array])
 """)
 
+# Transform options can change on a fitted spline without rebuilding its basis.
+for dt in (np.float32, np.float64):
+    tag = f'spline_transform_options_{dt.__name__}'
+    X = np.array([[0, 10], [2, 7], [5, 1], [9, -3]], dtype=dt)
+    missing = np.array([[2, np.nan], [np.nan, 1]], dtype=dt)
+    ref = SplineTransformer(n_knots=3, degree=2).fit(X)
+    ref.set_params(order='F', handle_missing='zeros')
+    out_f = ref.transform(missing)
+    record(tag, 'zeros', out_f)
+    record(tag, 'fortran', int(out_f.flags.f_contiguous))
+    ref.set_params(order='C', handle_missing='error')
+    out_c = ref.transform(X)
+    record(tag, 'clean', out_c)
+    record(tag, 'row_major', int(out_c.flags.c_contiguous))
+    err = sk_error(lambda: ref.transform(missing))
+    assert isinstance(err, ValueError)
+    record(tag, 'missing', ('raises', str(err).splitlines()[0]))
+    record(tag, 'names', list(ref.get_feature_names_out()))
+    record(tag, 'width', ref.n_features_out_)
+    d.case(tag, f"""
+var X = {d.input(X)}
+var missing = {d.input(missing)}
+var model = SplineTransformer[{MOJO[dt]}](n_knots=3, degree=2)
+_ = model.fit(X).set_params(order="F", handle_missing="zeros")
+var out_f = model.transform(missing)
+emit("zeros", out_f)
+emit_int("fortran", 1 if out_f.flags.F_CONTIGUOUS else 0)
+_ = model.set_params(order="C", handle_missing="error")
+var out_c = model.transform(X)
+emit("clean", out_c)
+emit_int("row_major", 1 if out_c.flags.C_CONTIGUOUS else 0)
+try:
+    _ = model.transform(missing)
+except error:
+    emit_error("missing", error)
+emit_names("names", model.get_feature_names_out())
+emit_int("width", model.n_features_out_)
+""")
+
 out = d.run(imports='from numojo import NDArrayStrides\n'
                     'from moxie.compose import ColumnTable\n'
                     'from moxie.preprocessing import PolynomialFeatures, SplineTransformer\n'

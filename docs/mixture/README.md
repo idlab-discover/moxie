@@ -84,9 +84,11 @@ for tied degrees of freedom.
 A zero-iteration warm start can retain posterior arrays from an earlier
 fit with different priors. For a zero-iteration fit, archives compare the
 difference from the first component in both the mean precision and first weight
-concentration arrays. These differences cancel the prior in each array and
-must agree within four storage-dtype epsilons scaled by the largest of the
-four stored values.
+concentration arrays, and also in the degrees-of-freedom array for full,
+diagonal, and spherical covariances. These differences cancel the prior in
+each array. Each comparison allows four storage-dtype epsilons scaled by the
+largest of the four stored values being compared. Tied covariances store a
+single degrees-of-freedom value, so there is no component difference to check.
 Fitted full and tied covariance priors must be positive semidefinite within a
 rounding tolerance.
 The check scales the lower triangle by its largest absolute entry and adds

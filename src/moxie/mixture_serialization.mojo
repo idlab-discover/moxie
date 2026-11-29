@@ -395,6 +395,9 @@ def _check_gaussian_posterior_counts[dtype: DType](model: BayesianGaussianMixtur
     # Bound rounding in both stored posteriors and the tied sum and quotient.
     var tolerance = 4 * dtype_eps[dtype]()
     if model._fitted_covariance_type == "tied":
+        if model.n_iter_ == 0:
+            # A single tied value gives no component differences to compare.
+            return
         comptime Sum = Compensated[DType.float64, 1]
         var average = Sum(0.0, 0.0)
         for index in range(components):
@@ -408,11 +411,20 @@ def _check_gaussian_posterior_counts[dtype: DType](model: BayesianGaussianMixtur
         )
         return
 
-    for index in range(components):
+    var precision_base = model.mean_precision_prior_
+    var dof_base = model.degrees_of_freedom_prior_
+    var start = 0
+    if model.n_iter_ == 0:
+        # The fitted priors can have changed since these posteriors were
+        # computed. Differences from the first component cancel the old priors.
+        precision_base = Float64(_logical_value(model.mean_precision_, 0))
+        dof_base = Float64(_logical_value(model.degrees_of_freedom_, 0))
+        start = 1
+    for index in range(start, components):
         _check_posterior_count(
             Float64(_logical_value(model.mean_precision_, index)),
             Float64(_logical_value(model.degrees_of_freedom_, index)),
-            model.mean_precision_prior_, model.degrees_of_freedom_prior_, tolerance, MESSAGE,
+            precision_base, dof_base, tolerance, MESSAGE,
         )
 
 
@@ -543,8 +555,7 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
         model.degrees_of_freedom_, "degrees of freedom", Float64(features - 1),
         degrees_of_freedom_floor,
     )
-    if model.n_iter_ > 0:
-        _check_gaussian_posterior_counts(model)
+    _check_gaussian_posterior_counts(model)
     _check_weight_posterior_counts(model)
 
     if model.n_iter_ != len(model.lower_bounds_):

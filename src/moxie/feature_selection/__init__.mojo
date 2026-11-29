@@ -25,7 +25,8 @@ from ._forest_importance import ForestImportance
 
 from ._linear_svc_importance import LinearSVCImportance
 from ._least_angle_importance import (
-    LarsCVImportance, LarsImportance, LassoLarsCVImportance, LassoLarsImportance,
+    LarsCVImportance, LarsImportance, LassoLarsCVImportance, LassoLarsICImportance,
+    LassoLarsImportance,
 )
 from ._multitask_importance import MultiTaskElasticNetImportance, MultiTaskLassoImportance
 from ._svc_importance import SVCImportance

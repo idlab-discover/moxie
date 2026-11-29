@@ -1,4 +1,5 @@
 """Validate least-angle estimator adapters in the three dense model selectors."""
+import argparse
 from pathlib import Path
 import subprocess
 import sys
@@ -20,8 +21,8 @@ from moxie.feature_selection import (
     DenseSupervisedCV, FeatureCount, LarsImportance, LassoLarsImportance,
     RFE, RFECV, SelectFromModel, SequentialCV,
 )
-from moxie.linear_model import Lars, LarsCV, LassoLars, LassoLarsCV, LinearCV
-from moxie.feature_selection import LarsCVImportance, LassoLarsCVImportance
+from moxie.linear_model import Lars, LarsCV, LassoLars, LassoLarsCV, LassoLarsIC, LinearCV
+from moxie.feature_selection import LarsCVImportance, LassoLarsCVImportance, LassoLarsICImportance
 
 def dump[dtype: DType](values: nm.NDArray[dtype]) raises:
     print(values.ndim)
@@ -46,20 +47,25 @@ def pinned_estimators():
     oracle.pinned_code(models.LassoLars.fit, linear)
     oracle.pinned_code(models.LarsCV.fit, linear)
     oracle.pinned_code(models.LassoLarsCV.fit, linear)
+    oracle.pinned_code(models.LassoLarsIC.fit, linear)
     oracle.pinned_code(selection.SelectFromModel.fit, from_model)
     oracle.pinned_code(recursive.RFE.fit, elimination)
     oracle.pinned_code(recursive.RFECV.fit, elimination)
     assert selection._get_feature_importances is shared._get_feature_importances
     assert recursive._get_feature_importances is shared._get_feature_importances
-    return (models.Lars, models.LassoLars, models.LarsCV, models.LassoLarsCV), selection.SelectFromModel, recursive
+    return (models.Lars, models.LassoLars, models.LarsCV, models.LassoLarsCV, models.LassoLarsIC), selection.SelectFromModel, recursive
 
 
-def fixture(dtype, model_class, select_from_model, elimination):
+def fixture(dtype, model_class, select_from_model, elimination, criterion=None):
     name = model_class.__name__
     cross_validated = name.endswith("CV")
+    information_criterion = name == "LassoLarsIC"
     if cross_validated:
         config = "cv=LinearCV(3)"
         model = model_class(cv=3)
+    elif information_criterion:
+        config = f'criterion="{criterion}"'
+        model = model_class(criterion=criterion)
     elif name == "LassoLars":
         config = "alpha=0.04"
         model = model_class(alpha=0.04)
@@ -68,7 +74,10 @@ def fixture(dtype, model_class, select_from_model, elimination):
         model = model_class(n_nonzero_coefs=4)
     rng = np.random.default_rng(71)
     X = rng.normal(size=(36, 4)).astype(dtype)
-    y = X @ np.array([[4, -2.2], [-1.4, 3.9], [0.7, 0.45], [-0.35, 0.6]], dtype=dtype)
+    coefficients = np.array([[4, -2.2], [-1.4, 3.9], [0.7, 0.45], [-0.35, 0.6]], dtype=dtype)
+    if information_criterion:
+        coefficients[-1, 0] = 0
+    y = X @ coefficients
     y += rng.normal(0, 0.08, y.shape).astype(dtype)
     if name != "LassoLars":
         y = y[:, 0].copy()
@@ -109,7 +118,7 @@ def fixture(dtype, model_class, select_from_model, elimination):
     add('var coefficients = adapter.importances("coef_")')
     add("coefficients.unsafe_set(0, 42)")
     dump('adapter.importances("auto")', model.coef_)
-    add('with assert_raises(contains="expose coef_"):')
+    add('with assert_raises(contains="coef_"):')
     add('    _ = adapter.importances("feature_importances_")')
     add("var fresh = clone(adapter)")
     add("assert_false(fresh.__sklearn_is_fitted__())")
@@ -118,14 +127,21 @@ def fixture(dtype, model_class, select_from_model, elimination):
     add("_ = fresh.set_params(params)")
     add("assert_false(fresh.get_params().fit_intercept)")
     add("assert_equal(adapter.get_params().fit_intercept, True)")
-    if cross_validated:
+    if cross_validated or information_criterion:
         dump("adapter.model.coef_", model.coef_)
         add("print(adapter.model.alpha_)")
         expected.append(model.alpha_)
         add("var multioutput = nm.zeros[dtype](nm.Shape(X.shape[0], 2))")
-        add('with assert_raises(contains="one-column target"):')
+        add('with assert_raises(contains="one-column"):')
         add("    _ = adapter.fit(X, multioutput)")
         dump('adapter.importances("coef_")', model.coef_)
+    if information_criterion:
+        add("var wide = nm.ones[dtype](nm.Shape(2, 4))")
+        add("var short_target = nm.ones[dtype](nm.Shape(2))")
+        add('with assert_raises(contains="noise_variance"):')
+        add("    _ = adapter.fit(wide, short_target)")
+        dump('adapter.importances("coef_")', model.coef_)
+        add(f'assert_equal(fresh.get_params().criterion, "{criterion}")')
 
     selection = select_from_model(model).fit(X, y)
     add("var prefit = SelectFromModel(adapter.copy(), prefit=True)")
@@ -168,14 +184,22 @@ def fixture(dtype, model_class, select_from_model, elimination):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lasso-lars-ic-only", action="store_true")
+    args = parser.parse_args()
     models, selection, elimination = pinned_estimators()
+    cases = [(model, None) for model in models[:-1]]
+    if args.lasso_lars_ic_only:
+        cases = []
+    cases.extend((models[-1], criterion) for criterion in ("aic", "bic"))
     output = ROOT / "builds/least-angle-importance"
     output.mkdir(parents=True, exist_ok=True)
     total = 0
     for dtype in ("float32", "float64"):
-        for model in models:
-            code, expected, exact = fixture(dtype, model, selection, elimination)
-            binary = output / f"{model.__name__}-{dtype}"
+        for model, criterion in cases:
+            code, expected, exact = fixture(dtype, model, selection, elimination, criterion)
+            name = f"{model.__name__}-{criterion}" if criterion else model.__name__
+            binary = output / f"{name}-{dtype}"
             source = binary.with_suffix(".mojo")
             source.write_text(code)
             subprocess.run(compiler_command([

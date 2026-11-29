@@ -7,6 +7,7 @@ import numpy as np
 from sklearn import config_context
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
+    accuracy_score,
     check_scoring,
     cohen_kappa_score,
     d2_log_loss_score,
@@ -28,6 +29,10 @@ def false_positive_rate(y, predicted, sample_weight=None):
     return false_positives / negatives if negatives else 0.0
 
 
+def accuracy_at_zero(y, decision, sample_weight=None):
+    return accuracy_score(y, decision >= 0, sample_weight=sample_weight)
+
+
 def expected_scores():
     X = np.array([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5])[:, None]
     y = np.array([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1])
@@ -38,6 +43,7 @@ def expected_scores():
     margin_loss = make_scorer(
         hinge_loss, response_method="decision_function", greater_is_better=False,
     )
+    threshold_accuracy = make_scorer(accuracy_at_zero, response_method="decision_function")
     loss = make_scorer(
         log_loss, response_method="predict_proba", greater_is_better=False,
         labels=[0, 1],
@@ -53,6 +59,7 @@ def expected_scores():
                 "fbeta": fbeta.set_score_request(sample_weight=True),
                 "negative_fpr": negative_fpr.set_score_request(sample_weight=True),
                 "hinge": margin_loss.set_score_request(sample_weight=True),
+                "accuracy_at_zero": threshold_accuracy.set_score_request(sample_weight=True),
                 "log_loss": loss.set_score_request(sample_weight=True),
                 "d2_log_loss": d2.set_score_request(sample_weight=True),
             },
@@ -69,12 +76,14 @@ def expected_scores():
         "cv_fbeta": result["test_fbeta"],
         "cv_negative_fpr": result["test_negative_fpr"],
         "cv_hinge": result["test_hinge"],
+        "cv_accuracy_at_zero": result["test_accuracy_at_zero"],
         "cv_log_loss": result["test_log_loss"],
         "cv_d2_log_loss": result["test_d2_log_loss"],
         "checked_custom": [check_scoring(model, fbeta)(model, X, y, sample_weight=weights)],
         "checked_kappa": [kappa(model, X, y, sample_weight=weights)],
         "checked_negative_fpr": [negative_fpr(model, X, y, sample_weight=weights)],
         "checked_hinge": [margin_loss(model, X, y, sample_weight=weights)],
+        "checked_accuracy_at_zero": [threshold_accuracy(model, X, y, sample_weight=weights)],
         "checked_name": [check_scoring(model, "balanced_accuracy")(model, X, y)],
         "checked_default": [check_scoring(model)(model, X, y, sample_weight=weights)],
     }
@@ -93,7 +102,7 @@ def main():
         np.testing.assert_allclose(actual.pop(key), expected.pop(key), atol=1e-9, rtol=0)
     compare(actual, expected)
     print(
-        f"Matched 6 direct scores and 18 weighted CV scores "
+        f"Matched 7 direct scores and 21 weighted CV scores "
         f"against sklearn {REVISION}. Unknown-name, unfitted, loss sign, cloning and metric-error assertions passed."
     )
 

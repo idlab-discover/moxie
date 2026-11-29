@@ -60,10 +60,11 @@ calibration module.
 
 [Dense log loss](metrics/log_loss.md), [Brier scores](metrics/brier.md), and
 [dense ranking metrics](metrics/ranking.md)
-are also available, including ROC AUC and average precision for multiclass
-and multilabel targets, multilabel coverage error, label ranking average
-precision, label ranking loss, and discounted and normalized discounted
-cumulative gain. [Dense clustering metrics](metrics/clustering.md) covers
+are also available, including confusion counts at score thresholds, ROC AUC
+and average precision for multiclass and multilabel targets, multilabel
+coverage error, label ranking average precision, label ranking loss, and
+discounted and normalized discounted cumulative gain.
+[Dense clustering metrics](metrics/clustering.md) covers
 contingency and pair confusion matrices, Rand and adjusted Rand scores, and
 Fowlkes–Mallows, mutual information and its normalized and adjusted variants,
 homogeneity, completeness, V-measure, Calinski–Harabasz, Davies–Bouldin,

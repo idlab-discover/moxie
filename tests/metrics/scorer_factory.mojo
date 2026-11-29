@@ -6,6 +6,7 @@ from moxie.metrics import (
     MetricScorer,
     check_scoring,
     cohen_kappa_score,
+    confusion_matrix_at_thresholds,
     d2_log_loss_score,
     fbeta_score,
     hinge_loss,
@@ -60,6 +61,21 @@ def decisions(estimator: Estimator, X: Dense) raises -> Dense:
 
 def weighted_hinge(y: Labels, decision: Dense, weights: Weights) raises -> Float64:
     return hinge_loss(y, decision, sample_weight=weights)
+
+
+def accuracy_at_zero(y: Labels, decision: Dense, weights: Weights) raises -> Float64:
+    var curve = confusion_matrix_at_thresholds(y, decision, sample_weight=weights)
+    var last = Item(curve.thresholds.size - 1)
+    var total = curve.tps[last] + curve.fps[last]
+    if total == 0:
+        raise Error("ZeroDivisionError: sample weights sum to zero")
+    var correct = curve.fps[last]
+    for point in range(curve.thresholds.size):
+        var index = Item(point)
+        if curve.thresholds[index] < 0:
+            break
+        correct = curve.tns[index] + curve.tps[index]
+    return correct / total
 
 
 def probability_loss(
@@ -143,6 +159,10 @@ def main() raises:
     var negative_fpr = make_scorer[Estimator](false_positive_rate, greater_is_better=False)
     cv_scores("cv_negative_fpr", model, X, y, weights, negative_fpr, folds)
     cv_scores("cv_hinge", model, X, y, weights, margin_loss, folds)
+    var threshold_accuracy = make_scorer[Estimator](
+        accuracy_at_zero, response_method=decisions,
+    )
+    cv_scores("cv_accuracy_at_zero", model, X, y, weights, threshold_accuracy, folds)
     cv_scores("cv_log_loss", model, X, y, weights, loss, folds)
     cv_scores(
         "cv_d2_log_loss", model, X, y, weights,
@@ -163,6 +183,9 @@ def main() raises:
     print("checked_negative_fpr", negative_fpr.score(model, X, y, weights.view()))
     print("checked_kappa", kappa.score(model, X, y, weights.view()))
     print("checked_hinge", margin_loss.score(model, X, y, weights.view()))
+    print(
+        "checked_accuracy_at_zero", threshold_accuracy.score(model, X, y, weights.view()),
+    )
     print("checked_custom", checked.score(model, X, y, weights.view()))
     print("checked_name", named.score(model, X, y, None))
     print("checked_default", default_scorer.score(model, X, y, weights.view()))

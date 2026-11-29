@@ -49,7 +49,12 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   empty optional, for example `set_params(min_samples=Optional[Int]())`.
   `metric_params` holds a Float64 neighbors `Metric` with a name matching
   the declared metric after canonicalization. The typed Minkowski metric
-  supplies a default power of 2.
+  supplies a default power of 2. For feature-weighted Minkowski, use
+  `metric="minkowski"` and
+  `metric_params=Metric[DType.float64]("minkowski", p=3, w=weights)`.
+  This configuration supports `algorithm="brute"` or `"ball_tree"`.
+  All HDBSCAN backends reject the legacy name `"wminkowski"`,
+  matching the pinned reference.
 - `metric="matching"` counts the fraction of unequal feature values. It
   reuses the neighbors Hamming distance for brute linkage and medoid selection.
   Both `"auto"` and `"brute"` use brute linkage for this alias.

@@ -359,6 +359,13 @@ def main():
          TypeError, "BallTree Hamming does not accept feature weights")
         for backend in ("auto", "ball_tree")
     ) + tuple(
+        ({"metric": "wminkowski", "algorithm": backend, **params},
+         ValueError, "does not support metric='wminkowski'")
+        for backend, params in itertools.product(
+            ("auto", "brute", "kd_tree", "ball_tree"),
+            ({}, {"metric_params": {"w": [1., 2., 3.]}}),
+        )
+    ) + tuple(
         ({"metric": metric, "algorithm": "brute"}, ValueError, "pairwise distances")
         for metric in ("p", "infinity", "sokalmichener")
     ) + tuple(

@@ -33,9 +33,11 @@ and for `cross_val_score[RegressionAdapter](model, X, y, adapter)`.
 row-oriented NDArray inputs. It takes a concrete estimator type and the concrete
 target type when it differs from Float64 NDArray. Specify the feature dtype
 when it differs from Float64 and the weight dtype when it differs from the
-feature dtype. Array targets support rank one or two with Float32, Float64
-or Int64 elements. List targets support String, Int, Int64, Float32 or Float64.
-Each fold preserves target layout and dtype.
+feature dtype. Array targets support rank one or two with Boolean, Float32,
+Float64 or Int64 elements. List targets support `Scalar[DType.bool]`, String,
+Int, Int64, Float32 or Float64. Each fold preserves target rank, dtype and
+logical row order. Boolean lists are materialized as vectors when generating
+default classifier folds and passed to the estimator and scorer as lists.
 
 For a mixed `ColumnTable`, pass
 `input_rows=Adapter.InputRows(Table.rows, Table.take_rows)`, where `Table`
@@ -247,6 +249,18 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps \
   -o builds/dense_adapter
 python families/model_selection/algorithms/search/tests/dense_adapter_parity.py \
   builds/dense_adapter
+```
+
+The Boolean adapter check compares default folds, named scores, out-of-fold
+predictions and grid-search refitting with the pinned reference. It covers
+Boolean vectors, strided single-column targets, multilabel arrays and lists.
+Indices and predicted labels must match exactly. Scores allow an absolute
+tolerance of `1e-14` for Float64 reduction rounding.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps \
+  tests/metrics/boolean_dense_selection.mojo -o builds/boolean_dense_selection
+python tests/metrics/boolean_dense_selection_parity.py builds/boolean_dense_selection
 ```
 
 The grouped CV check compares stored splitters and one-call overrides,

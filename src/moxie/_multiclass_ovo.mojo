@@ -13,6 +13,7 @@ from moxie.base import (
     ProbabilityPredictor,
     RegressorMixin,
     SupervisedEstimator,
+    WeightedSupervisedEstimator,
     clone,
 )
 from moxie._multiclass_binary import (
@@ -28,6 +29,7 @@ from moxie._multiclass_binary import (
 from moxie._multiclass_contracts import (
     MulticlassClassifier, MulticlassDecision, PairwiseInput, pairwise_input,
 )
+from moxie.metadata_routing import FitScoreMetadataRequestProvider
 
 comptime _NAME = "OneVsOneClassifier"
 comptime _NOT_FITTED = (
@@ -121,7 +123,7 @@ struct OneVsOneClassifier[
     Class labels are a rank-one `NDArray[label]` (or
     an `(n, 1)` column). `kind=StringLabels` selects StringTarget inputs.
     PairwiseInput components can consume dense precomputed kernels in fit.
-    `fit_params` are unsupported.
+    Batch `fit` can route sample weights through the component fit request.
     `partial_fit` requires an IncrementalClassifier component and updates only
     pairs represented in the batch; untouched pairs can remain unfitted.
     """
@@ -133,6 +135,9 @@ struct OneVsOneClassifier[
     comptime Prediction = Self.kind.Target
     comptime SampleWeight = NDArray[DType.float64]
     comptime Decision = NDArray[DType.float64]
+    comptime _FitWeight = Self.E.SampleWeight if conforms_to(
+        Self.E, WeightedSupervisedEstimator
+    ) else NoneType
 
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -184,7 +189,7 @@ struct OneVsOneClassifier[
         return Self.Params(self.estimator.get_params(deep), self.n_jobs)
 
     def set_params[origin: MutOrigin, params_origin: ImmOrigin](ref[origin] self, ref[params_origin] params: Self.Params) raises -> ref[self] Self:
-        self.estimator.set_params(params.estimator)
+        _ = self.estimator.set_params(params.estimator)
         self.n_jobs = params.n_jobs
         return self
 
@@ -222,6 +227,66 @@ struct OneVsOneClassifier[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         """Fit one binary component per pair of classes."""
+        def fit_component(
+            mut component: Self.E, X: Self.E.Input, codes: BinaryTarget, rows: List[Int],
+        ) raises:
+            fit_binary_target(component, X, codes)
+
+        self._fit(X, y, fit_component)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
+        and conforms_to(Self._FitWeight, Copyable & Deinitable)
+        and (Self._FitWeight == List[Float64]
+             or Self._FitWeight == NDArray[DType.float32]
+             or Self._FitWeight == NDArray[DType.float64])
+    ):
+        """Route sample weights to the binary fits in training-row order."""
+        if len(metadata) == 0:
+            return self.fit(X, y)
+        if len(metadata) != 1:
+            raise Error("TypeError: OneVsOneClassifier.fit got unexpected metadata keys")
+        var requests = self.estimator.get_metadata_routing()
+        var weights = requests.fit.route(metadata)
+        if not weights:
+            raise Error("TypeError: OneVsOneClassifier.fit got unexpected metadata keys")
+        var n_samples = X.shape[0] if X.ndim else 0
+
+        def fit_component(
+            mut component: Self.E, X: Self.E.Input, codes: BinaryTarget, rows: List[Int],
+        ) raises {imm weights, n_samples}:
+            ref weight = weights.value()
+            # sklearn only subsets sample-aligned parameters. The component
+            # validates sizes and values for the weights it actually receives.
+            comptime if Self._FitWeight == List[Float64]:
+                ref values = rebind[List[Float64]](weight)
+                if len(values) == n_samples:
+                    var subset = List[Float64](capacity=len(rows))
+                    for row in rows:
+                        subset.append(values[row])
+                    fit_binary_target(component, X, codes, sample_weight=rebind[Self.E.SampleWeight](subset))
+                    return
+            else:
+                comptime weight_dtype = DType.float32 if Self._FitWeight == NDArray[DType.float32] else DType.float64
+                ref values = rebind[NDArray[weight_dtype]](weight)
+                if values.ndim == 1 and values.shape[0] == n_samples:
+                    var subset = NDArray[weight_dtype](Shape(len(rows)))
+                    for i in range(len(rows)):
+                        subset[Item(i)] = values[Item(rows[i])]
+                    fit_binary_target(component, X, codes, sample_weight=rebind[Self.E.SampleWeight](subset))
+                    return
+            fit_binary_target(component, X, codes, sample_weight=rebind[Self.E.SampleWeight](weight))
+
+        self._fit(X, y, fit_component)
+        return self
+
+    def _fit[F: def(mut Self.E, Self.E.Input, BinaryTarget, List[Int]) raises -> None](
+        mut self, X: Self.Input, y: Self.Target, fit_component: F,
+    ) raises:
         _check_X(X)
         var target = self._flat_target(y)
         var n_samples = X.shape[0]
@@ -259,7 +324,7 @@ struct OneVsOneClassifier[
         ref template = self.estimator
         comptime FitResult = Tuple[Optional[Self.E], Optional[NDArray[DType.int64]]]
 
-        def fit_pair(k: Int) raises {imm template, imm class_rows, imm pairs, imm X, pairwise} -> FitResult:
+        def fit_pair(k: Int) raises {imm template, imm class_rows, imm pairs, imm X, pairwise, fit_component} -> FitResult:
             # _fit_ovo_binary: rows of classes i or j in sample order, i -> 0, j -> 1.
             ref first = class_rows[pairs[k][0]]
             ref second = class_rows[pairs[k][1]]
@@ -283,10 +348,10 @@ struct OneVsOneClassifier[
                     selected[Item(s)] = Int64(rows[s])
                 var gather = selected.astype[DType.int]()
                 var subset = X.take(gather, axis=0).take(gather, axis=1)
-                fit_binary_target(component, rebind[Self.E.Input](subset), binary)
+                fit_component(component, rebind[Self.E.Input](subset), binary, rows)
                 indices = selected^
             else:
-                fit_binary_target(component, rebind[Self.E.Input](X[rows]), binary)
+                fit_component(component, rebind[Self.E.Input](X[rows]), binary, rows)
             return (Optional[Self.E](component^), indices^)
 
         var fitted = fit_components[FitResult](fit_pair, len(pairs), workers)
@@ -303,7 +368,6 @@ struct OneVsOneClassifier[
         self.n_features_in_ = X.shape[1]
         self.pairwise_indices_ = indices^ if pairwise else None
         self._encoding = rebind_var[Self.Domain](encoding^)
-        return self
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,

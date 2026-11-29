@@ -22,9 +22,9 @@ conforms to `IncrementalClassifier`; the OvO guide documents the string componen
 target adaptation. Select `kind=StringLabels` with shared `StringTarget` inputs
 for string labels.
 
-No public estimator remains a raising scaffold. This does not establish full
-family parity: sparse inputs, metadata routing and other guide-listed
-capabilities remain unfinished.
+OvR supports sample-weight routing in batch and incremental fits, and OvO
+supports it in batch fits. The guides document each method's typed metadata
+dictionary and remaining capabilities.
 
 Dense precomputed inputs use the family-local `PairwiseInput` capability.
 OvO slices each batch-training kernel by both pair axes and retains indices

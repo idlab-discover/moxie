@@ -8,10 +8,15 @@ from moxie.base import (
     IncrementalClassifier,
     LogProbabilityPredictor,
     ProbabilityPredictor,
+    WeightedSupervisedEstimator,
     clone,
 )
 from moxie._multiclass_contracts import PairwiseInput, pairwise_input
 from moxie.dummy import Label as DummyLabel
+from moxie.metadata_routing import (
+    FitScoreMetadataRequest,
+    FitScoreMetadataRequestProvider,
+)
 
 
 struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
@@ -19,6 +24,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     Copyable,
     Movable,
     PairwiseInput,
+    WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+    FitScoreMetadataRequestProvider where conforms_to(E, FitScoreMetadataRequestProvider),
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
     DecisionFunction where conforms_to(E, DecisionFunction),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
@@ -100,6 +107,22 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         var labels = Self._native_target(y)
         _ = self.estimator.fit(X, rebind[Self.E.Target](labels))
         return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+        sample_weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedSupervisedEstimator):
+        var labels = Self._native_target(y)
+        _ = self.estimator.fit(X, rebind[Self.E.Target](labels), sample_weight=sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest where conforms_to(
+        Self.E, FitScoreMetadataRequestProvider
+    ):
+        return self.estimator.get_metadata_routing()
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,

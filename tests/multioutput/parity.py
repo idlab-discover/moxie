@@ -27,7 +27,7 @@ def oracle(named=False):
     from sklearn.dummy import DummyRegressor, __file__ as dummy_source
     from sklearn.discriminant_analysis import __file__ as lda_source
     from sklearn.svm import _classes as svm_classes
-    from sklearn.utils import _metadata_requests, metadata_routing
+    from sklearn.utils import _metadata_requests, _tags, metadata_routing
     from sklearn.utils import validation as utils_validation
     path = REFERENCE / 'sklearn/multioutput.py'
     for relative, source in [
@@ -45,6 +45,7 @@ def oracle(named=False):
         ('sklearn/svm/_classes.py', Path(svm_classes.__file__)),
         ('sklearn/utils/validation.py', Path(utils_validation.__file__)),
         ('sklearn/utils/_metadata_requests.py', Path(_metadata_requests.__file__)),
+        ('sklearn/utils/_tags.py', Path(_tags.__file__)),
         ('sklearn/utils/metadata_routing.py', Path(metadata_routing.__file__)),
     ]:
         expected = subprocess.check_output(['git', '-C', str(REFERENCE), 'show', f'{REVISION}:{relative}'])
@@ -88,7 +89,12 @@ def oracle(named=False):
         ('ClassifierChain', KNeighborsClassifier(n_neighbors=1), labels),
     ]:
         options = {'order': [1, 0]} if name.endswith('Chain') else {}
-        model = getattr(module, name)(base, **options).fit(train_features, target)
+        model = getattr(module, name)(base, **options)
+        tags = _tags.get_tags(model)
+        expected[name + 'Tags'] = [
+            tags.input_tags.one_d_array, tags.input_tags.two_d_array, tags._skip_test,
+        ]
+        model.fit(train_features, target)
         if named:
             assert model.feature_names_in_.tolist() == ['time'], name
             try:

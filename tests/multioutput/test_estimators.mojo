@@ -4,6 +4,7 @@ from numojo import NDArray, Shape
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import SupervisedEstimator, Predictor, ProbabilityPredictor, SupervisedScorer, WeightedSupervisedEstimator, IncrementalClassifier, IncrementalRegressor, WeightedIncrementalClassifier, clone
+from moxie.base import EstimatorTagsProvider, get_tags
 from moxie._multioutput import ChainResponses
 from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.compose import ColumnTable
@@ -374,6 +375,19 @@ def check_mixed_tables(
     assert_equal(inc_clf.score(train, labels), 1.0)
 
 
+def check_tags[E: EstimatorTagsProvider](
+    model: E, name: String, *, skip_test: Bool, fitted: Bool,
+) raises:
+    var tags = get_tags(model)
+    assert_false(tags.input_tags.one_d_array)
+    assert_true(tags.input_tags.two_d_array)
+    assert_equal(tags._skip_test, skip_test)
+    if not fitted:
+        print("PARITY", name + "Tags", Int(tags.input_tags.one_d_array),
+              Int(tags.input_tags.two_d_array), Int(tags._skip_test))
+    assert_equal(model.__sklearn_is_fitted__(), fitted)
+
+
 def main() raises:
     var X = nm.zeros[DType.float64](Shape(4, 1))
     var y = nm.zeros[DType.float64](Shape(4, 2))
@@ -390,11 +404,13 @@ def main() raises:
     var wrong_name = ColumnTable(X, names)
     check_chain_random_streams(X, table)
     var reg = MultiOutputRegressor(Nearest[DType.float64]())
+    check_tags(reg, "MultiOutputRegressor", skip_test=False, fitted=False)
     with assert_raises():
         var unused = reg.predict(X)
     with assert_raises(contains="NotFittedError"):
         _ = reg.predict(table)
     _ = reg.fit(table, y)
+    check_tags(reg, "MultiOutputRegressor", skip_test=False, fitted=True)
     assert_equal(reg.feature_names_in_.value()[0], "time")
     with assert_raises(contains="feature names must match"):
         _ = reg.score(wrong_name, y)
@@ -405,7 +421,9 @@ def main() raises:
     assert_false(Bool(copy.feature_names_in_))
     assert_true(reg.__sklearn_is_fitted__())
     var rc = RegressorChain(Nearest[DType.float64](), order=List[Int]( [1, 0] ))
+    check_tags(rc, "RegressorChain", skip_test=False, fitted=False)
     _ = rc.fit(table, y)
+    check_tags(rc, "RegressorChain", skip_test=False, fitted=True)
     assert_equal(rc.feature_names_in_.value()[0], "time")
     assert_equal(rc.score(table, y), Float64(1))
     assert_equal(rc.order_[0], 1)
@@ -415,14 +433,18 @@ def main() raises:
         _ = rc.predict(ColumnTable(pair, List[String](["right", "left"])))
     _ = rc.fit(table, y)
     var clf = MultiOutputClassifier(Nearest[DType.int64]())
+    check_tags(clf, "MultiOutputClassifier", skip_test=True, fitted=False)
     _ = clf.fit(table, labels)
+    check_tags(clf, "MultiOutputClassifier", skip_test=True, fitted=True)
     assert_equal(clf.feature_names_in_.value()[0], "time")
     assert_equal(clf.score(table, labels), Float64(1))
     var probabilities = clf.predict_proba(X)
     assert_equal(len(probabilities), 2)
     assert_equal(probabilities[0].unsafe_get(0), Float64(1))
     var cc = ClassifierChain(Nearest[DType.int64](), order=List[Int]( [1, 0] ))
+    check_tags(cc, "ClassifierChain", skip_test=True, fitted=False)
     _ = cc.fit(table, labels)
+    check_tags(cc, "ClassifierChain", skip_test=True, fitted=True)
     assert_equal(cc.feature_names_in_.value()[0], "time")
     with assert_raises(contains="feature names must match"):
         _ = cc.predict_log_proba(wrong_name)

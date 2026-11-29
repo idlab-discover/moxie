@@ -9,7 +9,7 @@ from std.utils import Variant
 from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, ProbabilityPredictor,
     DecisionFunction, LogProbabilityPredictor, IncrementalClassifier, IncrementalRegressor,
     WeightedSupervisedEstimator, WeightedIncrementalClassifier, WeightedIncrementalRegressor,
-    ClassifierMixin, clone)
+    ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, clone)
 from moxie._labels import encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
@@ -630,6 +630,7 @@ def _check_column_names[dtype: DType](
 
 struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dtype: DType = DType.float64, label: DType = dtype](
     MultiOutputRegressorAPI,
+    EstimatorTagsProvider,
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
@@ -698,6 +699,9 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
 
     def __sklearn_clone__(self) raises -> Self:
         return Self(clone(self.estimator), n_jobs=self.n_jobs)
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return EstimatorTags(InputTags(one_d_array=False, two_d_array=True))
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_features_in_)
@@ -918,6 +922,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
 
 struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dtype: DType = DType.float64, label: DType = DType.int64](
     MultiOutputClassifierAPI,
+    EstimatorTagsProvider,
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
@@ -1004,6 +1009,9 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
 
     def __sklearn_clone__(self) raises -> Self:
         return Self(clone(self.estimator), n_jobs=self.n_jobs)
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return EstimatorTags(InputTags(one_d_array=False, two_d_array=True), _skip_test=True)
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_features_in_)
@@ -1343,6 +1351,7 @@ struct RegressorChain[
     feature_dtype: DType = dtype,
 ](
     MultiOutputRegressorAPI,
+    EstimatorTagsProvider,
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
@@ -1437,6 +1446,9 @@ struct RegressorChain[
             clone(self.estimator), self.cv, self.order, self.random_state,
             self.random_order, self.verbose, self.chain_method,
         )
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return EstimatorTags(InputTags(one_d_array=False, two_d_array=True))
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_features_in_)
@@ -1650,6 +1662,7 @@ struct ClassifierChain[
     feature_dtype: DType = dtype,
 ](
     MultiOutputClassifierAPI,
+    EstimatorTagsProvider,
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
@@ -1765,6 +1778,9 @@ struct ClassifierChain[
             clone(self.estimator), self.cv, self.order, self.random_state,
             self.random_order, self.verbose, self.chain_method.copy(),
         )
+
+    def __sklearn_tags__(self) -> EstimatorTags:
+        return EstimatorTags(InputTags(one_d_array=False, two_d_array=True), _skip_test=True)
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_features_in_)

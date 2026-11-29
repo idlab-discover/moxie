@@ -1,4 +1,4 @@
-"""Owned nullable text and string-only simple imputation."""
+"""Owned nullable text and simple imputation for string inputs."""
 import numojo as nm
 from std.utils import Variant
 from moxie._categorical import CategoricalColumn, StringCategories, categorical_column
@@ -11,13 +11,17 @@ from moxie.impute._indicator import MissingIndicator
 from moxie.impute._simple import _dropped_feature_warnings
 
 
-struct StringMatrix(Copyable, Movable):
-    """Rank-two owned UTF-8 cells; None is an explicit missing tag."""
-    var _values: List[Optional[String]]
+struct _StringCells[mixed_output: Bool](Copyable, Movable):
+    """Rank-two owned cells with an explicit None tag for missingness."""
+
+    comptime Cell = Variant[String, Int] if Self.mixed_output else String
+    var _values: List[Optional[Self.Cell]]
     var _rows: Int
     var _columns: Int
 
-    def __init__(out self, values: List[Optional[String]], rows: Int, columns: Int) raises:
+    def __init__(
+        out self, values: List[Optional[Self.Cell]], rows: Int, columns: Int
+    ) raises:
         if rows < 0 or columns < 0:
             raise Error("ValueError: negative string matrix dimension")
         if columns != 0 and rows > len(values) // columns:
@@ -30,10 +34,19 @@ struct StringMatrix(Copyable, Movable):
 
     @staticmethod
     def from_strings(values: List[String], rows: Int, columns: Int) raises -> Self:
-        var cells = List[Optional[String]]()
+        var cells = List[Optional[Self.Cell]](capacity=len(values))
         for value in values:
-            cells.append(Optional[String](value.copy()))
+            cells.append(Self._text_cell(value.copy()))
         return Self(cells, rows, columns)
+
+    @staticmethod
+    def _text_cell(var value: String) -> Optional[Self.Cell]:
+        comptime if Self.mixed_output:
+            return Optional[Self.Cell](
+                rebind[Self.Cell](Variant[String, Int](value^))
+            )
+        else:
+            return Optional[Self.Cell](rebind[Self.Cell](value^))
 
     def rows(self) -> Int:
         return self._rows
@@ -41,22 +54,24 @@ struct StringMatrix(Copyable, Movable):
     def columns(self) -> Int:
         return self._columns
 
-    def values(self) -> List[Optional[String]]:
+    def values(self) -> List[Optional[Self.Cell]]:
         return self._values.copy()
 
     def _check_index(self, row: Int, column: Int) raises:
         if row < 0 or row >= self._rows or column < 0 or column >= self._columns:
             raise Error("ValueError: string matrix index out of bounds")
 
-    def get(self, row: Int, column: Int) raises -> Optional[String]:
+    def get(self, row: Int, column: Int) raises -> Optional[Self.Cell]:
         self._check_index(row, column)
         return self._values[row * self._columns + column].copy()
 
-    def set(mut self, row: Int, column: Int, value: Optional[String]) raises:
+    def set(mut self, row: Int, column: Int, value: Optional[Self.Cell]) raises:
         self._check_index(row, column)
         self._values[row * self._columns + column] = value.copy()
 
-    def missing_mask(self, missing_values: Optional[String] = None) raises -> nm.NDArray[DType.bool]:
+    def missing_mask(
+        self, missing_values: Optional[String] = None
+    ) raises -> nm.NDArray[DType.bool] where not Self.mixed_output:
         if self._rows == 0 or self._columns == 0:
             raise Error("ValueError: input must have samples and features")
         var mask = nm.zeros[DType.bool](nm.Shape(self._rows, self._columns))
@@ -65,23 +80,34 @@ struct StringMatrix(Copyable, Movable):
             if missing_values:
                 if absent:
                     raise Error("ValueError: a missing tag is invalid with a string missing_values sentinel")
-                absent = self._values[i].value() == missing_values.value()
+                absent = rebind[String](self._values[i].value()) == missing_values.value()
             mask.unsafe_set(i, absent)
         return mask^
 
 
-struct StringImputationResult(Copyable, Movable):
-    """Retained text columns followed logically by Boolean indicator columns."""
-    var values: StringMatrix
+comptime StringMatrix = _StringCells[False]
+
+
+struct _StringResult[mixed_output: Bool](Copyable, Movable):
+    """Retained value columns followed logically by Boolean indicator columns."""
+
+    var values: _StringCells[Self.mixed_output]
     var indicators: nm.NDArray[DType.bool]
     var shape: nm.Shape
 
-    def __init__(out self, var values: StringMatrix, var indicators: nm.NDArray[DType.bool]) raises:
+    def __init__(
+        out self,
+        var values: _StringCells[Self.mixed_output],
+        var indicators: nm.NDArray[DType.bool],
+    ) raises:
         if indicators.ndim != 2 or indicators.shape[0] != values.rows():
             raise Error("ValueError: string result and indicators must have matching rows")
         self.shape = nm.Shape(values.rows(), values.columns() + indicators.shape[1])
         self.values = values^
         self.indicators = indicators^
+
+
+comptime StringImputationResult = _StringResult[False]
 
 
 struct StringSimpleParams(Copyable, Movable):
@@ -101,14 +127,17 @@ struct StringSimpleParams(Copyable, Movable):
         self.keep_empty_features = keep_empty_features
 
 
-struct StringSimpleImputer(Imputer, Copyable, Movable):
+struct _StringSimpleImputer[mixed_output: Bool](Imputer, Copyable, Movable):
+    """Impute strings, with opt-in typed support for numeric zero fills."""
+
     comptime Params = StringSimpleParams
     comptime Input = StringMatrix
     comptime Target = StringMatrix
-    comptime Transformed = StringImputationResult
+    comptime Values = _StringCells[Self.mixed_output]
+    comptime Transformed = _StringResult[Self.mixed_output]
     var _params: Self.Params
     var _layout: FeatureLayout
-    var statistics_: List[Optional[String]]
+    var statistics_: List[Optional[Self.Values.Cell]]
     var indicator_: Optional[MissingIndicator[DType.float64]]
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
@@ -117,7 +146,7 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
     def __init__(out self, *, missing_values: Optional[String] = None, strategy: String = "mean", fill_value: Optional[String] = None, copy: Bool = True, add_indicator: Bool = False, keep_empty_features: Bool = False):
         self._params = Self.Params(missing_values=missing_values, strategy=strategy, fill_value=fill_value, copy=copy, add_indicator=add_indicator, keep_empty_features=keep_empty_features)
         self._layout = FeatureLayout()
-        self.statistics_ = List[Optional[String]]()
+        self.statistics_ = []
         self.indicator_ = None
         self.n_features_in_ = 0
         self.feature_names_in_ = None
@@ -172,9 +201,11 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
         _ = result.set_params(self._params)
         return result^
 
-    def as_categorical(self) raises -> CategoricalStringImputer:
+    def as_categorical(
+        self,
+    ) raises -> CategoricalStringImputer where not Self.mixed_output:
         """Copy this configuration into an unfitted categorical pipeline stage."""
-        return CategoricalStringImputer(self)
+        return CategoricalStringImputer(rebind[StringSimpleImputer](self))
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._layout.state.is_fitted()
@@ -199,9 +230,13 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
         var mask = X.missing_mask(self._params.missing_values)
         var layout = FeatureLayout()
         layout.fit(mask, keep_empty_features=self._params.keep_empty_features, error_on_new=False)
-        if self._params.strategy == "most_frequent" and self._params.keep_empty_features and len(layout.empty_features) != 0:
-            raise Error("ValueError: an empty most_frequent feature requires numeric zero; use constant or keep_empty_features=False for strings")
-        var statistics = List[Optional[String]]()
+        comptime if not Self.mixed_output:
+            if self._params.strategy == "most_frequent" and self._params.keep_empty_features and len(layout.empty_features) != 0:
+                raise Error(
+                    "ValueError: an empty most_frequent feature requires numeric"
+                    " zero; use MixedStringSimpleImputer to retain it"
+                )
+        var statistics = List[Optional[Self.Values.Cell]](capacity=X.columns())
         for j in range(X.columns()):
             var counts = Dict[String, Int]()
             var observed = False
@@ -224,7 +259,17 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
                         if entry.value > best_count or (entry.value == best_count and entry.key < statistic.value()):
                             statistic = entry.key.copy()
                             best_count = entry.value
-            statistics.append(statistic^)
+            comptime if Self.mixed_output:
+                if statistic:
+                    statistics.append(Self.Values._text_cell(statistic.value().copy()))
+                elif self._params.keep_empty_features:
+                    statistics.append(
+                        rebind[Self.Values.Cell](Variant[String, Int](0))
+                    )
+                else:
+                    statistics.append(None)
+            else:
+                statistics.append(rebind[Optional[Self.Values.Cell]](statistic^))
         var indicator: Optional[MissingIndicator[DType.float64]] = None
         if self._params.add_indicator:
             var next_indicator = MissingIndicator[DType.float64](error_on_new=False)
@@ -248,18 +293,24 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._layout.state.check_features(X.columns())
         var mask = X.missing_mask(self._params.missing_values)
-        var cells = List[Optional[String]]()
+        var cells = List[Optional[Self.Values.Cell]](
+            capacity=X.rows() * len(self._layout.retained_features)
+        )
         for i in range(X.rows()):
             for j in self._layout.retained_features:
                 if mask.unsafe_get(i * X.columns() + j):
                     cells.append(self.statistics_[j].copy())
                 else:
-                    cells.append(X.get(i, j))
-        var values = StringMatrix(cells, X.rows(), len(self._layout.retained_features))
+                    var observed = X.get(i, j)
+                    comptime if Self.mixed_output:
+                        cells.append(Self.Values._text_cell(observed.value().copy()))
+                    else:
+                        cells.append(rebind[Optional[Self.Values.Cell]](observed^))
+        var values = Self.Values(cells, X.rows(), len(self._layout.retained_features))
         var indicators = nm.zeros[DType.bool](nm.Shape(X.rows(), 0))
         if self._params.add_indicator:
             indicators = self._layout.indicator(mask)
-        return StringImputationResult(values^, indicators^)
+        return Self.Transformed(values^, indicators^)
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
@@ -293,6 +344,10 @@ struct StringSimpleImputer(Imputer, Copyable, Movable):
             for j in self._layout.indicator_features:
                 result.append("missingindicator_" + names[j])
         return result^
+
+
+comptime StringSimpleImputer = _StringSimpleImputer[False]
+comptime MixedStringSimpleImputer = _StringSimpleImputer[True]
 
 
 struct CategoricalStringImputer(Imputer, FeatureNamesOut, EstimatorClassName, Copyable, Movable):

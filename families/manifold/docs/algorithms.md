@@ -23,8 +23,12 @@ metrics, callables and parameter entries raise `ValueError`. The default
 metric is `euclidean`, with two components.
 
 The estimator squares the dissimilarities, double-centers them, and calls the
-live decomposition `symmetric_eigh` engine. Eigenvalues descend and each
+[shared symmetric eigensolver](../../../shared/linalg/docs/linalg.md#runtime-symmetric-eigenpairs).
+Householder reduction and implicit-shift QL compute the full spectrum and
+return the requested leading eigenpairs. Eigenvalues descend and each
 coordinate column has a nonnegative largest-magnitude entry before scaling.
+Roundoff can change which entry sets the sign when magnitudes are tied.
+Repeated eigenvalues can yield different orthonormal bases across solvers.
 As in the reference, requesting more components than samples returns at most
 one component per sample. Negative eigenvalues produce NaN coordinates;
 classical scaling does not repair non-Euclidean dissimilarities.
@@ -72,7 +76,9 @@ retain the full pairwise distance or rank matrices.
 
 ## Validation
 
-Run `pixi run build`, `pixi run test`, and `pixi run parity`. The parity task
+For focused ClassicalMDS checks, run `python families/manifold/tools/check.py classical_mds`
+and `python families/manifold/tools/parity.py classical_mds` from the repository
+root with the locked toolchain. The parity task
 loads the recorded local scikit-learn source and verifies its bytes against Git
 revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. An installed sklearn package
 supplies validation utilities; estimator code comes from the local reference.
@@ -87,13 +93,13 @@ square roots of squared sums and maxima, respectively. Other Minkowski
 exponents use the shared scalar Float64 power primitive. The parity suite
 also checks edge fixtures: more components than samples (shape, leading
 spectrum and coordinates; null-space columns are roundoff), zero rows under
-cosine, duplicate rows, constant data, a single sample, asymmetric precomputed
-input and an unsupported metric.
+cosine, duplicate rows, constant data, a single sample, a significant negative
+eigenvalue, asymmetric precomputed input and an unsupported metric.
 Float32 tolerance accommodates
 rounding in dissimilarities before the float64 eigensolve. Native tests cover
 invalid inputs, clone, repeat fit, returned-array ownership and negative strides.
 Raw comparison results remain under ignored `builds/`.
 
 The build uses the current Moxie assembly tool and live dependency sources,
-including working edits. `NUMERICAL-DEPENDENCIES.json` declares the decomposition
-engine. Generated receipts record source hashes; no historical sources are restored.
+including working edits. `NUMERICAL-DEPENDENCIES.json` declares the shared linalg
+engine. Generated receipts record source hashes.

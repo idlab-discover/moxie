@@ -743,6 +743,18 @@ def _metric_callback[dtype: DType](
     return None
 
 
+def _weighted_hamming[dtype: DType](
+    name: String, options: Optional[TSNEMetricParams[dtype]],
+) raises -> Optional[_WeightedHamming[dtype]]:
+    if name == "hamming" and options:
+        ref params = options.value()
+        if params.w:
+            if params.p or params.V or params.VI or params.missing_values:
+                raise Error("ValueError: metric_params do not match the selected metric")
+            return _WeightedHamming(params.w.value())
+    return None
+
+
 def _squared_distances[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
 ) raises -> NDArray[DType.float32]:
@@ -789,14 +801,12 @@ def _squared_distances[dtype: DType](
 
     # SciPy's exact pairwise path accepts "matching" as an alias for Hamming.
     # NearestNeighbors does not accept the alias in the Barnes–Hut path.
-    if (name == "hamming" or name == "matching") and options:
-        ref params = options.value()
-        if params.w:
-            if params.p or params.V or params.VI or params.missing_values:
-                raise Error("ValueError: metric_params do not match the selected metric")
-            var weighted = _WeightedHamming(params.w.value())
-            weighted.validate_features(X.shape[1])
-            return _symmetric_squared_distances(weighted, X, name)
+    var metric_name = "hamming" if name == "matching" else name
+    var hamming = _weighted_hamming(metric_name, options)
+    if hamming:
+        ref kernel = hamming.value()
+        kernel.validate_features(X.shape[1])
+        return _symmetric_squared_distances(kernel, X, name)
     if (name == "chebyshev" or name == "sqeuclidean") and options:
         ref params = options.value()
         if params.w:
@@ -809,7 +819,7 @@ def _squared_distances[dtype: DType](
             var squared_euclidean = _WeightedSquaredEuclidean[dtype](_feature_weights(params.w.value()))
             squared_euclidean.validate_features(X.shape[1])
             return _symmetric_squared_distances(squared_euclidean, X, name)
-    var kernel = _metric("hamming" if name == "matching" else name, options, squared_euclidean=True)
+    var kernel = _metric(metric_name, options, squared_euclidean=True)
     kernel.validate_features(X.shape[1])
     kernel = kernel.self_query_metric(X)
     return _symmetric_squared_distances(kernel, X, name)
@@ -898,6 +908,9 @@ def _neighbor_probabilities[dtype: DType](
     var boolean_distance = _weighted_boolean_distance(name, options)
     if boolean_distance:
         return _metric_neighbor_probabilities(boolean_distance.value(), X, False, perplexity, verbose)
+    var hamming = _weighted_hamming(name, options)
+    if hamming:
+        return _metric_neighbor_probabilities(hamming.value(), X, False, perplexity, verbose)
     var precomputed = name == "precomputed"
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)

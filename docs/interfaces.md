@@ -35,6 +35,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Decision values | `DecisionFunction` | Shape/sign follow the individual estimator |
 | Feature importances | `FeatureImportancesProvider` | `get_feature_importances()` returns an owned copy of the fitted importances in input feature order and raises before fit. The estimator declares the result type. |
 | Transformation | `TransformerMixin`, `FitTransformer`, `InverseTransformer` | Independently opt into each capability |
+| Weighted fit and transform | `WeightedFitTransformer` | Fit with a typed `sample_weight` argument and return transformed training rows |
 | Labeled transformation | `LabeledTransformer` | Return the estimator's statically typed labeled result from `transform_table` and `fit_transform_table` |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
 | Cluster identity | `ClusterIdentity` | `moxie.base.is_clusterer(estimator)` recognizes this trait independently of fitted state |
@@ -44,6 +45,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Outliers | `OutlierMixin` | +1 inliers, -1 outliers; zero decision boundary |
 | Weighted fit | `WeightedSupervisedEstimator` | Explicit opt-in overload |
 | Incremental learning | `IncrementalClassifier`, `IncrementalRegressor`, `IncrementalTransformer` | Preserve state according to estimator rules |
+| Weighted regressor updates | `WeightedIncrementalRegressor` | Explicit `partial_fit(X, y, sample_weight=...)` overload |
 | Weighted classifier updates | `WeightedIncrementalClassifier` | Explicit `partial_fit(X, y, classes, sample_weight=...)` overload |
 
 Input, target, prediction, probability, and other result types are associated
@@ -108,8 +110,8 @@ process-wide warning filters and emission.
   additionally enforce configuration-dependent availability (SVC probability,
   LOF novelty, solver-dependent transforms, etc.).
 - The weighted-fit trait requires an explicit `sample_weight` value on its
-  overload. Score accepts optional weights. The incremental classifier weight
-  trait independently specifies its `PartialFitWeight` type. Concrete
+  overload. Score accepts optional weights. Each weighted incremental trait
+  independently specifies its `PartialFitWeight` type. Concrete
   algorithms define the accepted weights and any extra fit arguments.
   Trait-generic callers can forward an explicit `Optional[E.Classes]` for
   later batches when using the locked compiler.
@@ -137,9 +139,23 @@ capability to forward a resolved value.
 
 Estimators with a fit-only request can opt into `FitMetadataRequestProvider`
 from the same module. Its `get_metadata_routing()` returns an independently
-owned `SampleWeightRequest` before or after fit. OneClassSVM implements this
-trait, and a parent can resolve weights with `route(metadata)` for its
-weighted fit overload.
+owned `SampleWeightRequest` before or after fit. OneClassSVM and StandardScaler
+implement this trait. StandardScaler also implements `WeightedFitTransformer`
+from `moxie.base`, which lets a parent fit and transform a prefix with the
+weights resolved by `route(metadata)`.
+
+`PartialFitMetadataRequestProvider.get_partial_fit_request()` returns an owned
+`SampleWeightRequest` for incremental updates. Parents can resolve it with
+the same `route(metadata)` method and forward the value using
+`WeightedIncrementalClassifier`.
+
+`PartialFitClassesRequestProvider.get_partial_fit_classes_request()` returns an
+owned `ClassesRequest` with the same request states and `route(metadata)`
+interface. Its standard key is `classes`. A parent resolves the class
+declaration in the child's `Classes` type and forwards it to the child's
+`partial_fit`. Mojo dictionaries have a single value type, so a parent can
+resolve classes and weights from separate typed dictionaries. A caller can
+also pass `classes` explicitly to a direct estimator call.
 
 ## Estimator tags
 
@@ -286,9 +302,9 @@ dense RandomForest/ExtraTrees estimators and shared forest engine. Other ensembl
 estimators remain explicit declarations; sparse input and decision paths are deferred.
 The retired ensemble checkout is not a build dependency.
 
-[Decomposition](../families/decomposition/docs/api-surface.md) is owned by Moxie, including its SVD and
-threshold, Lasso CD and OMP coding engines. Dictionary learning, SparsePCA and
-LARS coding remain unfinished. The standalone checkout is not a build dependency.
+[Decomposition](../families/decomposition/docs/api-surface.md) is owned by Moxie,
+including dense SVD, sparse coding, dictionary learning and SparsePCA. The
+standalone checkout is not a build dependency.
 
 [Clustering](../families/cluster/README.md) is owned by Moxie, including the documented
 dense affinity, centroid, density, linkage and Birch implementations. Spectral

@@ -38,8 +38,16 @@
             "RidgeParams": "moxie.linear_model._ridge",
             "RidgeRegressionResult": "moxie.linear_model._ridge",
             "ridge_regression": "moxie.linear_model._ridge",
+            "OrthogonalMatchingPursuit": "moxie.linear_model._omp_estimator",
+            "OrthogonalMatchingPursuitParams": "moxie.linear_model._omp_estimator",
+            "OMPCV": "moxie.linear_model._omp_cv",
+            "OrthogonalMatchingPursuitCV": "moxie.linear_model._omp_cv",
+            "OrthogonalMatchingPursuitCVParams": "moxie.linear_model._omp_cv",
             "OMPGramResult": "moxie.linear_model._omp",
+            "orthogonal_mp": "moxie.linear_model._omp",
             "orthogonal_mp_gram": "moxie.linear_model._omp",
+            "LeastAnglePathResult": "moxie.linear_model._least_angle",
+            "lars_path_gram": "moxie.linear_model._least_angle",
             "CoordinatePathResult": "moxie.linear_model._coordinate_descent",
             "enet_path": "moxie.linear_model._coordinate_descent",
             "lasso_path": "moxie.linear_model._coordinate_descent",
@@ -64,6 +72,9 @@
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
         },
+        "moxie.warnings": {
+          "file": "src/moxie/warnings.mojo"
+        },
         "moxie.linear_model._base": {
           "file": "src/moxie/linear_model/_base.mojo"
         },
@@ -76,8 +87,17 @@
         "moxie.linear_model._least_squares": {
           "file": "src/moxie/linear_model/_least_squares.mojo"
         },
+        "moxie.linear_model._least_angle": {
+          "file": "src/moxie/linear_model/_least_angle.mojo"
+        },
         "moxie.linear_model._omp": {
           "file": "src/moxie/linear_model/_omp.mojo"
+        },
+        "moxie.linear_model._omp_estimator": {
+          "file": "src/moxie/linear_model/_omp_estimator.mojo"
+        },
+        "moxie.linear_model._omp_cv": {
+          "file": "src/moxie/linear_model/_omp_cv.mojo"
         },
         "moxie.linear_model._sag": {
           "file": "src/moxie/linear_model/_sag.mojo"
@@ -397,6 +417,70 @@
         }
       },
       "path": "../../families/svm/shared/liblinear"
+    },
+    {
+      "id": "labels",
+      "path": "../../shared/labels",
+      "modules": {
+        "moxie._labels": {
+          "file": "src/moxie/_labels.mojo"
+        }
+      },
+      "assets": {
+        "licenses/labels-sklearn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie": {}
+        }
+      }
+    },
+    {
+      "id": "model_selection",
+      "path": "../../families/model_selection",
+      "modules": {
+        "moxie.model_selection._base": {
+          "file": "src/moxie/model_selection/_base.mojo"
+        },
+        "moxie.model_selection._indices": {
+          "file": "src/moxie/model_selection/_indices.mojo"
+        }
+      },
+      "assets": {},
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie": {},
+          "moxie.model_selection": {
+            "IndexArray": "moxie.model_selection._indices",
+            "IndexSplit": "moxie.model_selection._indices",
+            "SplitCursor": "moxie.model_selection._indices"
+          }
+        }
+      }
+    },
+    {
+      "id": "splitters",
+      "path": "../../families/model_selection/algorithms/splitters",
+      "modules": {
+        "moxie.model_selection._split": {
+          "file": "src/moxie/model_selection/_split.mojo"
+        }
+      },
+      "assets": {
+        "licenses/model_selection-splitters-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie": {},
+          "moxie.model_selection": {
+            "KFold": "moxie.model_selection._split",
+            "TimeSeriesSplit": "moxie.model_selection._split"
+          }
+        }
+      }
     }
   ],
   "overrides": []

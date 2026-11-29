@@ -151,6 +151,15 @@ neither estimator accepts fit weights. With either estimator as the final step
 of a two-stage supervised [Pipeline](../pipeline/sequential.md#scoring), call
 `pipe.score(X, y, metadata={"validation_weight": weights.copy()})` after
 setting the alias on `pipe.estimator`.
+For nested supervised pipelines, set the alias on the innermost LDA or QDA
+and pass the metadata dictionary to the outermost pipeline.
+
+If the prefix is StandardScaler, the Pipeline can also route weights during
+[`fit`](../pipeline/sequential.md#prefix-sample-weight-routing) using the
+scaler's fit request. The scaler uses the weights to learn its statistics.
+LDA or QDA then fits on the scaled features. With LDA as the final step,
+the same `metadata` dictionary works with `fit_transform` and
+`fit_transform_table` for weighted scaling before a training projection.
 
 ## Native model persistence
 

@@ -55,8 +55,12 @@ def assemble(consumer, lock=None, check=True):
     for project in core_projects:
         if project['id'] == 'moxie':
             foundation = next(item for item in data['projects'] if item['id'] == 'moxie')
-            for module in ('moxie.isotonic', 'moxie._isotonic_adapters'):
+            # Isotonic imports the shared metadata and column-table interfaces.
+            for module in ('moxie.isotonic', 'moxie._isotonic_adapters',
+                           'moxie.metadata_routing', 'moxie.compose._table',
+                           'moxie._categorical'):
                 foundation['modules'][module] = project['modules'][module]
+            foundation['exports']['packages'].setdefault('moxie.compose', {})
         if project['id'] in ('mojo-linalg', 'numax', 'model_selection', 'splitters',
                              'search', 'validation', 'labels'):
             project['path'] = str((CORE / project['path']).resolve())
@@ -180,14 +184,15 @@ if __name__ == '__main__':
         target = ROOT / 'builds/test_trustworthiness'
         compile_file(ROOT / 'tests/test_trustworthiness.mojo', target)
         run(target)
-    elif action in ('isomap', 'mds', 'lle', 'spectral'):
+    elif action in ('classical_mds', 'isomap', 'mds', 'lle', 'spectral'):
         for consumer in (ROOT, *CONSUMERS):
             assemble(consumer)
             target = consumer / f'builds/test_{action}'
             compile_file(ROOT / f'tests/test_{action}.mojo', target, consumer=consumer)
             run(target, consumer=consumer)
-        run('mojo', 'precompile', ROOT / 'src/moxie/manifold',
-            '-I', ROOT / 'builds/deps', '-o', ROOT / 'builds/manifold.mojoc')
+        if action != 'classical_mds':
+            run('mojo', 'precompile', ROOT / 'src/moxie/manifold',
+                '-I', ROOT / 'builds/deps', '-o', ROOT / 'builds/manifold.mojoc')
     else:
         build()
         if action == 'test':

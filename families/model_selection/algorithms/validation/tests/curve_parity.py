@@ -9,7 +9,7 @@ from sklearn.metrics import make_scorer, r2_score
 from sklearn.model_selection import KFold
 
 
-def check_curves(ns, dummy, root):
+def check_curves(ns, dummy, root, split):
     X = np.zeros((8, 2))
     y = np.arange(8, dtype=float) ** 2
     weights = np.arange(1, 9, dtype=float)
@@ -32,6 +32,11 @@ def check_curves(ns, dummy, root):
         'nan_failed': dict(param_range=['invalid', 'also_invalid']),
         'scoring_failed': dict(param_range=['mean'], error_score=-456, scoring=fail_score),
     }
+    splitters = {
+        'grouped': dict(cv=split.GroupKFold(4), groups=np.arange(8) % 4,
+                        params={'sample_weight': weights}),
+        'splitter': dict(cv=split.KFold(4)),
+    }
     expected = {}
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
@@ -40,6 +45,11 @@ def check_curves(ns, dummy, root):
             expected[name] = ns['validation_curve'](
                 dummy.DummyRegressor(), X, y, param_name='strategy',
                 cv=iter(folds), **options,
+            )
+        for name, options in splitters.items():
+            expected[name] = ns['validation_curve'](
+                dummy.DummyRegressor(), X, y, param_name='strategy',
+                param_range=values, error_score=-123, **options,
             )
         with config_context(enable_metadata_routing=True):
             estimator = dummy.DummyRegressor().set_fit_request(sample_weight=True)

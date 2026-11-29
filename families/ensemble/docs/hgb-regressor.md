@@ -51,8 +51,8 @@ unfitted estimator. The current model survives a failed fit.
 `n_iter_`, `n_trees_per_iteration_` and `n_features_in_` start at zero and
 describe the fitted state after fit. Verbose fit emits native progress lines.
 
-Numeric tables provide [feature names and categorical selection by
-name](hgb-categorical.md). The native scoring parameter is an optional string
+Named tables support [stored categorical columns and feature names](hgb-categorical.md).
+The native scoring parameter is an optional string
 and accepts the names above.
 The random-state argument accepts an integer seed or `None`.
 `staged_predict` returns a list.

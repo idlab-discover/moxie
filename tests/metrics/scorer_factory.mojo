@@ -1,0 +1,126 @@
+"""Exercise custom and checked scorers through the public metrics API."""
+from std.testing import assert_equal, assert_false, assert_raises
+
+from moxie.linear_model import LogisticRegression
+from moxie.metrics import (
+    MetricScorer,
+    check_scoring,
+    fbeta_score,
+    log_loss,
+    make_scorer,
+)
+from moxie.model_selection import (
+    DenseSupervisedAdapter,
+    ErrorPolicy,
+    IndexSplit,
+    KFold,
+    cross_val_score,
+)
+from numojo import Item, NDArray, array
+
+comptime Estimator = LogisticRegression[]
+comptime Dense = NDArray[DType.float64]
+comptime Labels = NDArray[DType.int64]
+comptime Weights = Optional[Dense]
+
+
+def weighted_fbeta(
+    y: Labels, predicted: Labels, weights: Weights
+) raises -> Float64:
+    return fbeta_score(y, predicted, beta=2, sample_weight=weights)
+
+
+def probabilities(estimator: Estimator, X: Dense) raises -> Dense:
+    return estimator.predict_proba(X)
+
+
+def probability_loss(
+    y: Labels, predicted: Dense, weights: Weights
+) raises -> Float64:
+    var classes: List[Int64] = [0, 1]
+    return log_loss(y, predicted, labels=classes^, sample_weight=weights)
+
+
+def failure(y: Labels, predicted: Labels, weights: Weights) raises -> Float64:
+    raise Error("metric failure")
+
+
+def cv_scores[
+    R: Movable & Deinitable
+](
+    name: String,
+    model: Estimator,
+    X: Dense,
+    y: Labels,
+    weights: Dense,
+    scorer: MetricScorer[Estimator, Dense, Labels, R, Weights],
+    folds: List[IndexSplit],
+) raises:
+    comptime Scorer = MetricScorer[Estimator, Dense, Labels, R, Weights]
+    comptime Adapter = DenseSupervisedAdapter[Estimator, Labels, S=Scorer]
+    var scores = cross_val_score[Adapter](
+        model,
+        X,
+        y,
+        Adapter(scoring=scorer.copy()),
+        scorer.copy(),
+        folds,
+        None,
+        weights.copy(),
+        error_score=ErrorPolicy(True, 0.0),
+    )
+    assert_false(model.__sklearn_is_fitted__())
+    print(name, scores[Item(0)], scores[Item(1)], scores[Item(2)])
+
+
+def main() raises:
+    var X = array[DType.float64](
+        [0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5], [12, 1]
+    )
+    var y = array[DType.int64]([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1], [12])
+    var weights = array[DType.float64](
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [12]
+    )
+    var model = Estimator()
+    var scorer = make_scorer[Estimator](weighted_fbeta)
+    var loss = make_scorer[Estimator](
+        probability_loss,
+        response_method=probabilities,
+        greater_is_better=False,
+    )
+    var positive_loss = make_scorer[Estimator](
+        probability_loss, response_method=probabilities
+    )
+    var folds = List[IndexSplit]()
+    var cursor = KFold(3).split(y.shape[0])
+    while True:
+        var fold = cursor.next()
+        if not fold:
+            break
+        folds.append(fold.take())
+
+    cv_scores("cv_fbeta", model, X, y, weights, scorer, folds)
+    cv_scores("cv_log_loss", model, X, y, weights, loss, folds)
+    with assert_raises(contains="NotFittedError"):
+        _ = loss.score(model, X, y, None)
+
+    var checked = check_scoring(model, scoring=scorer.copy())
+    var named = check_scoring(model, scoring="balanced_accuracy")
+    var default_scorer = check_scoring(model)
+    var explicit_default = check_scoring(model, scoring=None)
+    with assert_raises(contains="unknown scorer"):
+        _ = check_scoring(model, scoring="missing")
+    _ = model.fit(X, y)
+    print("checked_custom", checked.score(model, X, y, weights.view()))
+    print("checked_name", named.score(model, X, y, None))
+    print("checked_default", default_scorer.score(model, X, y, weights.view()))
+    assert_equal(
+        explicit_default.score(model, X, y, None),
+        model.score(X, y),
+    )
+    assert_equal(
+        loss.score(model, X, y, weights.view()),
+        -positive_loss.score(model, X, y, weights.view()),
+    )
+    with assert_raises(contains="metric failure"):
+        _ = make_scorer[Estimator](failure).score(model, X, y, None)

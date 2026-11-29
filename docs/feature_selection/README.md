@@ -15,6 +15,14 @@ checks the feature names emitted by a mixed-column preprocessor and
 The [SVM–ANOVA notebook](../../notebooks/svm/plot_svm_anova.ipynb) checks
 stratified cross-validation and grid search over a pipeline with
 `SelectPercentile`, `StandardScaler`, and `SVC`.
+The [Pipeline ANOVA SVM notebook](../../notebooks/feature_selection/plot_feature_selection_pipeline.ipynb)
+checks held-out predictions and classification reports from
+`make_pipeline(SelectKBest(...), LinearSVC[Int]())`. It reads the fitted
+coefficients through `step[-1]()` and uses `step[0]().inverse_transform(...)`
+to place them in the original feature space.
+The [Iris FeatureUnion notebook](../../notebooks/pipeline/plot_feature_union.ipynb)
+uses a list-target `SelectKBest` alongside PCA in a FeatureUnion that feeds
+SVC, and compares the stratified grid search with scikit-learn.
 The [digits reduction notebook](../../notebooks/compose/plot_compare_reduction.ipynb)
 compares stratified grid searches over PCA, NMF and mutual-information
 `SelectKBest` pipelines with `MinMaxScaler` and `LinearSVC`.

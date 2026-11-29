@@ -65,6 +65,9 @@
         "moxie.metrics._report": {
           "file": "src/moxie/metrics/_report.mojo"
         },
+        "moxie.metrics._silhouette": {
+          "file": "src/moxie/metrics/_silhouette.mojo"
+        },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
         },
@@ -602,6 +605,12 @@
         "moxie.linear_model._omp": {
           "file": "src/moxie/linear_model/_omp.mojo"
         },
+        "moxie.linear_model._omp_estimator": {
+          "file": "src/moxie/linear_model/_omp_estimator.mojo"
+        },
+        "moxie.linear_model._omp_cv": {
+          "file": "src/moxie/linear_model/_omp_cv.mojo"
+        },
         "moxie.linear_model._bayes": {
           "file": "src/moxie/linear_model/_bayes.mojo"
         },
@@ -758,6 +767,8 @@
             "roc_curve": "moxie.metrics._ranking",
             "root_mean_squared_error": "moxie.metrics._regression",
             "root_mean_squared_error_raw": "moxie.metrics._regression",
+            "silhouette_samples": "moxie.metrics._silhouette",
+            "silhouette_score": "moxie.metrics._silhouette",
             "top_k_accuracy_score": "moxie.metrics._ranking",
             "v_measure_score": "moxie.metrics._clustering_information",
             "zero_one_loss": "moxie.metrics._classification"
@@ -778,6 +789,8 @@
             "normalized_mutual_info_score": "moxie.metrics._clustering_information",
             "pair_confusion_matrix": "moxie.metrics._clustering",
             "rand_score": "moxie.metrics._clustering",
+            "silhouette_samples": "moxie.metrics._silhouette",
+            "silhouette_score": "moxie.metrics._silhouette",
             "v_measure_score": "moxie.metrics._clustering_information"
           },
           "moxie.utils": {
@@ -1025,8 +1038,16 @@
             "RidgeParams": "moxie.linear_model._ridge",
             "RidgeRegressionResult": "moxie.linear_model._ridge",
             "ridge_regression": "moxie.linear_model._ridge",
+            "OrthogonalMatchingPursuit": "moxie.linear_model._omp_estimator",
+            "OrthogonalMatchingPursuitParams": "moxie.linear_model._omp_estimator",
+            "OMPCV": "moxie.linear_model._omp_cv",
+            "OrthogonalMatchingPursuitCV": "moxie.linear_model._omp_cv",
+            "OrthogonalMatchingPursuitCVParams": "moxie.linear_model._omp_cv",
             "OMPGramResult": "moxie.linear_model._omp",
+            "orthogonal_mp": "moxie.linear_model._omp",
             "orthogonal_mp_gram": "moxie.linear_model._omp",
+            "LeastAnglePathResult": "moxie.linear_model._least_angle",
+            "lars_path_gram": "moxie.linear_model._least_angle",
             "CoordinatePathResult": "moxie.linear_model._coordinate_descent",
             "enet_path": "moxie.linear_model._coordinate_descent",
             "lasso_path": "moxie.linear_model._coordinate_descent",
@@ -1699,6 +1720,9 @@
       "modules": {
         "moxie._linalg": {
           "file": "src/moxie/_linalg.mojo"
+        },
+        "moxie._symmetric_eigh": {
+          "file": "src/moxie/_symmetric_eigh.mojo"
         }
       },
       "path": "shared/linalg"
@@ -1761,6 +1785,9 @@
         "moxie.model_selection._classification_scoring": {
           "file": "src/moxie/model_selection/_classification_scoring.mojo"
         },
+        "moxie.model_selection._scorer_factory": {
+          "file": "src/moxie/model_selection/_scorer_factory.mojo"
+        },
         "moxie.model_selection._evaluation": {
           "file": "src/moxie/model_selection/_evaluation.mojo"
         },
@@ -1779,6 +1806,14 @@
         "schema": 1,
         "packages": {
           "moxie": {},
+          "moxie.metrics": {
+            "ClassificationScorer": "moxie.model_selection._classification_scoring",
+            "get_scorer": "moxie.model_selection._classification_scoring",
+            "get_scorer_names": "moxie.model_selection._classification_scoring",
+            "MetricScorer": "moxie.model_selection._scorer_factory",
+            "check_scoring": "moxie.model_selection._scorer_factory",
+            "make_scorer": "moxie.model_selection._scorer_factory"
+          },
           "moxie.model_selection": {
             "CrossValidator": "moxie.model_selection._base",
             "SearchEstimator": "moxie.model_selection._base",
@@ -2305,6 +2340,7 @@
             "StringMatrix": "moxie.impute._string",
             "CategoricalNumericImputer": "moxie.impute._categorical_numeric",
             "CategoricalStringImputer": "moxie.impute._string",
+            "MixedStringSimpleImputer": "moxie.impute._string",
             "StringSimpleImputer": "moxie.impute._string",
             "StringMissingIndicator": "moxie.impute._string",
             "IterativeBound": "moxie.impute._iterative",
@@ -2374,13 +2410,15 @@
             "OnlineDictionaryLearningResult": "moxie.decomposition._online_dictionary",
             "MiniBatchNMF": "moxie.decomposition._nmf",
             "MiniBatchNMFParams": "moxie.decomposition._nmf",
-            "MiniBatchSparsePCA": "moxie.decomposition._api",
+            "MiniBatchSparsePCA": "moxie.decomposition._sparse_pca",
+            "MiniBatchSparsePCAParams": "moxie.decomposition._sparse_pca",
             "NMF": "moxie.decomposition._nmf",
             "NMFParams": "moxie.decomposition._nmf",
             "NMFResult": "moxie.decomposition._nmf",
             "PCA": "moxie.decomposition._pca",
             "PCAParams": "moxie.decomposition._pca",
-            "SparsePCA": "moxie.decomposition._api",
+            "SparsePCA": "moxie.decomposition._sparse_pca",
+            "SparsePCAParams": "moxie.decomposition._sparse_pca",
             "TruncatedSVD": "moxie.decomposition._truncated_svd",
             "TruncatedSVDParams": "moxie.decomposition._truncated_svd",
             "dict_learning": "moxie.decomposition._dictionary",
@@ -2393,11 +2431,8 @@
       },
       "id": "decomposition",
       "modules": {
-        "moxie.decomposition._api": {
-          "file": "src/moxie/decomposition/_api.mojo"
-        },
-        "moxie.decomposition._api_types": {
-          "file": "src/moxie/decomposition/_api_types.mojo"
+        "moxie.decomposition._sparse_pca": {
+          "file": "src/moxie/decomposition/_sparse_pca.mojo"
         },
         "moxie.decomposition._base": {
           "file": "src/moxie/decomposition/_base.mojo"
@@ -2511,12 +2546,6 @@
         },
         "moxie.cluster._contracts": {
           "file": "src/moxie/cluster/_contracts.mojo"
-        },
-        "moxie.cluster._api": {
-          "file": "src/moxie/cluster/_api.mojo"
-        },
-        "moxie.cluster._api_types": {
-          "file": "src/moxie/cluster/_api_types.mojo"
         }
       },
       "path": "families/cluster"
@@ -3302,6 +3331,36 @@
         }
       },
       "path": "families/feature_extraction/algorithms/image"
+    },
+    {
+      "id": "bicluster",
+      "path": "families/cluster/algorithms/bicluster",
+      "modules": {
+        "moxie.cluster._spectral_bicluster_common": {
+          "file": "src/moxie/cluster/_spectral_bicluster_common.mojo"
+        },
+        "moxie.cluster._spectral_biclustering": {
+          "file": "src/moxie/cluster/_spectral_biclustering.mojo"
+        },
+        "moxie.cluster._spectral_coclustering": {
+          "file": "src/moxie/cluster/_spectral_coclustering.mojo"
+        }
+      },
+      "assets": {
+        "licenses/bicluster-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {
+          "moxie.cluster": {
+            "BiclusterCount": "moxie.cluster._spectral_biclustering",
+            "SpectralBiclustering": "moxie.cluster._spectral_biclustering",
+            "SpectralBiclusteringParams": "moxie.cluster._spectral_biclustering",
+            "SpectralCoclustering": "moxie.cluster._spectral_coclustering",
+            "SpectralCoclusteringParams": "moxie.cluster._spectral_coclustering"
+          }
+        }
+      }
     }
   ],
   "overrides": []

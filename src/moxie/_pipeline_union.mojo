@@ -2,6 +2,7 @@
 """Dense FeatureUnion with typed, recursively composed branch ownership."""
 from numojo import NDArray, Shape, zeros
 from numojo.routines.manipulation import _concatenate_list
+from std.iter import downcast
 from std.time import perf_counter_ns
 from moxie.base import (
     TransformerMixin, FitTransformer, SupervisedEstimator, UnsupervisedEstimator, clone,
@@ -25,9 +26,10 @@ trait UnionBranches(CompositionStep):
     def input_feature_count(self) raises -> Int: ...
     @staticmethod
     def param_names(params: Self.Params) -> List[String]: ...
-    def fit_branches(mut self, X: NDArray[Self.dtype], y: Optional[NDArray[Self.dtype]],
-                     transform: Bool, weights: UnionWeights, verbose: Bool,
-                     mut outputs: List[NDArray[Self.dtype]]) raises: ...
+    def fit_branches[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T], transform: Bool,
+        weights: UnionWeights, verbose: Bool, mut outputs: List[NDArray[Self.dtype]],
+    ) raises: ...
     def transform_branches(self, X: NDArray[Self.dtype], weights: UnionWeights,
                            mut outputs: List[NDArray[Self.dtype]]) raises: ...
     def feature_names(self, input_features: Optional[List[String]], prefix: Bool) raises -> List[String]: ...
@@ -53,14 +55,19 @@ def _collect[dtype: DType](name: String, var output: NDArray[dtype],
     outputs.append(output^)
 
 
-def _fit_branch[dtype: DType, E: TransformerMixin](mut estimator: E, X: NDArray[dtype],
-                                                y: Optional[NDArray[dtype]]) raises:
+def _fit_branch[dtype: DType, E: TransformerMixin, T: Copyable & Deinitable](
+    mut estimator: E, X: NDArray[dtype], y: Optional[T],
+) raises:
     comptime assert E.Input == NDArray[dtype], "union input must be NDArray[dtype]"
     comptime if conforms_to(E, UnsupervisedEstimator):
-        comptime assert E.Target == NDArray[dtype], "union target must be NDArray[dtype]"
-        _ = estimator.fit(rebind[E.Input](X), rebind[Optional[E.Target]](y))
+        comptime if E.Target == T:
+            _ = estimator.fit(rebind[E.Input](X), rebind[Optional[E.Target]](y))
+        else:
+            comptime assert not conforms_to(E, SupervisedEstimator), "supervised union branch target must match FeatureUnion.target_type"
+            var none = Optional[downcast[E.Target, Movable & Deinitable]](None)
+            _ = estimator.fit(rebind[E.Input](X), rebind[Optional[E.Target]](none))
     elif conforms_to(E, SupervisedEstimator):
-        comptime assert E.Target == NDArray[dtype], "union target must be NDArray[dtype]"
+        comptime assert E.Target == T, "supervised union branch target must match FeatureUnion.target_type"
         if not y:
             raise Error("ValueError: supervised union branch requires y")
         _ = estimator.fit(rebind[E.Input](X), rebind[E.Target](y.value()))
@@ -68,13 +75,22 @@ def _fit_branch[dtype: DType, E: TransformerMixin](mut estimator: E, X: NDArray[
         raise Error("TypeError: branch has no fit; use fit_transform")
 
 
-def _fit_transform_branch[dtype: DType, E: TransformerMixin](mut estimator: E, X: NDArray[dtype],
-                                                           y: Optional[NDArray[dtype]]) raises -> NDArray[dtype]:
+def _fit_transform_branch[dtype: DType, E: TransformerMixin, T: Copyable & Deinitable](
+    mut estimator: E, X: NDArray[dtype], y: Optional[T],
+) raises -> NDArray[dtype]:
     comptime assert E.Input == NDArray[dtype], "union input must be NDArray[dtype]"
     comptime assert E.Transformed == NDArray[dtype], "union output must be NDArray[dtype]"
     comptime if conforms_to(E, FitTransformer):
-        comptime assert E.Target == NDArray[dtype], "union target must be NDArray[dtype]"
-        return rebind_var[NDArray[dtype]](estimator.fit_transform(rebind[E.Input](X), rebind[Optional[E.Target]](y)))
+        comptime if E.Target == T:
+            return rebind_var[NDArray[dtype]](
+                estimator.fit_transform(rebind[E.Input](X), rebind[Optional[E.Target]](y))
+            )
+        else:
+            comptime assert conforms_to(E, UnsupervisedEstimator) and not conforms_to(E, SupervisedEstimator), "union branch target must match FeatureUnion.target_type"
+            var none = Optional[downcast[E.Target, Movable & Deinitable]](None)
+            return rebind_var[NDArray[dtype]](
+                estimator.fit_transform(rebind[E.Input](X), rebind[Optional[E.Target]](none))
+            )
     else:
         _fit_branch(estimator, X, y)
         return rebind_var[NDArray[dtype]](estimator.transform(rebind[E.Input](X)))
@@ -129,9 +145,10 @@ struct UnionStep[dtype_: DType, E: TransformerMixin & Deinitable](UnionBranches)
         return Self(self.name, clone(self.estimator))
     def __sklearn_is_fitted__(self) -> Bool:
         return self.estimator.__sklearn_is_fitted__()
-    def fit_branches(mut self, X: NDArray[Self.dtype], y: Optional[NDArray[Self.dtype]],
-                     transform: Bool, weights: UnionWeights, verbose: Bool,
-                     mut outputs: List[NDArray[Self.dtype]]) raises:
+    def fit_branches[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T], transform: Bool,
+        weights: UnionWeights, verbose: Bool, mut outputs: List[NDArray[Self.dtype]],
+    ) raises:
         var start = perf_counter_ns()
         if transform:
             var output = _fit_transform_branch(self.estimator, X, y)
@@ -208,9 +225,10 @@ struct UnionSentinel[dtype_: DType = DType.float64](UnionBranches):
         return Self(self.name, self.mode)
     def __sklearn_is_fitted__(self) -> Bool:
         return True
-    def fit_branches(mut self, X: NDArray[Self.dtype], y: Optional[NDArray[Self.dtype]],
-                     transform: Bool, weights: UnionWeights, verbose: Bool,
-                     mut outputs: List[NDArray[Self.dtype]]) raises:
+    def fit_branches[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T], transform: Bool,
+        weights: UnionWeights, verbose: Bool, mut outputs: List[NDArray[Self.dtype]],
+    ) raises:
         if self.mode == StepMode.passthrough:
             self._n_features = X.shape[1]
             if transform:
@@ -286,12 +304,15 @@ struct UnionPair[A: UnionBranches, B: UnionBranches](UnionBranches):
         return Self(first^, second^)
     def __sklearn_is_fitted__(self) -> Bool:
         return self.first.__sklearn_is_fitted__() and self.second.__sklearn_is_fitted__()
-    def fit_branches(mut self, X: NDArray[Self.dtype], y: Optional[NDArray[Self.dtype]],
-                     transform: Bool, weights: UnionWeights, verbose: Bool,
-                     mut outputs: List[NDArray[Self.dtype]]) raises:
+    def fit_branches[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T], transform: Bool,
+        weights: UnionWeights, verbose: Bool, mut outputs: List[NDArray[Self.dtype]],
+    ) raises:
         self.first.fit_branches(X, y, transform, weights, verbose, outputs)
-        self.second.fit_branches(rebind[NDArray[Self.B.dtype]](X), rebind[Optional[NDArray[Self.B.dtype]]](y), transform, weights, verbose,
-                                 rebind[List[NDArray[Self.B.dtype]]](outputs))
+        self.second.fit_branches(
+            rebind[NDArray[Self.B.dtype]](X), y, transform, weights, verbose,
+            rebind[List[NDArray[Self.B.dtype]]](outputs),
+        )
     def transform_branches(self, X: NDArray[Self.dtype], weights: UnionWeights,
                            mut outputs: List[NDArray[Self.dtype]]) raises:
         self.first.transform_branches(X, weights, outputs)
@@ -326,12 +347,14 @@ def _validate_union(names: List[String], n_jobs: Optional[Int], weights: UnionWe
                 raise Error("ValueError: weight names must belong to transformer_list")
 
 
-struct FeatureUnion[B: UnionBranches](
+struct FeatureUnion[
+    B: UnionBranches, target_type: Copyable & Deinitable = NDArray[B.dtype],
+](
     TransformerMixin, FitTransformer, UnsupervisedEstimator,
     UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
 ):
     comptime Input = NDArray[Self.B.dtype]
-    comptime Target = Self.Input
+    comptime Target = Self.target_type
     comptime Transformed = Self.Input
     comptime Params = FeatureUnionParams[Self.B.Params]
     var transformer_list: Self.B

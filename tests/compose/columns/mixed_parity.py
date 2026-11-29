@@ -40,7 +40,7 @@ for method, source in [
 ]:
     io.pinned_code(method, source)
 
-def check_mixed(case, column, train_categories, test_categories, *, extra_outputs=()):
+def check_mixed(case, column, train_categories, test_categories):
     train = pd.DataFrame({
         column: pd.Categorical(train_categories),
         "age": [10.0, np.nan, 30.0, 40.0, 20.0],
@@ -55,12 +55,24 @@ def check_mixed(case, column, train_categories, test_categories, *, extra_output
         ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
          compose.make_column_selector(dtype_include="category")),
     ])
-    check_composition(case, model, train, test, extra_outputs)
+    check_composition(case, model, train, test, ("labeled_transform",), labeled=True)
 
 
-def check_composition(case, model, train, test, extra_outputs=(), *, numeric_width=1, extra_sources=None):
+def check_composition(case, model, train, test, extra_outputs=(), *,
+                      numeric_width=1, extra_sources=None, labeled=False):
+    if labeled:
+        io.pinned_code(model.set_output, COMPOSE)
+        io.pinned_code(model._hstack, COMPOSE)
+        model.set_output(transform="pandas")
     expected_fit = model.fit_transform(train)
     expected_transform = model.transform(test)
+    if labeled:
+        for output in [expected_fit, expected_transform]:
+            assert isinstance(output, pd.DataFrame)
+            assert output.columns.tolist() == model.get_feature_names_out().tolist()
+            assert all(dtype == np.dtype("float64") for dtype in output.dtypes)
+        expected_fit = expected_fit.to_numpy()
+        expected_transform = expected_transform.to_numpy()
     output = io.run(ROOT, BUILD / case, capture=True).stdout
     actual = io.parse_results(output)[case]
     errors = {}
@@ -275,19 +287,26 @@ def check_mixed_raw_string_categories():
 def check_mixed_cluster_names():
     source = "sklearn/cluster/_agglomerative.py"
     transform_source = "sklearn/cluster/_feature_agglomeration.py"
+    kmeans_source = "sklearn/cluster/_kmeans.py"
     base_source = "sklearn/base.py"
     validation_source = "sklearn/utils/validation.py"
-    reference = io.verify_reference([source, transform_source, base_source, validation_source])
+    reference = io.verify_reference([source, transform_source, kmeans_source, base_source, validation_source])
     io.load_pinned(transform_source, register=True)
     agglomeration = io.load_pinned(source).FeatureAgglomeration
+    kmeans = io.load_pinned(kmeans_source).KMeans
     base = io.load_pinned(base_source)
     validation = io.load_pinned(validation_source)
     # The fitted class inherits its naming method from sklearn.base.
     base._generate_get_feature_names_out = validation._generate_get_feature_names_out
     agglomeration.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+    kmeans.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
     io.pinned_code(agglomeration.fit, source)
     io.pinned_code(agglomeration.transform, transform_source)
     io.pinned_code(agglomeration.get_feature_names_out, base_source)
+    io.pinned_code(kmeans.fit, kmeans_source)
+    io.pinned_code(kmeans.fit_transform, kmeans_source)
+    io.pinned_code(kmeans.transform, kmeans_source)
+    io.pinned_code(kmeans.get_feature_names_out, base_source)
     train = pd.DataFrame({
         "left": [2.0, 4.0, 8.0, 16.0],
         "color": pd.Categorical(["blue", "red", "blue", "red"]),
@@ -298,11 +317,14 @@ def check_mixed_cluster_names():
         "right": [8.0, 12.0],
         "left": [4.0, 8.0],
     })
+    numeric_columns = compose.make_column_selector(dtype_include="number")
+    initial_centers = np.array([[2.0, 4.0], [16.0, 18.0]])
     model = compose.ColumnTransformer([
-        ("pool", agglomeration(n_clusters=1), compose.make_column_selector(dtype_include="number")),
+        ("pool", agglomeration(n_clusters=1), numeric_columns),
+        ("distance", kmeans(n_clusters=2, init=initial_centers, n_init=1, random_state=0), numeric_columns),
         ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"), ["color"]),
     ])
-    check_composition("mixed_cluster_names", model, train, test, extra_sources=reference)
+    check_composition("mixed_cluster_names", model, train, test, numeric_width=3, extra_sources=reference)
 
 
 if __name__ == "__main__":

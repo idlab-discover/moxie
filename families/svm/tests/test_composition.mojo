@@ -14,7 +14,9 @@ from moxie.pipeline import make_pipeline
 from moxie.model_selection import (
     GridSearchCV, IndexArray, IndexSplit, cross_val_score, select_rows,
 )
-from model_selection_adapter import Dense, Labels, SVCSearch, stratified
+from model_selection_adapter import (
+    Dense, Labels, NamedScaledSVCSearch, SVCSearch, scaled_svc_search_adapter, svc_search_adapter,
+)
 
 
 def dataset() raises -> Tuple[Dense, Labels]:
@@ -141,7 +143,8 @@ def main() raises:
     assert_same(rpipe.predict(X), rmanual.predict(Xs))
 
     # cross_val_score clones the SVC per stratified fold; scores equal manual fits.
-    var splits = stratified(y, 3)
+    var adapter = svc_search_adapter(n_splits=3)
+    var splits = adapter.default_cv(X, y)
     var template = SVC(C=0.5, kernel="linear")
     var scores = cross_val_score_svc(template, X, y, splits)
     assert_equal(scores.size, 3)
@@ -154,7 +157,7 @@ def main() raises:
     var cs: List[Float64] = [0.01, 1.0, 100.0]
     var grid = Dict[String, List[Float64]]()
     grid["C"] = cs.copy()
-    var search = GridSearchCV[SVCSearch[]](SVC(), grid, SVCSearch[](), cv=stratified(y, 3))
+    var search = GridSearchCV[SVCSearch](SVC(), grid, adapter)
     _ = search.fit(X, y, None, None)
     var means = search.cv_results_().mean_test_score.copy()
     var best = 0
@@ -173,22 +176,30 @@ def main() raises:
 
 
 def cross_val_score_svc(template: SVC[], X: Dense, y: Labels, splits: List[IndexSplit]) raises -> Dense:
-    var adapter = SVCSearch[]()
-    return cross_val_score[SVCSearch[]](template, X, y, adapter, adapter.default_scorer(), splits, None, None)
+    var adapter = svc_search_adapter()
+    return cross_val_score[SVCSearch](template, X, y, adapter, adapter.default_scorer(), splits, None, None)
 
 
 def check_pipeline_search(X: Dense, y: Labels) raises:
-    comptime Search = SVCSearch[True]
-    var adapter = Search()
+    comptime Search = NamedScaledSVCSearch
+    with assert_raises(contains="unknown scorer"):
+        _ = scaled_svc_search_adapter("typo")
+    var adapter = scaled_svc_search_adapter("accuracy")
     var template = make_pipeline(StandardScaler(), SVC(C=2.0, gamma=0.2))
     var invalid = Dict[String, Float64]()
     invalid["gamma"] = 1.0
     with assert_raises(contains="Invalid parameter gamma"):
         adapter.configure(template, invalid)
 
-    var folds = stratified(y)
+    var fit_weights = Dense(Shape(len(y)))
+    var score_weights = Dense(Shape(len(y)))
+    for i in range(len(y)):
+        fit_weights[Item(i)] = Float64(1 + i % 7)
+        score_weights[Item(i)] = Float64(1 + i % 5)
+    var folds = adapter.default_cv(X, y)
     var scores = cross_val_score[Search](
-        template, X, y, adapter, adapter.default_scorer(), folds, None, None,
+        template, X, y, adapter, adapter.default_scorer(), folds,
+        fit_weights.copy(), score_weights.copy(),
     )
     assert_equal(scores.size, 5)
     for i in range(len(folds)):
@@ -198,15 +209,22 @@ def check_pipeline_search(X: Dense, y: Labels) raises:
         var X_train = select_rows(X, train)
         var train_scaled = scaler.fit(X_train).transform(X_train)
         var model = SVC(C=2.0, gamma=0.2)
-        _ = model.fit(train_scaled, select_rows(y, train))
+        _ = model.fit(train_scaled, select_rows(y, train), select_rows(fit_weights, train))
         var test_scaled = scaler.transform(select_rows(X, test))
-        assert_equal(scores.item(i), model.score(test_scaled, select_rows(y, test)))
+        assert_equal(
+            scores.item(i),
+            model.score(test_scaled, select_rows(y, test), select_rows(score_weights, test)),
+        )
+    with assert_raises(contains="sample weights require one value per sample"):
+        _ = cross_val_score[Search](
+            template, X, y, adapter, adapter.default_scorer(), folds, Dense(Shape(1)), None,
+        )
 
     var grid = Dict[String, List[Float64]]()
     grid["svc__C"] = [0.1, 2.0]
     grid["svc__gamma"] = [0.2, 1.0]
     var search = GridSearchCV[Search](template, grid, adapter)
-    _ = search.fit(X, y)
+    _ = search.fit(X, y, fit_weights.copy(), score_weights.copy())
     assert_equal(search.n_splits_(), 5)
     assert_true(not template.__sklearn_is_fitted__())
     var results = search.cv_results_()
@@ -216,7 +234,8 @@ def check_pipeline_search(X: Dense, y: Labels) raises:
         var candidate = results.params[i].copy()
         var pipe = make_pipeline(StandardScaler(), SVC(C=candidate["svc__C"], gamma=candidate["svc__gamma"]))
         var expected = cross_val_score[Search](
-            pipe, X, y, adapter, adapter.default_scorer(), folds, None, None,
+            pipe, X, y, adapter, adapter.default_scorer(), folds,
+            fit_weights.copy(), score_weights.copy(),
         )
         for fold in range(len(folds)):
             assert_equal(results.scores.test_scores.item(i, fold, 0), expected.item(fold))
@@ -225,5 +244,5 @@ def check_pipeline_search(X: Dense, y: Labels) raises:
     assert_equal(search.best_index_(), best)
     var best_params = results.params[best].copy()
     var refit = make_pipeline(StandardScaler(), SVC(C=best_params["svc__C"], gamma=best_params["svc__gamma"]))
-    _ = refit.fit(X, y)
+    _ = refit.fit(X, y, sample_weight=fit_weights)
     assert_same(search.predict(X), refit.predict(X))

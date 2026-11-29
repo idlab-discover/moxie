@@ -172,6 +172,19 @@ boundary. For example, `"\\w{2,4}?"` extracts `["ab", "cd", "ef"]` from
 `"abcdef"`. After an empty match, it can still return a nonempty match starting
 at the same position. `"\\w*?"` produces `["", "a", "", "b", ""]` on `"ab"`.
 
+The body can also be one bracket class such as `[A-Za-zé]+`, `[β-δ]{2,4}`
+or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending
+code-point order, and an initial `^` to negate the class.
+Use a backslash in the regex to quote
+any of `\`, `[`, `]`, `^` and `-`. A `]` is also literal as the first class
+member, and a `-` can appear at either edge. Quantifiers,
+including lazy quantifiers, and the optional capture apply as above.
+With either kind of class, `\\b` tests the adjacent word characters under
+`(?u)` or `(?a)`. The flag leaves literal class membership the same. For
+example, `(?a)[é]+` matches `é`, and `(?a)\\b[é]+\\b` finds no match in
+the standalone word `é`.
+[Python regular expression syntax](https://docs.python.org/3.14/library/re.html#regular-expression-syntax)
+
 Other regex syntax raises when a word tokenizer is built. Use a typed
 tokenizer for other matching rules. A custom tokenizer takes precedence
 over `token_pattern`. Character analyzers and custom analyzers bypass both.

@@ -49,12 +49,72 @@ weights are accepted; all-zero weights raise.
   `fit`/`partial_fit`; a scalar is never expanded to a vector.
 * `copy` is recorded but borrowed inputs are never modified;
   `transform_inplace` / `inverse_transform_inplace` implement copy=False.
-  `transform(X, copy)` is accepted for parity.
+  Both borrowing methods accept a `copy` argument for parity and return owned
+  results for every value.
 * StandardScaler `partial_fit` raises `ValueError` if `with_mean`/`with_std`
   change between calls in a way that makes the stored moments incompatible
   (sklearn fails or ignores it); call `fit` to restart.
 * The functions accept 1-D vectors (axis 0 only for `scale`) and return the
   input's rank.
+
+## Labeled StandardScaler output
+
+Use `fit_transform_table` and `transform_table` for the typed Mojo counterpart
+of sklearn's `set_output(transform="pandas")`. They return an owned
+`moxie.compose.ColumnTable[dtype]` with the scaled values in input row order.
+`ColumnTable` stores column names and dtypes and has positional rows.
+
+```mojo
+from moxie.compose import ColumnTable
+from moxie.preprocessing import StandardScaler
+
+var scaler = StandardScaler()
+var training = ColumnTable(X_train, ["mass", "height"])
+var scaled_train = scaler.fit_transform_table(training)
+var scaled_test = scaler.transform_table(ColumnTable(X_test, ["mass", "height"]))
+```
+
+An ordinary `fit` also accepts a `ColumnTable` backed by a dense numeric matrix.
+Table inference checks the names and their order when fit recorded names.
+Fitting an unnamed matrix generates `x0`, `x1`, and so on. Dense callers can
+also use `fit_named` to supply their own names. A clone starts unfitted.
+
+## Sample-weight requests
+
+`StandardScaler.set_fit_request(sample_weight=...)` and
+`set_partial_fit_request(sample_weight=...)` configure independent requests
+for a parent to resolve. They accept `True`, `False`, `None` or a string alias.
+Omitting the keyword retains the previous request. The fluent setters return a
+mutable borrow. Requests start unset, survive cloning and refits, and leave
+direct weighted calls independent of routing.
+
+Use `get_metadata_routing()` for the fit request and
+`get_partial_fit_request()` for the incremental request. Both return owned
+snapshots through the [shared request traits](../../../../docs/interfaces.md#sample-weight-requests).
+A parent validates its incoming metadata keys, calls `route(metadata)` with
+a typed dictionary and forwards a resolved value to the weighted overload.
+Native requests are always available.
+
+## Transform copy requests
+
+`StandardScaler.set_transform_request(copy=...)` and
+`set_inverse_transform_request(copy=...)` follow the same update and clone
+rules as the sample-weight setters. Get independently owned requests through
+`get_transform_request()` and `get_inverse_transform_request()`. A parent can
+validate its keys and resolve each request with `route(metadata)` on a
+`Dict[String, Bool]`. A resolved `False` is a present Boolean value.
+
+```mojo
+_ = scaler.set_transform_request(copy="scale_copy")
+var metadata: Dict[String, Bool] = {"scale_copy": False}
+var copy = scaler.get_transform_request().route(metadata)
+var Z = scaler.transform(X, copy=copy)
+```
+
+Calling a borrowed transform always yields an owned array. A caller with
+mutable input can select `transform_inplace` or `inverse_transform_inplace`
+for an in-place operation. The request getters are concrete StandardScaler
+methods. Automatic forwarding of copy metadata by compositions remains open.
 
 ## Memory
 
@@ -77,12 +137,14 @@ resident. It also rejects a deliberate full-table temporary.
 
 ## Parity
 
-`tests/parity/test_scalers.py`, 1407 checks: Float32/Float64 Gaussian,
+`tests/parity/test_scalers.py` runs 1,441 checks on Float32/Float64 Gaussian,
 ill-conditioned, NaN, all-NaN column, constant, single-row, overflow and tall
-inputs; every with_mean/with_std pair; batched, weighted, signed-weight and
-scalar-weight partial fits; Fortran-order and negative-stride views; three
-feature ranges with clipping; five robust configurations; all functions on both
-axes and on vectors; and invalid-input, unfitted and feature-count errors.
+inputs. Coverage includes every `with_mean` and `with_std` combination and
+batched partial fits with array, signed, and scalar weights. It also includes
+cloned routing requests for weights and copy flags, labeled output,
+Fortran-order and negative-stride views, three clipped feature ranges, five
+robust configurations, and functions on both axes and on vectors. Error
+checks cover invalid input, unfitted estimators, and feature-count mismatches.
 Tolerances: learned statistics rtol 1e-11. Transforms use Float64 rtol 1e-11
 and Float32 rtol 2e-6. Weighted transforms add, per column, the
 recursive-summation bound n*eps*sum|w x|/|sum w|/scale, because sklearn's

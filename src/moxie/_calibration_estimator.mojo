@@ -15,6 +15,11 @@ from .base import (
     clone,
 )
 from .frozen._base import FrozenEstimatorAPI
+from .metadata_routing import (
+    FitMetadataRequestProvider,
+    FitScoreMetadataRequestProvider,
+    SampleWeightRequest,
+)
 from .svm._linear import LinearSVC
 from .utils.validation import check_is_fitted
 
@@ -48,6 +53,10 @@ trait CalibrationEstimator(BaseEstimator, Copyable, Deinitable):
 
     def is_frozen(self) -> Bool:
         return False
+
+    def get_fit_request(self) -> Optional[SampleWeightRequest]:
+        """Expose a base fit request when the adapter supports routing."""
+        return None
 
 
 comptime MAX_INTEGRAL_LABEL = 9007199254740991
@@ -173,6 +182,19 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
 
     def is_frozen(self) -> Bool:
         return conforms_to(Self.E, FrozenEstimatorAPI)
+
+    def get_fit_request(self) -> Optional[SampleWeightRequest]:
+        comptime if conforms_to(Self.E, WeightedSupervisedEstimator) and not conforms_to(
+            Self.E, FrozenEstimatorAPI
+        ):
+            comptime if conforms_to(Self.E, FitScoreMetadataRequestProvider):
+                var requests = self._estimator[].get_metadata_routing()
+                return requests.fit.copy()
+            elif conforms_to(Self.E, FitMetadataRequestProvider):
+                return self._estimator[].get_metadata_routing()
+            else:
+                return SampleWeightRequest()
+        return None
 
     def fit(
         mut self, X: Array, y: Array, sample_weight: Optional[Array] = None

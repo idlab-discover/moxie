@@ -8,7 +8,10 @@ from numojo import NDArray, Shape, zeros
 from std.math import sin, cos
 from std.sys import argv
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import FitTransformer, LabeledTransformer, clone
+from moxie.base import (
+    FitTransformer, LabeledTransformer, ProbabilityPredictor, SupervisedEstimator,
+    WeightedSupervisedEstimator, clone,
+)
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis, Shrinkage
 from moxie.preprocessing import StandardScaler
 from moxie.pipeline import Pipeline, TransformingPipeline, make_pipeline
@@ -198,6 +201,136 @@ def score_weights[dtype: DType](n: Int) raises -> NDArray[dtype]:
     return weights^
 
 
+def routed_projection[dtype: DType](emit: Bool) raises:
+    var x = blobs[dtype](45, 4)
+    var query = blobs[dtype](7, 4, offset=45)
+    var y = labels(45)
+    var weights = score_weights[dtype](45)
+    var standard = {"sample_weight": weights.copy()}
+    var aliased = {"training_weight": weights.copy()}
+    var pipe = make_pipeline(
+        StandardScaler[dtype](), LinearDiscriminantAnalysis[dtype](n_components=2),
+    )
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform(x, metadata=standard)
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform_table(x, metadata=standard)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform(x, y.copy(), metadata=standard)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform_table(x, y.copy(), metadata=standard)
+    _ = pipe.transformer.set_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit_transform(x, y.copy(), metadata=standard)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit_transform_table(x, y.copy(), metadata=standard)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.__sklearn_is_fitted__())
+
+    var scaler = StandardScaler[dtype]()
+    var scaled = scaler.fit_transform(x, sample_weight=weights)
+    var lda = LinearDiscriminantAnalysis[dtype](n_components=2)
+    var expected = lda.fit_transform(scaled, y.copy())
+    _ = pipe.transformer.set_fit_request(sample_weight=True)
+    same(pipe.fit_transform(x, y.copy(), metadata=standard), expected)
+    same(pipe.transformer.mean_.value(), scaler.mean_.value())
+
+    _ = pipe.transformer.set_fit_request(sample_weight=String("training_weight"))
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit_transform_table(x, y.copy(), metadata=standard)
+    same(pipe.transform(x), expected)
+    var train = pipe.fit_transform_table(x, y.copy(), metadata=aliased)
+    var validation = pipe.transform_table(query)
+    same(train.values(), expected)
+    same(validation.values(), lda.transform(scaler.transform(query)))
+    same(pipe.transformer.mean_.value(), scaler.mean_.value())
+    var names = pipe.get_feature_names_out()
+    for schema in [train.schema(), validation.schema()]:
+        assert_equal(schema.names, names)
+        assert_equal(schema.dtypes, [String(dtype), String(dtype)])
+
+    var empty = Dict[String, NDArray[dtype]]()
+    var plain = clone(pipe)
+    var unweighted = plain.fit_transform(x, y.copy())
+    same(pipe.fit_transform(x, y.copy(), metadata=empty), unweighted)
+    same(pipe.fit_transform_table(x, y.copy(), metadata=empty).values(), unweighted)
+    if emit:
+        for name in train.schema().names:
+            print("routed_projection_column", String(dtype), "train", name)
+        for name in validation.schema().names:
+            print("routed_projection_column", String(dtype), "query", name)
+        for row in range(train.values().shape[0]):
+            print("routed_projection", String(dtype), "train",
+                train.values().unsafe_get(2 * row), train.values().unsafe_get(2 * row + 1))
+        for row in range(validation.values().shape[0]):
+            print("routed_projection", String(dtype), "query",
+                validation.values().unsafe_get(2 * row), validation.values().unsafe_get(2 * row + 1))
+
+
+def routed_fit_weights[
+    dtype: DType, Model: SupervisedEstimator & ProbabilityPredictor & Deinitable,
+](var model: Model, kind: String, emit: Bool) raises where not conforms_to(
+    Model, WeightedSupervisedEstimator
+) and Model.Input == NDArray[dtype] and Model.Target == List[Int] and Model.Probabilities == NDArray[dtype]:
+    var x = blobs[dtype](45, 4)
+    var query = blobs[dtype](7, 4, offset=45)
+    var targets = labels(45)
+    ref y = rebind[Model.Target](targets)
+    var weights = score_weights[dtype](45)
+    var standard = {"sample_weight": weights.copy()}
+    var alias_weights = {"training_weight": weights.copy()}
+    var pipe = make_pipeline(StandardScaler[dtype](), clone(model))
+
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit(x, y, metadata=standard)
+    _ = pipe.transformer.set_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit(x, y, metadata=standard)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.__sklearn_is_fitted__())
+
+    var scaler = StandardScaler[dtype]()
+    var scaled = scaler.fit_transform(x, sample_weight=weights)
+    _ = model.fit(rebind[Model.Input](scaled), y)
+    var expected = rebind_var[NDArray[dtype]](model.predict_proba(rebind[Model.Input](scaler.transform(query))))
+    _ = pipe.transformer.set_fit_request(sample_weight=True)
+    _ = pipe.fit(x, y, metadata=standard)
+    same(pipe.transformer.mean_.value(), scaler.mean_.value())
+    same(rebind_var[NDArray[dtype]](pipe.predict_proba(query)), expected)
+    var unexpected = standard.copy()
+    unexpected["unknown"] = weights.copy()
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit(x, y, metadata=unexpected)
+    same(rebind_var[NDArray[dtype]](pipe.predict_proba(query)), expected)
+
+    _ = pipe.transformer.set_fit_request(sample_weight=String("training_weight"))
+    var fresh = clone(pipe)
+    with assert_raises(contains="unexpected metadata"):
+        _ = fresh.fit(x, y, metadata=standard)
+    _ = fresh.fit(x, y, metadata=alias_weights)
+    var routed = rebind_var[NDArray[dtype]](fresh.predict_proba(query))
+    var routed_mean = fresh.transformer.mean_.value().copy()
+    same(routed_mean, scaler.mean_.value())
+    same(routed, expected)
+
+    var plain = make_pipeline(StandardScaler[dtype](), clone(model))
+    _ = plain.fit(x, y)
+    assert_true(plain.transformer.mean_.value().item(0) != scaler.mean_.value().item(0))
+    _ = fresh.fit(x, y, metadata=Dict[String, NDArray[dtype]]())
+    same(fresh.transformer.mean_.value(), plain.transformer.mean_.value())
+    same(
+        rebind_var[NDArray[dtype]](fresh.predict_proba(query)),
+        rebind_var[NDArray[dtype]](plain.predict_proba(query)),
+    )
+
+    if emit:
+        for feature in range(routed_mean.size):
+            print("routed_fit_mean", String(dtype), kind, routed_mean.item(feature))
+        for row in range(routed.shape[0]):
+            print("routed_fit", String(dtype), kind,
+                  routed.item(row, 0), routed.item(row, 1), routed.item(row, 2))
+
+
 def routed_scores[dtype: DType](emit: Bool) raises:
     var pipe = make_pipeline(StandardScaler[dtype](), LinearDiscriminantAnalysis[dtype]())
     var x = blobs[dtype](45, 4)
@@ -243,6 +376,57 @@ def routed_scores[dtype: DType](emit: Bool) raises:
     if emit:
         print("routed_score", String(dtype), "lda", routed)
         print("routed_score", String(dtype), "qda", qda_routed)
+
+
+def nested_routed_scores[dtype: DType](emit: Bool) raises:
+    var pipe = make_pipeline(
+        StandardScaler[dtype](),
+        make_pipeline(StandardScaler[dtype](), LinearDiscriminantAnalysis[dtype]()),
+    )
+    var x = blobs[dtype](45, 4)
+    var y = labels(45)
+    var weights = score_weights[dtype](45)
+    var standard = {"sample_weight": weights.copy()}
+    var aliased = {"validation_weight": weights.copy()}
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.score(x, y, metadata=standard)
+
+    _ = pipe.fit(x, y)
+    y[0] = 1
+    var plain = pipe.score(x, y)
+    var weighted = pipe.score(x, y, sample_weight=weights.copy())
+    assert_true(plain != weighted)
+    assert_equal(pipe.score(x, y, metadata=Dict[String, NDArray[dtype]]()), plain)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.score(x, y, metadata=standard)
+
+    _ = pipe.estimator.estimator.set_score_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.score(x, y, metadata=standard)
+    _ = pipe.estimator.estimator.set_score_request(sample_weight=True)
+    assert_equal(pipe.score(x, y, metadata=standard), weighted)
+    _ = pipe.estimator.estimator.set_score_request(sample_weight=String("validation_weight"))
+    var routed = pipe.score(x, y, metadata=aliased)
+    assert_equal(routed, weighted)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.score(x, y, metadata=standard)
+
+    var qda = make_pipeline(
+        StandardScaler[dtype](),
+        make_pipeline(StandardScaler[dtype](), QuadraticDiscriminantAnalysis[dtype]()),
+    )
+    _ = qda.estimator.estimator.set_score_request(sample_weight=String("validation_weight"))
+    _ = qda.fit(x, labels(45))
+    var qda_routed = qda.score(x, y, metadata=aliased)
+    assert_equal(qda_routed, qda.score(x, y, sample_weight=weights.copy()))
+    assert_true(qda_routed != qda.score(x, y))
+
+    aliased["unexpected"] = weights.copy()
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.score(x, y, metadata=aliased)
+    if emit:
+        print("routed_score", String(dtype), "nested_lda", routed)
+        print("routed_score", String(dtype), "nested_qda", qda_routed)
 
 
 def cloned_pipeline() raises:
@@ -355,10 +539,18 @@ def main() raises:
     var emit = len(args) == 2 and args[1] == "--composition-parity"
     scaled_lda_projection[DType.float64](emit)
     scaled_lda_projection[DType.float32](emit)
+    routed_projection[DType.float64](emit)
+    routed_projection[DType.float32](emit)
     lda_then_qda[DType.float64]()
     lda_then_qda[DType.float32]()
+    routed_fit_weights[DType.float64](LinearDiscriminantAnalysis[](), "lda", emit)
+    routed_fit_weights[DType.float32](LinearDiscriminantAnalysis[DType.float32](), "lda", emit)
+    routed_fit_weights[DType.float64](QuadraticDiscriminantAnalysis[](), "qda", emit)
+    routed_fit_weights[DType.float32](QuadraticDiscriminantAnalysis[DType.float32](), "qda", emit)
     routed_scores[DType.float64](emit)
     routed_scores[DType.float32](emit)
+    nested_routed_scores[DType.float64](emit)
+    nested_routed_scores[DType.float32](emit)
     cloned_pipeline()
     cross_validation_and_search[DType.float64](emit)
     cross_validation_and_search[DType.float32](emit)

@@ -1,4 +1,4 @@
-"""Compare native named inputs and table projections with the pinned estimators."""
+"""Compare native named inputs, projections and reconstructions with pinned sklearn."""
 
 import importlib.util
 import subprocess
@@ -31,6 +31,13 @@ def main(runner):
     verify_reference()
     reference = load_reference_with_output()
     completed = subprocess.run([runner], stdout=subprocess.PIPE, text=True, check=True)
+    inverses = {}
+    for line in completed.stdout.splitlines():
+        if line.startswith("inverse|"):
+            _, name, rows, x_back, y_back = line.split("|")
+            case = name, int(rows)
+            assert case not in inverses, case
+            inverses[case] = (x_back, y_back)
     seen = set()
     for line in completed.stdout.splitlines():
         if not line.startswith("named|"):
@@ -79,6 +86,13 @@ def main(runner):
                 np.fromstring(values, sep=",").reshape(expected.shape),
                 expected, atol=tol, rtol=tol, err_msg=str(case),
             )
+        if name != "PLSSVD":
+            reconstructed = model.inverse_transform(projected_x, projected_y)
+            for values, expected in zip(inverses.pop(case), reconstructed, strict=True):
+                np.testing.assert_allclose(
+                    np.fromstring(values, sep=",").reshape(expected.shape),
+                    expected, atol=tol, rtol=tol, err_msg=f"inverse {case}",
+                )
         try:
             model.transform(x[columns[::-1]])
         except ValueError as error:
@@ -100,10 +114,12 @@ def main(runner):
         for name in ("PLSRegression", "PLSCanonical", "CCA", "PLSSVD")
         for rows in (3, 6)
     }, seen
+    assert not inverses, inverses
     print(
         "PASS: named input and paired table output parity for all four estimators "
         "with equal and unequal block lengths"
     )
+    print("PASS: labeled inverse transform parity for PLSRegression, PLSCanonical and CCA")
 
 
 if __name__ == "__main__":

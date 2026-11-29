@@ -161,7 +161,7 @@ def test_accent_preprocessing() raises:
 
 def test_validation_and_decode() raises:
     var docs: List[String] = ["one two", "one three"]
-    var model = CountVectorizer(token_pattern="[a-z]+")
+    var model = CountVectorizer(token_pattern="[a-z]+|[0-9]+")
     with assert_raises(contains="unsupported word token_pattern"):
         _ = model.fit(docs)
     _ = model.set_params(CountVectorizerParams(min_df=2, max_df=Float64(0.5)))
@@ -223,10 +223,33 @@ def test_whole_word_pattern_snapshots_and_validation() raises:
         _ = CountVectorizer(token_pattern="(\\w)(\\w)").build_tokenizer()
     with assert_raises(contains="unsupported word token_pattern"):
         _ = CountVectorizer(token_pattern="\\b").build_tokenizer()
-    var custom = CountVectorizer(tokenizer=split_on_comma, token_pattern="[a-z]+")
+    var custom = CountVectorizer(tokenizer=split_on_comma, token_pattern="[a-z]+|[0-9]+")
     assert_equal(custom.build_tokenizer()("x,y"), ["x", "y"])
-    var characters = CountVectorizer(analyzer=String("char"), token_pattern="[a-z]+")
+    var characters = CountVectorizer(analyzer=String("char"), token_pattern="[a-z]+|[0-9]+")
     assert_equal(characters.build_analyzer()("A?"), ["a", "?"])
+
+
+def test_bracket_class_snapshots_and_validation() raises:
+    var model = CountVectorizer(token_pattern="\\b[A-Za-zÉé]+\\b")
+    var docs: List[String] = ["ÉLAN abc A12 123"]
+    var snapshot = model.build_tokenizer()
+    _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["abc", "élan"])
+    var params = model.get_params()
+    params.token_pattern = String("[0-9]+")
+    _ = model.set_params(params).fit(docs)
+    assert_equal(model.get_feature_names_out(), ["12", "123"])
+    assert_equal(clone(model).build_tokenizer()(docs[0]), ["12", "123"])
+    assert_equal(snapshot(docs[0]), ["ÉLAN", "abc"])
+
+    with assert_raises(contains="character range is reversed"):
+        _ = CountVectorizer(token_pattern="[δ-β]+").build_tokenizer()
+    with assert_raises(contains="character class is unterminated"):
+        _ = CountVectorizer(token_pattern="[a-z").build_tokenizer()
+    with assert_raises(contains="character class is unterminated"):
+        _ = CountVectorizer(token_pattern="[]").build_tokenizer()
+    with assert_raises(contains="unsupported word token_pattern"):
+        _ = CountVectorizer(token_pattern="[\\w]+").build_tokenizer()
 
 
 def test_byte_documents() raises:
@@ -306,10 +329,10 @@ def test_open_file_lifecycle() raises:
 
 def test_count_tfidf_pipeline() raises:
     var pipeline = TransformerPipeline(
-        CountVectorizer(token_pattern="\\b\\w{3,6}\\b"),
+        CountVectorizer(token_pattern="\\b[a-zé]{3,6}\\b"),
         TfidfTransformer[DType.int64](norm=None),
     )
-    var docs: List[String] = ["tea coffee oversized", "coffee coffee xx"]
+    var docs: List[String] = ["thé coffee oversized", "coffee coffee xx"]
     var got: NDArray[DType.float64] = pipeline.fit_transform(docs)
     assert_equal(got.shape, Shape(2, 2))
     assert_equal(got.unsafe_get(0), 1.0)
@@ -325,6 +348,7 @@ def main() raises:
     test_accent_preprocessing()
     test_validation_and_decode()
     test_whole_word_pattern_snapshots_and_validation()
+    test_bracket_class_snapshots_and_validation()
     test_byte_documents()
     test_utf8_signature()
     test_lexical_ties()

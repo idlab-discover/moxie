@@ -76,10 +76,11 @@ def reference(module, c, perturb=0.0):
         return {"error": (type(exc).__name__, str(exc))}
     xs, ys = est.transform(Xt, yt)
     Xw, yw = X.copy(), y.copy()
-    module.PLSSVD(**c["params"]).fit(Xw, yw)
+    train_x, train_y = module.PLSSVD(**c["params"]).fit_transform(Xw, yw)
     return dict(x_weights_=est.x_weights_, y_weights_=est.y_weights_, transform=est.transform(Xt),
                 transform_y=ys, names=",".join(est.get_feature_names_out()),
-                fit_inplace_X=Xw, fit_inplace_y=yw)
+                fit_inplace_X=Xw, fit_inplace_y=yw,
+                fit_transform_x=train_x, fit_transform_y=train_y)
 
 
 def cross_rank(module, c):
@@ -92,7 +93,8 @@ def cross_rank(module, c):
 
 def truncate(result, rank):
     out = dict(result)
-    for key in ("x_weights_", "y_weights_", "transform", "transform_y"):
+    for key in ("x_weights_", "y_weights_", "transform", "transform_y",
+                "fit_transform_x", "fit_transform_y"):
         out[key] = np.atleast_2d(result[key])[:, :rank]
     return out
 

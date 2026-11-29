@@ -16,8 +16,10 @@ message. Transform converts inputs to Float64 before centering, as upstream.
 
 Mojo adaptations: `PLSSVD[dtype=float64]` over NuMojo arrays; `copy` stored as
 `copy_input`; `fit` never mutates inputs and `fit_inplace(mut X, mut y)`
-reproduces copy=False (Float64 inputs end centered/scaled); `PLSSVDParams`
-record plus keyword `set_params`; paired results are a `PairedScores` record;
+reproduces copy=False (Float64 inputs end centered/scaled).
+`fit_transform_inplace(mut X, mut y)` projects both blocks after that fit.
+Use the `PLSSVDParams` record or keyword `set_params` to set parameters.
+Paired results are a `PairedScores` record.
 `get_feature_names_out(input_features=None)` returns `List[String]`
 (`plssvd0`, ...) and `get_n_features_in()` returns `n_features_in_`
 (shared `FeatureNamesOut`/`InputFeatureCount` traits). No

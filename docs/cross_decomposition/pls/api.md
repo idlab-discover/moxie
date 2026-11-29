@@ -30,6 +30,7 @@ n_features_in_`, training scores `x_scores_, y_scores_`.
 | three classes over private `_PLS` | `_PLS[flavor, dtype]` with aliases `PLSRegression[dtype=float64]` etc.; only PLSCanonical's constructor takes `algorithm` |
 | `copy` attribute | constructor/`set_params` keyword `copy`; stored as `copy_input` (`copy` clashes with `Copyable.copy()`) |
 | `fit(X, y)` with copy=False mutates X, y | `fit` never mutates; `fit_inplace(mut X, mut y)` honours `copy` (Float64 inputs end as the deflated residuals, Float32 inputs are converted and untouched) |
+| `fit_transform(X, y)` with copy=False | `fit_transform_inplace(mut X, mut y)` honors `copy` during fitting and projects the resulting blocks |
 | `transform(X, y, copy=False)`, `predict(X, copy=False)` | `transform_inplace`, `predict_inplace` |
 | `transform(X, y)` tuple / `inverse_transform(X, y)` tuple | `PairedScores` record (`x_scores`, `y_scores` fields hold X and y blocks) |
 | `get_params()` dict | `PLSParams` record; keyword `set_params(...)` overload; `algorithm` other than 'nipals' rejected for PLSRegression/CCA |

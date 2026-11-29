@@ -1,34 +1,16 @@
-# Public API scaffold
+# Public cluster API
 
-Public names and callable parameter names/defaults follow the local scikit-learn
-checkout. Newly declared constructors and operations raise `NotImplementedError`
-through Mojo `Error`; they do not perform numerical work. Existing implementations
-and family traits remain intact.
-
-Mojo adaptations: heterogeneous inputs use `Some[Movable]`, accepting native
-values without Python. Opaque configuration, learned attributes and deferred
-results use the local `APIValue` marker. Numeric and dtype defaults use native values, including NaN and infinity.
-Deferred Python callable/type defaults use `APIExpressionDefault(expression)`
-to preserve their source identity; the exact reference signature is recorded
-on every declaration. Python `**kwargs` becomes an optional named native value
-parameter. Deferred operations raise; implemented estimators support the current Moxie
-origin-preserving fluent mutation returns.
-Properties are exposed as opaque fields. Inherited public methods are flattened
-onto each struct; dynamic metadata-routing methods are outside this source-only
-surface. These deferred declarations provide no numerical behavior or Python
-reflection; the integrated implementations are described below.
+The cluster family exposes typed native capabilities for its implemented
+estimators and functions. See [family scope](scope.md) for dense storage,
+capabilities and validation.
 
 `AffinityPropagation` and `affinity_propagation` are integrated: `EXPORTS.json`,
 the family source imports and the live build manifests route both names to
 `moxie.cluster._affinity_propagation`. Their former placeholder declarations
 have been removed. See the [native API](../algorithms/affinity/docs/api.md).
 
-Other algorithm names remain source declarations and are excluded from the
-assembled runtime exports: `SpectralBiclustering` and
-`SpectralCoclustering`. The normal family build compiles the declaration
-modules as well as the implemented runtime. `pixi run test` includes the existing
-affinity/KMeans contracts and two isolated consumers that exchange fitted estimators;
-`pixi run parity` checks both family-built drivers against local sklearn.
+`SpectralBiclustering` and `SpectralCoclustering` are exported from their
+[native bicluster implementations](../algorithms/bicluster/docs/api.md).
 
 `KMeans`, `k_means`, and `kmeans_plusplus` now route to `moxie.cluster._kmeans`
 in source exports and assembled manifests. Their placeholder declarations are
@@ -70,3 +52,6 @@ tree cuts, feature pooling, typed configuration and unsupported options.
 See the [Birch API](../algorithms/birch/docs/api.md) for the CF tree,
 integer/None global-clustering configuration, streaming behavior, and native
 representations of tree handles and optional labels.
+
+`SpectralCoclustering` routes to `moxie.cluster._spectral_coclustering`. See the
+[dense native API](../algorithms/bicluster/docs/api.md) for solver and membership contracts.

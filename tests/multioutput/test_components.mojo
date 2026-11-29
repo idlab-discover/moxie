@@ -4,10 +4,12 @@ from numojo import NDArray, Shape
 from std.math import nan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.ensemble import RandomForestClassifier
 from moxie.linear_model import LogisticRegression, Ridge, RidgeClassifier
 from moxie.model_selection import IndexSplit, KFold, StratifiedKFold
 from moxie.multioutput import ChainFolds, ChainSplitter, MultiOutputRegressor, MultiOutputClassifier, RegressorChain, ClassifierChain
+from moxie.neural_network import MLPRegressor
 
 
 comptime ROWS = 12
@@ -302,7 +304,67 @@ def chain_cv() raises:
     assert_equal(len(regressor.estimators_), 1)
 
 
+def weighted_regressor_updates[dtype: DType]() raises:
+    comptime Estimator = MLPRegressor[dtype]
+    var estimator = Estimator(
+        hidden_layer_sizes=[3], activation="identity", solver="sgd",
+        shuffle=False, learning_rate_init=0.025, random_state=42,
+    )
+    var model = MultiOutputRegressor[Estimator, dtype](estimator.copy(), n_jobs=2)
+    var dense = MultiOutputRegressor[Estimator, dtype](estimator^)
+    var X = nm.arange[dtype](8).reshape(Shape(4, 2)) * Scalar[dtype](0.25)
+    var Y = nm.zeros[dtype](Shape(4, 2))
+    for i in range(4):
+        Y.unsafe_set(2 * i, Scalar[dtype](i))
+        Y.unsafe_set(2 * i + 1, Scalar[dtype](3 - i) * 0.5)
+    # Negative stride, nonzero offset, and skipped storage elements.
+    var storage = nm.arange[DType.float64](9)
+    var weights = storage.view_with_layout(Shape(4), nm.NDArrayStrides(-2), 7)
+    var table = ColumnTable(X, List[String](["a", "b"]))
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict(table)
+    with assert_raises(contains="vector with one value per sample"):
+        _ = model.partial_fit(table, Y, sample_weight=nm.ones[DType.float64](Shape(4, 1)))
+    assert_false(model.__sklearn_is_fitted__())
+    assert_false(Bool(model.feature_names_in_))
+    _ = model.partial_fit(table, Y, sample_weight=weights)
+    _ = dense.partial_fit(X, Y, sample_weight=weights)
+    var first = model.predict(table)
+    assert_same(first, dense.predict(X))
+    assert_equal(len(model.estimators_), 2)
+    assert_false(model.estimator.__sklearn_is_fitted__())
+
+    var invalid_weights = nm.ones[DType.float64](Shape(4))
+    invalid_weights.unsafe_set(1, nan[DType.float64]())
+    with assert_raises(contains="sample weights must be finite"):
+        _ = model.partial_fit(table, Y, sample_weight=invalid_weights)
+    comptime if dtype == DType.float32:
+        invalid_weights.unsafe_set(1, 1e40)
+        with assert_raises(contains="finite in the component dtype"):
+            _ = model.partial_fit(table, Y, sample_weight=invalid_weights)
+    var reordered = ColumnTable(X, List[String](["b", "a"]))
+    with assert_raises(contains="feature names"):
+        _ = model.partial_fit(reordered, Y, sample_weight=weights)
+    assert_same(first, model.predict(table))
+
+    var changed = Y + Scalar[dtype](0.5)
+    _ = model.partial_fit(table, changed)
+    _ = dense.partial_fit(X, changed)
+    var second = model.predict(table)
+    assert_same(second, dense.predict(X))
+    assert_true(model.feature_names_in_.value() == List[String](["a", "b"]))
+    assert_false(clone(model).__sklearn_is_fitted__())
+    comptime if dtype == DType.float32:
+        parity("ComponentsMLPIncrementalFirst32Weighted", first)
+        parity("ComponentsMLPIncrementalSecond32Weighted", second)
+    else:
+        parity("ComponentsMLPIncrementalFirst64Weighted", first)
+        parity("ComponentsMLPIncrementalSecond64Weighted", second)
+
+
 def main() raises:
+    weighted_regressor_updates[DType.float64]()
+    weighted_regressor_updates[DType.float32]()
     widened_chain_features()
     var X = features[DType.float64]()
     var Y = targets[DType.float64]()

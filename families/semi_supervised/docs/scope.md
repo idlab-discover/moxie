@@ -7,7 +7,8 @@ constructor defaults, learned state, adapters, and language differences.
 Graph estimators share one RBF/callable affinity implementation and one owned
 probability normalizer. They support Float32/Float64 dense features, integer or
 tagged string labels, hard and soft clamping, unseen-data probabilities,
-weighted accuracy, configuration cloning, repeated fits, and strided inputs.
+weighted accuracy, typed score-weight requests, configuration cloning, repeated
+fits, and strided inputs.
 Self-training supports strict threshold and k-best selection, finite/zero/None
 iteration limits, final supervised refitting, owned transduction state, and
 capability-specific delegation. GaussianNB, LogisticRegression,
@@ -15,8 +16,8 @@ CalibratedClassifierCV, and SVC are consumed from their owners in Moxie.
 
 Deferred branches are sparse feature/target arrays, sparse callable affinities,
 sparse graph outputs, and `kernel="knn"`, even when the input features are dense.
-These modes are not silently densified. Metadata routing and Python bindings
-remain excluded.
+These modes are not silently densified. Python metadata routing and Python
+bindings remain excluded.
 
 `pixi run semi-supervised-test` from the Moxie root builds all family modules and both isolated consumers, runs native
 estimator and inherited contract tests, and checks dependency HEAD resolution and

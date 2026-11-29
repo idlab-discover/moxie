@@ -2,6 +2,7 @@ from std.memory import bitcast
 from std.sys import argv
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises
 
+from moxie._categorical import CategoricalColumn, StringCategories, categorical_column
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.ensemble import (
@@ -15,16 +16,19 @@ from numojo import NDArray, Shape
 comptime _Values = NDArray[DType.float64]
 
 
-def _fixture(rows: Int, validation: Bool) raises -> Tuple[ColumnTable[DType.float64], _Values, _Values, _Values]:
+def _fixture(rows: Int, validation: Bool, storage: Int = 0) raises -> Tuple[ColumnTable[DType.float64], _Values, _Values, _Values]:
     var matrix = _Values(Shape(rows, 2 if validation else 1))
     var codes = NDArray[DType.int64](Shape(rows))
+    var text_codes = NDArray[DType.int64](Shape(rows))
     var regression = _Values(Shape(rows))
     var labels = _Values(Shape(rows))
     var weights = _Values(Shape(rows))
     for row in range(rows):
         var x = (row * 7) % 19 - 9
         var code = row % 4 if validation else row % 3
-        codes.unsafe_set(row, Int64(code))
+        codes.unsafe_set(row, Int64(code) if storage != 3 else 9007199254740992 + Int64(code))
+        var text_code = code if validation else 2 - code
+        text_codes.unsafe_set(row, -1 if row % 7 == 0 else Int64(text_code))
         if validation:
             matrix.unsafe_set(2 * row, 100.0)
             matrix.unsafe_set(2 * row + 1, Float64(x))
@@ -35,7 +39,14 @@ def _fixture(rows: Int, validation: Bool) raises -> Tuple[ColumnTable[DType.floa
         weights.unsafe_set(row, Float64(1 + row % 5) / 4.0)
     var names: List[String] = ["extra", "signal"] if validation else ["signal"]
     var table = ColumnTable(matrix, names)
-    table.add_numeric("code", codes, position=0 if validation else 1)
+    var position = 0 if validation else 1
+    if storage == 2:
+        var dictionary: List[String] = ["a", "b", "c", "unseen"] if validation else ["c", "b", "a", "unused"]
+        table.add_categorical("code", CategoricalColumn(StringCategories(dictionary), text_codes), position=position)
+    elif storage == 3:
+        table.add_categorical("code", categorical_column(codes), position=position)
+    else:
+        table.add_numeric("code", codes, position=position)
     return (table^, regression^, labels^, weights^)
 
 
@@ -93,23 +104,84 @@ def test_classifier_named_category_validation() raises:
     assert_false(Bool(model.feature_names_in_))
 
 
+def test_stored_categories_validate_and_preserve_warm_start() raises:
+    var train = _fixture(36, False, 2)
+    var other = _fixture(36, False, 3)
+    var model = HistGradientBoostingRegressor(
+        max_iter=2, max_bins=3, min_samples_leaf=2, random_state=8, warm_start=True,
+    )
+    _ = model.fit(train[0], train[1])
+    var mask: List[Bool] = [False, True]
+    assert_equal(model.is_categorical_.value(), mask)
+    var prediction = model.predict(train[0]).unsafe_get(1)
+    with assert_raises(contains="require a ColumnTable"):
+        _ = model.predict(_Values(Shape(2, 2)))
+    var params = model.get_params()
+    params.max_iter = 3
+    _ = model.set_params(params)
+    with assert_raises(contains="fitted category domains"):
+        _ = model.fit(other[0], other[1])
+    assert_equal(model.n_iter_, 2)
+    assert_equal(model.predict(train[0]).unsafe_get(1), prediction)
+    _ = model.fit(train[0], train[1])
+    assert_equal(model.n_iter_, 3)
+
+    var classifier = HistGradientBoostingClassifier(
+        max_iter=2, max_bins=2, min_samples_leaf=2, random_state=8,
+    )
+    with assert_raises(contains="cardinality exceeds max_bins"):
+        _ = classifier.fit(train[0], train[2])
+
+
+def test_float32_tables_with_typed_categories_and_raw_text() raises:
+    var table = ColumnTable(NDArray[DType.float32](Shape(24, 0)), [])
+    var booleans = NDArray[DType.bool](Shape(24))
+    var scores = NDArray[DType.float32](Shape(24))
+    var unused = NDArray[DType.float64](Shape(24))
+    var missing = NDArray[DType.bool](Shape(24))
+    var words = List[String]()
+    var y = _Values(Shape(24))
+    for row in range(24):
+        booleans.unsafe_set(row, row % 2 == 0)
+        scores.unsafe_set(row, Float32(row % 3))
+        unused.unsafe_set(row, 0)
+        missing.unsafe_set(row, True)
+        words.append("hot" if row % 2 == 0 else "cold")
+        y.unsafe_set(row, Float64(row % 6))
+    table.add_categorical("enabled", categorical_column(booleans))
+    table.add_categorical("rating", categorical_column(scores))
+    table.add_categorical("missing", categorical_column(unused, missing.view()))
+    table.add_strings("word", words)
+    var selection: List[String] = ["enabled", "rating", "missing", "word"]
+    var model = HistGradientBoostingRegressor[feature_dtype=DType.float32](
+        max_iter=3, min_samples_leaf=2, random_state=8, categorical_features=selection^,
+    )
+    _ = model.fit(table, y)
+    var mask: List[Bool] = [True, True, True, True]
+    assert_equal(model.is_categorical_.value(), mask)
+    var prediction = model.predict(table)
+    assert_equal(prediction.size, 24)
+    assert_equal(model.staged_predict(table)[2].unsafe_get(8), prediction.unsafe_get(8))
+
+
 def _emit(values: _Values):
     for i in range(values.size):
         print(bitcast[DType.int64](values.unsafe_get(i)))
 
 
 def _parity() raises:
-    var train = _fixture(72, False)
-    var valid = _fixture(19, True)
-    var ordered = ColumnTable(
-        valid[0]._select_numeric([2, 0], False), ["signal", "code"],
-    )
-    for categorical in [False, True]:
+    for storage in range(4):
+        var train = _fixture(72, False, storage)
+        var valid = _fixture(19, True, storage)
+        var validation = valid[0].copy()
+        if storage == 0:
+            validation = ColumnTable(
+                valid[0]._select_numeric([2, 0], False), ["signal", "code"],
+            )
         var selection = HistGradientBoostingCategoricalFeatures(String("from_dtype"))
-        if categorical:
+        if storage == 1:
             var chosen: List[String] = ["code"]
             selection = chosen^
-        var validation = valid[0].copy() if categorical else ordered.copy()
         var regressor = HistGradientBoostingRegressor(
             max_iter=5, min_samples_leaf=3, early_stopping=True,
             categorical_features=selection.copy(), random_state=8,
@@ -131,6 +203,11 @@ def _parity() raises:
         for name in classifier.feature_names_in_.value():
             print(name)
         print(regressor.n_iter_, classifier.n_iter_)
+        for mask in [regressor.is_categorical_.copy(), classifier.is_categorical_.copy()]:
+            if mask:
+                print(Int(mask.value()[0]), Int(mask.value()[1]))
+            else:
+                print("none")
         print(bitcast[DType.int64](regressor.score(validation, valid[1], valid[3].view())))
         print(bitcast[DType.int64](classifier.score(validation, valid[2], valid[3].view())))
         _emit(regressor.train_score_)

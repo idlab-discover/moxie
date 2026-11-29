@@ -1,9 +1,10 @@
 # Adapted from scikit-learn; BSD-3-Clause, see algorithms/c_svm/SCIKIT_LEARN_LICENSE.
 """Dense kernel estimators using the family LIBSVM engine."""
 import numojo as nm
+from numax.core.libm import log
 from moxie.compose._table import ColumnTable
-from std.math import log
-from moxie.base import WeightedSupervisedEstimator
+from moxie.base import ClassifierClasses, WeightedSupervisedEstimator
+from moxie.utils.validation import check_is_fitted
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (
     _check_feature_names, _check_feature_names_width, _kernel_float64,
@@ -41,7 +42,8 @@ struct NuSVCParams[Label: Copyable & Comparable & Deinitable = Float64](Copyable
 
 
 struct NuSVC[Label: Copyable & Comparable & Deinitable = Float64](
-    ProbabilisticSVC, FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
+    ProbabilisticSVC, ClassifierClasses, FitScoreMetadataRequestProvider,
+    WeightedSupervisedEstimator,
 ):
     comptime Params = NuSVCParams[Self.Label]
     comptime Input = Dense
@@ -213,6 +215,11 @@ struct NuSVC[Label: Copyable & Comparable & Deinitable = Float64](
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._model)
+
+    def get_classes(self) raises -> Self.Target:
+        """Return a copy of the fitted classes in prediction order."""
+        check_is_fitted(self)
+        return self.classes_.copy()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         _ = self.fit(X, y, None)

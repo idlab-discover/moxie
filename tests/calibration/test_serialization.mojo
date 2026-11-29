@@ -383,7 +383,9 @@ def test_frozen_counts(X: Dense, y: Dense) raises:
         categories[nm.Item(i, 1)] = Float64(i % 2)
 
     var multinomial = MultinomialNB(alpha=0.25)
-    _ = multinomial.fit(X, labels)
+    var signed_weights = List[Float64](length=y.size, fill=1.0)
+    signed_weights[0] = -0.25
+    _ = multinomial.fit(X, labels, sample_weight=signed_weights^)
     check_frozen_count[CalibratedFrozenMultinomialNBClassifierCVSchema](
         adapt_classifier(FrozenEstimator(MultinomialNB())),
         adapt_classifier(FrozenEstimator(multinomial^)),
@@ -778,7 +780,7 @@ def main() raises:
     _ = model.fit(X, y)
     _ = model.set_params(
         estimator=adapt_classifier(LinearSVC(C=3.0, random_state=17)),
-        method="temperature", cv=CalibrationCV(Int(2)), n_jobs=1,
+        method="temperature", cv=CalibrationCV(Int(2)), n_jobs=2,
         ensemble=Variant[Bool, String](False),
     )
     save_model[Schema](model, file)
@@ -787,7 +789,7 @@ def main() raises:
     assert_equal(restored.n_features_in_, 2)
     assert_equal(restored.method, "temperature")
     assert_equal(restored.cv[Int], 2)
-    assert_equal(restored.n_jobs.or_else(0), 1)
+    assert_equal(restored.n_jobs.or_else(0), 2)
     assert_false(restored.ensemble[Bool])
     assert_equal(restored.estimator.estimator().C, 3.0)
     assert_equal(restored.estimator.estimator().random_state, 17)

@@ -1,13 +1,16 @@
 # Public imputation API
 
 The family build assembles one `moxie.impute` namespace. Its `SimpleImputer`,
-`IntegerSimpleImputer`, `StringSimpleImputer`, `CategoricalNumericImputer`,
-`CategoricalStringImputer`, `StringMissingIndicator` and `MissingIndicator`
+`IntegerSimpleImputer`, `StringSimpleImputer`, `MixedStringSimpleImputer`,
+`CategoricalNumericImputer`, `CategoricalStringImputer`,
+`StringMissingIndicator` and `MissingIndicator`
 exports resolve to the concrete implementations in
 `algorithms/simple/src/moxie/impute`. Their signatures, supported inputs and
 Mojo adaptations are documented in [the algorithm API](../algorithms/simple/docs/api.md).
-String imputation uses the family-local `StringMatrix` input and
-`StringImputationResult` output types. String indicators return Boolean NDArrays. The family `Imputer` trait remains available.
+String imputation uses the family-local `StringMatrix` input. The mixed-output
+specialization can return both strings and integer zero alongside the Boolean
+indicators. Standalone string indicators return Boolean NDArrays. The family
+`Imputer` trait remains available.
 
 `KNNImputer` resolves to `algorithms/knn/src/moxie/impute/_knn.mojo`, using
 the integrated neighbors query engine. See its [API](../algorithms/knn/docs/api.md)
@@ -36,7 +39,7 @@ parameter records follow the [shared interface contract](interfaces.md).
 | --- | --- | --- |
 | SimpleImputer, dense floating data | `SimpleImputer`, including native callback strategies | Documented ownership and inverse edge adaptations |
 | SimpleImputer, dense integer data | `IntegerSimpleImputer` | Typed output and range adaptations |
-| SimpleImputer, string data | `StringSimpleImputer` | Retained empty most-frequent columns requiring numeric zero; inverse; heterogeneous categories |
+| SimpleImputer, string data | `StringSimpleImputer`, `MixedStringSimpleImputer` for retained empty most-frequent columns | Inverse and heterogeneous inputs |
 | SimpleImputer, typed categorical columns | `CategoricalStringImputer`, `CategoricalNumericImputer` | One category domain per stage, most-frequent and constant; separate indicator stage |
 | MissingIndicator, dense numeric data | `MissingIndicator` | Sparse output and unsupported numeric dtypes |
 | MissingIndicator, typed categorical columns | `MissingIndicator` | One category domain per call, using the column missing tag |

@@ -240,7 +240,7 @@ model.partial_fit(X_next, y_next, sample_weight=0.5)
 ```
 
 This broadcasts one weight per row through the existing validated weight path.
-Scalar weights must be positive and finite, and the batch total must be finite.
+Scalar weights must be finite and nonzero.
 Invalid weights leave learned state unchanged. As elsewhere in the native API,
 convert numeric variables of other types explicitly with `Float64(weight)`.
 `score` still takes optional List weights, matching the reference metric's
@@ -332,10 +332,14 @@ and a clone starts unfitted. When only one side carries names, validation uses
 column positions and emits no Python warning. Tables with individually added
 columns raise at the native numeric-matrix boundary.
 
-Named fitted models use native state version 3 with sample-weight requests
-followed by the ordered feature names. Unnamed models continue to use version
-1 with unset requests or version 2 with configured requests. The schemas
-validate name count and uniqueness on save and load.
+With the classes request unset, named fitted models use native state version 3
+with sample-weight requests followed by the ordered feature names. Unnamed
+models use version 1 with unset weight requests or version 2 with configured
+weight requests. A history of negative weights selects version 4, which stores
+weight requests and optional feature names and allows signed or nonfinite
+learned statistics. A configured classes request selects version 5. Ordinary
+fit starts a new weight history. The schemas validate name count and uniqueness
+on save and load.
 
 After assembling the current dependencies, build the discrete named-input
 contract and use the pinned scikit-learn Python environment with pandas:
@@ -355,35 +359,39 @@ focused commands.
 ## Sample-weight requests
 
 Each classifier provides fluent `set_fit_request`, `set_partial_fit_request`,
-and `set_score_request` methods. Their optional `sample_weight` keyword uses
-the [shared request states](../interfaces.md#sample-weight-requests). The
-requests start unset (`None`). Use `True` to request the standard key,
-`False` to decline it, or a string to request an alias. Omitting the keyword
-keeps the current request. Explicit weights on direct calls remain valid in
-every request state.
+and `set_score_request` methods. The optional `sample_weight` keyword and
+the incremental `classes` keyword use the
+[shared request states](../interfaces.md#sample-weight-requests). Requests
+start unset (`None`). Use `True` to request the standard key, `False` to decline
+it, or a string to request an alias. Omitting a keyword keeps its current
+request. Direct calls accept explicit classes and weights in every request
+state.
 
 ```mojo
 var model = GaussianNB()
 _ = model.set_fit_request(sample_weight="training_weight").set_partial_fit_request(
-    sample_weight=True,
+    classes="class_set", sample_weight=True,
 ).set_score_request(sample_weight=False)
 var fit_and_score = model.get_metadata_routing()
-var incremental = model.get_partial_fit_request()
+var update_weights = model.get_partial_fit_request()
+var update_classes = model.get_partial_fit_classes_request()
 ```
 
 The accessors return independently owned snapshots, including before fit.
-Generic callers use `FitScoreMetadataRequestProvider` from
-`moxie.metadata_routing` for fit and score and `NaiveBayesMetadataRequestProvider`
-from `moxie.naive_bayes` to also read the incremental request. A parent owns
-incoming key validation and uses `request.route(metadata)` to resolve weights.
-Native calls pass the `classes` argument to `partial_fit` explicitly.
-Compositions need their own metadata forwarding support.
+`NaiveBayesMetadataRequestProvider` combines the shared fit/score weight,
+incremental weight, and incremental classes provider traits. A parent owns
+incoming key validation and resolves each request with `request.route(metadata)`.
+The dictionaries carry the model's class and weight types. All five models
+implement `WeightedIncrementalClassifier` with their native label domain for
+`Classes` and `List[Float64]` for `PartialFitWeight`. A generic parent can pass
+both resolved values to the same dense `partial_fit` overload.
 
 Fit, incremental updates, fitted copies and unfitted clones retain the
-request settings. Unnamed native archives with configured requests use state
-version 2 and append fit, score and incremental requests to the existing manifest.
-The schema reads version 1 with unset requests and continues writing the
-original version 1 bytes for unnamed models when all requests are unset.
+request settings. Native archives with a configured classes request use state
+version 5. This version stores the classes request alongside the weight
+requests and can also carry feature names and signed-weight state. Earlier
+versions load with the classes request unset and still write the same bytes
+when that request is unset.
 
 After assembling the current dependencies, build the focused request contract
 and run the comparison in the pinned reference environment.
@@ -394,8 +402,8 @@ mojo build -O1 --fp-mode=contract=off -I builds/deps \
 python tests/naive_bayes/check_metadata_requests.py builds/nb-metadata-requests
 ```
 
-The comparison checks routed fit and update counts and scores with routed and
-explicit weights for all five classifiers.
+The comparison checks first and subsequent updates with routed classes and
+weights, fit counts, and scores for all five classifiers.
 
 ## Supported scope and numerical behavior
 
@@ -407,9 +415,15 @@ All five classifiers support numeric NDArray and string target domains, and
 boolean, integer and Float32/Float64 dense feature arrays.
 See [named dense inputs](#named-dense-inputs) for the `ColumnTable` API.
 
-Weights must be finite, nonnegative, and have positive finite total weight in
-each batch. Negative weights raise even where sklearn accepts them. All-zero
-rejection matches the pinned reference. Explicit priors must be finite.
+Fit and incremental fit accept finite signed weights, including batches that
+sum to zero. They reject all-zero batches. Signed weights can produce negative
+counts or variances and nonfinite probabilities. GaussianNB skips the moment
+update for a weighted class batch whose absolute mass is at most `1e-8`, while
+still adding that mass to the class count. Float32 GaussianNB validates that
+weights remain finite and at least one remains nonzero after conversion.
+Weighted accuracy uses the signed sum of correct weights divided by the sum of
+all weights. A zero denominator raises a Mojo `Error` with a
+`ZeroDivisionError` prefix. Explicit priors must be finite.
 Gaussian priors must be nonnegative and sum to one. Discrete classifiers log
 each prior as supplied, producing a NaN for a negative entry without emitting
 NumPy's runtime warning. A native archive preserves the learned NaN even if
@@ -522,7 +536,7 @@ A retained deviation is not strict reference parity.
 
 | Behavior | Classification | Regression evidence |
 | --- | --- | --- |
-| Negative sample weights | Retained native deviation: reject even when sklearn accepts positive class totals; protects nonnegative sufficient statistics | `tests/naive_bayes/check_sklearn.py` checks sklearn acceptance and native fit/update rejection with preserved counts and predictions |
+| Negative sample weights | Reference-compatible signed fit, incremental fit and weighted accuracy | `tests/naive_bayes/check_sklearn.py` covers signed class counts, zero totals, scalar weights, learned statistics and probabilities. `tests/naive_bayes/test_serialization.mojo` covers signed archive round trips and continued training |
 | All-zero-weight batches | Reference-compatible rejection for all five estimators; the pinned `_check_sample_weight` rejects them | Same differential rejection cases; `tests/naive_bayes/test_input_compat.mojo` covers scalar zero and rollback |
 | Categorical fractional features | Reference-compatible truncation toward zero in fit, partial_fit and prediction, including values between -1 and 0 | Differential fractional List/Float32/Float64 cases and `test_categorical_arrays.mojo` |
 | Singleton `min_categories_values` | Reference-compatible broadcasting | Differential weighted/category-growth cases and native categorical contracts |

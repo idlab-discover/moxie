@@ -46,7 +46,7 @@ Other explicit differences remain in [family.md](family.md): typed parameter
 records, fluent mutable-reference returns, descriptive Mojo errors, stricter
 sample-weight and nonfinite-prior validation and default Gaussian arithmetic dtype. See
 [behavior classifications](family.md#behavioral-compatibility-decisions). All five estimators
-expose [typed sample-weight requests](family.md#sample-weight-requests).
+expose [typed classes and sample-weight requests](family.md#sample-weight-requests).
 All five also expose [named dense inputs](family.md#named-dense-inputs) and
 `feature_names_in_`. Python reflection/bindings
 and device array namespace dispatch are outside the native contract.

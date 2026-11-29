@@ -11,16 +11,20 @@ from moxie.naive_bayes import (
     BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, IntListDomain, MultinomialNB,
     NumericDomain, StringDomain,
 )
-from moxie.metadata_routing import SampleWeightRequest
+from moxie.metadata_routing import MetadataRequest
 from moxie.serialization import ArrayPayload, BinaryReader, BinaryWriter, ModelArchive, ModelSchema, dtype_code
 from moxie.warnings import FitWarning
 
 
 comptime _WEIGHT_REQUEST_VERSION = 2
 comptime _FEATURE_NAMES_VERSION = 3
+comptime _SIGNED_WEIGHTS_VERSION = 4
+comptime _CLASSES_REQUEST_VERSION = 5
 
 
-def _write_request(mut writer: BinaryWriter, request: SampleWeightRequest):
+def _write_request[name: String](
+    mut writer: BinaryWriter, request: MetadataRequest[name],
+):
     var value = request.value()
     if value.isa[Bool]():
         writer.uint(UInt64(2 if value[Bool] else 1))
@@ -31,18 +35,21 @@ def _write_request(mut writer: BinaryWriter, request: SampleWeightRequest):
         writer.uint(0)
 
 
-def _read_request(mut reader: BinaryReader[_]) raises -> SampleWeightRequest:
-    var request = SampleWeightRequest()
+def _read_request[name: String](
+    mut reader: BinaryReader[_],
+) raises -> MetadataRequest[name]:
+    var request = MetadataRequest[name]()
+    comptime argument = "sample-weight" if name == "sample_weight" else name
     var tag = reader.uint()
     if tag == 3:
         var alias_name = reader.string(reader.remaining())
         request.set(alias_name)
         if not request.value().isa[String]():
-            raise Error("ModelSchemaError: invalid sample-weight alias")
+            raise Error("ModelSchemaError: invalid " + argument + " alias")
     elif tag == 1 or tag == 2:
         request.set(tag == 2)
     elif tag != 0:
-        raise Error("ModelSchemaError: invalid sample-weight request tag")
+        raise Error("ModelSchemaError: invalid " + argument + " request tag")
     return request^
 
 
@@ -54,16 +61,42 @@ def _has_metadata(metadata: _NaiveBayesMetadata) -> Bool:
     )
 
 
+def _write_classes_request_header(
+    mut writer: BinaryWriter, mut archive: ModelArchive, metadata: _NaiveBayesMetadata,
+    signed_weights: Bool,
+):
+    if not metadata.classes.value().isa[NoneType]():
+        archive.schema_version = _CLASSES_REQUEST_VERSION
+        writer.boolean(signed_weights)
+
+
+def _read_signed_weights(mut reader: BinaryReader[_], version: Int) raises -> Bool:
+    if version == _CLASSES_REQUEST_VERSION:
+        return reader.boolean()
+    return version == _SIGNED_WEIGHTS_VERSION
+
+
 def _write_metadata(
     mut writer: BinaryWriter, mut archive: ModelArchive, metadata: _NaiveBayesMetadata,
-    feature_names: Optional[List[String]], features: Int,
+    feature_names: Optional[List[String]], features: Int, signed_weights: Bool,
 ) raises:
     var named = Bool(feature_names)
-    if named or _has_metadata(metadata):
-        archive.schema_version = _FEATURE_NAMES_VERSION if named else _WEIGHT_REQUEST_VERSION
+    var has_classes_request = archive.schema_version == _CLASSES_REQUEST_VERSION
+    if not has_classes_request:
+        if signed_weights:
+            archive.schema_version = _SIGNED_WEIGHTS_VERSION
+        elif named:
+            archive.schema_version = _FEATURE_NAMES_VERSION
+        elif _has_metadata(metadata):
+            archive.schema_version = _WEIGHT_REQUEST_VERSION
+    if archive.schema_version >= _WEIGHT_REQUEST_VERSION:
         _write_request(writer, metadata.fit_score.fit)
         _write_request(writer, metadata.fit_score.score)
         _write_request(writer, metadata.partial_fit)
+    if has_classes_request:
+        _write_request(writer, metadata.classes)
+    if signed_weights or has_classes_request:
+        writer.boolean(named)
     if feature_names:
         ref names = feature_names.value()
         _validate_feature_names(names, features)
@@ -75,13 +108,23 @@ def _read_metadata(
     mut reader: BinaryReader[_], archive: ModelArchive,
 ) raises -> _NaiveBayesMetadata:
     var metadata = _NaiveBayesMetadata()
-    if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION):
-        metadata.fit_score.fit = _read_request(reader)
-        metadata.fit_score.score = _read_request(reader)
-        metadata.partial_fit = _read_request(reader)
+    if archive.schema_version >= _WEIGHT_REQUEST_VERSION:
+        metadata.fit_score.fit = _read_request["sample_weight"](reader)
+        metadata.fit_score.score = _read_request["sample_weight"](reader)
+        metadata.partial_fit = _read_request["sample_weight"](reader)
         if archive.schema_version == _WEIGHT_REQUEST_VERSION and not _has_metadata(metadata):
             raise Error("ModelSchemaError: missing configured sample-weight request")
+    if archive.schema_version == _CLASSES_REQUEST_VERSION:
+        metadata.classes = _read_request["classes"](reader)
+        if metadata.classes.value().isa[NoneType]():
+            raise Error("ModelSchemaError: missing configured classes request")
     return metadata^
+
+
+def _archive_has_feature_names(mut reader: BinaryReader[_], version: Int) raises -> Bool:
+    if version in (_SIGNED_WEIGHTS_VERSION, _CLASSES_REQUEST_VERSION):
+        return reader.boolean()
+    return version == _FEATURE_NAMES_VERSION
 
 
 def _validate_feature_names(names: List[String], features: Int) raises:
@@ -195,9 +238,12 @@ def _read_array[dtype: DType](
 
 def _check_counts_and_priors[dtype: DType](
     counts: NDArray[dtype], priors: NDArray[dtype], epsilon: Scalar[dtype],
+    signed_weights: Bool,
 ) raises:
     if epsilon < 0:
         raise Error("ModelSchemaError: negative GaussianNB epsilon")
+    if signed_weights:
+        return
     # Preserve overflow and rounding from the original state dtype, including
     # NaN empirical priors when incremental counts have overflowed.
     var has_positive_count = False
@@ -226,6 +272,7 @@ struct GaussianNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         writer.uint(_domain_tag[Self.D]())
         writer.scalar(model.var_smoothing)
@@ -253,25 +300,26 @@ struct GaussianNBSchema[
             # nonfinite moments when arithmetic in the selected dtype overflows.
             _write_array(archive, "theta_", model.theta_, [count, features])
             _write_array(archive, "var_", model.var_, [count, features])
-            _check_counts_and_priors(model.class_count_, model.class_prior_, model.epsilon_)
+            _check_counts_and_priors(model.class_count_, model.class_prior_, model.epsilon_, model._signed_weights)
         elif (
-            features != 0 or count != 0 or model._domain or model.epsilon_ != 0
+            features != 0 or count != 0 or model._domain or model._signed_weights or model.epsilon_ != 0
             or model.class_count_.shape.tolist() != [0] or model.class_prior_.shape.tolist() != [0]
             or model.theta_.shape.tolist() != [0, 0] or model.var_.shape.tolist() != [0, 0]
         ):
             raise Error("ModelSchemaError: unfitted GaussianNB has learned state")
-        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features)
+        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features, model._signed_weights)
         archive.manifest = writer^.finish()
         return archive^
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != UInt64(dtype_code[Self.dtype]()):
             raise Error("ModelSchemaError: GaussianNB dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -285,6 +333,9 @@ struct GaussianNBSchema[
             model.priors = priors^
 
         var fitted = reader.boolean()
+        model._signed_weights = signed_weights
+        if model._signed_weights and not fitted:
+            raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         if len(archive.payloads) != (4 if fitted else 0):
             raise Error("ModelSchemaError: unexpected GaussianNB arrays")
         if fitted:
@@ -300,13 +351,13 @@ struct GaussianNBSchema[
             model.class_prior_ = _read_array[Self.dtype](archive, "class_prior_", [count])
             model.theta_ = _read_array[Self.dtype](archive, "theta_", [count, features])
             model.var_ = _read_array[Self.dtype](archive, "var_", [count, features])
-            _check_counts_and_priors(model.class_count_, model.class_prior_, epsilon)
+            _check_counts_and_priors(model.class_count_, model.class_prior_, epsilon, model._signed_weights)
             model.epsilon_ = epsilon
             model.n_features_in_ = features
             model.classes_ = classes^
             model._domain = domain^
         model._metadata = _read_metadata(reader, archive)
-        if version == _FEATURE_NAMES_VERSION:
+        if _archive_has_feature_names(reader, version):
             model.feature_names_in_ = _read_feature_names(reader, model.n_features_in_)
         reader.finish()
         return model^
@@ -353,10 +404,16 @@ def _check_count_statistics[complement: Bool, estimator: String](
                 raise Error("ModelSchemaError: invalid " + estimator + " feature statistics")
 
 
-def _check_feature_all(feature_all: DenseMatrix, feature_counts: DenseMatrix) raises:
+def _check_feature_all(
+    feature_all: DenseMatrix, feature_counts: DenseMatrix, signed_weights: Bool,
+) raises:
     var totals = sum_axis2d(feature_counts, 0)
     for f in range(feature_all.size):
-        if feature_all.item(f) != totals.item(f):
+        var stored = feature_all.item(f)
+        var total = totals.item(f)
+        if signed_weights and isnan(stored) and isnan(total):
+            continue
+        if stored != total:
             raise Error("ModelSchemaError: ComplementNB feature_all_ disagrees with feature_count_")
 
 
@@ -475,6 +532,7 @@ struct MultinomialNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(_count_input_dtype_tag[Self.dtype]())
         writer.uint(_domain_tag[Self.D]())
         _write_count_config(writer, archive, model.alpha, model.force_alpha,
@@ -495,28 +553,30 @@ struct MultinomialNBSchema[
             _write_array(archive, "class_log_prior_", model.class_log_prior_, [count])
             _write_array(archive, "feature_count_", model.feature_count_, [count, features])
             _write_array(archive, "feature_log_prob_", model.feature_log_prob_, [count, features])
-            _check_count_statistics[False, Self.Estimator](
-                model.class_count_, model.feature_count_, model.class_log_prior_, model.feature_log_prob_,
-            )
+            if not model._signed_weights:
+                _check_count_statistics[False, Self.Estimator](
+                    model.class_count_, model.feature_count_, model.class_log_prior_, model.feature_log_prob_,
+                )
         elif (
-            features != 0 or count != 0 or model._domain or len(model.fit_warnings) != 0
+            features != 0 or count != 0 or model._domain or model._signed_weights or len(model.fit_warnings) != 0
             or model.class_count_.shape.tolist() != [0] or model.class_log_prior_.shape.tolist() != [0]
             or model.feature_count_.shape.tolist() != [0, 0]
             or model.feature_log_prob_.shape.tolist() != [0, 0]
         ):
             raise Error("ModelSchemaError: unfitted " + Self.Estimator + " has learned state")
-        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features)
+        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features, model._signed_weights)
         archive.manifest = writer^.finish()
         return archive^
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != _count_input_dtype_tag[Self.dtype]():
             raise Error("ModelSchemaError: " + Self.Estimator + " dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -526,6 +586,9 @@ struct MultinomialNBSchema[
         var model = Self.Model(alpha=config.alpha, force_alpha=config.force_alpha,
                                fit_prior=config.fit_prior, class_prior=config.class_prior.copy())
         var fitted = reader.boolean()
+        model._signed_weights = signed_weights
+        if model._signed_weights and not fitted:
+            raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         var expected_arrays = Int(has_alpha_values) + (4 if fitted else 0)
         if len(archive.payloads) != expected_arrays:
             raise Error("ModelSchemaError: unexpected " + Self.Estimator + " arrays")
@@ -544,14 +607,15 @@ struct MultinomialNBSchema[
             model.class_log_prior_ = _read_array[DType.float64](archive, "class_log_prior_", [count])
             model.feature_count_ = _read_array[DType.float64](archive, "feature_count_", [count, features])
             model.feature_log_prob_ = _read_array[DType.float64](archive, "feature_log_prob_", [count, features])
-            _check_count_statistics[False, Self.Estimator](
-                model.class_count_, model.feature_count_, model.class_log_prior_, model.feature_log_prob_,
-            )
+            if not model._signed_weights:
+                _check_count_statistics[False, Self.Estimator](
+                    model.class_count_, model.feature_count_, model.class_log_prior_, model.feature_log_prob_,
+                )
             model.n_features_in_ = features
             model.classes_ = classes^
             model._domain = domain^
         model._metadata = _read_metadata(reader, archive)
-        if version == _FEATURE_NAMES_VERSION:
+        if _archive_has_feature_names(reader, version):
             model.feature_names_in_ = _read_feature_names(reader, model.n_features_in_)
         reader.finish()
         return model^
@@ -571,6 +635,7 @@ struct ComplementNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(_count_input_dtype_tag[Self.dtype]())
         writer.uint(_domain_tag[Self.D]())
         _write_count_config(writer, archive, model.alpha, model.force_alpha,
@@ -592,31 +657,33 @@ struct ComplementNBSchema[
             _write_array(archive, "class_log_prior_", model.class_log_prior_, [count])
             _write_array(archive, "feature_count_", model.feature_count_, [count, features])
             _write_array(archive, "feature_log_prob_", model.feature_log_prob_, [count, features])
-            _check_count_statistics[True, Self.Estimator](
-                model.class_count_, model.feature_count_, model.class_log_prior_, model.feature_log_prob_,
-            )
+            if not model._signed_weights:
+                _check_count_statistics[True, Self.Estimator](
+                    model.class_count_, model.feature_count_, model.class_log_prior_, model.feature_log_prob_,
+                )
             _write_array(archive, "feature_all_", model.feature_all_, [features])
-            _check_feature_all(model.feature_all_, model.feature_count_)
+            _check_feature_all(model.feature_all_, model.feature_count_, model._signed_weights)
         elif (
-            features != 0 or count != 0 or model._domain or len(model.fit_warnings) != 0
+            features != 0 or count != 0 or model._domain or model._signed_weights or len(model.fit_warnings) != 0
             or model.class_count_.shape.tolist() != [0] or model.class_log_prior_.shape.tolist() != [0]
             or model.feature_count_.shape.tolist() != [0, 0]
             or model.feature_log_prob_.shape.tolist() != [0, 0]
             or model.feature_all_.shape.tolist() != [0]
         ):
             raise Error("ModelSchemaError: unfitted " + Self.Estimator + " has learned state")
-        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features)
+        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features, model._signed_weights)
         archive.manifest = writer^.finish()
         return archive^
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != _count_input_dtype_tag[Self.dtype]():
             raise Error("ModelSchemaError: " + Self.Estimator + " dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -627,6 +694,9 @@ struct ComplementNBSchema[
                                fit_prior=config.fit_prior, class_prior=config.class_prior.copy())
         model.norm = reader.boolean()
         var fitted = reader.boolean()
+        model._signed_weights = signed_weights
+        if model._signed_weights and not fitted:
+            raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         var expected_arrays = Int(has_alpha_values) + (5 if fitted else 0)
         if len(archive.payloads) != expected_arrays:
             raise Error("ModelSchemaError: unexpected " + Self.Estimator + " arrays")
@@ -645,16 +715,17 @@ struct ComplementNBSchema[
             model.class_log_prior_ = _read_array[DType.float64](archive, "class_log_prior_", [count])
             model.feature_count_ = _read_array[DType.float64](archive, "feature_count_", [count, features])
             model.feature_log_prob_ = _read_array[DType.float64](archive, "feature_log_prob_", [count, features])
-            _check_count_statistics[True, Self.Estimator](
-                model.class_count_, model.feature_count_, model.class_log_prior_, model.feature_log_prob_,
-            )
+            if not model._signed_weights:
+                _check_count_statistics[True, Self.Estimator](
+                    model.class_count_, model.feature_count_, model.class_log_prior_, model.feature_log_prob_,
+                )
             model.feature_all_ = _read_array[DType.float64](archive, "feature_all_", [features])
-            _check_feature_all(model.feature_all_, model.feature_count_)
+            _check_feature_all(model.feature_all_, model.feature_count_, model._signed_weights)
             model.n_features_in_ = features
             model.classes_ = classes^
             model._domain = domain^
         model._metadata = _read_metadata(reader, archive)
-        if version == _FEATURE_NAMES_VERSION:
+        if _archive_has_feature_names(reader, version):
             model.feature_names_in_ = _read_feature_names(reader, model.n_features_in_)
         reader.finish()
         return model^
@@ -674,6 +745,7 @@ struct BernoulliNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(_count_input_dtype_tag[Self.dtype]())
         writer.uint(_domain_tag[Self.D]())
         _write_count_config(writer, archive, model.alpha, model.force_alpha,
@@ -699,27 +771,29 @@ struct BernoulliNBSchema[
             # nonfinite log probabilities. Current configuration may differ from fit.
             _write_array(archive, "feature_count_", model.feature_count_, [count, features])
             _write_array(archive, "feature_log_prob_", model.feature_log_prob_, [count, features])
-            _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
-            _check_uncounted_features[Self.Estimator](model.class_count_, model.feature_count_)
+            if not model._signed_weights:
+                _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
+                _check_uncounted_features[Self.Estimator](model.class_count_, model.feature_count_)
         elif (
-            features != 0 or count != 0 or model._domain or len(model.fit_warnings) != 0
+            features != 0 or count != 0 or model._domain or model._signed_weights or len(model.fit_warnings) != 0
             or model.class_count_.shape.tolist() != [0] or model.class_log_prior_.shape.tolist() != [0]
             or model.feature_count_.shape.tolist() != [0, 0]
             or model.feature_log_prob_.shape.tolist() != [0, 0]
         ):
             raise Error("ModelSchemaError: unfitted " + Self.Estimator + " has learned state")
-        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features)
+        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features, model._signed_weights)
         archive.manifest = writer^.finish()
         return archive^
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != _count_input_dtype_tag[Self.dtype]():
             raise Error("ModelSchemaError: " + Self.Estimator + " dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -733,6 +807,9 @@ struct BernoulliNBSchema[
                                fit_prior=config.fit_prior, class_prior=config.class_prior.copy(),
                                binarize=binarize)
         var fitted = reader.boolean()
+        model._signed_weights = signed_weights
+        if model._signed_weights and not fitted:
+            raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         var expected_arrays = Int(has_alpha_values) + (4 if fitted else 0)
         if len(archive.payloads) != expected_arrays:
             raise Error("ModelSchemaError: unexpected " + Self.Estimator + " arrays")
@@ -751,23 +828,26 @@ struct BernoulliNBSchema[
             model.class_log_prior_ = _read_array[DType.float64](archive, "class_log_prior_", [count])
             model.feature_count_ = _read_array[DType.float64](archive, "feature_count_", [count, features])
             model.feature_log_prob_ = _read_array[DType.float64](archive, "feature_log_prob_", [count, features])
-            _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
-            _check_uncounted_features[Self.Estimator](model.class_count_, model.feature_count_)
+            if not model._signed_weights:
+                _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
+                _check_uncounted_features[Self.Estimator](model.class_count_, model.feature_count_)
             model.n_features_in_ = features
             model.classes_ = classes^
             model._domain = domain^
         model._metadata = _read_metadata(reader, archive)
-        if version == _FEATURE_NAMES_VERSION:
+        if _archive_has_feature_names(reader, version):
             model.feature_names_in_ = _read_feature_names(reader, model.n_features_in_)
         reader.finish()
         return model^
 
 
 def _check_categorical_statistics(
-    counts: DenseMatrix, log_probs: DenseMatrix, categories: Int64,
+    counts: DenseMatrix, log_probs: DenseMatrix, categories: Int64, signed_weights: Bool,
 ) raises:
     if categories < 1 or categories > Int64(counts.shape[1]):
         raise Error("ModelSchemaError: invalid CategoricalNB category count")
+    if signed_weights:
+        return
     for c in range(counts.shape[0]):
         for k in range(counts.shape[1]):
             var count = counts.item(c, k)
@@ -790,6 +870,7 @@ struct CategoricalNBSchema[
     def encode(model: Self.Model) raises -> ModelArchive:
         var archive = ModelArchive(Self.TypeId, Self.StateVersion)
         var writer = BinaryWriter()
+        _write_classes_request_header(writer, archive, model._metadata, model._signed_weights)
         writer.uint(_count_input_dtype_tag[Self.dtype]())
         writer.uint(_domain_tag[Self.D]())
         _write_discrete_config(
@@ -821,7 +902,8 @@ struct CategoricalNBSchema[
             _write_array(archive, "class_count_", model.class_count_, [count])
             _write_array(archive, "class_log_prior_", model.class_log_prior_, [count])
             _write_array(archive, "n_categories_", model.n_categories_, [features])
-            _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
+            if not model._signed_weights:
+                _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
             # Pack ragged per-feature tables in feature and row-major order.
             # A fixed payload count allows wide inputs within the archive limits.
             var counts_writer = BinaryWriter()
@@ -834,8 +916,9 @@ struct CategoricalNBSchema[
                     raise Error("ModelSchemaError: invalid CategoricalNB feature table shape")
                 var width = counts.shape[1]
                 writer.integer(width)
-                _check_categorical_statistics(counts, log_probs, model.n_categories_.item(f))
-                _check_uncounted_features[Self.Estimator](model.class_count_, counts)
+                _check_categorical_statistics(counts, log_probs, model.n_categories_.item(f), model._signed_weights)
+                if not model._signed_weights:
+                    _check_uncounted_features[Self.Estimator](model.class_count_, counts)
                 for c in range(count):
                     for k in range(width):
                         counts_writer.scalar(counts.item(c, k))
@@ -845,24 +928,25 @@ struct CategoricalNBSchema[
             archive.payloads.append(ArrayPayload("category_count_", code, [values], counts_writer^.finish()))
             archive.payloads.append(ArrayPayload("feature_log_prob_", code, [values], probabilities_writer^.finish()))
         elif (
-            features != 0 or count != 0 or model._domain or len(model.fit_warnings) != 0
+            features != 0 or count != 0 or model._domain or model._signed_weights or len(model.fit_warnings) != 0
             or model.class_count_.shape.tolist() != [0] or model.class_log_prior_.shape.tolist() != [0]
             or model.n_categories_.shape.tolist() != [0]
             or len(model.category_count_) != 0 or len(model.feature_log_prob_) != 0
         ):
             raise Error("ModelSchemaError: unfitted CategoricalNB has learned state")
-        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features)
+        _write_metadata(writer, archive, model._metadata, model.feature_names_in_, features, model._signed_weights)
         archive.manifest = writer^.finish()
         return archive^
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
         var version = Self.StateVersion
-        if archive.schema_version in (_WEIGHT_REQUEST_VERSION, _FEATURE_NAMES_VERSION):
+        if _WEIGHT_REQUEST_VERSION <= archive.schema_version <= _CLASSES_REQUEST_VERSION:
             version = archive.schema_version
         archive.expect(Self.TypeId, version)
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
+        var signed_weights = _read_signed_weights(reader, version)
         if reader.uint() != _count_input_dtype_tag[Self.dtype]():
             raise Error("ModelSchemaError: CategoricalNB dtype mismatch")
         if reader.uint() != _domain_tag[Self.D]():
@@ -884,6 +968,9 @@ struct CategoricalNBSchema[
             min_categories_values=min_categories_values^,
         )
         var fitted = reader.boolean()
+        model._signed_weights = signed_weights
+        if model._signed_weights and not fitted:
+            raise Error("ModelSchemaError: unfitted Naive Bayes model has signed weight state")
         if fitted:
             if len(archive.payloads) != 5:
                 raise Error("ModelSchemaError: unexpected CategoricalNB arrays")
@@ -898,7 +985,8 @@ struct CategoricalNBSchema[
             model.class_count_ = _read_array[DType.float64](archive, "class_count_", [count])
             model.class_log_prior_ = _read_array[DType.float64](archive, "class_log_prior_", [count])
             model.n_categories_ = _read_array[DType.int64](archive, "n_categories_", [features])
-            _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
+            if not model._signed_weights:
+                _check_count_priors[Self.Estimator](model.class_count_, model.class_log_prior_)
             var counts_payload = archive.array("category_count_")
             var probabilities_payload = archive.array("feature_log_prob_")
             comptime code = dtype_code[DType.float64]()
@@ -919,8 +1007,9 @@ struct CategoricalNBSchema[
                     for k in range(width):
                         counts[Item(c, k)] = counts_reader.scalar[DType.float64]()
                         log_probs[Item(c, k)] = probabilities_reader.scalar[DType.float64]()
-                _check_categorical_statistics(counts, log_probs, model.n_categories_.item(f))
-                _check_uncounted_features[Self.Estimator](model.class_count_, counts)
+                _check_categorical_statistics(counts, log_probs, model.n_categories_.item(f), model._signed_weights)
+                if not model._signed_weights:
+                    _check_uncounted_features[Self.Estimator](model.class_count_, counts)
                 model.category_count_.append(counts^)
                 model.feature_log_prob_.append(log_probs^)
             counts_reader.finish()
@@ -931,7 +1020,7 @@ struct CategoricalNBSchema[
         elif len(archive.payloads) != 0:
             raise Error("ModelSchemaError: unexpected CategoricalNB arrays")
         model._metadata = _read_metadata(reader, archive)
-        if version == _FEATURE_NAMES_VERSION:
+        if _archive_has_feature_names(reader, version):
             model.feature_names_in_ = _read_feature_names(reader, model.n_features_in_)
         reader.finish()
         return model^

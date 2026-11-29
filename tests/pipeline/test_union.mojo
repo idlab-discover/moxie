@@ -3,8 +3,9 @@ from std.math import nan, isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone, TransformerMixin, FitTransformer
 from moxie._pipeline import StepMode
-from moxie.pipeline import FeatureUnion, UnionPair, UnionSentinel, union_step, Pipeline
+from moxie.pipeline import FeatureUnion, UnionPair, UnionSentinel, union_step, make_union, Pipeline
 from moxie.dummy import DummyRegressor
+from moxie.feature_selection import BuiltinScorer, SelectKBest, SelectionParameter
 from union_fixtures import TestTransformer, SupervisedOnly, FusedOnly
 from test_real_pipeline import CopyStep
 
@@ -187,6 +188,44 @@ def check[dtype: DType]() raises:
     print("FeatureUnion Float", 32 if dtype == DType.float32 else 64, "contracts passed")
 
 
+def check_list_target() raises:
+    comptime Labels = List[String]
+    comptime Scorer = BuiltinScorer[target_type=Labels]
+    var X = zeros[DType.float64](Shape(6, 2))
+    for row in range(6):
+        X.itemset(row * 2, Float64(row % 3))
+        X.itemset(row * 2 + 1, Float64(row))
+    var y: Labels = ["z", "z", "z", "a", "a", "a"]
+    var inner = make_union[target_type=Labels](
+        TestTransformer[DType.float64](),
+        SelectKBest(Scorer("f_classif"), k=SelectionParameter(1)),
+        TestTransformer[DType.float64, True](),
+    )
+    var nested = FeatureUnion[target_type=Labels](UnionPair(
+        UnionSentinel("raw"), union_step("nested", inner^),
+    ))
+    var unfitted = clone(nested)
+    assert_false(unfitted.__sklearn_is_fitted__())
+    with assert_raises(contains="requires"):
+        _ = unfitted.fit(X)
+    with assert_raises(contains="requires"):
+        _ = unfitted.fit_transform(X)
+    _ = nested.fit(X, y.copy())
+    assert_true(nested.__sklearn_is_fitted__())
+    ref branches = nested.transformer_list.second.estimator.transformer_list
+    assert_equal(branches.first.estimator.target_sum, 0.0)
+    assert_equal(branches.second.first.estimator.get_support(True)[List[Int]][0], 1)
+    assert_equal(nested.transform(X).shape[1], 7)
+    var alternating: Labels = ["z", "a", "a", "z", "a", "a"]
+    var refitted = nested.fit_transform(X, alternating^)
+    assert_equal(refitted.shape[1], 7)
+    ref refitted_branches = nested.transformer_list.second.estimator.transformer_list
+    assert_equal(refitted_branches.second.first.estimator.get_support(True)[List[Int]][0], 0)
+    assert_equal(refitted_branches.second.second.estimator.target_sum, 0.0)
+    assert_equal(len(y), 6)
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_list_target()
+    print("FeatureUnion list-target contracts passed")

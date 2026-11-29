@@ -82,8 +82,11 @@ partition all rows exactly once before fitting, and restores predictions to
 original row order. Numeric, String and class-response adapters are described
 below. Fit/prediction errors always propagate.
 
-Execution is serial. Python parallelism, `pre_dispatch`, routing and scorer-name
-reflection are not exposed. Sparse inputs, slicing and predictions remain deferred.
+Execution is serial. The native adapter explicitly supplies fit and score
+metadata. Python parallelism, `pre_dispatch`, and metadata routing remain unsupported.
+Use [named classification scorers](../../../../../docs/metrics/classification.md#named-classification-scorers)
+with the scorer type selected by the adapter. Sparse inputs, slicing and
+predictions remain deferred.
 Incremental adapters and native SVG displays are implemented as described below.
 Concrete Pipeline and search types can be a scorer's `Estimator`, including
 `cross_val_score(GridSearchCV(...))`. Scorer-associated value requirements are
@@ -192,12 +195,15 @@ Pass one typed `scoring` value, explicit materialized `cv` splits, fit metadata
 and score metadata positionally after the adapter, plus keyword-only
 `param_name` and `param_range`. With a `DefaultCVAdapter`, both curve functions
 also accept `scoring=` and `cv=` overrides by keyword. Omitted values come
-from the adapter. `DenseSupervisedAdapter` uses the estimator's score and five
+from the adapter. Pass a materialized fold list or a sample-count
+`CrossValidator` as `cv=`. A splitter generates one fold list on the current
+dataset for all parameter values or training sizes. It follows the same
+`groups=` and `split_target=` conventions as cross-validation scoring.
+`DenseSupervisedAdapter` uses the estimator's score and five
 unshuffled folds, stratified for binary and multiclass classifiers. The keyword
 form accepts `fit_metadata=` and `score_metadata=` together or constructs both
 when the metadata type is default-constructible. Transfer a materialized fold
-list with `cv=folds^` if you have an owned list. Pass groups to the splitter
-when preparing grouped folds.
+list with `cv=folds^` if you have an owned list.
 
 The result is `(train_scores, test_scores)`, two owned Float64 arrays shaped
 `(len(param_range), len(cv))`. Values retain their input order, including
@@ -236,6 +242,7 @@ With a dense adapter configured to apply the strategy parameter, use:
 ```mojo
 var scores = validation_curve[DenseAdapter](
     estimator, X, y, adapter, param_name="strategy", param_range=strategies,
+    cv=GroupKFold(3), groups=group_ids.copy(),
 )
 ```
 
@@ -334,6 +341,28 @@ The short form uses default-constructed metadata. Pass both
 `fit_metadata=` and `score_metadata=` to supply metadata explicitly.
 The short form takes an integer seed. The positional provider and fold-list
 forms also accept a borrowed mutable RNG.
+
+Pass a native splitter as `cv=KFold(4)`, `cv=GroupKFold(2)`, or
+`cv=StratifiedKFold(2)`. The splitter receives the original targets and then
+each shuffled target. A direct splitter uses an integer sample count and
+Int64 group codes. `groups=` accepts `SplitLabels` and supplies the same group
+memberships to the splitter and the shuffle.
+
+If the adapter and splitter use the same copyable target type, the splitter
+receives the current target automatically. For different target types, pass
+an optional `split_target=` conversion function. Mojo calls it on the original
+target and again on each shuffled target. In this API, `split_target=` takes
+a callable.
+
+```mojo
+def stratification_target(y: NDArray[DType.float64]) raises -> IndexArray:
+    return SplitLabels(y).class_codes()
+
+var result = permutation_test_score[Adapter](
+    estimator, X, y, adapter, cv=StratifiedKFold(2),
+    split_target=stratification_target, n_permutations=99, random_state=42,
+)
+```
 
 The returned `PermutationTestResult` contains `score` (the unweighted mean fold
 score), an owned Float64 `permutation_scores` vector, and `pvalue`. The latter
@@ -436,9 +465,9 @@ dataset, fold refits, ties, NaNs and early index failures. Score tolerances are
 rtol=atol=1e-12 for bounded Float64 reduction rounding.
 
 The focused SVC permutation check runs the gallery's Iris and seeded Gaussian
-noise cases, with 1,000 label permutations each. A typed `PermutationCV`
-rebuilds shuffled stratified folds for each target. It converts the SVC's
-`List[Int]` labels to Int64 indices for `StratifiedKFold`. The oracle uses
+noise cases, with 1,000 label permutations each. It passes
+`cv=StratifiedKFold(2, shuffle=True, random_state=0)` and a converter from the
+SVC's `List[Int]` target to the splitter's Int64 target. The oracle uses
 pinned validation and splitter code, the pinned Iris data, and the locked
 sklearn 1.9.1 SVC. Observed and null accuracies allow `atol=1e-15` and zero
 relative tolerance for Float64 averaging. P-values match exactly.
@@ -483,9 +512,22 @@ LearningCurveDisplay and ValidationCurveDisplay copy input data, expose typed
 mean/population-standard-deviation artist records and write SVG through
 `figure_.value().savefig(path)`. Plotting supports train/test/both, score
 negation, fill/errorbar/no spread, finite x values and automatic linear/log/symlog
-scales. At least two numeric x values and nonempty folds are required. These
-are native records, not matplotlib objects; arbitrary Python plotting kwargs
-and axes are unsupported. `plot` mutates the display and returns None.
+scales. At least two numeric x values and nonempty folds are required.
+Arbitrary Python plotting kwargs and axes are unsupported. `plot` mutates
+the display and returns None.
+
+Both `from_estimator` factories accept a sample-count splitter through `cv=`
+with a `DefaultCVAdapter`. Supply `groups=` for grouped splitting and
+`split_target=` when the splitter and estimator use different target types.
+When their target types match, the splitter receives an owned copy of the
+estimator target by default. Omitted `scoring=` uses the adapter's default
+scorer. Supply `fit_metadata=` and `score_metadata=` together to override
+defaults, or omit both when the associated metadata type is defaultable.
+For example, call
+`LearningCurveDisplay.from_estimator[Adapter](model, X, y, adapter, cv=GroupKFold(3), groups=ids.copy())`.
+Validation displays also take the typed `param_range=` and numeric `x_values=`
+used to plot those candidates. Learning displays take an integer `random_state=`
+for repeatable prefix shuffling.
 
 Incremental GaussianNB checks use current Moxie Naive Bayes with pinned local
 sklearn function/class bodies for 36 score cells and exact RNG continuation.

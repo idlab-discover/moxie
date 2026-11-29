@@ -12,10 +12,18 @@ rounding bound (amplified by |mean| / std on ill-conditioned columns) is valid.
 """
 import numpy as np
 
+try:
+    import pandas as pd
+except ModuleNotFoundError:
+    pd = None  # The standalone preprocessing environment has no pandas dependency.
+
 from harness import Driver, oracle
 
 oracle()
+from sklearn import config_context
+from sklearn.base import clone
 from sklearn import preprocessing as P
+from sklearn.utils.metadata_routing import MetadataRouter, MethodMapping, process_routing
 
 rng = np.random.RandomState(42)
 d = Driver('scalers')
@@ -232,6 +240,124 @@ for dt in (np.float64, np.float32):
         expect(tag, 'vsc', P.scale(np.ascontiguousarray(X[:, 0])), dtype=dt)
         d.case(tag, '\n'.join(body))
 
+# Compare native tables with sklearn's pandas output for dense and named fits.
+for dt in (np.float32, np.float64):
+    tag = f'std_labeled_{dt.__name__}'
+    X = np.array([[0, 10], [2, np.nan], [5, 1], [9, -3]], dtype=dt)
+    test = np.array([[7, 0], [3, 8]], dtype=dt)
+    names = ['mass', 'height']
+    d.case(tag, f'''
+var X = {d.input(X)}
+var test = {d.input(test)}
+var named = ColumnTable(X, ["mass", "height"])
+var named_test = ColumnTable(test, ["mass", "height"])
+var model = StandardScaler[{MOJO[dt]}]()
+var dense_fit = model.fit_transform_table(X)
+var dense_test = model.transform_table(test)
+var named_fit = model.fit_transform_table(named)
+var named_result = model.transform_table(named_test)
+emit("dense_fit", dense_fit.values())
+emit("dense_test", dense_test.values())
+emit("named_fit", named_fit.values())
+emit("named_test", named_result.values())
+emit_names("dense_names", dense_test.schema().names)
+emit_names("named_names", named_result.schema().names)
+''')
+    ref = P.StandardScaler()
+    if pd is not None:
+        ref.set_output(transform='pandas')
+        dense_fit = ref.fit_transform(X)
+        dense_test = ref.transform(test)
+        named_fit = ref.fit_transform(pd.DataFrame(X, columns=names))
+        named_test = ref.transform(pd.DataFrame(test, columns=names))
+        dense_names, named_names = list(dense_test.columns), list(named_test.columns)
+    else:
+        dense_fit = named_fit = ref.fit_transform(X)
+        dense_test = named_test = ref.transform(test)
+        dense_names = list(ref.get_feature_names_out())
+        named_names = list(ref.get_feature_names_out(names))
+    for key, scaled in [('dense_fit', dense_fit), ('dense_test', dense_test),
+                        ('named_fit', named_fit), ('named_test', named_test)]:
+        expect(tag, key, np.asarray(scaled), dtype=dt)
+    expect(tag, 'dense_names', dense_names, 'names')
+    expect(tag, 'named_names', named_names, 'names')
+
+# Resolve independently named weights at the parent boundary, then fit a clone.
+for dt in (np.float32, np.float64):
+    tag = f'std_routed_weights_{dt.__name__}'
+    X = np.array([[0, 10], [2, 6], [5, 1], [9, -3]], dtype=dt)
+    w = np.array([1, 3], dtype=dt)
+    batch_weight = np.array([2, 4], dtype=dt)
+    d.case(tag, f'''
+var first = {d.input(X[:2])}
+var second = {d.input(X[2:])}
+var weights = {d.input(w)}
+var batch_weights = {d.input(batch_weight)}
+var configured = StandardScaler[{MOJO[dt]}]()
+_ = configured.set_fit_request(sample_weight=True)
+_ = configured.set_partial_fit_request(sample_weight="batch_weight")
+var model = clone(configured)
+var fit_weights = model.get_metadata_routing().route({{"sample_weight": weights^}})
+var partial_weights = model.get_partial_fit_request().route({{"batch_weight": batch_weights^}})
+_ = model.fit(first, sample_weight=fit_weights.value())
+emit_optional("fit_mean", model.mean_)
+_ = model.partial_fit(second, sample_weight=partial_weights.value())
+emit_optional("partial_mean", model.mean_)
+emit_optional("partial_var", model.var_)
+emit_count("partial_count", model.n_samples_seen_)
+emit("transformed", model.transform({d.input(X)}))
+''')
+    with config_context(enable_metadata_routing=True):
+        configured = P.StandardScaler().set_fit_request(sample_weight=True)
+        configured.set_partial_fit_request(sample_weight='batch_weight')
+        ref = clone(configured)
+        methods = MethodMapping().add(caller='fit', callee='fit')
+        methods.add(caller='partial_fit', callee='partial_fit')
+        router = MetadataRouter(owner='scaler parity').add(method_mapping=methods, scaler=ref)
+        ref.fit(X[:2], **process_routing(router, 'fit', sample_weight=w).scaler.fit)
+        expect(tag, 'fit_mean', ref.mean_, 'optional')
+        ref.partial_fit(
+            X[2:], **process_routing(router, 'partial_fit', batch_weight=batch_weight).scaler.partial_fit
+        )
+    expect(tag, 'partial_mean', ref.mean_, 'optional')
+    expect(tag, 'partial_var', ref.var_, 'optional')
+    expect(tag, 'partial_count', ref.n_samples_seen_, 'count', dtype=X.shape[1])
+    expect(tag, 'transformed', ref.transform(X), dtype=dt)
+
+# Resolve transform and inverse-transform copy flags independently on a clone.
+for dt in (np.float32, np.float64):
+    tag = f'std_routed_copy_{dt.__name__}'
+    X = np.array([[0, 10], [2, 6], [5, 1], [9, -3]], dtype=dt)
+    d.case(tag, f'''
+var X = {d.input(X)}
+var configured = StandardScaler[{MOJO[dt]}]()
+_ = configured.set_transform_request(copy=True).set_inverse_transform_request(copy="inverse_copy")
+var model = clone(configured)
+_ = model.fit(X)
+var metadata: Dict[String, Bool] = {{"copy": False, "inverse_copy": True}}
+var forward = model.get_transform_request().route(metadata)
+var inverse = model.get_inverse_transform_request().route(metadata)
+emit_int("forward_copy", Int(forward.value()))
+emit_int("inverse_copy", Int(inverse.value()))
+var Z = model.transform(X, copy=forward)
+emit("transformed", Z)
+emit("restored", model.inverse_transform(Z, copy=inverse))
+''')
+    with config_context(enable_metadata_routing=True):
+        configured = P.StandardScaler().set_transform_request(copy=True)
+        configured.set_inverse_transform_request(copy='inverse_copy')
+        ref = clone(configured).fit(X)
+        methods = MethodMapping().add(caller='transform', callee='transform')
+        methods.add(caller='inverse_transform', callee='inverse_transform')
+        router = MetadataRouter(owner='scaler parity').add(method_mapping=methods, scaler=ref)
+        forward = process_routing(router, 'transform', copy=False).scaler.transform
+        inverse = process_routing(router, 'inverse_transform', inverse_copy=True).scaler.inverse_transform
+        Z = ref.transform(X.copy(), **forward)
+        expect(tag, 'forward_copy', forward['copy'], 'int')
+        expect(tag, 'inverse_copy', inverse['copy'], 'int')
+        expect(tag, 'transformed', Z, dtype=dt)
+        expect(tag, 'restored', ref.inverse_transform(Z, **inverse), dtype=dt)
+
 # Errors and lifecycle edge cases.
 err = {
     'inf': ('var s = StandardScaler()\ns.fit({inf})', ValueError),
@@ -247,7 +373,11 @@ inputs = dict(inf=d.input(np.array([[1.0, np.inf]])), ok=d.input(np.ones((3, 2))
 for name, (code, _) in err.items():
     d.case(f'err_{name}', code.format(**inputs))
 
-out = d.run(imports='from moxie.preprocessing import StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler, scale, minmax_scale, maxabs_scale, robust_scale')
+out = d.run(imports='''
+from moxie.base import clone
+from moxie.compose import ColumnTable
+from moxie.preprocessing import StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler, scale, minmax_scale, maxabs_scale, robust_scale
+''')
 
 for case, name, value, kind, dtype in checks:
     got = out.get(case, {})
@@ -271,6 +401,8 @@ for case, name, value, kind, dtype in checks:
         d.close(label, got.get(name, 'missing'), value, dtype=dt, **tol)
     elif kind == 'int':
         d.equal(label, got.get(name), int(value))
+    elif kind == 'names':
+        d.equal(label, got.get(name), value)
     elif kind == 'exact':
         d.close(label, got.get(name, 'missing'), value, dtype=dtype, rtol=0, atol=0)
     else:

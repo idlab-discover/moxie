@@ -1,6 +1,6 @@
 from evaluation import Adapter, Scorer, Dense
 from moxie.dummy import DummyRegressor as _DummyRegressor
-from moxie.model_selection import permutation_test_score, PermutationTestResult, PermutationCV, SplitLabels, KFold, StratifiedKFold, IndexSplit
+from moxie.model_selection import permutation_test_score, PermutationTestResult, PermutationCV, SplitLabels, GroupKFold, KFold, StratifiedKFold, IndexArray, IndexSplit
 from moxie._random import RandomState
 from numojo import Shape, Item, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
@@ -28,6 +28,10 @@ def emit(name: String, result: PermutationTestResult) raises:
     print("permutation", name, result.score, result.pvalue)
     for i in range(result.permutation_scores.size):
         print("null", name, i, result.permutation_scores[Item(i)])
+
+
+def stratification_target(y: Dense) raises -> IndexArray:
+    return SplitLabels(y).class_codes()
 
 
 def main() raises:
@@ -63,6 +67,13 @@ def main() raises:
         _ = permutation_test_score[Adapter](model, X, y, Adapter(), scoring=Scorer(True))
     var grouped = permutation_test_score[Adapter](model, X, y, Adapter(), Scorer(False), splits, None, None, groups=groups.copy(), n_permutations=7, random_state=42)
     emit("grouped", grouped)
+    var group_split = permutation_test_score[Adapter](
+        model, X, y, Adapter(), cv=GroupKFold(2), groups=groups.copy(),
+        n_permutations=7, random_state=42,
+    )
+    emit("group_split", group_split)
+    with assert_raises(contains="groups"):
+        _ = permutation_test_score[Adapter](model, X, y, Adapter(), cv=GroupKFold(2))
     var automatic_grouped = permutation_test_score[Adapter](
         model, X, y, Adapter(), groups=groups.copy(), n_permutations=7, random_state=42,
     )
@@ -73,6 +84,11 @@ def main() raises:
     emit("weighted", weighted)
     var both = permutation_test_score[Adapter](model, X, y, Adapter(), Scorer(False), splits, weights.copy(), weights.copy(), n_permutations=7, random_state=42)
     emit("both", both)
+    var direct_weighted = permutation_test_score[Adapter](
+        model, X, y, Adapter(), cv=KFold(4), fit_metadata=weights.copy(),
+        score_metadata=weights.copy(), n_permutations=7, random_state=42,
+    )
+    emit("direct_weighted", direct_weighted)
     var rng = RandomState(42)
     var first = permutation_test_score[Adapter](model, X, y, Adapter(), Scorer(False), splits, None, None, rng, groups=groups.copy(), n_permutations=7)
     emit("mutable_first", first)
@@ -97,6 +113,14 @@ def main() raises:
     var dynamic = permutation_test_score[StratifiedCV](model, X, class_y, Adapter(), Scorer(False), stratified, None, None, n_permutations=7)
     assert_equal(stratified.calls, 8)
     emit("stratified", dynamic)
+    var direct = permutation_test_score[Adapter](
+        model, X, class_y, Adapter(), cv=StratifiedKFold(2),
+        split_target=stratification_target, fit_metadata=None, score_metadata=None,
+        n_permutations=7,
+    )
+    emit("direct_stratified", direct)
+    with assert_raises(contains="requires y"):
+        _ = permutation_test_score[Adapter](model, X, class_y, Adapter(), cv=StratifiedKFold(2))
     var stratified_adapter = Adapter(stratified=True)
     var regenerated = permutation_test_score[Adapter](model, X, class_y, stratified_adapter, n_permutations=7)
     var frozen = permutation_test_score[Adapter](

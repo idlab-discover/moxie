@@ -76,6 +76,17 @@ def exercise_views[dtype: DType]() raises:
     var target = array(index_values, [3])
     _ = model.fit(X, target)
     assert_equal(model.score(X, target, sample_weight=weights), 1.0)
+    var score_target = backing.view_with_layout(Shape(3, 1), NDArrayStrides(-2, 1), 5)
+    assert_equal(model.score(X, score_target), 1.0)
+    assert_equal(model.score(X, score_target, sample_weight=weights), 1.0)
+    with assert_raises(contains="y should be a 1d array or 2d array with 1 output"):
+        _ = model.score(X, zeros[dtype](Shape(3, 2)))
+    with assert_raises(contains="y should be a 1d array or 2d array with 1 output"):
+        _ = model.score(X, zeros[dtype](Shape(3, 1, 1)))
+    with assert_raises(contains="inconsistent numbers of samples"):
+        _ = model.score(X, zeros[dtype](Shape(2, 1)))
+    with assert_raises(contains="sample_weight should be a 1d array"):
+        _ = model.score(X, score_target, sample_weight=score_target)
     with assert_raises(contains="1 feature"):
         _ = model.fit(zeros[dtype](Shape(3, 2)), target)
     with assert_raises(contains="y should be a 1d array"):
@@ -178,7 +189,11 @@ def exercise_output[dtype: DType]() raises:
     var backing: List[Scalar[dtype]] = [0, 99, 1, 99, 2]
     var base = array(backing, [len(backing)])
     var queries = base.view_with_layout(Shape(3), NDArrayStrides(-2), 4)
+    with assert_raises(contains="requires y"):
+        _ = model.fit_transform_table(queries)
     var table = model.transform_table(queries)
+    var training = model.fit_transform_table(array(x, [3, 1]), array(y, [3]))
+    assert_equal(training.values().tolist(), y)
     _ = model.fit(x, x)
     var expected: List[Scalar[dtype]] = [4, 2, 1]
     assert_equal(table.values().tolist(), expected)

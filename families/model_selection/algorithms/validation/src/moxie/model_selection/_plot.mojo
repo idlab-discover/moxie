@@ -2,9 +2,10 @@
 """Native curve displays with owned data, inspectable artists and SVG output."""
 from numojo import NDArray, Shape, Item
 from moxie._dense import sum_axis2d
-from moxie.model_selection._indices import IndexArray, IndexSplit
+from moxie.model_selection._base import CrossValidator
+from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._evaluation import ParameterAdapter
-from moxie.model_selection._validation import CVAdapter, learning_curve, validation_curve
+from moxie.model_selection._validation import CVAdapter, DefaultCVAdapter, _splitter_folds, learning_curve, validation_curve
 from moxie.model_selection._results import ErrorPolicy
 from std.math import sqrt, isfinite, log10, abs
 from std.memory import bitcast
@@ -235,6 +236,49 @@ struct LearningCurveDisplay(Movable):
         display.plot(negate_score=negate_score, score_type=score_type, std_display_style=std_display_style)
         return display^
 
+    @staticmethod
+    def from_estimator[C: CrossValidator, //, A: DefaultCVAdapter, size_dtype: DType = DType.float64](
+        estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target, adapter: A,
+        *, cv: C, fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
+        var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+        var scoring: Optional[A.Scorer] = None, train_sizes: Optional[NDArray[size_dtype]] = None,
+        shuffle: Bool = False, random_state: Optional[Int] = None,
+        exploit_incremental_learning: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+        score_name: Optional[String] = None, negate_score: Bool = False,
+        score_type: String = "both", std_display_style: Optional[String] = String("fill_between"),
+    ) raises -> Self where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+        var folds = _splitter_folds(cv, adapter.n_samples(X, y), y, split_target^, groups)
+        if not scoring:
+            scoring = adapter.default_scorer()
+        return Self.from_estimator[A, size_dtype](
+            estimator, X, y, adapter, scoring.take(), folds, fit_metadata, score_metadata,
+            train_sizes=train_sizes, shuffle=shuffle, random_state=random_state,
+            exploit_incremental_learning=exploit_incremental_learning, error_score=error_score,
+            score_name=score_name, negate_score=negate_score,
+            score_type=score_type, std_display_style=std_display_style,
+        )
+
+    @staticmethod
+    def from_estimator[C: CrossValidator, //, A: DefaultCVAdapter, size_dtype: DType = DType.float64](
+        estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target, adapter: A,
+        *, cv: C, var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+        var scoring: Optional[A.Scorer] = None, train_sizes: Optional[NDArray[size_dtype]] = None,
+        shuffle: Bool = False, random_state: Optional[Int] = None,
+        exploit_incremental_learning: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+        score_name: Optional[String] = None, negate_score: Bool = False,
+        score_type: String = "both", std_display_style: Optional[String] = String("fill_between"),
+    ) raises -> Self where conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+        return Self.from_estimator[A, size_dtype](
+            estimator, X, y, adapter, cv=cv, split_target=split_target^, groups=groups,
+            scoring=scoring^, fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),
+            train_sizes=train_sizes, shuffle=shuffle, random_state=random_state,
+            exploit_incremental_learning=exploit_incremental_learning, error_score=error_score,
+            score_name=score_name, negate_score=negate_score,
+            score_type=score_type, std_display_style=std_display_style,
+        )
+
 
 struct ValidationCurveDisplay(Movable):
     var param_range: Dense
@@ -293,3 +337,42 @@ struct ValidationCurveDisplay(Movable):
         var display = Self(param_name=param_name, param_range=x_values, train_scores=result[0], test_scores=result[1], score_name=name^)
         display.plot(negate_score=negate_score, score_type=score_type, std_display_style=std_display_style)
         return display^
+
+    @staticmethod
+    def from_estimator[C: CrossValidator, //, A: DefaultCVAdapter & ParameterAdapter](
+        estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target, adapter: A,
+        *, cv: C, param_name: String, param_range: List[A.Value], x_values: Dense,
+        fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
+        var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+        var scoring: Optional[A.Scorer] = None,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+        score_name: Optional[String] = None, negate_score: Bool = False,
+        score_type: String = "both", std_display_style: Optional[String] = String("fill_between"),
+    ) raises -> Self where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+        var folds = _splitter_folds(cv, adapter.n_samples(X, y), y, split_target^, groups)
+        if not scoring:
+            scoring = adapter.default_scorer()
+        return Self.from_estimator[A](
+            estimator, X, y, adapter, scoring.take(), folds, fit_metadata, score_metadata,
+            param_name=param_name, param_range=param_range, x_values=x_values, error_score=error_score,
+            score_name=score_name, negate_score=negate_score,
+            score_type=score_type, std_display_style=std_display_style,
+        )
+
+    @staticmethod
+    def from_estimator[C: CrossValidator, //, A: DefaultCVAdapter & ParameterAdapter](
+        estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target, adapter: A,
+        *, cv: C, param_name: String, param_range: List[A.Value], x_values: Dense,
+        var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+        var scoring: Optional[A.Scorer] = None,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+        score_name: Optional[String] = None, negate_score: Bool = False,
+        score_type: String = "both", std_display_style: Optional[String] = String("fill_between"),
+    ) raises -> Self where conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+        return Self.from_estimator[A](
+            estimator, X, y, adapter, cv=cv, param_name=param_name, param_range=param_range,
+            x_values=x_values, split_target=split_target^, groups=groups, scoring=scoring^,
+            fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(), error_score=error_score,
+            score_name=score_name, negate_score=negate_score,
+            score_type=score_type, std_display_style=std_display_style,
+        )

@@ -1,0 +1,70 @@
+"""Compare native scorer construction and weighted CV to pinned scikit-learn."""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+from sklearn import config_context
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import check_scoring, fbeta_score, log_loss, make_scorer
+from sklearn.model_selection import KFold, cross_validate
+
+from parity import REVISION, compare, native_output, verify_oracle
+
+
+def expected_scores():
+    X = np.array([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5])[:, None]
+    y = np.array([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1])
+    weights = np.arange(1, len(y) + 1, dtype=float)
+    fbeta = make_scorer(fbeta_score, beta=2)
+    loss = make_scorer(
+        log_loss, response_method="predict_proba", greater_is_better=False,
+        labels=[0, 1],
+    )
+    model = LogisticRegression()
+    with config_context(enable_metadata_routing=True):
+        model.set_fit_request(sample_weight=False)
+        result = cross_validate(
+            model, X, y, cv=KFold(3), error_score="raise",
+            scoring={
+                "fbeta": fbeta.set_score_request(sample_weight=True),
+                "log_loss": loss.set_score_request(sample_weight=True),
+            },
+            params={"sample_weight": weights},
+        )
+    assert not hasattr(model, "classes_")
+    with np.testing.assert_raises(ValueError):
+        check_scoring(model, scoring="missing")
+    with np.testing.assert_raises(AttributeError):
+        loss(model, X, y)
+    model.fit(X, y)
+    return {
+        "cv_fbeta": result["test_fbeta"],
+        "cv_log_loss": result["test_log_loss"],
+        "checked_custom": [check_scoring(model, fbeta)(model, X, y, sample_weight=weights)],
+        "checked_name": [check_scoring(model, "balanced_accuracy")(model, X, y)],
+        "checked_default": [check_scoring(model)(model, X, y, sample_weight=weights)],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("native", type=Path)
+    args = parser.parse_args()
+    verify_oracle(scoring=True, log_loss=True)
+
+    actual = native_output(args.native, expected_warnings=[])
+    expected = expected_scores()
+    # Log loss uses continuous probabilities from independently fitted logistic models.
+    np.testing.assert_allclose(
+        actual.pop("cv_log_loss"), expected.pop("cv_log_loss"), atol=1e-9, rtol=0,
+    )
+    compare(actual, expected)
+    print(
+        f"Matched 3 direct scores and 6 weighted CV scores "
+        f"against sklearn {REVISION}. Unknown-name, unfitted, loss sign, cloning and metric-error assertions passed."
+    )
+
+
+if __name__ == "__main__":
+    main()

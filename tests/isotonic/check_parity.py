@@ -279,7 +279,29 @@ def main():
         target = np.asarray([12, 4, 0, 4, 8, 1], dtype=dtype)
         weights = np.asarray([1, 0, 2, 3, 1, 2], dtype=dtype)
         score = regression.r2_score(target, expected, sample_weight=weights)
-        add("pipeline", x, y, query, expected, target, weights, score)
+        column = target[:, None]
+        column_score = regression.r2_score(column, expected, sample_weight=weights)
+        unweighted_column_score = regression.r2_score(column, expected)
+        direct = reference.IsotonicRegression(out_of_bounds="clip").fit(x, y)
+        direct_predicted = direct.predict(query)
+        add("pipeline", x, y, query, expected, target, weights, score,
+            column_score, unweighted_column_score,
+            regression.r2_score(column, direct_predicted, sample_weight=weights),
+            regression.r2_score(column, direct_predicted))
+        for mode in ("clip", "nan"):
+            labeled = make_pipeline(
+                StandardScaler(), reference.IsotonicRegression(out_of_bounds=mode)
+            ).set_output(transform="pandas")
+            fitted = labeled.fit_transform(x[:, None], y)
+            transformed = labeled.transform(query[:, None])
+            name, = fitted.columns
+            for table, inputs in ((fitted, x), (transformed, query)):
+                assert table.columns.tolist() == [name]
+                assert table.shape == (len(inputs), 1)
+                assert table.dtypes.iloc[0] == dtype
+                np.testing.assert_array_equal(table.index, np.arange(len(inputs)))
+            add("labeled_pipeline", x, y, query, mode, name,
+                fitted[name].to_numpy(), transformed[name].to_numpy())
 
     def default_output():
         x = np.asarray([0, 1, 2], dtype=dtype)

@@ -13,6 +13,7 @@ from unittest.mock import patch
 import numpy as np
 import scipy
 import sklearn
+from joblib import parallel_backend
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.frozen import FrozenEstimator
 from sklearn.model_selection import KFold, StratifiedKFold, ShuffleSplit
@@ -340,6 +341,26 @@ def main():
         ('qda', qda(), False),
         ('logistic', logistic(tol=1e-10, max_iter=500), True),
     ]
+    parallel_rng = np.random.default_rng(SEED)
+    for n_classes in (2, 3):
+        y = np.arange(90) % n_classes
+        X = parallel_rng.normal(size=(len(y), 3)) + y[:, None] * 0.35
+        q = parallel_rng.normal(size=(17, 3))
+        w = parallel_rng.uniform(0.25, 2, size=len(y))
+        for kind, estimator in [
+            ('parallel_gaussian', gaussian()),
+            ('parallel_linear_svc', ref.LinearSVC(dual=False, random_state=0, tol=1e-10)),
+        ]:
+            for method in ('sigmoid', 'isotonic', 'temperature'):
+                for ensemble in (False, True):
+                    # A thread backend keeps the pinned source imports in process.
+                    jobs = 2 if ensemble else -1
+                    with parallel_backend('threading'):
+                        model = ref.CalibratedClassifierCV(
+                            estimator, method=method, cv=3, n_jobs=jobs, ensemble=ensemble,
+                        ).fit(X, y, sample_weight=w)
+                    add(kind, X, y, w, q, model.predict_proba(q), method, ensemble,
+                        model.predict(q), model.classes_, jobs)
     for n_classes in (2, 3):
         codes = np.arange(90) % n_classes
         X = rng.normal(size=(len(codes), 3)) + codes[:, None] * np.array([0.8, -0.3, 0.5])
@@ -463,6 +484,44 @@ def main():
                     ).fit(X, y, sample_weight=w)
                     add(kind, X, y, w, q, model.predict_proba(q),
                         method, ensemble, model.predict(q), model.classes_)
+
+    routing_rng = np.random.default_rng(SEED)
+    cross_val_predict = ref.cross_val_predict
+
+    def predict_with_resolved_metadata(*args, **kwargs):
+        # The pinned calibrator passes already resolved fit params here. Avoid
+        # routing the name again, which would reject `sample_weight` for an alias.
+        with sklearn.config_context(enable_metadata_routing=False):
+            return cross_val_predict(*args, **kwargs)
+
+    for n_classes in (2, 3):
+        y = np.arange(90) % n_classes
+        X = routing_rng.normal(size=(len(y), 3)) + y[:, None] * 0.35
+        q = routing_rng.normal(size=(17, 3))
+        calibration_weight = routing_rng.uniform(0.25, 2, size=len(y))
+        classifier_weight = routing_rng.uniform(0.1, 3, size=len(y))
+        with sklearn.config_context(enable_metadata_routing=True):
+            for method in ('sigmoid', 'isotonic', 'temperature'):
+                for ensemble in (False, True):
+                    for request, w, base_weight in (
+                        (True, calibration_weight, None),
+                        (False, calibration_weight, None),
+                        ('classifier_weight', calibration_weight, classifier_weight),
+                        ('classifier_weight', None, classifier_weight),
+                    ):
+                        estimator = gaussian().set_fit_request(sample_weight=request)
+                        model = ref.CalibratedClassifierCV(
+                            estimator, method=method, cv=3, ensemble=ensemble,
+                        )
+                        metadata = {} if base_weight is None else {request: base_weight}
+                        if base_weight is not None and not ensemble:
+                            with patch.object(ref, 'cross_val_predict', predict_with_resolved_metadata):
+                                model.fit(X, y, sample_weight=w, **metadata)
+                        else:
+                            model.fit(X, y, sample_weight=w, **metadata)
+                        add('routed_gaussian', X, y, w, q, model.predict_proba(q),
+                            method, ensemble, model.predict(q), model.classes_,
+                            str(request), base_weight)
 
     def add_frozen_count_cases(name, estimator, X, y, w, q, method):
         prefit = estimator.fit(X[:45], y[:45])

@@ -182,6 +182,8 @@ def compare(expected, got, query, kind, config):
                 np.testing.assert_allclose(got[field], getattr(expected, field), rtol=3e-5, atol=3e-6)
             np.testing.assert_allclose(got["probability"], expected.predict_proba(query), rtol=3e-5, atol=3e-6)
             np.testing.assert_allclose(got["log_probability"], expected.predict_log_proba(query), rtol=3e-5, atol=3e-6)
+            # Isolate the Float64 logarithm from differences in fitted probabilities.
+            np.testing.assert_array_max_ulp(got["log_probability"], np.log(got["probability"]), maxulp=2)
     elif kind == 2:
         np.testing.assert_allclose(got["decision"], expected.decision_function(query), rtol=3e-5, atol=3e-6)
         np.testing.assert_allclose(got["score_samples"], expected.score_samples(query), rtol=3e-5, atol=3e-6)

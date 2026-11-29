@@ -24,6 +24,10 @@ It orders `classes_()` in ascending order, predicts the original label dtype,
 and scores weighted or unweighted accuracy. Its binary probability result has
 two columns, including the one-class case supported by scikit-learn.
 Multiclass probability columns follow the learned class order.
+The classifier implements `ClassifierClasses`. Both `get_classes()` and
+`classes_()` return an owned array in the declared label dtype and raise
+before fit. Use `pipe.classes_()` to read the same labels through a fitted
+pipeline ending in the classifier.
 
 For multilabel classification, pass a dense integer matrix of zeros and ones
 with at least two columns. Each column represents a label, and `classes_()`

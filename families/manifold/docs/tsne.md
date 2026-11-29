@@ -52,12 +52,16 @@ Hamming distance. This metric compares feature values for equality, including
 distinct nonzero values. Barnes–Hut rejects the alias, as sklearn's
 `NearestNeighbors` does. Use `metric="hamming"` with either method.
 
-With `method="exact"`, both names accept a feature-weight vector through
-`TSNEMetricParams[dtype](w=weights)`. It uses the input dtype and must have one
-finite, nonnegative weight per feature and a finite positive sum. Features
-with weight zero contribute nothing. Exact t-SNE normalizes the weights once
-and sums the weights of unequal values in Float64. It squares the resulting
-distances and stores them as Float32. Barnes–Hut rejects this option.
+Both methods accept a feature-weight vector for Hamming distance through
+`TSNEMetricParams[dtype](w=weights)`. Exact t-SNE accepts the same vector
+with its `matching` alias. The vector uses the input dtype and must have one
+finite, nonnegative weight per feature and a finite positive sum. Both methods
+normalize the weights once and sum the weights of unequal values in Float64.
+Exact t-SNE squares the distances before casting to Float32. Barnes–Hut
+stores selected distances in the input dtype before squaring, following the
+native dense neighbor query contract. Sklearn accepts Hamming weights when
+its auto search selects brute force. Its BallTree path raises `TypeError`
+for weights. Native Barnes–Hut uses brute force at every input width.
 
 Both methods accept `metric="braycurtis"`. Exact t-SNE follows SciPy and
 divides the sum of absolute differences by `sum(abs(x + y))`. An undefined
@@ -209,8 +213,11 @@ input dtypes and both optimization methods. The signed Bray–Curtis fixtures
 exercise sklearn's BallTree and optimized brute-force neighbor paths and allow
 `5e-6` absolute error in KL and `2e-5` in coordinates for accumulated rounding.
 Weighted Hamming and matching fixtures compare Float32 squared distance
-matrices exactly for both input dtypes, with the same fit tolerances for
-accumulated optimizer rounding.
+matrices exactly for both input dtypes, with the same exact-fit tolerances for
+accumulated optimizer rounding. Weighted Hamming Barnes–Hut checks compare
+fixed-k probabilities after rounding the selected reference distances to
+the input dtype. Fits use angle zero to isolate the effect of the metric and
+allow `5e-6` absolute KL error and `5e-5` absolute coordinate error.
 Weighted Canberra and Bray–Curtis use the same checks on signed inputs
 with zero and fractional weights, and verify the Barnes–Hut rejections.
 Weighted Chebyshev and squared Euclidean use the same distance and fit

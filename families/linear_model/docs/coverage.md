@@ -19,10 +19,12 @@ from the assembled package.
 | MultiTaskElasticNet, MultiTaskLasso | Missing block coordinate solver and estimators |
 | RidgeCV, RidgeClassifierCV | Missing estimators and validation integration |
 | ElasticNetCV, LassoCV, MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |
-| Lars, LassoLars, lars_path, lars_path_gram | Missing |
+| lars_path_gram | [Dense Gram least-angle and Lasso paths](../algorithms/lars/docs/api.md) |
+| Lars, LassoLars, lars_path | Missing |
 | LarsCV, LassoLarsCV, LassoLarsIC | Missing |
-| orthogonal_mp_gram | [Dense fixed-count and residual-tolerance Gram OMP](../algorithms/omp/docs/api.md), with per-target paths and diagnostics |
-| OrthogonalMatchingPursuit, orthogonal_mp, OrthogonalMatchingPursuitCV | Missing |
+| orthogonal_mp, orthogonal_mp_gram | [Dense fixed-count and residual-tolerance OMP](../algorithms/omp/docs/api.md), with per-target paths and diagnostics |
+| OrthogonalMatchingPursuit | [Dense Float32/Float64 regression](../algorithms/omp/docs/api.md), including multioutput and per-target diagnostics |
+| OrthogonalMatchingPursuitCV | [Dense single-target OMP with cross-validation](../algorithms/omp/docs/api.md#orthogonalmatchingpursuitcv) |
 | BayesianRidge | Dense empirical-Bayes fitting, full posterior covariance and predictive uncertainty; see [API and validation](../algorithms/bayesian/docs/api.md) |
 | ARDRegression | Missing |
 | LogisticRegression | [Dense L-BFGS, Newton-CG, Newton-Cholesky, Newton-CD-Gram, SAG and SAGA](../algorithms/logistic/docs/api.md) with L2 or no penalty. Newton-CD-Gram, SAGA and binary Newton-CD also support L1 and elastic net. Binary LIBLINEAR supports primal L1 and primal or dual L2. |

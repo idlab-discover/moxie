@@ -105,7 +105,7 @@ Paths identify internal projects; scope.md distinguishes implemented and deferre
 | algorithms/kmeans | KMeans, k_means, kmeans_plusplus | cluster.centroid_engine |
 | algorithms/minibatch | MiniBatchKMeans | cluster.kmeans |
 | algorithms/bisecting | BisectingKMeans | cluster.kmeans |
-| algorithms/bicluster | SpectralBiclustering, SpectralCoclustering | cluster.kmeans, decomposition.svd_engine |
+| algorithms/bicluster | SpectralCoclustering | cluster.kmeans, cluster.minibatch, decomposition.svd_engine |
 | algorithms/agglomerative | AgglomerativeClustering, FeatureAgglomeration, linkage_tree, ward_tree | neighbors.nearest |
 | algorithms/dbscan | DBSCAN, dbscan | neighbors.nearest |
 | algorithms/optics | OPTICS, compute_optics_graph, cluster_optics_dbscan, cluster_optics_xi | neighbors.nearest |
@@ -121,10 +121,9 @@ This avoids two source owners for one module. `_BaseKMeans`, `BaseSpectral` and
 `AgglomerationTransform` are private source classes, not promised public exports.
 Bicluster memberships are boolean arrays `(n_biclusters,n_rows/n_columns)`;
 get_indices returns separate Int64 vectors, get_shape an Int pair, get_submatrix
-an owned dense selection. Bicluster engine/estimator contracts remain their own
-session. No prediction, weighting, transformation or incremental capability is
-imposed on all clusterers. FeatureAgglomeration must preserve its reference
-method availability rather than inherit an operational fit_predict accidentally.
+an owned dense selection. Clusterers declare their supported prediction,
+weighting, transformation and incremental capabilities. FeatureAgglomeration
+exposes transformation and keeps the reference method availability.
 
 ## Assembly and compatibility
 

@@ -39,6 +39,12 @@ if '--svc-permutations-only' in sys.argv:
     binary = Path(sys.argv[sys.argv.index('--svc-permutations-only') + 1]).resolve()
     check_svc_permutations(prediction_ns, split.StratifiedKFold, ORACLE, binary)
     raise SystemExit()
+if '--permutations-only' in sys.argv:
+    from permutation_parity import check_permutations
+
+    root = Path(sys.argv[sys.argv.index('--permutations-only') + 1]).resolve()
+    check_permutations(prediction_ns, split, dummy, root)
+    raise SystemExit()
 if '--splitter-cv-only' in sys.argv:
     from splitter_cv_parity import check_splitter_cv
 
@@ -50,6 +56,20 @@ if '--predictions-only' in sys.argv:
     from prediction_parity import check_predictions
 
     check_predictions(prediction_ns, dummy, split, Path(sys.argv[sys.argv.index('--predictions-only') + 1]).resolve())
+    raise SystemExit()
+if '--display-factories-only' in sys.argv:
+    from incremental_display_parity import check_display_factories
+
+    binary = Path(sys.argv[sys.argv.index('--display-factories-only') + 1]).resolve()
+    check_display_factories(prediction_ns, split, dummy, ORACLE, binary)
+    raise SystemExit()
+if '--curves-only' in sys.argv:
+    from curve_parity import check_curves
+    from learning_parity import check_learning
+
+    root = Path(sys.argv[sys.argv.index('--curves-only') + 1]).resolve()
+    check_curves(prediction_ns, dummy, root, split)
+    check_learning(prediction_ns, dummy, root, split)
     raise SystemExit()
 X=np.zeros((8,2));y=np.arange(8,dtype=float)
 from sklearn.model_selection import KFold
@@ -67,14 +87,15 @@ for line in subprocess.check_output([str(ROOT/'builds/evaluation')],text=True).s
 np.testing.assert_allclose(actual_scores,expected_scores,rtol=1e-13,atol=1e-13)
 np.testing.assert_allclose(actual_prediction,expected_prediction,rtol=1e-13,atol=1e-13)
 from curve_parity import check_curves
-curve_report=check_curves(ns,dummy,ROOT)
+curve_report=check_curves(prediction_ns,dummy,ROOT,split)
 from learning_parity import check_learning
-learning_report=check_learning(ns,dummy,ROOT)
+learning_report=check_learning(prediction_ns,dummy,ROOT,split)
 from permutation_parity import check_permutations
-permutation_report=check_permutations(ns,dummy,ROOT)
+permutation_report=check_permutations(prediction_ns,split,dummy,ROOT)
 from prediction_parity import check_predictions
 prediction_report=check_predictions(prediction_ns,dummy,split,ROOT)
-from incremental_display_parity import check_incremental_display
+from incremental_display_parity import check_display_factories, check_incremental_display
+check_display_factories(prediction_ns, split, dummy, ORACLE, ROOT / 'builds/displays_estimator')
 extra = check_incremental_display(ns, ROOT, ORACLE)
 report=dict(incremental_display=extra,class_predictions=prediction_report,permutations=permutation_report,learning=learning_report,curves=curve_report,reference=REV,support_sklearn=sklearn.__version__,files={f:hashlib.sha256((ORACLE/f).read_bytes()).hexdigest() for f in files},scores=len(actual_scores),predictions=len(actual_prediction),rtol=1e-13,atol=1e-13)
 dest=ROOT/'docs/private/reference/parity.json';dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(json.dumps(report,indent=2)+'\n')

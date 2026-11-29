@@ -78,29 +78,66 @@ PY
 python families/svm/tests/linear_composition_parity.py
 ```
 
-## SVC class labels
+## Class labels
 
-`SVC.get_classes()` returns an owned copy of the fitted `classes_` list.
-It raises a NotFittedError-style error before fit. SVC provides
-`ClassifierClasses` for every supported label type, so a pipeline ending
-in `SVC[String]` exposes the ordered strings through `pipe.classes_()`.
+`SVC`, `NuSVC`, and `LinearSVC` provide `ClassifierClasses` for every
+supported label type. Their `get_classes()` method returns an owned copy of
+the fitted `classes_` list and raises a NotFittedError-style error before fit.
+For example, a pipeline ending in `LinearSVC[String]` exposes the ordered
+strings through `pipe.classes_()`.
 
 ## SVC cross-validation and grid search
 
 `cross_val_score` and `GridSearchCV` accept a pipeline built with
 `make_pipeline(StandardScaler(), SVC())`. Each fold clones both steps and
 fits the scaler on that fold's training rows. The
-[typed SVC search adapter](../examples/model_selection_adapter.mojo) shows
-how to use `EstimatorScore` for accuracy and `select_rows` to subset the
-feature matrix and List targets. Its numeric grid keys are `C` and `gamma`
-for bare SVC or `svc__C` and `svc__gamma` for the default named pipeline.
-The adapter maps these keys into the typed parameter record and supplies
-five unshuffled stratified folds when search omits `cv`. Pass materialized
+[SVC search example](../examples/model_selection_adapter.mojo) uses
+`DenseSupervisedAdapter` with `List[Float64]` labels. The family callbacks map
+`C` and `gamma` for bare SVC or `svc__C` and `svc__gamma` for the default
+named pipeline into the typed parameter record. Both examples use five
+unshuffled stratified folds when search omits `cv`. The pipeline adapter
+selects classification explicitly with `classifier=True`. Pass materialized
 `IndexSplit` folds to use a different splitter.
+
+Supply separate Float64 vectors for fit and score weights through
+`fit_metadata=` and `score_metadata=` in cross-validation, or as the two
+metadata arguments to `GridSearchCV.fit`. The adapter selects training
+weights for SVC and test weights for the scorer. StandardScaler fits on the
+training rows without weights. The final refit uses the full fit-weight
+vector. Transfer each vector with `^` or copy it to keep it for another call.
+
+Use `scaled_svc_search_adapter("balanced_accuracy")` to select a registered
+label scorer for both cross-validation and search. This overload builds a
+`NamedScaledSVCSearch` adapter from `moxie.metrics.get_scorer`. Pass that
+adapter to `cross_val_score[NamedScaledSVCSearch]` or
+`GridSearchCV[NamedScaledSVCSearch]`. The name is resolved when constructing
+the adapter. An unknown name raises before fitting.
 
 The [RBF parameters notebook](../../../notebooks/svm/plot_rbf_parameters.ipynb)
 compares both compositions with pinned scikit-learn, including candidate order,
 per-fold scores, ranks, best parameters, and predictions from the refitted model.
+Pipeline cross-validation and grid search use weighted balanced accuracy with
+distinct fit and score weights.
+
+For a precomputed kernel, use `PrecomputedSVCSearch()` from the same example
+module with `SVC(kernel="precomputed")`. Pass the square training Gram matrix
+to CV or search. The adapter selects training columns in fold index order
+for both the square training blocks and the rectangular test blocks. Labels
+and weights are selected by row. Refitting uses the full Gram matrix and fit
+weights, and subsequent queries need one column per original training sample.
+The adapter's explicit type selects pairwise slicing in Mojo. It supports the
+same default stratified folds, estimator scoring, and `C` and `gamma`
+candidate keys as the ordinary SVC adapter. As in sklearn, `gamma` does not
+affect a precomputed kernel.
+
+Build `test_svc_pairwise_search.mojo` with the locked toolchain and the same
+include paths as `test_linear_composition.mojo`, then run
+`python families/svm/tests/svc_pairwise_search_parity.py` with pinned
+scikit-learn on the Python import path. The comparison uses nonascending
+training indices and separate fit and score weights. Weighted scores allow
+`atol=1e-15` for floating-point arithmetic. Candidate ranks, selected
+parameters, and refit labels compare exactly. Refit margins allow
+`rtol=2e-6` and `atol=2e-7` for solver stopping and reduction order.
 
 ## Routed fit weights in multioutput models
 

@@ -208,15 +208,16 @@ def composition_features(n):
             + (np.sin((i * 31 + j * 17) * 12.9898) + 0.5 * np.cos((i * 7 + j) * 3.1)) * (j + 1))
 
 
-def check_pipeline_projection(output):
+def check_pipeline_projection(output, *, routed=False):
     """Compare labeled projections with pandas output and a fixed sign per axis."""
     columns = {}
     projections = {}
+    prefix = 'routed_projection' if routed else 'projection'
     for line in output.splitlines():
-        if line.startswith('projection_column '):
+        if line.startswith(f'{prefix}_column '):
             _, dtype, split, name = line.split()
             columns.setdefault((dtype, split), []).append(name)
-        elif line.startswith('projection '):
+        elif line.startswith(f'{prefix} '):
             _, dtype, split, *values = line.split()
             projections.setdefault((dtype, split), []).append([float(v) for v in values])
     assert set(projections) == {(dtype, split) for dtype in ('float32', 'float64')
@@ -229,10 +230,17 @@ def check_pipeline_projection(output):
     # sklearn's Float32 scaler and SVD round earlier than the native solver.
     for dtype, tolerance in [(np.float64, 1e-10), (np.float32, 2e-5)]:
         features = X.astype(dtype)
-        pipe = ORACLE['pipeline'].make_pipeline(ORACLE['data'].StandardScaler(),
+        scaler = ORACLE['data'].StandardScaler()
+        pipe = ORACLE['pipeline'].make_pipeline(scaler,
                                                 DA.LinearDiscriminantAnalysis(n_components=2))
         pipe.set_output(transform='pandas')
-        train = pipe.fit_transform(features[:45], y)
+        if routed:
+            weights = (1 + np.arange(45) % 7).astype(dtype)
+            with config_context(enable_metadata_routing=True):
+                scaler.set_fit_request(sample_weight='training_weight')
+                train = pipe.fit_transform(features[:45], y, training_weight=weights)
+        else:
+            train = pipe.fit_transform(features[:45], y)
         query = pipe.transform(features[45:])
         actual_train = np.asarray(projections[dtype.__name__, 'train'])
         signs = np.where(np.sum(actual_train * train.to_numpy(), axis=0) < 0, -1, 1)
@@ -244,7 +252,54 @@ def check_pipeline_projection(output):
             np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance,
                                        err_msg=f'{dtype.__name__} {split} projection')
             errors[f'{dtype.__name__}/{split}'] = float(np.max(np.abs(actual - expected)))
-    print(f'PASS: pinned sklearn scaler → LDA labeled projection, four comparisons (max errors {errors})')
+    mode = 'routed weights' if routed else 'unweighted'
+    print(f'PASS: pinned sklearn scaler → LDA labeled projection ({mode}), four comparisons (max errors {errors})')
+
+
+def check_pipeline_routed_fit(output):
+    probabilities = defaultdict(list)
+    means = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('routed_fit '):
+            _, dtype, kind, *values = line.split()
+            probabilities[dtype, kind].append([float(value) for value in values])
+        elif line.startswith('routed_fit_mean '):
+            _, dtype, kind, mean = line.split()
+            means[dtype, kind].append(float(mean))
+    models = {'lda': DA.LinearDiscriminantAnalysis, 'qda': DA.QuadraticDiscriminantAnalysis}
+    dtypes = (np.float32, np.float64)
+    assert set(probabilities) == {(dtype.__name__, kind) for dtype in dtypes for kind in models}
+    assert set(means) == set(probabilities)
+
+    for dtype in dtypes:
+        X = composition_features(52).astype(dtype)
+        y = np.arange(45) % 3
+        weights = (1 + np.arange(45) % 7).astype(dtype)
+        for kind, model in models.items():
+            scaler = ORACLE['data'].StandardScaler()
+            pipe = ORACLE['pipeline'].make_pipeline(scaler, model())
+            with config_context(enable_metadata_routing=True):
+                with np.testing.assert_raises(UnsetMetadataPassedError):
+                    pipe.fit(X[:45], y, sample_weight=weights)
+                scaler.set_fit_request(sample_weight=False)
+                with np.testing.assert_raises_regex(TypeError, 'unexpected argument'):
+                    pipe.fit(X[:45], y, sample_weight=weights)
+                scaler.set_fit_request(sample_weight=True)
+                pipe.fit(X[:45], y, sample_weight=weights)
+                standard = pipe.predict_proba(X[45:])
+                scaler.set_fit_request(sample_weight='training_weight')
+                pipe.fit(X[:45], y, training_weight=weights)
+                expected = pipe.predict_proba(X[45:])
+            np.testing.assert_array_equal(expected, standard)
+            # Float32 scaling and solver rounding can shift held-out probabilities.
+            tolerance = 2e-5 if dtype == np.float32 else 1e-10
+            np.testing.assert_allclose(means[dtype.__name__, kind], scaler.mean_,
+                                       atol=1e-12, rtol=1e-12,
+                                       err_msg=f'{dtype.__name__} {kind} weighted means')
+            np.testing.assert_allclose(probabilities[dtype.__name__, kind], expected,
+                                       atol=tolerance, rtol=tolerance,
+                                       err_msg=f'{dtype.__name__} {kind} routed fit')
+    print('PASS: pinned sklearn scaler → LDA/QDA fit weight routing, four comparisons')
 
 
 def check_pipeline_routed_scores(output):
@@ -256,17 +311,22 @@ def check_pipeline_routed_scores(output):
             records[dtype, kind] = float(score)
     models = {'lda': DA.LinearDiscriminantAnalysis, 'qda': DA.QuadraticDiscriminantAnalysis}
     dtypes = (np.float32, np.float64)
-    assert set(records) == {(dtype.__name__, kind) for dtype in dtypes for kind in models}
+    assert set(records) == {
+        (dtype.__name__, prefix + kind)
+        for dtype in dtypes for kind in models for prefix in ('', 'nested_')
+    }
 
     routing = _module('sklearn.utils._da_pipeline_routing', 'sklearn/utils/_metadata_requests.py')
     training_y = np.arange(45) % 3
     score_y = training_y.copy()
     score_y[0] = 1
+    make_pipeline = ORACLE['pipeline'].make_pipeline
+    scaler = ORACLE['data'].StandardScaler
     for dtype in dtypes:
         X = composition_features(45).astype(dtype)
         weights = (1 + np.arange(45) % 7).astype(dtype)
         for kind, model in models.items():
-            pipe = ORACLE['pipeline'].make_pipeline(ORACLE['data'].StandardScaler(), model())
+            pipe = make_pipeline(scaler(), model())
             pipe.fit(X, training_y)
             final_name, final = pipe.steps[-1]
             with config_context(enable_metadata_routing=True):
@@ -286,6 +346,23 @@ def check_pipeline_routed_scores(output):
                 assert alias_score == expected
             # The sklearn metric may round its weighted result in Float32.
             np.testing.assert_allclose(records[dtype.__name__, kind], expected, rtol=0,
+                                       atol=1e-7 if dtype == np.float32 else 1e-15)
+
+            final = model()
+            inner = make_pipeline(scaler(), final)
+            outer = make_pipeline(scaler(), inner)
+            outer.fit(X, training_y)
+            outer_name = outer.steps[-1][0]
+            inner_name = inner.steps[-1][0]
+            with config_context(enable_metadata_routing=True):
+                final.set_score_request(sample_weight=True)
+                expected = outer.score(X, score_y, sample_weight=weights)
+                final.set_score_request(sample_weight='validation_weight')
+                outer_params = routing.process_routing(outer, 'score', validation_weight=weights)
+                inner_params = routing.process_routing(inner, 'score', **outer_params[outer_name].score)
+                Xt = inner.steps[0][1].transform(outer.steps[0][1].transform(X))
+                assert final.score(Xt, score_y, **inner_params[inner_name].score) == expected
+            np.testing.assert_allclose(records[dtype.__name__, 'nested_' + kind], expected, rtol=0,
                                        atol=1e-7 if dtype == np.float32 else 1e-15)
     print('PASS: pinned sklearn Pipeline score routing for LDA and QDA in Float32 and Float64')
 
@@ -470,6 +547,8 @@ def main():
     composition = ROOT / 'builds/tests/discriminant_analysis/composition'
     output = subprocess.check_output([str(composition), '--composition-parity'], text=True)
     check_pipeline_projection(output)
+    check_pipeline_projection(output, routed=True)
+    check_pipeline_routed_fit(output)
     check_pipeline_routed_scores(output)
     check_lda_search(output)
     check_named_input(DA, ROOT / 'builds/tests/discriminant_analysis/serialization')

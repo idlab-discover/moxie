@@ -9,6 +9,16 @@ tables. Affine application uses `_dense_transforms`. See docs/api/scalers.md.
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from std.math import sqrt, log, isnan, abs, inf, nan
 from numojo import NDArray, Shape, NDArrayStrides
+from moxie.base import LabeledTransformer, WeightedFitTransformer
+from moxie.compose._table import ColumnTable
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider,
+    MetadataRequest,
+    MetadataRequestUpdate,
+    PartialFitMetadataRequestProvider,
+    SampleWeightRequest,
+    SampleWeightUpdate,
+)
 from moxie.preprocessing._base import InvertiblePreprocessor, OnlinePreprocessor
 from moxie.preprocessing._common import (
     at, at1, matrix, vector, check_matrix, check_fitted, check_n_features,
@@ -179,7 +189,17 @@ struct StandardScalerParams(Copyable, Movable):
     var with_std: Bool
 
 
-struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, OnlinePreprocessor, NativeFeatureNamesOut, Copyable, InputFeatureCount):
+struct StandardScaler[dtype: DType = DType.float64](
+    InvertiblePreprocessor,
+    OnlinePreprocessor,
+    NativeFeatureNamesOut,
+    Copyable,
+    InputFeatureCount,
+    FitMetadataRequestProvider,
+    PartialFitMetadataRequestProvider,
+    LabeledTransformer,
+    WeightedFitTransformer,
+):
     """Standardize features by removing the mean and scaling to unit variance.
 
     `fit`, `partial_fit` and weighted variants keep O(features) Float64 moments
@@ -189,6 +209,8 @@ struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Onli
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime FitTransformWeight = NDArray[Self.dtype]
     var copy_input: Bool
     var with_mean: Bool
     var with_std: Bool
@@ -198,6 +220,10 @@ struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Onli
     var n_samples_seen_: SampleCount
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
+    var _fit_request: SampleWeightRequest
+    var _partial_fit_request: SampleWeightRequest
+    var _transform_request: MetadataRequest["copy"]
+    var _inverse_transform_request: MetadataRequest["copy"]
     var _state: Optional[MomentsStateV1]
     var _count_only: Bool
     var _weighted: Bool
@@ -215,6 +241,10 @@ struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Onli
         self.n_samples_seen_ = SampleCount.empty()
         self.n_features_in_ = 0
         self.feature_names_in_ = None
+        self._fit_request = SampleWeightRequest()
+        self._partial_fit_request = SampleWeightRequest()
+        self._transform_request = MetadataRequest["copy"]()
+        self._inverse_transform_request = MetadataRequest["copy"]()
         self._state = None
         self._count_only = False
         self._weighted = False
@@ -254,13 +284,70 @@ struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Onli
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(copy=self.copy_input, with_mean=self.with_mean, with_std=self.with_std)
+        var cloned = Self(
+            copy=self.copy_input, with_mean=self.with_mean, with_std=self.with_std
+        )
+        cloned._fit_request = self._fit_request.copy()
+        cloned._partial_fit_request = self._partial_fit_request.copy()
+        cloned._transform_request = self._transform_request.copy()
+        cloned._inverse_transform_request = self._inverse_transform_request.copy()
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._state)
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:
         check_set_output(transform)
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies weights to fit."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def set_partial_fit_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies weights to partial_fit."""
+        self._partial_fit_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        return self._fit_request.copy()
+
+    def get_partial_fit_request(self) -> SampleWeightRequest:
+        return self._partial_fit_request.copy()
+
+    def set_transform_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        copy: MetadataRequestUpdate = MetadataRequestUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies copy metadata to transform."""
+        self._transform_request.set(copy)
+        return self
+
+    def set_inverse_transform_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        copy: MetadataRequestUpdate = MetadataRequestUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies copy metadata to inverse_transform."""
+        self._inverse_transform_request.set(copy)
+        return self
+
+    def get_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the transform request."""
+        return self._transform_request.copy()
+
+    def get_inverse_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the inverse_transform request."""
+        return self._inverse_transform_request.copy()
 
     # -- fitting ------------------------------------------------------------
 
@@ -413,6 +500,13 @@ struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Onli
         self.feature_names_in_ = feature_names.copy()
         return self
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
     def partial_fit[
         origin: MutOrigin,
         x_origin: ImmOrigin,
@@ -485,6 +579,29 @@ struct StandardScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Onli
     def transform(self, X: Self.Input, copy: Optional[Bool]) raises -> Self.Transformed:
         """`copy` is accepted for API parity; borrowed input is never modified."""
         return self.transform(X)
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return scaled values with the fitted or generated feature names."""
+        return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        """Check fitted feature names before scaling a dense numeric table."""
+        check_fitted(self.__sklearn_is_fitted__(), "StandardScaler")
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
 
     def transform_inplace(self, mut X: Self.Input) raises:
         self._check(X)

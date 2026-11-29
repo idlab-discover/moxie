@@ -13,10 +13,13 @@ from moxie.base import (
     ProbabilityPredictor,
     RegressorMixin,
     SupervisedEstimator,
+    WeightedIncrementalClassifier,
     WeightedSupervisedEstimator,
     clone,
 )
-from moxie.metadata_routing import FitScoreMetadataRequestProvider
+from moxie.metadata_routing import (
+    FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider,
+)
 from moxie._multiclass_binary import (
     BinaryTarget,
     SupportsBinaryTarget,
@@ -123,8 +126,8 @@ struct OneVsRestClassifier[
     Class labels are a rank-one `NDArray[label]` (or an `(n, 1)` column).
     Dense 0/1 indicator targets have shape (n, n_labels), with n_labels > 1.
     `partial_fit` requires an IncrementalClassifier component.
-    `kind=StringLabels` selects StringTarget inputs. Batch fit can route
-    sample weights to a component with weighted fit and a metadata request.
+    `kind=StringLabels` selects StringTarget inputs. Fit and partial fit
+    can route sample weights through the corresponding component request.
     """
 
     comptime Params = OneVsRestParams[Self.E.Params]
@@ -135,6 +138,9 @@ struct OneVsRestClassifier[
     comptime SampleWeight = NDArray[DType.float64]
     comptime _FitWeight = Self.E.SampleWeight if conforms_to(
         Self.E, WeightedSupervisedEstimator
+    ) else NoneType
+    comptime _PartialFitWeight = Self.E.PartialFitWeight if conforms_to(
+        Self.E, WeightedIncrementalClassifier
     ) else NoneType
     comptime Decision = NDArray[DType.float64]
     comptime Probabilities = NDArray[DType.float64]
@@ -340,6 +346,51 @@ struct OneVsRestClassifier[
         classes: Optional[Self.Classes] = None,
     ) raises -> ref[self] Self where conforms_to(Self.E, IncrementalClassifier):
         """Update binary components; multilabel batches require an indicator fit first."""
+        def update_component(
+            mut component: Self.E, X: Self.E.Input, codes: Self.E.Target,
+            binary_classes: Optional[BinaryTarget],
+        ) raises:
+            _ = component.partial_fit(X, codes, rebind[Optional[Self.E.Classes]](binary_classes))
+
+        self._partial_fit(X, y, classes, update_component)
+        return self
+
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, metadata: Dict[String, Self._PartialFitWeight],
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider)
+        and conforms_to(Self._PartialFitWeight, Copyable & Deinitable)
+    ):
+        """Route the requested sample weight to each binary incremental update."""
+        if len(metadata) == 0:
+            return self.partial_fit(X, y, classes)
+        if len(metadata) != 1:
+            raise Error("TypeError: OneVsRestClassifier.partial_fit got unexpected metadata keys")
+        var weights = self.estimator.get_partial_fit_request().route(metadata)
+        if not weights:
+            raise Error("TypeError: OneVsRestClassifier.partial_fit got unexpected metadata keys")
+
+        def update_component(
+            mut component: Self.E, X: Self.E.Input, codes: Self.E.Target,
+            binary_classes: Optional[BinaryTarget],
+        ) raises {imm weights}:
+            ref sample_weight = rebind[Self.E.PartialFitWeight](weights.value())
+            _ = component.partial_fit(
+                X, codes, rebind[Optional[Self.E.Classes]](binary_classes),
+                sample_weight=sample_weight,
+            )
+
+        self._partial_fit(X, y, classes, update_component)
+        return self
+
+    def _partial_fit[
+        F: def(mut Self.E, Self.E.Input, Self.E.Target, Optional[BinaryTarget]) raises -> None,
+    ](
+        mut self, X: Self.Input, y: Self.Target,
+        classes: Optional[Self.Classes], update_component: F,
+    ) raises where conforms_to(Self.E, IncrementalClassifier):
         comptime assert Self.E.Classes == BinaryTarget, (
             "OneVsRestClassifier incremental component Classes must be NDArray[DType.int64]"
         )
@@ -395,7 +446,7 @@ struct OneVsRestClassifier[
         ref previous = self.estimators_
         var n_samples = Y.shape[0]
 
-        def update_column(column: Int) raises {imm template, imm previous, imm Y, imm X, first_call, n_samples} -> BinaryComponent[Self.E]:
+        def update_column(column: Int) raises {imm template, imm previous, imm Y, imm X, update_component, first_call, n_samples} -> BinaryComponent[Self.E]:
             var component: Self.E
             if first_call:
                 component = clone(template)
@@ -407,9 +458,9 @@ struct OneVsRestClassifier[
             var binary_classes = nm.zeros[DType.int64](Shape(2))
             binary_classes[Item(1)] = 1
             var options = Optional[BinaryTarget](binary_classes^)
-            component.partial_fit(
-                rebind[Self.E.Input](X), rebind[Self.E.Target](binary),
-                rebind[Optional[Self.E.Classes]](options),
+            update_component(
+                component, rebind[Self.E.Input](X), rebind[Self.E.Target](binary),
+                options,
             )
             return BinaryComponent[Self.E](component^)
 
@@ -418,7 +469,6 @@ struct OneVsRestClassifier[
         self.classes_ = rebind_var[Self.ClassValues](Self.kind.classes(encoding))
         self._encoding = rebind_var[Self.Domain](encoding^)
         self.n_features_in_ = X.shape[1] if X.ndim == 2 else None
-        return self
 
     def _validate_indicator(self, y: NDArray[Self.label]) raises:
         if y.ndim != 2 or y.shape[0] == 0 or y.shape[1] < 2:

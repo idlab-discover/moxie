@@ -82,7 +82,6 @@ The SVD parity tool creates its ignored report directory on a fresh checkout.
 ## Limits
 
 These are bounded dense correctness checks, not full sklearn parity or a
-performance claim. Dictionary learning, SparsePCA, regression-based sparse
-coding, sparse containers and Python-only facilities remain unfinished or
-explicitly unsupported as described in [scope](scope.md). Historical diagnostic
+performance claim. Sparse containers and Python-only facilities remain outside
+the [current scope](scope.md). Historical diagnostic
 children are retained under provenance and do not define current support.

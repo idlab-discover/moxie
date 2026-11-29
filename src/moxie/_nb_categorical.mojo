@@ -4,12 +4,15 @@ from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from numojo import NDArray, Shape, Item
 from moxie._dense import sum_axis2d
-from moxie.metadata_routing import FitScoreMetadataRequest, SampleWeightRequest, SampleWeightUpdate
+from moxie.metadata_routing import (
+    ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
+    SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie._naive_bayes_common import (
     NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names,
 )
 from moxie._naive_bayes_common import _alpha_fit_warnings, _scalar_weights
-from moxie.base import WeightedSupervisedEstimator
+from moxie.base import WeightedIncrementalClassifier, WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie._naive_bayes_common import NaiveBayesClassifier, _Matrix, _alpha, _log, _check_prior, _log_priors
 from moxie._naive_bayes_dense import (
@@ -59,7 +62,8 @@ def _validate_categories[dtype: DType](X: NDArray[dtype], expected: Int = 0) rai
 
 
 struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
-    Copyable, WeightedSupervisedEstimator, NaiveBayesClassifier, NaiveBayesMetadataRequestProvider
+    Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
 ):
     """Dense CategoricalNB with weighted counts and incremental fitting."""
 
@@ -69,6 +73,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     comptime Prediction = Self.Target
     comptime Probabilities = DenseMatrix
     comptime SampleWeight = List[Float64]
+    comptime PartialFitWeight = Self.SampleWeight
     comptime Classes = Self.Target
 
     var alpha: Float64
@@ -79,6 +84,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     var min_categories_values: Optional[List[Int]]
     var classes_: Self.Target
     var _domain: Optional[Self.D]
+    var _signed_weights: Bool
     var _metadata: _NaiveBayesMetadata
     var class_count_: DenseMatrix
     var class_log_prior_: DenseMatrix
@@ -107,6 +113,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         self.min_categories_values = min_categories_values^
         self.classes_ = Self.D.empty_target()
         self._domain = None
+        self._signed_weights = False
         self._metadata = _NaiveBayesMetadata()
         self.class_count_ = nm.zeros[DType.float64](Shape(0))
         self.fit_warnings = []
@@ -181,9 +188,10 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     def set_partial_fit_request[origin: MutOrigin](
         ref[origin] self,
         *,
+        classes: ClassesUpdate = ClassesUpdate(),
         sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
     ) raises -> ref[self] Self:
-        self._metadata.partial_fit.set(sample_weight)
+        self._metadata.set_partial_fit(classes, sample_weight)
         return self
 
     def set_score_request[origin: MutOrigin](
@@ -199,6 +207,9 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
 
     def get_partial_fit_request(self) -> SampleWeightRequest:
         return self._metadata.partial_fit.copy()
+
+    def get_partial_fit_classes_request(self) -> ClassesRequest:
+        return self._metadata.classes.copy()
 
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(
@@ -379,6 +390,7 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
             X, y, self._domain, classes, sample_weight, self.n_features_in_, False
         )
         ref batch = prepared.batch
+        self._signed_weights = self._signed_weights or batch.has_negative_weights()
         var alpha = _alpha(self.alpha, self.force_alpha)
         _check_prior(self.class_prior, batch.n_classes)
         var minimum = CategoryMinimum(0, self.min_categories_values.copy())
@@ -551,6 +563,17 @@ struct CategoricalNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     ) raises -> ref[self] Self:
         _ = self.partial_fit[input_dtype=Self.dtype](X, y, classes, sample_weight=Optional[List[Float64]](None))
         return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self:
+        return self.partial_fit[input_dtype=Self.dtype](
+            X, y, classes, sample_weight=Optional[List[Float64]](sample_weight.copy()),
+        )
 
     def predict(self, X: Self.Input) raises -> Self.Target:
         return self.predict[input_dtype=Self.dtype](X)

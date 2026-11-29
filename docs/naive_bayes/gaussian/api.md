@@ -24,6 +24,9 @@ The domain is a compile-time choice; predictions and `classes_` retain that
 target representation. String classes use StringTarget. Classes are sorted;
 probability columns follow their order. Annotate the default concrete type as
 `GaussianNB[]`; a bare generic annotation does not fix its label domain.
+`get_classes()` implements `ClassifierClasses` and returns an owned copy of the
+fitted labels. It raises a `NotFittedError` before fit. A pipeline ending in
+GaussianNB exposes the same labels through `pipe.classes_()`.
 
 In generic code, `Input` and `Probabilities` are both `NDArray[dtype]`.
 The default dtype is Float64. This lets `GaussianNB` follow an NDArray
@@ -69,9 +72,10 @@ outputs retain the Float64 List interface, representing the computed values.
 Clone preserves the selected dtype; parameter records contain only constructor
 values, so `set_params` cannot change dtype. These language-driven differences
 are covered by contract tests. The implementation borrows arrays and retains no input aliases; List inputs materialize an NDArray.
-Weights must be finite, nonnegative and have positive total in each batch.
-Priors must be finite, nonnegative and sum to one. These stricter validation
-rules are inherited native differences, not sparse deferrals.
+Weights must be finite, and each batch must contain a nonzero weight.
+Signed weights may produce negative variances or nonfinite probabilities.
+Float32 weight conversion must preserve finiteness and a nonzero batch entry.
+Priors must be finite, nonnegative and sum to one.
 
 Weighted two-pass population moments use the Chan merge. Smoothing follows
 the pinned sklearn implementation: unweighted variance of the current batch
@@ -150,9 +154,8 @@ domain and owns its arrays independently, so the model can predict and resume
 `partial_fit` immediately. Float payloads retain their original bit patterns,
 including nonfinite moments produced by arithmetic overflow. Unfitted archives
 preserve configuration and retain the usual fitted-state checks.
-Named fitted models use schema version 3, which preserves feature names and
-any sample-weight requests. Unnamed models retain schema version 1 or 2
-according to their request settings.
+The [family archive rules](../family.md#sample-weight-requests) cover request
+settings, feature names, and signed-weight state.
 
 The focused test in `tests/naive_bayes/test_serialization.mojo` covers native
 files, malformed state and independent updates. Run

@@ -65,8 +65,16 @@ With `ensemble=False`, test indices must include every sample exactly once.
 With `ensemble=True`, repeated holdouts and incomplete test coverage are allowed. `ensemble="auto"` means true except
 for a frozen adapter. True fits one classifier/calibrator pair per fold and
 averages probabilities. False fits one calibrator on out-of-fold responses
-and refits the base classifier on all samples. All computation is serial;
-`n_jobs` accepts only None or 1.
+and refits the base classifier on all samples.
+
+`n_jobs=None` or `1` fits folds serially. Positive values request that many
+native CPU workers, capped by the number of folds. Negative values count back
+from the logical CPU count. `-1` uses all logical CPUs up to that cap, and
+`0` raises. Workers use MAX threads in the same process.
+Custom adapters must support concurrent cloning and independent fits
+when using multiple workers. Ensemble averaging, pooled response assembly
+and the final pooled refit stay serial. Fitted pairs and errors are consumed
+in split order.
 
 `calibrated_classifiers_` stores fitted pairs. The pairs expose their estimator,
 classes, method and native sigmoid/isotonic/temperature models. Sigmoid models
@@ -89,9 +97,9 @@ calibration targets to the classifier's native numeric list or Int64 array and
 returns its fitted classes in column order. Integral labels must be exactly
 representable in the component's target type. For example,
 `adapt_classifier(LinearSVC[Float32]())` rejects 16777217 because Float32
-rounds it to 16777216. It forwards explicit weights to
-all five Naive Bayes classifiers, LogisticRegression and LinearSVC. The LDA,
-QDA and SVC adapters reject explicit weights. Standalone SVC calibration expects
+rounds it to 16777216. It forwards explicit weights to all five Naive Bayes
+classifiers, LogisticRegression, LinearSVC and SVC. LDA and QDA require
+unweighted classifier fits. Standalone SVC calibration expects
 feature input with a built-in kernel. Multiclass SVC requires one-vs-rest
 decision scores, the default `decision_function_shape="ovr"`.
 
@@ -100,8 +108,7 @@ For a Float64 pipeline ending in `SVC[]`, pass the entire pipeline to
 SVC. The adapter reads class order from that fold's fitted SVC and uses
 decision scores, so the SVC can keep its default probability setting.
 For multiclass calibration, use the default one-vs-rest decision shape.
-This adapter rejects explicit fit weights because SVC does not implement
-the shared weighted-fit trait.
+Direct fit weights reach the pipeline's final SVC.
 
 ```mojo
 from moxie.calibration import CalibratedClassifierCV, adapt_classifier
@@ -124,8 +131,8 @@ custom classifiers with these input and target types and compatible response
 traits. Supply a thin Mojo function that returns the fitted class labels as
 a Float64 vector. `estimator()` borrows the fitted classifier for inspection.
 Copies share a read-only snapshot, and fitting replaces the snapshot on
-success. For classifiers without fitted copying, such as QDA, updating adapter
-parameters creates an unfitted snapshot. Ordinary clones are unfitted.
+success. Updating adapter parameters preserves fitted state when the base
+classifier supports fitted copying. Ordinary clones are unfitted.
 Pass a `FrozenEstimator` handle directly to `adapt_classifier` for all five
 fitted default Naive Bayes specializations, Float32 `GaussianNB` with its
 default integer label domain, `LinearDiscriminantAnalysis[]`,
@@ -292,6 +299,38 @@ figure. This ownership model replaces Matplotlib's shared mutable artists.
 returns nothing. Matplotlib axes, arbitrary plot
 kwargs, interactive windows and other image formats are not supported.
 
+## Fit metadata
+
+Pass `metadata=Dict[String, NDArray[DType.float64]]` to `fit` to enable typed
+sample-weight routing for that call. The `sample_weight` key weights the
+calibrator. The base classifier's fit request controls whether the same
+vector, a named alias, or no weights reach its fit. Each fold receives the
+corresponding rows of each vector, and a pooled classifier's final refit
+receives its full vector.
+
+```mojo
+var base = GaussianNB()
+_ = base.set_fit_request(sample_weight=String("training_weight"))
+var model = CalibratedClassifierCV(adapt_classifier(base^), cv=3)
+_ = model.fit(X, y, metadata={
+    "sample_weight": calibration_weights.copy(),
+    "training_weight": classifier_weights.copy(),
+})
+```
+
+Configure the request on the classifier before adapting it. A request of
+`True` forwards `sample_weight`, `False` declines it, and an unset request on
+a weighted base raises if `sample_weight` is supplied. Frozen and unweighted
+bases accept `sample_weight` for calibration only. Unrecognized keys raise.
+Weighted bases without a request provider have an unset request.
+`get_estimator_fit_request()` returns an owned snapshot of the base request
+when available. Each native call enables routing by passing the typed dictionary.
+Direct `fit(X, y, sample_weight=...)` retains its existing behavior.
+For pooled fits Moxie resolves aliases once, before splitting. The pinned
+scikit-learn path resolves them again in `cross_val_predict` and rejects the
+already-resolved key. The pooled alias oracle disables that second routing
+step to check the resulting classifier and calibration weights.
+
 ## Native model files
 
 Choose the schema from `moxie.calibration_serialization` that matches the
@@ -350,9 +389,10 @@ limits.
 ## Limits and validation
 
 Remaining gaps include sparse estimators, typed estimator labels, arbitrary fit
-metadata, parallel jobs, metadata routing, persistence for other base
-estimators, feature names and Matplotlib object interoperability. Temperature
-ensemble folds with missing training classes are rejected explicitly.
+metadata, routing calibration's own requests through parent
+estimators, persistence for other base estimators, feature names and Matplotlib
+object interoperability. Temperature ensemble folds with missing training
+classes are rejected explicitly.
 
 From the Moxie root run `pixi run build`, `pixi run test`, and `pixi run parity`.
 For calibration alone run `pixi run python tools/calibration_checks.py test`

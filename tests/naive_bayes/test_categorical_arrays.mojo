@@ -103,7 +103,7 @@ def check_dtype[dtype: DType]() raises:
     with assert_raises():
         _ = model.partial_fit(X, y, classes=List[Int]([-2, 9, 10]))
     with assert_raises():
-        _ = model.fit(X, y, sample_weight=List[Float64]([-1.0, 1.0, 1.0, 1.0]))
+        _ = model.fit(X, y, sample_weight=List[Float64]([Float64("nan"), 1.0, 1.0, 1.0]))
     with assert_raises():
         _ = model.fit(X, y, sample_weight=List[Float64]([0.0, 0.0, 0.0, 0.0]))
     with assert_raises():

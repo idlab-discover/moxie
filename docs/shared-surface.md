@@ -46,7 +46,11 @@ from a `moxie.model_selection.TypedScorer`.
 Estimator `score` methods provide accuracy for `ClassifierMixin`, R² for
 `RegressorMixin`, and estimator-specific scores for other families.
 [Model selection](../families/model_selection/docs/plumbing.md) uses typed
-scorer structs. Families also retain their private metric helpers and
+scorer structs. `get_scorer` and `get_scorer_names` expose the
+[dense classification label scorer registry](metrics/classification.md#named-classification-scorers),
+whose result implements `TypedScorer`.
+[Custom scorers and scoring checks](metrics/classification.md#custom-scorers-and-scoring-checks)
+are available through `make_scorer` and `check_scoring`. Families also retain their private metric helpers and
 `moxie.calibration.calibration_curve` remains in the calibration module.
 
 [Dense log loss](metrics/log_loss.md) and [dense ranking metrics](metrics/ranking.md)
@@ -56,9 +60,10 @@ precision, label ranking loss, and discounted and normalized discounted
 cumulative gain. [Dense clustering metrics](metrics/clustering.md) covers
 contingency and pair confusion matrices, Rand and adjusted Rand scores, and
 Fowlkes–Mallows, mutual information and its normalized and adjusted variants,
-homogeneity, completeness, V-measure, Calinski–Harabasz, and Davies–Bouldin.
-Remaining work includes silhouette scores, pairwise kernels and distances,
-scorer factories, and display objects.
+homogeneity, completeness, V-measure, Calinski–Harabasz, Davies–Bouldin,
+and silhouette coefficients. Remaining work includes more silhouette distance
+options, pairwise kernels and distances, additional scorer names, generic
+scorer factories and validation, and display objects.
 
 ## `sklearn.datasets`
 

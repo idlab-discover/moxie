@@ -1,10 +1,14 @@
 """Native count-model kernels; formulas adapted from sklearn (BSD-3-Clause)."""
 import numojo as nm
 from moxie.compose._table import ColumnTable
+from moxie.base import WeightedIncrementalClassifier
 from moxie.warnings import FitWarning
 from moxie._naive_bayes_dense import ClassDomain, _prepare
 from moxie._dense import sum_axis2d
-from moxie.metadata_routing import FitScoreMetadataRequest, SampleWeightRequest, SampleWeightUpdate
+from moxie.metadata_routing import (
+    ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
+    SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie._naive_bayes_common import (
     NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names,
 )
@@ -105,7 +109,8 @@ struct MultinomialNBParams(Copyable, Movable):
 
 
 struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
-    Copyable, WeightedSupervisedEstimator, NaiveBayesClassifier, NaiveBayesMetadataRequestProvider
+    Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
 ):
     """Dense MultinomialNB with weighted counts and incremental fitting."""
 
@@ -115,6 +120,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     comptime Prediction = Self.Target
     comptime Probabilities = DenseMatrix
     comptime SampleWeight = List[Float64]
+    comptime PartialFitWeight = Self.SampleWeight
     comptime Classes = Self.Target
 
     var alpha: Float64
@@ -124,6 +130,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     var class_prior: Optional[List[Float64]]
     var classes_: Self.Target
     var _domain: Optional[Self.D]
+    var _signed_weights: Bool
     var _metadata: _NaiveBayesMetadata
     var class_count_: DenseMatrix
     var class_log_prior_: DenseMatrix
@@ -149,6 +156,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         self.class_prior = class_prior^
         self.classes_ = Self.D.empty_target()
         self._domain = None
+        self._signed_weights = False
         self._metadata = _NaiveBayesMetadata()
         self.class_count_ = nm.zeros[DType.float64](nm.Shape(0))
         self.fit_warnings = []
@@ -217,9 +225,10 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
     def set_partial_fit_request[origin: MutOrigin](
         ref[origin] self,
         *,
+        classes: ClassesUpdate = ClassesUpdate(),
         sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
     ) raises -> ref[self] Self:
-        self._metadata.partial_fit.set(sample_weight)
+        self._metadata.set_partial_fit(classes, sample_weight)
         return self
 
     def set_score_request[origin: MutOrigin](
@@ -235,6 +244,9 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
 
     def get_partial_fit_request(self) -> SampleWeightRequest:
         return self._metadata.partial_fit.copy()
+
+    def get_partial_fit_classes_request(self) -> ClassesRequest:
+        return self._metadata.classes.copy()
 
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(
@@ -393,6 +405,7 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         var labeled = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight,
                                   self.n_features_in_, True)
         var batch = labeled.batch.copy()
+        self._signed_weights = self._signed_weights or batch.has_negative_weights()
         var alpha = FeatureAlpha(self.alpha, self.alpha_values.copy())
         alpha.validate(batch.n_features)
         _check_prior(self.class_prior, batch.n_classes)
@@ -556,6 +569,17 @@ struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float6
         _ = self.partial_fit[input_dtype=Self.dtype](X, y, classes, sample_weight=Optional[List[Float64]](None))
         return self
 
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self:
+        return self.partial_fit[input_dtype=Self.dtype](
+            X, y, classes, sample_weight=Optional[List[Float64]](sample_weight.copy()),
+        )
+
     def predict(self, X: Self.Input) raises -> Self.Target:
         return self.predict[input_dtype=Self.dtype](X)
 
@@ -615,7 +639,8 @@ struct ComplementNBParams(Copyable, Movable):
 
 
 struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
-    Copyable, WeightedSupervisedEstimator, NaiveBayesClassifier, NaiveBayesMetadataRequestProvider
+    Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
 ):
     """Dense ComplementNB with weighted counts and incremental fitting."""
 
@@ -625,6 +650,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
     comptime Prediction = Self.Target
     comptime Probabilities = DenseMatrix
     comptime SampleWeight = List[Float64]
+    comptime PartialFitWeight = Self.SampleWeight
     comptime Classes = Self.Target
 
     var alpha: Float64
@@ -635,6 +661,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
     var norm: Bool
     var classes_: Self.Target
     var _domain: Optional[Self.D]
+    var _signed_weights: Bool
     var _metadata: _NaiveBayesMetadata
     var class_count_: DenseMatrix
     var class_log_prior_: DenseMatrix
@@ -663,6 +690,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
         self.norm = norm
         self.classes_ = Self.D.empty_target()
         self._domain = None
+        self._signed_weights = False
         self._metadata = _NaiveBayesMetadata()
         self.class_count_ = nm.zeros[DType.float64](nm.Shape(0))
         self.fit_warnings = []
@@ -737,9 +765,10 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
     def set_partial_fit_request[origin: MutOrigin](
         ref[origin] self,
         *,
+        classes: ClassesUpdate = ClassesUpdate(),
         sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
     ) raises -> ref[self] Self:
-        self._metadata.partial_fit.set(sample_weight)
+        self._metadata.set_partial_fit(classes, sample_weight)
         return self
 
     def set_score_request[origin: MutOrigin](
@@ -755,6 +784,9 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
 
     def get_partial_fit_request(self) -> SampleWeightRequest:
         return self._metadata.partial_fit.copy()
+
+    def get_partial_fit_classes_request(self) -> ClassesRequest:
+        return self._metadata.classes.copy()
 
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(
@@ -914,6 +946,7 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
         var labeled = _prepare[input_dtype, Self.D, discrete=True](X, y, self._domain, classes, sample_weight,
                                   self.n_features_in_, True)
         var batch = labeled.batch.copy()
+        self._signed_weights = self._signed_weights or batch.has_negative_weights()
         var alpha = FeatureAlpha(self.alpha, self.alpha_values.copy())
         alpha.validate(batch.n_features)
         _check_prior(self.class_prior, batch.n_classes)
@@ -1078,6 +1111,17 @@ struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64
     ) raises -> ref[self] Self:
         _ = self.partial_fit[input_dtype=Self.dtype](X, y, classes, sample_weight=Optional[List[Float64]](None))
         return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self:
+        return self.partial_fit[input_dtype=Self.dtype](
+            X, y, classes, sample_weight=Optional[List[Float64]](sample_weight.copy()),
+        )
 
     def predict(self, X: Self.Input) raises -> Self.Target:
         return self.predict[input_dtype=Self.dtype](X)

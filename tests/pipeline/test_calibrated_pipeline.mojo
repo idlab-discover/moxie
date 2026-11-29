@@ -31,7 +31,9 @@ def main() raises:
 
     for ensemble in [True, False]:
         var estimator = make_pipeline(StandardScaler(), SVC(tol=1e-8))
-        var model = CalibratedClassifierCV(adapt_classifier(estimator^), cv=3, ensemble=ensemble)
+        var model = CalibratedClassifierCV(
+            adapt_classifier(estimator^), cv=3, n_jobs=2, ensemble=ensemble,
+        )
         with assert_raises():
             _ = model.predict_proba(query)
         _ = model.fit(X, y)
@@ -49,8 +51,10 @@ def main() raises:
         assert_equal(probabilities.ndim, 2)
         assert_equal(probabilities.shape[0], 8)
         assert_equal(probabilities.shape[1], 2)
-        with assert_raises():
-            _ = model.fit(X, y, sample_weight=ones[DType.float64](Shape(36)))
+        _ = model.fit(X, y, sample_weight=ones[DType.float64](Shape(36)))
+        var weighted = model.predict_proba(query)
+        for i in range(probabilities.size):
+            assert_equal(weighted.item(i), probabilities.item(i))
         assert_equal(model.classes_.item(0), -3.0)
         var fresh = clone(model)
         assert_false(fresh.__sklearn_is_fitted__())

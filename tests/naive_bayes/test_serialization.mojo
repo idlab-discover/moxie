@@ -3,6 +3,7 @@ from std.math import isnan
 from std.memory import bitcast
 from numojo import NDArrayStrides, Shape, Item, array
 from moxie._labels import StringTarget
+from moxie.compose import ColumnTable
 from moxie._naive_bayes_dense import ClassDomain, dense_from_lists
 from moxie.naive_bayes import IntListDomain, NumericDomain, StringDomain
 from moxie.naive_bayes_serialization import (
@@ -106,7 +107,7 @@ def malformed_state() raises:
         _ = GaussianNBSchema[NumericDomain[DType.int64]].decode(archive)
 
     var bad = archive.copy()
-    bad.schema_version = 4
+    bad.schema_version = 6
     with assert_raises(contains="unsupported estimator"):
         _ = Schema.decode(bad)
     bad = archive.copy()
@@ -386,7 +387,7 @@ def bernoulli_raw_state_and_validation() raises:
     with assert_raises(contains="unsupported estimator"):
         _ = MultinomialNBSchema[].decode(archive)
     var bad = archive.copy()
-    bad.schema_version = 4
+    bad.schema_version = 6
     with assert_raises(contains="unsupported estimator"):
         _ = Schema.decode(bad)
     bad = archive.copy()
@@ -462,7 +463,7 @@ def categorical_archive_validation() raises:
     with assert_raises(contains="label domain mismatch"):
         _ = CategoricalNBSchema[NumericDomain[DType.int64]].decode(archive)
     var bad = archive.copy()
-    bad.schema_version = 4
+    bad.schema_version = 6
     with assert_raises(contains="unsupported estimator"):
         _ = Schema.decode(bad)
     bad = archive.copy()
@@ -576,7 +577,93 @@ def discrete_uncounted_batch_round_trips() raises:
     assert_equal(categorical.class_count_.tolist(), trained_counts)
 
 
+def signed_weight_round_trips() raises:
+    var X = dense_from_lists([[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]])
+    var names: List[String] = ["first", "second"]
+    var table = ColumnTable(X, names)
+    var y: List[Int] = [0, 0, 1]
+    var weights: List[Float64] = [-2.0, 2.0, -1.0]
+    var initial: List[Float64] = [0.0, -1.0]
+    var updated: List[Float64] = [2.0, 0.0]
+
+    comptime Gaussian = GaussianNBSchema[]
+    var gaussian = Gaussian.Model()
+    _ = gaussian.set_fit_request(sample_weight="training_weight")
+    _ = gaussian.fit(table, y, sample_weight=weights.copy())
+    assert_equal(Gaussian.encode(gaussian).schema_version, 4)
+    gaussian = restore_exact[Gaussian](gaussian)
+    assert_equal(gaussian.class_count_.tolist(), initial)
+    assert_equal(gaussian.feature_names_in_.value(), names)
+    assert_equal(gaussian.get_metadata_routing().fit.requested_name().value(), "training_weight")
+    var malformed = Gaussian.encode(gaussian)
+    malformed.payloads[0].shape = [1, 2]
+    with assert_raises(contains="invalid shape for class_count_"):
+        _ = Gaussian.decode(malformed)
+    _ = gaussian.set_partial_fit_request(classes=True)
+    assert_equal(Gaussian.encode(gaussian).schema_version, 5)
+    gaussian = restore_exact[Gaussian](gaussian)
+    assert_equal(gaussian.feature_names_in_.value(), names)
+    assert_true(gaussian.get_partial_fit_classes_request().value()[Bool])
+    assert_equal(gaussian.class_count_.tolist(), initial)
+    _ = gaussian.partial_fit(table, y)
+    assert_equal(gaussian.class_count_.tolist(), updated)
+    _ = restore_exact[Gaussian](gaussian)
+
+    comptime Multinomial = MultinomialNBSchema[]
+    var multinomial = Multinomial.Model()
+    _ = multinomial.set_fit_request(sample_weight="training_weight")
+    _ = multinomial.fit(table, y, sample_weight=weights.copy())
+    assert_equal(Multinomial.encode(multinomial).schema_version, 4)
+    multinomial = restore_exact[Multinomial](multinomial)
+    assert_equal(multinomial.class_count_.tolist(), initial)
+    assert_equal(multinomial.feature_names_in_.value(), names)
+    _ = multinomial.partial_fit(table, y)
+    assert_equal(multinomial.class_count_.tolist(), updated)
+    _ = restore_exact[Multinomial](multinomial)
+
+    comptime Complement = ComplementNBSchema[]
+    var complement = Complement.Model()
+    _ = complement.set_fit_request(sample_weight="training_weight")
+    _ = complement.fit(table, y, sample_weight=weights.copy())
+    assert_equal(Complement.encode(complement).schema_version, 4)
+    complement = restore_exact[Complement](complement)
+    assert_equal(complement.class_count_.tolist(), initial)
+    assert_equal(complement.feature_names_in_.value(), names)
+    _ = complement.partial_fit(table, y)
+    assert_equal(complement.class_count_.tolist(), updated)
+    _ = restore_exact[Complement](complement)
+
+    comptime Bernoulli = BernoulliNBSchema[]
+    var bernoulli = Bernoulli.Model()
+    _ = bernoulli.set_fit_request(sample_weight="training_weight")
+    _ = bernoulli.fit(table, y, sample_weight=weights.copy())
+    assert_equal(Bernoulli.encode(bernoulli).schema_version, 4)
+    bernoulli = restore_exact[Bernoulli](bernoulli)
+    assert_equal(bernoulli.class_count_.tolist(), initial)
+    assert_equal(bernoulli.feature_names_in_.value(), names)
+    _ = bernoulli.partial_fit(table, y)
+    assert_equal(bernoulli.class_count_.tolist(), updated)
+    _ = restore_exact[Bernoulli](bernoulli)
+
+    comptime Categorical = CategoricalNBSchema[]
+    var categorical = Categorical.Model()
+    _ = categorical.set_fit_request(sample_weight="training_weight")
+    _ = categorical.fit(table, y, sample_weight=weights.copy())
+    assert_equal(Categorical.encode(categorical).schema_version, 4)
+    categorical = restore_exact[Categorical](categorical)
+    assert_equal(categorical.class_count_.tolist(), initial)
+    assert_equal(categorical.feature_names_in_.value(), names)
+    _ = categorical.partial_fit(table, y)
+    assert_equal(categorical.class_count_.tolist(), updated)
+    _ = restore_exact[Categorical](categorical)
+
+    _ = multinomial.fit(X, y)
+    assert_equal(Multinomial.encode(multinomial).schema_version, 2)
+
+
 def main() raises:
+    signed_weight_round_trips()
+    print("PASS: signed-weight archives for all five Naive Bayes classifiers")
     discrete_uncounted_batch_round_trips()
     fitted_round_trip[IntListDomain, DType.float64](List[Int]([2, -1, 2, -1]))
     fitted_round_trip[StringDomain, DType.float32](StringTarget(["β", "a\0z", "β", "a\0z"]))

@@ -35,6 +35,13 @@ residual deflation for the three PLS variants. Float32 conversion allocates,
 so Float32 inputs remain unchanged. Overlapping mutable X/y storage and
 concurrent input mutation are unsupported.
 
+Use `fit_transform_inplace(X, y)` to honor `copy=False` when fitting and
+projecting in one call. It returns paired scores by projecting the blocks that
+exist after fitting, including the mutated Float64 workspaces when applicable.
+The borrowing `fit_transform(X, y)` projects the original inputs. Both pinned
+parity suites compare the paired scores and caller-visible input values from the
+combined in-place call.
+
 PLSRegression uses mode A and regression deflation. PLSCanonical uses mode A
 and canonical deflation, with NIPALS or SVD. CCA uses mode B and canonical
 deflation. PLSSVD takes one SVD of centered/scaled cross covariance. All four
@@ -136,6 +143,19 @@ var validation = model.transform_table(X_validation)
 var component_names = validation.schema().names
 ```
 
+PLSRegression, PLSCanonical and CCA accept the labeled X scores directly
+in `inverse_transform`. Pass just the X table to reconstruct X as a
+Float64 NDArray. Pass both score blocks to reconstruct them as dense
+Float64 arrays in a `PairedScores` record.
+
+```mojo
+var rebuilt = model.inverse_transform(training.x_scores, training.y_scores)
+```
+
+Reconstruction reads score columns by position and checks their count
+against the fitted component count. Each reconstructed block keeps its own
+row count.
+
 Select the output type by calling the corresponding method. This keeps
 return types statically known and allows typed pipelines to use the dense
 `transform` method. Native tables carry column labels and implicit row
@@ -233,9 +253,10 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/s
 python tests/cross_decomposition/named_input_parity.py builds/cross_decomposition_serialization
 ```
 
-The parity suites retain 125 PLS/CCA and 93 PLSSVD cases against scikit-learn
-revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. Native results are evaluated
-after serializing and restoring each fitted model. Weighted PLS/CCA cases
+The parity suites cover 133 PLS/CCA and 93 PLSSVD cases against scikit-learn
+revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. The runners evaluate
+inference after a native serialization round trip and use a fresh clone for
+each combined in-place fit and projection. Weighted PLS/CCA cases
 route the weights through a score request alias on both sides. Reports under
 `builds/cross_decomposition/{pls,plssvd}/parity/` record current results and
 runner hashes. The suites retain conditioning-aware tolerances, reference

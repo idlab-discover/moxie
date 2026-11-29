@@ -190,20 +190,25 @@ or R², validation, and configuration-dependent errors. Pipeline conforms to
 `ClassifierMixin` when its final estimator does, including through nesting.
 This lets classifier adapters consume the entire pipeline.
 
-For a final scorer that implements `FitScoreMetadataRequestProvider` and has
-a copyable weight type, use the explicit routing overload:
+For a terminal scorer that implements `FitScoreMetadataRequestProvider` and
+has a copyable weight type, use the explicit routing overload:
 
 ```mojo
 _ = pipe.estimator.set_score_request(sample_weight=String("validation_weight"))
 var score = pipe.score(X_test, y_test, metadata={"validation_weight": weights.copy()})
 ```
 
+When the final estimator is another supervised Pipeline, set the request on
+the innermost scorer and supply the dictionary to the outermost Pipeline.
+For one level of nesting, set the request on `pipe.estimator.estimator`.
+The outer Pipeline resolves the terminal scorer's current request before
+transforming `X`, then forwards the resolved weights through its final steps.
+
 The dictionary uses the final scorer's weight type. An empty dictionary uses
 ordinary unweighted scoring. The pipeline validates supplied keys before
 transforming `X`. The standard key raises `UnsetMetadataPassedError` for an
-unset request. Declined, unknown, or extra keys raise `TypeError`. The explicit
-dictionary carries only supplied keys, so an alias works without an implicit
-`sample_weight=None` argument. Routing covers the final supervised scorer.
+unset request. Declined, unknown, or extra keys raise `TypeError`. Pass only
+the supplied key when using an alias, such as `validation_weight` above.
 
 Unsupported final estimators fail at compile time; ordinary fit/predict remains
 available. The foundation scoring trait includes optional weights, so a native
@@ -245,6 +250,30 @@ scaler output is compared within `2e-6` for Float32 and `1e-12` for Float64 to
 allow rounding differences in standardization. Native tests also check
 generic trait dispatch, cloning, borrowed inputs, renamed nested steps, and
 validation of keys before any prefix is fitted.
+
+## Prefix sample-weight routing
+
+A supervised Pipeline with an unweighted final fit can route fit metadata
+to a prefix that implements `WeightedFitTransformer` and exposes a fit
+request. For example, StandardScaler can consume weights before fitting LDA
+or QDA on the scaled features.
+
+```mojo
+_ = pipe.transformer.set_fit_request(sample_weight=String("training_weight"))
+_ = pipe.fit(X, y, metadata={"training_weight": weights.copy()})
+```
+
+For a pipeline ending in a transformer such as LDA, the same fit request
+applies to `fit_transform(X, y, metadata=...)` and
+`fit_transform_table(X, y, metadata=...)`. Each method uses the weighted
+prefix output to fit the final step and return its training projection.
+
+Use `True` for the standard `sample_weight` key or a string for an alias.
+An unset request raises for the standard key. A declined request or any
+unconsumed key raises before either step is fitted. An empty dictionary
+uses the ordinary method without weights. The explicit, typed `metadata`
+argument selects routing per call in Mojo. The prefix validates the weight
+array as part of weighted fit.
 
 ## Probability prediction
 
@@ -288,10 +317,22 @@ Mojo exposes `classes_` as a method. Classifiers that expose only a stored
 `classes_` field still provide it through `pipe.estimator.classes_`.
 The [focused parity check](../../tests/pipeline/classes_parity.py) compares
 class order exactly for direct and nested LogisticRegression and string-label
-SVC pipelines, including clone independence and changed labels on refit.
-It also checks frozen SVC class order and SVC predictions exactly.
+SVC, NuSVC, and LinearSVC pipelines, including clone independence and changed
+labels on refit. It also checks frozen SVC class order and predictions from
+all three SVM classifiers exactly.
 LogisticRegression probability columns use `1e-12` absolute tolerance for
 solver rounding.
+
+The same check compares MLPClassifier class labels and multilabel column
+indices exactly. Direct and nested pipelines return a one-dimensional array
+in the classifier's declared label dtype. For multilabel targets, the result
+includes every indicator column, even one with no positive examples.
+
+With GaussianNB, `pipe.classes_()` preserves the chosen label domain,
+including numeric arrays, `StringTarget` and the default `List[Int]`.
+The [heterogeneous parity check](../../tests/pipeline/heterogeneous_compositions_parity.py)
+compares numeric classes and their probability columns in a two-step pipeline,
+and checks string class order before and after refitting a nested pipeline.
 
 ## Decision values
 
@@ -541,7 +582,8 @@ from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 
 ## Current boundary
 
-This implementation exposes fit, final-step weighted fit, conditional fit_predict,
+This implementation exposes fit, final-step weighted fit, prefix fit-weight
+routing, conditional fit_predict,
 predict, conditional transforms and score, per-sample scores, decision and probability methods,
 ordered class labels, feature names, input feature counts, configuration,
 typed step access, a typed `named_steps()` view, read-only slicing, length,
@@ -551,8 +593,8 @@ API is **deferred** (absent from the typed API, so use fails at compile time):
 - `passthrough`/`None` steps;
 - constructor options `memory`, `verbose` and `transform_input`;
 - arbitrary fit parameters beyond terminal sample weights, metadata routing
-  outside final supervised scoring, callbacks, `set_output` and
-  `feature_names_in_`.
+  beyond prefix fit weights and terminal score weights, callbacks,
+  `set_output` and `feature_names_in_`.
 
 [Dense FeatureUnion](feature-union.md) is implemented and can be a Pipeline
 prefix. Sparse execution remains deferred. This is not full sklearn parity.

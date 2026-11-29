@@ -42,8 +42,11 @@ to avoid converting these borrowed arrays to a second storage type at each layer
 NuMojo can materialize transposes and strided operands. Bias reduction uses
 `moxie._dense.sum_axis2d`. Scalar loss and regularization sums accumulate in
 Float64, while activations, residuals and gradient tensors retain the input
-dtype. The CPU exponential and logarithm use LLVM intrinsics for Float64
-accuracy on the locked toolchain.
+dtype. Float64 logistic activation uses the same reciprocal as SciPy's
+`expit` with `numax.core.libm.exp`. Float32 retains the sign-split reciprocal
+and rounds to zero at the reference's overflow cutoff. Other exponential and
+logarithm evaluations use LLVM intrinsics for Float64 accuracy on the locked
+toolchain.
 
 Helpers raise Mojo `Error` with `ValueError` prefixes for invalid batch
 shapes and settings. Concurrent mutation and manually invalid array metadata

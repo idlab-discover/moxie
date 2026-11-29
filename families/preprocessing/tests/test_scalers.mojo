@@ -1,7 +1,12 @@
 """Lifecycle contracts for StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler."""
 from numojo import NDArray, Shape, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import LabeledTransformer, clone
+from moxie.compose import ColumnTable
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider,
+    PartialFitMetadataRequestProvider,
+)
 from moxie.preprocessing import (
     InvertiblePreprocessor, OnlinePreprocessor,
     StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler,
@@ -93,6 +98,156 @@ def test_standard_scaler() raises:
     assert_equal(weighted.get_feature_names_out()[0], "x0")
 
 
+def test_standard_scaler_requests[dtype: DType]() raises:
+    def resolve_fit[P: FitMetadataRequestProvider](
+        model: P, metadata: Dict[String, Float64]
+    ) raises -> Optional[Float64]:
+        return model.get_metadata_routing().route(metadata)
+
+    def resolve_partial_fit[P: PartialFitMetadataRequestProvider](
+        model: P, metadata: Dict[String, Float64]
+    ) raises -> Optional[Float64]:
+        return model.get_partial_fit_request().route(metadata)
+
+    var model = StandardScaler[dtype]()
+    var metadata: Dict[String, Float64] = {"sample_weight": 2.0, "batch_weight": 3.0}
+    assert_false(model.get_metadata_routing().requested_name())
+    assert_false(model.get_partial_fit_request().requested_name())
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = resolve_fit(model, metadata)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = resolve_partial_fit(model, metadata)
+
+    _ = model.set_fit_request(sample_weight=True).set_partial_fit_request(
+        sample_weight="batch_weight"
+    )
+    _ = model.set_fit_request()
+    _ = model.set_partial_fit_request()
+    with assert_raises(contains="metadata alias"):
+        _ = model.set_partial_fit_request(sample_weight="bad alias")
+    var snapshot = model.get_partial_fit_request()
+    snapshot.set(False)
+    assert_equal(resolve_fit(model, metadata).value(), 2.0)
+    assert_equal(resolve_partial_fit(model, metadata).value(), 3.0)
+
+    var X = zeros[dtype](Shape(3, 2))
+    _ = model.fit(X, sample_weight=resolve_fit(model, metadata).value())
+    assert_equal(model.n_samples_seen_.value(), 6.0)
+    _ = model.partial_fit(X, sample_weight=resolve_partial_fit(model, metadata).value())
+    assert_equal(model.n_samples_seen_.value(), 15.0)
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(resolve_fit(cloned, metadata).value(), 2.0)
+    assert_equal(resolve_partial_fit(cloned, metadata).value(), 3.0)
+
+    _ = cloned.set_fit_request(sample_weight=False)
+    _ = cloned.set_partial_fit_request(sample_weight=None)
+    assert_false(resolve_fit(cloned, metadata))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = resolve_partial_fit(cloned, metadata)
+    _ = cloned.fit(X, sample_weight=2.0)
+    assert_equal(cloned.n_samples_seen_.value(), 6.0)
+    assert_equal(resolve_fit(model, metadata).value(), 2.0)
+    assert_equal(resolve_partial_fit(model, metadata).value(), 3.0)
+
+
+def test_standard_scaler_copy_requests[dtype: DType]() raises:
+    var model = StandardScaler[dtype]()
+    var metadata: Dict[String, Bool] = {"copy": False, "inverse_copy": True}
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.get_transform_request().route(metadata)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.get_inverse_transform_request().route(metadata)
+
+    _ = model.set_transform_request(copy=True).set_inverse_transform_request(
+        copy="inverse_copy"
+    )
+    _ = model.set_transform_request()
+    _ = model.set_inverse_transform_request()
+    with assert_raises(contains="metadata alias"):
+        _ = model.set_inverse_transform_request(copy="bad alias")
+    var snapshot = model.get_transform_request()
+    snapshot.set(False)
+    var X = zeros[dtype](Shape(2, 1))
+    X.unsafe_set(1, Scalar[dtype](4))
+    _ = model.fit(X)
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    _ = cloned.fit(X)
+    var forward = cloned.get_transform_request().route(metadata)
+    var inverse = cloned.get_inverse_transform_request().route(metadata)
+    assert_false(forward.value())
+    assert_true(inverse.value())
+    var Z = cloned.transform(X, copy=forward)
+    var restored = cloned.inverse_transform(Z, copy=inverse)
+    assert_equal(X.item(1, 0), Scalar[dtype](4))
+    assert_equal(Z.item(1, 0), Scalar[dtype](1))
+    assert_equal(restored.item(1, 0), Scalar[dtype](4))
+    Z.unsafe_set(1, Scalar[dtype](2))
+    assert_equal(X.item(1, 0), Scalar[dtype](4))
+    assert_equal(restored.item(1, 0), Scalar[dtype](4))
+
+    _ = cloned.set_transform_request(copy=False)
+    _ = cloned.set_inverse_transform_request(copy=None)
+    assert_false(cloned.get_transform_request().route(metadata))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = cloned.get_inverse_transform_request().route(metadata)
+    assert_false(model.get_transform_request().route(metadata).value())
+    assert_true(model.get_inverse_transform_request().route(metadata).value())
+
+
+def test_standard_scaler_labeled_output[dtype: DType]() raises:
+    def fit_table[P: LabeledTransformer](
+        mut model: P, X: P.Input, y: Optional[P.Target],
+    ) raises -> P.LabeledOutput:
+        return model.fit_transform_table(X, y)
+
+    def transform_table[P: LabeledTransformer](model: P, X: P.Input) raises -> P.LabeledOutput:
+        return model.transform_table(X)
+
+    var model = StandardScaler[dtype]()
+    var X = zeros[dtype](Shape(3, 2))
+    X.unsafe_set(4, Scalar[dtype](6.0))
+    X.unsafe_set(3, Scalar[dtype](3.0))
+    var named = ColumnTable(X, ["mass", "height"])
+    with assert_raises(contains="NotFittedError"):
+        _ = transform_table(model, X)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_table(named)
+
+    var labeled = fit_table(model, X, None)
+    assert_equal(labeled.schema().names[0], "x0")
+    assert_equal(labeled.schema().names[1], "x1")
+    assert_equal(labeled.schema().dtypes[0], String(dtype))
+    assert_equal(labeled.values().item(2, 0), model.transform(X).item(2, 0))
+    assert_equal(model.transform_table(named).schema().names[0], "x0")
+
+    var trained = model.fit_transform_table(named)
+    var inferred = model.transform_table(named)
+    assert_equal(model.feature_names_in_.value()[0], "mass")
+    assert_equal(trained.schema().names[1], "height")
+    assert_equal(inferred.schema().names[0], "mass")
+    assert_equal(inferred.values().item(2, 0), trained.values().item(2, 0))
+    X.unsafe_set(4, Scalar[dtype](9.0))
+    assert_equal(named.values().item(2, 0), Scalar[dtype](6.0))
+    assert_equal(inferred.values().item(2, 0), model.transform(named.values()).item(2, 0))
+
+    var reordered = ColumnTable(X, ["height", "mass"])
+    with assert_raises(contains="feature_names_in_"):
+        _ = model.transform_table(reordered)
+    var mixed = ColumnTable(X, ["mass", "height"])
+    mixed.add_strings("label", ["a", "b", "c"])
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = model.fit_transform_table(mixed)
+    assert_equal(model.get_feature_names_out()[0], "mass")
+
+    var cloned = clone(model)
+    assert_false(cloned.feature_names_in_)
+    with assert_raises(contains="NotFittedError"):
+        _ = transform_table(cloned, X)
+    assert_equal(fit_table(model, X, None).schema().names[0], "x0")
+
+
 def test_minmax_and_maxabs() raises:
     var X = matrix(4, 3)
     var mm = MinMaxScaler((-1.0, 1.0), clip=True)
@@ -166,6 +321,12 @@ def main() raises:
     online[MinMaxScaler[DType.float32]]()
     online[MaxAbsScaler[DType.float64]]()
     test_standard_scaler()
+    test_standard_scaler_requests[DType.float32]()
+    test_standard_scaler_requests[DType.float64]()
+    test_standard_scaler_copy_requests[DType.float32]()
+    test_standard_scaler_copy_requests[DType.float64]()
+    test_standard_scaler_labeled_output[DType.float32]()
+    test_standard_scaler_labeled_output[DType.float64]()
     test_minmax_and_maxabs()
     test_robust_scaler()
     test_functions()

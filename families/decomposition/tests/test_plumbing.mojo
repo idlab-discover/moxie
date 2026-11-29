@@ -1,5 +1,4 @@
 from numojo import NDArray, Shape, Item, NDArrayStrides, arange, zeros
-from moxie.decomposition import SparsePCA, MiniBatchSparsePCA
 from moxie.decomposition._contracts import (
     validate_matrix, validate_mean, validate_projection, owned_matrix,
     SVDResult, EigenResult, DecompositionEngine,
@@ -78,15 +77,7 @@ def contracts[dtype: DType]() raises:
     var eigen = EigenResult[dtype](values^, vectors^)
     assert_equal(eigen.eigenvectors.shape[1], 2)
 
-def unsupported_apis() raises:
-    with assert_raises(contains="NotImplementedError: SparsePCA.__init__"):
-        _ = SparsePCA()
-    with assert_raises(contains="NotImplementedError: MiniBatchSparsePCA.__init__"):
-        _ = MiniBatchSparsePCA()
-
-
 def main() raises:
-    unsupported_apis()
     contracts[DType.float32]()
     contracts[DType.float64]()
     var engine = RaisingEngine()

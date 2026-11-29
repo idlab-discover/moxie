@@ -5,10 +5,8 @@ from ._base import (
     IncrementalDecomposition,
 )
 
-# Public scikit-learn API scaffold.
-from ._api import (
-    MiniBatchSparsePCA,
-    SparsePCA,
+from ._sparse_pca import (
+    MiniBatchSparsePCA, MiniBatchSparsePCAParams, SparsePCA, SparsePCAParams,
 )
 
 from ._dictionary import DictionaryLearning, DictionaryLearningParams, DictionaryLearningResult, dict_learning

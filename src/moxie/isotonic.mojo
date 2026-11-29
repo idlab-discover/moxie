@@ -11,6 +11,7 @@ from moxie.base import (
     EstimatorTagsProvider,
     FitTransformer,
     InputTags,
+    LabeledTransformer,
     RegressorMixin,
     TransformerMixin,
     WeightedSupervisedEstimator,
@@ -50,10 +51,16 @@ def _vector[dtype: DType](values: NDArray[dtype], name: String) raises -> List[S
     return values.tolist()
 
 
+def _single_column[dtype: DType](
+    values: NDArray[dtype], name: String, column: String,
+) raises -> List[Scalar[dtype]]:
+    if values.ndim != 1 and (values.ndim != 2 or values.shape[1] != 1):
+        raise Error("ValueError: " + name + " should be a 1d array or 2d array with 1 " + column)
+    return values.tolist()
+
+
 def _feature[dtype: DType](X: NDArray[dtype]) raises -> List[Scalar[dtype]]:
-    if X.ndim != 1 and (X.ndim != 2 or X.shape[1] != 1):
-        raise Error("ValueError: X should be a 1d array or 2d array with 1 feature")
-    return X.tolist()
+    return _single_column(X, "X", "feature")
 
 
 def _validate[dtype: DType = DType.float64](values: List[Scalar[dtype]], name: String) raises:
@@ -361,6 +368,7 @@ def _isotonic_regression_array[dtype: DType](
 struct IsotonicRegression[dtype: DType = DType.float64](
     Copyable,
     IsotonicRegressorAPI,
+    LabeledTransformer,
     WeightedSupervisedEstimator,
     EstimatorTagsProvider,
     FitScoreMetadataRequestProvider,
@@ -376,6 +384,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     comptime Target = NDArray[Self.dtype]
     comptime Prediction = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime SampleWeight = NDArray[Self.dtype]
     comptime Vector = List[Scalar[Self.dtype]]
 
@@ -795,11 +804,19 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         _ = self.fit(X, y, sample_weight=sample_weight)
         return self.transform(X)
 
-    def transform_table(self, X: Self.Input) raises -> ColumnTable[Self.dtype]:
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Return an owned, one-column table of transformed values in input order."""
         var names = self.get_feature_names_out()
         var values = self.predict(_feature(X))
-        return ColumnTable(array(values, [len(values), 1]), names)
+        return Self.LabeledOutput(array(values, [len(values), 1]), names)
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        """Fit with the required target and return an owned labeled table."""
+        if not y:
+            raise Error("ValueError: IsotonicRegression requires y")
+        return self.fit_transform_table(X, y.value(), sample_weight=None)
 
     def fit_transform_table(
         mut self,
@@ -807,7 +824,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         y: Self.Target,
         *,
         sample_weight: Optional[Self.SampleWeight] = None,
-    ) raises -> ColumnTable[Self.dtype]:
+    ) raises -> Self.LabeledOutput:
         """Fit from dense samples and return their transformed values as a table."""
         if sample_weight:
             _ = self.fit(X, y, sample_weight=sample_weight.value())
@@ -821,13 +838,14 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     ) raises -> Float64:
         if sample_weight:
             return self.score(X, y, sample_weight.value())
-        return self.score(_feature(X), _vector(y, "y"))
+        return self.score(_feature(X), _single_column(y, "y", "output"))
 
     def score(
         self, X: Self.Input, y: Self.Target, sample_weight: Self.SampleWeight,
     ) raises -> Float64:
         return self.score(
-            _feature(X), _vector(y, "y"), _vector(sample_weight, "sample_weight"),
+            _feature(X), _single_column(y, "y", "output"),
+            _vector(sample_weight, "sample_weight"),
         )
 
     def set_output[origin: MutOrigin](

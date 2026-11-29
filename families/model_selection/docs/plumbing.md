@@ -36,6 +36,12 @@ native adaptation that keeps evaluation independent of concrete estimators.
 | scaffold / `_candidates` | `ParameterCandidates.Params`; `next(mut self) raises -> Optional[Params]` | Independent configurations in deterministic enumeration order; no generation algorithm here. |
 | scaffold / `_candidates` | `ParameterDistribution.Value`; `sample(self, mut random_state: RandomState) raises -> Value` | Typed distribution extension, using the single shared RNG. |
 
+For runtime selection of label scorers, use `moxie.metrics.get_scorer[E](name)`
+and set the adapter's associated scorer type to
+`moxie.metrics.ClassificationScorer[E]`. Named scorers share the label and
+sample-weight conventions of the fixed classification scorer aliases.
+See the [classification metric contract](../../../docs/metrics/classification.md#named-classification-scorers).
+
 Numerical arrays use NuMojo directly. Feature arrays are Float32/Float64 rank-two
 `(sample, feature)`; target arrays retain rank-one or multioutput rank-two shape
 and estimator-specific label dtype. Scorer associated types permit nonnumeric

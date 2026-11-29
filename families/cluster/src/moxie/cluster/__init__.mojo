@@ -9,11 +9,10 @@ from ._base import (
 
 from ._affinity_propagation import AffinityPropagation, affinity_propagation
 
-# Deferred public scikit-learn API declarations.
-from ._api import (
-    SpectralBiclustering,
-    SpectralCoclustering,
+from ._spectral_biclustering import (
+    BiclusterCount, SpectralBiclustering, SpectralBiclusteringParams,
 )
+from ._spectral_coclustering import SpectralCoclustering, SpectralCoclusteringParams
 
 from ._kmeans import KMeans, k_means, kmeans_plusplus
 from ._mini_batch_kmeans import MiniBatchKMeans

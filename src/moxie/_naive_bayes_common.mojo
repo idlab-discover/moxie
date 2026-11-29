@@ -4,7 +4,9 @@ import numojo as nm
 from numax.core.libm import exp as _libm_exp, log as _libm_log
 from moxie.base import IncrementalClassifier, LogProbabilityPredictor
 from moxie.metadata_routing import (
-    FitScoreMetadataRequest, FitScoreMetadataRequestProvider, SampleWeightRequest,
+    ClassesRequest, ClassesUpdate, FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
+    PartialFitClassesRequestProvider, PartialFitMetadataRequestProvider,
+    SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie.warnings import FitWarning
 
@@ -17,20 +19,32 @@ trait NaiveBayesClassifier(IncrementalClassifier, LogProbabilityPredictor):
     pass
 
 
-trait NaiveBayesMetadataRequestProvider(FitScoreMetadataRequestProvider):
-    """Expose the incremental sample-weight request to a typed parent."""
+trait NaiveBayesMetadataRequestProvider(
+    FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider,
+    PartialFitClassesRequestProvider,
+):
+    """Expose fit and score weight requests and both incremental requests."""
 
-    def get_partial_fit_request(self) -> SampleWeightRequest:
-        ...
+    pass
 
 
 struct _NaiveBayesMetadata(Copyable, Movable):
     var fit_score: FitScoreMetadataRequest
     var partial_fit: SampleWeightRequest
+    var classes: ClassesRequest
 
     def __init__(out self):
         self.fit_score = FitScoreMetadataRequest(SampleWeightRequest(), SampleWeightRequest())
         self.partial_fit = SampleWeightRequest()
+        self.classes = ClassesRequest()
+
+    def set_partial_fit(
+        mut self, classes: ClassesUpdate, sample_weight: SampleWeightUpdate,
+    ) raises:
+        var class_request = self.classes.copy()
+        class_request.set(classes)
+        self.partial_fit.set(sample_weight)
+        self.classes = class_request^
 
 
 comptime _Matrix = List[List[Float64]]
@@ -84,20 +98,20 @@ def _weights(
     else:
         for _ in range(n):
             result.append(1.0)
+    var has_nonzero_weight = False
     for value in result:
-        if not isfinite(value) or value < 0:
-            raise Error("ValueError: weights must be finite and nonnegative")
-    if not isfinite(_sum(result)) or _sum(result) <= 0:
-        raise Error(
-            "ValueError: total sample weight must be positive and finite"
-        )
+        if not isfinite(value):
+            raise Error("ValueError: sample weights must be finite")
+        has_nonzero_weight = has_nonzero_weight or value != 0
+    if not has_nonzero_weight:
+        raise Error("ValueError: sample weights must contain a nonzero value")
     return result^
 
 
 def _scalar_weights(n: Int, sample_weight: Float64) raises -> List[Float64]:
-    """Broadcast a scalar; the existing batch validator checks the total."""
-    if not isfinite(sample_weight) or sample_weight <= 0:
-        raise Error("ValueError: scalar sample weight must be positive and finite")
+    """Broadcast a finite, nonzero sample weight."""
+    if not isfinite(sample_weight) or sample_weight == 0:
+        raise Error("ValueError: scalar sample weight must be finite and nonzero")
     return List[Float64](length=n, fill=sample_weight)
 
 

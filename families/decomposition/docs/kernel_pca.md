@@ -53,15 +53,16 @@ accepted (zero is invalid); kernels execute through their native owner's backend
 `model.fit(X).transform(X)` chains as in sklearn (docs/interfaces.md, fluent fit).
 
 Kernel operations are consumed from the current Moxie KernelRidge numerical owner;
-no kernel implementation is copied here. Runtime eigen and Cholesky operations
-use the existing mojo-linalg dependency, since Numax's static factorization API
-and Mojo 1.1 toolchain do not fit this Mojo 1.0 runtime-shape contract.
+no kernel implementation is copied here. The [shared runtime eigensolver](../../../shared/linalg/docs/linalg.md#runtime-symmetric-eigenpairs)
+uses Householder reduction and implicit-shift QL for dense, auto, and arpack.
+The inverse map uses mojo-linalg's Cholesky solver.
 
-The 59 differential cases cover five named kernels including sigmoid,
+The 60 differential cases cover five named kernels including sigmoid,
 precomputed input, all solver choices, default gamma, rank clipping, zero and
 repeated spectra, held-out transforms and inverse maps. A randomized polynomial
 case uses automatic power selection and non-default degree, coef0, and inverse
-regularization. Float64 tolerance is 2e-7 and Float32 8e-4 for bounded fixtures. Inverse
+regularization. The 750-row RBF gallery case checks the full retained
+embedding subspace and held-out inverse map. Float64 tolerance is 2e-7 and Float32 8e-4 for bounded fixtures. Inverse
 comparisons allow four times those tolerances for propagation through the solve.
 Positive nondegenerate eigenvector signs/order are compared directly. These
 checks establish the tested dense modes, not full sklearn compatibility or a

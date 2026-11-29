@@ -3,6 +3,7 @@
 """make_pipeline/make_union: typed constructors with sklearn's automatic step names."""
 from std.iter import downcast
 from std.reflection import reflect
+from numojo import NDArray
 from moxie._feature_metadata import EstimatorClassName
 from moxie.base import TransformerMixin, SupervisedEstimator, UnsupervisedEstimator, Predictor
 from moxie._pipeline_sequential import Pipeline, UnsupervisedPipeline
@@ -63,25 +64,32 @@ def make_pipeline[
     return UnsupervisedPipeline(transformer^, estimator^, transformer_name=names[0], estimator_name=names[1])
 
 
-def make_union[A: TransformerMixin & Deinitable, B: TransformerMixin & Deinitable, //, dtype: DType = DType.float64](
+def make_union[
+    A: TransformerMixin & Deinitable, B: TransformerMixin & Deinitable, //,
+    dtype: DType = DType.float64, target_type: Copyable & Deinitable = NDArray[dtype],
+](
     var first: A, var second: B, *, n_jobs: Optional[Int] = None, verbose: Bool = False,
     verbose_feature_names_out: Bool = True,
-) raises -> FeatureUnion[UnionPair[UnionStep[dtype, A], UnionStep[dtype, B]]]:
+) raises -> FeatureUnion[UnionPair[UnionStep[dtype, A], UnionStep[dtype, B]], target_type]:
     """Scikit-learn: make_union(*transformers, n_jobs=None, verbose=False, verbose_feature_names_out=True)."""
     var names = _name_estimators([_type_name[A](), _type_name[B]()])
-    return FeatureUnion(UnionPair(union_step[dtype](names[0], first^), union_step[dtype](names[1], second^)),
-                        n_jobs=n_jobs, verbose=verbose, verbose_feature_names_out=verbose_feature_names_out)
+    var branches = UnionPair(union_step[dtype](names[0], first^), union_step[dtype](names[1], second^))
+    return FeatureUnion[target_type=target_type](
+        branches^, n_jobs=n_jobs, verbose=verbose, verbose_feature_names_out=verbose_feature_names_out,
+    )
 
 
 def make_union[
     A: TransformerMixin & Deinitable, B: TransformerMixin & Deinitable, C: TransformerMixin & Deinitable, //,
-    dtype: DType = DType.float64,
+    dtype: DType = DType.float64, target_type: Copyable & Deinitable = NDArray[dtype],
 ](
     var first: A, var second: B, var third: C, *, n_jobs: Optional[Int] = None, verbose: Bool = False,
     verbose_feature_names_out: Bool = True,
-) raises -> FeatureUnion[UnionPair[UnionStep[dtype, A], UnionPair[UnionStep[dtype, B], UnionStep[dtype, C]]]]:
+) raises -> FeatureUnion[UnionPair[UnionStep[dtype, A], UnionPair[UnionStep[dtype, B], UnionStep[dtype, C]]], target_type]:
     """Three-transformer make_union; the nested pairs form one flat branch list."""
     var names = _name_estimators([_type_name[A](), _type_name[B](), _type_name[C]()])
     var tail = UnionPair(union_step[dtype](names[1], second^), union_step[dtype](names[2], third^))
-    return FeatureUnion(UnionPair(union_step[dtype](names[0], first^), tail^),
-                        n_jobs=n_jobs, verbose=verbose, verbose_feature_names_out=verbose_feature_names_out)
+    return FeatureUnion[target_type=target_type](
+        UnionPair(union_step[dtype](names[0], first^), tail^),
+        n_jobs=n_jobs, verbose=verbose, verbose_feature_names_out=verbose_feature_names_out,
+    )

@@ -104,16 +104,22 @@ the estimator's mean log-likelihood score. The negative-BIC adapter delegates
 input validation, fold generation, row selection, fitting and parameter
 application to the same shared adapter. It supplies a typed
 `SearchScorer` through `scoring`. The notebook compares fold scores, rankings
-and held-out scores after refitting.
+and held-out scores after refitting. To use an explicit splitter for one fit,
+pass `cv=KFold(n_splits=4)` to `search.fit(X, None, ...)`. The notebook checks
+that refitting with this splitter replaces the five-fold BIC results.
 
-The notebook also compares `make_pipeline(StandardScaler(), GaussianMixture(2,
-random_state=0))` with the equivalent pinned scikit-learn Pipeline. It checks
-held-out labels, component probabilities and log likelihoods through
-`predict`, `predict_proba`, `score_samples` and `score`. Use
-`clone(pipe)` for an unfitted copy and update the nested estimator
-record through `pipe.get_params()` and `pipe.set_params(params)`. Both mixtures
-expose their existing training labels through the shared `FitPredictor` trait,
-so `pipe.fit_predict(X)` can fit the updated pipeline and return its labels.
+The notebook compares `make_pipeline(StandardScaler(), mixture)` with the
+equivalent pinned scikit-learn pipelines for both Gaussian and Bayesian
+mixtures in Float32 and Float64. It checks held-out labels, component
+probabilities and log likelihoods through `predict`, `predict_proba`,
+`score_samples` and `score`. With Float32 inputs, Moxie's Bayesian mixture
+returns Float32 probabilities and per-sample log likelihoods. The pinned
+reference returns Float64 for those arrays. Both Moxie mixtures return a
+Float64 mean log likelihood from `score`. Use
+`clone(pipe)` for an unfitted copy and update the nested estimator record
+through `pipe.get_params()` and `pipe.set_params(params)`. Both mixtures expose
+their training labels through the shared `FitPredictor` trait, so
+`pipe.fit_predict(X)` can fit the updated pipeline and return its labels.
 
 Benchmark tooling remains at `tests/mixture/{gaussian,bayesian}/benchmark.py`;
 run with `pixi run python` after building. It writes under `benchmarks/mixture/`.

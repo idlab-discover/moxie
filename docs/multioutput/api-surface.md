@@ -88,16 +88,27 @@ Subsequent calls update components in place, so a failing call can leave
 some components updated. When multiple parallel tasks fail, the wrapper
 reports the error from the lowest target-column index.
 
+`MultiOutputRegressor.partial_fit(X, Y, sample_weight=weights)` requires a
+`WeightedIncrementalRegressor` component such as `MLPRegressor`.
 `MultiOutputClassifier.partial_fit(X, Y, classes=classes, sample_weight=weights)`
-is available when the component implements `WeightedIncrementalClassifier`,
-as `GaussianNB` does. Pass a rank-one Float64 NDArray with one finite weight
-per sample. The wrapper shares those weights across outputs and converts the
-vector once per batch for components expecting a Float32 NDArray or
-`List[Float64]`. The component validates its own weight domain. Named
-`ColumnTable` input follows the same feature-name rules as unweighted updates.
-When the first batch is named, the wrapper retains its names across later updates.
-Later calls can omit either keyword. The direct weight keyword forwards weights
-without consulting metadata requests.
+requires a `WeightedIncrementalClassifier` component such as `GaussianNB`.
+Pass a rank-one Float64 NDArray with one finite weight per sample. The wrapper
+shares the vector across outputs and converts it once per batch for Float32
+components. Classifier components can also expect `List[Float64]`. Each
+component validates its own weight domain. Named `ColumnTable` input follows
+the same feature-name rules as unweighted updates. Later calls can omit
+`sample_weight` and, for classifiers, `classes`. The direct weight keyword
+forwards weights without consulting metadata requests.
+
+With a component that also implements `PartialFitMetadataRequestProvider`,
+`MultiOutputClassifier.partial_fit(X, Y, classes=classes, metadata=weights_by_name)`
+accepts a `Dict[String, NDArray[DType.float64]]` for both arrays and named
+tables. The wrapper reads the configured component's partial-fit request on
+each call. `True` consumes `"sample_weight"`, and a string consumes its alias.
+An empty map uses the unweighted update. A lone `"sample_weight"` with an unset
+request raises `UnsetMetadataPassedError`. Declined, unrequested, and extra
+keys raise a Mojo error before any component updates. This overload explicitly
+selects routing in Mojo. Pass class declarations separately with `classes=`.
 
 `fit(X, Y, sample_weight=weights)` requires a component with weighted-fit support.
 

@@ -1,7 +1,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie import clone
-from moxie.impute import StringMatrix, StringSimpleImputer
+from moxie.impute import MixedStringSimpleImputer, StringMatrix, StringSimpleImputer
 
 
 def data() raises -> StringMatrix:
@@ -137,6 +137,46 @@ def sentinels_and_empty() raises:
             _ = invalid.fit(X)
 
 
+def mixed_output() raises:
+    var X = data()
+    var model = MixedStringSimpleImputer(
+        strategy="most_frequent", keep_empty_features=True, add_indicator=True, copy=False
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(X)
+    var fitted = model.fit_transform(X)
+    assert_equal(fitted.shape[1], 6)
+    assert_equal(model.statistics_[0].value()[String], "a")
+    assert_true(model.statistics_[2].value().isa[Int]())
+    assert_equal(model.statistics_[2].value()[Int], 0)
+    assert_equal(fitted.values.get(0, 2).value()[Int], 0)
+    assert_false(Bool(X.get(0, 2)))
+    assert_true(fitted.indicators.unsafe_get(2))
+    assert_equal(len(model.fit_warnings), 0)
+
+    var query = StringMatrix(["a", "b", "0", "a", "b", None], 2, 3)
+    var output = model.transform(query)
+    assert_true(output.values.get(0, 2).value().isa[String]())
+    assert_equal(output.values.get(0, 2).value()[String], "0")
+    assert_equal(output.values.get(1, 2).value()[Int], 0)
+    assert_false(output.indicators.unsafe_get(2))
+    assert_true(output.indicators.unsafe_get(5))
+    assert_equal(model.get_feature_names_out()[5], "missingindicator_x2")
+
+    var copied = model.copy()
+    assert_equal(copied.transform(query).values.get(1, 2).value()[Int], 0)
+    var unfitted = clone(model)
+    assert_false(unfitted.__sklearn_is_fitted__())
+    assert_true(unfitted.get_params().keep_empty_features)
+
+    _ = model.fit(query)
+    assert_equal(model.statistics_[2].value()[String], "0")
+    assert_equal(model.transform(query).values.get(1, 2).value()[String], "0")
+    _ = model.set_params(strategy="constant", fill_value="filled")
+    assert_false(model.__sklearn_is_fitted__())
+    assert_equal(model.fit_transform(X).values.get(1, 2).value()[String], "filled")
+
+
 def dropped_feature_warnings() raises:
     var X = StringMatrix([String("NA"), String("red"), String("NA")], 1, 3)
     var model = StringSimpleImputer(strategy="most_frequent", missing_values=String("NA"))
@@ -175,5 +215,6 @@ def main() raises:
     storage()
     strategies()
     sentinels_and_empty()
+    mixed_output()
     dropped_feature_warnings()
     print("PASS: StringSimpleImputer storage, strategies, missingness, lifecycle and limits")

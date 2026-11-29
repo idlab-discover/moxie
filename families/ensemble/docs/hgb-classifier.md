@@ -42,7 +42,12 @@ Early stopping defaults to `"loss"`, the negative training objective
 computed from raw margins. The optional string
 `scoring` accepts `"accuracy"`, `"balanced_accuracy"`, `"neg_log_loss"`,
 and `"neg_brier_score"`. Set `scoring=None` for the classifier's default
-accuracy score. Each metric uses the supplied training and validation weights.
+accuracy score. For `"precision"`, `"recall"`, and `"f1"`, the positive
+label is the numeric value 1. A binary or single-class model must include
+that label among its fitted classes. Add `_macro`, `_micro`, or `_weighted`
+to score binary or multiclass targets, including strings. The `_samples` variants
+raise because sample averaging requires multilabel targets. Each metric uses
+the supplied training and validation weights.
 The probability scorers use `predict_proba`. Log loss clips probabilities at
 Float64 epsilon, and Brier scoring uses the binary half-scale convention.
 Log-loss scoring and multiclass Brier scoring require every fitted class to
@@ -52,6 +57,17 @@ label, Brier scoring infers the positive label from that value. A one-class
 model uses its first probability column as the positive response. Binary
 Brier scoring with string labels raises because the scorer requires an
 explicit positive label for strings.
+
+The ranking scorers `"roc_auc"` and `"average_precision"` read decision
+margins. Binary average precision uses the numeric label 1 and reverses
+the margins when that label sorts first. Multiclass average precision
+uses macro averaging. Plain ROC AUC supports binary classification.
+Use `"roc_auc_ovr"` or `"roc_auc_ovo"` for multiclass probabilities with
+macro averaging. Append `_weighted` to weight by class prevalence for
+one-vs-rest or pair prevalence for one-vs-one.
+Multiclass one-vs-one ROC AUC requires unweighted scoring data. Multiclass
+ranking requires every fitted class in each scored split. Binary ROC AUC
+records NaN when only one target class is observed.
 
 The classifier uses a seeded, stratified sample of 10,000 rows to calculate
 training scores when the training split exceeds that size. Loss scoring uses
@@ -68,8 +84,8 @@ stopping disabled records empty histories.
 `get_params()` returns a typed copy. Pass the edited record to `set_params()`
 before refitting. Configuration updates and failed fits preserve the current
 fitted model. `moxie.base.clone` makes an unfitted estimator. Learned counters
-start at zero. Verbose fits emit native progress lines. Numeric tables
-provide [feature names and categorical selection by name](hgb-categorical.md).
+start at zero. Verbose fits emit native progress lines. Named tables support
+[stored categorical columns and feature names](hgb-categorical.md).
 Additional early-stopping scorers remain open.
 
 Set `warm_start=True`, increase `max_iter` through the parameter record, and
@@ -99,8 +115,12 @@ use absolute and relative tolerances of 1e-12 for reduction and math rounding.
 
 The classifier reuses the family grower, classification loss and row gather,
 the model-selection stratified splitter and its class quota calculation, and
-the accuracy and balanced accuracy metrics. Scoring reads the raw margins for
-selected rows directly to avoid copying the entire margin matrix for a subset.
+the native classification metrics. Label scorers use the encoded classes.
+Binary precision, recall, and F1 resolve the numeric positive label before
+scoring, as does binary average precision. Ranking delegates tie handling,
+sample weights, and averaging to the shared ranking metrics. Ranking and
+probability scorers borrow the raw margins for full splits and gather only
+the selected rows for the 10,000-row subsample.
 Numax's tensor argmax requires separate tensor storage. The leaf partition update
 writes into a strided NuMojo margin column. The loss fills column-major
 derivative spans so the same grower can consume a class
@@ -109,8 +129,8 @@ leaf partitions. NuMojo's eager gather and arithmetic on a materialized column
 would copy the input or allocate an intermediate per tree. Traversal, class
 selection and margin updates operate directly on the existing storage.
 Probability scoring reuses the classifier's probability conversion on the
-scored rows. It gathers raw margins only for the 10,000-row subsample when
-one is needed, then reduces per-row scores with the existing weighted mean.
+scored rows. Log loss and Brier scoring reduce per-row scores with the
+existing weighted mean.
 Log-loss clipping and the Numax Float64 logarithm operate on one probability
 per row. Brier scoring compares each probability to the corresponding target
 indicator as it accumulates the row score.

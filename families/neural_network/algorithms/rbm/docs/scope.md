@@ -23,6 +23,14 @@ The kernel comparison checks both functions on logits from −500 to 500 with
 relative tolerance `2e-14` and zero absolute tolerance to catch loss of
 precision in small positive probabilities and small-magnitude free energies.
 
+Packed rows use SIMD for the conditional sigmoid, Bernoulli comparisons and
+parameter updates. The sigmoid applies Numax `core.libm.exp` to the negative
+absolute logit to preserve small probabilities and avoid exponential overflow.
+Numax `special.activations.sigmoid` uses `exp(-x)`, which can overflow for
+negative logits with a representable positive probability. Non-unit bias
+strides use scalar indexing. Sampling reuses its temporary probability array
+and draws Float64 uniforms in logical row order from the supplied RNG.
+
 CSR/CSC/LIL and all sparse branches are deferred by the session dense-only
 policy. Reference sklearn/neural_network/_rbm.py accepts CSR in fit, partial_fit,
 transform and score_samples. Native methods accept dense NDArray only; no sparse

@@ -41,8 +41,17 @@ def main() raises:
     assert_false(Bool(copied.feature_names_in_))
     var raw = ColumnTransformer(ColumnEntry("a", "passthrough", [0]))
     _ = raw.fit(table)
-    _ = raw.fit(X)
+    var labeled = raw.fit_transform_table(X)
     assert_false(Bool(raw.feature_names_in_))
+    assert_equal(labeled.schema().names[0], "a__x0")
+    assert_equal(labeled.values().unsafe_get(0), Float64(99))
+    assert_equal(raw.transform_table(X).schema().names, labeled.schema().names)
+    raw.set_transformer[NoTransformer[]]("a", "drop")
+    var empty = raw.fit_transform_table(X)
+    assert_equal(empty.rows(), 3)
+    assert_equal(empty.values().shape[1], 0)
+    assert_equal(len(empty.schema().names), 0)
+    assert_equal(raw.transform_table(X).rows(), 3)
     var floating: List[String] = ["floating"]
     var float32: List[String] = ["float32"]
     var selector = make_column_selector(dtype_include=floating.copy())
@@ -57,7 +66,9 @@ def main() raises:
     assert_equal(selected.fit_transform(table).shape[1], 3)
     var first: List[String] = ["age"]
     var named = ColumnTransformer(ColumnEntry("first", "passthrough", first.copy()), remainder="passthrough")
-    _ = named.fit(table)
+    var with_remainder = named.fit_transform_table(table)
+    var remainder_names: List[String] = ["first__age", "remainder__income", "remainder__unused"]
+    assert_equal(with_remainder.schema().names, remainder_names)
     assert_equal(named.transformers_()[1].columns.names[0], "income")
     with assert_raises():
         _ = named.transform(unseen)
@@ -76,7 +87,9 @@ def main() raises:
     var f32 = zeros[DType.float32](Shape(2, 3))
     var t32 = ColumnTable(f32, names)
     var m32 = ColumnTransformer(ColumnEntry[NoTransformer[DType.float32], DType.float32]("all", "passthrough", make_column_selector(dtype_include=float32.copy())))
-    assert_equal(m32.fit_transform(t32).shape[1], 3)
+    var labeled32 = m32.fit_transform_table(t32)
+    assert_equal(labeled32.values().shape[1], 3)
+    assert_equal(labeled32.schema().dtypes[0], "float32")
     var wide = zeros[DType.float64](Shape(2))
     wide.unsafe_set(0, 1.0000000000000002)
     wide.unsafe_set(1, 3.5)

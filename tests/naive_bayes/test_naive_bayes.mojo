@@ -316,9 +316,9 @@ def test_validation() raises:
     var empty = List[List[Float64]]()
     with assert_raises():
         _ = model.fit(empty, y)
-    var negative_weights: List[Float64] = [-1.0, 2.0]
+    var invalid_weights: List[Float64] = [Float64("inf"), 2.0]
     with assert_raises():
-        _ = model.fit(X, y, sample_weight=negative_weights)
+        _ = model.fit(X, y, sample_weight=invalid_weights)
     var zeros: List[Float64] = [0.0, 0.0]
     with assert_raises():
         _ = model.fit(X, y, sample_weight=zeros)

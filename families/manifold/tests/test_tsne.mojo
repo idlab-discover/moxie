@@ -316,12 +316,22 @@ def weighted_hamming_contract[dtype: DType]() raises:
     with assert_raises(contains="metric_params do not match"):
         params.metric_params = extra^
         _ = model.set_params(params).fit(X)
-    params.method = "barnes_hut"
-    params.metric_params = options^
-    with assert_raises(contains="metric_params do not match"):
-        _ = model.set_params(params).fit(X)
     for i in range(hamming.size):
         assert_equal(model.embedding_.value().unsafe_get(i), hamming.unsafe_get(i))
+
+    params.method = "barnes_hut"
+    params.metric_params = options^
+    var embedding = model.set_params(params).fit_transform(X)
+    var fitted_kl = model.kl_divergence_
+    var barnes_hut_clone = clone(model)
+    assert_false(barnes_hut_clone.__sklearn_is_fitted__())
+    var repeated = barnes_hut_clone.fit_transform(X)
+    for i in range(embedding.size):
+        assert_equal(embedding.unsafe_get(i), repeated.unsafe_get(i))
+    params.metric_params = TSNEMetricParams[dtype](w=zeros[dtype](Shape(3)))
+    with assert_raises(contains="finite positive sum"):
+        _ = model.set_params(params).fit(X)
+    assert_equal(model.kl_divergence_, fitted_kl)
 
 
 def weighted_ratio_contract[dtype: DType]() raises:

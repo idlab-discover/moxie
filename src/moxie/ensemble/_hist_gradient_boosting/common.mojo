@@ -3,12 +3,13 @@
 """Fit utilities for dense histogram boosting estimators."""
 
 from std.builtin.sort import sort
+from std.collections import Set
 from std.math import isfinite, isnan, nan
 from std.utils import Variant
 
 from numojo import NDArray, Shape
 
-from moxie._categorical import NumericCategories
+from moxie._categorical import CategoricalColumn, CategoryDomain, NumericCategories, StringCategories
 from moxie._random import check_random_state
 from moxie.compose._table import ColumnSchema, ColumnTable
 
@@ -48,47 +49,140 @@ def _categorical_mask(
             if not schema:
                 raise Error("ValueError: categorical feature names require named training data")
             mask[schema.value().index(name)] = True
-    elif selection.isa[String]() and selection[String] != "from_dtype":
-        raise Error("ValueError: categorical_features string must be from_dtype")
+    elif selection.isa[String]():
+        if selection[String] != "from_dtype":
+            raise Error("ValueError: categorical_features string must be from_dtype")
+        if schema:
+            for feature in range(n_features):
+                mask[feature] = schema.value().dtypes[feature] == "category"
     return mask^
 
 
-def _named_values[dtype: DType](
-    X: ColumnTable[dtype], fitted_names: Optional[List[String]], categorical: Bool,
-) raises -> NDArray[dtype]:
-    if fitted_names:
-        var schema = X.schema()
-        ref names = fitted_names.value()
-        if schema.names != names:
-            if not categorical:
-                raise Error("ValueError: feature names must match the names and order used during fit")
-            # Categorical preprocessing selects every fitted column by name.
-            var indices = List[Int](capacity=len(names))
-            for name in names:
-                indices.append(schema.index(name))
-            return X._select_numeric(indices, False)
-    return X._numeric_input()
+@fieldwise_init
+struct _NumericInputDomain(Copyable, Movable):
+    var values: NumericCategories[DType.float64]
+
+
+comptime _FittedDomain = Variant[
+    _NumericInputDomain, StringCategories, NumericCategories[DType.bool], NumericCategories[DType.int64],
+    NumericCategories[DType.float32], NumericCategories[DType.float64],
+]
+comptime _stored_dtypes = (DType.bool, DType.int64, DType.float32, DType.float64)
+
+
+def _observed_codes[Domain: CategoryDomain](
+    column: CategoricalColumn[Domain], max_bins: Int,
+) raises -> List[Int]:
+    var seen = Set[Int]()
+    var codes = column.codes()
+    for row in range(codes.size):
+        var code = Int(codes.unsafe_get(row))
+        if code >= 0:
+            seen.add(code)
+            if len(seen) > max_bins:
+                raise Error("ValueError: categorical cardinality exceeds max_bins")
+    var result = List[Int](capacity=len(seen))
+    for code in seen:
+        result.append(code)
+    sort(Span(result))
+    return result^
+
+
+def _fit_stored[dtype: DType](
+    X: ColumnTable[dtype], feature: Int, kind: String, max_bins: Int,
+) raises -> _FittedDomain:
+    var indices: List[Int] = [feature]
+    if kind == "string" or X.has_categorical_domain[StringCategories](feature):
+        var columns = X._string_categories(indices)
+        var domain = columns[0].domain()
+        var values = List[String]()
+        for code in _observed_codes(columns[0], max_bins):
+            values.append(domain.get(code))
+        sort(Span(values))
+        return _FittedDomain(StringCategories(values))
+    comptime for i in range(len(_stored_dtypes)):
+        comptime category_dtype = _stored_dtypes[i]
+        comptime Domain = NumericCategories[category_dtype]
+        if X.has_categorical_domain[Domain](feature):
+            var columns = X.categorical_columns[Domain](indices)
+            var domain = columns[0].domain()
+            var observed = _observed_codes(columns[0], max_bins)
+            var values = NDArray[category_dtype](Shape(len(observed)))
+            for j in range(len(observed)):
+                values.unsafe_set(j, domain.get(observed[j]))
+            return _FittedDomain(Domain(values))
+    raise Error("TypeError: unsupported categorical domain")
+
+
+def _write_stored[Domain: CategoryDomain, dtype: DType](
+    column: CategoricalColumn[Domain], fitted: Domain,
+    mut output: NDArray[dtype], offset: Int,
+) raises:
+    var domain = column.domain()
+    var mapping = List[Int](capacity=domain.size())
+    for code in range(domain.size()):
+        mapping.append(fitted.find(domain.get(code)))
+    var codes = column.codes()
+    for row in range(codes.size):
+        var code = Int(codes.unsafe_get(row))
+        var mapped = mapping[code] if code >= 0 else -1
+        output.unsafe_set(offset + row, Scalar[dtype](mapped) if mapped >= 0 else nan[dtype]())
+
+
+def _same_domain[Domain: CategoryDomain](current: Domain, fitted: Domain) raises -> Bool:
+    if current.size() != fitted.size():
+        return False
+    for i in range(current.size()):
+        if current.get(i) != fitted.get(i):
+            return False
+    return True
 
 
 struct _CategoryEncoder(Copyable, Movable):
     """Maps input columns to the reference's categorical-first layout."""
 
     var _columns: List[Int]
-    var _domains: List[NumericCategories[DType.float64]]
+    var _domains: List[_FittedDomain]
+    var _requires_table: Bool
 
     def __init__[dtype: DType](
         out self, X: NDArray[dtype], mask: List[Bool], max_bins: Int
     ) raises:
-        self._columns = List[Int]()
-        self._domains = List[NumericCategories[DType.float64]]()
+        self._columns = Self._ordered_columns(mask)
+        self._domains = List[_FittedDomain]()
+        self._requires_table = False
         for feature in range(len(mask)):
             if mask[feature]:
-                self._columns.append(feature)
-                self._domains.append(Self._fit_column(X, feature, max_bins))
-        if self._domains:
+                self._domains.append(_NumericInputDomain(Self._fit_column(X, feature, max_bins)))
+
+    def __init__[dtype: DType](
+        out self, X: ColumnTable[dtype], schema: ColumnSchema, mask: List[Bool], max_bins: Int,
+    ) raises:
+        self._columns = Self._ordered_columns(mask)
+        self._domains = List[_FittedDomain]()
+        self._requires_table = False
+        for feature in range(len(mask)):
+            if not mask[feature]:
+                continue
+            var kind = schema.dtypes[feature]
+            if kind == "category" or kind == "string":
+                self._domains.append(_fit_stored(X, feature, kind, max_bins))
+                self._requires_table = True
+            else:
+                var values = X._select_numeric([feature], False)
+                self._domains.append(_NumericInputDomain(Self._fit_column(values, 0, max_bins)))
+
+    @staticmethod
+    def _ordered_columns(mask: List[Bool]) -> List[Int]:
+        var columns = List[Int]()
+        for feature in range(len(mask)):
+            if mask[feature]:
+                columns.append(feature)
+        if columns:
             for feature in range(len(mask)):
                 if not mask[feature]:
-                    self._columns.append(feature)
+                    columns.append(feature)
+        return columns^
 
     @staticmethod
     def _fit_column[dtype: DType](
@@ -118,6 +212,8 @@ struct _CategoryEncoder(Copyable, Movable):
         return NumericCategories[DType.float64](ordered)
 
     def transform[dtype: DType](self, X: NDArray[dtype]) raises -> NDArray[dtype]:
+        if self._requires_table:
+            raise Error("TypeError: fitted categorical columns require a ColumnTable")
         if not self._domains:
             return X.view_with_layout(X.shape, X.strides, X.offset)
         var encoded = NDArray[dtype](Shape(X.shape[0], X.shape[1]), order="F")
@@ -127,12 +223,70 @@ struct _CategoryEncoder(Copyable, Movable):
             for row in range(X.shape[0]):
                 var value = X.unsafe_get(row * X.strides[0] + input_offset)
                 if col < len(self._domains):
-                    if not isfinite(value) and not isnan(value):
-                        raise Error("ValueError: categorical features must be finite or NaN")
-                    var index = self._domains[col].find(Float64(value))
-                    value = Scalar[dtype](index) if index >= 0 else nan[dtype]()
+                    value = self._encode_numeric(col, value)
                 encoded.unsafe_set(output_offset + row, value)
         return encoded^
+
+    def transform[dtype: DType](
+        self, X: ColumnTable[dtype], names: Optional[List[String]],
+    ) raises -> NDArray[dtype]:
+        var schema = X.schema()
+        if not self._domains:
+            if names and names.value() != schema.names:
+                raise Error("ValueError: feature names must match the names and order used during fit")
+            return X._numeric_input()
+        var indices = self._columns.copy()
+        if names and names.value() != schema.names:
+            for col in range(len(indices)):
+                indices[col] = schema.index(names.value()[self._columns[col]])
+        elif len(schema.names) != len(indices):
+            raise Error("ValueError: feature count must match training")
+
+        var rows = X.rows()
+        var output = NDArray[dtype](Shape(rows, len(indices)), order="F")
+        for col in range(len(self._domains)):
+            var index = indices[col]
+            var offset = col * rows
+            ref domain = self._domains[col]
+            if domain.isa[_NumericInputDomain]():
+                var values = X._select_numeric([index], True)
+                for row in range(rows):
+                    output.unsafe_set(offset + row, self._encode_numeric(col, values.unsafe_get(row)))
+            elif domain.isa[StringCategories]():
+                var columns = X._string_categories([index])
+                _write_stored(columns[0], domain[StringCategories], output, offset)
+            else:
+                comptime for i in range(len(_stored_dtypes)):
+                    comptime Domain = NumericCategories[_stored_dtypes[i]]
+                    if domain.isa[Domain]():
+                        var columns = X._numeric_categories[_stored_dtypes[i]]([index])
+                        _write_stored(columns[0], domain[Domain], output, offset)
+        if len(indices) > len(self._domains):
+            var numeric_indices = List[Int](capacity=len(indices) - len(self._domains))
+            for col in range(len(self._domains), len(indices)):
+                numeric_indices.append(indices[col])
+            var numeric = X._select_numeric(numeric_indices, False)
+            for col in range(numeric.shape[1]):
+                var offset = (col + len(self._domains)) * rows
+                for row in range(rows):
+                    output.unsafe_set(offset + row, numeric.unsafe_get(row * numeric.strides[0] + col))
+        return output^
+
+    def _encode_numeric[dtype: DType](self, col: Int, value: Scalar[dtype]) raises -> Scalar[dtype]:
+        if not isfinite(value) and not isnan(value):
+            raise Error("ValueError: categorical features must be finite or NaN")
+        var index = self._domains[col][_NumericInputDomain].values.find(Float64(value))
+        return Scalar[dtype](index) if index >= 0 else nan[dtype]()
+
+    def _domain_size(self, col: Int) -> Int:
+        ref domain = self._domains[col]
+        if domain.isa[StringCategories]():
+            return domain[StringCategories].size()
+        comptime for i in range(len(_stored_dtypes)):
+            comptime Domain = NumericCategories[_stored_dtypes[i]]
+            if domain.isa[Domain]():
+                return domain[Domain].size()
+        return domain[_NumericInputDomain].values.size()
 
     def categorical_mask(self) -> Optional[List[Bool]]:
         if not self._domains:
@@ -147,8 +301,9 @@ struct _CategoryEncoder(Copyable, Movable):
             return None
         var categories = _Categories(length=len(self._columns), fill=None)
         for col in range(len(self._domains)):
-            var codes = List[Float64](capacity=self._domains[col].size())
-            for code in range(self._domains[col].size()):
+            var size = self._domain_size(col)
+            var codes = List[Float64](capacity=size)
+            for code in range(size):
                 codes.append(Float64(code))
             categories[col] = codes^
         return categories^
@@ -172,13 +327,25 @@ struct _CategoryEncoder(Copyable, Movable):
         if self._columns != prior._columns or len(self._domains) != len(prior._domains):
             raise Error("ValueError: warm start requires the fitted categorical columns")
         for col in range(len(self._domains)):
-            ref current = self._domains[col]
-            ref fitted = prior._domains[col]
-            if current.size() != fitted.size():
+            if not self._same_fitted_domain(prior, col):
                 raise Error("ValueError: warm start requires the fitted category domains")
-            for i in range(current.size()):
-                if current.get(i) != fitted.get(i):
-                    raise Error("ValueError: warm start requires the fitted category domains")
+
+    def _same_fitted_domain(self, prior: Self, col: Int) raises -> Bool:
+        ref current = self._domains[col]
+        ref fitted = prior._domains[col]
+        if current.isa[_NumericInputDomain]():
+            return fitted.isa[_NumericInputDomain]() and _same_domain(
+                current[_NumericInputDomain].values, fitted[_NumericInputDomain].values,
+            )
+        if current.isa[StringCategories]():
+            return fitted.isa[StringCategories]() and _same_domain(
+                current[StringCategories], fitted[StringCategories],
+            )
+        comptime for i in range(len(_stored_dtypes)):
+            comptime Domain = NumericCategories[_stored_dtypes[i]]
+            if current.isa[Domain]():
+                return fitted.isa[Domain]() and _same_domain(current[Domain], fitted[Domain])
+        return False
 
 
 

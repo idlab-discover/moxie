@@ -60,6 +60,12 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
     var scorers: List[Optional[String]] = [
         String("loss"), None, String("accuracy"), String("balanced_accuracy"),
         String("neg_log_loss"), String("neg_brier_score"),
+        String("f1"), String("f1_macro"), String("f1_micro"), String("f1_weighted"),
+        String("precision"), String("precision_macro"), String("precision_micro"),
+        String("precision_weighted"), String("recall"), String("recall_macro"),
+        String("recall_micro"), String("recall_weighted"),
+        String("roc_auc"), String("roc_auc_ovr"), String("roc_auc_ovr_weighted"),
+        String("roc_auc_ovo"), String("roc_auc_ovo_weighted"), String("average_precision"),
     ]
     params.scoring = scorers[scoring].copy()
     if categories:

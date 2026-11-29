@@ -8,6 +8,7 @@ from moxie.linear_model._coordinate_descent import ElasticNetParams
 from moxie.linear_model._coordinate_descent import Lasso
 from moxie.linear_model._coordinate_descent import LassoParams
 from moxie.linear_model._base import LinearClassifier
+from moxie.linear_model._least_angle import LeastAnglePathResult, lars_path_gram
 from moxie.linear_model._least_squares import LinearRegression
 from moxie.linear_model._least_squares import LinearRegressionParams
 from moxie.linear_model._base import LinearRegressor
@@ -16,7 +17,16 @@ from moxie.linear_model._base import OnlineLinearRegressor
 from moxie.linear_model._base import ProbabilisticLinearClassifier
 from moxie.linear_model._logistic import LogisticRegression
 from moxie.linear_model._logistic import LogisticRegressionParams
-from moxie.linear_model._omp import OMPGramResult, orthogonal_mp_gram
+from moxie.linear_model._omp import OMPGramResult, orthogonal_mp, orthogonal_mp_gram
+from moxie.linear_model._omp_cv import (
+    OMPCV,
+    OrthogonalMatchingPursuitCV,
+    OrthogonalMatchingPursuitCVParams,
+)
+from moxie.linear_model._omp_estimator import (
+    OrthogonalMatchingPursuit,
+    OrthogonalMatchingPursuitParams,
+)
 from moxie.linear_model._ridge import Ridge
 from moxie.linear_model._ridge import RidgeClassifier
 from moxie.linear_model._ridge import RidgeClassifierParams

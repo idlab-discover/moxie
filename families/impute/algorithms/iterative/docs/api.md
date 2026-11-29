@@ -237,6 +237,12 @@ before forwarding the dictionary.
 requests. `get_metadata_routing()` still returns an owned optional snapshot
 for a leaf request. The current BayesianRidge has no fit request provider.
 
+A supervised Pipeline can use an IterativeImputer with a routing-capable
+regressor as its prefix. Pass the dictionary to `Pipeline.fit(X, y, metadata=...)`.
+The Pipeline validates the keys for the imputer's regressor and the remaining
+steps together. The imputer routes its own keys and ignores other steps'
+keys. This uses the shared `FitTransformWeightRouter` contract.
+
 As in the pinned reference, the full value is forwarded unchanged for every
 feature and round, even when individual regressors train on fewer rows.
 Regressors that require one weight per training row therefore reject a

@@ -238,10 +238,68 @@ def check_nested() raises:
     assert_false(unset.__sklearn_is_fitted__())
 
 
+def check_parent[nested: Bool]() raises:
+    comptime Array = nm.NDArray[DType.float64]
+    comptime Leaf = RecordingRegressor[DType.float64, False]
+    comptime Regressor = Pipeline[StandardScaler[], Leaf] if nested else Leaf
+    var X = nm.array[DType.float64]([1, 1, 10, -99, 3, 1, 5, 1], [4, 2])
+    var y = nm.zeros[DType.float64](nm.Shape(4))
+    var training_weights = nm.array[DType.float64]([5, 1, 1, 8], [4])
+    var outer_weights = nm.array[DType.float64]([10, 1, 1, 20], [4])
+    var request = SampleWeightRequest()
+    request.set("training_weights")
+    var regressor: Regressor
+    var metadata: Dict[String, Array] = {
+        "training_weights": training_weights.view(), "outer_weights": outer_weights.view(),
+    }
+    comptime if nested:
+        var scaler = StandardScaler()
+        _ = scaler.set_fit_request(sample_weight="scaling_weights")
+        regressor = rebind_var[Regressor](make_pipeline(scaler^, Leaf(request)))
+        metadata["scaling_weights"] = nm.array[DType.float64]([1, 1, 2], [3])
+    else:
+        regressor = rebind_var[Regressor](Leaf(request))
+    var imputer = IterativeImputer[DType.float64, Regressor](
+        regressor^, max_iter=2, tol=0, skip_complete=True, random_state=0,
+        missing_values=MissingValue[DType.float64](-99),
+    )
+    request.set("outer_weights")
+    comptime Outer = Pipeline[IterativeImputer[DType.float64, Regressor], Leaf]
+    var model = Outer(imputer^, Leaf(request))
+
+    var invalid = metadata.copy()
+    invalid["extra"] = outer_weights.view()
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = model.fit(X, y, metadata=rebind[Dict[String, Outer.FitMetadataWeight]](invalid))
+    assert_false(model.transformer.__sklearn_is_fitted__())
+    assert_false(model.estimator.__sklearn_is_fitted__())
+
+    _ = model.fit(X, y, metadata=rebind[Dict[String, Outer.FitMetadataWeight]](metadata))
+    var replay = model.transformer.transform(X)
+    var predictions = model.predict(X)
+    assert_equal(replay.unsafe_get(3), 13)
+    assert_equal(model.estimator.weight_rows, 4)
+    assert_equal(predictions.unsafe_get(0), 30)
+    for i in range(replay.size):
+        print(replay.unsafe_get(i))
+    for i in range(predictions.size):
+        print(predictions.unsafe_get(i))
+    comptime if nested:
+        ref estimator = rebind[Pipeline[StandardScaler[], Leaf]](model.transformer.imputation_sequence_[0].estimator)
+        print(estimator.transformer.mean_.value().unsafe_get(0))
+
+    var terminal_only = {"outer_weights": outer_weights.view()}
+    _ = model.fit(X, y, metadata=rebind[Dict[String, Outer.FitMetadataWeight]](terminal_only))
+    assert_equal(model.transformer.transform(X).unsafe_get(3), -1)
+    assert_equal(model.predict(X).unsafe_get(0), 30)
+
+
 def main() raises:
     check[DType.float32, False]()
     check[DType.float64, True]()
     check_nested()
+    check_parent[False]()
+    check_parent[True]()
     var model = IterativeImputer(max_iter=0)
     assert_false(Bool(model.get_metadata_routing()))
     var X = nm.ones[DType.float64](nm.Shape(2, 2))

@@ -23,7 +23,6 @@ from moxie._pipeline import (
     _validate_copy_metadata,
 )
 from moxie._pipeline_sequential import (
-    _FitTransformWeightRouter,
     _OptionalStepFitWeight,
     _append_optional_step_weight_requests,
     _RoutesOptionalFitWeight,
@@ -40,7 +39,7 @@ from moxie.base import (
     WeightedFitTransformer,
     clone,
 )
-from moxie.metadata_routing import SampleWeightRequest
+from moxie.metadata_routing import FitTransformWeightRouter, SampleWeightRequest
 from moxie.utils.validation import check_is_fitted
 from moxie.compose._base import ColumnComposer, NamedColumnTransformers
 from moxie.compose._plumbing import (
@@ -1284,7 +1283,7 @@ comptime _CONSTRUCTOR_PARAMS: List[String] = [
 struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dtype]](
     ColumnComposer, Copyable, NativeFeatureNamesOut, InputFeatureCount,
     LabeledTransformer, NamedColumnTransformers, ConfigurableTransformOutput,
-    _ProjectionCopyRoutingPipeline, _FitTransformWeightRouter,
+    _ProjectionCopyRoutingPipeline, FitTransformWeightRouter,
 ):
     """Applies transformers to columns of a dense array and concatenates the results.
 
@@ -1778,21 +1777,23 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         _ = self.fit_transform(X, y, metadata=metadata)
         return self
 
-    def _append_fit_weight_requests(self, mut requests: List[SampleWeightRequest]):
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        var requests = List[SampleWeightRequest]()
         self.transformers._append_fit_weight_requests(requests)
         comptime if _RoutesOptionalFitWeight[Self.R] and _OptionalStepFitWeight[Self.R] == NDArray[Self.dtype]:
             if self.remainder.estimator:
                 _append_optional_step_weight_requests(self.remainder.estimator.value(), requests)
+        return requests^
 
-    def _fit_transform_with_parent_weights(
-        mut self, X: Self.Input, y: Optional[Self.Target],
-        metadata: Dict[String, Self.FitMetadataWeight],
+    def fit_transform_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
     ) raises -> Self.Transformed:
+        comptime assert W == Self.FitMetadataWeight, "ColumnTransformer requires matching sample-weight types"
         self._validate_params()
         self._check_input(X)
         return self._fit_transform(
             _ColumnSource(Pointer(to=X)), X.shape[1], y,
-            metadata=metadata, parent_validated=True,
+            metadata=rebind[Dict[String, Self.FitMetadataWeight]](metadata), parent_validated=True,
         )
 
     def _fit_transform[labeled: Bool = False](
@@ -2311,7 +2312,7 @@ def _check_unique(names: List[String]) raises:
 struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     TransformerMixin, FitTransformer, LabeledTransformer, UnsupervisedEstimator, Copyable,
     NativeFeatureNamesOut, InputFeatureCount, EstimatorClassName, ConfigurableTransformOutput,
-    _ProjectionCopyRoutingPipeline, _FitTransformWeightRouter,
+    _ProjectionCopyRoutingPipeline, FitTransformWeightRouter,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2368,18 +2369,18 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     ) raises -> Self.Transformed:
         return self.columns.fit_transform(X, y, metadata=metadata)
 
-    def _append_fit_weight_requests(self, mut requests: List[SampleWeightRequest]):
-        self.columns._append_fit_weight_requests(requests)
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        return self.columns.get_fit_weight_requests()
 
-    def _fit_transform_with_parent_weights(
-        mut self, X: Self.Input, y: Optional[Self.Target],
-        metadata: Dict[String, Self.FitMetadataWeight],
+    def fit_transform_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
     ) raises -> Self.Transformed:
+        comptime assert W == Self.FitMetadataWeight, "ColumnTransformer requires matching sample-weight types"
         var schema = X.schema()
         self.columns._validate_params()
         return self.columns._fit_transform(
             _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^,
-            metadata=metadata, parent_validated=True,
+            metadata=rebind[Dict[String, Self.FitMetadataWeight]](metadata), parent_validated=True,
         )
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:

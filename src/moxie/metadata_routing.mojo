@@ -5,6 +5,7 @@ from std.utils import Variant
 from moxie.base import (
     BaseEstimator,
     ConfigurableTransformOutput,
+    FitTransformer,
     InverseTransformer,
     LabeledTransformer,
     Predictor,
@@ -136,6 +137,23 @@ trait FitWeightRouter(SupervisedEstimator):
         metadata: Dict[String, Self.FitMetadataWeight],
     ) raises:
         """Fit from parent-validated metadata, consuming only this route's keys."""
+        ...
+
+
+trait FitTransformWeightRouter(FitTransformer):
+    """Accept separately requested fit weights while transforming training rows."""
+
+    comptime FitMetadataWeight: AnyType
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        """Return each consumer's request so the parent can validate all keys."""
+        ...
+
+    def fit_transform_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        metadata: Dict[String, W],
+    ) raises -> Self.Transformed:
+        """Transform training rows after fitting with parent-validated metadata."""
         ...
 
 

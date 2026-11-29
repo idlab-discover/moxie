@@ -20,6 +20,7 @@ from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
+    FitTransformWeightRouter,
     FitWeightRouter,
     SampleWeightRequest,
 )
@@ -263,12 +264,26 @@ def _limit(
     return result^
 
 
+comptime _RegressorFitWeight[R: IterativeRegressor] = (
+    R.FitMetadataWeight if conforms_to(R, FitWeightRouter) else (
+        R.SampleWeight if conforms_to(R, WeightedSupervisedEstimator) else NoneType
+    )
+)
+
+
 struct IterativeImputer[
     dtype: DType = DType.float64,
     R: IterativeRegressor = BayesianRidge[dtype],
 ](
     Imputer, FeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
     Copyable, Movable,
+    FitTransformWeightRouter where conforms_to(_RegressorFitWeight[R], Copyable & Deinitable)
+        and (conforms_to(R, FitWeightRouter) or (
+            conforms_to(R, WeightedSupervisedEstimator) and (
+                conforms_to(R, FitMetadataRequestProvider)
+                or conforms_to(R, FitScoreMetadataRequestProvider)
+            )
+        )),
 ):
     """Impute missing cells from regressions on the other features."""
 
@@ -279,11 +294,7 @@ struct IterativeImputer[
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Params = IterativeParams[Self.dtype, Self.R]
     comptime Step = ImputationStep[Self.R]
-    comptime FitMetadataWeight = (
-        Self.R.FitMetadataWeight if conforms_to(Self.R, FitWeightRouter) else (
-            Self.R.SampleWeight if conforms_to(Self.R, WeightedSupervisedEstimator) else NoneType
-        )
-    )
+    comptime FitMetadataWeight = _RegressorFitWeight[Self.R]
     comptime _FitRegressor = def(mut Self.R, Self.R.Input, Self.R.Target) raises -> None
 
     var _params: Self.Params
@@ -485,22 +496,6 @@ struct IterativeImputer[
         if request:
             requests.append(request.value().copy())
         return requests^
-
-    def _route_fit(
-        self, metadata: Dict[String, Self.FitMetadataWeight],
-    ) raises -> Optional[Self.FitMetadataWeight] where conforms_to(
-        Self.FitMetadataWeight, Copyable & Deinitable
-    ):
-        if len(metadata) == 0:
-            return None
-        if len(metadata) != 1:
-            raise Error("TypeError: IterativeImputer.fit got unexpected metadata keys")
-        var request = self.get_metadata_routing()
-        if request:
-            var routed = request.value().route(metadata)
-            if routed:
-                return routed^
-        raise Error("TypeError: IterativeImputer.fit got unexpected metadata keys")
 
     def _initial_mask(
         self, original_mask: nm.NDArray[DType.bool],
@@ -746,13 +741,24 @@ struct IterativeImputer[
     def _fit_unweighted(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises:
         _ = estimator.fit(X, y)
 
+    def fit_transform_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.Transformed:
+        comptime assert W == Self.FitMetadataWeight, "IterativeImputer requires matching sample-weight types"
+        comptime if conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
+            return self._fit_transform_routed(
+                X, None, rebind[Dict[String, Self.FitMetadataWeight]](metadata), parent_validated=True,
+            )
+        else:
+            comptime assert False, "IterativeImputer requires copyable sample weights"
+
     def _fit_transform_routed(
         mut self, X: Self.Input, names: Optional[List[String]],
-        metadata: Dict[String, Self.FitMetadataWeight],
+        metadata: Dict[String, Self.FitMetadataWeight], *, parent_validated: Bool = False,
     ) raises -> Self.Transformed where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
-        comptime if conforms_to(Self.R, FitWeightRouter):
-            if len(metadata) == 0:
-                return self._fit_transform(X, names, Self._fit_unweighted)
+        if len(metadata) == 0:
+            return self._fit_transform(X, names, Self._fit_unweighted)
+        if not parent_validated:
             var used = Set[String]()
             var unset = False
             for request in self.get_fit_weight_requests():
@@ -767,22 +773,23 @@ struct IterativeImputer[
             if unset:
                 raise Error("UnsetMetadataPassedError: sample_weight was not requested")
 
+        comptime if conforms_to(Self.R, FitWeightRouter):
             def fit_nested(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises {imm metadata}:
                 estimator.fit_with_routed_weights(
                     X, y, rebind[Dict[String, Self.R.FitMetadataWeight]](metadata),
                 )
 
             return self._fit_transform(X, names, fit_nested)
-
-        else:
-            var weight = self._route_fit(metadata)
-            comptime if conforms_to(Self.R, WeightedSupervisedEstimator):
+        elif conforms_to(Self.R, WeightedSupervisedEstimator):
+            var request = self.get_metadata_routing()
+            if request:
+                var weight = request.value().route(metadata)
                 if weight:
                     def fit_weighted(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises {imm weight}:
                         _ = estimator.fit(X, y, sample_weight=rebind[Self.R.SampleWeight](weight.value()))
 
                     return self._fit_transform(X, names, fit_weighted)
-            return self._fit_transform(X, names, Self._fit_unweighted)
+        return self._fit_transform(X, names, Self._fit_unweighted)
 
     def _fit_transform[F: Self._FitRegressor](
         mut self, X: Self.Input, names: Optional[List[String]], fit_regressor: F,

@@ -3,7 +3,7 @@
 from std.testing import assert_equal, assert_false, assert_raises
 from numojo import NDArray
 from moxie._pipeline import _ProjectionCopyRoutingPipeline
-from moxie._pipeline_sequential import _FitTransformWeightRouter
+from moxie.metadata_routing import FitTransformWeightRouter
 from moxie.base import TransformerMixin, clone
 from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
@@ -59,7 +59,7 @@ def check_projection[P: _ProjectionCopyRoutingPipeline & Deinitable, //](
             print("column_lda_projection", kind, Int(copy), values.item(row, 0))
 
 
-def check_weighted_training[P: _FitTransformWeightRouter & TransformerMixin & Copyable & Deinitable, //](
+def check_weighted_training[P: FitTransformWeightRouter & TransformerMixin & Copyable & Deinitable, //](
     var prefix: P, train: P.Input, query: P.Input, kind: String,
 ) raises where P.Transformed == Array and P.FitMetadataWeight == Array:
     var scaler = StandardScaler()

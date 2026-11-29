@@ -171,6 +171,15 @@ the router when its fit metadata weight type is copyable. Its request list
 includes the prefix and terminal consumers, including those in nested
 predictive pipelines.
 
+A training transformer can implement `FitTransformWeightRouter` to expose
+multiple requests through `get_fit_weight_requests()` and consume a
+parent-validated dictionary in `fit_transform_with_routed_weights`. The
+supervised Pipeline discovers this capability on its prefix. The transformer
+uses only its own requests, so the dictionary can also carry weights for
+other steps. The dictionary's value type must match the prefix's copyable
+`FitMetadataWeight` type. ColumnTransformer, its named-table adapter, and
+IterativeImputer with a routing-capable regressor implement this contract.
+
 ## Transform copy requests
 
 `TransformCopyRequestProvider` extends `TransformerMixin` with an owned

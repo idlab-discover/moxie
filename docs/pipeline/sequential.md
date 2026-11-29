@@ -323,6 +323,11 @@ all three SVM classifiers exactly.
 LogisticRegression probability columns use `1e-12` absolute tolerance for
 solver rounding.
 
+The same check compares MLPClassifier class labels and multilabel column
+indices exactly. Direct and nested pipelines return a one-dimensional array
+in the classifier's declared label dtype. For multilabel targets, the result
+includes every indicator column, even one with no positive examples.
+
 With GaussianNB, `pipe.classes_()` preserves the chosen label domain,
 including numeric arrays, `StringTarget` and the default `List[Int]`.
 The [heterogeneous parity check](../../tests/pipeline/heterogeneous_compositions_parity.py)

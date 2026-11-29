@@ -6,7 +6,9 @@ from numojo import NDArray, Shape, zeros
 from moxie._feature_metadata import InputFeatureCount
 from moxie._labels import NumericEncoding, encode_column
 from moxie._random import RandomState
-from moxie.base import WeightedIncrementalRegressor, WeightedSupervisedEstimator
+from moxie.base import (
+    ClassifierClasses, WeightedIncrementalRegressor, WeightedSupervisedEstimator,
+)
 from moxie.warnings import FitWarning
 from ._base import MLPClassifierAPI, MLPRegressorAPI
 from ._mlp_engine import _log, _weight_sum
@@ -46,7 +48,7 @@ def _same_classes(left: NDArray[DType.int64], right: NDArray[DType.int64]) -> Bo
 
 
 struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.int64](
-    MLPClassifierAPI, WeightedSupervisedEstimator,
+    MLPClassifierAPI, ClassifierClasses, WeightedSupervisedEstimator,
     InputFeatureCount, Copyable, Movable,
 ):
     """Multilayer perceptron for dense single-label and multilabel classification."""
@@ -442,6 +444,10 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         return encoding^
 
     def classes_(self) raises -> Self.Target:
+        return self.get_classes()
+
+    def get_classes(self) raises -> Self.Target:
+        """Return an owned copy of fitted class labels in probability-column order."""
         _ = self._fitted()
         return self._classes.value().copy()
 

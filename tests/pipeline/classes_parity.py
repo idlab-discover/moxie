@@ -3,11 +3,14 @@
 from inspect import getfile
 from pathlib import Path
 import sys
+import warnings
 
 import numpy as np
 from sklearn.base import clone
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.frozen import FrozenEstimator
 from sklearn.linear_model import LogisticRegression
+from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC, NuSVC, SVC
@@ -17,11 +20,39 @@ sys.path.insert(0, str(ROOT / "tools"))
 import compose_parity_io as io
 
 
+def check_mlp(actual):
+    X = np.arange(6, dtype=np.float32).reshape(-1, 1)
+    y = np.array([7, 7, 7, -2, -2, -2], dtype=np.int32)
+    indicators = np.column_stack((y == 7, y == -2, np.zeros(6))).astype(np.int32)
+    pipe = make_pipeline(
+        StandardScaler(),
+        make_pipeline(
+            StandardScaler(), MLPClassifier(hidden_layer_sizes=(3,), random_state=0, max_iter=4)
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        pipe.fit(X, y)
+        expected = {
+            "direct": pipe[-1].classes_,
+            "nested": pipe.classes_,
+            "estimator": pipe[-1][-1].classes_,
+            "clone": clone(pipe).fit(X, y + 20).classes_,
+            "original": pipe.classes_,
+            "multilabel": pipe.fit(X, indicators).classes_,
+        }
+    assert actual.keys() == expected.keys()
+    for key, classes in expected.items():
+        np.testing.assert_array_equal(actual[key], classes, err_msg=key)
+    print("PASS: nested MLP class labels and multilabel column indices match exactly.")
+
+
 def main():
     sources = {
         Pipeline: "sklearn/pipeline.py",
         StandardScaler: "sklearn/preprocessing/_data.py",
         LogisticRegression: "sklearn/linear_model/_logistic.py",
+        MLPClassifier: "sklearn/neural_network/_multilayer_perceptron.py",
         SVC: "sklearn/svm/_classes.py",
         NuSVC: "sklearn/svm/_classes.py",
         LinearSVC: "sklearn/svm/_classes.py",
@@ -40,7 +71,9 @@ def main():
     ).fit(X, y)
     binary = ROOT / "builds/tests/pipeline/test_pipeline_classes"
     output = io.run(ROOT, binary, capture=True).stdout
-    actual = io.parse_results(output)["logistic"]
+    results = io.parse_results(output)
+    check_mlp(results["mlp"])
+    actual = results["logistic"]
     np.testing.assert_array_equal(actual["classes"], pipe[-1].classes_)
     np.testing.assert_array_equal(actual["nested_classes"], pipe.classes_)
     error = io.close(

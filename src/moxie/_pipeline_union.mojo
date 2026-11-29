@@ -102,7 +102,9 @@ struct UnionStepParams[P: Copyable & Deinitable](Copyable, Movable):
     var estimator: Self.P
 
 
-struct UnionStep[dtype_: DType, E: TransformerMixin & Deinitable](UnionBranches):
+struct UnionStep[dtype_: DType, E: TransformerMixin & Deinitable](
+    UnionBranches, Copyable where conforms_to(E, Copyable),
+):
     comptime dtype = Self.dtype_
     comptime Params = UnionStepParams[Self.E.Params]
     var name: String
@@ -180,7 +182,7 @@ struct UnionSentinelParams(Copyable, Movable):
     var mode: Int
 
 
-struct UnionSentinel[dtype_: DType = DType.float64](UnionBranches):
+struct UnionSentinel[dtype_: DType = DType.float64](UnionBranches, Copyable):
     """Passthrough/drop without an estimator or learned array buffers."""
     comptime dtype = Self.dtype_
     comptime Params = UnionSentinelParams
@@ -261,7 +263,9 @@ struct UnionSentinel[dtype_: DType = DType.float64](UnionBranches):
         return _named_features(self.name, result^, prefix)
 
 
-struct UnionPair[A: UnionBranches, B: UnionBranches](UnionBranches):
+struct UnionPair[A: UnionBranches, B: UnionBranches](
+    UnionBranches, Copyable where conforms_to(A, Copyable) and conforms_to(B, Copyable),
+):
     """Recursive heterogeneous branch list; nesting here is flattened."""
     comptime dtype = Self.A.dtype
     comptime Params = PairParams[Self.A.Params, Self.B.Params]
@@ -352,6 +356,7 @@ struct FeatureUnion[
 ](
     TransformerMixin, FitTransformer, UnsupervisedEstimator,
     UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
+    Copyable where conforms_to(B, Copyable),
 ):
     comptime Input = NDArray[Self.B.dtype]
     comptime Target = Self.target_type

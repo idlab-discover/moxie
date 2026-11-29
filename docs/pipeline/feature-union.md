@@ -144,9 +144,14 @@ same-type instance preserves the replacement's state. Replacing a branch with
 a different estimator or sentinel type constructs a new union type. A sentinel's
 `UnionSentinelParams.mode` can switch between passthrough and drop. Native
 heterogeneous dictionary lookup and `step__parameter` keyword routing are not
-implemented. `clone(combined)` recursively calls constituent clone hooks and
-copies configuration, not learned buffers; stateless/frozen clone exceptions
-retain their own semantics.
+implemented. `clone(combined)` recursively calls constituent clone hooks to
+copy configuration. Stateless and frozen clone exceptions retain their own
+semantics.
+
+When every branch is copyable, `combined.copy()` copies configuration and
+fitted state through the branches' copy constructors. A copyable
+`FeatureUnion` can be used as a [ColumnTransformer component](../compose/columns/api.md),
+including inside a transformer-only pipeline.
 
 `get_feature_names_out(input_features=None)` prefixes branch output names when
 `verbose_feature_names_out=True`. Without prefixes, duplicate output names

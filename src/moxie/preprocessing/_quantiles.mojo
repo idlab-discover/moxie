@@ -19,6 +19,8 @@ from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isinf, abs, inf
 from numojo import NDArray, Shape, NDArrayStrides
 from moxie._random import RandomState, check_random_state
+from moxie.base import LabeledTransformer
+from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import InvertiblePreprocessor
 from moxie.preprocessing._common import (
     at, put, matrix, vector, check_matrix, check_fitted, check_n_features,
@@ -30,7 +32,7 @@ from moxie.preprocessing._special_math import (
     linear_percentile, InterpTable, F64_EPS, F32_EPS,
 )
 from moxie.preprocessing._optimize import ScalarObjective, brent, fminbound
-from moxie.preprocessing._scalers import StandardScaler
+from moxie.preprocessing._scalers import StandardScaler, _check_table_names
 from moxie.warnings import FitWarning
 
 comptime BOUNDS_THRESHOLD = 1e-7
@@ -202,7 +204,9 @@ def _quantile_into[d: DType](
                 put(out, i, j, Scalar[d](v))
 
 
-struct QuantileTransformer[dtype: DType = DType.float64](InvertiblePreprocessor, NativeFeatureNamesOut, Copyable):
+struct QuantileTransformer[dtype: DType = DType.float64](
+    InvertiblePreprocessor, NativeFeatureNamesOut, Copyable, LabeledTransformer,
+):
     """Map each feature to a uniform or normal distribution through its quantiles.
 
     Learned `quantiles_` (n_quantiles_, n_features) and `references_` are Float64,
@@ -215,6 +219,7 @@ struct QuantileTransformer[dtype: DType = DType.float64](InvertiblePreprocessor,
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     var n_quantiles: Int
     var output_distribution: String
     var ignore_implicit_zeros: Bool
@@ -398,6 +403,33 @@ struct QuantileTransformer[dtype: DType = DType.float64](InvertiblePreprocessor,
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        return Self.LabeledOutput(self.fit_transform(X, y), self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Transform to an owned dense table with fitted or generated column names."""
+        return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        check_fitted(self._fitted, "QuantileTransformer")
+        _check_table_names(X, self.feature_names_in_)
+        return self.transform_table(X.values())
 
     # -- transformation -------------------------------------------------------
 
@@ -713,7 +745,9 @@ struct PowerTransformerParams(Copyable, Movable):
     var copy_input: Bool
 
 
-struct PowerTransformer[dtype: DType = DType.float64](InvertiblePreprocessor, NativeFeatureNamesOut, Copyable):
+struct PowerTransformer[dtype: DType = DType.float64](
+    InvertiblePreprocessor, NativeFeatureNamesOut, Copyable, LabeledTransformer,
+):
     """Featurewise Yeo-Johnson / Box-Cox power transform, optionally standardized.
 
     `lambdas_` has X's dtype (as in sklearn); standardization is a fitted
@@ -725,6 +759,7 @@ struct PowerTransformer[dtype: DType = DType.float64](InvertiblePreprocessor, Na
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     var method: String
     var standardize: Bool
     var copy_input: Bool
@@ -907,6 +942,37 @@ struct PowerTransformer[dtype: DType = DType.float64](InvertiblePreprocessor, Na
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         var result = self._fit(X, True)
         return result.take()
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        return Self.LabeledOutput(self.fit_transform(X, y), self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        var names = X.schema().names.copy()
+        # PowerTransformer fit_transform preserves constant features directly.
+        var result = self.fit_transform(X.values(), y)
+        var labeled = Self.LabeledOutput(result, names)
+        self.feature_names_in_ = names^
+        return labeled^
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Transform to an owned dense table with fitted or generated column names."""
+        return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        check_fitted(self._fitted, "PowerTransformer")
+        _check_table_names(X, self.feature_names_in_)
+        return self.transform_table(X.values())
 
     def _check(self, X: Self.Input) raises:
         check_fitted(self._fitted, "PowerTransformer")

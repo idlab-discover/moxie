@@ -32,6 +32,23 @@ pt.transform_inplace(X)             # copy=False, no allocation
 var per_row = quantile_transform(X, axis=1, n_quantiles=10)
 ```
 
+## Labeled output
+
+Both transformers expose `fit_transform_table` and `transform_table` for
+Float32 and Float64 arrays and dense numeric `ColumnTable` inputs of the
+matching dtype. `fit(table)` records the input column names in order.
+Later `transform_table(table)` calls check that order. Array fits generate
+`x0`, `x1`, and so on. These methods return an owned numeric table with
+positional rows and copy the transformed values into table storage.
+
+```mojo
+from moxie.compose import ColumnTable
+
+var named = ColumnTable(X, ["mass", "height"])
+var fitted = qt.fit_transform_table(named)
+var transformed = qt.transform_table(ColumnTable(X_new, ["mass", "height"]))
+```
+
 ## Behavior
 
 QuantileTransformer follows sklearn's dense path: `n_quantiles_ =
@@ -102,7 +119,7 @@ two (Yeo-Johnson) or three (Box-Cox) Float64 workspaces of `n_samples`; with
 
 ## Parity
 
-`tests/parity/test_quantiles.py` (1733 checks) compares against the pinned
+`tests/parity/test_quantiles.py` (1767 checks) compares against the pinned
 sklearn with NumPy 2.5.3 / SciPy 1.18.1: Float32/Float64 Gaussian, NaN, all-NaN
 column, tied/discrete, toy, bounds, single-row, near-zero and 2500-row data;
 `n_quantiles` 1/5/17/300/1000 with and without seeded subsampling; uniform and
@@ -118,7 +135,10 @@ negative, NaN, constant-column, strongly non-Gaussian, extreme-skew, year-like
 (Box-Cox overflow guard), both methods, `standardize` on/off, fit vs
 fit_transform, transform of new data, inverse transforms, `power_transform`,
 transforms with fixed lambdas (0, 1, 2, negative) and the error cases above.
-Native contracts: `tests/test_quantiles.mojo`.
+Labeled parity checks values, dtypes, row order and column names for both
+transformers and both dtypes against sklearn's pandas output when pandas is
+installed. The native contracts in `tests/test_quantiles.mojo` also cover
+reordered columns, mixed input rejection, failed fits and refits.
 
 Tolerances and why:
 
@@ -140,5 +160,5 @@ Tolerances and why:
   the lambda tolerance propagated through `d transform / d lambda` and the
   standardization.
 
-Not covered: sparse input, pandas output, NumPy/SciPy numerical warnings,
+Not covered: sparse input, NumPy/SciPy numerical warnings,
 and SciPy's non-default optimizer options (sklearn never passes them).

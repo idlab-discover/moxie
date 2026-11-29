@@ -2,7 +2,8 @@
 from numojo import NDArray, Shape, zeros
 from std.math import isnan, abs
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import LabeledTransformer, clone
+from moxie.compose import ColumnTable
 from moxie._random import RandomState, seed_global_random_state
 from moxie.preprocessing import (
     InvertiblePreprocessor, QuantileTransformer, PowerTransformer, quantile_transform, power_transform,
@@ -12,6 +13,56 @@ from moxie.preprocessing import (
 def generic_transform[P: InvertiblePreprocessor](model: P, X: P.Input) raises -> P.Transformed:
     # Compile-time trait conformance plus generic dispatch.
     return model.transform(X)
+
+
+def generic_labeled_fit[P: LabeledTransformer](
+    mut model: P, X: P.Input, y: Optional[P.Target],
+) raises -> P.LabeledOutput:
+    return model.fit_transform_table(X, y)
+
+
+def test_labeled_output() raises:
+    var X = data(4, 2)
+    var names: List[String] = ["mass", "height"]
+    var named = ColumnTable(X, names)
+    var reordered = ColumnTable(X, ["height", "mass"])
+    var mixed = named.copy()
+    mixed.add_strings("group", ["a", "b", "c", "d"])
+    var quantile = QuantileTransformer(n_quantiles=5)
+    var power = PowerTransformer()
+    with assert_raises(contains="NotFittedError"):
+        _ = quantile.transform_table(named)
+    with assert_raises(contains="NotFittedError"):
+        _ = power.transform_table(named)
+    assert_equal(generic_labeled_fit(quantile, X, None).schema().names, ["x0", "x1"])
+    assert_equal(generic_labeled_fit(power, X, None).schema().names, ["x0", "x1"])
+    assert_equal(quantile.fit_transform_table(named).schema().names, names)
+    assert_equal(power.fit_transform_table(named).schema().names, names)
+    assert_equal(len(quantile.fit_warnings), 1)
+    with assert_raises(contains="feature names must match"):
+        _ = quantile.transform_table(reordered)
+    with assert_raises(contains="feature names must match"):
+        _ = power.transform_table(reordered)
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = quantile.fit_transform_table(mixed)
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = power.fit_transform_table(mixed)
+    assert_equal(quantile.transform_table(named).schema().names, names)
+    assert_equal(power.transform_table(named).schema().names, names)
+    assert_equal(len(quantile.fit_warnings), 1)
+    var fresh_quantile = clone(quantile)
+    var fresh_power = clone(power)
+    assert_equal(fresh_quantile.fit(named).get_feature_names_out(), names)
+    assert_equal(fresh_power.fit(named).get_feature_names_out(), names)
+    var labeled_quantile = quantile.transform_table(named)
+    var labeled_power = power.transform_table(named)
+    var expected_quantile = fresh_quantile.transform(named.values())
+    var expected_power = fresh_power.transform(named.values())
+    X.unsafe_set(0, 500)
+    assert_equal(quantile.fit_transform_table(X).schema().names, ["x0", "x1"])
+    assert_equal(power.fit_transform_table(X).schema().names, ["x0", "x1"])
+    assert_same(labeled_quantile.values(), expected_quantile)
+    assert_same(labeled_power.values(), expected_power)
 
 
 def data(rows: Int, cols: Int, shift: Float64 = 0) raises -> NDArray[DType.float64]:
@@ -255,6 +306,7 @@ def test_power_edges() raises:
 
 
 def main() raises:
+    test_labeled_output()
     test_quantile_lifecycle()
     test_quantile_fit_warnings()
     test_quantile_params_and_errors()

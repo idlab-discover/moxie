@@ -114,7 +114,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
     CalibrationEstimator,
     CalibrationDisplayEstimator where conforms_to(E, ProbabilityPredictor),
 ):
-    """Adapt a Float64 classifier or a fitted frozen Float32 classifier.
+    """Adapt a classifier with Float32 or Float64 features.
 
     Supply a reader that returns the fitted classifier's classes in column
     order. Prefer `adapt_classifier` for classifiers with a built-in reader.
@@ -134,9 +134,9 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         read_classes: _ClassReader[Self.E],
         var name: String,
     ):
-        comptime assert Self.E.Input == Array or (
-            conforms_to(Self.E, FrozenEstimatorAPI) and Self.E.Input == _Float32Array
-        ), "Calibration requires Float64 features or a frozen Float32 classifier"
+        comptime assert Self.E.Input == Array or Self.E.Input == _Float32Array, (
+            "Calibration requires Float32 or Float64 features"
+        )
         comptime if not conforms_to(Self.E, FrozenEstimatorAPI):
             comptime assert (
                 Self._domain.supported
@@ -201,40 +201,47 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
     ) raises:
         comptime if conforms_to(Self.E, FrozenEstimatorAPI):
             check_is_fitted(self._estimator[])
+        elif Self.E.Input == _Float32Array:
+            var features = _cast_calibration_array[target=DType.float32](X)
+            self._fit(rebind[Self.E.Input](features), y, sample_weight)
         else:
-            if y.ndim != 1 or y.size == 0:
-                raise Error("ValueError: expected a nonempty one-dimensional array")
-            validate_integral_labels(y)
-            var estimator = self._copy_for_update()
-            comptime if Self._domain.supported:
-                var labels = List[Self._domain.Label](capacity=y.size)
-                for i in range(y.size):
-                    var value = y[nm.Item(i)]
-                    var label = Self._domain.from_array_label(value)
-                    comptime if Self._domain.dtype == DType.float32:
-                        if Self._domain.as_float64(label) != value:
-                            raise Error("ValueError: label cannot be represented exactly as Float32")
-                    labels.append(label)
-                Self._fit_target(
-                    estimator, X, rebind[Self.E.Target](labels), sample_weight
-                )
-            else:
-                var labels = nm.NDArray[DType.int64](y.shape)
-                for i in range(y.size):
-                    labels[nm.Item(i)] = y[nm.Item(i)].cast[DType.int64]()
-                Self._fit_target(
-                    estimator, X, rebind[Self.E.Target](labels), sample_weight
-                )
-            self._estimator = ArcPointer(estimator^)
+            self._fit(rebind[Self.E.Input](X), y, sample_weight)
+
+    def _fit(
+        mut self, X: Self.E.Input, y: Array, sample_weight: Optional[Array]
+    ) raises:
+        if y.ndim != 1 or y.size == 0:
+            raise Error("ValueError: expected a nonempty one-dimensional array")
+        validate_integral_labels(y)
+        var estimator = self._copy_for_update()
+        comptime if Self._domain.supported:
+            var labels = List[Self._domain.Label](capacity=y.size)
+            for i in range(y.size):
+                var value = y[nm.Item(i)]
+                var label = Self._domain.from_array_label(value)
+                comptime if Self._domain.dtype == DType.float32:
+                    if Self._domain.as_float64(label) != value:
+                        raise Error("ValueError: label cannot be represented exactly as Float32")
+                labels.append(label)
+            Self._fit_target(
+                estimator, X, rebind[Self.E.Target](labels), sample_weight
+            )
+        else:
+            var labels = nm.NDArray[DType.int64](y.shape)
+            for i in range(y.size):
+                labels[nm.Item(i)] = y[nm.Item(i)].cast[DType.int64]()
+            Self._fit_target(
+                estimator, X, rebind[Self.E.Target](labels), sample_weight
+            )
+        self._estimator = ArcPointer(estimator^)
 
     @staticmethod
     def _fit_target(
         mut estimator: Self.E,
-        X: Array,
+        features: Self.E.Input,
         y: Self.E.Target,
         sample_weight: Optional[Array],
     ) raises:
-        ref features = rebind[Self.E.Input](X)
         if not sample_weight:
             _ = estimator.fit(features, y)
             return

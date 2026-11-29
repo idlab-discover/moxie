@@ -73,10 +73,10 @@ def adapt_classifier[E: NumericClassifierClasses & Deinitable](
     )
 
 
-def adapt_classifier(
-    var estimator: GaussianNB[],
-) -> ClassifierCalibrationAdapter[GaussianNB[]]:
-    def classes(model: GaussianNB[]) raises -> Array:
+def adapt_classifier[dtype: DType](
+    var estimator: GaussianNB[dtype=dtype],
+) -> ClassifierCalibrationAdapter[GaussianNB[dtype=dtype]]:
+    def classes(model: GaussianNB[dtype=dtype]) raises -> Array:
         return _numeric_classes(model.classes_)
 
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "GaussianNB")

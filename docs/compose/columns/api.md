@@ -182,6 +182,13 @@ encoding. The pinned comparison checks labeled Float64 output, exact feature
 names such as `num__truncatedsvd0`, exact spans and one-hot values, and
 `1e-12` absolute and relative tolerance for the projected component.
 
+The [mixed IncrementalPCA contract](../../../tests/compose/columns/mixed_incremental_pca.mojo)
+selects Int64 and Float64 numeric columns for median imputation and a whitened
+`IncrementalPCA` fitted in two batches. A dense `OneHotEncoder` processes
+the categorical column. The pinned comparison checks reordered inference,
+labeled Float64 output, exact feature names and output spans, exact one-hot
+values, and `1e-12` absolute and relative tolerance for the whitened projection.
+
 Parallel workers borrow immutable input and own disjoint fitted entries and
 result slots. They join before state publication; errors are rethrown in
 declaration order. Negative `n_jobs` uses logical CPUs, not joblib affinity/quota

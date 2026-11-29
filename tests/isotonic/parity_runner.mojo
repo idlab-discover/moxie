@@ -341,13 +341,26 @@ def run_cases[dtype: DType]() raises:
             compare(predictions.tolist(), vector[dtype](String(fields[4])), context)
             var target = vector[dtype](String(fields[5]))
             var weights = vector[dtype](String(fields[6]))
+            var weight_array = array(weights, [len(weights)])
             var score = pipe.score(
                 queries, array(target, [len(target)]),
-                sample_weight=array(weights, [len(weights)]),
+                sample_weight=weight_array.copy(),
             )
             var expected_score = vector[DType.float64](String(fields[7]))
             var tolerance = 2e-6 if dtype == DType.float32 else 2e-12
             compare([score], expected_score, context + " R2", tolerance)
+            var column_target = array(target, [len(target), 1])
+            var direct = IsotonicRegression[dtype](out_of_bounds="clip")
+            _ = direct.fit(array(x, [len(x)]), array(y, [len(y)]))
+            var column_scores = [
+                pipe.score(queries, column_target, sample_weight=weight_array.copy()),
+                pipe.score(queries, column_target),
+                direct.score(queries, column_target, sample_weight=weight_array),
+                direct.score(queries, column_target),
+            ]
+            for i in range(len(column_scores)):
+                var expected = vector[DType.float64](String(fields[8 + i]))
+                compare([column_scores[i]], expected, context + " column target R2", tolerance)
         else:
             var X = vector[dtype](String(fields[1]))
             var y = vector[dtype](String(fields[2]))

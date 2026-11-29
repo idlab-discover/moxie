@@ -9,7 +9,8 @@
 
 The estimator traits use `numojo.NDArray[dtype]` with Float64 by default.
 Use `IsotonicRegression[DType.float32]` for Float32. Pass X as `(n,)` or
-`(n, 1)`, and pass y and sample weights as `(n,)`. Predictions and
+`(n, 1)`, and pass training y and sample weights as `(n,)`. Dense
+`score` also accepts y as `(n, 1)`. Predictions and
 transformations return a new `(n,)` array of the estimator dtype. The
 estimator reads strided views in logical order. It materializes input vectors
 with NuMojo's native `NDArray.tolist()` for the existing List-based solver and
@@ -295,7 +296,8 @@ strided arrays, direction, bounds, weighted R², and native persistence.
 727 Float32 deterministic cases, including Float32 R² underflow and overflow,
 extreme interpolation in both dtypes,
 both public helpers with Lists and NDArrays, default and labeled transform
-output, scaler pipeline predictions and weighted scoring,
+output, scaler pipeline predictions and weighted scoring, scoring dense column
+targets with and without weights directly and through a scaler pipeline,
 interpolator reconstruction, validation edges, warning
 diagnostics, sample-weight requests and input tags, against the pinned Python
 module and Cython tie engine. The scikit-learn

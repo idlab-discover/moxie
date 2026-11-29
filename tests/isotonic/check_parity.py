@@ -358,18 +358,26 @@ def main():
                 ),
             )
             for name, search in zip(("grid", "random"), searches, strict=True):
+                # A Python List can lose its dtype on conversion during fit.
+                # Keep the reference fitter in the dtype of the Mojo specialization.
                 search.fit(x[:, None], y)
-                with patch.object(reference.IsotonicRegression, "transform", transform):
-                    result = search.transform(query)
-                column = "-"
-                if output == "pandas":
-                    column, = result.columns
-                    assert result.shape == (len(query), 1)
-                    np.testing.assert_array_equal(result.index, np.arange(len(query)))
-                    result = result[column].to_numpy()
-                assert result.shape == query.shape and result.dtype == dtype
-                np.testing.assert_array_equal(result, search.predict(query))
-                add("search_selected_output", x, y, query, name, column, result)
+                containers = (
+                    ("dense", query),
+                    ("list", list(query)),
+                    ("column", [[value] for value in query]),
+                )
+                for form, test_x in containers:
+                    with patch.object(reference.IsotonicRegression, "transform", transform):
+                        result = search.transform(test_x)
+                    column = "-"
+                    if output == "pandas":
+                        column, = result.columns
+                        assert result.shape == (len(query), 1)
+                        np.testing.assert_array_equal(result.index, np.arange(len(query)))
+                        result = result[column].to_numpy()
+                    assert result.shape == query.shape and result.dtype == dtype
+                    np.testing.assert_array_equal(result, search.predict(test_x))
+                    add("search_selected_output", x, y, query, name, column, result, form)
 
     def model_selection_predictions():
         x = np.asarray([9, 1, 2, 7, 4, 5, 6, 3, 8, 0], dtype=dtype)

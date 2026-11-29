@@ -373,9 +373,10 @@ and sample-score methods delegate only when the wrapped estimator implements
 the corresponding capability. Prediction and transformation can use the adapter
 as described above. The other methods require the corresponding input type
 declared by the estimator. When the estimator implements
-`TransformOutputProvider` and the adapter input matches its input type,
-`search.transform_output(X)` returns the refitted estimator's selected
-container. Configure the estimator before passing it to the search.
+`TransformOutputProvider`, `search.transform_output(X)` returns its selected
+container after refit. The method accepts the estimator's input type or the
+input type of a transform adapter that forwards the selected output.
+Configure the estimator before passing it to the search.
 The inverse-transform method is available
 conditionally. These search structs omit the `InverseTransformer` trait on
 Mojo 1.0 because that trait couples the inverse output to the independent

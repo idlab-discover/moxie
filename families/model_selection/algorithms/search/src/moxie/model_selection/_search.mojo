@@ -45,10 +45,16 @@ trait _SearchTransformAdapter(SearchAdapter):
     """Transform adapter-native inputs using the refitted estimator."""
 
     comptime TransformResult: Movable
+    comptime SelectedTransformResult: Movable
 
     def transform(
         self, estimator: Self.Scorer.Estimator, X: Self.Scorer.Input,
     ) raises -> Self.TransformResult:
+        ...
+
+    def transform_output(
+        self, estimator: Self.Scorer.Estimator, X: Self.Scorer.Input,
+    ) raises -> Self.SelectedTransformResult:
         ...
 
 
@@ -658,11 +664,16 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
     def transform_output(
         self, X: Self.A.Scorer.Input,
     ) raises -> Self.TransformOutput where conforms_to(Self.E, TransformOutputProvider):
-        comptime assert Self.A.Scorer.Input == Self.E.Input, (
-            "selected search output requires the estimator's input type"
-        )
         self.check_refit()
-        return self.best_estimator.value().transform_output(rebind[Self.E.Input](X))
+        ref estimator = self.best_estimator.value()
+        comptime if Self.A.Scorer.Input == Self.E.Input:
+            return estimator.transform_output(rebind[Self.E.Input](X))
+        elif conforms_to(Self.A, _SearchTransformAdapter):
+            return rebind_var[Self.TransformOutput](
+                self.options.adapter.transform_output(estimator, X)
+            )
+        else:
+            comptime assert False, "selected search output requires matching input types or a transform adapter"
 
     def check_refit_attribute(self, name: String) raises:
         if not self.best_estimator:

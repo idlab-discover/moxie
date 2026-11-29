@@ -227,11 +227,11 @@ direct-call diagnostics in place of Python warning filters.
   `search.predict(X)` and `search.transform(X)` accept the adapter's input
   type and return a rank-one NDArray of the estimator dtype. For List
   results, call `predict(X)` or `transform(X)` on `search.best_estimator_()`.
-- With the dense adapter, configure `model.set_output(transform="table")`
-  before constructing either search. After refit, `search.transform_output(X)`
-  returns the winner's selected native output. It returns the same array-or-table
-  variant as the estimator's method. The standard `search.transform(X)` returns
-  a rank-one array.
+- Configure `model.set_output(transform="table")` before constructing either
+  search. After refit, `search.transform_output(X)` accepts the adapter's input
+  type and returns the winner's selected array-or-table variant. The List
+  adapters materialize a temporary dense query for this method. The standard
+  `search.transform(X)` returns a rank-one array.
 - `cross_val_predict[IsotonicCVAdapter[]](model, X, y, IsotonicCVAdapter())`
   returns one held-out prediction per sample in the original row order.
   It returns a rank-one NDArray of the estimator dtype for both dense

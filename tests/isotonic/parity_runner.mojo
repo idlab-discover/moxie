@@ -453,6 +453,70 @@ def check_cv_predictions[dtype: DType](
     compare(column_prediction.tolist(), expected, context)
 
 
+def check_search_selected_output[
+    fields_origin: ImmOrigin, //, dtype: DType, list_inputs: Bool, column_inputs: Bool,
+](
+    fields: List[StringSpan[fields_origin]], context: String,
+) raises:
+    comptime Estimator = IsotonicRegression[dtype]
+    comptime Adapter = IsotonicCVAdapter[dtype, list_inputs, column_inputs]
+    comptime Input = Adapter.Scorer.Input
+    comptime Target = Adapter.Scorer.Target
+    comptime Table = Estimator.LabeledOutput
+    comptime Dense = NDArray[dtype]
+    var x = vector[dtype](String(fields[1]))
+    var y = vector[dtype](String(fields[2]))
+    var query = vector[dtype](String(fields[3]))
+    var X: Input
+    var target: Target
+    var queries: Input
+    comptime if column_inputs:
+        X = rebind_var[Input](column_list(x))
+        target = rebind_var[Target](y^)
+        queries = rebind_var[Input](column_list(query))
+    elif list_inputs:
+        X = rebind_var[Input](x^)
+        target = rebind_var[Target](y^)
+        queries = rebind_var[Input](query^)
+    else:
+        X = rebind_var[Input](array(x, [len(x), 1]))
+        target = rebind_var[Target](array(y, [len(y)]))
+        queries = rebind_var[Input](array(query, [len(query)]))
+    var model = Estimator(out_of_bounds="clip")
+    var column = String(fields[5])
+    if column != "-":
+        _ = model.set_output(transform="table")
+    var space = Dict[String, List[IsotonicSearchValue]]()
+    space["y_max"] = [IsotonicSearchValue(4.0)]
+    var result: Estimator.TransformOutput
+    if fields[4] == "grid":
+        var search = GridSearchCV[Adapter](model, space, Adapter())
+        with assert_raises(contains="NotFittedError"):
+            _ = search.transform_output(queries)
+        result = search.fit(X, target).transform_output(queries)
+    else:
+        var grid = ParameterGrid[IsotonicSearchValue](space)
+        var search = RandomizedSearchCV[Adapter](
+            model, grid, Adapter(), n_iter=1, random_state=7,
+        )
+        result = search.fit(X, target).transform_output(queries)
+        var no_refit = RandomizedSearchCV[Adapter](
+            model, grid, Adapter(), n_iter=1, random_state=7, refit=False,
+        )
+        _ = no_refit.fit(X, target)
+        with assert_raises(contains="refit=True"):
+            _ = no_refit.transform_output(queries)
+    var expected = vector[dtype](String(fields[6]))
+    if column != "-":
+        assert_true(result.isa[Table](), context)
+        compare_table(result[Table], column, expected, context)
+    else:
+        assert_true(result.isa[Dense](), context)
+        ref values = result[Dense]
+        assert_equal(values.ndim, 1)
+        compare(values.tolist(), expected, context)
+
+
 def run_cases[dtype: DType]() raises:
     # The comparator must reject finite/NaN mismatches in either direction.
     with assert_raises():
@@ -475,49 +539,12 @@ def run_cases[dtype: DType]() raises:
         if kind == "routing":
             check_routing[dtype](String(fields[1]), String(fields[2]), String(fields[3]), String(fields[4]))
         elif kind == "search_selected_output":
-            comptime Estimator = IsotonicRegression[dtype]
-            comptime Adapter = IsotonicCVAdapter[dtype]
-            comptime Table = Estimator.LabeledOutput
-            comptime Dense = NDArray[dtype]
-            var x = vector[dtype](String(fields[1]))
-            var y = vector[dtype](String(fields[2]))
-            var query = vector[dtype](String(fields[3]))
-            var X = array(x, [len(x), 1])
-            var target = array(y, [len(y)])
-            var queries = array(query, [len(query)])
-            var model = Estimator(out_of_bounds="clip")
-            var column = String(fields[5])
-            if column != "-":
-                _ = model.set_output(transform="table")
-            var space = Dict[String, List[IsotonicSearchValue]]()
-            space["y_max"] = [IsotonicSearchValue(4.0)]
-            var result: Estimator.TransformOutput
-            if fields[4] == "grid":
-                var search = GridSearchCV[Adapter](model, space, Adapter())
-                with assert_raises(contains="NotFittedError"):
-                    _ = search.transform_output(queries)
-                result = search.fit(X, target).transform_output(queries)
+            if fields[7] == "column":
+                check_search_selected_output[dtype, False, True](fields, context)
+            elif fields[7] == "list":
+                check_search_selected_output[dtype, True, False](fields, context)
             else:
-                var grid = ParameterGrid[IsotonicSearchValue](space)
-                var search = RandomizedSearchCV[Adapter](
-                    model, grid, Adapter(), n_iter=1, random_state=7,
-                )
-                result = search.fit(X, target).transform_output(queries)
-                var no_refit = RandomizedSearchCV[Adapter](
-                    model, grid, Adapter(), n_iter=1, random_state=7, refit=False,
-                )
-                _ = no_refit.fit(X, target)
-                with assert_raises(contains="refit=True"):
-                    _ = no_refit.transform_output(queries)
-            var expected = vector[dtype](String(fields[6]))
-            if column != "-":
-                assert_true(result.isa[Table](), context)
-                compare_table(result[Table], column, expected, context)
-            else:
-                assert_true(result.isa[Dense](), context)
-                ref values = result[Dense]
-                assert_equal(values.ndim, 1)
-                compare(values.tolist(), expected, context)
+                check_search_selected_output[dtype, False, False](fields, context)
         elif kind == "model_selection_predict":
             check_cv_predictions(
                 vector[dtype](String(fields[1])),

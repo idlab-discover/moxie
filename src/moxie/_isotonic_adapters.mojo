@@ -145,6 +145,7 @@ struct IsotonicCVAdapter[
     comptime Value = IsotonicSearchValue
     comptime PredictionDType = Self.dtype
     comptime TransformResult = NDArray[Self.dtype]
+    comptime SelectedTransformResult = Self.Scorer.Estimator.TransformOutput
     comptime FitMetadataValue = Self.Scorer.Target
     comptime ScoringMetadataValue = Self.Scorer.Target
     comptime _Vector = Self.Scorer.Vector
@@ -393,6 +394,19 @@ struct IsotonicCVAdapter[
             return array(transformed, [len(transformed)])
         else:
             return estimator.transform(rebind[Self._Dense](X))
+
+    def transform_output(
+        self, estimator: Self.Scorer.Estimator, X: Self.Scorer.Input,
+    ) raises -> Self.SelectedTransformResult:
+        """Delegate the adapted query and preserve the estimator's output selection."""
+        comptime if Self.column_inputs:
+            var values = _column(rebind[Self.Scorer.Column](X))
+            return estimator.transform_output(array(values, [len(values)]))
+        elif Self.list_inputs:
+            ref values = rebind[Self._Vector](X)
+            return estimator.transform_output(array(values, [len(values)]))
+        else:
+            return estimator.transform_output(rebind[Self._Dense](X))
 
     def configure(
         self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value]

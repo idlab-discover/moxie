@@ -592,6 +592,8 @@ def test_column_list_search_refit() raises:
         _ = search.predict(X)
     with assert_raises(contains="NotFittedError"):
         _ = search.transform(X)
+    with assert_raises(contains="NotFittedError"):
+        _ = search.transform_output(X)
     _ = search.fit(X, y)
     var query: List[List[Float64]] = [[4.5], [-1], [10], [0.5]]
     var expected: List[Float64] = [4.5, 0, 9, 0.5]
@@ -606,6 +608,11 @@ def test_column_list_search_refit() raises:
         _ = search.predict(invalid)
     with assert_raises(contains="1 feature"):
         _ = search.transform(invalid)
+    with assert_raises(contains="1 feature"):
+        _ = search.transform_output(invalid)
+    var empty = List[List[Float64]]()
+    with assert_raises(contains="at least one sample"):
+        _ = search.transform_output(empty)
 
     var no_refit = RandomizedSearchCV[Adapter](
         model, ParameterGrid[IsotonicSearchValue](grid), Adapter(),
@@ -616,6 +623,8 @@ def test_column_list_search_refit() raises:
         _ = no_refit.predict(query)
     with assert_raises(contains="refit=True"):
         _ = no_refit.transform(query)
+    with assert_raises(contains="refit=True"):
+        _ = no_refit.transform_output(query)
 
 
 def main() raises:

@@ -261,7 +261,14 @@ A terminal that consumes groups and routed weights together implements
 forwards them alongside the validated weight dictionary. Supervised Pipeline
 exposes this route as `fit(X, y, groups_metadata=..., metadata=...)` and
 validates both dictionaries before fitting. It routes through nested final
-pipelines whose prefixes each expose at most one of the two routing capabilities.
+pipelines. A nested supervised Pipeline or native table ColumnTransformer
+adapter can consume both dictionaries as a training prefix.
+
+The same two dictionaries can route groups and sample weights to distinct
+training transforms before a terminal estimator. A transformer-final
+supervised Pipeline exposes the joint route on dense `fit_transform` when
+the participating steps support these training operations. Group requests
+and weight aliases are checked before fitting any step.
 
 ## Transform copy requests
 

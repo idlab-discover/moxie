@@ -565,7 +565,7 @@ def check_grouped_column_training(output):
     with config_context(enable_metadata_routing=True):
         cv = ORACLE['split'].GroupKFold(3).set_split_request(groups=True)
         columns = columns_type([
-            ('scaled', ORACLE['data'].StandardScaler(), ['signal']),
+            ('scaled', ORACLE['data'].StandardScaler().set_fit_request(sample_weight='signal_weight'), ['signal']),
             ('encoded', encoder(cv=cv, smooth=1.0), ['category']),
         ])
         lda = DA.LinearDiscriminantAnalysis(n_components=1)
@@ -581,18 +581,35 @@ def check_grouped_column_training(output):
         labeled = pipe.set_output(transform='pandas').fit_transform(train, y, groups=groups)
         assert labeled.columns.tolist() == ['lineardiscriminantanalysis0']
         labeled_values = labeled.to_numpy().ravel()
+        pipe.set_output(transform='default')
+        weights = 1. + np.arange(len(y)) % 7
+        signal_weights = 1. + np.arange(len(y)) % 5
+        scaler = ORACLE['data'].StandardScaler().set_fit_request(sample_weight='training_weight')
+        weighted = ORACLE['pipeline'].make_pipeline(
+            columns, ORACLE['pipeline'].make_pipeline(scaler, DA.LinearDiscriminantAnalysis(n_components=1)),
+        )
+        weighted.fit(train, y, groups=groups, training_weight=weights, signal_weight=signal_weights)
+        weighted_fit_query = weighted.transform(query).ravel()
+        weighted_training = weighted.fit_transform(
+            train, y, groups=groups, training_weight=weights, signal_weight=signal_weights,
+        ).ravel()
+        weighted_mean = scaler.mean_
 
     expected = {
         'training': training, 'train_inference': train_inference,
         'query': query_projection, 'fit_query': fit_query,
         'labeled': labeled_values, 'selected_dense': training, 'selected_table': labeled_values,
+        'weighted_fit_query': weighted_fit_query, 'weighted_training': weighted_training,
+        'weighted_mean': weighted_mean,
     }
     assert results.keys() == expected.keys()
     sign = -1 if np.dot(results['training'], training) < 0 else 1
+    weighted_sign = -1 if np.dot(results['weighted_training'], weighted_training) < 0 else 1
     for method, values in expected.items():
+        factor = 1 if method == 'weighted_mean' else weighted_sign if method.startswith('weighted_') else sign
         # Allow different double-precision reduction/factorization roundoff.
         np.testing.assert_allclose(
-            sign * np.asarray(results[method]), values, rtol=0, atol=1e-10, err_msg=method,
+            factor * np.asarray(results[method]), values, rtol=0, atol=1e-10, err_msg=method,
         )
     print(f'PASS: pinned sklearn mixed-column LDA projections ({sum(map(len, expected.values()))} values)')
 

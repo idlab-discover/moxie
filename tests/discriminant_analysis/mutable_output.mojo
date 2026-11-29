@@ -1,4 +1,4 @@
-"""Route copy flags through frozen PLS before selecting LDA output."""
+"""Route copy flags through frozen PLS for dense and labeled LDA projections."""
 
 from numojo import NDArray, Shape, zeros
 from std.testing import assert_equal, assert_raises
@@ -38,12 +38,24 @@ def check_projection[dtype: DType]() raises:
         _ = pipe.transform_output(wrong_width, metadata={"pls_copy": False, "unknown": True})
     with assert_raises(contains="TypeError: Pipeline.transform_output"):
         _ = pipe.estimator.transform_output(query, metadata={"pls_copy": False})
+    with assert_raises(contains="TypeError: Pipeline.transform_table"):
+        _ = pipe.transform_table(
+            wrong_width, metadata={"pls_copy": False, "unknown": True}
+        )
+    with assert_raises(contains="TypeError: Pipeline.transform_table"):
+        _ = pipe.estimator.transform_table(query, metadata={"pls_copy": False})
     var expected = pipe.transform(query)
+    same(pipe.transform_table(query, metadata=Dict[String, Bool]()).values(), expected)
     for copy in [True, False]:
         var metadata = {"scale_copy": True, "pls_copy": copy}
         _ = pipe.set_output(transform="default")
         var dense = pipe.transform_output(query, metadata=metadata)
         same(dense[Array], expected)
+        var table = pipe.transform_table(query, metadata=metadata)
+        same(table.values(), expected)
+        assert_equal(table.schema().names, ["lineardiscriminantanalysis0"])
+        assert_equal(table.schema().dtypes, ["float64"])
+        same(query, before)
         _ = pipe.set_output(transform="table")
         var labeled = pipe.transform_output(query, metadata=metadata)
         same(labeled[Table].values(), expected)
@@ -51,11 +63,13 @@ def check_projection[dtype: DType]() raises:
         assert_equal(labeled[Table].schema().dtypes, ["float64"])
         same(query, before)
         ref values = labeled[Table].values()
+        ref table_values = table.values()
         for row in range(values.shape[0]):
             print("mutable_prefix_output", String(dtype), Int(copy), values.item(row, 0))
+            print("mutable_prefix_table", String(dtype), Int(copy), table_values.item(row, 0))
 
 
 def main() raises:
     check_projection[DType.float32]()
     check_projection[DType.float64]()
-    print("PASS: mutable intermediate copy routing for LDA output")
+    print("PASS: mutable intermediate copy routing for LDA output and table")

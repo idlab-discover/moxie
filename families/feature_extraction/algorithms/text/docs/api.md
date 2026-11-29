@@ -187,11 +187,18 @@ start at the earliest viable position and never overlap. After an empty
 match, the tokenizer can still return a nonempty match at the same position.
 For example, `"\\w*?"` produces `["", "a", "", "b", ""]` on `"ab"`.
 
+Join whole-pattern alternatives with `|`, as in `[a-z]+|[0-9]+`.
+At each start position, the first matching branch in written order wins.
+A branch may be empty if another branch contains a character atom. For
+example, `"|a"` produces `["", "a", ""]` on `"a"`. Use `\\|` in a Mojo
+string or `[|]` to match a literal pipe.
+
 Put literal alternatives inside a noncapturing group, such as
 `(?:st|nd|rd|th)`. Each alternative must be nonempty. The first branch that
 allows the rest of the pattern to match wins. A single capturing group
 `(...)` can enclose a sequence of these atoms. When present, it gives the
-token text, while the full match controls where the next search begins. For
+token text, while the full match controls where the next search begins.
+A branch that matches without the capture contributes an empty string. For
 example, this Mojo string matches ordinals and extracts only the following word.
 
 ```mojo
@@ -207,10 +214,10 @@ represent values through `\377`. Outside a class, an octal escape starts with
 zero or contains exactly three octal digits. Inside a class, `\b` matches a
 backspace. For example, the Mojo string `"[\\u00E9-\\u00EB]+"` matches runs
 of é, ê, and ë. Named Unicode escapes and backreferences raise.
-Quantified groups, top-level alternation, and nonliteral
-alternatives raise when the tokenizer is built. The default tokenizer scans
-code points directly. Custom patterns use scratch storage proportional to the
-document's code-point count.
+Quantified groups and alternation inside a group other than the literal
+noncapturing form above raise when the tokenizer is built. The default
+tokenizer scans code points directly. Custom patterns use scratch storage
+proportional to the document's code-point count.
 
 A bracket class can contain ranges and take a quantifier, as in
 `[A-Za-zé]+`, `[β-δ]{2,4}` or `[^0-9]+`. Classes accept literal Unicode characters, ranges in ascending

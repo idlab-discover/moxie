@@ -10,6 +10,7 @@ import numpy as np
 
 from count_parity import (
     ACCENT_CALLBACK,
+    ALTERNATION_DOCS,
     FILE_HELPER,
     LITERAL_ESCAPE_DOCS,
     ORDINAL_PATTERN,
@@ -128,6 +129,14 @@ def literal_escape_vectorizer_cases(reference, start):
     ]
 
 
+def top_level_alternation_vectorizer_cases(reference, start):
+    return [
+        mojo_case(start + i, reference, ALTERNATION_DOCS, ALTERNATION_DOCS[::-1],
+                  token_pattern=pattern, dtype=np.float32, sublinear_tf=True)
+        for i, pattern in enumerate((r"\d+|\w+", r"a|(\d+)|é+", r"|a|ab"))
+    ]
+
+
 def main():
     reference = reference_vectorizer()
     train = ["Tea tea steep; Café", "Café COFFEE and the tea", "coffee tea latte tea", "the and"]
@@ -236,6 +245,7 @@ def main():
     cases.extend(windows1251_vectorizer_cases(reference, len(cases)))
     cases.extend(wildcard_vectorizer_cases(reference, len(cases)))
     cases.extend(literal_escape_vectorizer_cases(reference, len(cases)))
+    cases.extend(top_level_alternation_vectorizer_cases(reference, len(cases)))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"
     output = BUILD / "tfidf_vectorizer_parity"

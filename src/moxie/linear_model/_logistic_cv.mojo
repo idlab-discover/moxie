@@ -16,7 +16,7 @@ from moxie.metrics._brier import brier_score_loss, d2_brier_score
 from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
 from moxie.metrics._log_loss import d2_log_loss_score, log_loss
 from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
-from moxie.metrics._ranking import roc_auc_score
+from moxie.metrics._ranking import average_precision_score, roc_auc_score, top_k_accuracy_score
 from moxie.model_selection._indices import IndexArray, IndexSplit
 from moxie.model_selection._split import select_rows
 
@@ -79,10 +79,12 @@ struct LogisticRegressionCVParams(Copyable, Movable):
     def _scoring_name(self) raises -> String:
         if self.scoring:
             ref name = self.scoring.value()
-            if name in (
-                "accuracy", "balanced_accuracy", "matthews_corrcoef",
-                "roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo", "roc_auc_ovo_weighted",
-            ) or _is_probability_loss_scorer(name) or _averaged_label_metric(name):
+            if (
+                name in ("accuracy", "balanced_accuracy", "matthews_corrcoef")
+                or _is_ranking_scorer(name)
+                or _is_probability_loss_scorer(name)
+                or _averaged_label_metric(name)
+            ):
                 return name.copy()
             if name != "warn":
                 raise Error(t"ValueError: unsupported LogisticRegressionCV scorer '{name}'")
@@ -227,7 +229,7 @@ def _fold_path[dtype: DType, label_dtype: DType](
     var y_test = select_rows(y, split.test)
     var codes_train = select_rows(codes, split.train)
     var train_weights = select_rows(weights, split.train)
-    var ranking = scoring.startswith("roc_auc")
+    var ranking = _is_ranking_scorer(scoring)
     var probability_loss = _is_probability_loss_scorer(scoring)
     var test_weights = Optional[NDArray[DType.float64]](None)
     if weighted or not ranking:
@@ -240,9 +242,12 @@ def _fold_path[dtype: DType, label_dtype: DType](
         for label in range(encoding.n_classes()):
             labels.append(label)
         score_labels = labels^
+    elif scoring == "average_precision":
+        # The fold scorer's positive label is 1 in the encoded class order.
+        score_targets = _targets(select_rows(codes, split.test))
     elif ranking:
         score_targets = _score_labels(y_test)
-        if encoding.n_classes() > 2:
+        if scoring == "top_k_accuracy" or encoding.n_classes() > 2:
             score_labels = encoding.classes.copy()
     elif _averaged_label_metric(scoring):
         score_labels = encoding.classes.copy()
@@ -275,7 +280,7 @@ def _fold_path[dtype: DType, label_dtype: DType](
                     test_weights, score_labels,
                 )
             elif ranking:
-                score = _roc_score(
+                score = _ranking_score(
                     scoring, score_targets, model._decision_matrix(X_test),
                     test_weights, score_labels,
                 )
@@ -712,8 +717,16 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             return _probability_loss_score(
                 scoring, _score_labels(y), self.predict_proba(X), weights,
             )
-        if scoring.startswith("roc_auc"):
-            return _roc_score(scoring, _score_labels(y), self._decision_matrix(X), weights)
+        if _is_ranking_scorer(scoring):
+            var flip_margin = False
+            if scoring == "average_precision" and len(classes) == 2:
+                if 1 not in classes:
+                    raise Error("ValueError: pos_label=1 must be one of the fitted classes")
+                flip_margin = classes[0] == 1
+            return _ranking_score(
+                scoring, _score_labels(y), self._decision_matrix(X), weights,
+                flip_margin=flip_margin,
+            )
         return _label_score(scoring, y, self.predict(X), weights)
 
 
@@ -745,10 +758,25 @@ def _probability_loss_score[dtype: DType](
     )
 
 
-def _roc_score[dtype: DType](
+def _is_ranking_scorer(scoring: String) -> Bool:
+    return scoring in (
+        "average_precision", "top_k_accuracy", "roc_auc",
+        "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo", "roc_auc_ovo_weighted",
+    )
+
+
+def _ranking_score[dtype: DType](
     scoring: String, y: List[Int], var decision: NDArray[dtype],
     weights: Optional[NDArray[DType.float64]], labels: Optional[List[Int]] = None,
+    *, flip_margin: Bool = False,
 ) raises -> Float64:
+    if scoring == "average_precision":
+        if flip_margin:
+            decision = -decision
+        return average_precision_score(y, decision, sample_weight=weights)
+    if scoring == "top_k_accuracy":
+        return top_k_accuracy_score(y, decision, sample_weight=weights, labels=labels)
+
     var binary = decision.shape[1] == 1
     if scoring == "roc_auc":
         if not binary:

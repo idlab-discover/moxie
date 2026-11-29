@@ -89,6 +89,11 @@ def oracle(sag_folder):
         pinned_code(metric, CLASSIFICATION)
     for name in ROC_SCORERS:
         scorer._SCORERS[name]._score_func = ranking.roc_auc_score
+    scorer._SCORERS["average_precision"]._score_func = ranking.average_precision_score
+    scorer._SCORERS["top_k_accuracy"]._score_func = ranking.top_k_accuracy_score
+    pinned_code(ranking.average_precision_score, RANKING)
+    pinned_code(ranking.precision_recall_curve, RANKING)
+    pinned_code(ranking.top_k_accuracy_score, RANKING)
     for name in LABEL_METRICS:
         metric = getattr(metrics, f"{name}_score")
         pinned_code(metric, CLASSIFICATION)
@@ -192,6 +197,17 @@ def fixtures():
             # Exercise public binary scoring with label 1 at either end of
             # the sorted class list. Folds always use the higher label.
             binary_y = np.where(indices == 1, 1, -3) if bits == 32 else np.where(indices == 1, 8, 1)
+            for scoring in ("average_precision", "top_k_accuracy"):
+                ranking_y = binary_y if classes == 2 and scoring == "average_precision" else y
+                yield (f"{bits}-{classes}-scoring-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring}, X, ranking_y, Z, None)
+                # Multiclass average precision infers its score columns from the
+                # observed targets. Top-k can use the full fitted class ordering.
+                ranking_splits = 3 if classes > 2 and scoring == "average_precision" else splits
+                yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring, "refit": False, "cv": ranking_splits,
+                                       "class_weight": "balanced"},
+                       X, ranking_y[:, None], Z, sw)
             for name in LABEL_METRICS:
                 for average in LABEL_AVERAGES:
                     scoring = f"{name}_{average}"
@@ -400,6 +416,9 @@ def rejections(estimator, lines):
         ("multiclass-binary-precision", {"scoring": "precision"}, {"y": np.arange(12) % 3}),
         ("single-label-jaccard-samples", {"scoring": "jaccard_samples"}, {"y": np.arange(12) % 3}),
         ("multiclass-roc-auc", {"scoring": "roc_auc"}, {"y": np.arange(12) % 3}),
+        ("average-precision-missing-fold-class", {"scoring": "average_precision", "cv": [
+            (np.arange(3, 12), np.array([0, 1])),
+        ]}, {"y": np.arange(12) % 3}),
         ("weighted-multiclass-ovo", {"scoring": "roc_auc_ovo"},
          {"y": np.arange(12) % 3, "sw": np.ones(12)}),
         ("class-weighted-multiclass-ovo", {"scoring": "roc_auc_ovo_weighted", "class_weight": "balanced"},

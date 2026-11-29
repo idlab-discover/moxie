@@ -288,6 +288,18 @@ def scoring_contract[dtype: DType]() raises:
     assert_true(model.score(X, y) > 0)
     assert_true(isnan(model.score(extreme[Slice(0, 1), Slice(0, 2)], pair[Slice(0, 1)])))
 
+    params.scoring = "average_precision"
+    _ = model.set_params(params).fit(X, y)
+    assert_almost_equal(model.scores_.unsafe_get(0), 1.0)
+    with assert_raises(contains="pos_label=1 must be one of the fitted classes"):
+        _ = model.score(X, y)
+    for i in range(12):
+        y.unsafe_set(i, Int32(1 if i < 6 else 8))
+    _ = model.fit(X, y)
+    assert_almost_equal(model.score(X, y), 1.0)
+    with assert_raises(contains="sample_weight must contain a nonzero value"):
+        _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12)))
+
     for i in range(12):
         y.unsafe_set(i, Int32(i % 3))
     var multiclass = LogisticRegressionCV[dtype, DType.int32](
@@ -303,6 +315,21 @@ def scoring_contract[dtype: DType]() raises:
     _ = multiclass.set_params(multi_params)
     with assert_raises(contains="binary averaging requires binary targets"):
         _ = multiclass.score(X, y)
+    multi_params.scoring = "top_k_accuracy"
+    multi_params.fit_intercept = False
+    _ = multiclass.set_params(multi_params).fit(X, y)
+    # Equal decision values favor the two higher class indices. Weights
+    # remove one of the four misses from the top-two fraction.
+    var tied = zeros[dtype](X.shape)
+    var tie_weights = full[dtype](Shape(12), 1)
+    tie_weights.unsafe_set(0, 0)
+    assert_almost_equal(multiclass.score(tied, y, sample_weight=tie_weights^), 8.0 / 11.0)
+    with assert_raises(contains="expected a vector or a one-column matrix"):
+        _ = multiclass.score(tied, zeros[DType.int32](Shape(12)))
+    multi_params.scoring = "average_precision"
+    _ = multiclass.set_params(multi_params)
+    with assert_raises(contains="one column per class"):
+        _ = multiclass.score(tied, zeros[DType.int32](Shape(12)))
 
 
 def add_legacy_array[dtype: DType](

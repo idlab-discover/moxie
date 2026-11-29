@@ -14,7 +14,7 @@ def check[dtype: DType](solver: String, var scoring: Optional[String] = None) ra
     for i in range(18):
         X.unsafe_set(i * 2, Scalar[dtype](i))
         X.unsafe_set(i * 2 + 1, Scalar[dtype]((i * 3) % 5))
-        y.unsafe_set(i, Int64(4 if i % 6 > 1 else -3))
+        y.unsafe_set(i, Int64(1 if i % 6 > 1 else -3))
     var pipeline = make_pipeline(
         StandardScaler[dtype](),
         LogisticRegressionCV[dtype](
@@ -31,6 +31,8 @@ def check[dtype: DType](solver: String, var scoring: Optional[String] = None) ra
         assert_equal(score, pipeline.estimator.score(pipeline.transformer.transform(X), y))
         if scoring_name.value() in ("neg_log_loss", "neg_brier_score"):
             assert_false(score >= 0)
+        elif scoring_name.value() == "top_k_accuracy":
+            assert_equal(score, 1.0)
         else:
             assert_false(score <= 0 or score >= 1)
         return
@@ -62,4 +64,8 @@ def main() raises:
     check[DType.float64]("lbfgs", scoring="jaccard_weighted")
     check[DType.float32]("lbfgs", scoring="neg_brier_score")
     check[DType.float64]("lbfgs", scoring="neg_brier_score")
+    check[DType.float32]("lbfgs", scoring="average_precision")
+    check[DType.float64]("lbfgs", scoring="average_precision")
+    check[DType.float32]("lbfgs", scoring="top_k_accuracy")
+    check[DType.float64]("lbfgs", scoring="top_k_accuracy")
     print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

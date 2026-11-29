@@ -181,9 +181,28 @@ importances. Fitting through the adapter requires `kernel="linear"`.
 
 RFE and RFECV forward class order, predictions, accuracy and Float64 decision
 values on the selected columns. A model fitted with `probability=True` also
-provides Float64 probabilities and log probabilities in class order. With
-probability disabled, these methods raise the wrapped estimator's capability
-error.
+provides Float64 probabilities and log probabilities in class order.
+`has_predict_proba()` reports the model's runtime setting. RFE and RFECV
+query their configured estimator before fit and the fitted estimator after fit.
+With probability disabled, prediction methods for probabilities and log
+probabilities raise the wrapped estimator's capability error.
+
+For Float64 arrays, the generic coefficient adapter can also use linear-kernel
+SVC. The typed accessor takes the place of Python's attribute lookup and the
+adapter preserves the model's runtime probability setting.
+
+```mojo
+from moxie.feature_selection import DenseFeatureImportance, RFE
+from moxie.svm import SVC
+
+comptime Model = SVC[String]
+
+def coefficients(model: Model) raises -> Model.Input:
+    return model.coef_()
+
+comptime Adapter = DenseFeatureImportance[Model, DType.float64, coefficients=coefficients]
+var selector = RFE(Adapter(Model(kernel="linear", probability=True)))
+```
 
 After live assembly, run
 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python tests/feature_selection/parity_svc.py`.
@@ -192,6 +211,10 @@ inputs, weights in SelectFromModel and RFE, and stratified RFECV. The oracle
 runs pinned sklearn selectors, SVC wrappers and LIBSVM. Masks, ranks, labels
 and shapes match exactly. Numerical outputs use the SVM owner's tolerances
 of `rtol=3e-5` and `atol=3e-6`.
+Append `--typed-coefficients` to exercise the generic adapter with all three
+selectors in the Float64 fixture. Both runs exercise runtime probability
+availability, including a configuration change followed by cloning and refitting
+RFE and RFECV.
 
 ## Decision trees
 

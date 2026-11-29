@@ -6,7 +6,7 @@ from std.math import isfinite, isnan, inf, floor, sqrt
 from moxie.base import (
     BaseEstimator, ClassifierClasses, ClassifierMixin, DecisionFunction,
     FeatureImportancesProvider, LogProbabilityPredictor, Predictor,
-    ProbabilityPredictor, RegressorMixin, SupervisedEstimator, SupervisedScorer,
+    ProbabilityAvailability, ProbabilityPredictor, RegressorMixin, SupervisedEstimator, SupervisedScorer,
     WeightedSupervisedEstimator,
 )
 from moxie._dense import sum_axis2d
@@ -61,6 +61,7 @@ struct DenseFeatureImportance[
     ClassifierMixin where conforms_to(E, ClassifierMixin),
     SelectionClassLabels where conforms_to(E, ClassifierClasses),
     RegressorMixin where conforms_to(E, RegressorMixin),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     DecisionFunction where conforms_to(E, DecisionFunction),
@@ -178,6 +179,9 @@ struct DenseFeatureImportance[
             return self.model.score(features, y, rebind[Optional[Self.E.SampleWeight]](empty))
         else:
             raise Error("ValueError: model score weights require a deinitializable type")
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        return self.model.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         return self.model.predict_proba(rebind[Self.E.Input](X))

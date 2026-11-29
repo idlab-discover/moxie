@@ -6,6 +6,7 @@ from std.utils import Variant
 from std.math import isfinite
 from moxie.compose._table import ColumnTable
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
+from moxie.base import ProbabilityAvailability
 from moxie.warnings import FitWarning
 from ._base import SupervisedSelector
 from ._selection import SelectionState, SupportResult
@@ -77,6 +78,7 @@ struct RFE[E: SelectionEstimator](
     RegressorMixin where conforms_to(E, RegressorMixin),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
     SupervisedScorer where conforms_to(E, SupervisedScorer),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     DecisionFunction where conforms_to(E, DecisionFunction),
@@ -315,6 +317,11 @@ struct RFE[E: SelectionEstimator](
         self._selection.check()
         return self._estimator.value().score(rebind[Self.E.Input](self.transform(X)), y, rebind[Optional[Self.E.SampleWeight]](sample_weight))
 
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        if self._estimator:
+            return self._estimator.value().has_predict_proba()
+        return self.estimator.has_predict_proba()
+
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         self._selection.check()
         return self._estimator.value().predict_proba(rebind[Self.E.Input](self.transform(X)))
@@ -416,6 +423,7 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
     Predictor where conforms_to(E, Predictor),
     RegressorMixin where conforms_to(E, RegressorMixin),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     DecisionFunction where conforms_to(E, DecisionFunction),
@@ -759,6 +767,11 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         var scorer = self._scorer()
         var reduced = self.transform(X)
         return scorer.score(rebind[Self.S.Estimator](self._fitted.value()._estimator.value()), rebind[Self.S.Input](reduced), rebind[Self.S.Target](y), rebind[Self.S.Metadata](sample_weight))
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        if self._fitted:
+            return self._fitted.value().has_predict_proba()
+        return self.estimator.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         self._check()

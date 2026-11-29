@@ -52,10 +52,16 @@ callback type. Updates clear fitted state, so refit before transformation.
 The record's `copy_input` represents constructor `copy`, because Mojo's Copyable
 trait already reserves `copy()`. `moxie.clone(model)` copies configuration only.
 
-Fit and transform borrow input. Outputs always own independent storage, including
-copy=False, following the family ownership contract. Copy is a request to avoid
-unnecessary copies, not an in-place guarantee. Negative strides and offsets are
-supported. `transform[DType.float32](X)` explicitly selects cross-dtype floating
+Fit and ordinary transform borrow input. Their outputs own independent storage,
+including with `copy=False`. For the in-place behavior available with sklearn's
+`copy=False`, call `model.transform_inplace(X)` with a mutable Float32 or
+Float64 array of the fitted dtype. This method replaces missing cells in the
+original buffer regardless of the constructor's `copy` value. It checks the
+input shape, write access, and values before changing any cells. All fitted
+features must be retained and `add_indicator` must be False. Writable views
+can have negative strides and offsets. Callers must supply storage whose
+elements do not overlap.
+`transform[DType.float32](X)` explicitly selects cross-dtype floating
 output when the estimator was fitted as Float64 (and conversely). Stored
 statistics are cast only at assignment. Callbacks see Float64 values.
 
@@ -79,7 +85,8 @@ Python metadata routing is unavailable.
 
 The [floating parity runner](../tests/parity.py) checks `copy=False` against
 writable NumPy inputs in both dtypes, including independent native outputs
-from `fit_transform` and `transform`. It verifies the constant statistics
+from `fit_transform` and `transform` and explicit in-place mutation through
+`transform_inplace`. It verifies the constant statistics
 dtype on each side and compares the recorded warning with the reference's
 transform warning. It checks the exact inverse bounds error on an entirely
 flagged retained column. The [integer parity runner](../tests/integer_parity.py)

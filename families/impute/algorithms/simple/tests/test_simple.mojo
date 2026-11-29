@@ -60,7 +60,51 @@ def check[dtype: DType]() raises:
         _ = no_indicator.inverse_transform(X)
 
 
+def check_inplace[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.float64:
+    var train = nm.array[dtype]([1, -1, 3, 4], [2, 2])
+    var model = SimpleImputer[dtype](missing_values=MissingValue[dtype](-1))
+    var backing = nm.array[dtype]([-1, 99, 12, 99, 7, 99, -1, 99], [2, 4])
+    var view = backing.view_with_layout(nm.Shape(2, 2), nm.Strides(-4, 2), 4)
+    with assert_raises(contains="NotFittedError"):
+        model.transform_inplace(view)
+    _ = model.fit(train)
+    with assert_raises(contains="writable"):
+        model.transform_inplace(view)
+    view.flags.WRITEABLE = True
+
+    # A late invalid value must leave earlier missing cells untouched.
+    backing.unsafe_set(2, Float64("nan").cast[dtype]())
+    with assert_raises(contains="non-missing values must be finite"):
+        model.transform_inplace(view)
+    assert_equal(backing.unsafe_get(6), -1)
+    assert_equal(backing.unsafe_get(0), -1)
+    backing.unsafe_set(2, 12)
+
+    var expected = model.transform(view)
+    model.transform_inplace(view)
+    for i in range(2):
+        for j in range(2):
+            assert_equal(view.unsafe_get(-4 * i + 2 * j), expected.unsafe_get(2 * i + j))
+    assert_equal(backing.unsafe_get(0), 2)
+    assert_equal(backing.unsafe_get(6), 4)
+    for i in range(4):
+        assert_equal(backing.unsafe_get(2 * i + 1), 99)
+    assert_equal(model.statistics_.unsafe_get(0), 2)
+
+    var indicator = SimpleImputer[dtype](missing_values=MissingValue[dtype](-1), add_indicator=True)
+    _ = indicator.fit(train)
+    with assert_raises(contains="add_indicator=False"):
+        indicator.transform_inplace(train)
+    var empty = nm.array[dtype]([1, -1, 3, -1], [2, 2])
+    _ = model.fit(empty)
+    with assert_raises(contains="all features retained"):
+        model.transform_inplace(train)
+    assert_equal(train.unsafe_get(1), -1)
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
-    print("PASS: dense simple numeric strategies")
+    check_inplace[DType.float32]()
+    check_inplace[DType.float64]()
+    print("PASS: dense simple numeric strategies and in-place projection")

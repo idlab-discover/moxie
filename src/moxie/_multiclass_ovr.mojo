@@ -30,7 +30,8 @@ from moxie.base import (
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from moxie.metadata_routing import (
-    FitScoreMetadataRequestProvider, FitWeightRouter,
+    FitGroupsRequestProvider, FitGroupsWeightRouter,
+    FitScoreMetadataRequestProvider, FitWeightRouter, GroupsRequest,
     PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
 from moxie._multiclass_binary import (
@@ -77,6 +78,10 @@ comptime _FitMetadataWeight[E: SupervisedEstimator] = (
         E.SampleWeight if _RoutesLeafFitWeight[E] else NoneType
     )
 )
+
+comptime _RoutesFitWeight[E: SupervisedEstimator] = (
+    conforms_to(E, FitWeightRouter) or _RoutesLeafFitWeight[E]
+) and conforms_to(_FitMetadataWeight[E], Copyable & Deinitable)
 
 
 def _validate_fit_metadata[W: Copyable & Deinitable](
@@ -187,9 +192,13 @@ struct OneVsRestClassifier[
     MulticlassClassifier,
     PairwiseInput,
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
-    FitWeightRouter where (
-        conforms_to(E, FitWeightRouter) or _RoutesLeafFitWeight[E]
-    ) and conforms_to(_FitMetadataWeight[E], Copyable & Deinitable),
+    FitWeightRouter where _RoutesFitWeight[E],
+    FitGroupsRequestProvider where conforms_to(E, FitGroupsRequestProvider),
+    FitGroupsWeightRouter where (
+        conforms_to(E, FitGroupsWeightRouter)
+        and conforms_to(E, FitGroupsRequestProvider)
+        and _RoutesFitWeight[E]
+    ),
     MulticlassDecision where conforms_to(E, DecisionFunction),
     MulticlassProbability where conforms_to(E, ProbabilityPredictor),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
@@ -209,6 +218,7 @@ struct OneVsRestClassifier[
     `partial_fit` requires an IncrementalClassifier component.
     `kind=StringLabels` selects StringTarget inputs. Fit and partial fit
     can route sample weights through the corresponding component request.
+    Batch fit can also route groups to a component that requests them.
     """
 
     comptime Params = OneVsRestParams[Self.E.Params]
@@ -218,6 +228,10 @@ struct OneVsRestClassifier[
     comptime Prediction = Self.kind.Target
     comptime SampleWeight = NDArray[DType.float64]
     comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
+    comptime FitGroups = downcast[
+        Self.E.FitGroups if conforms_to(Self.E, FitGroupsRequestProvider) else NoneType,
+        Copyable & Deinitable,
+    ]
     comptime _PartialFitWeight = Self.E.PartialFitWeight if conforms_to(
         Self.E, WeightedIncrementalClassifier
     ) else NoneType
@@ -427,6 +441,88 @@ struct OneVsRestClassifier[
             comptime assert False, "component must support fit-weight routing"
         self.feature_names_in_ = None
 
+    def get_fit_groups_request(self) -> GroupsRequest where conforms_to(Self, FitGroupsRequestProvider):
+        """Return the configured component's batch-fit group request."""
+        return self.estimator.get_fit_groups_request()
+
+    def _route_fit_groups(
+        self, metadata: Dict[String, Self.FitGroups],
+    ) raises -> Optional[Self.FitGroups] where conforms_to(Self, FitGroupsRequestProvider):
+        var groups = self.get_fit_groups_request().route(metadata)
+        if len(metadata) != (1 if groups else 0):
+            raise Error("TypeError: OneVsRestClassifier.fit got unexpected metadata keys")
+        return groups^
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsRequestProvider):
+        """Route row groups to each nonconstant binary fit."""
+        var groups = self._route_fit_groups(groups_metadata)
+        if groups:
+            self.fit_with_groups(X, y, groups=groups.take())
+            return self
+        return self.fit(X, y)
+
+    def fit_with_groups(
+        mut self, X: Self.Input, y: Self.Target, *, var groups: Self.FitGroups,
+    ) raises where conforms_to(Self, FitGroupsRequestProvider):
+        def fit_grouped_component(
+            mut component: Self.E, X: Self.E.Input, codes: BinaryTarget,
+        ) raises {imm groups}:
+            var component_groups = rebind_var[Self.E.FitGroups](groups.copy())
+            comptime if Self.E.Target == BinaryTarget:
+                component.fit_with_groups(X, rebind[Self.E.Target](codes), groups=component_groups^)
+            else:
+                comptime target_dtype = DType.float32 if Self.E.Target == NDArray[DType.float32] else DType.float64
+                var target = codes.astype[target_dtype]()
+                component.fit_with_groups(X, rebind[Self.E.Target](target), groups=component_groups^)
+
+        self._fit(X, y, fit_grouped_component)
+        self.feature_names_in_ = None
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsWeightRouter):
+        """Route row groups and requested weights in the same batch fit."""
+        var groups = self._route_fit_groups(groups_metadata)
+        _validate_fit_metadata(self.get_fit_weight_requests(), metadata, "OneVsRestClassifier")
+        self.fit_with_routed_groups_and_weights(X, y, metadata, groups=groups^)
+        return self
+
+    def fit_with_routed_groups_and_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+        *, var groups: Optional[Self.FitGroups],
+    ) raises where conforms_to(Self, FitGroupsWeightRouter):
+        if not groups:
+            self.fit_with_routed_weights(X, y, metadata)
+            return
+        if len(metadata) == 0:
+            self.fit_with_groups(X, y, groups=groups.take())
+            return
+
+        def fit_grouped_weighted_component(
+            mut component: Self.E, X: Self.E.Input, codes: BinaryTarget,
+        ) raises {imm metadata, imm groups}:
+            ref weights = rebind[Dict[String, Self.E.FitMetadataWeight]](metadata)
+            var component_groups = rebind_var[Optional[Self.E.FitGroups]](groups.copy())
+            comptime if Self.E.Target == BinaryTarget:
+                component.fit_with_routed_groups_and_weights(
+                    X, rebind[Self.E.Target](codes), weights, groups=component_groups^,
+                )
+            else:
+                comptime target_dtype = DType.float32 if Self.E.Target == NDArray[DType.float32] else DType.float64
+                var target = codes.astype[target_dtype]()
+                component.fit_with_routed_groups_and_weights(
+                    X, rebind[Self.E.Target](target), weights, groups=component_groups^,
+                )
+
+        self._fit(X, y, fit_grouped_weighted_component)
+        self.feature_names_in_ = None
+
     def fit(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target,
     ) raises -> ref[self] Self:
@@ -443,6 +539,25 @@ struct OneVsRestClassifier[
         """Fit on named numeric columns with routed sample weights."""
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, metadata=metadata)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsRequestProvider):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, groups_metadata=groups_metadata)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, groups_metadata: Dict[String, Self.FitGroups],
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitGroupsWeightRouter):
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, groups_metadata=groups_metadata, metadata=metadata)
         self.feature_names_in_ = names^
         return self
 

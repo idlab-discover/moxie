@@ -214,6 +214,37 @@ builds/ovr_nested_fit
 builds/reference-env/bin/python tests/multiclass/ovr_metadata_parity.py builds/ovr_nested_fit --nested-fit
 ```
 
+### Row groups
+
+When the component implements `FitGroupsRequestProvider`, pass a typed
+`groups_metadata` dictionary to `fit`. OvR resolves the component's group
+request and forwards the full set of row groups to every nonconstant binary
+fit. Components using `FitGroupsWeightRouter` can receive groups and sample
+weights together. For example, a `CalibratedNumericClassifierCV` over
+`GaussianNB[NumericDomain[DType.int64]]` with `GroupKFold(3)` requests
+`SplitLabels` under the key `"groups"`.
+
+```mojo
+var groups_metadata = {"groups": SplitLabels(group_ids)}
+_ = model.fit(X, y, groups_metadata=groups_metadata)
+_ = model.fit(X, y, groups_metadata=groups_metadata, metadata=weights)
+```
+
+These overloads accept dense arrays and named numeric `ColumnTable` inputs.
+A parent `Pipeline` can also accept these dictionaries and route them to OvR.
+Use the component's native value type in each dictionary, with group labels
+aligned to the rows of X. These keywords supply scikit-learn's fit metadata
+through Mojo's typed API.
+
+The grouped calibration comparison checks exact class order and predictions
+and allows absolute error up to `1e-7` for differences in sigmoid calibration
+optimizer convergence.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/multiclass/test_ovr_grouped_fit.mojo -o builds/ovr_grouped_fit
+builds/reference-env/bin/python tests/multiclass/ovr_grouped_fit_parity.py builds/ovr_grouped_fit
+```
+
 ## Single-label incremental fitting
 
 `partial_fit(X, y, classes=None)` is available when `E` implements

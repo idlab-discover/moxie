@@ -3,17 +3,20 @@
 from numojo import NDArray, Shape, Item
 import numojo as nm
 from moxie._multiclass_labels import MulticlassLabels, NumericLabels
+from std.iter import downcast
 from std.math import isfinite, inf
 from moxie.base import (
     ClassifierMixin, DecisionFunction, Predictor, ProbabilityPredictor,
-    RegressorMixin, SupervisedEstimator, WeightedSupervisedEstimator, clone,
+    RegressorMixin, SupervisedEstimator, clone,
 )
 from moxie.compose._table import ColumnTable
-from moxie.metadata_routing import FitScoreMetadataRequestProvider
+from moxie.metadata_routing import FitWeightRouter, SampleWeightRequest
 from moxie._random import RandomState, check_random_state
 from moxie._multiclass_binary import BinaryTarget, predict_binary, fit_components, n_workers
 from moxie._multiclass_contracts import MulticlassClassifier
-from moxie._multiclass_ovr import BinaryComponent
+from moxie._multiclass_ovr import (
+    BinaryComponent, _FitMetadataWeight, _RoutesLeafFitWeight, _validate_fit_metadata,
+)
 
 comptime _NOT_FITTED = (
     "NotFittedError: This OutputCodeClassifier instance is not fitted yet."
@@ -37,7 +40,12 @@ struct OutputCodeClassifier[
     kind: MulticlassLabels = NumericLabels[label],
     ClassValues: Copyable & Deinitable = kind.Classes,
     Domain: Copyable & Deinitable = kind.Encoding,
-](MulticlassClassifier):
+](
+    MulticlassClassifier,
+    FitWeightRouter where (
+        conforms_to(E, FitWeightRouter) or _RoutesLeafFitWeight[E]
+    ) and conforms_to(_FitMetadataWeight[E], Copyable & Deinitable),
+):
     """Fit binary classifiers on random code bits; predict the closest codeword.
 
     Components receive -1/+1 targets when they expose DecisionFunction, else
@@ -50,9 +58,7 @@ struct OutputCodeClassifier[
     comptime Target = Self.kind.Target
     comptime Prediction = Self.kind.Target
     comptime SampleWeight = NDArray[DType.float64]
-    comptime _FitWeight = Self.E.SampleWeight if conforms_to(
-        Self.E, WeightedSupervisedEstimator
-    ) else NoneType
+    comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
 
     var estimator: Self.E
     var code_size: Float64
@@ -139,22 +145,16 @@ struct OutputCodeClassifier[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> ref[self] Self where (
-        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
-        and conforms_to(Self._FitWeight, Copyable & Deinitable)
-    ):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
         """Route the requested sample weight to every nonconstant code column."""
         self._fit_with_metadata(X, y, metadata)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
-        *, metadata: Dict[String, Self._FitWeight], mut random_state: RandomState,
-    ) raises -> ref[self] Self where (
-        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
-        and conforms_to(Self._FitWeight, Copyable & Deinitable)
-    ):
+        *, metadata: Dict[String, Self.FitMetadataWeight], mut random_state: RandomState,
+    ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
         """Route sample weights while borrowing the caller's random stream."""
         self._fit_with_metadata(X, y, metadata, stream=Optional(Pointer(to=random_state)))
         return self
@@ -180,11 +180,8 @@ struct OutputCodeClassifier[
 
     def fit(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> ref[self] Self where (
-        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
-        and conforms_to(Self._FitWeight, Copyable & Deinitable)
-    ):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
         """Fit on named numeric columns with routed sample weights."""
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, metadata=metadata)
@@ -193,11 +190,8 @@ struct OutputCodeClassifier[
 
     def fit(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target,
-        *, metadata: Dict[String, Self._FitWeight], mut random_state: RandomState,
-    ) raises -> ref[self] Self where (
-        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
-        and conforms_to(Self._FitWeight, Copyable & Deinitable)
-    ):
+        *, metadata: Dict[String, Self.FitMetadataWeight], mut random_state: RandomState,
+    ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
         """Fit on named numeric columns with routed weights and a caller stream."""
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, metadata=metadata, random_state=random_state)
@@ -208,32 +202,66 @@ struct OutputCodeClassifier[
     def _fit_component(mut component: Self.E, X: Self.Input, codes: BinaryTarget) raises:
         _ = component.fit(rebind[Self.E.Input](X), rebind[Self.E.Target](codes))
 
+    def get_fit_weight_requests(
+        self,
+    ) -> List[SampleWeightRequest] where conforms_to(Self, FitWeightRouter):
+        """Return owned fit-weight requests from the configured component."""
+        comptime if conforms_to(Self.E, FitWeightRouter):
+            return self.estimator.get_fit_weight_requests()
+        elif _RoutesLeafFitWeight[Self.E]:
+            return [self.estimator.get_metadata_routing().fit.copy()]
+        else:
+            comptime assert False, "component must support fit-weight routing"
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self, FitWeightRouter):
+        """Fit using parent-validated metadata."""
+        self._fit_routed(X, y, metadata)
+
     def _fit_with_metadata[rng_origin: MutOrigin = MutUntrackedOrigin](
-        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self._FitWeight],
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
         *, stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
-    ) raises where (
-        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
-        and conforms_to(Self._FitWeight, Copyable & Deinitable)
-    ):
+    ) raises where conforms_to(Self, FitWeightRouter):
+        if len(metadata):
+            _validate_fit_metadata(self.get_fit_weight_requests(), metadata, "OutputCodeClassifier")
+        self._fit_routed(X, y, metadata, stream=stream)
+
+    def _fit_routed[rng_origin: MutOrigin = MutUntrackedOrigin](
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
+        *, stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
+    ) raises where conforms_to(Self, FitWeightRouter):
         if len(metadata) == 0:
             self._fit(X, y, Self._fit_component, stream=stream)
             return
-        if len(metadata) != 1:
-            raise Error("TypeError: OutputCodeClassifier.fit got unexpected metadata keys")
-        var requests = self.estimator.get_metadata_routing()
-        var weights = requests.fit.route(metadata)
-        if not weights:
-            raise Error("TypeError: OutputCodeClassifier.fit got unexpected metadata keys")
+        comptime if conforms_to(Self.E, FitWeightRouter):
+            def fit_nested(
+                mut component: Self.E, X: Self.Input, codes: BinaryTarget,
+            ) raises {imm metadata}:
+                component.fit_with_routed_weights(
+                    rebind[Self.E.Input](X), rebind[Self.E.Target](codes),
+                    rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
+                )
 
-        def fit_weighted(
-            mut component: Self.E, X: Self.Input, codes: BinaryTarget,
-        ) raises {imm weights}:
-            _ = component.fit(
-                rebind[Self.E.Input](X), rebind[Self.E.Target](codes),
-                sample_weight=rebind[Self.E.SampleWeight](weights.value()),
-            )
+            self._fit(X, y, fit_nested, stream=stream)
+        elif _RoutesLeafFitWeight[Self.E]:
+            var weights = self.estimator.get_metadata_routing().fit.route(metadata)
+            if not weights:
+                self._fit(X, y, Self._fit_component, stream=stream)
+                return
 
-        self._fit(X, y, fit_weighted, stream=stream)
+            def fit_weighted(
+                mut component: Self.E, X: Self.Input, codes: BinaryTarget,
+            ) raises {imm weights}:
+                _ = component.fit(
+                    rebind[Self.E.Input](X), rebind[Self.E.Target](codes),
+                    sample_weight=rebind[Self.E.SampleWeight](weights.value()),
+                )
+
+            self._fit(X, y, fit_weighted, stream=stream)
+        else:
+            comptime assert False, "component must support fit-weight routing"
 
     @staticmethod
     def _fill_book(mut rng: RandomState, mut book: NDArray[DType.float64]) raises:

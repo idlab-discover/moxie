@@ -66,6 +66,24 @@ comptime _FitMetadataWeight[E: SupervisedEstimator] = (
 )
 
 
+def _validate_fit_metadata[W: Copyable & Deinitable](
+    requests: List[SampleWeightRequest], metadata: Dict[String, W], estimator_name: String,
+) raises:
+    var used = Set[String]()
+    var unset = False
+    for request in requests:
+        var name = request.requested_name()
+        if "sample_weight" in metadata and request.value().isa[NoneType]():
+            used.add("sample_weight")
+            unset = True
+        elif name and name.value() in metadata:
+            used.add(name.value())
+    if len(used) != len(metadata):
+        raise Error(String("TypeError: ", estimator_name, ".fit got unexpected metadata keys"))
+    if unset:
+        raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+
+
 struct BinaryComponent[E: SupervisedEstimator & Predictor & Copyable & Deinitable](Copyable, Movable):
     """One entry of `estimators_`: a fitted clone, or sklearn's `_ConstantPredictor`.
 
@@ -339,19 +357,7 @@ struct OneVsRestClassifier[
         """Validate and route fit weights to each nonconstant binary fit."""
         if len(metadata) == 0:
             return self.fit(X, y)
-        var used = Set[String]()
-        var unset = False
-        for request in self.get_fit_weight_requests():
-            var name = request.requested_name()
-            if "sample_weight" in metadata and request.value().isa[NoneType]():
-                used.add("sample_weight")
-                unset = True
-            elif name and name.value() in metadata:
-                used.add(name.value())
-        if len(used) != len(metadata):
-            raise Error("TypeError: OneVsRestClassifier.fit got unexpected metadata keys")
-        if unset:
-            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        _validate_fit_metadata(self.get_fit_weight_requests(), metadata, "OneVsRestClassifier")
         self.fit_with_routed_weights(X, y, metadata)
         return self
 

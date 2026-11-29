@@ -33,7 +33,6 @@ from .common import (
     _check_warm_start,
     _history,
     _interaction_groups,
-    _named_values,
     _resume_history,
     _should_stop,
     _take_rows,
@@ -450,7 +449,18 @@ struct HistGradientBoostingClassifier[
     ) raises -> ref[self] Self:
         _BinMapper._check_matrix(X)
         var categorical = _categorical_mask(self._params.categorical_features, X.shape[1])
-        self._fit_input(X, y, sample_weight, X_val^, y_val, sample_weight_val^, categorical, None)
+        var encoder = _CategoryEncoder(X, categorical, self._params.max_bins)
+        var validation: Optional[Self.Input] = None
+        if X_val:
+            ref features = X_val.value()
+            _BinMapper._check_matrix(features)
+            if features.shape[1] != X.shape[1]:
+                raise Error("ValueError: validation feature count must match training")
+            validation = encoder.transform(features)
+        self._fit_input(
+            encoder.transform(X), y, sample_weight, validation^, y_val,
+            sample_weight_val^, encoder^, None,
+        )
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
@@ -466,16 +476,15 @@ struct HistGradientBoostingClassifier[
         var schema = X.schema()
         var width = len(schema.names)
         var names = Optional[List[String]](schema.names.copy())
-        var categorical = _categorical_mask(
-            self._params.categorical_features, width, schema^,
-        )
-        var values = X._numeric_input()
+        var categorical = _categorical_mask(self._params.categorical_features, width, schema.copy())
+        var encoder = _CategoryEncoder(X, schema, categorical, self._params.max_bins)
+        var values = encoder.transform(X, names)
         _BinMapper._check_matrix(values)
         var validation: Optional[Self.Input] = None
         if X_val:
-            validation = _named_values(X_val.value(), names, True in categorical)
+            validation = encoder.transform(X_val.value(), names)
         self._fit_input(
-            values, y, sample_weight, validation^, y_val, sample_weight_val^, categorical, names^,
+            values, y, sample_weight, validation^, y_val, sample_weight_val^, encoder^, names^,
         )
         return self
 
@@ -483,7 +492,7 @@ struct HistGradientBoostingClassifier[
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
         var X_val: Optional[Self.Input], y_val: Optional[Self.Target],
         var sample_weight_val: Optional[Self.SampleWeight],
-        categorical: List[Bool],
+        var encoder: _CategoryEncoder,
         var names: Optional[List[String]],
     ) raises:
         ref params = self._params
@@ -545,7 +554,7 @@ struct HistGradientBoostingClassifier[
                 validation_targets^,
                 sample_weight_val^,
                 early,
-                categorical,
+                encoder^,
             )
         else:
             var encoding = encode_column(rebind[NDArray[Self.label_dtype]](y))
@@ -563,7 +572,7 @@ struct HistGradientBoostingClassifier[
                 validation_targets^,
                 sample_weight_val^,
                 early,
-                categorical,
+                encoder^,
             )
         self.feature_names_in_ = names^
 
@@ -577,7 +586,7 @@ struct HistGradientBoostingClassifier[
         var validation_targets: Optional[_Values],
         var sample_weight_val: Optional[_Values],
         early: Bool,
-        categorical: List[Bool],
+        var encoder: _CategoryEncoder,
     ) raises:
         ref params = self._params
         var validation: Optional[_Validation[Self.feature_dtype]] = None
@@ -597,7 +606,6 @@ struct HistGradientBoostingClassifier[
         var adjusted_weights = self._training_weights(index, sample_weight)
         ref weights = adjusted_weights if adjusted_weights else sample_weight
         var targets = index.inverse.astype[DType.float64]()
-        var encoder = _CategoryEncoder(X, categorical, params.max_bins)
         var resume = params.warm_start and Bool(self._model)
         var random: _FitRandomState
         if resume:
@@ -706,7 +714,7 @@ struct HistGradientBoostingClassifier[
 
     def _fit(
         mut self,
-        X_input: Self.Input,
+        X: Self.Input,
         y: _Values,
         weights: Optional[_Values],
         validation: Optional[_Validation[Self.feature_dtype]],
@@ -731,7 +739,6 @@ struct HistGradientBoostingClassifier[
             validation_scores = _resume_history(self.validation_score_)
         else:
             baseline = loss.fit_intercept(y, weights)
-        var X = encoder.transform(X_input)
         var n_features = X.shape[1]
         var columns = loss.raw_columns()
         var rows = y.size
@@ -772,7 +779,7 @@ struct HistGradientBoostingClassifier[
             )
         if validation:
             ref val_data = validation.value()
-            var X_val = encoder.transform(val_data.X)
+            ref X_val = val_data.X
             if early:
                 binned_val = mapper.transform(X_val)
                 raw_val = Self._raw_predictions(X_val, baseline, stages)
@@ -888,11 +895,8 @@ struct HistGradientBoostingClassifier[
         return raw^
 
     def _raw_predict(self, X: Self.Input) raises -> _Values:
-        self._check_predict(X)
         ref model = self._model.value()
-        return Self._raw_predictions(
-            model.encoder.transform(X), model.baseline, model.stages
-        )
+        return Self._raw_predictions(X, model.baseline, model.stages)
 
     @staticmethod
     def _winning_class(raw: _Values, row: Int, columns: Int) -> Int:
@@ -993,29 +997,30 @@ struct HistGradientBoostingClassifier[
         return raw^
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
-        return self._labels(self._raw_predict(X))
+        return self._labels(self._raw_predict(self._prepare_input(X)))
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
-        var raw = self._raw_predict(X)
+        var raw = self._raw_predict(self._prepare_input(X))
         return self._model.value().loss.predict_proba(raw)
 
     def decision_function(self, X: Self.Input) raises -> Self.Decision:
-        return Self._decision(self._raw_predict(X))
+        return Self._decision(self._raw_predict(self._prepare_input(X)))
 
     def _staged[
         Output: Movable & Deinitable, F: def(_Values) raises -> Output
     ](self, X: Self.Input, convert: F,) raises -> List[Output]:
-        self._check_predict(X)
         ref model = self._model.value()
         var raw = Self._baseline_rows(model.baseline, X.shape[0])
         var results = List[Output](capacity=len(model.stages))
-        var encoded = model.encoder.transform(X)
         for stage in model.stages:
-            Self._apply_stage(raw, stage, encoded)
+            Self._apply_stage(raw, stage, X)
             results.append(convert(raw))
         return results^
 
     def staged_predict(self, X: Self.Input) raises -> Self.Stages:
+        return self._staged_predict(self._prepare_input(X))
+
+    def _staged_predict(self, X: Self.Input) raises -> Self.Stages:
         def labels(raw: _Values) raises {imm self} -> Self.Prediction:
             return self._labels(raw)
 
@@ -1024,12 +1029,22 @@ struct HistGradientBoostingClassifier[
     def staged_predict_proba(
         self, X: Self.Input
     ) raises -> List[Self.Probabilities]:
+        return self._staged_predict_proba(self._prepare_input(X))
+
+    def _staged_predict_proba(
+        self, X: Self.Input
+    ) raises -> List[Self.Probabilities]:
         def probabilities(raw: _Values) raises {imm self} -> Self.Probabilities:
             return self._model.value().loss.predict_proba(raw)
 
         return self._staged(X, probabilities)
 
     def staged_decision_function(
+        self, X: Self.Input
+    ) raises -> List[Self.Decision]:
+        return self._staged_decision_function(self._prepare_input(X))
+
+    def _staged_decision_function(
         self, X: Self.Input
     ) raises -> List[Self.Decision]:
         def decisions(raw: _Values) raises -> Self.Decision:
@@ -1043,7 +1058,12 @@ struct HistGradientBoostingClassifier[
         y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
-        var prediction = self.predict(X)
+        return self._score(self.predict(X), y, sample_weight)
+
+    def _score(
+        self, prediction: Self.Prediction, y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight],
+    ) raises -> Float64:
         comptime if Self.string_labels:
             return accuracy_score(
                 rebind[StringTarget](y),
@@ -1057,31 +1077,38 @@ struct HistGradientBoostingClassifier[
                 sample_weight=sample_weight,
             )
 
-    def _named_input(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Input:
+    def _prepare_input(self, X: Self.Input) raises -> Self.Input:
+        self._check_predict(X)
+        return self._model.value().encoder.transform(X)
+
+    def _prepare_input(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Input:
         if not self._model:
             raise Error("NotFittedError: HistGradientBoostingClassifier must be fitted")
-        return _named_values(X, self.feature_names_in_, Bool(self.is_categorical_))
+        var encoded = self._model.value().encoder.transform(X, self.feature_names_in_)
+        self._check_predict(encoded)
+        return encoded^
 
     def predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Prediction:
-        return self.predict(self._named_input(X))
+        return self._labels(self._raw_predict(self._prepare_input(X)))
 
     def staged_predict(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Stages:
-        return self.staged_predict(self._named_input(X))
+        return self._staged_predict(self._prepare_input(X))
 
     def predict_proba(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Probabilities:
-        return self.predict_proba(self._named_input(X))
+        var raw = self._raw_predict(self._prepare_input(X))
+        return self._model.value().loss.predict_proba(raw)
 
     def decision_function(self, X: ColumnTable[Self.feature_dtype]) raises -> Self.Decision:
-        return self.decision_function(self._named_input(X))
+        return Self._decision(self._raw_predict(self._prepare_input(X)))
 
     def staged_predict_proba(self, X: ColumnTable[Self.feature_dtype]) raises -> List[Self.Probabilities]:
-        return self.staged_predict_proba(self._named_input(X))
+        return self._staged_predict_proba(self._prepare_input(X))
 
     def staged_decision_function(self, X: ColumnTable[Self.feature_dtype]) raises -> List[Self.Decision]:
-        return self.staged_decision_function(self._named_input(X))
+        return self._staged_decision_function(self._prepare_input(X))
 
     def score(
         self, X: ColumnTable[Self.feature_dtype], y: Self.Target,
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64:
-        return self.score(self._named_input(X), y, sample_weight)
+        return self._score(self.predict(X), y, sample_weight)

@@ -68,8 +68,8 @@ stopping disabled records empty histories.
 `get_params()` returns a typed copy. Pass the edited record to `set_params()`
 before refitting. Configuration updates and failed fits preserve the current
 fitted model. `moxie.base.clone` makes an unfitted estimator. Learned counters
-start at zero. Verbose fits emit native progress lines. Numeric tables
-provide [feature names and categorical selection by name](hgb-categorical.md).
+start at zero. Verbose fits emit native progress lines. Named tables support
+[stored categorical columns and feature names](hgb-categorical.md).
 Additional early-stopping scorers remain open.
 
 Set `warm_start=True`, increase `max_iter` through the parameter record, and

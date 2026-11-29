@@ -1,12 +1,13 @@
 # Categorical features in dense histogram boosting
 
-Both histogram boosters accept `categorical_features=List[Int]([1, 3])`
+Both histogram boosters accept a `List[Int]`
 for zero-based column indices or a `List[Bool]` with one flag per input
 column. The typed parameter record uses
 `moxie.ensemble.HistGradientBoostingCategoricalFeatures` for the selector.
-`None`, an empty selection, and the default `"from_dtype"` treat numerical
-inputs as numerical. Use a `List[String]` to select columns by name from a
-numeric [`ColumnTable`](../../../docs/compose/named-columns.md).
+The default `"from_dtype"` selects stored categorical columns in a
+[`ColumnTable`](../../../docs/compose/named-columns.md). Use a
+`List[String]` to select columns by name. `None` and empty selections
+select no categorical columns. Arrays have no categorical dtype metadata.
 
 ```mojo
 from moxie.compose import ColumnTable
@@ -19,10 +20,21 @@ _ = model.fit(table, y)
 var predictions = model.predict(table)
 ```
 
-The table's dtype matches the booster's `feature_dtype`. Added numeric and
-Boolean columns follow the compose owner's conversion to that dtype. Stored
-categorical and raw text columns require additional support. Categorical
-selection by name applies to numeric values, including numeric codes.
+The table's dtype matches the booster's `feature_dtype`. Add typed categories
+with `table.add_categorical(name, column)`. String, Boolean, Int64, Float32,
+and Float64 category identities retain their domain independently of the
+table dtype. Add raw string columns to an explicit categorical selection using
+`table.add_strings(name, values)`. Empty strings are category values. Use
+nullable categorical storage for missing text. Select stored categorical and
+text columns in the categorical branch. Other added numeric and Boolean
+columns follow the compose owner's conversion to the table dtype.
+
+The fitted dictionaries use sorted, observed values. Unused dictionary
+entries do not count toward `max_bins`. Tables supplied for validation or
+prediction can use different dictionary orders or include unseen values.
+Match the fitted domain of each stored categorical column. String categories
+can also receive raw text, and numeric categories can receive raw numeric
+columns of the same dtype.
 
 Successful table fits record the input order in `feature_names_in_`, an
 `Optional[List[String]]`. Clones and successful array fits have no learned
@@ -30,8 +42,10 @@ names. Failed fits preserve the prior names and model. Table prediction,
 scoring, staged methods, and explicit validation check the fitted names.
 A wholly numerical fit requires the same names in the same order. When an
 input feature is selected as categorical, a named input can reorder or add
-columns and must supply every fitted column. Arrays remain positional.
-For explicit validation, pass `X_val` in the same representation as training.
+columns and must supply every fitted column. Models fitted with stored
+categorical columns or raw text require tables at inference. Models fitted
+with only numeric storage also accept positional arrays. For explicit
+validation, pass `X_val` in the same representation as training.
 An optional table argument can take ownership with `^` or an independent
 snapshot with `.copy()`.
 
@@ -50,14 +64,16 @@ first and each group of columns retains its relative input order. Warm starts
 require the same fitted categorical columns and domains so the retained trees'
 ordinal codes keep their meaning. Ordinary refits learn a new encoding.
 
-The encoder collects distinct categories in a bounded map and reuses
-`NumericCategories.find` for lookup in owned sorted domains. Numax
+The encoder collects distinct categories in a bounded map. For stored
+columns it gathers observed category codes and matches each incoming
+dictionary value through the shared domain's `find` method. Numax
 `core.sorting.unique` sorts a full materialized column and its scalar
 `searchsorted` copies the values to the host per lookup. The bounded map and
 direct stride-aware writes into NuMojo storage avoid these intermediates.
-Category encoding materializes one matrix per input being encoded, which all
-stages in that fit or prediction reuse. Purely numerical input is borrowed
-through a layout-preserving view.
+Category encoding materializes a matrix that all stages in a fit or prediction
+reuse. Named tables also gather selected numeric columns and remap categorical
+codes through their fitted dictionaries. Purely numerical array input is
+borrowed through a layout-preserving view.
 
 The focused `hgb-classifier` and `hgb-regressor` checks compare fitted masks,
 all staged predictions, final predictions, and early-stopping histories with
@@ -83,5 +99,9 @@ PYTHONPATH="$PWD/families/ensemble/builds/hgb-named-oracle" PYTHONDONTWRITEBYTEC
 The comparison covers exact feature names, iteration counts and labels, and
 uses `atol=rtol=1e-12` for predictions, margins, probabilities and score histories
 to allow Float64 rounding differences. It exercises weighted explicit
-validation with both numerical and name-selected categorical inputs, including
-a reordered holdout with an extra column and an unseen category.
+validation with numeric, name-selected, and inferred categorical inputs,
+including reordered holdouts with an extra column and unseen categories.
+Stored-category cases cover missing strings, differing dictionary orders,
+unused categories, and Int64 identities above Float64's exact integer range.
+Native tests also cover typed Boolean and floating categories, raw text,
+Float32 tables, cardinality errors and failed warm starts.

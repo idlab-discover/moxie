@@ -23,6 +23,8 @@ It raises once any column has been added individually.
 `categorical_columns[Domain](indices)` copies categorical
 columns in selection order, preserving the dictionaries and missing codes.
 Omit the domain to read string categorical columns.
+`has_categorical_domain[Domain](index)` checks the exact domain of a stored
+categorical column. Invalid indices and noncategorical columns raise.
 `string_column(index)` copies the raw text at a zero-based column position.
 Raw text stores UTF-8 strings directly, including empty strings. Use a
 nullable string categorical column when you need an explicit missing value.

@@ -103,7 +103,7 @@ def load_model_selection(checkout):
         validation = load_source(checkout, "model_selection", "_validation")
     with patch.dict(sys.modules, {"sklearn.model_selection._validation": validation}):
         search = load_source(checkout, "model_selection", "_search")
-    return validation, search.GridSearchCV
+    return validation, search
 
 
 def main():
@@ -111,7 +111,8 @@ def main():
     parser.add_argument("--sklearn-checkout", type=Path, default=ROOT.parent / "scikit-learn")
     args = parser.parse_args()
     reference = load_reference(args.sklearn_checkout.resolve())
-    validation, GridSearchCV = load_model_selection(args.sklearn_checkout.resolve())
+    validation, search_module = load_model_selection(args.sklearn_checkout.resolve())
+    GridSearchCV = search_module.GridSearchCV
     cross_val_score = validation.cross_val_score
     regression = load_source(args.sklearn_checkout, "metrics", "_regression")
     with patch.multiple(sklearn.metrics, r2_score=regression.r2_score,
@@ -227,10 +228,27 @@ def main():
                 with np.testing.assert_raises_regex(TypeError, "unused"):
                     cross_val_score(model, x, y, scoring=name,
                                     params={"unused": score_weights}, error_score="raise")
+            with sklearn.config_context(enable_metadata_routing=True), patch.object(
+                search_module, "check_scoring", scorer_registry.check_scoring,
+            ):
+                named_search = search_module.RandomizedSearchCV(
+                    model, {"y_max": [4.0, 8.0]}, scoring=name, n_iter=2, random_state=7,
+                    cv=5, return_train_score=True, error_score="raise",
+                )
+                named_search.fit(x, y, training=fit_weights)
+                fold_scores = named_search.cv_results_
+                named_grid_test = np.stack(
+                    [fold_scores[f"split{i}_test_score"] for i in range(5)], axis=1,
+                )
+                named_grid_train = np.stack(
+                    [fold_scores[f"split{i}_train_score"] for i in range(5)], axis=1,
+                )
             add("model_selection_named", x, y, fit_weights, score_weights, name,
                 scores, search.cv_results_["mean_test_score"],
                 str(search.best_index_), search.predict(x), validation_scores["train_score"],
-                named_scores["test_score"], named_scores["train_score"])
+                named_scores["test_score"], named_scores["train_score"],
+                named_grid_test.ravel(), named_grid_train.ravel(),
+                str(named_search.best_index_), named_search.predict(x))
 
     def model_selection_predictions():
         x = np.asarray([9, 1, 2, 7, 4, 5, 6, 3, 8, 0], dtype=dtype)

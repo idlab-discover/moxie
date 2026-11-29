@@ -345,12 +345,16 @@ var scores = cross_val_score[Adapter](
 )
 ```
 
-For search, `adapter.route_metadata(model, metadata)` returns an
-`IsotonicRoutedMetadata` record with owned optional `fit` and `score` weights.
-For one explicit scorer, use `adapter.route_metadata(model, metadata, scoring=scorer)`
-and pass `scoring=List[Adapter.Scorer]([scorer^])` to the grid search
-constructor. Supply the resolved weights to `fit`. Search uses the full fit
-vector for refitting.
+For single-scorer `GridSearchCV` and `RandomizedSearchCV`, pass the same typed
+dictionary to `search.fit(X, y, metadata=metadata)`. The default score uses the
+estimator's score request. For an explicit scorer, pass
+`scoring=List[Adapter.Scorer]([scorer^])` to the constructor. Search then reads
+that scorer's request. A metric selected by string consumes no metadata, so
+supply only the fit keys in that case. Both searches use the full fit vector
+for refitting. Splitter inputs remain separate `groups` and `split_target`
+arguments. To supply resolved weights directly, use the separate fit and score
+arguments. `adapter.route_metadata` is available when the caller needs those
+weights separately.
 
 For `cross_val_predict`, pass the typed dictionary directly as
 `metadata`, the native counterpart of scikit-learn's `params`. The adapter
@@ -413,7 +417,8 @@ training domain.
 ## Scope and validation
 
 Python bindings, automatic heterogeneous dtype coercion, pandas output and
-automatic named metadata forwarding for multiple scorers and search remain open.
+named metadata forwarding for multiple scorers and the post-fit search
+`score` method remain open.
 For estimator fit and score, pass a weight vector in the same dtype and
 container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,

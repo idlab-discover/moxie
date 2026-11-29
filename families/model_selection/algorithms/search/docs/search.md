@@ -157,6 +157,14 @@ Use `None` or an explicit empty record when unused. The inherited adapter slices
 sample-aligned weights and preserves unsliced options. Pairwise inputs require
 a pairwise-aware adapter. These responsibilities are not inferred dynamically.
 
+Adapters that also implement `RoutedScoringAdapter` support single-scorer
+`fit(X, y, metadata=...)` on both searches. This typed dictionary serves the
+same role as fit keywords in scikit-learn's metadata routing. The adapter
+resolves it using the configured estimator and the explicit scorer, if supplied.
+The resolved fit weights also apply during refit. Supply splitter inputs
+separately via `groups` and `split_target`. Multiple scorers use the separate
+fit and score metadata arguments.
+
 The constructor can store materialized `List[IndexSplit]` folds or a copyable
 splitter. A fold list is snapshotted, preserving fold order and duplicate or
 overlapping test indices. Fold means are unweighted even when fold sizes differ.
@@ -202,7 +210,7 @@ evaluation. Lists must be nonempty, and result columns follow the order of
 unique registered names. For multi-metric scoring, pass
 `refit="precision_macro"`, `refit=False`, or a custom policy. Even a
 one-element list selects multi-metric behavior. Names resolve at construction.
-Fit and score weights still enter through the separate metadata arguments.
+For multiple metrics, supply weights through the separate metadata arguments.
 
 Use a typed scorer list and `metric_names` for custom result labels or
 scorers. Omit `metric_names` for one scalar score. Explicit names must be
@@ -406,8 +414,8 @@ excluding slicing and cloning; score time measures test scoring. Failed fits hav
 zero score time. Timing values are checked for validity, not equality with Python.
 
 Sparse inputs/outputs remain deferred without densification. Python reflection,
-scorer-name lookup, `n_jobs`/`pre_dispatch`, verbosity, callbacks and metadata
-routing are not exposed. Typed configuration, accessors, explicit adapters and
+`n_jobs`/`pre_dispatch`, verbosity, callbacks and named metadata routing for
+multiple scorers are not exposed. Typed configuration, accessors, explicit adapters and
 stream ownership are documented Mojo interface differences. This is dense serial
 search support, not complete Python/scikit-learn interoperability.
 

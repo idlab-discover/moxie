@@ -22,7 +22,10 @@ from moxie.isotonic import (
     isotonic_regression,
     check_increasing,
 )
-from moxie.model_selection import GridSearchCV, KFold, cross_val_predict, cross_val_score, cross_validate
+from moxie.model_selection import (
+    GridSearchCV, KFold, ParameterGrid, RandomizedSearchCV,
+    cross_val_predict, cross_val_score, cross_validate,
+)
 
 
 def vector[dtype: DType](text: String) raises -> List[Scalar[dtype]]:
@@ -152,7 +155,8 @@ def check_named_scorer[
     name: String, folds: List[Float64], candidates: List[Float64],
     best_index: Int, prediction: List[Scalar[dtype]], train_scores: List[Float64],
     named_test_scores: List[Float64], named_train_scores: List[Float64],
-    context: String,
+    named_grid_test: List[Float64], named_grid_train: List[Float64],
+    named_best: Int, named_prediction: List[Scalar[dtype]], context: String,
 ) raises:
     comptime Adapter = IsotonicCVAdapter[dtype, list_inputs]
     comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
@@ -164,7 +168,6 @@ def check_named_scorer[
     var metadata = Dict[String, Adapter.Scorer.Target]()
     metadata["training"] = fit_weights.copy()
     metadata["scoring"] = score_weights.copy()
-    var routed = adapter.route_metadata(model, metadata, scoring=scorer)
     var scores = cross_val_score[Adapter](
         model, X, y, adapter, scoring=name.copy(),
         fit_metadata=fit_weights.copy(), score_metadata=score_weights.copy(),
@@ -200,10 +203,38 @@ def check_named_scorer[
     _ = named_search.fit(X, y, fit_weights.copy(), score_weights.copy())
     compare(named_search.cv_results_().mean_test_score.tolist(), candidates,
             context + " named candidate scores", tolerance)
+    var routed_grid = GridSearchCV[Adapter](
+        model, grid, adapter, scoring=name.copy(), cv=adapter.default_cv(X, y),
+        return_train_score=True,
+    )
+    _ = routed_grid.fit(X, y, metadata=fit_only)
+    var random = RandomizedSearchCV[Adapter](
+        model, ParameterGrid[IsotonicSearchValue](grid), adapter, scoring=name.copy(),
+        n_iter=2, random_state=7, return_train_score=True,
+    )
+    _ = random.fit(X, y, metadata=fit_only, cv=KFold())
+    for result in [routed_grid.cv_results_(), random.cv_results_()]:
+        compare(result.scores.test_scores.tolist(), named_grid_test,
+                context + " named search test scores", tolerance)
+        compare(result.scores.train_scores.value().tolist(), named_grid_train,
+                context + " named search train scores", tolerance)
+    assert_equal(routed_grid.best_index_(), named_best)
+    assert_equal(random.best_index_(), named_best)
+    comptime if list_inputs:
+        ref features = rebind[List[Scalar[dtype]]](X)
+        compare(routed_grid.best_estimator_().predict(features), named_prediction,
+                context + " named grid refit", tolerance)
+        compare(random.best_estimator_().predict(features), named_prediction,
+                context + " named random refit", tolerance)
+    else:
+        compare(routed_grid.predict(X).tolist(), named_prediction,
+                context + " named grid refit", tolerance)
+        compare(random.predict(X).tolist(), named_prediction,
+                context + " named random refit", tolerance)
     var search = GridSearchCV[Adapter](
         model, grid, adapter, scoring=List[Adapter.Scorer]([scorer^]),
     )
-    _ = search.fit(X, y, routed.fit, routed.score)
+    _ = search.fit(X, y, metadata=metadata)
     compare(search.cv_results_().mean_test_score.tolist(), candidates,
             context + " candidate scores", tolerance)
     assert_equal(search.best_index_(), best_index)
@@ -330,7 +361,6 @@ def run_cases[dtype: DType]() raises:
                 sample_weight=score_alias,
             )
             var adapter = Adapter()
-            var routed = adapter.route_metadata(model, metadata)
             var scores = cross_val_score[Adapter](
                 model, X, target, adapter, metadata=metadata,
             )
@@ -347,7 +377,7 @@ def run_cases[dtype: DType]() raises:
             var grid = Dict[String, List[IsotonicSearchValue]]()
             grid["y_max"] = [IsotonicSearchValue(4.0), IsotonicSearchValue(8.0)]
             var search = GridSearchCV[Adapter](model, grid, adapter)
-            _ = search.fit(X, target, routed.fit, routed.score)
+            _ = search.fit(X, target, metadata=metadata)
             var results = search.cv_results_()
             compare(results.mean_test_score.tolist(), vector[DType.float64](String(fields[7])),
                     context + " candidate scores", tolerance)
@@ -366,15 +396,21 @@ def run_cases[dtype: DType]() raises:
             var train_scores = vector[DType.float64](String(fields[10]))
             var named_test = vector[DType.float64](String(fields[11]))
             var named_train = vector[DType.float64](String(fields[12]))
+            var named_grid_test = vector[DType.float64](String(fields[13]))
+            var named_grid_train = vector[DType.float64](String(fields[14]))
+            var named_best = Int(String(fields[15]))
+            var named_prediction = vector[dtype](String(fields[16]))
             check_named_scorer[dtype, True](
                 x, y, fit, score, name, folds, candidates, best, prediction, train_scores,
-                named_test, named_train, context,
+                named_test, named_train, named_grid_test, named_grid_train,
+                named_best, named_prediction, context,
             )
             check_named_scorer[dtype, False](
                 array(x, [len(x), 1]), array(y, [len(y)]),
                 array(fit, [len(fit)]), array(score, [len(score)]),
                 name, folds, candidates, best, prediction, train_scores,
-                named_test, named_train, context,
+                named_test, named_train, named_grid_test, named_grid_train,
+                named_best, named_prediction, context,
             )
         elif kind == "tags":
             var model = IsotonicRegression[dtype]()

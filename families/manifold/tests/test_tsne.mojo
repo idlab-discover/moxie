@@ -542,6 +542,41 @@ def barnes_hut_sqeuclidean_weights_contract[dtype: DType]() raises:
     assert_equal(len(model.fit_warnings), 0)
 
 
+def minkowski_warnings_contract[dtype: DType]() raises:
+    var X = points[dtype]()
+    var model = TSNE[dtype](
+        metric="minkowski", init="random", perplexity=1.3, random_state=17, max_iter=260,
+    )
+    _ = model.fit(X)
+    assert_equal(len(model.fit_warnings), 0)
+    var params = model.get_params()
+    params.metric_params = TSNEMetricParams[dtype](p=0.75)
+    _ = model.set_params(params).fit(X)
+    assert_equal(len(model.fit_warnings), 2)
+    assert_equal(model.fit_warnings[0].category, "SyntaxWarning")
+    assert_equal(model.fit_warnings[1].category, "UserWarning")
+    var kl = model.kl_divergence_
+
+    var fresh = clone(model)
+    assert_equal(len(fresh.fit_warnings), 0)
+    assert_equal(fresh.get_params().metric_params.value().p.value(), 0.75)
+    params.metric_params.value().p = 0.0
+    with assert_raises(contains="ValueError"):
+        _ = model.set_params(params).fit(X)
+    assert_equal(len(model.fit_warnings), 2)
+    assert_equal(model.kl_divergence_, kl)
+
+    params.metric_params.value().p = 1.0
+    _ = model.set_params(params).fit(X)
+    assert_equal(len(model.fit_warnings), 1)
+    assert_equal(model.fit_warnings[0].category, "SyntaxWarning")
+
+    params.method = "exact"
+    params.metric_params.value().p = 0.75
+    _ = model.set_params(params).fit(X)
+    assert_equal(len(model.fit_warnings), 0)
+
+
 def unweighted_correlation_contract[dtype: DType]() raises:
     var X = zeros[dtype](Shape(6, 5))
     for i in range(X.size):
@@ -1428,6 +1463,8 @@ def main() raises:
     weighted_feature_contract[DType.float64]()
     barnes_hut_sqeuclidean_weights_contract[DType.float32]()
     barnes_hut_sqeuclidean_weights_contract[DType.float64]()
+    minkowski_warnings_contract[DType.float32]()
+    minkowski_warnings_contract[DType.float64]()
     unweighted_correlation_contract[DType.float32]()
     unweighted_correlation_contract[DType.float64]()
     weighted_correlation_contract[DType.float32]()

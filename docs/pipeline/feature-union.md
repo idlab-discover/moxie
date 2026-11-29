@@ -137,10 +137,18 @@ var combined = FeatureUnion(UnionPair(
 var result = combined.transform(X_test, metadata={"projection_copy": False})
 ```
 
+Use `combined.fit_transform(X, y, metadata={"projection_copy": False})` to
+route the same request during training. Training routes through nested
+FeatureUnions and through branches that fit and then transform, including frozen
+estimators. Fused branches still run their own `fit_transform`. A key requested
+only by a fused branch's inference method is rejected during training.
+Scikit-learn's router considers both methods and may raise later, such as
+when its default `fit_transform` forwards a transform-only flag to `fit`.
+
 The metadata argument is a `Dict[String, Bool]`. A key can serve several
-branches, including branches in nested unions and sequential pipelines. Empty
-metadata uses the ordinary transform. Unknown keys and supplied `copy` values
-with an unset request raise before any branch runs.
+branches. Inference also routes through sequential pipelines. Empty metadata
+uses the ordinary method. Unknown keys and supplied `copy` values with an
+unset request raise before any branch runs or fits.
 
 Each mutable-only branch that receives an explicit flag gets an independent
 workspace. Both `True` and `False` reach the child. The caller's array, the
@@ -227,7 +235,8 @@ ignored `builds/union-parity.json`.
 
 Sparse inputs/outputs, mixed-dtype promotion, pandas/polars output, Python
 reflection, dynamic heterogeneous indexing, arbitrary metadata beyond
-transform copy requests, serialization, and parallel scheduling remain unsupported.
+the documented copy requests, serialization, and parallel scheduling remain
+unsupported.
 Unsupported methods such as `set_output` and `get_metadata_routing` are absent;
 extra arguments fail at compile time. `make_union` accepts two or three
 transformers (see [factories](sequential.md#factories)). `named_transformers`

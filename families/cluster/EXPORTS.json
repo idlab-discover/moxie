@@ -11,6 +11,7 @@
       "AffinityPropagation": "moxie.cluster._affinity_propagation",
       "affinity_propagation": "moxie.cluster._affinity_propagation",
       "KMeans": "moxie.cluster._kmeans",
+      "KMeansSchema": "moxie.cluster._kmeans_serialization",
       "k_means": "moxie.cluster._kmeans",
       "kmeans_plusplus": "moxie.cluster._kmeans",
       "MiniBatchKMeans": "moxie.cluster._mini_batch_kmeans",

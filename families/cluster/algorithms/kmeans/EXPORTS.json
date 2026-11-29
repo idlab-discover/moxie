@@ -3,6 +3,7 @@
   "packages": {
     "moxie.cluster": {
       "KMeans": "moxie.cluster._kmeans",
+      "KMeansSchema": "moxie.cluster._kmeans_serialization",
       "k_means": "moxie.cluster._kmeans",
       "kmeans_plusplus": "moxie.cluster._kmeans"
     }

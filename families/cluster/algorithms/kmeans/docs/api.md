@@ -72,6 +72,27 @@ Normal successful fits replace it. Inference checks fitted state and features.
 place and returns a borrow of the same estimator for fluent chaining. For an optional array argument, use `.view()` to
 explicitly borrow its storage for the call or `.copy()` for an independent value.
 
+## Native persistence
+
+Use the experimental [model archive](../../../../../docs/serialization.md)
+with the same dtype as the estimator:
+
+```mojo
+from moxie.cluster import KMeansSchema
+from moxie.serialization import load_model, save_model
+
+save_model[KMeansSchema[DType.float32]](model, "kmeans.moxie")
+var restored = load_model[KMeansSchema[DType.float32]]("kmeans.moxie")
+```
+
+`KMeansSchema` defaults to Float64. It supports fitted and unfitted models.
+Loading restores constructor settings and fitted attributes independently, so
+changing `n_clusters` or `init` after fitting preserves the previous centers
+and labels until the next fit. Arrays reload as independent contiguous buffers
+in logical row-major order. The archive stores the configured integer seed or
+`None`. A future fit with `None` uses the live shared RNG, and a fit with a
+caller-provided stream uses that stream.
+
 ## Scope and numerical limits
 
 Dense finite inputs only. Sparse data, callable initialization, scalar/broadcast

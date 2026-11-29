@@ -109,6 +109,9 @@ same steps give by hand.
 * String OneHotEncoder can be used as a ColumnTransformer component with
   `sparse_output=False` and Float64 output. Select the typed categorical
   columns from a [native table](../../../docs/compose/named-columns.md).
+* StandardScaler, MinMaxScaler, MaxAbsScaler, and RobustScaler can return
+  [owned labeled tables](api/scalers.md#labeled-scaler-output) with
+  `fit_transform_table` and `transform_table`.
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline

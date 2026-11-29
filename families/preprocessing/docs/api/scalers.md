@@ -57,12 +57,14 @@ weights are accepted; all-zero weights raise.
 * The functions accept 1-D vectors (axis 0 only for `scale`) and return the
   input's rank.
 
-## Labeled StandardScaler output
+## Labeled scaler output
 
-Use `fit_transform_table` and `transform_table` for the typed Mojo counterpart
-of sklearn's `set_output(transform="pandas")`. They return an owned
-`moxie.compose.ColumnTable[dtype]` with the scaled values in input row order.
-`ColumnTable` stores column names and dtypes and has positional rows.
+StandardScaler, MinMaxScaler, MaxAbsScaler, and RobustScaler implement
+`LabeledTransformer`. Use `fit_transform_table` and `transform_table` for
+the typed Mojo counterpart of sklearn's `set_output(transform="pandas")`.
+Both methods return an owned `moxie.compose.ColumnTable[dtype]` with the
+scaled values in input row order. `ColumnTable` stores column names and
+dtypes and uses positional rows.
 
 ```mojo
 from moxie.compose import ColumnTable
@@ -74,10 +76,12 @@ var scaled_train = scaler.fit_transform_table(training)
 var scaled_test = scaler.transform_table(ColumnTable(X_test, ["mass", "height"]))
 ```
 
-An ordinary `fit` also accepts a `ColumnTable` backed by a dense numeric matrix.
+An ordinary `fit` also accepts a `ColumnTable` backed by a dense numeric
+matrix. Select the numeric columns first when working with a mixed table.
 Table inference checks the names and their order when fit recorded names.
 Fitting an unnamed matrix generates `x0`, `x1`, and so on. Dense callers can
 also use `fit_named` to supply their own names. A clone starts unfitted.
+The table constructor copies the scaled matrix into owned table storage.
 
 ## Sample-weight requests
 
@@ -139,13 +143,13 @@ resident. It also rejects a deliberate full-table temporary.
 
 ## Parity
 
-`tests/parity/test_scalers.py` runs 1,441 checks on Float32/Float64 Gaussian,
+`tests/parity/test_scalers.py` runs 1,501 checks on Float32/Float64 Gaussian,
 ill-conditioned, NaN, all-NaN column, constant, single-row, overflow and tall
 inputs. Coverage includes every `with_mean` and `with_std` combination and
 batched partial fits with array, signed, and scalar weights. It also includes
-cloned routing requests for weights and copy flags, labeled output,
-Fortran-order and negative-stride views, three clipped feature ranges, five
-robust configurations, and functions on both axes and on vectors. Error
+cloned routing requests for weights and copy flags, labeled output for all
+four scalers, Fortran-order and negative-stride views, three clipped feature
+ranges, five robust configurations, and functions on both axes and on vectors. Error
 checks cover invalid input, unfitted estimators, and feature-count mismatches.
 Tolerances: learned statistics rtol 1e-11. Transforms use Float64 rtol 1e-11
 and Float32 rtol 2e-6. Weighted transforms add, per column, the

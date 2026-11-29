@@ -323,8 +323,9 @@ validation of keys before any prefix is fitted.
 
 `Pipeline.fit(X, y, metadata=...)` routes sample weights requested by the
 prefix, the final estimator, or both. The prefix needs
-`WeightedFitTransformer` and `FitMetadataRequestProvider`. The final estimator
-needs `WeightedSupervisedEstimator` and either fit request provider trait.
+`FitMetadataRequestProvider` and either `WeightedFitTransformer` or
+`WeightedUnsupervisedEstimator`. The final estimator needs
+`WeightedSupervisedEstimator` and either fit request provider trait.
 For example, StandardScaler and IsotonicRegression can request different
 weights.
 
@@ -373,6 +374,10 @@ For a pipeline with an unweighted final transformer such as LDA, the prefix
 fit request also applies to `fit_transform(X, y, metadata=...)` and
 `fit_transform_table(X, y, metadata=...)`. Both methods use the weighted
 prefix output to fit the final step and return its training projection.
+
+A `FrozenEstimator` wrapping a fitted StandardScaler can request the same fit
+metadata as a regular scaler. The pipeline passes its resolved weight to the
+prefix's `fit` and then calls `transform` with the existing scaler statistics.
 
 When the final estimator itself requests fit weights, as isotonic regression
 does, both training transform methods accept the same typed dictionary as

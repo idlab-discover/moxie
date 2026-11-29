@@ -292,6 +292,24 @@ trait WeightedSupervisedEstimator(SupervisedEstimator):
         ...
 
 
+trait WeightedUnsupervisedEstimator(UnsupervisedEstimator):
+    """Opt-in fit with per-sample weights and no required target."""
+
+    comptime FitWeight: Movable
+
+    def fit[
+        origin: MutOrigin,
+        x_origin: ImmOrigin,
+        sample_weight_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        *,
+        ref[sample_weight_origin] sample_weight: Self.FitWeight,
+    ) raises -> ref[self] Self:
+        ...
+
+
 trait WeightedFitTransformer(FitTransformer):
     """Fit and transform a prefix using per-sample weights."""
 

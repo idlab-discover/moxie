@@ -9,7 +9,7 @@ tables. Affine application uses `_dense_transforms`. See docs/api/scalers.md.
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from std.math import sqrt, isnan, abs, inf, nan
 from numojo import NDArray, Shape, NDArrayStrides
-from moxie.base import LabeledTransformer, WeightedFitTransformer
+from moxie.base import LabeledTransformer, WeightedFitTransformer, WeightedUnsupervisedEstimator
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
@@ -207,6 +207,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     PartialFitMetadataRequestProvider,
     LabeledTransformer,
     WeightedFitTransformer,
+    WeightedUnsupervisedEstimator,
     TransformCopyRequestProvider,
 ):
     """Standardize features by removing the mean and scaling to unit variance.
@@ -220,6 +221,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime FitTransformWeight = NDArray[Self.dtype]
+    comptime FitWeight = Self.FitTransformWeight
     var copy_input: Bool
     var with_mean: Bool
     var with_std: Bool

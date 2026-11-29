@@ -33,6 +33,15 @@ learned arrays. `clone(model)` copies the configuration into an unfitted
 estimator. Copyability lets TruncatedSVD serve as a stage in a
 transformer-only pipeline inside a typed `ColumnTransformer` entry.
 
+`fit`, `fit_transform`, and `transform` also accept numeric
+`ColumnTable[dtype]` input, using columns in schema order. A successful table
+fit sets `feature_names_in_` to the ordered names. A subsequent array fit clears
+them. Named inference after a named fit requires the exact fitted names and
+order, and explicit `input_features` in `get_feature_names_out` must match.
+Switching between arrays and tables at inference uses positional matching
+without a warning. Projections and inverse transforms return arrays. Native
+model files preserve the learned names.
+
 - `randomized` runs the shared Halko randomized SVD with sklearn's
   integer-seeded RandomState draws; fitted values agree with sklearn to
   rounding for the same seed. `n_components` must not exceed `n_features`.
@@ -47,17 +56,20 @@ transformer-only pipeline inside a typed `ColumnTransformer` entry.
   Mojo `Error`s prefixed `ValueError:`/`NotFittedError:`.
 
 Sparse input (the common LSA storage) is deferred by the dense-only scope;
-dense data exercises every algorithm branch. Python metadata routing,
-feature-name inference and pandas output are binding work.
+dense data exercises every algorithm branch. Python metadata routing and
+pandas output are binding work.
 
 ## Validation
 
 `pixi run test` runs lifecycle/ownership/invalid-parameter contracts in both
 dtypes (unfitted errors, repeat-fit determinism, clone independence, strided
-input, arpack/randomized rank limits, zero data). `pixi run parity` compares
+input, named input, arpack/randomized rank limits, zero data). `pixi run parity` compares
 358 cases against the pinned source: tall/wide/small shapes, every normalizer,
 n_iter 0/3/5, arpack with `tol` 0 and 1e-8, count data, full-rank randomized
 and rank-deficient inputs (null directions compared by subspace). Tolerances:
 Float64 `3e-9`, Float32 `6e-4` (relative and absolute, scaled by the input
 magnitude), with 30x for randomized fits whose sketch passes through extra
-products and QR/LU normalization.
+products and QR/LU normalization. Pass `--named` to
+`tests/truncated_svd/parity.py` after building the driver to include eight
+additional table cases covering both algorithms, both dtypes, and restored
+model projections.

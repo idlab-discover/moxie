@@ -12,6 +12,7 @@
 | orthogonal_mp, orthogonal_mp_gram, OMPGramResult | [Orthogonal matching pursuit](../algorithms/omp/docs/api.md) |
 | OrthogonalMatchingPursuit, OrthogonalMatchingPursuitParams | [Dense OMP regressor](../algorithms/omp/docs/api.md#orthogonalmatchingpursuit) |
 | OrthogonalMatchingPursuitCV, OrthogonalMatchingPursuitCVParams, OMPCV | [Cross-validated OMP](../algorithms/omp/docs/api.md#orthogonalmatchingpursuitcv) |
+| lars_path_gram, LeastAnglePathResult | [Least-angle paths from sufficient statistics](../algorithms/lars/docs/api.md) |
 
 The capability traits `LinearRegressor`, `LinearClassifier`,
 `ProbabilisticLinearClassifier`, `OnlineLinearRegressor`, and

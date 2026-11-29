@@ -29,20 +29,22 @@ def algorithm_check(algorithm, action):
     child = ROOT / 'algorithms' / algorithm
     output = ROOT / 'builds' / algorithm
     output.mkdir(parents=True, exist_ok=True)
+    programs = ('gram',) if algorithm == 'lars' else ('contracts', 'parity_driver')
     if not action.endswith('-only'):
-        for name in ('contracts', 'parity_driver'):
+        for name in programs:
             child_run(ROOT, 'mojo', 'build', *FLAGS, '-I', ROOT/'builds/deps', '-I', SUPPORT,
                       child/f'tests/{name}.mojo', '-o', output/name)
     if action.removesuffix('-only') == 'test':
-        child_run(ROOT, output/'contracts')
+        child_run(ROOT, output/programs[0])
     if action.removesuffix('-only') == 'parity':
-        child_run(ROOT, sys.executable, child/'tests/parity.py')
+        args = (output/'gram',) if algorithm == 'lars' else ()
+        child_run(ROOT, sys.executable, child/'tests/parity.py', *args)
 
 
 def main():
     action=sys.argv[1]
     algorithm, _, mode_text = action.partition('-')
-    focused = algorithm in ('logistic', 'omp')
+    focused = algorithm in ('logistic', 'omp', 'lars')
     if focused:
         action = mode_text
     assert action in ('build','test','start','parity','test-only','parity-only')
@@ -80,6 +82,7 @@ def main():
     if mode in ('build', 'test', 'parity'):
         algorithm_check("logistic", action)
         algorithm_check("omp", action)
+        algorithm_check("lars", action)
         child=ROOT/'shared/coordinate_engine'
         run([sys.executable, child/'tools/check.py', action],child)
     if mode=='test':

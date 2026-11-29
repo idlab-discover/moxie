@@ -46,6 +46,8 @@
             "OMPGramResult": "moxie.linear_model._omp",
             "orthogonal_mp": "moxie.linear_model._omp",
             "orthogonal_mp_gram": "moxie.linear_model._omp",
+            "LeastAnglePathResult": "moxie.linear_model._least_angle",
+            "lars_path_gram": "moxie.linear_model._least_angle",
             "CoordinatePathResult": "moxie.linear_model._coordinate_descent",
             "enet_path": "moxie.linear_model._coordinate_descent",
             "lasso_path": "moxie.linear_model._coordinate_descent",
@@ -70,6 +72,9 @@
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
         },
+        "moxie.warnings": {
+          "file": "src/moxie/warnings.mojo"
+        },
         "moxie.linear_model._base": {
           "file": "src/moxie/linear_model/_base.mojo"
         },
@@ -81,6 +86,9 @@
         },
         "moxie.linear_model._least_squares": {
           "file": "src/moxie/linear_model/_least_squares.mojo"
+        },
+        "moxie.linear_model._least_angle": {
+          "file": "src/moxie/linear_model/_least_angle.mojo"
         },
         "moxie.linear_model._omp": {
           "file": "src/moxie/linear_model/_omp.mojo"

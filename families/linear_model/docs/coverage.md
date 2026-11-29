@@ -19,7 +19,8 @@ from the assembled package.
 | MultiTaskElasticNet, MultiTaskLasso | Missing block coordinate solver and estimators |
 | RidgeCV, RidgeClassifierCV | Missing estimators and validation integration |
 | ElasticNetCV, LassoCV, MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |
-| Lars, LassoLars, lars_path, lars_path_gram | Missing |
+| lars_path_gram | [Dense Gram least-angle and Lasso paths](../algorithms/lars/docs/api.md) |
+| Lars, LassoLars, lars_path | Missing |
 | LarsCV, LassoLarsCV, LassoLarsIC | Missing |
 | orthogonal_mp, orthogonal_mp_gram | [Dense fixed-count and residual-tolerance OMP](../algorithms/omp/docs/api.md), with per-target paths and diagnostics |
 | OrthogonalMatchingPursuit | [Dense Float32/Float64 regression](../algorithms/omp/docs/api.md), including multioutput and per-target diagnostics |

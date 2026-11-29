@@ -838,6 +838,24 @@ follow the contracts of the ordinary `transform` and `fit_transform` methods.
 For PolynomialFeatures, `"table"` selects a native `ColumnTable` and
 `"default"` selects the dense array.
 
+The labeled and selected projection methods also accept
+`metadata: Dict[String, Bool]` when the pipeline has a compatible copy
+request. Set the request on a prefix step or on a final step that implements
+the corresponding mutable projection copy provider. One dictionary reaches
+the requesting steps across nested pipelines. All supplied keys are validated
+before any transform runs.
+
+```mojo
+_ = poly.transformer.set_transform_request(copy="scale_copy")
+var routed = poly.transform_output(X_query, metadata={"scale_copy": False})
+```
+
+A mutable-only first step can use an independent Float32 or Float64 NDArray
+workspace for an explicit flag. Use `transform_table_inplace` or
+`transform_output_inplace` with a mutable input to let that step mutate the
+caller’s data when the request resolves to `False`. A step after the first
+receives the preceding transform’s intermediate, which may be a shared view.
+
 Use `transform(X, metadata=...)` to route a `Dict[String, Bool]` to steps
 that implement `TransformCopyRequestProvider`, including steps inside nested
 pipelines. A step that implements `MutableTransformCopyRequestProvider` can

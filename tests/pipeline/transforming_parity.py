@@ -38,7 +38,13 @@ def selected_projection_cases(X):
     projected = pipe.transform(query)
     assert training.dtype == projected.dtype == X.dtype
     assert list(features.get_feature_names_out()) == ["1", "x0", "x1", "x0^2", "x0 x1", "x1^2"]
+    with config_context(enable_metadata_routing=True):
+        pipe[0].set_transform_request(copy="scale_copy")
+        routed = pipe.transform(query.copy(), scale_copy=False)
     return {
+        "routed_table_query": routed,
+        "routed_selected_query": routed,
+        "routed_input_after": query,
         "selected_default_training": training,
         "labeled_training": training,
         "labeled_query": projected,

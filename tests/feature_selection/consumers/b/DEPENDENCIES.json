@@ -157,6 +157,8 @@
             "ForestImportance": "moxie.feature_selection._forest_importance",
             "DecisionTreeClassifierImportance": "moxie.feature_selection._tree_importance",
             "LinearSVCImportance": "moxie.feature_selection._linear_svc_importance",
+            "MultiTaskElasticNetImportance": "moxie.feature_selection._multitask_importance",
+            "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",
             "DenseFeatureImportance": "moxie.feature_selection._model_importance",
             "DenseSupervisedCV": "moxie.feature_selection._sequential_adapter",
@@ -325,6 +327,9 @@
         },
         "moxie.feature_selection._linear_svc_importance": {
           "file": "src/moxie/feature_selection/_linear_svc_importance.mojo"
+        },
+        "moxie.feature_selection._multitask_importance": {
+          "file": "src/moxie/feature_selection/_multitask_importance.mojo"
         },
         "moxie._multiclass_contracts": {
           "file": "src/moxie/_multiclass_contracts.mojo"
@@ -656,7 +661,9 @@
             "ElasticNet": "moxie.linear_model._coordinate_descent",
             "ElasticNetParams": "moxie.linear_model._coordinate_descent",
             "Lasso": "moxie.linear_model._coordinate_descent",
-            "LassoParams": "moxie.linear_model._coordinate_descent"
+            "LassoParams": "moxie.linear_model._coordinate_descent",
+            "MultiTaskElasticNet": "moxie.linear_model._multitask",
+            "MultiTaskLasso": "moxie.linear_model._multitask"
           }
         },
         "schema": 1
@@ -674,6 +681,9 @@
         },
         "moxie.linear_model._coordinate_descent": {
           "file": "src/moxie/linear_model/_coordinate_descent.mojo"
+        },
+        "moxie.linear_model._multitask": {
+          "file": "src/moxie/linear_model/_multitask.mojo"
         },
         "moxie.linear_model._linear_base": {
           "file": "src/moxie/linear_model/_linear_base.mojo"

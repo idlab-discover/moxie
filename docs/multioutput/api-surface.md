@@ -188,6 +188,23 @@ lists can be assigned to `params.chain_method`. Cloning and parameter updates
 copy the configuration. Fit resolves it for out-of-fold responses and
 inference uses the fitted name.
 
+Use `ClassifierChain[Component, string_labels=True]` with a rank-two
+`StringTarget`, including for a single output. Each output's UTF-8 classes
+are sorted and encoded as contiguous Int64 class codes. Components fit and
+predict these codes using the standard numeric classifier component contract.
+Teacher forcing and `chain_method="predict"` use the codes as numeric features.
+Probability methods keep their usual binary positive-class convention, with
+the lexicographically last label as the positive class. Custom
+`ChainSplitter` and `ChainResponses` implementations receive an Int64 target
+column of these codes.
+
+`classes_` holds one `List[String]` per link in `order_`. `predict` decodes
+the codes into a rank-two `StringTarget` in the original target column order.
+`score` computes subset accuracy, with optional sample weights. The pinned
+scikit-learn chain uses numeric augmentation and prediction buffers. To
+compare a string-label chain with scikit-learn, encode the labels by output,
+fit on the codes, and decode predictions.
+
 Use `random_order=True` to request a random permutation in the absence of an
 explicit order. A constructor seed starts the same sequence on each fit.
 With `random_state=None`, random ordering draws from the

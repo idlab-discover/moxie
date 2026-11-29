@@ -56,6 +56,13 @@ probabilities exactly on that fixture. Run
 `python tests/multioutput/parity.py --string-labels` after building
 `test_string_labels` to compare independent string-label predictions, class
 order, probabilities, subset accuracy, and incremental predictions exactly.
+Run `python tests/multioutput/parity.py --chain-string-labels` after building
+`test_chain_string_labels`. The oracle fits scikit-learn chains on sorted
+per-output Int64 codes and decodes their predictions. It compares the decoded
+labels and weighted subset accuracy exactly. GaussianNB probability and log
+probability responses use 1e-12 absolute and relative tolerance for arithmetic
+order differences. The fixture covers weighted teacher forcing, reversed link
+order, and integer CV with probability responses.
 Side-by-side notebooks for the gallery examples live in `notebooks/multioutput/`.
 The classifier-chain notebook uses dense logistic regression for independent
 fits and the ten-chain probability ensemble, with seeded synthetic count data

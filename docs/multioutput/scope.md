@@ -29,8 +29,9 @@ original sample order.
 - Inputs are nonempty dense numeric matrices. Feature dtype is a compile-time
   Float32 or Float64 parameter. Numeric targets use NDArray matrices and
   numeric classification labels retain their dtype. Independent classifiers
-  also support homogeneous UTF-8 targets through `StringTarget`. Classifier
-  chains still require numeric labels. Python object targets remain open.
+  and classifier chains also support homogeneous UTF-8 targets through
+  `StringTarget`. Classifier chains use sorted Int64 class codes internally.
+  Python object targets remain open.
 - Independent fits use native CPU threads. The [API](api-surface.md)
   describes worker counts, ordering and failure behavior. Sparse inputs
   remain deferred.
@@ -54,7 +55,8 @@ original sample order.
   `MultiOutputClassifier`, `RegressorChain`, and `ClassifierChain` with an
   explicit component schema. Custom chain splitters also require a splitter
   schema. Independent classifiers with UTF-8 labels use
-  `MultiOutputClassifierSchema[..., string_labels=True]`. See
+  `MultiOutputClassifierSchema[..., string_labels=True]`. Model files for
+  classifier chains currently support numeric labels. See
   [model files](README.md#model-files).
 - Component inputs must match the wrapper's feature array type. Regressor
   component targets and predictions use the declared NDArray type. Classifier

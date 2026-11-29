@@ -638,21 +638,21 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
         self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
         sample_weight: Optional[Dense] = None,
     ) raises -> Float64:
-        comptime assert Self.Label == Float64, "Numeric arrays require Float64 labels"
         check_is_fitted(self)
         if X.ndim != 2:
             raise Error("ValueError: expected dense rank-2 input")
-        var labels = _classifier_array_labels(y, X.shape[0])
+        var labels = _classifier_array_labels[Self.Label](y, X.shape[0])
         comptime assert dtype == DType.float32 or dtype == DType.float64, "SVM requires Float32 or Float64 features"
         comptime if dtype == DType.float32:
-            return self.score(_feature_float64(X), rebind[Self.Target](labels), sample_weight)
+            return self.score(_feature_float64(X), labels, sample_weight)
         else:
-            return self.score(rebind[Dense](X), rebind[Self.Target](labels), sample_weight)
+            return self.score(rebind[Dense](X), labels, sample_weight)
 
     def fit[dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Dense, ref[y_origin] y: nm.NDArray[dtype], sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
-        comptime assert Self.Label == Float64, "Numeric arrays require LinearSVC[Float64]; use List[String] for strings"
-        var labels = _classifier_array_labels(y, X.shape[0])
-        _ = self.fit(X, rebind[Self.Target](labels), sample_weight)
+        if X.ndim != 2:
+            raise Error("ValueError: expected dense rank-2 input")
+        var labels = _classifier_array_labels[Self.Label](y, X.shape[0])
+        _ = self.fit(X, labels, sample_weight)
         return self
 
     def fit[

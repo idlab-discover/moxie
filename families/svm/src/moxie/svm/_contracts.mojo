@@ -55,18 +55,34 @@ def validate_vector(x: Dense, length: Int) raises:
             raise Error("ValueError: vector must be finite")
 
 
-def _classifier_array_labels[dtype: DType](
+def _classifier_array_labels[Label: Copyable & Deinitable, dtype: DType](
     target: nm.NDArray[dtype], rows: Int,
-) raises -> List[Float64]:
-    """Read numeric labels in logical order into a Float64 list."""
+) raises -> List[Label]:
+    """Read strided labels without converting typed integer classes to Float64."""
+    comptime assert (
+        Label == Float64
+        or (Label == Int32 and dtype == DType.int32)
+        or (Label == Int64 and dtype == DType.int64)
+        or (Label == Float32 and dtype == DType.float32)
+        or (Label == Int and dtype == DType.int64)
+    ), "Array targets require Float64 labels or a matching numeric label type"
     if target.ndim != 1 or target.shape[0] != rows:
         raise Error("ValueError: expected matching rank-1 vector")
-    var labels = List[Float64](capacity=rows)
+    var labels = List[Label](capacity=rows)
     for i in range(rows):
-        var label = target[nm.Item(i)].cast[DType.float64]()
-        if not isfinite(label):
-            raise Error("ValueError: vector must be finite")
-        labels.append(label)
+        var value = target[nm.Item(i)]
+        comptime if Label == Float64:
+            var label = value.cast[DType.float64]()
+            if not isfinite(label):
+                raise Error("ValueError: vector must be finite")
+            labels.append(rebind[Label](label).copy())
+        elif Label == Int:
+            labels.append(rebind[Label](Int(value)).copy())
+        else:
+            comptime if dtype.is_floating_point():
+                if not isfinite(value):
+                    raise Error("ValueError: vector must be finite")
+            labels.append(rebind[Label](value).copy())
     return labels^
 
 

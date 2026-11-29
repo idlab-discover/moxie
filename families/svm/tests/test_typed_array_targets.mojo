@@ -1,0 +1,108 @@
+"""Preserve integer class identity through the SVM array target entry points."""
+
+import numojo as nm
+from moxie.base import clone
+from moxie.compose import ColumnTable
+from moxie.svm import LinearSVC, NuSVC, SVC
+from moxie.svm._contracts import Dense, KernelProvider
+from std.testing import assert_equal, assert_raises
+
+
+struct LinearKernel(KernelProvider):
+    def __init__(out self):
+        pass
+
+    def evaluate(self, X: Dense, train: Dense) raises -> Dense:
+        return X @ train.T()
+
+
+def report(
+    name: String, classes: List[Int64], predictions: List[Int64], score: Float64,
+) raises:
+    print(name, classes[0], classes[1], score)
+    for label in predictions:
+        print(label)
+
+
+def main() raises:
+    var X = nm.zeros[DType.float32](nm.Shape(8, 2))
+    var backing = nm.full[DType.int64](nm.Shape(16), -99)
+    var weights = nm.zeros[DType.float64](nm.Shape(8))
+    var first: Int64 = 9007199254740992
+    var second = first + 1
+    for i in range(8):
+        X[nm.Item(i, 0)] = Float32(i) - 3.5
+        X[nm.Item(i, 1)] = Float32(i % 2)
+        backing[nm.Item(2 * i + 1)] = second if i < 4 else first
+        weights[nm.Item(i)] = Float64(i + 1)
+    var y = backing.view_with_layout(nm.Shape(8), nm.NDArrayStrides(2), 1)
+    var truth_backing = backing.copy()
+    var truth = truth_backing.view_with_layout(nm.Shape(8), nm.NDArrayStrides(2), 1)
+    truth[nm.Item(1)] = first
+    truth[nm.Item(6)] = second
+    var sample_weight = Optional(weights^)
+    var X64 = X.astype[DType.float64]()
+    var names: List[String] = ["position", "group"]
+    var table = ColumnTable(X, names)
+
+    var svc = SVC[Int64](kernel="linear", probability=False, tol=1e-9)
+    var predictions = svc.fit(X64, y, sample_weight).predict(X64)
+    report("svc", svc.classes_, predictions, svc.score(X64, truth, sample_weight))
+    with assert_raises(contains="rank-2 input"):
+        _ = svc.fit(nm.zeros[DType.float64](nm.Shape(8)), y)
+    with assert_raises(contains="rank-1 vector"):
+        _ = svc.fit(X64, nm.zeros[DType.int64](nm.Shape(8, 1)))
+    assert_equal(svc.predict(X64), predictions)
+    with assert_raises(contains="NotFittedError"):
+        _ = clone(svc).score(X64, y)
+
+    var nu_svc = NuSVC[Int64](kernel="linear", probability=False, nu=0.25, tol=1e-9)
+    predictions = nu_svc.fit(table, y, sample_weight=sample_weight).predict(table)
+    assert_equal(nu_svc.feature_names_in_.value(), names)
+    report("nu-svc", nu_svc.classes_, predictions, nu_svc.score(table, truth, sample_weight))
+
+    var linear = LinearSVC[Int64](dual=False, random_state=0, tol=1e-9)
+    predictions = linear.fit(
+        X, y, feature_names=names, sample_weight=sample_weight,
+    ).predict(X, feature_names=names)
+    report(
+        "linear-svc", linear.classes_, predictions,
+        linear.score(X, truth, feature_names=names, sample_weight=sample_weight),
+    )
+
+    var kernel = LinearKernel()
+    _ = svc.set_params(kernel="callable")
+    predictions = svc.fit_with_kernel(X, y, kernel, sample_weight).predict(X, kernel)
+    report("svc-callable", svc.classes_, predictions, svc.score(X, truth, kernel, sample_weight))
+
+    _ = nu_svc.set_params(kernel="callable")
+    predictions = nu_svc.fit_with_kernel(X64, y, kernel, sample_weight).predict(X64, kernel)
+    report(
+        "nu-svc-callable", nu_svc.classes_, predictions,
+        nu_svc.score(X64, truth, kernel, sample_weight),
+    )
+
+    var native_int = SVC[Int](kernel="linear", probability=False)
+    _ = native_int.fit(X, y)
+    assert_equal(native_int.classes_, [Int(first), Int(second)])
+    assert_equal(native_int.score(X, y), 1.0)
+
+    var small = nm.zeros[DType.int32](nm.Shape(8))
+    for i in range(8):
+        small[nm.Item(i)] = 7 if i < 4 else -3
+    var int32_model = LinearSVC[Int32](dual=False, random_state=0)
+    _ = int32_model.fit(X, small)
+    var expected_int32: List[Int32] = [-3, 7]
+    assert_equal(int32_model.classes_, expected_int32)
+    assert_equal(int32_model.score(X, small), 1.0)
+
+    var floating = small.astype[DType.float32]()
+    var float32_model = NuSVC[Float32](kernel="linear", probability=False, nu=0.25)
+    _ = float32_model.fit(X, floating)
+    var expected_float32: List[Float32] = [-3, 7]
+    assert_equal(float32_model.classes_, expected_float32)
+    assert_equal(float32_model.score(X, floating), 1.0)
+    floating[nm.Item(0)] = Float32(Float64("nan"))
+    with assert_raises(contains="vector must be finite"):
+        _ = float32_model.fit(X, floating)
+    assert_equal(float32_model.classes_, expected_float32)

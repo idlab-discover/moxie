@@ -24,8 +24,9 @@ Float64: target, `classes_` and prediction are `List[Float64]`, each a vector.
 The Int, Int64, Float32, and Float64 label variants expose
 `NumericClassifierClasses` for compositions such as
 [`FixedThresholdClassifier`](../../../../model_selection/docs/fixed-threshold.md).
-Direct fit and score on the default classifier also accept rank-one numeric
-NDArray targets with Float32 or Float64 features.
+Direct fit and score also accept
+[rank-one numeric NDArray targets](../../../docs/api-surface.md#class-labels)
+with Float32 or Float64 features.
 LinearSVR targets/predictions are rank-one arrays; its `coef_` is `(p,)`, versus
 LinearSVC's `(1,p)` or `(k,p)`. Binary decisions are `(n,)`; multiclass decisions
 are `(n,k)`. Intercepts are always rank-one arrays, including the zero intercept

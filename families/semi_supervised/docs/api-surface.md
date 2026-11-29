@@ -568,6 +568,10 @@ is a non-capturing function that takes the base estimator and returns `Bool`.
 The adapter retains the check when cloned and defaults to reporting that an
 explicit reader is available. The self-training wrapper checks the configured
 base before fit and the fitted base after a successful fit.
+When the adapter supports `predict_log_proba`, the wrapper also exposes
+`has_predict_log_proba()`. That query follows the configured or fitted base
+independently of an explicit probability reader. A nested self-training
+wrapper preserves that distinction.
 Use `fit`, `get_classes`, and `predict_proba` directly on the self-training
 wrapper. The shared pipeline prediction interface requires the base to
 provide `predict`. To nest probability-only self-training wrappers, pass
@@ -673,6 +677,9 @@ iteration state against pinned sklearn and checks refits in the direct case.
 The nested case also checks that the inner model returns an owned copy of its
 classes. Probabilities agree within 2e-9 absolute, allowing for rounding in the
 scaler and the graph affinity calculation.
+A separate nested case disables the probability reader and checks log
+probabilities after fitting and cloning. Its 2e-9 absolute tolerance allows
+for rounding in graph probabilities and their logarithms.
 The probability-only cases check direct and nested fits, including a Float32
 reader returning a strided matrix. They compare classes, pseudo-labels, and
 iteration state exactly. The Float32 case allows 1e-7 absolute error for graph

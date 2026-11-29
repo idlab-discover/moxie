@@ -26,8 +26,9 @@ as KBinsDiscretizer with `encode="onehot-dense"` or OneHotEncoder with
 requests dense output.
 
 ColumnTransformer routes typed copy metadata on `transform`,
-`transform_table`, and `transform_output`. Other compose metadata routes,
-regex selectors, Python dataframe bindings and HTML display remain open.
+`transform_table`, and `transform_output` and typed sample weights on
+`fit` and `fit_transform`. Other compose metadata routes, regex selectors,
+Python dataframe bindings and HTML display remain open.
 Unsupported regex selection raises clearly. The typed component contracts
 reject unavailable capabilities.
 

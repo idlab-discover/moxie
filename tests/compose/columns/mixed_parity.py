@@ -63,7 +63,7 @@ def check_mixed(case, column, train_categories, test_categories):
 
 def check_composition(case, model, train, test, extra_outputs=(), *,
                       numeric_width=1, numeric_tolerance=1e-12, extra_sources=None, labeled=False,
-                      routed_outputs=None):
+                      routed_outputs=None, routed_training=None):
     if labeled:
         io.pinned_code(model.set_output, COMPOSE)
         io.pinned_code(model._hstack, COMPOSE)
@@ -84,6 +84,24 @@ def check_composition(case, model, train, test, extra_outputs=(), *,
             for label, metadata in routed_outputs.items():
                 value = model.transform(test, **metadata)
                 routed[label] = value.to_numpy() if labeled else value
+    if routed_training:
+        io.pinned_code(model.fit, COMPOSE)
+        with config_context(enable_metadata_routing=True):
+            weighted_fit = np.asarray(model.fit_transform(train, **routed_training))
+            weighted_transform = np.asarray(model.transform(test))
+            model.fit(train, **routed_training)
+            weighted_after_fit = np.asarray(model.transform(test))
+        assert not np.allclose(weighted_fit[:, :numeric_width], expected_fit[:, :numeric_width])
+        routed.update({
+            "weighted_fit": weighted_fit,
+            "weighted_parallel_fit": weighted_fit,
+            "weighted_adapter_fit": weighted_fit,
+            "weighted_transform": weighted_transform,
+            "weighted_parallel_transform": weighted_transform,
+            "weighted_after_failed_refit": weighted_transform,
+            "weighted_after_fit": weighted_after_fit,
+            "weighted_adapter_after_fit": weighted_after_fit,
+        })
     output = io.run(ROOT, BUILD / case, capture=True).stdout
     actual = io.parse_results(output)[case]
     errors = {}
@@ -190,7 +208,9 @@ def check_mixed_integer_columns():
     assert compose.make_column_selector(dtype_include="unsignedinteger")(train) == []
     assert compose.make_column_selector(dtype_include="number", dtype_exclude="integer")(train) == ["age"]
     with config_context(enable_metadata_routing=True):
-        scaler = data.StandardScaler().set_transform_request(copy="scale_copy")
+        scaler = (data.StandardScaler()
+                  .set_transform_request(copy="scale_copy")
+                  .set_fit_request(sample_weight="scale_weight"))
     model = compose.ColumnTransformer([
         ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"), scaler),
          compose.make_column_selector(dtype_include="number")),
@@ -201,6 +221,7 @@ def check_mixed_integer_columns():
         "mixed_integer_columns", model, train, test,
         ("after_fit", "after_dtype_change", "typed_array", "adapted", "reset"),
         numeric_width=2, labeled=True,
+        routed_training={"scale_weight": np.arange(1, len(train) + 1, dtype=np.float64)},
         routed_outputs={
             "routed_false": {"scale_copy": False},
             "routed_parallel": {"scale_copy": True},

@@ -3,7 +3,7 @@ from std.testing import assert_almost_equal, assert_equal, assert_false
 from numojo import Shape, zeros
 
 from moxie.base import clone
-from moxie.linear_model import RidgeCV
+from moxie.linear_model import LinearCV, RidgeCV
 from moxie.linear_model._ridge import ScalarOrVector
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -30,8 +30,14 @@ def check[dtype: DType]() raises:
     assert_false(fresh.__sklearn_is_fitted__())
     var params = fresh.get_params()
     params.estimator.alphas = ScalarOrVector(2.0)
+    params.estimator.cv = LinearCV(3)
+    params.estimator.store_cv_results = False
+    params.estimator.scoring = String("neg_mean_squared_error")
     _ = fresh.set_params(params).fit(x, y)
     assert_equal(fresh.estimator.alpha_[Float64], 2.0)
+    assert_false(Bool(fresh.estimator.cv_results_))
+    assert_equal(fresh.predict(x).shape, Shape(12))
+    assert_almost_equal(fresh.score(x, y), 0.9814581528896589, atol=2e-7)
     assert_equal(pipe.estimator.alpha_[Float64], 0.1)
 
 

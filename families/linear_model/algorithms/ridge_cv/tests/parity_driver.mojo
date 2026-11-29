@@ -1,6 +1,7 @@
 from numojo import NDArray, Shape, zeros
-from moxie.linear_model import RidgeCV
+from moxie.linear_model import LinearCV, RidgeCV
 from moxie.linear_model._ridge import ScalarOrVector, alpha_values
+from moxie.model_selection._split import KFold, TimeSeriesSplit
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
 
@@ -16,15 +17,29 @@ def run[dtype: DType](case_data: Fixture) raises:
     var alphas = case_data.arrays["alphas"].values.copy()
     var candidate_grid = ScalarOrVector(alphas[0]) if case_data.flag("scalar") else ScalarOrVector(alphas^)
     var mode = case_data.text("mode")
+    var x = case_data.array[dtype]("x")
+    var y = case_data.array[dtype]("y")
+    var cv = Optional[LinearCV](None)
+    if case_data.has("folds"):
+        var folds = case_data.text("folds")
+        if folds == "shuffled":
+            cv = LinearCV(KFold(4, shuffle=True, random_state=41))
+        elif folds == "time_series":
+            cv = LinearCV.from_cursor(TimeSeriesSplit(n_splits=3).split(x.shape[0]))
+        else:
+            cv = LinearCV(case_data.integer("folds"))
+    var scoring = Optional[String](None)
+    if case_data.has("scoring"):
+        scoring = case_data.text("scoring")
     var model = RidgeCV[dtype](
         candidate_grid^,
         fit_intercept=case_data.flag("intercept"),
+        scoring=scoring^,
+        cv=cv^,
         gcv_mode=Optional(mode.copy()) if mode != "none" else None,
         store_cv_results=case_data.flag("store"),
         alpha_per_target=case_data.flag("per_target"),
     )
-    var x = case_data.array[dtype]("x")
-    var y = case_data.array[dtype]("y")
     if case_data.has("scalar_weight"):
         _ = model.fit(x, y, sample_weight=case_data.number("scalar_weight"))
     elif case_data.has("weights"):

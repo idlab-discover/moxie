@@ -2,8 +2,9 @@ from std.testing import assert_almost_equal, assert_equal, assert_false, assert_
 from numojo import NDArrayStrides, Shape, full, zeros
 
 from moxie.base import clone
-from moxie.linear_model import RidgeCV
+from moxie.linear_model import LinearCV, RidgeCV
 from moxie.linear_model._ridge import ScalarOrVector
+from moxie.model_selection import IndexArray, IndexSplit
 
 
 def check[dtype: DType]() raises:
@@ -72,6 +73,32 @@ def check[dtype: DType]() raises:
         _ = fresh.fit(x, y, sample_weight=zeros[dtype](Shape(8, 1)))
     with assert_raises():
         _ = fresh.predict(zeros[dtype](Shape(8, 3)))
+
+    _ = model.set_params(cv=4, store_cv_results=False)
+    _ = model.fit(x, y, sample_weight=w)
+    assert_false(Bool(model.cv_results_))
+    var fold_clone = clone(model)
+    assert_false(fold_clone.__sklearn_is_fitted__())
+    assert_true(Bool(fold_clone.get_params().cv))
+    _ = fold_clone.fit(x, y, sample_weight=2.0)
+    assert_equal(fold_clone.alpha_[Float64], model.alpha_[Float64])
+    assert_equal(fold_clone.best_score_[Float64], model.best_score_[Float64])
+    assert_true(fold_clone.score(x, y) > 0.999)
+    var by_count = RidgeCV[dtype](cv=4)
+    assert_equal(by_count.fit(x, y, sample_weight=w).alpha_[Float64], model.alpha_[Float64])
+
+    var train = IndexArray(Shape(1))
+    train.unsafe_set(0, 8)
+    var test = IndexArray(Shape(1))
+    test.unsafe_set(0, 0)
+    var invalid = List[IndexSplit]()
+    invalid.append(IndexSplit(train^, test^))
+    _ = model.set_params(cv=LinearCV(invalid))
+    with assert_raises():
+        _ = model.fit(x, y)
+    assert_equal(model.predict(x).unsafe_get(0), fold_clone.predict(x).unsafe_get(0))
+    _ = fold_clone.set_params(defaults).fit(x, y)
+    assert_true(Bool(fold_clone.cv_results_))
 
 
 def main() raises:

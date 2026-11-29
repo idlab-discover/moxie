@@ -162,6 +162,8 @@ def check_labeled[dtype: DType]() raises:
     var model = KNNImputer[dtype](keep_empty_features=True, add_indicator=True, copy=False)
     with assert_raises():
         _ = model.transform_table(X)
+    with assert_raises():
+        _ = model.transform(table)
 
     var fitted = model.fit_transform_table(table)
     assert_equal(fitted.schema().names, ["height", "empty", "missingindicator_empty"])
@@ -177,11 +179,17 @@ def check_labeled[dtype: DType]() raises:
     var reordered = ColumnTable(X, [String("empty"), String("height")])
     with assert_raises():
         _ = model.transform_table(reordered)
+    with assert_raises():
+        _ = model.transform(reordered)
     var mixed = ColumnTable(X, names)
     mixed.add_strings("label", [String("left"), String("right")])
     with assert_raises():
         _ = model.fit_transform_table(mixed)
     assert_equal(model.get_feature_names_out(), ["height", "missingindicator_empty"])
+    var cloned = model.__sklearn_clone__()
+    assert_false(Bool(cloned.feature_names_in_))
+    with assert_raises():
+        _ = cloned.transform(table)
 
     var collision = ColumnTable(X, [String("missingindicator_empty"), String("empty")])
     with assert_raises():

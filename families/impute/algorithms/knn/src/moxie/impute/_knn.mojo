@@ -144,6 +144,14 @@ struct KNNImputer[
         self._fit(X, y)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.LabeledOutput,
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit on numeric columns in table schema order."""
+        self.fit_named(X._numeric_input(), X.schema().names, y)
+        return self
+
     def _fit(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises:
         var metric = self._configured_metric()
         var mask = missing_mask(X, self._params.missing_values)
@@ -260,9 +268,23 @@ struct KNNImputer[
         if self._params.add_indicator: return append_indicator(output, mask, self._layout)
         return output^
 
+    def transform(self, X: Self.LabeledOutput) raises -> Self.Transformed:
+        """Impute numeric table columns after checking fitted names in order."""
+        self._layout.state.check_features(self.n_features_in_)
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: input_features differ from fitted names")
+        return self.transform(X._numeric_input())
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def fit_transform(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        var values = X._numeric_input()
+        self.fit_named(values, X.schema().names, y)
+        return self.transform(values)
 
     @staticmethod
     def _promote_integer_input[int_dtype: DType](
@@ -295,26 +317,19 @@ struct KNNImputer[
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Impute an array and label the retained features and indicators."""
-        return self._transform_table(X)
+        var names = self._output_feature_names(None, include_kept_empty=True)
+        return ColumnTable(self.transform(X), names)
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
-        """Impute a dense table and check its names against any fitted names."""
-        var input_names: Optional[List[String]] = None
-        if self.feature_names_in_:
-            input_names = X.schema().names.copy()
-        return self._transform_table(X.values(), input_names)
+        """Impute a numeric table and check its names against any fitted names."""
+        var values = self.transform(X)
+        return ColumnTable(values, self._output_feature_names(None, include_kept_empty=True))
 
     def transform_table[int_dtype: DType](
         self,
         X: nm.NDArray[int_dtype],
     ) raises -> Self.LabeledOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
         return self.transform_table(Self._promote_integer_input(X))
-
-    def _transform_table(
-        self, X: Self.Input, input_features: Optional[List[String]] = None,
-    ) raises -> Self.LabeledOutput:
-        var names = self._output_feature_names(input_features, include_kept_empty=True)
-        return ColumnTable(self.transform(X), names)
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -326,10 +341,9 @@ struct KNNImputer[
     def fit_transform_table(
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
-        """Fit a dense table and retain its feature names."""
-        ref values = X.values()
-        self.fit_named(values, X.schema().names, y)
-        return self.transform_table(values)
+        """Fit a numeric table and retain its feature names."""
+        var values = self.fit_transform(X, y)
+        return ColumnTable(values, self._output_feature_names(None, include_kept_empty=True))
 
     def fit_transform_table[int_dtype: DType](
         mut self,

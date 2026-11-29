@@ -26,7 +26,7 @@ They promote values to Float64 before masking, as scikit-learn's
 `FLOAT_DTYPES` validation does. Use a Float64 marker such as
 `MissingValue[DType.float64](-1)`. The associated transformer input type and
 transformed output type are both Float64, so generic composition takes Float64
-arrays. Categorical arrays, other cross-dtype calls, sparse arrays and Python
+arrays. Categorical arrays, other cross-dtype array calls, sparse arrays and Python
 dataframe integration are outside this API's scope.
 Infinite input values are rejected. A finite missing marker also rejects NaN
 input values, matching scikit-learn validation.
@@ -44,6 +44,15 @@ input values, matching scikit-learn validation.
 `fit`, `fit_transform`, `transform`, `get_params`, `set_params`,
 `get_feature_names_out`, `__sklearn_clone__` and `__sklearn_is_fitted__` are
 implemented. `fit_named(X, names)` supplies native feature-name metadata.
+`fit`, `fit_transform` and `transform` also accept a numeric
+`ColumnTable[dtype]` with the estimator's selected floating dtype. The table
+can store columns separately as Float32, Float64, Int64 or Boolean. KNNImputer
+gathers these columns in schema order and converts them to `dtype` before
+missing-value masking. The dtype parameter controls conversion even when
+scikit-learn would infer a different dtype from the input columns.
+`fit` and `fit_transform` record the table's names in `feature_names_in_`.
+`transform` checks those names in order during table replay. Array inputs are
+positional, and a subsequent array fit clears the names.
 `fit` and `fit_transform` accept an ignored optional target `y`.
 `get_params()` returns the typed `KNNParams` record (`copy_input` stores `copy`);
 `set_params` accepts that record or keyword updates and clears fitted state.
@@ -58,8 +67,8 @@ Unfitted operations and invalid configuration raise clear Mojo `Error`s.
 ## Labeled output
 
 Use `fit_transform_table(X)` and `transform_table(X)` to return an owned
-`ColumnTable` with positional rows. These methods accept dense arrays or dense
-tables of the estimator's floating dtype. Integer arrays passed to
+`ColumnTable` with positional rows. These methods accept the dense arrays and
+numeric tables described above. Integer arrays passed to
 `KNNImputer[DType.float64]` produce Float64 tables. Fitting from a table
 records its column names and replay with another table checks those names in
 order. Fitting from an array uses generated names `x0`, `x1`, and so on.

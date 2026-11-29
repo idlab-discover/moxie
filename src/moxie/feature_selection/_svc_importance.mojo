@@ -1,4 +1,4 @@
-"""Coefficient adapters for native dense linear-kernel SVM classifiers."""
+"""Coefficient adapters for native dense linear-kernel SVMs."""
 
 import numojo as nm
 from moxie.base import (
@@ -8,7 +8,7 @@ from moxie.base import (
     ProbabilityAvailability,
     WeightedSupervisedEstimator,
 )
-from moxie.svm import NuSVC, SVC
+from moxie.svm import NuSVC, NuSVR, SVC, SVR
 from ._model_importance import DenseFeatureImportance, SelectionClassLabels
 
 
@@ -24,6 +24,26 @@ comptime NuSVCImportance[
 ] = DenseFeatureImportance[
     NuSVC[Label], dt, coefficient_dtype=DType.float64,
     coefficients=_nu_svc_coefficients[Label], promote_float32_input=dt == DType.float32,
+]
+
+
+def _svr_coefficients(model: SVR) raises -> nm.NDArray[DType.float64]:
+    return model.coef_()
+
+
+def _nu_svr_coefficients(model: NuSVR) raises -> nm.NDArray[DType.float64]:
+    return model.coef_()
+
+
+comptime SVRImportance[dt: DType = DType.float64] = DenseFeatureImportance[
+    SVR, dt, coefficient_dtype=DType.float64,
+    coefficients=_svr_coefficients, promote_float32_input=dt == DType.float32,
+]
+
+
+comptime NuSVRImportance[dt: DType = DType.float64] = DenseFeatureImportance[
+    NuSVR, dt, coefficient_dtype=DType.float64,
+    coefficients=_nu_svr_coefficients, promote_float32_input=dt == DType.float32,
 ]
 
 

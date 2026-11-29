@@ -3,12 +3,12 @@
 
 import numojo as nm
 from std.builtin.sort import sort
-from std.math import abs, isfinite, isnan, max, min
+from std.math import abs, isfinite, isnan, max, min, sqrt
 from moxie._linalg import covariance_inverse
 from moxie.cluster._agglomerative import _root
 from moxie.cluster._centroid_selection import count_order
 from moxie.cluster._contracts import MergeTree, validate_matrix
-from moxie.neighbors._distance import Metric, NormalizedCosine
+from moxie.neighbors._distance import Metric, NormalizedCosine, at
 from moxie.neighbors._metrics import ball_eligible, kd_eligible
 from moxie.neighbors._unsupervised import NearestNeighbors
 
@@ -203,7 +203,10 @@ def _brute_braycurtis(
     for feature in range(X.shape[1]):
         var left = X.item(i, feature)
         var right = X.item(j, feature)
-        var weight = weights.value().item(feature) if weights else Float64(1)
+        var weight: Float64 = 1
+        if weights:
+            ref values = weights.value()
+            weight = values.unsafe_get(feature * Int(values.strides[0]))
         numerator += weight * abs(left - right)
         denominator += weight * abs(left + right)
     return numerator / denominator
@@ -218,7 +221,7 @@ def _weighted_additive_distance[squared: Bool](
         var left = X.item(i, feature)
         var right = X.item(j, feature)
         var delta = left - right
-        var weight = weights.item(feature)
+        var weight = weights.unsafe_get(feature * Int(weights.strides[0]))
         comptime if squared:
             total += weight * delta * delta
         else:
@@ -228,30 +231,72 @@ def _weighted_additive_distance[squared: Bool](
     return total
 
 
+def _weighted_correlation(
+    X: nm.NDArray[DType.float64], i: Int, j: Int,
+    weights: nm.NDArray[DType.float64], weight_sum: Float64, anchor: Int,
+) raises -> Float64:
+    # Subtract a contributing coordinate before centering so constant rows
+    # retain exactly zero variance even when normalized weights round.
+    # Evaluate a symmetric pair in one order to keep roundoff from
+    # splitting ties between the two directions of the same edge.
+    var left_row = min(i, j)
+    var right_row = max(i, j)
+    var left_anchor = at(X, left_row, anchor)
+    var right_anchor = at(X, right_row, anchor)
+    var weight_stride = Int(weights.strides[0])
+    var left_mean: Float64 = 0
+    var right_mean: Float64 = 0
+    for feature in range(X.shape[1]):
+        var weight = weights.unsafe_get(feature * weight_stride) / weight_sum
+        if weight > 0:
+            left_mean += (at(X, left_row, feature) - left_anchor) * weight
+            right_mean += (at(X, right_row, feature) - right_anchor) * weight
+    var cross: Float64 = 0
+    var left_norm: Float64 = 0
+    var right_norm: Float64 = 0
+    for feature in range(X.shape[1]):
+        var weight = weights.unsafe_get(feature * weight_stride) / weight_sum
+        if weight > 0:
+            var left = (at(X, left_row, feature) - left_anchor) - left_mean
+            var right = (at(X, right_row, feature) - right_anchor) - right_mean
+            var weighted_left = left * weight
+            var weighted_right = right * weight
+            cross += left * weighted_right
+            left_norm += left * weighted_left
+            right_norm += right * weighted_right
+    var distance = 1 - cross / sqrt(left_norm * right_norm)
+    return min(Float64(2), max(Float64(0), distance)) if isfinite(distance) else Float64("nan")
+
+
 struct BruteFeatureMetric(Movable):
     """Prepare self-query parameters for brute linkage or medoid selection."""
 
     var _metric: Metric[DType.float64]
-    var _hamming_weight_sum: Float64
+    var _weight_sum: Float64
+    var _correlation_anchor: Int
 
     def __init__(
         out self, X: nm.NDArray[DType.float64], metric: Metric[DType.float64],
     ) raises:
         var weight_sum: Float64 = 0
+        var anchor = -1
         var name = metric.name
-        if metric.w and name in ("hamming", "braycurtis", "canberra", "chebyshev", "sqeuclidean"):
+        var normalized_weights = name == "hamming" or name == "correlation"
+        if metric.w and (normalized_weights or name in ("braycurtis", "canberra", "chebyshev", "sqeuclidean")):
             ref weights = metric.w.value()
             var label = "Hamming" if name == "hamming" else name
             if weights.ndim != 1 or weights.shape[0] != X.shape[1]:
                 raise Error(t"ValueError: HDBSCAN {label} weights must match features")
             for feature in range(X.shape[1]):
-                var weight = weights.item(feature)
+                var weight = weights.unsafe_get(feature * Int(weights.strides[0]))
                 if not isfinite(weight) or weight < 0:
                     raise Error(t"ValueError: HDBSCAN {label} weights must be finite and nonnegative")
-                if name == "hamming":
+                if normalized_weights:
                     weight_sum += weight
-            if name == "hamming" and (weight_sum == 0 or not isfinite(weight_sum)):
-                raise Error("ValueError: HDBSCAN Hamming weights must have a finite positive sum")
+                if anchor < 0 and weight > 0:
+                    anchor = feature
+            if normalized_weights and (weight_sum == 0 or not isfinite(weight_sum)):
+                raise Error(t"ValueError: HDBSCAN {label} weights must have a finite positive sum")
         else:
             metric.validate_features(X.shape[1])
         if name == "chebyshev" and metric.w:
@@ -259,7 +304,8 @@ struct BruteFeatureMetric(Movable):
             self._metric = Metric[DType.float64]("minkowski", p=Float64("inf"), w=metric.w)
         else:
             self._metric = metric.self_query_metric(X)
-        self._hamming_weight_sum = weight_sum
+        self._weight_sum = weight_sum
+        self._correlation_anchor = anchor
 
     def distance(
         self, X: nm.NDArray[DType.float64], i: Int, j: Int, *,
@@ -268,18 +314,22 @@ struct BruteFeatureMetric(Movable):
         """Evaluate a pair from data already normalized for the cosine metric."""
         if zero_diagonal and i == j:
             return 0
-        if self._hamming_weight_sum > 0:
+        if self._metric.name == "hamming" and self._weight_sum > 0:
             ref weights = self._metric.w.value()
             var mismatched: Float64 = 0
             for feature in range(X.shape[1]):
                 if X.item(i, feature) != X.item(j, feature):
-                    mismatched += weights.item(feature)
-            return mismatched / self._hamming_weight_sum
+                    mismatched += weights.unsafe_get(feature * Int(weights.strides[0]))
+            return mismatched / self._weight_sum
         if self._metric.name == "cosine":
             return NormalizedCosine().distance(X, i, X, j)
         if self._metric.name == "braycurtis":
             return _brute_braycurtis(X, i, j, self._metric.w)
         if self._metric.w:
+            if self._metric.name == "correlation":
+                return _weighted_correlation(
+                    X, i, j, self._metric.w.value(), self._weight_sum, self._correlation_anchor,
+                )
             if self._metric.name == "canberra":
                 return _weighted_additive_distance[False](X, i, j, self._metric.w.value())
             if self._metric.name == "sqeuclidean":
@@ -335,9 +385,9 @@ def _feature_hierarchy(
         if metric.name == "mahalanobis" and metric.V:
             raise Error("ValueError: brute Mahalanobis accepts VI, not covariance V")
         var prepared = BruteFeatureMetric(X, metric)
-        # Explicit multiworker cosine compares against column slices, so
-        # sklearn does not force the diagonal to zero.
-        var zero_diagonal = metric.name != "cosine" or n_jobs <= 1
+        # Explicit multiworker pairwise calls compute angular self-distances.
+        var angular = metric.name == "cosine" or (metric.name == "correlation" and Bool(metric.w))
+        var zero_diagonal = not angular or n_jobs <= 1
 
         def brute_distance(
             i: Int, j: Int,
@@ -350,6 +400,9 @@ def _feature_hierarchy(
         var core = _core_distances(X.shape[0], min_samples, brute_distance)
         return _single_linkage(_prim_edges[False](core, brute_distance))
 
+    if metric.name == "correlation":
+        var tree_name = "KDTree" if backend == "kd_tree" else "BallTree"
+        raise Error(t"ValueError: {tree_name} does not support correlation distance")
     if metric.name == "hamming" and metric.w:
         if backend == "kd_tree":
             raise Error("ValueError: KDTree does not support Hamming distance")

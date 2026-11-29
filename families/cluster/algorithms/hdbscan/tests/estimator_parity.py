@@ -83,6 +83,15 @@ def _check_centers(lines, expected, field):
         np.testing.assert_allclose(actual, expected, rtol=2e-12, atol=2e-15)
 
 
+def _cut_membership(labels):
+    """Identify each cluster by its first sample and preserve negative labels."""
+    first_rows = {}
+    return [
+        first_rows.setdefault(label, row) if label >= 0 else label
+        for row, label in enumerate(labels)
+    ]
+
+
 def check_case(oracle, X, layout, options, cuts):
     result = native(X, layout, options, cuts)
     assert result.returncode == 0, (layout, options, result.stdout, result.stderr)
@@ -100,7 +109,7 @@ def check_case(oracle, X, layout, options, cuts):
     categories, *cut_blocks = rest.split("cut\n")
     actual = np.loadtxt(points.splitlines(), ndmin=2)
     np.testing.assert_array_equal(actual[:, 0], expected)
-    probability_rtol = 1e-10 if options.get("metric") == "cosine" else 2e-12
+    probability_rtol = 1e-10 if options.get("metric") in ("cosine", "correlation") else 2e-12
     np.testing.assert_allclose(actual[:, 1], model.probabilities_, rtol=probability_rtol)
     _check_centers(centroids, getattr(model, "centroids_", None), "centroids_")
     _check_centers(medoids, getattr(model, "medoids_", None), "medoids_")
@@ -109,10 +118,19 @@ def check_case(oracle, X, layout, options, cuts):
         if record.category in (FutureWarning, UserWarning)
     ]
     assert len(cut_blocks) == len(cuts)
+    sliced_weighted_correlation = (
+        options.get("metric") == "correlation" and "w" in options.get("metric_params", {})
+        and options.get("n_jobs", 1) > 1
+    )
     for block, cut in zip(cut_blocks, cuts, strict=True):
-        np.testing.assert_array_equal(
-            np.array(block.splitlines(), dtype=np.int64), model.dbscan_clustering(*cut)
-        )
+        actual_cut = np.array(block.splitlines(), dtype=np.int64)
+        expected_cut = model.dbscan_clustering(*cut)
+        if sliced_weighted_correlation:
+            # SciPy's two cdist orientations can round differently and
+            # change the union-find root order for the same partition.
+            actual_cut = _cut_membership(actual_cut)
+            expected_cut = _cut_membership(expected_cut)
+        np.testing.assert_array_equal(actual_cut, expected_cut, err_msg=f"Cut {cut}")
 
 
 def main():
@@ -278,6 +296,26 @@ def main():
             "metric": metric, "metric_params": {"w": [0.] * 3},
             "algorithm": "brute", "allow_single_cluster": True,
         }))
+    # Different feature profiles form separated correlation clusters. Remove
+    # the high-variance last coordinate from the weighted distance.
+    correlation_rows = rng.permutation(np.vstack([
+        rng.normal(loc=profile, scale=[.2, .3, .5, .4, 8.], size=(12, 5))
+        for profile in ([3., 0., -3., 1., 0.], [-3., 2., 0., 1., 0.], [0., -1., 3., -4., 0.])
+    ]))
+    correlation_weights = [1., 4., .5, 3., 0.]
+    for backend, jobs, method in itertools.product(("auto", "brute"), (1, 2), ("eom", "leaf")):
+        cases.append(("weighted_correlation", correlation_rows, {
+            "metric": "correlation", "metric_params": {"w": correlation_weights},
+            "algorithm": backend, "n_jobs": jobs, "min_samples": 3,
+            "cluster_selection_method": method, "store_centers": "both", "alpha": 1.25,
+        }))
+    correlation_nonfinite = correlation_rows.copy()
+    correlation_nonfinite[0, 0] = np.nan
+    correlation_nonfinite[1, 0] = np.inf
+    cases.append(("weighted_correlation_nonfinite", correlation_nonfinite, {
+        "metric": "correlation", "metric_params": {"w": correlation_weights},
+        "n_jobs": 2, "min_samples": 3,
+    }))
     for backend in ("auto", "kd_tree", "ball_tree"):
         cases.append(("infinity_alias", groups, {
             "metric": "infinity", "algorithm": backend, "store_centers": "centroid",
@@ -398,7 +436,7 @@ def main():
     metric_errors += tuple(
         ({"metric": metric, "algorithm": "brute", "metric_params": {"w": weights}},
          ValueError, message)
-        for metric in ("braycurtis", "canberra", "chebyshev", "sqeuclidean")
+        for metric in ("braycurtis", "canberra", "chebyshev", "sqeuclidean", "correlation")
         for weights, message in (
             ([1., -2., 3.], "finite and nonnegative"), ([1., 2.], "match features"),
         )
@@ -413,6 +451,11 @@ def main():
             ("chebyshev", "kd_tree", "kd_tree"),
         )
     )
+    metric_errors += tuple(
+        ({"metric": "correlation", "algorithm": backend, "metric_params": {"w": [1., 2., 3.]}},
+         ValueError, "does not support correlation")
+        for backend in ("kd_tree", "ball_tree")
+    )
     for (options, reference_error, message), dtype in itertools.product(
         metric_errors, float32_and_float64
     ):
@@ -424,12 +467,17 @@ def main():
 
     undefined_weights = (
         ([0., 0., 0.], "finite positive sum"),
+        ([1e308, 1e308, 1.], "finite positive sum"),
         ([1., np.inf, 1.], "finite and nonnegative"),
         ([1., np.nan, 1.], "finite and nonnegative"),
     )
-    for (weights, message), dtype in itertools.product(undefined_weights, float32_and_float64):
+    undefined_cases = [
+        (metric, weights, message)
+        for metric, (weights, message) in itertools.product(("matching", "correlation"), undefined_weights)
+    ] + [("correlation", [0., 1., 0.], "undefined or negative distance")]
+    for (metric, weights, message), dtype in itertools.product(undefined_cases, float32_and_float64):
         result = native(x.astype(dtype), "contiguous", {
-            "metric": "matching", "metric_params": {"w": weights},
+            "metric": metric, "metric_params": {"w": weights},
         })
         assert result.returncode and message in result.stderr + result.stdout, result
 
@@ -437,7 +485,7 @@ def main():
         "reference": REVISION, "source_hashes": hashes, "cases": checked,
         "cuts_per_case": len(cuts),
         "rejections": (len(rejected) + len(metric_errors)) * len(float32_and_float64),
-        "undefined_weight_rejections": len(undefined_weights) * len(float32_and_float64),
+        "undefined_weight_rejections": len(undefined_cases) * len(float32_and_float64),
     }
     (BUILD / "hdbscan-estimator-parity.json").write_text(json.dumps(report, indent=2, default=np.ndarray.tolist) + "\n")
     print(

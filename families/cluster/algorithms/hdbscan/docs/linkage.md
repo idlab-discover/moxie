@@ -37,8 +37,8 @@ NaN and infinite feature rows raise at this kernel boundary. The [estimator](api
 
 - `brute` computes pairwise distances on demand. Both the core distances and
   pair distances use the same alpha scaling. The diagonal contributes zero
-  to each row's neighborhood, except for cosine with explicit `n_jobs > 1`,
-  which uses the computed self-distance. The Prim traversal uses the
+  to each row's neighborhood. Cosine and weighted correlation with explicit
+  `n_jobs > 1` use the computed self-distance. The Prim traversal uses the
   precomputed brute path's edge convention.
 - `kd_tree` and `ball_tree` query explicit training rows through
   `NearestNeighbors.kneighbors`, so the queries include the sample itself.
@@ -68,6 +68,13 @@ weighted pair distances, and elementwise NuMojo operations would allocate
 per pair. Weighted Chebyshev reuses the neighbor metric's weighted Minkowski
 distance at infinite order. See the SciPy 1.18.1
 [pairwise formulas](https://github.com/scipy/scipy/blob/e4e854eaa8f18d807cd3496028e257e36caa93cc/scipy/spatial/src/distance_metrics.h).
+
+Weighted correlation uses Float64 weighted means and centered products
+over contributing coordinates. Subtracting a contributing coordinate
+before centering keeps the variance of a constant row exactly zero.
+Numax's `linalg.blas.dot` requires static vector extents and MAX tensors.
+NuMojo's vector `dot` does not reduce to a scalar. The scalar loops handle
+runtime feature counts without allocating centered rows for each pair.
 
 Callable feature distances use the same bounded-memory brute core-distance
 and Prim scans, with the distance callback called on sorted row indices.

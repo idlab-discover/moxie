@@ -74,6 +74,16 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   one finite, nonnegative entry per feature. For Chebyshev, a positive
   weight includes that coordinate in the maximum and a zero weight excludes
   it. Brute linkage and medoid selection both use the supplied weights.
+- For weighted centered correlation, use `metric="correlation"` with
+  `metric_params=Metric[DType.float64]("correlation", w=weights)`.
+  Both `"auto"` and `"brute"` use the same weighted distance for linkage and
+  medoid selection. The weight vector has one finite, nonnegative entry
+  per feature and a finite positive sum. Zero weights exclude coordinates
+  from centering and distance. A row with zero weighted variance fails
+  the fit with a `ValueError`. The native distance evaluates both directions
+  of a pair in the same operand order. SciPy's sliced pairwise calls can
+  round the two directions differently, which can change the cluster ID
+  order at a DBSCAN* cut when reachability weights tie.
 - In the pinned sklearn and SciPy environment, `"p"` and `"infinity"` are tree
   aliases for `"minkowski"` and `"chebyshev"`. Use the canonical names
   for brute fits and medoids. `"sokalmichener"` uses BallTree linkage and
@@ -109,10 +119,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `HDBSCANCopy` from `moxie.cluster._hdbscan`. Default-copy and disconnected
   minimum spanning tree warnings are available in `fit_warnings`.
 - `n_jobs` is retained as configuration. The current linkage and center
-  kernels run serially. For cosine linkage, explicit values greater than one
-  use the computed self-distances that sklearn gets from its sliced pairwise
-  calls. The other accepted settings use a zero diagonal. The estimator
-  raises on zero for feature input.
+  kernels run serially. For cosine and weighted correlation linkage, explicit
+  values greater than one use the computed self-distances that sklearn gets
+  from its sliced pairwise calls. The other accepted settings use a zero
+  diagonal. The estimator raises on zero for feature input.
   This native API uses the shared dense metrics and Mojo estimator traits.
   Python dictionaries, arbitrary Python callables, automatic feature name
   extraction and metadata routing are outside the native interface.
@@ -130,12 +140,15 @@ python -B families/cluster/algorithms/hdbscan/tests/estimator_parity.py
 ```
 
 The differential test runs the pinned sklearn HDBSCAN class and Cython
-linkage and tree sources. It checks exact labels, cut labels, medoid rows,
-warning categories and result shapes. Center and probability comparisons
-allow 2e-12 relative error for reduction order and decimal output. Centroids
-allow 2e-15 absolute error near zero. Cosine probabilities allow 1e-10 relative
-error because cosine distance subtracts the similarity from one. See
-[tree extraction](tree.md) for the oracle's NumPy compatibility adjustments.
+linkage and tree sources. It checks exact labels, medoid rows, warning
+categories and result shapes. Cut labels are compared exactly, with
+partition membership and negative labels checked for sliced weighted
+correlation. Center and probability comparisons allow 2e-12 relative error
+for reduction order and decimal output. Centroids
+allow 2e-15 absolute error near zero. Cosine and correlation probabilities
+allow 1e-10 relative error because both distances subtract the similarity
+from one. See [tree extraction](tree.md) for the oracle's NumPy compatibility
+adjustments.
 Callable cases cover both dtypes, signed strides, alpha scaling, nonzero
 diagonals, asymmetric callbacks with upper-triangle mirroring, filtered
 nonfinite rows, both selection methods, and learned centers and cuts.
@@ -149,6 +162,9 @@ coordinates, serial and sliced pairwise calls, invalid weight vectors,
 and the tree dispatch restrictions.
 Cosine cases cover zero and near-zero rows, core distances for `n_jobs=1`
 and `n_jobs=2`, and medoids returned in their original feature units.
+Weighted correlation cases cover excluded coordinates, signed-stride weight
+views, both selection methods, serial and sliced pairwise calls, nonfinite
+row filtering, and zero weighted variance.
 
 The [HDBSCAN notebook](../../../../../notebooks/cluster/plot_hdbscan.ipynb)
 replays the two upstream blob datasets, including rescaling, minimum cluster

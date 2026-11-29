@@ -513,6 +513,16 @@ def main():
             })
             for algorithm, jobs in itertools.product(("auto", "brute"), (1, 2))
         ]
+        # Quarter weights make the rounded mean observable independently of
+        # the BLAS reduction for these large-offset, three-feature rows.
+        correlation_cases.extend(
+            ("weighted_correlation_large_offset", offset + profiles * .125, {
+                "metric": "correlation", "metric_params": {"w": [1., 2., 1.]},
+                "algorithm": algorithm, "n_jobs": jobs, "min_cluster_size": 3,
+                "min_samples": 3, "store_centers": "both", "copy": True,
+            })
+            for algorithm, jobs in itertools.product(("auto", "brute"), (1, 2))
+        )
         correlation_cases.extend(
             (f"unweighted_correlation_width_{width}", offset + rows * .25, {
                 "metric": "correlation", "algorithm": "brute", "n_jobs": jobs,

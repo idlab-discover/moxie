@@ -252,44 +252,68 @@ def _weighted_additive_distance[squared: Bool](
     return total
 
 
-def _weighted_correlation(
-    X: nm.NDArray[DType.float64], i: Int, j: Int,
-    weights: nm.NDArray[DType.float64], weight_sum: Float64, anchor: Int,
-) raises -> Float64:
-    # Subtract a contributing coordinate before centering so constant rows
-    # retain exactly zero variance even when normalized weights round.
-    # Evaluate a symmetric pair in one order to keep roundoff from
-    # splitting ties between the two directions of the same edge.
-    var left_row = min(i, j)
-    var right_row = max(i, j)
-    var weight_stride = Int(weights.strides[0])
-    var left_anchor: Float64 = 0
-    var right_anchor: Float64 = 0
-    var left_mean: Float64 = 0
-    var right_mean: Float64 = 0
-    if anchor >= 0:
-        left_anchor = at(X, left_row, anchor)
-        right_anchor = at(X, right_row, anchor)
+struct _WeightedCorrelation(Movable):
+    """Prepare normalized feature weights and per-row correlation statistics."""
+
+    var weights: nm.NDArray[DType.float64]
+    var means: nm.NDArray[DType.float64]
+    var squared_norms: nm.NDArray[DType.float64]
+
+    def __init__(
+        out self, X: nm.NDArray[DType.float64],
+        weights: nm.NDArray[DType.float64], centered: Bool,
+    ) raises:
+        var features = X.shape[1]
+        if weights.ndim != 1 or weights.shape[0] != features:
+            raise Error("ValueError: HDBSCAN correlation weights must match features")
+        self.weights = nm.empty[DType.float64](nm.Shape(features))
+        var weight_stride = Int(weights.strides[0])
+        for feature in range(features):
+            var weight = weights.unsafe_get(feature * weight_stride)
+            if not isfinite(weight) or weight < 0:
+                raise Error("ValueError: HDBSCAN correlation weights must be finite and nonnegative")
+            self.weights.unsafe_set(feature, weight)
+        var total = 0.0 + numpy_pairwise_sum(self.weights, 0, features)
+        if total == 0 or not isfinite(total):
+            raise Error("ValueError: HDBSCAN correlation weights must have a finite positive sum")
+        for feature in range(features):
+            self.weights.unsafe_set(feature, self.weights.unsafe_get(feature) / total)
+
+        self.means = nm.empty[DType.float64](nm.Shape(X.shape[0]))
+        self.squared_norms = nm.empty[DType.float64](nm.Shape(X.shape[0]))
+        for row in range(X.shape[0]):
+            var mean: Float64 = 0
+            if centered:
+                # SciPy rounds the weighted mean in the original coordinates.
+                for feature in range(features):
+                    mean += at(X, row, feature) * self.weights.unsafe_get(feature)
+            self.means.unsafe_set(row, mean)
+            var squared_norm: Float64 = 0
+            for feature in range(features):
+                var weight = self.weights.unsafe_get(feature)
+                if weight > 0:
+                    var value = at(X, row, feature) - mean
+                    squared_norm += value * (value * weight)
+            self.squared_norms.unsafe_set(row, squared_norm)
+
+    def distance(self, X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Float64:
+        # Keep one operand order for symmetric pairs, including medoid queries.
+        var left_row = min(i, j)
+        var right_row = max(i, j)
+        var left_mean = self.means.unsafe_get(left_row)
+        var right_mean = self.means.unsafe_get(right_row)
+        var cross: Float64 = 0
         for feature in range(X.shape[1]):
-            var weight = weights.unsafe_get(feature * weight_stride) / weight_sum
+            var weight = self.weights.unsafe_get(feature)
             if weight > 0:
-                left_mean += (at(X, left_row, feature) - left_anchor) * weight
-                right_mean += (at(X, right_row, feature) - right_anchor) * weight
-    var cross: Float64 = 0
-    var left_norm: Float64 = 0
-    var right_norm: Float64 = 0
-    for feature in range(X.shape[1]):
-        var weight = weights.unsafe_get(feature * weight_stride) / weight_sum
-        if weight > 0:
-            var left = (at(X, left_row, feature) - left_anchor) - left_mean
-            var right = (at(X, right_row, feature) - right_anchor) - right_mean
-            var weighted_left = left * weight
-            var weighted_right = right * weight
-            cross += left * weighted_right
-            left_norm += left * weighted_left
-            right_norm += right * weighted_right
-    var distance = 1 - cross / sqrt(left_norm * right_norm)
-    return min(Float64(2), max(Float64(0), distance)) if isfinite(distance) else Float64("nan")
+                var left = at(X, left_row, feature) - left_mean
+                var right = at(X, right_row, feature) - right_mean
+                cross += left * (right * weight)
+        var scale = sqrt(
+            self.squared_norms.unsafe_get(left_row) * self.squared_norms.unsafe_get(right_row)
+        )
+        var distance = 1 - cross / scale
+        return min(Float64(2), max(Float64(0), distance)) if isfinite(distance) else Float64("nan")
 
 
 def _scipy_boolean_metric(name: String) -> Bool:
@@ -480,7 +504,7 @@ struct BruteFeatureMetric(Movable):
 
     var _metric: Metric[DType.float64]
     var _weight_sum: Float64
-    var _correlation_anchor: Int
+    var _weighted_correlation: Optional[_WeightedCorrelation]
     var _weighted_boolean: Bool
     var _masked_euclidean: Bool
     var _squared_norms: Optional[nm.NDArray[DType.float64]]
@@ -491,14 +515,18 @@ struct BruteFeatureMetric(Movable):
         correlation_centered: Bool, *, pairwise_euclidean: Bool = True,
     ) raises:
         var weight_sum: Float64 = 0
-        var anchor = -1
         var name = metric.name
         if name == "correlation" and not correlation_centered and not metric.w:
             raise Error("TypeError: uncentered correlation requires feature weights")
-        var normalized_weights = name == "hamming" or name == "correlation"
+        var hamming = name == "hamming"
         var weighted_boolean = Bool(metric.w) and _scipy_boolean_metric(name)
-        if metric.w and (
-            normalized_weights or weighted_boolean
+        self._weighted_correlation = None
+        if metric.w and name == "correlation":
+            self._weighted_correlation = _WeightedCorrelation(
+                X, metric.w.value(), correlation_centered,
+            )
+        elif metric.w and (
+            hamming or weighted_boolean
             or name in ("braycurtis", "canberra", "chebyshev", "sqeuclidean")
         ):
             ref weights = metric.w.value()
@@ -509,11 +537,9 @@ struct BruteFeatureMetric(Movable):
                 var weight = weights.unsafe_get(feature * Int(weights.strides[0]))
                 if not isfinite(weight) or weight < 0:
                     raise Error(t"ValueError: HDBSCAN {label} weights must be finite and nonnegative")
-                if normalized_weights or name == "rogerstanimoto" or name == "russellrao":
+                if hamming or name == "rogerstanimoto" or name == "russellrao":
                     weight_sum += weight
-                if name == "correlation" and correlation_centered and anchor < 0 and weight > 0:
-                    anchor = feature
-            if normalized_weights and (weight_sum == 0 or not isfinite(weight_sum)):
+            if hamming and (weight_sum == 0 or not isfinite(weight_sum)):
                 raise Error(t"ValueError: HDBSCAN {label} weights must have a finite positive sum")
         else:
             metric.validate_features(X.shape[1])
@@ -523,7 +549,6 @@ struct BruteFeatureMetric(Movable):
         else:
             self._metric = metric.self_query_metric(X)
         self._weight_sum = weight_sum
-        self._correlation_anchor = anchor
         self._weighted_boolean = weighted_boolean
         self._masked_euclidean = name == "nan_euclidean" and not isnan(metric.missing_values)
         self._squared_norms = None
@@ -543,6 +568,8 @@ struct BruteFeatureMetric(Movable):
         """Evaluate a pair from data already normalized for the cosine metric."""
         if zero_diagonal and i == j and not self._masked_euclidean:
             return 0
+        if self._weighted_correlation:
+            return self._weighted_correlation.value().distance(X, i, j)
         if self._centered_correlation:
             return self._centered_correlation.value().distance(X, i, j)
         if self._squared_norms:
@@ -580,10 +607,6 @@ struct BruteFeatureMetric(Movable):
                 X, i, j, self._metric.name, self._metric.w.value(), self._weight_sum,
             )
         if self._metric.w:
-            if self._metric.name == "correlation":
-                return _weighted_correlation(
-                    X, i, j, self._metric.w.value(), self._weight_sum, self._correlation_anchor,
-                )
             if self._metric.name == "canberra":
                 return _weighted_additive_distance[False](X, i, j, self._metric.w.value())
             if self._metric.name == "sqeuclidean":

@@ -107,7 +107,7 @@ def check_predictions() raises:
             with assert_raises(contains="requires predict_proba"):
                 _ = get_scorer[Binary](name)
             continue
-        if name in ("roc_auc", "top_k_accuracy"):
+        if name in ("average_precision", "roc_auc", "top_k_accuracy"):
             with assert_raises(contains="requires decision_function or predict_proba"):
                 _ = get_scorer[Binary](name)
             continue
@@ -251,6 +251,30 @@ def check_decision_ranking() raises:
         ),
     )
 
+    var positives_first = array[DType.int64]([1, 1, 7, 7], [4])
+    var positives_second = array[DType.int64]([-4, -4, 1, 1], [4])
+    var ap = check_scoring(both, scoring="average_precision")
+    print("ap_decision_first_class", ap.score(both, 0, positives_first, weights.view()))
+    print("ap_decision_second_class", ap.score(both, 0, positives_second, weights.view()))
+    with assert_raises(contains="NotFittedError"):
+        _ = ap.score(both.__sklearn_clone__(), 0, positives_first, None)
+    with assert_raises(contains="requires positive label 1"):
+        _ = ap.score(both, 0, labels, None)
+    with assert_raises(contains="requires two fitted or observed binary classes"):
+        _ = ap.score(both, 0, array[DType.int64]([7, 7, 7, 7], [4]), None)
+    with assert_raises(contains="requires numeric positive label 1"):
+        _ = get_scorer[type_of(probability_only)]("average_precision").score(
+            probability_only, 0, ["ant", "ant", "zebra", "zebra"], None,
+        )
+
+    var numeric_proba = FixedProbabilities[List[Int], DType.float32](both.probabilities.copy())
+    print(
+        "ap_probability_first_class",
+        get_scorer[type_of(numeric_proba)]("average_precision").score(
+            numeric_proba, 0, [1, 1, 7, 7], weights.view(),
+        ),
+    )
+
     var indicators = array[DType.int64]([1, 0, 0, 1, 1, 1, 0, 1], [4, 2])
     var output_scores = array[DType.float32]([3, -1, 2, 1, 1, 2, -1, 3], [4, 2])
     var multilabel = DecisionOnly(output_scores^, NDArray[DType.float32](Shape(0, 2)))
@@ -259,11 +283,27 @@ def check_decision_ranking() raises:
         get_scorer[DecisionOnly]("roc_auc").score(multilabel, 0, indicators, weights.view()),
     )
 
+    print(
+        "ap_multilabel_decision",
+        get_scorer[DecisionOnly]("average_precision").score(multilabel, 0, indicators, weights.view()),
+    )
+    var multilabel_proba = FixedProbabilities[Labels, DType.float32](both.probabilities.copy())
+    print(
+        "ap_multilabel_probability",
+        get_scorer[type_of(multilabel_proba)]("average_precision").score(
+            multilabel_proba, 0, indicators, weights.view(),
+        ),
+    )
+
     var multiclass = array[DType.int64]([-4, 7, 13, 7], [4])
     var scores = array[DType.float32](
         [3, 3, 3, -4, 2, 1, 2, 0, -1, 0, 0, -4], [4, 3],
     )
     var ranker = DecisionOnly(scores^, NDArray[DType.float32](Shape(0, 2)))
+    print(
+        "ap_multiclass_decision",
+        get_scorer[DecisionOnly]("average_precision").score(ranker, 0, multiclass, weights.view()),
+    )
     var top_k = check_scoring(ranker, scoring="top_k_accuracy")
     print("decision_top_k_accuracy", top_k.score(ranker, 0, multiclass, weights.view()))
     with assert_raises(contains="specify multi_class"):
@@ -281,6 +321,13 @@ def check_decision_ranking() raises:
         "probability_fallback_top_k_accuracy",
         get_scorer[ProbabilityOnly]("top_k_accuracy").score(proba_ranker, 0, multiclass, weights.view()),
     )
+    var strings = FixedProbabilities[List[String], DType.float64](proba_ranker.probabilities.value().copy())
+    print(
+        "ap_multiclass_strings",
+        get_scorer[type_of(strings)]("average_precision").score(
+            strings, 0, ["ant", "elm", "zebra", "elm"], weights.view(),
+        ),
+    )
 
 
 def check_cv() raises:
@@ -290,7 +337,7 @@ def check_cv() raises:
     var names: List[String] = [
         "accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted",
         "matthews_corrcoef", "neg_log_loss", "d2_log_loss_score", "roc_auc_ovo", "roc_auc_ovr_weighted",
-        "roc_auc",
+        "average_precision", "roc_auc",
     ]
     var scorers = List[Scorer]()
     for name in names:
@@ -320,7 +367,7 @@ def check_multiclass_cv() raises:
     var y = array[DType.int64]([-4, 7, 13, 7, -4, 7, 13, 13, -4, 7, 13, 7], [12])
     var weights = array[DType.float64]([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [12])
     var estimator = Estimator()
-    var names: List[String] = ["roc_auc_ovr", "roc_auc_ovr_weighted", "top_k_accuracy"]
+    var names: List[String] = ["average_precision", "roc_auc_ovr", "roc_auc_ovr_weighted", "top_k_accuracy"]
     var scorers = check_scoring(estimator, scoring=names)
     var adapter = Adapter(scoring=get_scorer[Estimator]("roc_auc_ovr"))
     var result = cross_validate[Adapter](
@@ -334,6 +381,21 @@ def check_multiclass_cv() raises:
               scores[Item(0, 1, metric)], scores[Item(0, 2, metric)])
 
 
+def check_average_precision_fitted_classes() raises:
+    var X = array[DType.float64]([0, 1, 7, 8], [4, 1])
+    var y = array[DType.int64]([1, 1, 2, 2], [4])
+    var estimator = Estimator()
+    _ = estimator.fit(X, y)
+    var ap = check_scoring(estimator, scoring="average_precision")
+    print("ap_fitted_first_class", ap.score(estimator, X, y, None))
+    var fold = array[DType.int64]([2, 2, 2, 2], [4])
+    print("ap_fitted_no_positives", ap.score(estimator, X, fold, None))
+    var other = Estimator()
+    _ = other.fit(X, array[DType.int64]([2, 2, 3, 3], [4]))
+    with assert_raises(contains="requires positive label 1"):
+        _ = ap.score(other, X, fold, None)
+
+
 def main() raises:
     check_predictions()
     check_probabilities()
@@ -341,3 +403,4 @@ def main() raises:
     check_decision_ranking()
     check_cv()
     check_multiclass_cv()
+    check_average_precision_fitted_classes()

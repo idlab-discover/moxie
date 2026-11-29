@@ -108,11 +108,11 @@ weights for SVC and test weights for the scorer. StandardScaler fits on the
 training rows without weights. The final refit uses the full fit-weight
 vector. Transfer each vector with `^` or copy it to keep it for another call.
 
-Use `scaled_svc_search_adapter("balanced_accuracy")` to configure the default
-scorer on a `NamedScaledSVCSearch` adapter for `GridSearchCV`. Both
-`cross_validate[NamedScaledSVCSearch]` and `cross_val_score[NamedScaledSVCSearch]`
-accept that adapter and a `scoring=` keyword. The keyword overrides the
-adapter's scorer for the call, and an unknown name raises before fitting.
+Use `scaled_svc_search_adapter("accuracy")` to create a
+`NamedScaledSVCSearch` adapter with accuracy as its default scorer.
+`GridSearchCV[NamedScaledSVCSearch]`, `cross_validate[NamedScaledSVCSearch]`,
+and `cross_val_score[NamedScaledSVCSearch]` accept `scoring="balanced_accuracy"`
+to override that default. An unknown name raises before fitting.
 Transfer an explicit fold list with `cv=folds^` or pass a splitter.
 
 `cross_validate` returns a typed result with score arrays of shape
@@ -134,8 +134,8 @@ the ordered train and test scores, and held-out predictions from the fitted
 pipelines. Both cross-validation and grid search use separate fit and score
 weights.
 
-For binary ROC AUC, pass `scoring="roc_auc"` to cross-validation or use
-`scaled_svc_search_adapter("roc_auc")` as the grid-search adapter.
+For binary ROC AUC, pass `scoring="roc_auc"` directly to cross-validation
+or to the grid-search constructor.
 The registered scorer uses the pipeline's `decision_function` and accepts
 optional score weights. SVC returns one margin per sample, with larger values
 favoring the larger class label. For multiclass targets, select a multiclass
@@ -159,11 +159,10 @@ fitted class. The notebook compares this scorer with scikit-learn's
 `roc_auc_ovr` for cross-validation and grid search and checks the refitted
 class order and probabilities.
 
-For named probability scoring, enable SVC probabilities and pass
-`["balanced_accuracy", "neg_log_loss", "d2_log_loss_score", "roc_auc_ovr_weighted"]` to
-`check_scoring(pipeline, scoring=...)` from `moxie.metrics`. Use
-`GridSearchCV[NamedScaledSVCSearch]` with the returned `scorers()` and
-`metric_names()`. Set `refit="neg_log_loss"` to select the candidate with
+For named probability scoring, enable SVC probabilities and pass the ordered
+list `["balanced_accuracy", "neg_log_loss", "d2_log_loss_score", "roc_auc_ovr_weighted"]`
+as `scoring=` to `GridSearchCV[NamedScaledSVCSearch]`. The names label the
+metric columns in order. Set `refit="neg_log_loss"` to select the candidate with
 the lowest mean log loss. To score the refitted search with weights, call
 `search.score(X, y, metadata=Optional[Dense](weights.copy()))`. The named
 probability scorers infer labels from the scored targets, so include every

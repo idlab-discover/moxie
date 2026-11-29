@@ -176,6 +176,26 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             *chain.predict(features)[0].tolist(), *chain.predict_proba(features)[0].tolist(),
             chain.score(features, targets),
         ]
+        # Chain augmentation uses numeric codes. Decode each output against
+        # its string domain after fitting the pinned sklearn estimator.
+        domains = (['a\0z', 'zzz'], ['bleu', 'écru'])
+        string_features = features.astype(np.float64)
+        string_chain = module.ClassifierChain(
+            DummyClassifier(), order=[1, 0], random_state=17, cv=2,
+            chain_method=['decision_function', 'predict_proba'],
+        ).fit(string_features, targets)
+        string_chain.set_params(estimator__strategy='most_frequent', chain_method='predict', order=None)
+        prediction = string_chain.predict(string_features)[0].astype(np.int64)
+        expected['classifier-chain-string-labels'] = [
+            *(domains[j][code] for j, code in enumerate(prediction)),
+            *(domains[j][code] for j, classes in zip(string_chain.order_, string_chain.classes_)
+              for code in classes),
+        ]
+        expected['classifier-chain-string-metrics'] = [
+            *np.asarray(string_chain.order_).tolist(), *string_chain.predict_proba(string_features)[0].tolist(),
+            string_chain.score(string_features, targets),
+        ]
+
         class WidthKFold:
             def __init__(self, folds, seed):
                 self.folds = folds
@@ -731,7 +751,8 @@ if __name__ == '__main__':
                     _, fixture, *values = line.split()
                     actual[fixture] = values
             assert actual == reference, (actual, reference)
-            print('PASS: persisted multioutput predictions, classifier classes and probabilities, '
+            print(f'PASS: {len(reference)} comparisons for persisted multioutput predictions, '
+                  'classifier classes and probabilities, '
                   'chain order, and scores match sklearn exactly')
             sys.exit(0)
         if '--named' in sys.argv:

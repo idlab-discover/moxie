@@ -53,6 +53,14 @@ formulas from the pinned brute and tree backends. The brute denominator sums
 `abs(x) + abs(y)`. Tree queries use batches of up to 16 rows to bound the
 returned top-k storage even when `min_samples=n_samples`.
 
+Callable feature distances use the same bounded-memory brute core-distance
+and Prim scans, with the distance callback called on sorted row indices.
+Kernel ridge's `pairwise_callable` would materialize an n-by-n matrix and
+reject positive infinity, which HDBSCAN treats as a missing edge. Reusing the
+row and Prim scans keeps distance scratch linear in sample count. The
+estimator packs a Float64 feature matrix for the callback, so its layout is
+independent of the caller's dtype and strides.
+
 ## Focused validation
 
 From the repository root, with locked Mojo 1.0.0 / MAX 26.5.0 active:

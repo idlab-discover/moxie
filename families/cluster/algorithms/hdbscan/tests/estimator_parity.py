@@ -16,6 +16,15 @@ from tree_parity import pinned_tree_oracle
 DRIVER = BUILD / "hdbscan_estimator_driver"
 
 
+def _distance(left, right):
+    if abs(left[0] - right[0]) >= 100:
+        return np.inf
+    distance = 0.125
+    for k, (a, b) in enumerate(zip(left, right, strict=True)):
+        distance += (k + 1) * abs(a - b)
+    return distance + 0.01 * abs(left[0])
+
+
 def pinned_estimator():
     brute, prims, hashes = pinned_linkage_oracles()
     tree = pinned_tree_oracle()
@@ -39,12 +48,13 @@ def native(X, layout, options, cuts=()):
         return -1 if value is None else value
 
     params = options.get("metric_params", {})
+    metric = get("metric", "euclidean")
     [(parameter, values)] = [
         (name, np.ravel(params[name])) for name in ("w", "V", "VI") if name in params
     ] or [("-", ())]
     args = [
         DRIVER, X.dtype.itemsize * 8, *X.shape,
-        get("metric", "euclidean"), get("algorithm", "auto"),
+        "callable" if callable(metric) else metric, get("algorithm", "auto"),
         get("cluster_selection_method", "eom"), options.get("store_centers", "-"),
         get("min_cluster_size", 5), get("min_samples", -1), get("alpha", 1),
         get("cluster_selection_epsilon", 0), get("max_cluster_size", -1),
@@ -160,12 +170,23 @@ def main():
         ("nonfinite", nonfinite, {"min_samples": 3, "copy": False}),
         ("two_finite", two_finite, {"min_cluster_size": 2, "copy": False}),
         ("nonfinite_leaf", nonfinite, {"cluster_selection_method": "leaf", "min_cluster_size": 4}),
+        ("callable_nonfinite", nonfinite, {"metric": _distance, "min_samples": 3, "copy": True}),
+        ("callable_missing_edges", np.array([[0.], [1.], [200.], [201.]]), {
+            "metric": _distance, "min_cluster_size": 2, "copy": True,
+        }),
         ("precomputed", cdist(groups, groups), {"metric": "precomputed", "min_samples": 4}),
         ("incomplete", incomplete, {"metric": "precomputed", "min_cluster_size": 2, "copy": False}),
         ("ties", tied, {"metric": "manhattan", "min_cluster_size": 2, "store_centers": "both"}),
         ("root", np.zeros((7, 2)), {"allow_single_cluster": True, "store_centers": "both"}),
         ("no_clusters", np.zeros((7, 2)), {"store_centers": "both"}),
     ])
+    for backend, method, sample_count in itertools.product(
+        ("auto", "brute"), ("eom", "leaf"), (1, 4)
+    ):
+        cases.append(("callable", groups, {
+            "metric": _distance, "algorithm": backend, "cluster_selection_method": method,
+            "min_samples": sample_count, "store_centers": "both", "alpha": 1.25,
+        }))
 
     precision = np.array([[2., .25, 0.], [.25, 3., -.5], [0., -.5, 1.]])
     covariance = np.array([[2., .4, 0.], [.4, 3., -.5], [0., -.5, 1.]])
@@ -204,7 +225,8 @@ def main():
         except Exception as error:
             error.add_note(str((name, dtype.__name__, layout, options)))
             raise
-        checked.append((name, dtype.__name__, layout, options))
+        report_options = {**options, "metric": "callable"} if callable(options.get("metric")) else options
+        checked.append((name, dtype.__name__, layout, report_options))
     x = groups[:5]
     rejected = (
         (x[:1], "contiguous", {}, "more than one sample"),
@@ -222,6 +244,8 @@ def main():
         (x, "contiguous", {"n_jobs": 0}, "n_jobs"),
         (x, "contiguous", {"store_centers": "unknown"}, "store_centers"),
         (x, "contiguous", {"metric": "unknown"}, "metric"),
+        (x, "contiguous", {"metric": _distance, "algorithm": "kd_tree"}, "callable metrics require"),
+        (x, "contiguous", {"metric": _distance, "algorithm": "ball_tree"}, "callable metrics require"),
         (x, "contiguous", {
             "metric": "minkowski", "metric_params": {"p": 3., "w": [1., 2., 3.]},
         }, "KDTree"),

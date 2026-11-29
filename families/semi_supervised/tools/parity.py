@@ -406,6 +406,7 @@ def unscored_classifier_cases(training, graph):
     yield name, '\n'.join(lines)
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
     yield float32_response_list_case(training, UnscoredClassifier, X, query, targets, refit_targets)
+    yield from threshold_precision_cases(training, UnscoredClassifier)
     yield nested_log_only_case(training, LogOnlyClassifier, X, query, targets)
     yield nested_log_only_case(training, LogOnlyClassifier, X, query, targets, independent_native_check=True)
     yield nested_log_only_case(training, LogOnlyWithoutPredict, X, query, targets, can_predict=False)
@@ -462,6 +463,80 @@ def float32_response_list_case(training, base, X, query, targets, refit_targets)
     ]
     lines += check_array('cloned.predict_proba(query)', refit.predict_proba(query), 1e-7)
     return name, '\n'.join(lines)
+
+
+def threshold_precision_cases(training, graph_classifier):
+    from sklearn.linear_model import LogisticRegression
+
+    for relative in ('sklearn/linear_model/_logistic.py', 'sklearn/linear_model/_base.py'):
+        installed = Path(sklearn.__file__).parent.parent / relative
+        if installed.read_bytes() != pinned_source(relative).read_bytes():
+            raise RuntimeError(f'support wheel source drift: {relative}')
+
+    class Float32Classifier(graph_classifier):
+        def predict_proba(self, X):
+            return super().predict_proba(X).astype(np.float32)
+
+    nb = reference('reference_nb', 'sklearn/naive_bayes.py')
+    X = np.array([[-2.], [-1.], [1.], [2.], [0.]], dtype=np.float32)
+    y = np.array([2, 2, 7, 7, -1])
+    cases = (
+        ('native_float32_list', Float32Classifier(), [
+            '    var native = Float32ListResponseClassifier(LabelPropagation[DType.float32](gamma=2.0), True)',
+            '    var adapter = NumericClassifierAdapter(native^, float32_list_classes)',
+        ], False),
+        ('explicit_float32_reader', Float32Classifier(), [
+            '    var native = Float32ProbabilityBase(LabelPropagation[DType.float32](gamma=2.0), True)',
+            '    var adapter = Float32ProbabilityAdapter(native^, float32_classes, float32_probabilities)',
+        ], False),
+        ('nested_float32_reader', Float32Classifier(), [
+            '    var native = Float32ProbabilityBase(LabelPropagation[DType.float32](gamma=2.0), True)',
+            '    var reader = Float32ProbabilityAdapter(native^, float32_classes, float32_probabilities)',
+            '    var inner = SelfTrainingClassifier(reader^)',
+            '    var adapter = NumericClassifierAdapter(inner^)',
+        ], True),
+        ('gaussian_float32', nb.GaussianNB(), [
+            '    var adapter = GaussianNBAdapter(GaussianNB[IntListDomain, DType.float32]())',
+        ], False),
+        ('native_float32_matrix', nb.GaussianNB(), [
+            '    var adapter = NumericClassifierAdapter(GaussianNB[IntListDomain, DType.float32]())',
+        ], False),
+        ('logistic_float32', LogisticRegression(), [
+            '    var adapter = LogisticRegressionAdapter(LogisticRegression[DType.float32]())',
+        ], False),
+        ('native_float64', graph_classifier(), [
+            '    var native = WideWeightClassifier(LabelPropagation[DType.float32](gamma=2.0), True)',
+            '    var adapter = NumericClassifierAdapter(native^, wide_weight_classes)',
+        ], False),
+    )
+    for suffix, classifier, adapter, nested in cases:
+        name = f'self_training_threshold_precision_{suffix}'
+        lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, 'float32') + adapter
+        lines += [
+            '    var model = SelfTrainingClassifier(adapter^)',
+            '    var cloned = model.__sklearn_clone__()',
+            '    assert_true(not cloned.__sklearn_is_fitted__())',
+        ]
+        if nested:
+            classifier = training.SelfTrainingClassifier(classifier)
+        model = training.SelfTrainingClassifier(classifier)
+        for threshold, selected in ((.49999999, suffix == 'native_float64'),
+                                    (.49999995, True), (.5, False)):
+            model.set_params(threshold=threshold).fit(X, y)
+            assert (model.labeled_iter_[-1] == 1) == selected
+            lines += [
+                f'    _ = cloned.set_params(threshold={threshold}).fit(X, {ints(y)})',
+                f'    assert_equal(cloned.classes_, {ints(model.classes_)})',
+                f'    assert_equal(cloned.labeled_iter_, {ints(model.labeled_iter_)})',
+                f'    assert_equal(cloned.n_iter_, {model.n_iter_})',
+                f'    assert_equal(cloned.termination_condition_, "{model.termination_condition_}")',
+            ]
+            if selected:
+                lines.append(f'    assert_equal(cloned.transduction_[4].value(), {model.transduction_[-1]})')
+            else:
+                lines.append('    assert_true(not cloned.transduction_[4])')
+                lines += check_array('cloned.predict_proba(X)', model.predict_proba(X), 5e-6)
+        yield name, '\n'.join(lines)
 
 
 def float64_score_weight_case(training, graph, X, query, targets):

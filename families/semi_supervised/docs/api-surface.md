@@ -117,7 +117,11 @@ and inference.
 Defaults are `threshold=0.75`, `criterion="threshold"`, `k_best=10`,
 `max_iter=10`, and `verbose=False`. `max_iter=None` continues until all samples
 are labeled or an iteration adds none. Zero iterations still fit the estimator
-on the labeled rows. Threshold selection is strictly greater than the threshold.
+on the labeled rows. Threshold selection requires confidence strictly greater
+than the cutoff. With Float32 probabilities, self-training rounds the cutoff
+to Float32 for the comparison, including when it wraps another self-training
+classifier through the native adapter. The configured threshold and the
+public probability matrix use Float64.
 When equal-confidence candidates straddle the k-best cutoff, Moxie selects the
 earliest rows in the original input. This makes tie selection deterministic for
 a fixed row order. Scikit-learn uses NumPy's unstable partition, which can
@@ -823,3 +827,7 @@ The Float32 list fixture checks single-output probabilities and log
 probabilities in a pipeline, including class order and clone/refit behavior.
 The oracle allows 1e-7 absolute error for probabilities and 1e-5 for log
 probabilities to account for Float32 response rounding and scaler arithmetic.
+The cutoff fixtures compare exact selection on either side of a Float32
+rounding boundary and at equality. They cover native matrices and lists,
+explicit readers, nesting, and the dedicated GaussianNB and logistic adapters.
+Probability matrices allow 5e-6 absolute error for Float32 arithmetic.

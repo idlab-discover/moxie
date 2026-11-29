@@ -67,6 +67,9 @@ trait _SelfTrainingProbability(SupervisedEstimator):
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
 
+    def _probability_threshold(self, threshold: Float64) -> Float64:
+        ...
+
 trait DecisionEstimatorAdapter(ProbabilisticEstimatorAdapter):
     def decision_function(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
@@ -369,9 +372,13 @@ struct SelfTrainingClassifier[
                             order[i] = order[j]
                             order[j] = temp
             var added = 0
+            var threshold = (
+                self._probability_threshold(self.threshold)
+                if self.criterion == "threshold" else self.threshold
+            )
             for rank in range(remaining):
                 var index = order[rank]
-                var selected = confidence[index] > self.threshold if self.criterion == "threshold" else rank < self.k_best
+                var selected = confidence[index] > threshold if self.criterion == "threshold" else rank < self.k_best
                 if selected:
                     self.transduction_[indices[index]] = self.classes_[predicted[index]].copy()
                     self.labeled_iter_[indices[index]] = self.n_iter_
@@ -415,6 +422,9 @@ struct SelfTrainingClassifier[
         if not estimator.has_predict_proba():
             raise Error("ValueError: fitted estimator does not expose predict_proba")
         return estimator.predict_proba(X)
+
+    def _probability_threshold(self, threshold: Float64) -> Float64:
+        return self.estimator_.value().probability_threshold(threshold)
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         self._check(X)

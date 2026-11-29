@@ -1,7 +1,7 @@
 """Native multioutput files with real component schemas."""
 
 import numojo as nm
-from numojo import Item, Shape
+from numojo import Item, NDArray, Shape
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
 from moxie.compose import ColumnTable
@@ -9,12 +9,12 @@ from moxie.dummy import DummyClassifier, DummyRegressor, Label
 from moxie.dummy_serialization import DummyClassifierSchema, DummyRegressorSchema
 from moxie.model_selection import KFold, StratifiedKFold
 from moxie.multioutput import (
-    ChainCV, ChainFolds, ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
+    ChainCV, ChainFolds, ChainSplitter, ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
 )
 from moxie.multioutput_serialization import (
     ClassifierChainSchema, MultiOutputClassifierSchema, MultiOutputRegressorSchema, RegressorChainSchema,
 )
-from moxie.serialization import BinaryReader, load_model, save_model
+from moxie.serialization import BinaryReader, BinaryWriter, ModelArchive, ModelSchema, load_model, save_model
 
 
 def round_trip[dtype: DType]() raises:
@@ -532,6 +532,150 @@ def wide_chain_labels() raises:
     assert_equal(restored.classes_[1].item(1), 9007199254740993)
 
 
+@fieldwise_init
+struct WidthKFold[label: DType](ChainSplitter):
+    comptime Input = NDArray[DType.float64]
+    comptime Target = NDArray[Self.label]
+    comptime Splits = KFold.Splits
+
+    var folds: Int
+    var seed: Int
+
+    def split(self, X: Self.Input, y: Self.Target) raises -> Self.Splits:
+        return KFold(
+            self.folds + X.shape[1] - 1, shuffle=True, random_state=self.seed,
+        ).split(X.shape[0])
+
+
+struct WidthKFoldSchema[label: DType](ModelSchema):
+    comptime Model = WidthKFold[Self.label]
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        _ = KFold(model.folds, shuffle=True, random_state=model.seed)
+        var archive = ModelArchive("test.multioutput.WidthKFold." + String(Self.label), 1)
+        var writer = BinaryWriter()
+        writer.integer(model.seed)
+        archive.manifest = writer^.finish()
+        var extent: List[Int] = [1]
+        var folds: List[Int64] = [Int64(model.folds)]
+        archive.add_array("folds", Span(extent), Span(folds))
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.expect("test.multioutput.WidthKFold." + String(Self.label), 1)
+        var reader = BinaryReader(Span(archive.manifest))
+        var seed = reader.integer()
+        reader.finish()
+        var payload = archive.array("folds")
+        if len(archive.payloads) != 1 or len(payload.shape) != 1 or payload.shape[0] != 1:
+            raise Error("invalid WidthKFold payload")
+        var values = payload.values[DType.int64]()
+        var folds = Int(values[0])
+        _ = KFold(folds, shuffle=True, random_state=seed)
+        return Self.Model(folds, seed)
+
+
+def custom_chain_round_trip() raises:
+    comptime RegressionCV = WidthKFold[DType.float64]
+    comptime ClassificationCV = WidthKFold[DType.int64]
+    comptime Regression = RegressorChainSchema[
+        DummyRegressor[], DummyRegressorSchema[], Splitter=RegressionCV,
+        cv_schema=WidthKFoldSchema[DType.float64],
+    ]
+    comptime Classification = ClassifierChainSchema[
+        DummyClassifier[], DummyClassifierSchema[], Splitter=ClassificationCV,
+        cv_schema=WidthKFoldSchema[DType.int64],
+    ]
+    comptime BuiltInRegression = RegressorChainSchema[DummyRegressor[], DummyRegressorSchema[]]
+
+    var x = nm.zeros[DType.float64](Shape(6, 1))
+    var y = nm.zeros[DType.float64](Shape(6, 3))
+    var labels = nm.zeros[DType.int64](Shape(6, 3))
+    for row in range(6):
+        x[Item(row, 0)] = Float64(row)
+        y[Item(row, 0)] = Float64(row)
+        y[Item(row, 1)] = Float64(row * 10)
+        y[Item(row, 2)] = Float64(5 - row)
+        labels[Item(row, 0)] = Int64(row // 3)
+        labels[Item(row, 1)] = Int64(row % 2)
+        labels[Item(row, 2)] = Int64(row >= 2)
+
+    var reg = Regression.Model(DummyRegressor(), order=List[Int]([2, 0, 1]), cv=RegressionCV(2, 7))
+    var clf = Classification.Model(
+        DummyClassifier(), chain_method="predict_proba", cv=ClassificationCV(2, 7),
+    )
+    var reg_path = "builds/tests/multioutput/regressor-chain-custom.moxie"
+    var clf_path = "builds/tests/multioutput/classifier-chain-custom.moxie"
+    save_model[Regression](reg, reg_path)
+    save_model[Classification](clf, clf_path)
+    var fresh_reg = load_model[Regression](reg_path)
+    var fresh_clf = load_model[Classification](clf_path)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh_reg.predict(x)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh_clf.predict(x)
+    assert_equal(fresh_reg.get_params().cv.folds, 2)
+    assert_equal(fresh_clf.get_params().cv.seed, 7)
+    _ = fresh_reg.fit(x, y)
+    _ = fresh_clf.fit(x, labels)
+
+    # Valid splitter configuration for a larger dataset, but too many folds here.
+    fresh_reg.cv = RegressionCV(6, 9)
+    fresh_clf.cv = ClassificationCV(6, 9)
+    save_model[Regression](fresh_reg, reg_path)
+    save_model[Classification](fresh_clf, clf_path)
+    var restored_reg = load_model[Regression](reg_path)
+    var restored_clf = load_model[Classification](clf_path)
+    assert_equal(restored_reg.cv.seed, 9)
+    assert_equal(restored_clf.cv.folds, 6)
+    assert_equal(clone(restored_reg).cv.folds, 6)
+    assert_equal(clone(restored_clf).cv.seed, 9)
+    with assert_raises(contains="n_splits exceeds sample count"):
+        _ = restored_reg.fit(x, y)
+    with assert_raises(contains="n_splits exceeds sample count"):
+        _ = restored_clf.fit(x, labels)
+
+    var pred = restored_reg.predict(x)
+    var expected_pred = fresh_reg.predict(x)
+    var proba = restored_clf.predict_proba(x)
+    var expected_proba = fresh_clf.predict_proba(x)
+    var classes = restored_clf.predict(x)
+    var expected_classes = fresh_clf.predict(x)
+    for row in range(6):
+        for col in range(3):
+            assert_equal(pred.item(row, col), expected_pred.item(row, col))
+            assert_equal(proba.item(row, col), expected_proba.item(row, col))
+            assert_equal(classes.item(row, col), expected_classes.item(row, col))
+    print(
+        "PARITY regressor-chain-custom", restored_reg.order_[0], restored_reg.order_[1],
+        restored_reg.order_[2], pred.item(0, 0), pred.item(0, 1), pred.item(0, 2),
+        restored_reg.score(x, y),
+    )
+    print(
+        "PARITY classifier-chain-custom", restored_clf.order_[0], restored_clf.order_[1],
+        restored_clf.order_[2], classes.item(0, 0), classes.item(0, 1), classes.item(0, 2),
+        proba.item(0, 0), proba.item(0, 1), proba.item(0, 2), restored_clf.score(x, labels),
+    )
+
+    var archive = Regression.encode(restored_reg)
+    assert_equal(archive.payloads[0].name, "cv/folds")
+    with assert_raises(contains="unknown chain CV kind"):
+        _ = BuiltInRegression.decode(archive)
+    with assert_raises(contains="expected custom chain splitter"):
+        _ = Regression.decode(BuiltInRegression.encode(BuiltInRegression.Model(DummyRegressor())))
+    var wrong_prefix = archive.copy()
+    wrong_prefix.payloads[0].name = "0/folds"
+    with assert_raises(contains="unexpected multioutput component array"):
+        _ = Regression.decode(wrong_prefix)
+    # Keep the container well formed while invalidating the custom configuration.
+    var invalid_folds = archive.copy()
+    invalid_folds.payloads[0].data[0] = 1
+    with assert_raises():
+        _ = Regression.decode(invalid_folds)
+
+
 def main() raises:
     round_trip[DType.float64]()
     round_trip[DType.float32]()
@@ -545,3 +689,5 @@ def main() raises:
     classifier_chain_round_trip()
     wide_chain_labels()
     print("PASS: classifier chain fitted and unfitted model files")
+    custom_chain_round_trip()
+    print("PASS: custom splitter fitted and unfitted chain model files")

@@ -2,10 +2,13 @@
 from pathlib import Path
 import subprocess
 import sys
+from unittest.mock import patch
 import warnings
 
 import numpy as np
 import sklearn.metrics as metrics
+import sklearn.metrics.cluster as cluster_metrics
+from sklearn.utils import _encode
 
 CHILD = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CHILD.parents[1] / 'tools'))
@@ -18,7 +21,12 @@ VALIDATION = 'sklearn/model_selection/_validation.py'
 SEARCH = 'sklearn/model_selection/_search.py'
 REGRESSION = 'sklearn/metrics/_regression.py'
 CLASSIFICATION = 'sklearn/metrics/_classification.py'
+RANKING = 'sklearn/metrics/_ranking.py'
+CLUSTER = 'sklearn/metrics/cluster/_supervised.py'
+METRICS_BASE = 'sklearn/metrics/_base.py'
+ENCODE = 'sklearn/utils/_encode.py'
 SCORER = 'sklearn/metrics/_scorer.py'
+RESPONSE = 'sklearn/utils/_response.py'
 REGRESSION_SCORERS = {
     'd2_absolute_error_score': 'd2_absolute_error_score',
     'explained_variance': 'explained_variance_score',
@@ -38,16 +46,33 @@ RNG = np.random.default_rng(8149)
 
 
 def compare(driver):
-    print('Pinned sources', io.verify_reference([BASE, RIDGE, SPLIT, VALIDATION, SEARCH, REGRESSION, CLASSIFICATION, SCORER]))
+    print('Pinned sources', io.verify_reference([
+        BASE, RIDGE, SPLIT, VALIDATION, SEARCH, REGRESSION, CLASSIFICATION, RANKING, CLUSTER,
+        METRICS_BASE, ENCODE, SCORER, RESPONSE,
+    ]))
     regression = io.load_pinned(REGRESSION, register=True)
     for name in REGRESSION_SCORERS.values():
         function = getattr(regression, name)
         io.pinned_code(function, REGRESSION)
         setattr(metrics, name, function)
-    classification = io.load_pinned(CLASSIFICATION, register=True)
-    io.pinned_code(classification.accuracy_score, CLASSIFICATION)
-    metrics.accuracy_score = classification.accuracy_score
+    encode = io.load_pinned(ENCODE)
+    io.load_pinned(METRICS_BASE, register=True)
+    with patch.multiple(_encode, _encode_labels=encode._encode_labels, _unique=encode._unique, create=True):
+        ranking = io.load_pinned(RANKING)
+    for path, source, public, names in (
+        (CLASSIFICATION, io.load_pinned(CLASSIFICATION, register=True), metrics, (
+            'accuracy_score', 'balanced_accuracy_score', 'f1_score', 'jaccard_score',
+            'matthews_corrcoef', 'precision_score', 'recall_score', 'class_likelihood_ratios',
+        )),
+        (RANKING, ranking, metrics, ('roc_auc_score', 'average_precision_score', 'top_k_accuracy_score')),
+        (CLUSTER, io.load_pinned(CLUSTER), cluster_metrics, ('adjusted_rand_score',)),
+    ):
+        for name in names:
+            function = getattr(source, name)
+            io.pinned_code(function, path)
+            setattr(public, name, function)
     scorer = io.load_pinned(SCORER, register=True)
+    scorer._get_response_values = io.load_pinned(RESPONSE)._get_response_values
     split = io.load_pinned(SPLIT, register=True)
     io.load_pinned(VALIDATION, register=True)
     search = io.load_pinned(SEARCH, register=True)
@@ -324,6 +349,25 @@ def compare_classifier(driver, ridge, split):
     add('materialized-binary', X, binary, folds='time_series', weights=weights, store=False)
     add('kfold-multilabel', X, multilabel, folds=4, weights=weights, store=False,
         class_weight='balanced', scoring='accuracy')
+    add('balanced-accuracy', X, binary, folds=3, weights=weights, store=False,
+        scoring='balanced_accuracy')
+    add('binary-f1', X, (binary == 3).astype(int), folds=3, store=False, scoring='f1')
+    add('multiclass-f1', X, multiclass, folds=3, weights=weights, store=False,
+        class_weight={-7: 0.5, 3: 1.7}, scoring='f1_macro')
+    add('multiclass-recall', X, multiclass, folds='shuffled', store=False, scoring='recall_weighted')
+    add('multilabel-jaccard', X, multilabel, folds=3, weights=weights, store=False, scoring='jaccard_samples')
+    add('multiclass-matthews', X, multiclass, folds=3, store=False, scoring='matthews_corrcoef')
+    add('binary-roc-auc', X, binary, folds=3, weights=weights, store=False, scoring='roc_auc')
+    add('binary-average-precision', X, (binary == 3).astype(int), folds='time_series',
+        weights=weights, store=False, scoring='average_precision')
+    single_class_fold = np.tile([0, 1], len(X) // 2)
+    single_class_fold[-7:] = 1
+    add('average-precision-single-class-validation', X, single_class_fold, folds='time_series',
+        store=False, scoring='average_precision')
+    add('multiclass-top-two', X, multiclass, folds=3, weights=weights, store=False, scoring='top_k_accuracy')
+    add('weighted-fit-unweighted-rand', X, multiclass, folds=3, weights=weights, store=False,
+        scoring='adjusted_rand_score')
+    add('fold-invalid-scorer', X, binary, folds=3, store=False, scoring='invalid', reject=True)
     # The pinned oracle writes back the validated singleton alpha.
     add('fold-zero-alpha', X, binary, alphas=[0.0], folds=3, store=False)
     add('fold-first-tied-alpha', np.zeros_like(X), binary, alphas=(8.0, 0.1, 2.0),
@@ -362,6 +406,7 @@ def compare_classifier(driver, ridge, split):
         model = ridge.RidgeClassifierCV(**oracle_params)
         with warnings.catch_warnings():
             warnings.filterwarnings('ignore', message='A column-vector y was passed.*')
+            warnings.filterwarnings('ignore', message='The scoring .* does not support sample_weight.*')
             try:
                 model.fit(X, y, sample_weight=weights)
             except ValueError:

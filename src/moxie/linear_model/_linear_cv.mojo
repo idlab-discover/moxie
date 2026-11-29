@@ -6,6 +6,16 @@ from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._split import KFold, StratifiedKFold
 
 
+def _is_unweighted_scorer(scoring: String) -> Bool:
+    return scoring in (
+        "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
+        "adjusted_rand_score", "rand_score", "fowlkes_mallows_score",
+        "homogeneity_score", "completeness_score", "v_measure_score",
+        "mutual_info_score", "adjusted_mutual_info_score", "normalized_mutual_info_score",
+        "neg_max_error",
+    )
+
+
 struct LinearCV(Copyable, Movable):
     """Configure linear-model CV with a count, KFold, or explicit indices."""
 

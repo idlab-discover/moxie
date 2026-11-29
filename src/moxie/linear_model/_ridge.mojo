@@ -14,7 +14,7 @@ from std.math import isfinite, sqrt, inf
 from std.utils import Variant
 from moxie._dense import row_squared_norms
 from moxie._random import check_random_state
-from moxie.base import WeightedSupervisedEstimator
+from moxie.base import NumericClassifierClasses, WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie.linear_model._base import LinearRegressor, LinearClassifier
 from moxie.linear_model._linear_base import (
@@ -775,7 +775,9 @@ def fit_classifier_targets[
     return (encoding^, Y^, weights^)
 
 
-struct RidgeClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.int64](Copyable, LinearClassifier, WeightedSupervisedEstimator):
+struct RidgeClassifier[
+    dtype: DType = DType.float64, label_dtype: DType = DType.int64,
+](Copyable, LinearClassifier, NumericClassifierClasses, WeightedSupervisedEstimator):
     """Classifier using Ridge regression on {-1, 1} targets (sklearn RidgeClassifier).
 
     Labels are integers (`label_dtype`); a rank-2 0/1 y is a multilabel indicator.
@@ -789,6 +791,7 @@ struct RidgeClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.
     comptime Prediction = NDArray[Self.label_dtype]
     comptime Decision = NDArray[Self.dtype]
     comptime SampleWeight = NDArray[Self.dtype]
+    comptime ClassLabelDType = Self.label_dtype
     comptime Params = RidgeClassifierParams
 
     var alpha: ScalarOrVector
@@ -894,6 +897,10 @@ struct RidgeClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._encoding)
+
+    def get_classes(self) raises -> Self.Target:
+        check_is_fitted(self)
+        return self.classes_.copy()
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         self._fit(X, y, None)

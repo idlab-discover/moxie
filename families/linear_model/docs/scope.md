@@ -51,8 +51,8 @@ preserves the target rank. Integer-valued numeric classifier labels only.
 selection and explicit folds with named or callable regression scorers.
 [RidgeClassifierCV](../algorithms/ridge_cv/docs/api.md#ridgeclassifiercv) supports
 weighted dense leave-one-out selection with default scoring and explicit fold
-selection with accuracy. Unfinished dense work includes additional
-RidgeClassifierCV scoring options,
+selection with compatible named scorers. Unfinished dense work includes
+RidgeClassifierCV leave-one-out overrides and callable scoring,
 multi-task paths, coordinate CV, SGD/Perceptron, the remaining
 [LogisticRegressionCV options](../algorithms/logistic_cv/docs/api.md) and other family algorithms. The residual and Gram coordinate engines are consumed by
 ElasticNet/Lasso (see algorithms/elastic_net/docs/scope.md). Smooth and SGD

@@ -217,6 +217,18 @@ def check_classifier[dtype: DType]() raises:
     assert_false(folded_clone.__sklearn_is_fitted__())
     _ = folded_clone.fit(x, y)
     assert_equal(folded_clone.best_score_, folded.best_score_)
+    _ = folded_clone.set_params(scoring=String("roc_auc")).fit(x, y, sample_weight=weights)
+    assert_equal(folded_clone.best_score_, 1.0)
+    assert_equal(folded_clone.get_params().scoring.value(), "roc_auc")
+    assert_equal(folded_clone.get_classes().unsafe_get(1), 7)
+    _ = folded_clone.set_params(scoring=String("neg_log_loss"))
+    with assert_raises(contains="requires predict_proba"):
+        _ = folded_clone.fit(x, y)
+    assert_equal(folded_clone.best_score_, 1.0)
+    assert_equal(folded_clone.predict(x).unsafe_get(0), -4)
+    _ = folded_clone.set_params(scoring=String("invalid"))
+    with assert_raises(contains="unknown scorer"):
+        _ = folded_clone.fit(x, y)
     _ = model.set_params(cv=LinearCV(3), store_cv_results=False).fit(x, y)
     assert_false(Bool(model.cv_results_))
     var model_params = model.get_params()

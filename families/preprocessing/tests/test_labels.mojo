@@ -98,14 +98,28 @@ def test_label_encoder_numeric() raises:
     # Integer labels and a one-column matrix (sklearn column_or_1d).
     var int_model = LabelEncoder[NumericLabels[DType.int64]]()
     var column = int_matrix(3, 1, [7, -3, 7])
+    assert_equal(len(int_model.fit_warnings), 0)
     var int_codes = int_model.fit_transform(column)
     assert_equal(Int(int_codes.item(1)), 0)
+    assert_equal(len(int_model.fit_warnings), 1)
+    assert_equal(int_model.fit_warnings[0].category, "DataConversionWarning")
     with assert_raises(contains="y should be a 1d array, got an array of shape (2, 2) instead."):
         _ = int_model.fit(int_matrix(2, 2, [1, 2, 3, 4]))
+    assert_equal(len(int_model.fit_warnings), 1)
+    var fresh = clone(int_model)
+    assert_equal(len(fresh.fit_warnings), 0)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.transform_with_warning(column)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.inverse_transform_with_warning(column)
+    var encoded = int_model.transform_with_warning(ints([7, -3]))
+    assert_false(Bool(encoded[1]))
+    assert_equal(len(int_model.fit_warnings), 1)
     # Strided (negative-stride) views are read in place.
     var base = ints([5, 1, 9])
     var reversed = base.view_with_layout(Shape(3), nm.NDArrayStrides(-1), 2)
     var reversed_codes = int_model.fit_transform(reversed)
+    assert_equal(len(int_model.fit_warnings), 0)
     assert_equal(Int(reversed_codes.item(0)), 2)
     assert_equal(Int(reversed_codes.item(2)), 1)
 

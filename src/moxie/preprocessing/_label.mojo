@@ -17,6 +17,7 @@ from moxie._labels import StringTarget, encode_column, type_of_target as _engine
 from moxie.preprocessing._contracts import LabelTransformer
 from moxie.preprocessing._common import at, at1, matrix, vector, check_fitted, dtype_name
 from moxie.preprocessing._validation import require_dense_output
+from moxie.warnings import FitWarning
 
 
 # ---------------------------------------------------------------------------
@@ -41,6 +42,11 @@ trait LabelKind:
     def column_length(y: Self.Labels) raises -> Int:
         """As sklearn `column_or_1d`: a vector or one-column matrix; returns its length."""
         ...
+
+    @staticmethod
+    def is_column_vector(y: Self.Labels) raises -> Bool:
+        """Whether a valid label vector was supplied as a one-column matrix."""
+        return False
 
     @staticmethod
     def get(y: Self.Labels, i: Int) raises -> Self.Value:
@@ -251,6 +257,10 @@ struct NumericLabels[dtype: DType](LabelKind):
         if y.ndim == 2:
             raise Error("ValueError: y should be a 1d array, got an array of shape " + _shape_text(y.shape[0], y.shape[1], 2) + " instead.")
         raise Error("ValueError: y should be a 1d array, got an array of rank " + String(y.ndim) + " instead.")
+
+    @staticmethod
+    def is_column_vector(y: NDArray[Self.dtype]) raises -> Bool:
+        return y.ndim == 2 and y.shape[1] == 1
 
     @staticmethod
     def get(y: NDArray[Self.dtype], i: Int) raises -> Scalar[Self.dtype]:
@@ -655,6 +665,13 @@ struct LabelEncoderParams(Copyable, Movable):
     pass
 
 
+def _column_vector_warning() -> FitWarning:
+    return FitWarning(
+        "DataConversionWarning",
+        "A column-vector y was passed when a 1d array was expected. Please change the shape of y to (n_samples, ), for example using ravel().",
+    )
+
+
 struct LabelEncoder[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.Labels](LabelTransformer):
     """Encode target labels as Int64 codes 0..n_classes-1.
 
@@ -666,11 +683,13 @@ struct LabelEncoder[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.La
     comptime Labels = Self.L
     comptime Encoded = NDArray[DType.int64]
     var classes_: Self.L
+    var fit_warnings: List[FitWarning]
     var _fitted: Bool
 
     def __init__(out self) raises:
         _check_kind_container[Self.K, Self.L]()
         self.classes_ = rebind_var[Self.L](Self.K.make(List[Self.K.Value]()))
+        self.fit_warnings = List[FitWarning]()
         self._fitted = False
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -700,7 +719,11 @@ struct LabelEncoder[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.La
     ) raises -> ref[self] Self:
         """Learn the sorted distinct labels (NaN last for floating labels)."""
         ref labels = rebind[Self.K.Labels](y)
+        var column_vector = Self.K.is_column_vector(labels)
         self.classes_ = rebind_var[Self.L](Self.K.unique(labels))
+        self.fit_warnings.clear()
+        if column_vector:
+            self.fit_warnings.append(_column_vector_warning())
         self._fitted = True
         return self
 
@@ -728,6 +751,16 @@ struct LabelEncoder[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.La
             raise Error("ValueError: y contains previously unseen labels: " + _labels_text[Self.K](Self.K.unique(Self.K.make(unknown))))
         return result^
 
+    def transform_with_warning(
+        self, y: Self.L,
+    ) raises -> Tuple[Self.Encoded, Optional[FitWarning]]:
+        """Encode labels and return a diagnostic when y is a column vector."""
+        var result = self.transform(y)
+        var warning: Optional[FitWarning] = None
+        if Self.K.is_column_vector(rebind[Self.K.Labels](y)):
+            warning = _column_vector_warning()
+        return (result^, warning^)
+
     def inverse_transform(self, y: NDArray[DType.int64]) raises -> Self.L:
         """Labels for Int64 codes; raises for codes outside 0..n_classes-1."""
         check_fitted(self._fitted, "LabelEncoder")
@@ -745,6 +778,16 @@ struct LabelEncoder[K: LabelKind = StringLabels, L: Copyable & Deinitable = K.La
         if len(bad):
             raise Error("ValueError: y contains previously unseen labels: " + _labels_text[_Codes](_Codes.unique(_Codes.make(bad))))
         return rebind_var[Self.L](Self.K.take(classes, indices))
+
+    def inverse_transform_with_warning(
+        self, y: Self.Encoded,
+    ) raises -> Tuple[Self.L, Optional[FitWarning]]:
+        """Decode labels and return a diagnostic when the codes are a column vector."""
+        var result = self.inverse_transform(y)
+        var warning: Optional[FitWarning] = None
+        if _Codes.is_column_vector(y):
+            warning = _column_vector_warning()
+        return (result^, warning^)
 
 
 # ---------------------------------------------------------------------------

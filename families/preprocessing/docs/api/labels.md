@@ -125,8 +125,15 @@ columns.
   to the dtype of `classes_`, which truncates labels longer than the longest
   class. As a result, `"ab"` can encode as a fitted `"a"`. Natively, long
   labels are compared in full.
-* No column-vector `DataConversionWarning`, `get_metadata_routing`, or
-  `set_output` (sklearn's label estimators have no `set_output` either).
+* After `LabelEncoder.fit` or `fit_transform`, read
+  `fit_warnings: List[FitWarning]`. A numeric one-column matrix records one
+  `DataConversionWarning`. For inference, `transform_with_warning(y)` and
+  `inverse_transform_with_warning(codes)` return the usual result and an
+  `Optional[FitWarning]`. A rank-1 vector produces no warning. Inference
+  leaves the fit record intact. See the
+  [shared fit warning contract](../../../../docs/interfaces.md#fit-warnings).
+* No `get_metadata_routing` or `set_output` (sklearn's label estimators have
+  no `set_output` either).
 
 ## Memory
 

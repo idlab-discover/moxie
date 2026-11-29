@@ -79,7 +79,12 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
     elif len(args) > 19 and args[19] == "missing":
         params = TSNEMetricParams[input_dtype](missing_values=Float64(String(args[20])))
     elif len(args) > 19 and args[19] == "p":
-        params = TSNEMetricParams[input_dtype](p=Float64(String(args[20])))
+        var minkowski = (
+            TSNEMetricParams[input_dtype]() if args[17] == "-"
+            else weight_params[input_dtype](String(args[17]))
+        )
+        minkowski.p = Float64(String(args[20]))
+        params = minkowski^
     elif len(args) > 19 and (args[19] == "squared" or args[19] == "unsquared"):
         var missing_values: Optional[Float64] = None
         if len(args) > 20:
@@ -190,7 +195,12 @@ def barnes_hut_objective[dtype: DType]() raises:
                          "chebyshev"]:
             n_jobs = Int(String(args[8]))
             if args[5] == "minkowski" and len(args) > 9:
-                params = TSNEMetricParams[dtype](p=Float64(String(args[9])))
+                var minkowski = (
+                    weight_params[dtype](String(args[10])) if len(args) > 10
+                    else TSNEMetricParams[dtype]()
+                )
+                minkowski.p = Float64(String(args[9]))
+                params = minkowski^
         else:
             params = weight_params[dtype](String(args[8]))
     var P = _neighbor_probabilities(X, String(args[5]), params, Float64(String(args[6])), n_jobs=n_jobs)

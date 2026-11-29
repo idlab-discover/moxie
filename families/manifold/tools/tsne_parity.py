@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import importlib.util
 from itertools import product
+import math
 import os
 import subprocess
 import sys
@@ -770,6 +771,70 @@ def barnes_hut_chebyshev_checks(reference):
     return checks
 
 
+def barnes_hut_finite_minkowski_checks(reference):
+    source("sklearn/metrics/_dist_metrics.pyx.tp")
+    source("sklearn/metrics/_pairwise_distances_reduction/_datasets_pair.pyx.tp")
+    source("sklearn/metrics/_pairwise_distances_reduction/_argkmin.pyx.tp")
+    rng = np.random.RandomState(110)
+    checks = 0
+    for dtype, shape in product((np.float32, np.float64), ((40, 5), (40, 16), (12, 5))):
+        data = rng.normal(size=shape).astype(dtype)
+        initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(np.float32)
+        weights = np.linspace(0, 2, shape[1], dtype=dtype)
+        orders = ((1.75, False), (2.0, True), (3.5, True), (0.75, False))
+        for (p, weighted), jobs in product(orders, (1, 2)):
+            backend = "brute"
+            if shape == (40, 5) and p >= 1:
+                backend = "ball_tree" if weighted else "kd_tree"
+            weight_option = {"w": weights} if weighted else {}
+            nearest = reference.NearestNeighbors(
+                n_neighbors=7, metric="minkowski", n_jobs=jobs, p=p, metric_params=weight_option,
+            )
+            model = reference.TSNE(
+                method="barnes_hut", metric="minkowski", metric_params={"p": p, **weight_option}, n_jobs=jobs,
+                init=initial.copy(), perplexity=2, max_iter=275, early_exaggeration=1,
+                learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+            )
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="Mind that for 0 < p < 1")
+                warnings.filterwarnings("ignore", message="Parameter p is found in metric_params")
+                nearest.fit(data)
+                coordinates = model.fit_transform(data)
+            assert nearest._fit_method == backend
+            distances = nearest.kneighbors_graph(mode="distance")
+            assert distances.dtype == np.dtype(np.float64)
+            rows = np.repeat(np.arange(len(data)), 7)
+            values = data if backend == "brute" else data.astype(np.float64)
+            delta = np.abs(values[rows] - values[distances.indices])
+            scales = weights if weighted else np.ones(shape[1])
+            reduced = [sum(float(w) * math.pow(float(d), p) for d, w in zip(row, scales)) for row in delta]
+            direct = np.array(
+                [math.pow(float(r), 1 / p) for r in np.asarray(reduced, dtype=values.dtype)],
+                dtype=values.dtype,
+            )
+            np.testing.assert_allclose(distances.data, direct, rtol=5e-15, atol=0)
+            distances.data **= 2
+            expected = reference._joint_probabilities_nn(distances, 2, 0).toarray()
+            weight_args = [matrix("weights", weights[None, :])] if weighted else []
+            lines = native(
+                "barnes_hut_objective", data.dtype, matrix("X", data), matrix("Y", initial),
+                "minkowski", 2, 0, jobs, p, *weight_args,
+            ).splitlines()
+            actual = read_barnes_hut_probabilities(lines[1 + initial.size:], len(data))
+            np.testing.assert_allclose(actual, expected, atol=5e-12, rtol=5e-10,
+                                       err_msg=f"{dtype}, {shape}, p={p}, {weighted=}, {backend}, n_jobs={jobs}")
+            iteration, kl, rate, features, actual = native_fit(
+                data, initial, method="barnes_hut", metric="minkowski", max_iter=275,
+                perplexity=2, lr=0.125, angle=0, n_jobs=jobs, p=p,
+                feature_weights=weights if weighted else None,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+            np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+            checks += 1
+    return checks
+
+
 def barnes_hut_ratio_checks(reference):
     rng = np.random.RandomState(108)
     checks = 0
@@ -1448,6 +1513,7 @@ def main():
         brute_euclidean_checks = barnes_hut_brute_euclidean_checks(reference)
         manhattan_checks = barnes_hut_manhattan_checks(reference)
         chebyshev_checks = barnes_hut_chebyshev_checks(reference)
+        minkowski_checks = barnes_hut_finite_minkowski_checks(reference)
         ratio_checks = barnes_hut_ratio_checks(reference)
         barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
@@ -1455,6 +1521,7 @@ def main():
     print(f"PASS: {brute_euclidean_checks} Barnes–Hut brute Euclidean probability matrices and fits with large offsets")
     print(f"PASS: {manhattan_checks} Barnes–Hut Manhattan probability matrices and fits")
     print(f"PASS: {chebyshev_checks} Barnes–Hut Chebyshev probability matrices and fits")
+    print(f"PASS: {minkowski_checks} Barnes–Hut finite Minkowski probability matrices and fits")
     print(f"PASS: {ratio_checks} Barnes–Hut Canberra/Bray–Curtis probability matrices and fits")
     print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")

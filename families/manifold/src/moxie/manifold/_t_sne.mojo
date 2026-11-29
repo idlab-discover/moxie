@@ -8,7 +8,7 @@ from std.utils import Variant
 from std.sys import num_logical_cores
 from max.algorithm import parallelize
 from numax.core.libm import exp, log
-from moxie._dense import row_squared_norms
+from moxie._dense import pow_float64, row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._random import check_random_state
 from moxie.decomposition._matrix import machine_epsilon
@@ -922,6 +922,31 @@ struct _AbsoluteDifferenceNeighborDistance[input_dtype: DType, chebyshev: Bool](
 
 
 @fieldwise_init
+struct _MinkowskiNeighborReduced[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+    var p: Float64
+    var weights: List[Float64]
+
+    def validate_features(self, n_features: Int) raises:
+        if self.weights and len(self.weights) != n_features:
+            raise Error("ValueError: weights must match features")
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        # ArgKmin ranks the powered sum in the input dtype.
+        var total: Float64 = 0
+        for feature in range(x.shape[1]):
+            var weight = self.weights[feature] if self.weights else Float64(1)
+            if weight != 0:
+                var left = at(x, i, feature).cast[Self.dtype]()
+                var right = at(y, j, feature).cast[Self.dtype]()
+                var delta = Float64(abs(left - right))
+                total += weight * pow_float64(delta, self.p)
+        return Float64(total.cast[Self.dtype]())
+
+
+@fieldwise_init
 struct _RatioNeighborDistance[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var canberra: Bool
@@ -1301,6 +1326,12 @@ def _neighbor_probabilities[dtype: DType](
     var tree_euclidean = (euclidean or name == "l2") and tree_eligible
     var squared_euclidean = name == "sqeuclidean"
     var use_norms = squared_euclidean or (euclidean and not tree_euclidean)
+    var finite_minkowski = kernel.name == "minkowski" and isfinite(kernel.p)
+    var minkowski_weights = List[Float64]()
+    if finite_minkowski:
+        kernel.validate_features(X.shape[1])
+        if kernel.w:
+            minkowski_weights = _feature_weights(kernel.w.value())
     if name == "l2" and not tree_euclidean:
         return _metric_neighbor_probabilities(
             _L2NeighborSquared[dtype](), X, False, perplexity, verbose, workers,
@@ -1324,7 +1355,8 @@ def _neighbor_probabilities[dtype: DType](
                 X, False, perplexity, verbose, workers,
             )
         # The reference keeps returned neighbor distances in Float64.
-        if use_norms or tree_euclidean or manhattan or chebyshev or ratio_metric:
+        var tree_minkowski = finite_minkowski and tree_eligible and kernel.p >= 1
+        if use_norms or tree_euclidean or manhattan or chebyshev or ratio_metric or tree_minkowski:
             var wide = zeros[DType.float64](X.shape)
             for i in range(X.shape[0]):
                 for j in range(X.shape[1]):
@@ -1334,6 +1366,11 @@ def _neighbor_probabilities[dtype: DType](
                     _EuclideanFromNorms[DType.float64](_l2_row_norms(wide, None), None, True),
                     wide, False, perplexity, verbose, workers,
                     euclidean_from_squared=not squared_euclidean, round_squared_to_float32=True,
+                )
+            if tree_minkowski:
+                return _metric_neighbor_probabilities(
+                    _MinkowskiNeighborReduced[DType.float64](kernel.p, minkowski_weights^),
+                    wide, False, perplexity, verbose, workers, minkowski_p=kernel.p,
                 )
             return _metric_neighbor_probabilities(
                 Metric[DType.float64](kernel.name), wide, False, perplexity, verbose, workers,
@@ -1356,13 +1393,18 @@ def _neighbor_probabilities[dtype: DType](
         return _metric_neighbor_probabilities(
             masked, X, False, perplexity, verbose, workers, allow_nan=True,
         )
+    if finite_minkowski:
+        return _metric_neighbor_probabilities(
+            _MinkowskiNeighborReduced[dtype](kernel.p, minkowski_weights^),
+            X, False, perplexity, verbose, workers, minkowski_p=kernel.p,
+        )
     return _metric_neighbor_probabilities(kernel, X, precomputed, perplexity, verbose, workers)
 
 
 def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     kernel: M, X: NDArray[M.dtype], precomputed: Bool, perplexity: Float64, verbose: Int, workers: Int,
     *, allow_nan: Bool = False, euclidean_from_squared: Bool = False,
-    round_squared_to_float32: Bool = False,
+    round_squared_to_float32: Bool = False, minkowski_p: Optional[Float64] = None,
 ) raises -> List[_Pair]:
     var n = X.shape[0]
     var k = min(n - 1, Int(3 * perplexity + 1))
@@ -1403,6 +1445,9 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
                     if round_squared_to_float32 else sqrt(Float64(distance))
                 )
                 value = Float32(root * root)
+            elif minkowski_p:
+                var root = pow_float64(Float64(distance), 1 / minkowski_p.value()).cast[M.dtype]()
+                value = Float32(Float64(root) * Float64(root))
             else:
                 value = Float32(distance * distance)
             if not isfinite(value):

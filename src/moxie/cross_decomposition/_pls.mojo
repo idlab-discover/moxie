@@ -822,8 +822,9 @@ def r2_score(
             var w = _vat(weights, i)
             var r = _at(y_true, i, t) - _at(y_pred, i, t)
             var d = _at(y_true, i, t) - mean
-            numerator += w * r * r
-            denominator += w * d * d
+            # The reference squares in Float64 before applying each weight.
+            numerator += w * (r * r)
+            denominator += w * (d * d)
         var score: Float64 = 1.0
         if numerator != 0:
             score = 1.0 - numerator / denominator if denominator != 0 else 0.0

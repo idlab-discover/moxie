@@ -40,10 +40,15 @@ def main(runner):
 
     X = np.array([[-1.0], [0.0], [1.0]])
     y = 4 * X[:, 0]
+    constant_query = np.zeros_like(X)
+    large_target = np.array([1e200, -1.0, 1.0])
     cases = [
         ("all_zero", X, y, [0.0, -0.0, 0.0]),
         ("cancelling", X, y, [-1.0, 0.0, 1.0]),
         ("signed", X, y + [1.0, -1.0, 0.0], [-1.0, 2.0, 1.0]),
+        ("square_underflow", constant_query, np.array([1e-200, 2e-200, 3e-200]), [1e200] * 3),
+        ("square_overflow", constant_query, large_target, [1e-200, 1.0, 1.0]),
+        ("zero_weight_square_overflow", constant_query, large_target, [0.0, 1.0, 1.0]),
         ("single_zero", X[1:2], y[1:2], [0.0]),
         ("single", X[1:2], y[1:2], None),
         ("overflow", np.array([[1e308]]), y[1:2], None),
@@ -54,7 +59,7 @@ def main(runner):
         patch("sklearn.metrics.r2_score", metrics.r2_score),
         patch.object(metrics, "check_array", validation.check_array),
         patch.object(metrics, "_check_sample_weight", validation._check_sample_weight),
-        np.errstate(over="ignore"),
+        np.errstate(over="ignore", under="ignore", invalid="ignore"),
         warnings.catch_warnings(),
     ):
         warnings.simplefilter("ignore", UndefinedMetricWarning)

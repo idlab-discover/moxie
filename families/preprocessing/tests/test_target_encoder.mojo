@@ -2,7 +2,7 @@
 from numojo import NDArray, Shape, Item, zeros
 from std.math import isnan, abs
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose._table import ColumnTable
 from moxie.model_selection import (
     GroupKFold, GroupShuffleSplit, IndexSplit, KFold, LeaveOneGroupOut, LeaveOneOut,
@@ -114,9 +114,9 @@ def test_lifecycle() raises:
     var copy = clone(model)
     assert_false(copy.__sklearn_is_fitted__())
     assert_equal(copy.random_state.value(), 0)
-    model.set_output(transform="default")
-    with assert_raises(contains="set_output"):
-        model.set_output(transform="pandas")
+    _ = model.set_output(transform="default")
+    with assert_raises(contains="output must be 'default' or 'table'"):
+        _ = model.set_output(transform="pandas")
 
 
 def fit_labeled[E: LabeledTransformer](
@@ -166,6 +166,49 @@ def test_labeled_output() raises:
     assert_equal(refit.schema().names[0], "x0")
     assert_equal(training.schema().names[0], "color")
     assert_same(training.values(), refit.values())
+
+
+def fit_selected[E: ConfigurableTransformOutput](
+    mut encoder: E, X: E.Input, var y: Optional[E.Target],
+) raises -> E.TransformOutput where conforms_to(E.Target, Deinitable):
+    return encoder.fit_transform_output(X, y^)
+
+
+def test_runtime_output() raises:
+    comptime ArrayOutput = NDArray[DType.float64]
+    comptime TableOutput = ColumnTable[DType.float64]
+    var X = table()
+    var y = target()
+    var named = ColumnTable(zeros[DType.float32](Shape(10, 0)), [])
+    named.add_categorical("color", X[0])
+    named.add_categorical("size", X[1])
+    var swapped = ColumnTable(zeros[DType.float32](Shape(10, 0)), [])
+    swapped.add_categorical("size", X[1])
+    swapped.add_categorical("color", X[0])
+
+    var model = TargetEncoder(random_state=0)
+    with assert_raises(contains="requires y"):
+        _ = fit_selected(model, X, None)
+    assert_false(model.__sklearn_is_fitted__())
+    var plain = model.fit_transform_output(named, y)
+    assert_true(plain.isa[ArrayOutput]())
+    with assert_raises(contains="feature_names_in_"):
+        _ = model.transform_output(swapped)
+    var named_training = model.set_output(transform="table").fit_transform_output(named, y)
+    assert_equal(named_training[TableOutput].schema().names[0], "color")
+    assert_same(named_training[TableOutput].values(), plain[ArrayOutput])
+    var inference = model.set_output().transform_output(named)
+    assert_same(inference[TableOutput].values(), model.transform(X))
+
+    var fresh = clone(model)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.transform_output(named)
+    var positional = fit_selected(fresh, X, y.copy())
+    assert_equal(positional[TableOutput].schema().names[0], "x0")
+    assert_equal(positional[TableOutput].schema().dtypes[0], "float64")
+    assert_same(positional[TableOutput].values(), plain[ArrayOutput])
+    assert_true(fresh.set_output(transform="default").transform_output(X).isa[ArrayOutput]())
+    assert_true(model.transform_output(named).isa[TableOutput]())
 
 
 def test_params() raises:
@@ -600,6 +643,7 @@ def test_shuffle_cv() raises:
 def main() raises:
     test_lifecycle()
     test_labeled_output()
+    test_runtime_output()
     test_params()
     test_targets()
     test_folds_and_rng()

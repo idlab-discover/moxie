@@ -298,7 +298,7 @@ def run_case(tag, kind, y, kw, *, column_y=False, global_seed=None, test=True, g
     d.case(tag, '\n'.join(body))
 
 
-def labeled_case(tag, y, *, named, groups=None):
+def labeled_case(tag, y, *, named, groups=None, selected=False):
     Xtr, Xte = DATA['s']
     Xtr = Xtr[:len(y)]
     names = ['color', 'size', 'pattern']
@@ -327,10 +327,19 @@ def labeled_case(tag, y, *, named, groups=None):
         ref.fit_transform(Xtr, y)
         if groups is None else grouped_fit_transform(ref, Xtr, y, groups)
     )
-    body.extend([
-        f'var training = enc.fit_transform_table({train_input}, y{group_arg})',
-        f'var inference = enc.transform_table({test_input})',
-    ])
+    if selected:
+        body.extend([
+            '_ = enc.set_output(transform="table")',
+            f'var fit_result = enc.fit_transform_output({train_input}, y{group_arg})',
+            f'var transform_result = enc.transform_output({test_input})',
+            'ref training = fit_result[ColumnTable[DType.float64]]',
+            'ref inference = transform_result[ColumnTable[DType.float64]]',
+        ])
+    else:
+        body.extend([
+            f'var training = enc.fit_transform_table({train_input}, y{group_arg})',
+            f'var inference = enc.transform_table({test_input})',
+        ])
     for label, frame in [('training', training), ('inference', ref.transform(Xte))]:
         body.extend([
             f'emit("{label}", {label}.values())',
@@ -349,6 +358,9 @@ labeled_case('labeled_multiclass', y_multi_s, named=True)
 groups_for_labels = np.arange(n, dtype=np.int64) % 6
 labeled_case('labeled_grouped', y_cont, named=True, groups=groups_for_labels)
 labeled_case('labeled_grouped_positional', y_cont, named=False, groups=groups_for_labels)
+labeled_case('selected_multiclass', y_multi_s, named=True, selected=True)
+labeled_case('selected_grouped', y_cont, named=True, groups=groups_for_labels, selected=True)
+labeled_case('selected_grouped_positional', y_cont, named=False, groups=groups_for_labels, selected=True)
 
 
 seeded = dict(random_state=0)

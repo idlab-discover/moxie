@@ -60,6 +60,12 @@ matching scikit-learn's output-code wrapper.
 | `estimators_` | Ordered `List[BinaryComponent[E]]`; constant columns use a constant predictor |
 | `n_features_in_` | `Optional[Int]`, populated from the dense matrix on a successful fit |
 | `feature_names_in_` | `Optional[List[String]]`, in training column order after a named fit |
+| `fit_warnings` | `List[FitWarning]` from the most recent successful fit |
+
+Fitting with a single-column numeric or string target records a
+`DataConversionWarning` when the wrapper flattens the column. A successful fit
+with a rank-one target clears the list, and a failed fit preserves it. Clones
+and models loaded from native files start with an empty list.
 
 One-class fits are supported. Duplicate codewords are retained; exact distance
 ties choose the first class. Constant columns predict their actual code bit,
@@ -261,6 +267,11 @@ features and strided Float64 weights with a precomputed SVC through
 its libsvm binding rejects the strided weight vector. Checks cover requests
 and aliases, fitted-state preservation, constant columns, native stream
 advancement, class counts, codebooks, component scores and decoded predictions.
+
+Pass `--target-warnings` to compare column and vector fits with MultinomialNB
+in both feature dtypes. The runner compares the warning text, inner binary
+class order, codebook and decoded predictions and checks probabilities within
+the Float64 tolerance used for the weighted fits.
 
 Pass `--feature-names` to the same parity script for the named-input checks.
 This mode uses pandas in the reference environment. It compares named,

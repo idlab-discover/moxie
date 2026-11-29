@@ -2,7 +2,7 @@
 """Random output-code classification over numeric or string class labels."""
 from numojo import NDArray, Shape, Item
 import numojo as nm
-from moxie._multiclass_labels import MulticlassLabels, NumericLabels
+from moxie._multiclass_labels import MulticlassLabels, NumericLabels, _column_target_warnings
 from std.iter import downcast
 from std.math import isfinite, inf
 from moxie.base import (
@@ -11,6 +11,7 @@ from moxie.base import (
 )
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import FitWeightRouter, SampleWeightRequest
+from moxie.warnings import FitWarning
 from moxie._random import RandomState, check_random_state
 from moxie._multiclass_binary import BinaryTarget, predict_binary, fit_components, n_workers
 from moxie._multiclass_contracts import MulticlassClassifier
@@ -69,6 +70,7 @@ struct OutputCodeClassifier[
     var code_book_: NDArray[DType.float64]
     var n_features_in_: Optional[Int]
     var feature_names_in_: Optional[List[String]]
+    var fit_warnings: List[FitWarning]
     var _encoding: Optional[Self.Domain]
 
     def __init__(
@@ -91,6 +93,7 @@ struct OutputCodeClassifier[
         self.code_book_ = nm.zeros[DType.float64](Shape(0, 0))
         self.n_features_in_ = None
         self.feature_names_in_ = None
+        self.fit_warnings = List[FitWarning]()
         self._encoding = None
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -331,12 +334,14 @@ struct OutputCodeClassifier[
             return BinaryComponent[Self.E](component^)
 
         var components = fit_components[BinaryComponent[Self.E]](fit_column, n_columns, workers)
+        var warnings = _column_target_warnings(Self.kind.rank(y))
         self.classes_ = rebind_var[Self.ClassValues](Self.kind.classes(encoding))
         self.code_book_ = book^
         self.estimators_ = components^
         self.n_features_in_ = n_features
         self.feature_names_in_ = None
         self._encoding = rebind_var[Self.Domain](encoding^)
+        self.fit_warnings = warnings^
 
     def _table_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
         if not self.__sklearn_is_fitted__():

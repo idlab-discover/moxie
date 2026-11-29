@@ -5,12 +5,14 @@ from ast import literal_eval
 import inspect
 from pathlib import Path
 import subprocess
+import warnings
 
 import numpy as np
 from sklearn import config_context, multiclass, naive_bayes, pipeline, svm
+from sklearn.exceptions import DataConversionWarning
 from sklearn.preprocessing import StandardScaler
 from sklearn.preprocessing import _data as preprocessing_data
-from sklearn.utils import _metadata_requests
+from sklearn.utils import _metadata_requests, validation
 from sklearn.utils._metadata_requests import UnsetMetadataPassedError
 
 
@@ -220,6 +222,28 @@ def check_nested_fit(binary):
     print(f"PASS: 2 nested OutputCode/GaussianNB fits match pinned sklearn. Max error {max_error:.3g}.")
 
 
+def check_target_warnings(binary):
+    lines = iter(subprocess.check_output([binary, "target-warnings"], text=True).splitlines())
+    max_error = 0.0
+    for dtype in (np.float32, np.float64):
+        X, y = training_data(dtype)
+        model = multiclass.OutputCodeClassifier(naive_bayes.MultinomialNB(alpha=0.5), random_state=42)
+        for target, count in ((y.reshape(-1, 1), 1), (y, 0)):
+            with warnings.catch_warnings(record=True) as recorded:
+                warnings.simplefilter("always")
+                model.fit(X, target)
+            assert len(recorded) == count == int(next(lines))
+            for warning in recorded:
+                assert warning.category is DataConversionWarning
+                assert next(lines) == warning.category.__name__
+                assert next(lines) == str(warning.message)
+            # Multinomial statistics and probabilities are Float64 in both implementations.
+            error = check_checkpoint(lines, model, X, rtol=1e-12, atol=1e-14, count_classes=True)
+            max_error = max(max_error, error)
+    assert next(lines, None) is None
+    print(f"PASS: 4 OutputCode/MultinomialNB target-warning checkpoints match pinned sklearn. Max probability error {max_error:.3g}.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
@@ -227,6 +251,7 @@ def main():
     group.add_argument("--feature-names", dest="mode", action="store_const", const="feature-names")
     group.add_argument("--serialized-feature-names", dest="mode", action="store_const", const="serialized-feature-names")
     group.add_argument("--nested-fit", action="store_true")
+    group.add_argument("--target-warnings", action="store_true")
     args = parser.parse_args()
     for module, path in (
         (multiclass, "sklearn/multiclass.py"),
@@ -235,10 +260,14 @@ def main():
         (naive_bayes, "sklearn/naive_bayes.py"),
         (svm._classes, "sklearn/svm/_classes.py"),
         (_metadata_requests, "sklearn/utils/_metadata_requests.py"),
+        (validation, "sklearn/utils/validation.py"),
     ):
         source = subprocess.check_output(["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"])
         assert Path(inspect.getfile(module)).read_bytes() == source, path
     with config_context(enable_metadata_routing=True):
+        if args.target_warnings:
+            check_target_warnings(args.binary.resolve())
+            return
         if args.nested_fit:
             check_nested_fit(args.binary.resolve())
             return

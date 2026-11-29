@@ -49,6 +49,7 @@ def main(executable):
         "sklearn/metrics/_scorer.py",
         "sklearn/metrics/_classification.py",
         "sklearn/metrics/_ranking.py",
+        "sklearn/metrics/_regression.py",
         "sklearn/model_selection/_split.py",
         "sklearn/naive_bayes.py",
         "sklearn/svm/_base.py",
@@ -166,6 +167,55 @@ def main(executable):
                 ).fit(X, invalid_y)
 
         zero_one = (y == "zebra").astype(np.int64)
+        regression_names = (
+            "d2_absolute_error_score", "explained_variance", "neg_max_error",
+            "neg_mean_absolute_error", "neg_mean_absolute_percentage_error",
+            "neg_mean_gamma_deviance", "neg_mean_poisson_deviance",
+            "neg_mean_squared_error", "neg_mean_squared_log_error", "neg_median_absolute_error",
+            "neg_root_mean_squared_error", "neg_root_mean_squared_log_error", "r2",
+        )
+        positive_labels = np.where(y == "ant", 1, 7)
+        for name in regression_names:
+            scorer = get_scorer(name)
+            metadata = {}
+            if name != "neg_max_error":
+                scorer.set_score_request(sample_weight="score_weights")
+                metadata = {"score_weights": score_weights}
+            model = TunedThresholdClassifierCV(
+                GaussianNB(), scoring=scorer, cv=3, thresholds=grid, store_cv_results=True,
+            ).fit(X, positive_labels, **metadata)
+            cases["named_" + name] = model, model.predict_proba(X)[:, 1], model.predict(X)
+            if name in ("neg_mean_gamma_deviance", "neg_mean_poisson_deviance"):
+                with np.testing.assert_raises_regex(ValueError, "strictly positive"):
+                    TunedThresholdClassifierCV(
+                        GaussianNB(), scoring=scorer, cv=3, thresholds=grid,
+                    ).fit(X, zero_one, **metadata)
+        with np.testing.assert_raises_regex(TypeError, "sample_weight"):
+            TunedThresholdClassifierCV(
+                GaussianNB(), scoring=get_scorer("neg_max_error").set_score_request(
+                    sample_weight="score_weights"
+                ), cv=3, thresholds=grid,
+            ).fit(X, positive_labels, score_weights=score_weights)
+
+        for name in ("neg_max_error", "neg_median_absolute_error"):
+            with np.testing.assert_raises_regex(ValueError, "dtype='numeric'"):
+                TunedThresholdClassifierCV(
+                    GaussianNB(), scoring=name, cv=3, thresholds=grid,
+                ).fit(X, zero_one.astype(str))
+        for name in ("precision_samples", "recall_samples", "f1_samples", "jaccard_samples"):
+            with np.testing.assert_raises_regex(ValueError, "Samplewise metrics are not available"):
+                TunedThresholdClassifierCV(
+                    GaussianNB(), scoring=name, cv=3, thresholds=grid,
+                ).fit(X, y)
+
+        scorer = get_scorer("neg_mean_squared_error").set_score_request(sample_weight="score_weights")
+        string_model = TunedThresholdClassifierCV(
+            GaussianNB(), scoring=scorer, cv=3, thresholds=grid, store_cv_results=True,
+        ).fit(X, zero_one.astype(str), score_weights=score_weights)
+        cases["named_string_neg_mean_squared_error"] = (
+            string_model, string_model.predict_proba(X)[:, 1], string_model.predict(X).astype(np.int64)
+        )
+
         for name in ("neg_brier_score", "d2_brier_score", "neg_log_loss", "d2_log_loss_score"):
             scorer = get_scorer(name).set_score_request(sample_weight="score_weights")
             model = TunedThresholdClassifierCV(

@@ -706,7 +706,11 @@ call. Distinct aliases allow different flags, and a shared key reaches every
 step that requests it. The pipeline validates all keys before applying any
 transform. `transform_output` routes through both nested transformer prefixes
 and prefixes of nested supervised pipelines, then returns the configured array
-or table from the terminal estimator. It also routes the terminal copy request
+or table from the terminal estimator. A prefix that implements
+`MutableTransformCopyRequestProvider`, such as a frozen PLSRegression, can
+receive its copy request when a preceding transform supplies the intermediate.
+A first step receives the borrowed query and needs the borrowed copy provider
+to accept a routed flag. The method also routes the terminal copy request
 when the estimator implements `MutableTransformOutputCopyRequestProvider`.
 For example, set `pipe.estimator.set_transform_request(copy=String("pls_copy"))`
 on a pipeline ending in PLSRegression, then call

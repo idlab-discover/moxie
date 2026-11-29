@@ -336,6 +336,44 @@ def check_pipeline_routed_fit(output):
     print('PASS: pinned sklearn scaler → LDA/QDA fit weight routing, four comparisons')
 
 
+def check_mutable_prefix_output(output):
+    """Compare routed projections through a fitted FrozenEstimator prefix."""
+    paths = ('sklearn/cross_decomposition/_pls.py', 'sklearn/frozen/_frozen.py')
+    assert not subprocess.check_output(
+        ['git', '-C', str(ROOT / '../scikit-learn'), 'status', '--porcelain', '--', *paths],
+        text=True,
+    )
+    pls = _module('sklearn.cross_decomposition._da_pinned_pls', paths[0]).PLSRegression
+    frozen = _module('sklearn.frozen._da_pinned_frozen', paths[1]).FrozenEstimator
+    projections = defaultdict(list)
+    for line in output.splitlines():
+        if line.startswith('mutable_prefix_output '):
+            _, dtype, copy, value = line.split()
+            projections[dtype, int(copy)].append(float(value))
+    assert set(projections) == {(dtype, copy) for dtype in ('float32', 'float64') for copy in (0, 1)}
+    with config_context(enable_metadata_routing=True):
+        # Float32 scaling rounds before the Float64 PLS and LDA projections.
+        for dtype, tolerance in ((np.float32, 2e-6), (np.float64, 1e-10)):
+            X = composition_features(52).astype(dtype)
+            train, query = X[:45], X[45:].copy()
+            middle = pls(1, scale=False).fit(train, train[:, 0]).set_transform_request(copy='pls_copy')
+            outer = ORACLE['data'].StandardScaler().set_transform_request(copy='scale_copy')
+            lda = DA.LinearDiscriminantAnalysis(n_components=1).set_output(transform='pandas')
+            tail = ORACLE['pipeline'].make_pipeline(frozen(middle), lda)
+            pipe = ORACLE['pipeline'].make_pipeline(outer, tail).fit(train, np.arange(45) % 3)
+            for copy in (False, True):
+                table = pipe.transform(query, scale_copy=True, pls_copy=copy)
+                assert table.columns.tolist() == ['lineardiscriminantanalysis0']
+                expected = table.to_numpy().ravel()
+                actual = np.asarray(projections[dtype.__name__, int(copy)])
+                # The sign of the single LDA singular vector can differ across solvers.
+                if np.dot(actual, expected) < 0:
+                    actual = -actual
+                np.testing.assert_allclose(actual, expected, rtol=tolerance, atol=tolerance)
+                np.testing.assert_array_equal(query, X[45:])
+    print('PASS: pinned sklearn scaler → frozen PLS → LDA copy routing, four comparisons')
+
+
 def check_pipeline_routed_inference(output, *, nested=False):
     prefix = 'nested_routed_inference' if nested else 'routed_inference'
     records = defaultdict(list)
@@ -667,6 +705,8 @@ def main():
     check_pipeline_projection(output, runtime_output=True)
     check_pipeline_projection(output, nested=True, runtime_output=True)
     check_pipeline_routed_fit(output)
+    mutable_output = ROOT / 'builds/tests/discriminant_analysis/mutable_output'
+    check_mutable_prefix_output(subprocess.check_output([str(mutable_output)], text=True))
     check_pipeline_routed_inference(output)
     check_pipeline_routed_inference(output, nested=True)
     check_pipeline_routed_scores(output)

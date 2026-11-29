@@ -16,7 +16,8 @@ for consumer in [ROOT, *(ROOT / 'tests/feature_selection/consumers' / name for n
         'LogisticRegressionImportance', 'MultiTaskElasticNetImportance',
         'MultiTaskLassoImportance', 'NuSVCImportance', 'NuSVRImportance',
         'OrthogonalMatchingPursuitCVImportance', 'OrthogonalMatchingPursuitImportance',
-        'RidgeClassifierCVImportance', 'RidgeClassifierImportance', 'SVCImportance', 'SVRImportance',
+        'RidgeClassifierCVImportance', 'RidgeClassifierImportance', 'RidgeCVImportance',
+        'SVCImportance', 'SVRImportance',
     }
     assert PUBLIC | adapters <= owner['exports']['packages']['moxie.feature_selection'].keys()
     report = json.loads((consumer / 'builds/deps/ASSEMBLY.json').read_text())

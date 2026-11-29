@@ -503,6 +503,9 @@
         "moxie.feature_selection._ridge_importance": {
           "file": "src/moxie/feature_selection/_ridge_importance.mojo"
         },
+        "moxie.feature_selection._ridge_cv_importance": {
+          "file": "src/moxie/feature_selection/_ridge_cv_importance.mojo"
+        },
         "moxie.feature_selection._selection": {
           "file": "src/moxie/feature_selection/_selection.mojo"
         },
@@ -1107,6 +1110,7 @@
             "RFECVResults": "moxie.feature_selection._rfe",
             "RFEParams": "moxie.feature_selection._rfe",
             "RidgeImportance": "moxie.feature_selection._ridge_importance",
+            "RidgeCVImportance": "moxie.feature_selection._ridge_cv_importance",
             "ScoreResult": "moxie.feature_selection._contracts",
             "SelectFdr": "moxie.feature_selection._univariate_selection",
             "SelectFpr": "moxie.feature_selection._univariate_selection",

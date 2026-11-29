@@ -3,7 +3,7 @@
 `SelectFromModel` fits a cloned estimator or reads a prefitted one, then selects
 features by their importances. It delegates optimization to the wrapped model.
 The family supplies adapters for the live dense Lasso, ElasticNet, LinearRegression,
-BayesianRidge, Ridge, RidgeClassifier, RidgeClassifierCV, MultiTaskLasso, MultiTaskElasticNet,
+BayesianRidge, Ridge, RidgeCV, RidgeClassifier, RidgeClassifierCV, MultiTaskLasso, MultiTaskElasticNet,
 Lars, LarsCV, LassoLars, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuit,
 OrthogonalMatchingPursuitCV, LinearSVC, LinearSVR, LogisticRegression,
 LogisticRegressionCV, DecisionTreeClassifier, RandomForest and ExtraTrees
@@ -328,12 +328,44 @@ selection retains the wider precision. The default threshold is the mean.
 Pass `l1_default=` with a function from the model to `Bool` to request the
 `1e-5` threshold when its configuration qualifies for the L1 default.
 
+### RidgeCV
+
+`RidgeCVImportance[dtype](model)` supplies the coefficient accessor for dense
+`RidgeCV`. Use it with SelectFromModel, RFE, or RFECV.
+
+```mojo
+from moxie.feature_selection import DenseSupervisedCV, RFECV, RidgeCVImportance, SequentialCV
+from moxie.linear_model import RidgeCV
+
+comptime Estimator = RidgeCVImportance[DType.float32]
+var selector = RFECV[DenseSupervisedCV[Estimator, DType.float32]](
+    Estimator(RidgeCV[DType.float32](cv=3)), cv=SequentialCV(3),
+    importance_getter="coef_",
+)
+```
+
+The model's `cv` selects alpha on the training rows and features available to
+each fit. The selector's `cv` evaluates feature subsets. Both `"auto"` and
+`"coef_"` read the fitted coefficient vector or matrix in the model's dtype.
+The native Float32 model retains Float32 coefficients even in leave-one-out
+mode, where scikit-learn uses Float64 coefficients. Pass the model's custom
+`RidgeCVScorer` type as the adapter's second compile-time argument when using one.
+
+After assembly, run
+`python tests/feature_selection/parity_linear_regression_importance.py --ridge-cv`
+for all three selectors. It covers weighted fits, single-output Float32
+explicit folds and multioutput Float64 leave-one-out with per-target alphas.
+Supports, rankings, CV feature counts and selected alphas are checked exactly.
+Numerical comparisons use absolute and relative tolerances of `3e-4` for
+Float32 and `1e-8` for Float64 to allow native and reference solver rounding.
+`tests/feature_selection/test_ridge_cv_importance.mojo` exercises a typed
+scorer through the public adapter in the isolated consumer assemblies.
+
 The [diabetes gallery notebook](../../notebooks/feature_selection/plot_select_from_model_diabetes.ipynb)
-uses this adapter with `RidgeCV` for SelectFromModel, RFE, and RFECV. It passes
-`RidgeCV` directly to `DenseSupervisedCV` for sequential selection. Every
-candidate subset and training fold fits its own model and selects alpha by
-leave-one-out. To reproduce the comparison against pinned scikit-learn, run
-`pixi run -e notebooks notebooks notebooks/feature_selection/plot_select_from_model_diabetes.ipynb`.
+shows a custom coefficient accessor for the same model and passes `RidgeCV`
+directly to `DenseSupervisedCV` for sequential selection. Run
+`pixi run -e notebooks notebooks notebooks/feature_selection/plot_select_from_model_diabetes.ipynb`
+to reproduce that comparison.
 
 Run `python tests/feature_selection/parity_linear_regression_importance.py --typed-coefficients`
 after assembling `builds/deps` to compare single- and multioutput regression

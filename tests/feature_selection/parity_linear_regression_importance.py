@@ -18,9 +18,9 @@ from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import clone
 from moxie.feature_selection import (
     BayesianRidgeImportance, DenseSupervisedCV, FeatureCount, LinearRegressionImportance,
-    LinearSVRImportance, RFE, RFECV, SelectFromModel, SequentialCV,
+    LinearSVRImportance, RFE, RFECV, RidgeCVImportance, SelectFromModel, SequentialCV,
 )
-from moxie.linear_model import BayesianRidge, LinearRegression
+from moxie.linear_model import BayesianRidge, LinearRegression, RidgeCV
 from moxie.svm import LinearSVR
 
 def dump[dtype: DType](array: nm.NDArray[dtype]) raises:
@@ -38,9 +38,12 @@ def pinned_estimators(regressor_name):
     ]
     linear = "sklearn/linear_model/_base.py"
     bayes = "sklearn/linear_model/_bayes.py"
+    ridge = "sklearn/linear_model/_ridge.py"
     svm = "sklearn/svm/_classes.py"
     svm_base = "sklearn/svm/_base.py"
-    regressor_source = {"BayesianRidge": bayes, "LinearSVR": svm}.get(regressor_name, linear)
+    regressor_source = {"BayesianRidge": bayes, "LinearSVR": svm, "RidgeCV": ridge}.get(
+        regressor_name, linear
+    )
     dependencies = {svm_base} if regressor_source == svm else set()
     oracle.verify_reference(sorted({base, from_model, rfe, linear, regressor_source} | dependencies))
     common = oracle.load_pinned(base, register=True)
@@ -64,10 +67,11 @@ def pinned_estimators(regressor_name):
 
 def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
     svr = regressor.__name__ == "LinearSVR"
+    ridge_cv = regressor.__name__ == "RidgeCV"
     rng = np.random.default_rng(146)
     X = rng.normal(size=(24, 4)).astype(dtype)
     y = X @ (np.array([[5, 0.4], [1.7, -3], [-0.5, 2.1], [0.2, 0.1]], dtype=dtype))
-    y += rng.normal(0, 0.14, y.shape).astype(dtype)
+    y += rng.normal(0, 0.7 if ridge_cv else 0.14, y.shape).astype(dtype)
     if not multioutput:
         y = y[:, 0].copy()
     weights = np.linspace(0.25, 2.0, len(y), dtype=dtype)
@@ -151,6 +155,43 @@ def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
         add("var prefit = SelectFromModel(direct.copy(), prefit=True)")
         add("direct.model.coef_.fill(0.0)")
         exact("prefit.get_support()[List[Bool]]", prefit_reference.get_support())
+    elif ridge_cv:
+        alphas = [0.01, 0.1, 0.4, 1.0, 3.0, 10.0]
+        options = dict(alphas=alphas, cv=None if multioutput else 3, alpha_per_target=multioutput)
+        cv_options = "alpha_per_target=True" if multioutput else "cv=3"
+        add(f"var alphas: List[Float64] = {alphas}")
+        model = f"E(RidgeCV[dtype](alphas.copy(), {cv_options}))"
+        add(f"var direct = {model}")
+        add('with assert_raises(contains="NotFittedError"):')
+        add('    _ = direct.importances("coef_")')
+        add('with assert_raises(contains="requires y"):')
+        add("    direct.fit_selection(X, None, None)")
+        add('with assert_raises(contains="ValueError"):')
+        add("    _ = direct.fit(X, nm.zeros[dtype](nm.Shape(1)))")
+        add("_ = direct.fit(X, y, sample_weight=weights)")
+        add('with assert_raises(contains="expects auto or coef_"):')
+        add('    _ = direct.importances("feature_importances_")')
+        add("var params = direct.get_params()")
+        add("params.alphas = 0.5")
+        add('params.scoring = String("accuracy")')
+        add("_ = direct.set_params(params)")
+        add('with assert_raises(contains="unsupported RidgeCV regression scorer"):')
+        add("    _ = direct.fit(X, y)")
+        add('params.scoring = String("neg_mean_squared_error")')
+        add("_ = direct.set_params(params)")
+        add("var cloned = clone(direct)")
+        add("assert_false(cloned.__sklearn_is_fitted__())")
+        exact("cloned.get_params().alphas[Float64]", 0.5)
+        add("var narrowed = X.view_with_layout(nm.Shape(X.shape[0], 2), nm.NDArrayStrides(4, 1), 0)")
+        add("_ = direct.fit(narrowed, y)")
+        exact("direct.n_features()", 2)
+        reference = regressor(
+            **(options | {"alphas": [0.5], "scoring": "neg_mean_squared_error"})
+        ).fit(X[:, :2], y)
+        dump("direct:refit", "direct.predict(narrowed)", reference.predict(X[:, :2]))
+        add("var exported = direct.feature_importances()")
+        add("exported.fill(0.0)")
+        dump("direct:owned-coef", "direct.feature_importances()", reference.coef_)
     elif typed_coefficients:
         options = {}
         accessor = "coefficients" if multioutput else "wide_coefficients"
@@ -196,6 +237,7 @@ def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
          f"({model}, cv=SequentialCV(3))",
          {"cv": 3}, False),
     )
+    selected_alphas = []
     for (name, constructor, selection_options, weighted), selector in zip(cases, selectors, strict=True):
         reference = selector(regressor(**options), **selection_options)
         fit_options = {"sample_weight": weights} if weighted else {}
@@ -224,6 +266,11 @@ def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
                  reference.estimator_.coef_.astype(native_dtype), "Adapter.selection_importance_dtype")
         else:
             dump(f"{name}:coef", f'{name}_fitted.importances("coef_")', reference.estimator_.coef_)
+        if ridge_cv:
+            alpha = reference.estimator_.alpha_
+            selected_alphas.append(np.asarray(alpha))
+            arm = "List[Float64]" if multioutput else "Float64"
+            exact(f"{name}_fitted.model.alpha_[{arm}]", alpha.tolist())
         if name == "sfm":
             dump("sfm:threshold", "sfm.threshold_()", reference.threshold_)
             continue
@@ -243,6 +290,9 @@ def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
                 else:
                     dump(f"rfecv:{key}", f'results["{key}"][nm.NDArray[DType.float64]]',
                          values, array_dtype="DType.float64")
+    if ridge_cv:
+        # Both fits use the same rows and weights. Removing features changes alpha.
+        assert not np.array_equal(*selected_alphas[:2])
     return "\n".join(lines), expected, exact_count
 
 
@@ -251,10 +301,12 @@ def main():
     models = parser.add_mutually_exclusive_group()
     models.add_argument("--bayesian-ridge", action="store_true")
     models.add_argument("--linear-svr", action="store_true")
+    models.add_argument("--ridge-cv", action="store_true")
     models.add_argument("--typed-coefficients", action="store_true")
     args = parser.parse_args()
     model, stem = (
         ("LinearSVR", "linear-svr") if args.linear_svr else
+        ("RidgeCV", "ridge-cv") if args.ridge_cv else
         ("BayesianRidge", "bayesian-ridge") if args.bayesian_ridge else
         ("LinearRegression", "typed-coefficients" if args.typed_coefficients else "linear-regression")
     )
@@ -264,8 +316,9 @@ def main():
     targets = [False, True] if model == "LinearRegression" else [False]
     for dtype in (np.float32, np.float64):
         name = np.dtype(dtype).name
+        dtype_targets = [dtype == np.float64] if args.ridge_cv else targets
         fixtures = [fixture(dtype, multi, regressor, selectors, args.typed_coefficients)
-                    for multi in targets]
+                    for multi in dtype_targets]
         source = output / f"{name}.mojo"
         binary = source.with_suffix("")
         header = HEADER + f"\ncomptime dtype = DType.{name}\n"
@@ -290,14 +343,16 @@ def lasso_default(model: Lasso[dtype]) -> Bool:
 """
         else:
             header += f"comptime E = {model}Importance[dtype]\n"
-        main_body = "def main() raises:\n" + "".join(f"    check_{int(multi)}()\n" for multi in targets)
+        main_body = "def main() raises:\n" + "".join(f"    check_{int(multi)}()\n" for multi in dtype_targets)
         source.write_text("\n\n".join([header, *(code for code, _, _ in fixtures), main_body]))
-        flags = ["-O1", "--fp-mode=contract=off"] if args.linear_svr or args.typed_coefficients else ["-O3"]
+        flags = ["-O1", "--fp-mode=contract=off"] if (
+            args.linear_svr or args.ridge_cv or args.typed_coefficients
+        ) else ["-O3"]
         subprocess.run(compiler_command([
             "mojo", "build", *flags, "-I", ROOT / "builds/deps", source, "-o", binary,
         ]), check=True)
         actual = iter(subprocess.check_output([binary], text=True).splitlines())
-        for multi, (_, expected, exact_count) in enumerate(fixtures):
+        for multi, (_, expected, exact_count) in zip(dtype_targets, fixtures, strict=True):
             # LinearSVR uses a widened native liblinear solve.
             # Linear model fixtures compare native and LAPACK rounding.
             if args.linear_svr:

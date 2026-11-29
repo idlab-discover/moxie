@@ -10,9 +10,10 @@ implemented in `_forest`; see [forests.md](forests.md).
 [VotingClassifier](voting-classifier.md) and [VotingRegressor](voting-regressor.md)
 fit heterogeneous native estimators over dense arrays.
 [StackingClassifier](stacking-classifier.md) and
-[StackingRegressor](stacking-regressor.md) use native out-of-fold predictions. The remaining
-public names and callable parameter names/defaults follow the local scikit-learn
-checkout as declarations. Their constructors and operations raise `NotImplementedError`
+[StackingRegressor](stacking-regressor.md) use native out-of-fold predictions.
+[AdaBoostClassifier](adaboost-classifier.md) implements dense SAMME boosting.
+The remaining public names and callable parameter names/defaults follow the local
+scikit-learn checkout as declarations. Their constructors and operations raise `NotImplementedError`
 through Mojo `Error`; they do not perform numerical work. Existing implementations
 and family traits remain intact. `BaseEnsemble` is implemented in
 `moxie.ensemble._forest_engine` (see forest_engine.md), not declared here.

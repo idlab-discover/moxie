@@ -197,12 +197,17 @@ return types statically known and allows typed pipelines to use the dense
 positions. The table constructor copies the X score matrix into owned
 storage, and the paired result moves the Y score array.
 
-All four estimators implement the shared `LabeledTransformer` contract for
-NDArray inputs. Its `fit_transform_table(X, Optional(y))` overload requires
-a target and returns just the labeled X scores. Passing y as an NDArray
-selects the paired overload. A supervised pipeline ending in PLSRegression,
-PLSCanonical or CCA can use the labeled methods directly and still predict
-with the fitted estimator.
+All four estimators accept `fit_transform_table(X, Optional(y.copy()))`
+with an NDArray or a named table to fit both blocks and return just the
+labeled X scores. The optional target must contain a value. Pass `Optional(y^)`
+to transfer ownership of y instead of copying it. Named calls retain the input
+column names and work with either a backing matrix or individually stored
+numeric columns. This overload borrows X even when the estimator was
+constructed with `copy=False`. Passing y directly as an NDArray selects the
+paired overload.
+The NDArray-input method implements the shared `LabeledTransformer` contract.
+A supervised pipeline ending in PLSRegression, PLSCanonical or CCA can use the
+labeled methods directly and still predict with the fitted estimator.
 
 ```mojo
 from moxie.cross_decomposition import PLSRegression
@@ -362,7 +367,9 @@ python tests/cross_decomposition/named_input_parity.py builds/cross_decompositio
 ```
 
 The named X-only training check compares component names and scores against the
-pinned estimators. It also checks both native output modes and missing targets.
+pinned estimators. It checks both runtime output modes and the statically typed
+table path for matrix-backed and individually stored columns, including
+missing targets and preservation of the input table.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_output.mojo -o builds/cross_decomposition_named_output

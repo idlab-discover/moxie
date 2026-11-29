@@ -372,6 +372,15 @@ struct PLSSVD[dtype: DType = DType.float64](
     ) raises -> PairedTableScores:
         return _as_table_scores(self.fit_transform(X, y), self.get_feature_names_out())
 
+    def fit_transform_table(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        """Fit named features and return only the labeled X projection."""
+        if not y:
+            raise Error("ValueError: " + Self.name() + ".fit_transform_table requires y")
+        var values = self._fit_named(X, y.value())
+        return self.transform_table(values)
+
     def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
         self._check_named_input(X)
         return self.transform(X._numeric_input())

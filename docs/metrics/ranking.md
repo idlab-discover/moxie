@@ -5,6 +5,7 @@ The following functions are available from `moxie.metrics`.
 | Function | Result and options |
 | --- | --- |
 | `confusion_matrix_at_thresholds(y_true, y_score)` | `ThresholdConfusionMatrix` with `tns`, `fps`, `fns`, `tps` and descending `thresholds`. |
+| `metric_at_thresholds(y_true, y_score, metric_func)` | `ThresholdMetric` with one typed callback result per descending threshold. |
 | `roc_curve(y_true, y_score)` | `RocCurve` with `fpr`, `tpr` and descending `thresholds`. The first threshold is positive infinity. `drop_intermediate=True` removes redundant points. |
 | `precision_recall_curve(y_true, y_score)` | `PrecisionRecallCurve` with `precision`, `recall` and ascending `thresholds`. The final precision and recall are 1 and 0, with no corresponding threshold. Set `drop_intermediate=True` to prune redundant points. |
 | `det_curve(y_true, y_score)` | `DetCurve` with `fpr`, `fnr` and ascending `thresholds`. The highest threshold can be positive infinity. Set `drop_intermediate=True` to prune points inside runs of constant true-positive counts. |
@@ -78,6 +79,69 @@ for probe in threshold_confusion scorer_factory; do
     mojo build -O3 --fp-mode=contract=off -I builds/deps \
         "tests/metrics/$probe.mojo" -o "builds/metrics/threshold-confusion/$probe"
     python "tests/metrics/${probe}_parity.py" "builds/metrics/threshold-confusion/$probe"
+done
+```
+
+## Evaluating metrics at thresholds
+
+`metric_at_thresholds` calls a metric once per distinct observed score. It
+drops zero-weight rows and passes the remaining truth, predictions, and
+optional Float64 weights in descending score order. Rows with tied scores keep
+their input order. Predictions contain 1 where the score is at least the
+threshold and 0 elsewhere. The callback controls how it interprets the original
+target labels. Empty inputs and all-zero weights raise `ValueError`. The
+pinned scikit-learn implementation raises `IndexError` for empty inputs.
+
+The callback receives three positional arguments. Use a closure to capture
+options such as `normalize` in place of scikit-learn's `metric_params`
+dictionary. Numeric truth and predictions are rank-one arrays of the target
+dtype. `List[Int]` and string truth are passed as lists of their label type,
+with an Int64 prediction vector. A one-column `StringTarget` is passed as a
+`List[String]`. Scores use Float32 or Float64 and the returned thresholds
+retain that dtype. Score, numeric target and weight arrays accept vectors or
+one-column matrices and honor their input strides.
+
+`ThresholdMetric.metric_values` is a `List` of the callback's return type,
+so scalar results keep their type and tuple results keep their fields.
+`ThresholdMetric.thresholds` is a rank-one NuMojo array in the same order.
+
+```mojo
+from moxie.metrics import accuracy_score, metric_at_thresholds
+from numojo import NDArray, array
+
+comptime Labels = NDArray[DType.int64]
+comptime Weights = Optional[NDArray[DType.float64]]
+
+def main() raises:
+    var truth = array[DType.int64]([0, 0, 1, 1], [4])
+    var scores = array[DType.float64]([0.1, 0.4, 0.35, 0.8], [4])
+    var normalize = False
+
+    def accuracy(y: Labels, prediction: Labels, weights: Weights) raises {
+        normalize
+    } -> Float64:
+        return accuracy_score(y, prediction, normalize=normalize, sample_weight=weights)
+
+    var curve = metric_at_thresholds(truth, scores, accuracy)
+    print(curve.metric_values[0])  # 3.0 at threshold 0.8
+```
+
+The [scorer composition](../../tests/metrics/scorer_factory.mojo) reduces
+the curve to mean accuracy and uses it with `make_scorer`, decision-function
+responses and fold-local sample weights. The
+[threshold parity probe](../../tests/metrics/threshold_metric_parity.py)
+checks results and errors against pinned scikit-learn. It compares threshold
+and metric values with `1e-14` absolute tolerance for the small fixtures.
+
+After [assembling dependencies](#validation), run the focused probes with the
+locked Mojo toolchain and the Python environment containing pinned scikit-learn.
+
+```bash
+mkdir -p builds/metrics/metric-at-thresholds
+for probe in threshold_metric scorer_factory; do
+    mojo build -O3 --fp-mode=contract=off -I builds/deps \
+        "tests/metrics/$probe.mojo" -o "builds/metrics/metric-at-thresholds/$probe"
+    python "tests/metrics/${probe}_parity.py" "builds/metrics/metric-at-thresholds/$probe"
 done
 ```
 

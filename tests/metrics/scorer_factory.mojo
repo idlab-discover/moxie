@@ -4,6 +4,7 @@ from std.testing import assert_equal, assert_false, assert_raises
 from moxie.linear_model import LogisticRegression
 from moxie.metrics import (
     MetricScorer,
+    accuracy_score,
     check_scoring,
     cohen_kappa_score,
     confusion_matrix_at_thresholds,
@@ -12,6 +13,7 @@ from moxie.metrics import (
     hinge_loss,
     log_loss,
     make_scorer,
+    metric_at_thresholds,
     multilabel_confusion_matrix,
 )
 from moxie.model_selection import (
@@ -76,6 +78,24 @@ def accuracy_at_zero(y: Labels, decision: Dense, weights: Weights) raises -> Flo
             break
         correct = curve.tns[index] + curve.tps[index]
     return correct / total
+
+
+def weighted_accuracy(
+    y: Labels, prediction: Labels, weights: Weights,
+) raises -> Float64:
+    return accuracy_score(y, prediction, sample_weight=weights)
+
+
+def mean_threshold_accuracy(
+    y: Labels, decision: Dense, weights: Weights,
+) raises -> Float64:
+    var curve = metric_at_thresholds(
+        y, decision, weighted_accuracy, sample_weight=weights,
+    )
+    var total: Float64 = 0
+    for value in curve.metric_values:
+        total += value
+    return total / Float64(len(curve.metric_values))
 
 
 def probability_loss(
@@ -163,6 +183,10 @@ def main() raises:
         accuracy_at_zero, response_method=decisions,
     )
     cv_scores("cv_accuracy_at_zero", model, X, y, weights, threshold_accuracy, folds)
+    var threshold_mean = make_scorer[Estimator](
+        mean_threshold_accuracy, response_method=decisions,
+    )
+    cv_scores("cv_mean_threshold_accuracy", model, X, y, weights, threshold_mean, folds)
     cv_scores("cv_log_loss", model, X, y, weights, loss, folds)
     cv_scores(
         "cv_d2_log_loss", model, X, y, weights,
@@ -185,6 +209,10 @@ def main() raises:
     print("checked_hinge", margin_loss.score(model, X, y, weights.view()))
     print(
         "checked_accuracy_at_zero", threshold_accuracy.score(model, X, y, weights.view()),
+    )
+    print(
+        "checked_mean_threshold_accuracy",
+        threshold_mean.score(model, X, y, weights.view()),
     )
     print("checked_custom", checked.score(model, X, y, weights.view()))
     print("checked_name", named.score(model, X, y, None))

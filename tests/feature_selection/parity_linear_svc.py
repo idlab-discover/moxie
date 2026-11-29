@@ -8,6 +8,7 @@ import sys
 
 import numpy as np
 from sklearn import config_context
+from sklearn.exceptions import UnsetMetadataPassedError
 from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import make_pipeline
 
@@ -227,6 +228,86 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe, *, 
         weight_arg = ', weights.copy()' if weighted else ''
         add(f'print(selector.score(X, y{weight_arg}))')
         numbers.append(selector.score(X, y, **({'sample_weight': weights} if weighted else {})))
+    if selector_name == 'RFE' and not near_tie:
+        fit_alias = 'selector_weights'
+        score_alias = 'evaluation_weights'
+        y_score = y.copy()
+        wrong_rows = [0, 3]
+        y_score[wrong_rows] = np.asarray(labels)[(groups[wrong_rows] + 1) % len(labels)]
+        score_weights = weights[::-1].copy()
+        with config_context(enable_metadata_routing=True):
+            with np.testing.assert_raises(UnsetMetadataPassedError):
+                selector.fit(X, y, sample_weight=weights)
+            with np.testing.assert_raises(UnsetMetadataPassedError):
+                selector.score(X, y, sample_weight=score_weights)
+            model.set_fit_request(sample_weight=False)
+            with np.testing.assert_raises(TypeError):
+                selector.fit(X, y, sample_weight=weights)
+            model.set_fit_request(sample_weight=True)
+            direct = rfe.RFE(model, n_features_to_select=2, importance_getter=getter).fit(
+                X, y, sample_weight=weights,
+            )
+            model.set_fit_request(sample_weight=fit_alias)
+            model.set_score_request(sample_weight=score_alias)
+            routed = rfe.RFE(model, n_features_to_select=2, importance_getter=getter)
+            transformed = routed.fit_transform(X, y, **{fit_alias: weights})
+            score = routed.score(X, y_score, **{score_alias: score_weights})
+            assert score != routed.score(X, y_score)
+            terminal = SVC(dual=False, tol=1e-9, max_iter=5000)
+            terminal.set_fit_request(sample_weight='classifier_weights')
+            terminal.set_score_request(sample_weight=True)
+            nested = make_pipeline(
+                rfe.RFE(model, n_features_to_select=2),
+                rfe.RFE(terminal, n_features_to_select=1),
+            )
+            nested.fit(X, y, **{fit_alias: weights, 'classifier_weights': score_weights})
+            nested_score = nested.score(X, y_score, sample_weight=score_weights)
+
+        add(f'var y_score: List[{label}] = [{", ".join(map(literal, y_score.tolist()))}]')
+        input_array('score_weights', score_weights)
+        add(f'var metadata = Dict[String, nm.NDArray[DType.{dtype}]]()')
+        add('metadata["sample_weight"] = weights.copy()')
+        add('with assert_raises(contains="UnsetMetadataPassedError"):')
+        add('    _ = selector.fit(X, y, metadata=metadata)')
+        add('with assert_raises(contains="UnsetMetadataPassedError"):')
+        add('    _ = selector.score(X, y, metadata=metadata)')
+        add('assert_equal(selector.get_support()[List[Bool]], mask)')
+        add('_ = selector.estimator.model.set_fit_request(sample_weight=False)')
+        add('with assert_raises(contains="unexpected metadata"):')
+        add('    _ = selector.fit(X, y, metadata=metadata)')
+        add('_ = selector.estimator.model.set_fit_request(sample_weight=True)')
+        add('_ = selector.fit(X, y, metadata=metadata)')
+        dump('selector.estimator_().selection_importances("coef_")', direct.estimator_.coef_)
+        add(f'_ = selector.estimator.model.set_fit_request(sample_weight="{fit_alias}")')
+        add(f'_ = selector.estimator.model.set_score_request(sample_weight="{score_alias}")')
+        add('var routed = clone(selector)')
+        add('with assert_raises(contains="NotFittedError"):')
+        add('    _ = routed.score(X, y, metadata=metadata)')
+        add('with assert_raises(contains="unexpected metadata"):')
+        add('    _ = routed.fit(X, y, metadata=metadata)')
+        add(f'metadata = Dict[String, nm.NDArray[DType.{dtype}]]()')
+        add(f'metadata["{fit_alias}"] = weights.copy()')
+        dump('routed.fit_transform(X, y.copy(), metadata=metadata)', transformed)
+        dump('routed.estimator_().selection_importances("coef_")', routed.estimator_.coef_)
+        add('var route_ranking = routed.ranking_()')
+        exact_list('route_ranking', routed.ranking_)
+        add(f'var scoring = Dict[String, nm.NDArray[DType.{dtype}]]()')
+        add(f'scoring["{score_alias}"] = score_weights.copy()')
+        add('print(routed.score(X, y_score, metadata=scoring))')
+        numbers.append(score)
+        add(f'var terminal = LinearSVC[{label}](dual=False, tol=1e-9, max_iter=5000)')
+        add('_ = terminal.set_fit_request(sample_weight="classifier_weights")')
+        add('_ = terminal.set_score_request(sample_weight=True)')
+        add('metadata["classifier_weights"] = score_weights.copy()')
+        add('var nested = Pipeline(clone(routed), S(E(terminal^), n_features_to_select=FeatureCount(1)))')
+        add('_ = nested.fit(X, y, metadata=metadata)')
+        add('var prefix_ranking = nested.transformer.ranking_()')
+        exact_list('prefix_ranking', nested.steps[0][1].ranking_)
+        dump('nested.estimator.estimator_().selection_importances("coef_")', nested.steps[1][1].estimator_.coef_)
+        add(f'scoring = Dict[String, nm.NDArray[DType.{dtype}]]()')
+        add('scoring["sample_weight"] = score_weights.copy()')
+        add('print(nested.score(X, y_score, metadata=scoring))')
+        numbers.append(nested_score)
     if selector_name == 'RFECV':
         add('var results = selector.cv_results_()')
         for key, column in selector.cv_results_.items():
@@ -247,7 +328,9 @@ def fixture(selector_name, dtype, label, penalty, SVC, SelectFromModel, rfe, *, 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--select-from-model-only', action='store_true')
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument('--select-from-model-only', action='store_true')
+    target.add_argument('--rfe-only', action='store_true')
     parser.add_argument('--near-tie-only', action='store_true', help='Run the Float32 precision regressions only')
     args = parser.parse_args()
     assert subprocess.check_output(['git', '-C', REFERENCE, 'rev-parse', 'HEAD'], text=True).strip() == REVISION
@@ -257,7 +340,12 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     assembly = ROOT / 'builds/deps'
     count = 0
-    selectors = ('SelectFromModel',) if args.select_from_model_only else ('RFECV', 'RFE', 'SelectFromModel')
+    if args.select_from_model_only:
+        selectors = ('SelectFromModel',)
+    elif args.rfe_only:
+        selectors = ('RFE',)
+    else:
+        selectors = ('RFECV', 'RFE', 'SelectFromModel')
     for selector in selectors:
         cases = [('float32', 'Int64', True)]
         if not args.near_tie_only:
@@ -269,9 +357,11 @@ def main():
             source = OUTPUT / f'{selector}-{dtype}{suffix}.mojo'
             source.write_text(code)
             binary = source.with_suffix('')
+            # The nested RFE Pipeline instantiates two routed selectors.
+            flags = ['-O1', '--fp-mode=contract=off'] if selector == 'RFE' else ['-O3']
             with source.with_suffix('.log').open('w') as log:
                 try:
-                    subprocess.run(compiler_command(['mojo', 'build', '-O3', '-I', assembly, source, '-o', binary]),
+                    subprocess.run(compiler_command(['mojo', 'build', *flags, '-I', assembly, source, '-o', binary]),
                                    check=True, stdout=log, stderr=log)
                 except subprocess.CalledProcessError:
                     print(f'Compiler log: {log.name}', file=sys.stderr)

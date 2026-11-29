@@ -117,7 +117,7 @@ capabilities without changing the elimination loop.
 The public [SelectorMixin](selector-mixin.md) supplies mapping methods. Sparse
 input/importances are deferred; no implicit densification occurs. Input matrices
 are borrowed, and selected matrices are new owned arrays, including strided
-inputs. Numeric coercion, object/integer matrices, metadata routing, arbitrary
+inputs. Numeric coercion, object/integer matrices, arbitrary
 fit/predict keyword dictionaries, pandas output and Python callable/attribute-path
 reflection remain unsupported. Custom importance getters belong in typed adapters'
 `importances(getter)` methods.
@@ -128,6 +128,50 @@ successful fit. A failed fit preserves the previous list, a successful fit
 replaces it, and an unfitted clone starts with an empty list. See the
 [shared fit warning contract](../interfaces.md#fit-warnings).
 Learned accessors and in-place fitting follow [the native interfaces](../interfaces.md).
+
+## Sample-weight routing
+
+Set fit and score requests on the underlying model before wrapping it. For
+example, a `LinearSVCImportance` adapter forwards its `LinearSVC` requests.
+
+```mojo
+import numojo as nm
+from moxie.feature_selection import LinearSVCImportance, RFE
+from moxie.svm import LinearSVC
+
+var model = LinearSVC[Int64]()
+_ = model.set_fit_request(sample_weight="training_weights")
+_ = model.set_score_request(sample_weight="evaluation_weights")
+var selector = RFE(LinearSVCImportance(model^))
+var training = Dict[String, nm.NDArray[DType.float64]]()
+training["training_weights"] = train_weights.copy()
+_ = selector.fit(X_train, y_train, metadata=training)
+var evaluation = Dict[String, nm.NDArray[DType.float64]]()
+evaluation["evaluation_weights"] = test_weights.copy()
+var accuracy = selector.score(X_test, y_test, metadata=evaluation)
+```
+
+Passing `metadata=` selects request-based routing explicitly. The dictionary
+contains rank-one arrays in the selector's dtype for fit and uses the
+adapter's score weight type for score. A request of `True` uses
+`"sample_weight"`, a string request uses that alias, and an unset request
+raises when `"sample_weight"` is supplied. Unexpected keys raise. Fit weights
+reach each elimination fit and the final refit. Score weights reach the fitted
+estimator's score on the selected columns. The direct `sample_weight=` overloads
+also remain available.
+
+Adapters exposing a fit request support routed `fit_transform` and can route
+fit weights as either a transformer or final estimator in a Pipeline. Routed
+scoring also requires the adapter's fit/score request. Pipeline validates shared
+metadata keys across its steps so each consumer can use its own alias.
+
+After assembling `builds/deps`, run
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 families/ensemble/builds/oracle-env/bin/python -u tests/feature_selection/parity_linear_svc.py --rfe-only`.
+It checks direct and Pipeline routing with Float32 and Float64 arrays, including
+aliased weights, independent Pipeline requests, rejection of unrequested keys,
+cloning, rankings, fitted coefficients and weighted scores. Rankings compare
+exactly. Coefficients and scores allow absolute and relative tolerances of
+`3e-6` for Float32 and `2e-7` for Float64 to account for solver and dtype rounding.
 
 ## Configurable output
 

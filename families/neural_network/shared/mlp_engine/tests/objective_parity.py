@@ -176,6 +176,14 @@ def main():
             rtol=tolerance, atol=0, err_msg=f"logistic saturation in {dtype}",
         )
         offset = end
+    expected = np.arange(-64, 65, dtype=np.float32) / np.float32(8)
+    reference["inplace_logistic"](expected)
+    end = offset + len(expected)
+    np.testing.assert_array_equal(
+        actual[offset:end].astype(np.float32), expected,
+        err_msg="Float32 logistic rounding on the locked toolchain",
+    )
+    offset = end
     for dtype in (np.float32, np.float64):
         activated = np.array([[0.1]], dtype=dtype)
         delta = np.array([[0.1]], dtype=dtype)
@@ -368,6 +376,7 @@ def main():
     assert offset == len(actual)
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
+    print("PASS 129 Float32 logistic values against pinned sklearn exactly")
     print("PASS Float32 and Float64 hidden logistic and ReLU edges against pinned sklearn")
     print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")

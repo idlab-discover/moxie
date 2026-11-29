@@ -443,6 +443,12 @@ def main() raises:
             check[DType.float64](hidden, kind)
     dump_logistic_tails[DType.float32]()
     dump_logistic_tails[DType.float64]()
+    var logits = zeros[DType.float32](Shape(129, 1))
+    for i in range(logits.size):
+        logits.unsafe_set(i, Float32(i - 64) / 8)
+    _activate(logits, "logistic")
+    for i in range(logits.size):
+        print(Float64(logits.unsafe_get(i)))
     dump_hidden_activation_edges[DType.float32]()
     dump_hidden_activation_edges[DType.float64]()
     dump_poisson_loss_edges[DType.float32]()

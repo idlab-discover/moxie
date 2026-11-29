@@ -156,16 +156,12 @@ def _activate[dtype: DType](
     for i in range(values.size):
         var x = values.unsafe_get(i)
         if activation == "logistic":
+            # Match SciPy expit: evaluate the reciprocal in the working dtype,
+            # including zero when exp(-x) overflows.
             comptime if dtype == DType.float64:
                 values.unsafe_set(i, 1 / (1 + precise_exp(-x)))
             else:
-                # First Float32 logit magnitude at which exp(-x) overflows.
-                # Keep the existing Float32 training arithmetic above the cutoff.
-                if x <= -88.72283935546875:
-                    values.unsafe_set(i, 0)
-                else:
-                    var e = _exp(-abs(x))
-                    values.unsafe_set(i, (1 if x >= 0 else e) / (1 + e))
+                values.unsafe_set(i, 1 / (1 + _exp(-x)))
         elif activation == "tanh":
             values.unsafe_set(i, tanh(x))
         elif activation == "relu":

@@ -389,9 +389,6 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
             raise Error("ValueError: min_grad_norm must be finite and nonnegative")
         if not (self.angle >= 0 and self.angle <= 1) or self.verbose < 0:
             raise Error("ValueError: angle must be in [0, 1] and verbose nonnegative")
-        if self.n_jobs:
-            if self.n_jobs.value() == 0 and self.metric != "euclidean" and self.metric != "precomputed":
-                raise Error("ValueError: n_jobs cannot be zero")
         if self.random_state:
             var seed = self.random_state.value()
             if seed < 0 or UInt64(seed) > 4294967295:
@@ -421,7 +418,10 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
         var pairs: Optional[List[_Pair]] = None
         var probabilities: NDArray[DType.float64]
         if self.method == "barnes_hut":
-            pairs = _neighbor_probabilities(X, self.metric, self.metric_params, self.perplexity, self.verbose)
+            pairs = _neighbor_probabilities(
+                X, self.metric, self.metric_params, self.perplexity, self.verbose,
+                n_jobs=self.n_jobs,
+            )
             probabilities = zeros[DType.float64](Shape(0))
         else:
             var distances = _squared_distances(
@@ -759,15 +759,20 @@ def _weighted_hamming[dtype: DType](
     return None
 
 
+def _distance_jobs(n_jobs: Optional[Int]) raises -> Int:
+    var jobs = n_jobs.or_else(1)
+    if jobs == 0:
+        raise Error("ValueError: n_jobs cannot be zero")
+    if jobs < 0:
+        return max(1, num_logical_cores() + 1 + jobs)
+    return jobs
+
+
 def _squared_distances[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     *, n_jobs: Optional[Int] = None,
 ) raises -> NDArray[DType.float32]:
-    var jobs = 1 if name in ["euclidean", "precomputed"] else n_jobs.or_else(1)
-    if jobs == 0:
-        raise Error("ValueError: n_jobs cannot be zero")
-    if jobs < 0:
-        jobs = max(1, num_logical_cores() + 1 + jobs)
+    var jobs = 1 if name in ["euclidean", "precomputed"] else _distance_jobs(n_jobs)
     var callback = _metric_callback(name, options)
     if callback:
         return _symmetric_squared_distances(
@@ -940,31 +945,33 @@ def _conditional_probabilities(
 
 def _neighbor_probabilities[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
-    perplexity: Float64, verbose: Int = 0,
+    perplexity: Float64, verbose: Int = 0, *, n_jobs: Optional[Int] = None,
 ) raises -> List[_Pair]:
+    var jobs = _distance_jobs(n_jobs)
+    var workers = 1 if name == "precomputed" else jobs
     var callback = _metric_callback(name, options)
     if callback:
         return _metric_neighbor_probabilities(
-            _CallableDistance[dtype](callback.value()), X, False, perplexity, verbose,
+            _CallableDistance[dtype](callback.value()), X, False, perplexity, verbose, workers,
         )
     var correlation = _weighted_correlation(name, options)
     if correlation:
-        return _metric_neighbor_probabilities(correlation.value(), X, False, perplexity, verbose)
+        return _metric_neighbor_probabilities(correlation.value(), X, False, perplexity, verbose, workers)
     var boolean_distance = _weighted_boolean_distance(name, options)
     if boolean_distance:
-        return _metric_neighbor_probabilities(boolean_distance.value(), X, False, perplexity, verbose)
+        return _metric_neighbor_probabilities(boolean_distance.value(), X, False, perplexity, verbose, workers)
     var hamming = _weighted_hamming(name, options)
     if hamming:
-        return _metric_neighbor_probabilities(hamming.value(), X, False, perplexity, verbose)
+        return _metric_neighbor_probabilities(hamming.value(), X, False, perplexity, verbose, workers)
     var precomputed = name == "precomputed"
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)
     var kernel = _metric("euclidean" if precomputed else name, options)
-    return _metric_neighbor_probabilities(kernel, X, precomputed, perplexity, verbose)
+    return _metric_neighbor_probabilities(kernel, X, precomputed, perplexity, verbose, workers)
 
 
 def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
-    kernel: M, X: NDArray[M.dtype], precomputed: Bool, perplexity: Float64, verbose: Int,
+    kernel: M, X: NDArray[M.dtype], precomputed: Bool, perplexity: Float64, verbose: Int, workers: Int,
 ) raises -> List[_Pair]:
     var n = X.shape[0]
     var k = min(n - 1, Int(3 * perplexity + 1))
@@ -972,7 +979,7 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     search.fit(X)
     if verbose:
         print("[t-SNE] Computing", k, "nearest neighbors per sample")
-    var neighborhood = search.kneighbors(None, k)
+    var neighborhood = search.kneighbors_self(k, workers=workers)
     ref distances = neighborhood.distances.value()
     var squared = zeros[DType.float32](Shape(n, k))
     var indices = List[Int](capacity=n * k)

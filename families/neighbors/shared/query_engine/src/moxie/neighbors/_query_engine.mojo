@@ -1,6 +1,7 @@
 """Streaming brute-force queries on the family's owned dense result records."""
 import numojo as nm
 from std.math import isnan
+from max.algorithm import parallelize
 from moxie.neighbors._contracts import DenseMetric, DenseQueryBackend, TopKResult, RadiusResult, fit_snapshot, validate_matrix, validate_k, validate_radius_options
 from moxie.neighbors._distance import at, SelfQueryMetric
 
@@ -76,8 +77,16 @@ struct BruteForce[M: DenseMetric & Deinitable](DenseQueryBackend, Copyable):
                    return_distance: Bool = True) raises -> TopKResult[Self.dtype]:
         if x:
             return self.kneighbors(x.value(), k, return_distance)
+        return self.kneighbors_self(k, return_distance=return_distance)
+
+    def kneighbors_self(
+        self, k: Int, *, return_distance: Bool = True, workers: Int = 1,
+    ) raises -> TopKResult[Self.dtype]:
+        """Query the training rows, excluding each row from its own results."""
         validate_k(k, self.n_samples_fit_, True)
-        return self._kneighbors(self._fit_X.value(), k, return_distance, True)
+        if workers < 1:
+            raise Error("ValueError: workers must be positive")
+        return self._kneighbors(self._fit_X.value(), k, return_distance, True, workers)
 
     def kneighbors(
         self, x: nm.NDArray[Self.dtype], k: Int, return_distance: Bool = True
@@ -87,17 +96,53 @@ struct BruteForce[M: DenseMetric & Deinitable](DenseQueryBackend, Copyable):
         return self._kneighbors(x, k, return_distance, False)
 
     def _kneighbors(self, q: nm.NDArray[Self.dtype], k: Int, return_distance: Bool,
-                    query_is_train: Bool) raises -> TopKResult[Self.dtype]:
+                    query_is_train: Bool, workers: Int = 1) raises -> TopKResult[Self.dtype]:
         var metric = self._query_metric(query_is_train)
         var nq = q.shape[0]
-        var indices = List[Int]()
+        var indices = List[Int](length=nq * k, fill=0)
         var distances = Optional[nm.NDArray[Self.dtype]](None)
-        var output = nm.zeros[Self.dtype](nm.Shape(nq if return_distance else 0,k))
+        var output = nm.zeros[Self.dtype](nm.Shape(nq if return_distance else 0, k))
+        var index_ptr = indices.unsafe_ptr()
+        var distance_ptr = output.unsafe_ptr()
+        var tasks = min(nq, workers)
+        if tasks <= 1:
+            self._top_k_rows(metric, q, k, return_distance, query_is_train,
+                             index_ptr, distance_ptr, 0, nq)
+        else:
+            var errors = List[Optional[String]](length=tasks, fill=None)
+            var error_slots = errors.unsafe_ptr()
+
+            # Each task owns a contiguous block of the output and its row scratch.
+            def work(task: Int) {self, metric, q, k, return_distance, query_is_train,
+                                 index_ptr, distance_ptr, nq, tasks, error_slots}:
+                try:
+                    self._top_k_rows(
+                        metric, q, k, return_distance, query_is_train,
+                        index_ptr, distance_ptr, nq * task // tasks, nq * (task + 1) // tasks,
+                    )
+                except error:
+                    error_slots[unsafe_offset=task] = String(error)
+
+            parallelize(work, tasks, tasks)
+            for error in errors:
+                if error:
+                    raise Error(error.value())
+        if return_distance: distances = output^
+        var result = TopKResult[Self.dtype](nq,k,indices^,distances^)
+        result.validate(self.n_samples_fit_,self._allows_undefined())
+        return result^
+
+    def _top_k_rows(
+        self, metric: Self.M, q: nm.NDArray[Self.dtype], k: Int,
+        return_distance: Bool, query_is_train: Bool,
+        indices: MutPointer[Int, _], distances: MutPointer[Scalar[Self.dtype], _],
+        first: Int, stop_row: Int,
+    ) raises:
         # One row of insertion-selection scratch: O(k), independent of n_fit.
         var best = nm.zeros[DType.float64](nm.Shape(k))
         var ids = List[Int]()
         for _ in range(k): ids.append(0)
-        for i in range(nq):
+        for i in range(first, stop_row):
             var count = 0
             for start in range(0,self.n_samples_fit_,self._chunk_size):
                 var stop = min(start+self._chunk_size,self.n_samples_fit_)
@@ -116,13 +161,9 @@ struct BruteForce[M: DenseMetric & Deinitable](DenseQueryBackend, Copyable):
                     ids[pos] = j
                     if count < k: count += 1
             for j in range(k):
-                indices.append(ids[j])
+                indices[unsafe_offset=i * k + j] = ids[j]
                 if return_distance:
-                    output.unsafe_set(i*k+j,best.unsafe_get(j).cast[Self.dtype]())
-        if return_distance: distances = output^
-        var result = TopKResult[Self.dtype](nq,k,indices^,distances^)
-        result.validate(self.n_samples_fit_,self._allows_undefined())
-        return result^
+                    distances[unsafe_offset=i * k + j] = best.unsafe_get(j).cast[Self.dtype]()
 
     def radius_neighbors(self, x: Optional[nm.NDArray[Self.dtype]], radius: Float64,
                          return_distance: Bool = True, sort_results: Bool = False,

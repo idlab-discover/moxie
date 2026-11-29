@@ -22,6 +22,18 @@ def exercise[dtype: DType]() raises:
     assert_equal(result.indices[0],2)
     assert_equal(Float64(result.distances.value().unsafe_get(0)),0)
     assert_equal(Float64(result.distances.value().unsafe_get(1)),5)
+    var parallel = engine.kneighbors_self(2, workers=3)
+    var parallel_indices = engine.kneighbors_self(2, return_distance=False, workers=8)
+    assert_true(not parallel_indices.distances)
+    for offset in range(len(result.indices)):
+        assert_equal(parallel.indices[offset], result.indices[offset])
+        assert_equal(parallel_indices.indices[offset], result.indices[offset])
+        assert_equal(
+            parallel.distances.value().unsafe_get(offset),
+            result.distances.value().unsafe_get(offset),
+        )
+    with assert_raises(contains="workers must be positive"):
+        _ = engine.kneighbors_self(2, workers=0)
     var explicit = engine.kneighbors(x.view(),1)
     assert_equal(explicit.indices[0],0)
     var r = engine.radius_neighbors(None,0)
@@ -93,6 +105,8 @@ def additional_contracts() raises:
     var invalid = BruteForce(CallableMetric(True))
     invalid.fit(x)
     with assert_raises(): _ = invalid.kneighbors(None,1)
+    with assert_raises(contains="negative or undefined distance"):
+        _ = invalid.kneighbors_self(1, workers=2)
     var q = nm.zeros[DType.float64](nm.Shape(1,1))
     q.unsafe_set(0,1)
     var metric = Metric[DType.float64]("minkowski",p=0.5)

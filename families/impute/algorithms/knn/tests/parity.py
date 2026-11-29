@@ -65,6 +65,29 @@ def exercise_labeled[dtype: DType](
     var transformed = model.transform_table(ColumnTable(T, names))
     emit(name + "_transform", transformed.values(), transformed.schema().names)
 
+def numeric_table[dtype: DType, ratio_dtype: DType](
+    X: nm.NDArray[dtype], ratio: nm.NDArray[ratio_dtype],
+    count: nm.NDArray[DType.int64], active: nm.NDArray[DType.bool],
+) raises -> ColumnTable[dtype]:
+    var table = ColumnTable(X, [String("height")])
+    table.add_numeric("count", count, position=0)
+    table.add_numeric("ratio", ratio)
+    table.add_numeric("active", active, position=1)
+    return table^
+
+def exercise_numeric_table[dtype: DType](
+    name: String, X: ColumnTable[dtype], T: ColumnTable[dtype],
+) raises:
+    var model = KNNImputer[dtype](n_neighbors=2, add_indicator=True)
+    var fit = model.fit_transform(X)
+    emit(name + "_fit_array", fit, model.get_feature_names_out())
+    var labeled = model.fit_transform_table(X)
+    emit(name + "_fit_table", labeled.values(), labeled.schema().names)
+    _ = model.fit(X)
+    emit(name + "_transform_array", model.transform(T), model.get_feature_names_out())
+    var replay = model.transform_table(T)
+    emit(name + "_transform_table", replay.values(), replay.schema().names)
+
 struct Ones(NeighborWeights):
     def __init__(out self):
         pass
@@ -164,12 +187,46 @@ def add_labeled(dtype, keep):
     lines.append(f'    exercise_labeled("{name}", X, T, {keep})')
     cases += 1
 
+def add_numeric_table(dtype):
+    global cases
+    names = ["count", "active", "height", "ratio"]
+    train = [[2, True, 10, 0.25], [4, False, np.nan, 0.5],
+             [9, True, 18, 1.25], [23, False, 30, np.nan]]
+    query = [[3, False, np.nan, 0.5], [20, True, 28, np.nan]]
+    ratio_dtype = "float64" if dtype == "float32" else "float32"
+    storage = {"count": "int64", "active": "bool", "height": dtype, "ratio": ratio_dtype}
+    frames = [pd.DataFrame(values, columns=names).astype(storage) for values in (train, query)]
+    # Select the native estimator's explicit output dtype before reference validation.
+    if dtype == "float32":
+        frames = [frame.astype(dtype) for frame in frames]
+    model = oracle.KNNImputer(n_neighbors=2, add_indicator=True).set_output(transform="pandas")
+    name = f"c{cases}"
+    fit = model.fit_transform(frames[0])
+    replay = model.transform(frames[1])
+    for stage, result in (("fit", fit), ("transform", replay)):
+        assert result.to_numpy().dtype == np.dtype(dtype)
+        for container in ("array", "table"):
+            expected[f"{name}_{stage}_{container}"] = (result.to_numpy(), result.columns.tolist(), dtype)
+    lines.extend(["@no_inline", f"def case{cases}() raises:"])
+    for label, values in (("X", train), ("T", query)):
+        array(label, np.array([[row[2]] for row in values]), dtype)
+        ratio = ", ".join(f"{scalar(row[3])}.cast[DType.{ratio_dtype}]()" for row in values)
+        count = ", ".join(str(row[0]) for row in values)
+        active = ", ".join(str(row[1]) for row in values)
+        lines.append(f"    var {label}_table = numeric_table({label}, "
+                     f"nm.array[DType.{ratio_dtype}]([{ratio}], [{len(values)}]), "
+                     f"nm.array[DType.int64]([{count}], [{len(values)}]), "
+                     f"nm.array[DType.bool]([{active}], [{len(values)}]))")
+    lines.append(f'    exercise_numeric_table("{name}", X_table, T_table)')
+    cases += 1
+
 rng = np.random.default_rng(417)
 with warnings.catch_warnings():
     warnings.simplefilter('ignore')
     for dtype in ('float32', 'float64'):
         for keep in (False, True):
             add_labeled(dtype, keep)
+        add_numeric_table(dtype)
         for weights in ('uniform', 'distance'):
             for k in (1, 2, 5, 20):
                 for marker in (np.nan, -1.0):

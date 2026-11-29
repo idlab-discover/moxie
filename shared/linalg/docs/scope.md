@@ -2,7 +2,9 @@
 
 Implemented: validated symmetric positive-definite covariance factorization,
 reusable vector/matrix solves and inverse-via-solve on NuMojo Float32/Float64.
-The factorization/solve kernels remain owned by mojo-linalg. See
+The covariance factorization/solve kernels remain owned by mojo-linalg.
+The shared runtime symmetric eigensolver supplies descending eigenpairs for
+real matrices in either dtype. See
 [linalg.md](linalg.md) for exact input, ownership, error and numerical contracts.
 
 Not supplied: covariance estimation, general matrix inversion, indefinite or

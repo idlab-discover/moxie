@@ -9,7 +9,8 @@ from std.utils import Variant
 from moxie.base import UnsupervisedEstimator
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._kernel_ridge._kernels import pairwise, validate_kernel
-from mojo_linalg import symmetric_eigh, cholesky
+from mojo_linalg import cholesky
+from moxie._symmetric_eigh import SymmetricEigenpairs, leading_symmetric_eigenpairs
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix
 from ._matrix import get2, set2, get1, set1, contiguous, column_means, seeded_state, feature_names
@@ -236,26 +237,25 @@ struct KernelPCA[dtype: DType = DType.float64](InvertibleDecomposition, Unsuperv
             for j in range(n): row += get2(kernel, i, j)
             row /= Float64(n)
             for j in range(n): set2(centered, i, j, get2(kernel, i, j) - get1(mean, j) - row + total)
-        var values = zeros[Self.dtype](Shape(k))
-        var vectors = zeros[Self.dtype](Shape(n, k))
+        var eigenpairs: SymmetricEigenpairs[Self.dtype]
         if self.eigen_solver == "randomized":
+            eigenpairs = SymmetricEigenpairs(
+                zeros[Self.dtype](Shape(k)), zeros[Self.dtype](Shape(n, k))
+            )
             var rng = seeded_state(self.random_state, "KernelPCA")
             var factors = randomized_svd(centered, k, rng, n_iter=power, flip_sign=False)
             for t in range(k):
                 var dot: Float64 = 0
                 for i in range(n): dot += get2(factors.U, i, t) * get2(factors.Vt, t, i)
                 var sign = Float64(1 if dot > 0 else (-1 if dot < 0 else 0))
-                set1(values, t, sign * get1(factors.singular_values, t))
-                for i in range(n): set2(vectors, i, t, get2(factors.U, i, t))
+                set1(eigenpairs.values, t, sign * get1(factors.singular_values, t))
+                for i in range(n): set2(eigenpairs.vectors, i, t, get2(factors.U, i, t))
         else:
             # Dense exact leading eigenpairs also implement the family's
             # documented dense-exact arpack adaptation (no Lanczos iterations).
-            var factors = symmetric_eigh(centered)
-            var all_values = factors.eigenvalues()
-            var all_vectors = factors.eigenvectors()
-            for t in range(k):
-                set1(values, t, get1(all_values, n - 1 - t))
-                for i in range(n): set2(vectors, i, t, get2(all_vectors, i, n - 1 - t))
+            eigenpairs = leading_symmetric_eigenpairs(centered, k)
+        ref values = eigenpairs.values
+        ref vectors = eigenpairs.vectors
         var largest: Float64 = get1(values, 0)
         var smallest: Float64 = largest
         for t in range(k):

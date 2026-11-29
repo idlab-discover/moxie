@@ -25,6 +25,8 @@ def build():
     assemble(ROOT)
     run('mojo', 'precompile', '-I', ROOT / 'builds/deps', ROOT / 'src/moxie', '-o', ROOT / 'builds/linalg.mojoc')
     run('mojo', 'build', '-O3', '-I', ROOT / 'builds/deps', ROOT / 'tests/contracts.mojo', '-o', ROOT / 'builds/contracts')
+    run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', ROOT / 'builds/deps',
+        ROOT / 'tests/symmetric_eigh.mojo', '-o', ROOT / 'builds/symmetric_eigh')
     run('mojo', 'build', '-O3', '-I', ROOT / 'builds/deps', ROOT / 'tests/driver.mojo', '-o', ROOT / 'builds/driver')
     run('mojo', 'build', '-O3', '-I', ROOT / 'builds/deps', ROOT / 'tests/benchmark.mojo', '-o', ROOT / 'builds/benchmark')
     for name in ('a', 'b'):
@@ -37,6 +39,7 @@ def main():
     build()
     if sys.argv[1] == 'test':
         run(ROOT / 'builds/contracts')
+        run(ROOT / 'builds/symmetric_eigh')
         rejected = subprocess.run(['mojo', 'build', '-I', str(ROOT/'builds/deps'),
                                    str(ROOT/'tests/negative/dtype.mojo'), '-o', str(ROOT/'builds/unsupported')],
                                   capture_output=True, text=True)

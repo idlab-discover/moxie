@@ -294,6 +294,17 @@
       "path": "."
     },
     {
+      "id": "linalg",
+      "path": "../../shared/linalg",
+      "assets": {},
+      "exports": {"schema": 1, "packages": {}},
+      "modules": {
+        "moxie._symmetric_eigh": {
+          "file": "src/moxie/_symmetric_eigh.mojo"
+        }
+      }
+    },
+    {
       "assets": {
         "licenses/decomposition-svd_engine-scikit-learn.txt": "LICENSES/scikit-learn.txt"
       },

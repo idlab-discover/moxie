@@ -108,3 +108,35 @@ inputs. GNU time records whole-process RSS, including runtime/setup. These short
 runs characterize wrapper cost; they do not establish competitive BLAS/LAPACK
 throughput or a universal performance guarantee. Use a CPU affinity available
 on your host and longer runs for deployment decisions.
+
+## Runtime symmetric eigenpairs
+
+`moxie._symmetric_eigh.leading_symmetric_eigenpairs(A, count)` reads the lower
+triangle of a nonempty square Float32 or Float64 NuMojo matrix. It returns owned
+values of shape `(count,)` in descending order and orthonormal eigenvectors as
+columns of shape `(A.shape[0], count)`, in the input dtype. Both sign and basis
+within a repeated eigenspace are unspecified. The routine preserves the input,
+including strided layouts, and raises on an invalid shape or count, nonfinite
+selected entries, failure to converge, or eigenvalue overflow in the output
+dtype.
+
+The CPU routine reduces to tridiagonal form using Householder reflectors and
+diagonalizes with implicit-shift QL. It uses one square Float64 workspace and
+two linear work vectors, then allocates the requested output. It computes the
+full spectrum even for a small count. The contiguous transposed work layout
+keeps the updates to individual basis vectors sequential in memory. Relative
+accuracy for eigenvalues near zero is limited by the scale of the matrix.
+
+The implementation follows the public-domain [JAMA 1.0.3 reference](https://math.nist.gov/javanumerics/jama/).
+Numax's `numax.linalg.eigh` requires a compile-time matrix order and its
+Tensor API needs MAX layout symbols unavailable in the locked toolchain.
+`numax.linalg.array.eigen.eigh` also requires a compile-time order and uses
+fixed Jacobi sweeps. The current mojo-linalg cyclic Jacobi routine consumed
+almost all instructions in a Callgrind profile of the KernelPCA RBF fit, so
+KernelPCA uses the runtime tridiagonal solver for its dense eigenpairs.
+
+The shared linalg test task includes Float32 and Float64 eigenpair contracts
+for descending order, residuals, orthogonality, leading subsets, repeated
+eigenvalues, strided lower-triangle input and invalid inputs. KernelPCA's
+pinned sklearn parity includes a 750-row RBF fit with a held-out transform and
+inverse map.

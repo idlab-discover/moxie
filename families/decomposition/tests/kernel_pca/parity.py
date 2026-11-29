@@ -3,6 +3,8 @@ import sys
 import warnings
 from pathlib import Path
 import numpy as np
+from sklearn.datasets import make_circles
+from sklearn.model_selection import train_test_split
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'support'))
 from oracle import ROOT, REVISION, load_pinned, run_native, assert_close
 module = load_pinned('sklearn/decomposition/_kernel_pca.py')
@@ -70,4 +72,9 @@ for dtype in (np.float64, np.float32):
     compare(np.zeros((4,3),dtype=dtype),np.zeros((2,3),dtype=dtype),k=None,kernel='linear')
     compare(np.zeros((4,3),dtype=dtype),np.zeros((2,3),dtype=dtype),k=3,kernel='linear')
 compare(rng.normal(size=(201,3)),rng.normal(size=(2,3)),k=2,kernel='linear',solver='auto')
+# The gallery uses a 750-by-750 centered RBF kernel and fits a pre-image.
+# Compare the whole retained subspace so clustered tail eigenvectors can rotate.
+circles, labels = make_circles(n_samples=1000, factor=0.3, noise=0.05, random_state=0)
+train, held_out, _, _ = train_test_split(circles, labels, stratify=labels, random_state=0)
+compare(train, held_out, k=None, inverse=True, gamma=10, alpha=0.1, subspace=True)
 print(f'PASS: {count} KernelPCA cases against local sklearn {REVISION}')

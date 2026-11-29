@@ -119,6 +119,18 @@ def check_boolean_thresholds(X: Dense, query: Dense, weights: Dense) raises:
     print("svc-bool-labels", fixed_predictions)
     print("svc-bool-score", fixed.score(query, truth, weights.copy()))
 
+    var array_labels = array[DType.bool](
+        [False, False, False, False, True, True, True, True], [8],
+    )
+    var child = BooleanSVC(kernel="linear", tol=1e-9)
+    _ = child.fit(X, array_labels)
+    var frozen = FixedThresholdClassifier(
+        FrozenEstimator(child^), threshold=0.6,
+        pos_label=rebind[Scalar[BooleanSVC.ClassLabelDType]](negative),
+    )
+    assert_equal(frozen.classes_(), classes)
+    assert_equal(frozen.predict(query), fixed_predictions)
+
     var nu_fixed = FixedThresholdClassifier(
         NuSVC[Scalar[DType.bool]](kernel="linear", probability=True, random_state=23, tol=1e-9),
         threshold=0.8,

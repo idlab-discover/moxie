@@ -61,7 +61,7 @@ def _classifier_array_labels[Label: Copyable & Deinitable, dtype: DType](
     """Read strided labels without converting matching discrete types to Float64."""
     comptime assert (
         Label == Float64
-        or (dtype.is_integral() and Label == Scalar[dtype])
+        or ((dtype.is_integral() or dtype == DType.bool) and Label == Scalar[dtype])
         or (Label == Bool and dtype == DType.bool)
         or (Label == Float32 and dtype == DType.float32)
         or (Label == Int and dtype == DType.int64)

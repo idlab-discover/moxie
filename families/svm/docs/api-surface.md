@@ -104,9 +104,10 @@ converts numeric array elements to Float64 and raises `ValueError` if an
 integer would change value during conversion. To preserve such labels, use
 a typed estimator such as `SVC[Int64]()` with an `NDArray[DType.int64]`
 target. Signed integers, unsigned integers, and Float32 labels accept arrays
-of their matching dtype. Native `Int` labels
-accept Int64 arrays. Use `NuSVC[Bool]()` with an `NDArray[DType.bool]`
-target to retain Boolean classes and predictions.
+of their matching dtype. Native `Int` labels accept Int64 arrays.
+Both `Bool` and `Scalar[DType.bool]` accept `NDArray[DType.bool]` targets
+and preserve their declared label type in classes and predictions. Use
+`Scalar[DType.bool]` if the same estimator will be used with threshold wrappers.
 Array targets are read in logical order, including strided views.
 Reshape single-column target matrices before calling these overloads.
 Predictions and the composition target type are typed Lists. String labels
@@ -130,7 +131,9 @@ scikit-learn build on the Python import path. It uses the adjacent Int64
 labels `2**53` and `2**53 + 1` for array, named, table, and callable fits.
 It also checks adjacent UInt64 labels above Int64's range, Boolean labels in
 a named table fit, and signed Int16 labels after saving and loading fitted
-models with their typed schemas. Classes and predictions compare exactly.
+models with their typed schemas. For all three classifiers it also checks
+reverse-strided Boolean arrays and fitted model files with scalar Boolean
+labels. Classes and predictions compare exactly.
 Weighted accuracy allows `atol=1e-15` for Float64 division.
 The LinearSVC test also fits and scores a Float32 feature view with reversed
 rows and stepped columns using `List[UInt64]` labels. It compares margins

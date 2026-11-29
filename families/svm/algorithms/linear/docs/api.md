@@ -157,9 +157,10 @@ var restored_regressor = load_model[LinearSVRSchema]("regressor.moxie")
 ```
 
 Choose the same classifier label type on save and load. Schema version 3
-supports String, Bool, Int, signed and unsigned 8–64-bit integers, Float32,
-and Float64. Fitted classes and explicit class-weight keys retain their exact
-types and values. Both schemas preserve current configuration, fitted or
+supports String, Bool, `Scalar[DType.bool]`, Int, signed and unsigned 8–64-bit
+integers, Float32, and Float64. The two Boolean label types have distinct
+archive label tags. Fitted classes and explicit class-weight keys retain their
+exact types and values. Both schemas preserve current configuration, fitted or
 unfitted state, and the estimator-owned random stream. Fitted loads restore
 independent coefficients and intercepts without retraining. Settings changed
 after fit apply to a subsequent fit. A stream borrowed through

@@ -209,9 +209,11 @@ Use the experimental [model-file API](../../../../../docs/serialization.md)
 with `moxie.svm.kernel_serialization`. The schemas are `SVCSchema[Label]`,
 `NuSVCSchema[Label]`, `SVRSchema`, `NuSVRSchema`, and
 `OneClassSVMSchema`. Match the classifier schema's label type to the
-estimator. Supported archive labels are String, Bool, Int, signed and unsigned
-8–64-bit integers, Float32, and Float64. Archives preserve the exact types and
-values of fitted classes and explicit class-weight keys. Use `SVCSchema[]`
+estimator. Supported archive labels are String, Bool, `Scalar[DType.bool]`,
+Int, signed and unsigned 8–64-bit integers, Float32, and Float64.
+The two Boolean label types have distinct archive label tags.
+Archives preserve the exact types and values of fitted classes and explicit
+class-weight keys. Use `SVCSchema[]`
 or `NuSVCSchema[]` for default Float64 labels.
 
 ```mojo

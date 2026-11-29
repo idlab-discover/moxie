@@ -280,6 +280,13 @@ widening them to Float64 for SVC. `CalibratedClassifierAdapter` uses Float64
 weights and materializes strided vectors for calibration's linear weight
 access. Calibration requires nonnegative weights with a positive finite sum.
 
+`LogisticRegressionAdapter` accepts explicit score weights and configures
+routed weights on the adapter. Call
+`adapter.set_score_request(sample_weight="validation_weights")` before passing
+it to `SelfTrainingClassifier`. The request survives configuration cloning.
+Logistic regression reads strided weight vectors in row order. The weight
+vector uses the feature dtype.
+
 An integer-target model with a scoring adapter, or a pipeline ending in one,
 can use model selection's `DenseSupervisedAdapter` with `List[Int]` targets
 and the matching feature dtype. Use the same adapter for `cross_val_score`

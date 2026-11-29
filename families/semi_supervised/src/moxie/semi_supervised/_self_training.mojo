@@ -39,6 +39,10 @@ trait PredictingEstimatorAdapter(ProbabilisticEstimatorAdapter):
         ...
 
 trait LogProbabilityEstimatorAdapter(ProbabilisticEstimatorAdapter):
+    def has_predict_log_proba(self) raises -> Bool:
+        """Report whether the adapter exposes log probabilities."""
+        return True
+
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
 
@@ -465,7 +469,10 @@ struct SelfTrainingClassifier[
 
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, LogProbabilityEstimatorAdapter):
         self._check(X)
-        return self.estimator_.value().predict_log_proba(X)
+        ref estimator = self.estimator_.value()
+        if not estimator.has_predict_log_proba():
+            raise Error("ValueError: fitted estimator does not expose predict_log_proba")
+        return estimator.predict_log_proba(X)
 
     def decision_function(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, DecisionEstimatorAdapter):
         self._check(X)

@@ -100,8 +100,10 @@ def ints(values):
 
 UNSCORED_CLASSIFIER_FIXTURE = '''
 from numojo import Item, Strides
+from numax.core.libm import log
 from moxie.base import (
-    Predictor, ProbabilityAvailability, ProbabilityPredictor, SupervisedEstimator, SupervisedScorer,
+    LogProbabilityPredictor, Predictor, ProbabilityAvailability, ProbabilityPredictor,
+    SupervisedEstimator, SupervisedScorer,
 )
 from moxie.metadata_routing import FitScoreMetadataRequest, FitScoreMetadataRequestProvider
 from moxie.pipeline import make_pipeline
@@ -112,6 +114,7 @@ struct UnscoredClassifier[
     can_predict: Bool = True, dtype: DType = DType.float64, can_score: Bool = False,
 ](
     SupervisedEstimator, ProbabilityAvailability where can_predict, Copyable,
+    LogProbabilityPredictor where can_predict,
     SupervisedScorer where can_score, FitScoreMetadataRequestProvider where can_score,
 ):
     comptime Model = LabelPropagation[Self.dtype]
@@ -154,6 +157,12 @@ struct UnscoredClassifier[
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         # Exercise whether the caller honors availability before delegation.
         return self.model.predict_proba(X)
+
+    def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where Self.can_predict:
+        var result = self.model.predict_proba(X)
+        for i in range(result.size):
+            result.unsafe_set(i, log(result.unsafe_get(i)))
+        return result^
 
     def get_metadata_routing(self) -> FitScoreMetadataRequest where Self.can_score:
         return self.model.get_metadata_routing()
@@ -242,6 +251,10 @@ def unscored_classifier_cases(training, graph):
         def predict_proba(self, X):
             return super().predict_proba(X)
 
+        @available_if(lambda self: self.expose_probabilities and hasattr(self, 'model_'))
+        def predict_log_proba(self, X):
+            return np.log(super().predict_proba(X))
+
         def predict(self, X):
             return self.model_.predict(X)
 
@@ -251,8 +264,10 @@ def unscored_classifier_cases(training, graph):
     refit_targets = [11, 11, -1, -1, 3, 3]
     model = make_pipeline(StandardScaler(), training.SelfTrainingClassifier(UnscoredClassifier()))
     assert not hasattr(model, 'predict_proba')
+    assert not hasattr(model, 'predict_log_proba')
     model.fit(X, targets)
     assert hasattr(model, 'predict_proba')
+    assert hasattr(model, 'predict_log_proba')
     assert not hasattr(model, 'score')
     assert model[-1].termination_condition_ == 'all_labeled'
 
@@ -277,6 +292,7 @@ def unscored_classifier_cases(training, graph):
         f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
     ]
     lines += check_array('pipe.predict_proba(query)', model.predict_proba(query), 2e-9)
+    lines += check_array('pipe.predict_log_proba(query)', model.predict_log_proba(query), 2e-9)
     lines += [
         '    var cloned = pipe.__sklearn_clone__()',
         '    assert_equal(cloned.has_predict_proba(), False)',
@@ -301,6 +317,7 @@ def unscored_classifier_cases(training, graph):
         raise AssertionError('pseudo-labeling requires an available predict_proba method')
     disabled.set_params(max_iter=0).fit(X, targets)
     assert not hasattr(disabled, 'predict_proba')
+    assert not hasattr(disabled, 'predict_log_proba')
     name = 'self_training_respects_unavailable_probabilities'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
     lines += [
@@ -316,6 +333,8 @@ def unscored_classifier_cases(training, graph):
         '    assert_equal(model.has_predict_proba(), False)',
         '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
         '        _ = model.predict_proba(query)',
+        '    with assert_raises(contains="fitted estimator does not expose predict_log_proba"):',
+        '        _ = model.predict_log_proba(query)',
         f'    assert_equal(model.predict(query), {ints(disabled.predict(query))})',
     ]
     yield name, '\n'.join(lines)
@@ -1362,12 +1381,17 @@ def svc_probability_availability_cases(training, svc):
         self_training = training.SelfTrainingClassifier(reference_svc(True), max_iter=0)
         pipe = make_pipeline(StandardScaler(), self_training)
         assert hasattr(pipe, 'predict_proba')
+        assert hasattr(pipe, 'predict_log_proba')
         fitted_probabilities = pipe.fit(X, labels).predict_proba(X)
+        fitted_log_probabilities = pipe.predict_log_proba(X)
         self_training.set_params(estimator=reference_svc(False))
         assert hasattr(pipe, 'predict_proba')
+        assert hasattr(pipe, 'predict_log_proba')
         assert not hasattr(sklearn.base.clone(pipe), 'predict_proba')
+        assert not hasattr(sklearn.base.clone(pipe), 'predict_log_proba')
         pipe.fit(X, labels)
         assert not hasattr(pipe, 'predict_proba')
+        assert not hasattr(pipe, 'predict_log_proba')
 
         name = f'svc_probability_availability_{adapter.lower()}'
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
@@ -1381,6 +1405,8 @@ def svc_probability_availability_cases(training, svc):
             '    assert_true(pipe.has_predict_proba())',
             '    with assert_raises(contains="NotFittedError"):',
             '        _ = pipe.predict_proba(X)',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = pipe.predict_log_proba(X)',
             f'    var labels = {ints(labels)}',
             '    _ = pipe.fit(X, labels)',
             f'    var disabled = {native_svc("False")}',
@@ -1392,11 +1418,14 @@ def svc_probability_availability_cases(training, svc):
             '    assert_equal(cloned.has_predict_proba(), False)',
         ]
         lines += check_array('pipe.predict_proba(X)', fitted_probabilities, DIRECT_SVC_TOLERANCE)
+        lines += check_array('pipe.predict_log_proba(X)', fitted_log_probabilities, DIRECT_SVC_TOLERANCE)
         lines += [
             '    _ = pipe.fit(X, labels)',
             '    assert_equal(pipe.has_predict_proba(), False)',
             '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
             '        _ = pipe.predict_proba(X)',
+            '    with assert_raises(contains="fitted estimator does not expose predict_log_proba"):',
+            '        _ = pipe.predict_log_proba(X)',
         ]
         yield name, '\n'.join(lines)
 

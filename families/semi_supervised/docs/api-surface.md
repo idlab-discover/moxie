@@ -159,6 +159,8 @@ adapter. A base can expose probabilities only after fitting. If the fitted
 adapter reports that probabilities are unavailable, pseudo-labeling and
 `predict_proba` raise a Mojo `Error`. Fit can still succeed without probabilities
 when it runs zero pseudo-labeling iterations.
+Self-training also checks the fitted adapter before delegating
+`predict_log_proba` and raises a Mojo `Error` if that method is unavailable.
 
 `GaussianNBAdapter[dtype]` selects the feature and GaussianNB state dtype. It
 supports prediction, probabilities, log probabilities, and scoring.
@@ -777,8 +779,8 @@ using strided vectors and aliased metadata, verify clone request preservation,
 and check that matrix-shaped weights raise.
 
 Run `python families/semi_supervised/tools/parity.py --svc-probability-availability`
-to check the availability query against scikit-learn's conditional
-`predict_proba` attribute on pipelines. The cases cover built-in and callable
+to check probability and log-probability availability against scikit-learn's
+conditional pipeline methods. The cases cover built-in and callable
 SVC kernels and the generic classifier adapter, including configuration
-replacement, cloning, and refitting. Fitted probabilities use the same
-3e-5 absolute SVC tolerance.
+replacement, cloning, and refitting. Fitted probabilities and log probabilities
+use the same 3e-5 absolute SVC tolerance.

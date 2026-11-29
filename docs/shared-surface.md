@@ -36,9 +36,9 @@ not implemented. Estimator families document their own modules.
 
 [Dense classification metrics](metrics/classification.md) are available from
 `moxie.metrics`. The module exports agreement scores, confusion matrices,
-balanced accuracy, Matthews correlation, precision, recall, F1, F-beta,
-Jaccard similarity, per-label precision/recall/F-score/support, and text and
-typed classification reports.
+balanced accuracy, Matthews correlation, class likelihood ratios, precision,
+recall, F1, F-beta, Jaccard similarity, per-label precision/recall/F-score/support,
+and text and typed classification reports.
 These functions support sample weights. [Dense regression metrics](metrics/regression.md)
 include R², explained variance, mean and median absolute error, mean squared
 error, root mean squared error, and maximum error. Scalar metrics can be called

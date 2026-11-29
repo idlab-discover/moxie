@@ -201,6 +201,27 @@ Mojo's numeric spelling for label names and weighted support. Inferred
 numeric labels canonicalize signed zero. Explicit floating-point label
 names retain the sign of zero.
 
+## Class likelihood ratios
+
+`class_likelihood_ratios(y_true, y_pred)` returns a
+`Tuple[Float64, Float64]` in positive, negative order. It uses the same
+single-label representations and class order as `confusion_matrix`. The
+observed union can contain at most two classes. The effective class order
+must have exactly two entries. Pass a typed list such as
+`labels=List[Int]([0, 1])` to choose the negative and positive classes or
+provide an unobserved class. The metric uses the same Float64 sample weight
+validation as `confusion_matrix`.
+
+An undefined ratio defaults to NaN. Pass a typed `replace_undefined_by`
+tuple in positive, negative order to replace the affected ratio. For
+example, `replace_undefined_by=(Float64(1), Float64(1))` selects the reference
+fallback of one for either ratio. The positive replacement must be at least
+one and the negative replacement must be in `[0, 1]`. Either can be NaN.
+Undefined cases emit concise `UndefinedMetricWarning` messages on stderr.
+With zero positive-class support, a ratio may still produce IEEE NaN or
+infinity through division, following the pinned reference. Mojo emits no
+additional runtime arithmetic warning.
+
 ## Model selection
 
 A `TypedScorer` can use metrics directly on the estimator's predictions.
@@ -249,12 +270,19 @@ The `_samples` names require multilabel indicator arrays. For string labels,
 use a nonbinary average or supply a custom typed scorer that passes `pos_label`
 to the metric. Unknown names raise `ValueError:` at lookup.
 
+`positive_likelihood_ratio` and `neg_negative_likelihood_ratio` call
+`predict` and select the positive ratio or the negated negative ratio.
+Both select the fallback of one before applying the sign. The named scorers
+reject supplied sample weights, matching the pinned scikit-learn scorer
+wrappers. For weighted scoring, pass weights to `class_likelihood_ratios`
+through a custom typed scorer.
+
 The registry also includes [negative log loss and D² log loss](log_loss.md#named-probability-scorers)
 and [ranking scorers](ranking.md#named-ranking-scorers). These names can
 appear in the same scoring list or alias mapping as label metrics.
 
-Named scorers use the label representations and weight validation of the
-classification metrics. They receive optional fold-local weights through
+Named scorers use the label representations of the classification metrics.
+Scorers that accept weights receive optional fold-local weights through
 `score_metadata`. Supply fit weights independently through `fit_metadata`.
 
 ### Custom scorers and scoring checks
@@ -348,6 +376,15 @@ oracle sources against the committed reference bytes, and compares results
 with a Float64 absolute tolerance of `1e-14` for the tested inputs. The
 tolerance allows for different reduction order. Report tests also compare
 complete text output and warning categories and messages.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/metrics/likelihood_ratios.mojo -o builds/metrics/likelihood_ratios
+"$SKLEARN_PYTHON" tests/metrics/likelihood_ratios_parity.py builds/metrics/likelihood_ratios
+```
+
+The likelihood-ratio probe compares both ratios, invalid inputs and warning
+categories. Its weighted cases cover signed and strided weights. It uses the
+same confusion accumulation as `confusion_matrix`, with a two-by-two result.
 
 The implementation reuses `moxie._labels.type_of_target` for numeric target
 validation. Numax `not_equal` produces a separate mask on its row-major

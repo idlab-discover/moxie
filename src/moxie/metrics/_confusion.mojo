@@ -1,7 +1,7 @@
 # Classification semantics from scikit-learn; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Confusion matrices and class-balanced scoring on dense targets."""
 from std.builtin.sort import sort
-from std.math import isfinite, isinf, isnan, sqrt
+from std.math import isfinite, isinf, isnan, nan, sqrt
 from std.sys import stderr
 
 from moxie._labels import StringTarget, type_of_target
@@ -19,13 +19,28 @@ struct _LabelPairs(Movable):
 
 
 def _index_pairs[Label: _Label](
-    y_true: List[Label], y_pred: List[Label], labels: Optional[List[Label]]
+    y_true: List[Label], y_pred: List[Label], labels: Optional[List[Label]],
+    *, binary_only: Bool = False,
 ) raises -> _LabelPairs:
     var rows = len(y_true)
     _check_rows(rows, len(y_pred))
     var index = Dict[Label, Int]()
+    var observed = List[Label]()
+    if binary_only or not labels:
+        for row in range(rows):
+            if index.get(y_true[row], -1) == -1:
+                index[y_true[row].copy()] = 0
+                observed.append(y_true[row].copy())
+            if index.get(y_pred[row], -1) == -1:
+                index[y_pred[row].copy()] = 0
+                observed.append(y_pred[row].copy())
+            if binary_only and len(observed) > 2:
+                raise Error("ValueError: class_likelihood_ratios requires binary targets")
+
     var classes: Int
     if labels:
+        if binary_only:
+            index = Dict[Label, Int]()
         ref order = labels.value()
         classes = len(order)
         if classes == 0:
@@ -33,18 +48,10 @@ def _index_pairs[Label: _Label](
         for i in range(classes):
             index[order[i].copy()] = i
     else:
-        var order = List[Label]()
-        for row in range(rows):
-            if index.get(y_true[row], -1) == -1:
-                index[y_true[row].copy()] = 0
-                order.append(y_true[row].copy())
-            if index.get(y_pred[row], -1) == -1:
-                index[y_pred[row].copy()] = 0
-                order.append(y_pred[row].copy())
-        sort(Span(order))
-        classes = len(order)
+        sort(Span(observed))
+        classes = len(observed)
         for i in range(classes):
-            index[order[i].copy()] = i
+            index[observed[i].copy()] = i
 
     var truth = List[Int](capacity=rows)
     var prediction = List[Int](capacity=rows)
@@ -74,6 +81,7 @@ def _numeric_labels[dtype: DType](target: NDArray[dtype]) raises -> List[Scalar[
 def _label_pairs[dtype: DType](
     y_true: NDArray[dtype], y_pred: NDArray[dtype],
     labels: Optional[List[Scalar[dtype]]],
+    *, binary_only: Bool = False,
 ) raises -> _LabelPairs:
     var order = Optional[List[Scalar[dtype]]]()
     if labels:
@@ -81,22 +89,26 @@ def _label_pairs[dtype: DType](
         for value in labels.value():
             canonical.append(0 if value == 0 else value)
         order = canonical^
-    return _index_pairs(_numeric_labels(y_true), _numeric_labels(y_pred), order)
+    return _index_pairs(
+        _numeric_labels(y_true), _numeric_labels(y_pred), order, binary_only=binary_only,
+    )
 
 
 def _label_pairs(
-    y_true: StringTarget, y_pred: StringTarget, labels: Optional[List[String]]
+    y_true: StringTarget, y_pred: StringTarget, labels: Optional[List[String]],
+    *, binary_only: Bool = False,
 ) raises -> _LabelPairs:
     if y_true.columns() != 1 or y_pred.columns() != 1:
         raise Error("ValueError: string targets must have one label per sample")
-    return _index_pairs(y_true.values(), y_pred.values(), labels)
+    return _index_pairs(y_true.values(), y_pred.values(), labels, binary_only=binary_only)
 
 
 def _label_pairs[Label: _Label](
-    y_true: List[Label], y_pred: List[Label], labels: Optional[List[Label]]
+    y_true: List[Label], y_pred: List[Label], labels: Optional[List[Label]],
+    *, binary_only: Bool = False,
 ) raises -> _LabelPairs:
     comptime assert Label == Int or Label == String, "List targets require Int or String labels"
-    return _index_pairs(y_true, y_pred, labels)
+    return _index_pairs(y_true, y_pred, labels, binary_only=binary_only)
 
 
 def _validate_weights(sample_weight: _Weights, rows: Int) raises:
@@ -294,6 +306,86 @@ def matthews_corrcoef[Label: _Label](
 ) raises -> Float64:
     """Compute the Matthews correlation coefficient for single-label targets."""
     return _matthews_correlation(_label_pairs(y_true, y_pred, None), sample_weight)
+
+
+def _likelihood_ratios(
+    pairs: _LabelPairs,
+    sample_weight: _Weights,
+    replace_undefined_by: Optional[Tuple[Float64, Float64]],
+) raises -> Tuple[Float64, Float64]:
+    var undefined = nan[DType.float64]()
+    var positive, negative = replace_undefined_by.or_else((undefined, undefined))
+    if positive < 1 or negative < 0 or negative > 1:
+        raise Error("ValueError: LR+ replacement must be at least 1 and LR- must be in [0, 1], or NaN")
+    if pairs.classes != 2:
+        raise Error("ValueError: class_likelihood_ratios requires two observed or specified labels")
+
+    var counts = _weighted_matrix(pairs, sample_weight)
+    var tn = counts[Item(0, 0)]
+    var fp = counts[Item(0, 1)]
+    var false_negatives = counts[Item(1, 0)]
+    var tp = counts[Item(1, 1)]
+    var positive_support = tp + false_negatives
+    var negative_support = tn + fp
+    if positive_support == 0:
+        print("UndefinedMetricWarning: No samples of the positive class are present in y_true.", file=stderr)
+    if fp == 0:
+        if tp == 0:
+            print("UndefinedMetricWarning: No samples were predicted for the positive class.", file=stderr)
+        else:
+            print("UndefinedMetricWarning: positive_likelihood_ratio is ill-defined.", file=stderr)
+    else:
+        positive = (tp * negative_support) / (fp * positive_support)
+    if tn == 0:
+        print("UndefinedMetricWarning: negative_likelihood_ratio is ill-defined.", file=stderr)
+    else:
+        negative = (false_negatives * negative_support) / (tn * positive_support)
+    return (positive, negative)
+
+
+def class_likelihood_ratios[dtype: DType](
+    y_true: NDArray[dtype],
+    y_pred: NDArray[dtype],
+    *,
+    labels: Optional[List[Scalar[dtype]]] = None,
+    sample_weight: _Weights = None,
+    replace_undefined_by: Optional[Tuple[Float64, Float64]] = None,
+) raises -> Tuple[Float64, Float64]:
+    """Return positive and negative likelihood ratios for binary targets."""
+    return _likelihood_ratios(
+        _label_pairs(y_true, y_pred, labels, binary_only=True),
+        sample_weight, replace_undefined_by,
+    )
+
+
+def class_likelihood_ratios(
+    y_true: StringTarget,
+    y_pred: StringTarget,
+    *,
+    labels: Optional[List[String]] = None,
+    sample_weight: _Weights = None,
+    replace_undefined_by: Optional[Tuple[Float64, Float64]] = None,
+) raises -> Tuple[Float64, Float64]:
+    """Return positive and negative likelihood ratios for binary targets."""
+    return _likelihood_ratios(
+        _label_pairs(y_true, y_pred, labels, binary_only=True),
+        sample_weight, replace_undefined_by,
+    )
+
+
+def class_likelihood_ratios[Label: _Label](
+    y_true: List[Label],
+    y_pred: List[Label],
+    *,
+    labels: Optional[List[Label]] = None,
+    sample_weight: _Weights = None,
+    replace_undefined_by: Optional[Tuple[Float64, Float64]] = None,
+) raises -> Tuple[Float64, Float64]:
+    """Return positive and negative likelihood ratios for binary targets."""
+    return _likelihood_ratios(
+        _label_pairs(y_true, y_pred, labels, binary_only=True),
+        sample_weight, replace_undefined_by,
+    )
 
 
 def confusion_matrix[dtype: DType](

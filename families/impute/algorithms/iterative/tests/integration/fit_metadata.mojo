@@ -2,6 +2,7 @@ import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie import clone
 from moxie.base import Predictor, WeightedSupervisedEstimator
+from moxie.compose import ColumnTable
 from moxie.impute import IterativeImputer
 from moxie.impute._plumbing import MissingValue
 from moxie.metadata_routing import (
@@ -114,6 +115,12 @@ def check[dtype: DType, with_score_request: Bool]() raises:
     var names: List[String] = ["age", "size"]
     fresh.fit_named(X, names, metadata=metadata)
     assert_equal(fresh.get_feature_names_out()[2], "missingindicator_size")
+    var array_output = fresh.fit_transform_table(X, metadata=metadata)
+    assert_equal(array_output.schema().names[2], "missingindicator_x1")
+    assert_equal(array_output.values().unsafe_get(4), Scalar[dtype](13))
+    var named_output = fresh.fit_transform_table(ColumnTable(X, names), metadata=metadata)
+    assert_equal(named_output.schema().names[2], "missingindicator_size")
+    assert_equal(named_output.values().unsafe_get(4), Scalar[dtype](13))
     with assert_raises(contains="unexpected metadata keys"):
         _ = model.fit(X, metadata={"sample_weight": weights.view()})
     with assert_raises(contains="unexpected metadata keys"):

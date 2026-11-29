@@ -32,6 +32,31 @@ fill and newly observed values are preserved. `add_indicator=True` appends
 the original missing mask columns selected at fit. `fit_named(X, names)`
 records feature names explicitly.
 
+## Labeled output
+
+Call `fit_transform_table(X)` and `transform_table(X)` for owned
+`ColumnTable[dtype]` results. Both accept a matching Float32 or Float64
+NDArray or a table backed entirely by one dense matrix. Table fits retain
+the input column names. Table replay checks any fitted names in order.
+Array fits generate `x0`, `x1`, and subsequent names. The output names
+follow the retained features and then the fitted missing indicators.
+Native tables use positional rows and require unique output names.
+
+These methods implement the shared `LabeledTransformer` trait. Select the
+return type at the call site. Ordinary `fit_transform` and `transform`
+return NDArrays. The labeled training call wraps the values produced by its
+single training pass, including posterior sampling. Both concrete labeled
+training overloads accept the same optional `metadata=` keyword as
+`fit_transform` when the regressor supports fit metadata.
+
+Build `tests/integration/labeled_output.mojo` against the impute family
+manifest, then run `python tests/labeled_output_parity.py <driver-binary>`
+from the algorithm directory with the locked toolchain. It checks names,
+shapes, dtypes and indicators exactly against the pinned pandas output.
+Posterior values use the same Float32 and Float64 tolerances as dense parity.
+
+## Iteration and regressors
+
 Supported orders are `ascending`, `descending`, `roman`, `arabic` and
 `random`. `skip_complete=True` leaves newly missing cells in previously
 complete columns at their initial fill. Optional `n_nearest_features` samples

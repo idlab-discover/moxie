@@ -7,6 +7,8 @@ from moxie.metrics import pairwise_distances
 from moxie.metrics.pairwise import (
     cosine_distances, euclidean_distances, haversine_distances,
     manhattan_distances, nan_euclidean_distances,
+    paired_cosine_distances, paired_distances, paired_euclidean_distances,
+    paired_manhattan_distances,
 )
 from numojo import Item, NDArray, NDArrayStrides, Shape, zeros
 
@@ -21,11 +23,70 @@ def _matrix[dtype: DType](rows: List[List[Float64]]) raises -> NDArray[dtype]:
 
 
 def _emit[dtype: DType](name: String, values: NDArray[dtype]) raises:
-    var line = name + " " + String(values.shape[0]) + " " + String(values.shape[1])
+    var width = values.shape[1] if values.ndim == 2 else -1
+    var line = name + " " + String(values.shape[0]) + " " + String(width)
     line += " " + String(32 if dtype == DType.float32 else 64)
     for i in range(values.size):
         line += " " + String(values.unsafe_get(i))
     print(line)
+
+
+def _test_paired() raises:
+    var X = _matrix[DType.float32]([[0, 0], [1, -2], [3, 5], [1e-8, -1e-8]])
+    var Y = _matrix[DType.float32]([[0, 0], [-1, 2], [0, 0], [4, -2]])
+    var reversed = Y.view_with_layout(
+        Shape(4, 2), NDArrayStrides(-2, -1), offset=7,
+    )
+    _emit("paired_euclidean", paired_euclidean_distances(X, reversed))
+    _emit("paired_manhattan", paired_manhattan_distances(X, reversed))
+    _emit("paired_cosine", paired_cosine_distances(X, reversed))
+    for metric in ["euclidean", "l2", "manhattan", "l1", "cityblock", "cosine"]:
+        _emit("paired_" + metric + "_named", paired_distances(X, Y, metric=metric))
+
+    var integers = _matrix[DType.int32]([[0, 0], [1, -2], [3, 5], [4, 1]])
+    _emit("paired_mixed", paired_distances(integers, reversed))
+    _emit("paired_mixed_cosine", paired_cosine_distances(X, integers))
+    _emit("paired_integer", paired_manhattan_distances(integers, integers))
+    var singleton = _matrix[DType.float64]([[0]])
+    var regular = _matrix[DType.float64]([[1]])
+    _emit("paired_singleton", paired_cosine_distances(singleton, regular))
+    var result = paired_euclidean_distances(X, Y)
+    result[Item(1)] = 0
+    assert_equal(X[Item(1, 0)], 1)
+    assert_equal(Y[Item(1, 0)], -1)
+
+    var bias = Float64(5)
+
+    def measure(
+        A: NDArray[DType.float32], B: NDArray[DType.int32], row: Int,
+    ) raises {imm bias} -> Float64:
+        return bias + Float64(A[Item(row, 0)]) - Float64(B[Item(row, 1)])
+
+    _emit("paired_callback", paired_distances(X, integers, metric=measure))
+
+    def nonzero(
+        A: NDArray[DType.float64], B: NDArray[DType.float64], row: Int,
+    ) raises -> Float64:
+        return 5
+
+    _emit("paired_callback_self", paired_distances(singleton, singleton, metric=nonzero))
+    with assert_raises(contains="ValueError:"):
+        _ = paired_distances(X, zeros[DType.float32](Shape(2, 2)))
+    with assert_raises(contains="ValueError:"):
+        _ = paired_distances(X, zeros[DType.float32](Shape(4, 3)))
+    with assert_raises(contains="ValueError:"):
+        _ = paired_manhattan_distances(X, zeros[DType.float32](Shape(4)))
+    with assert_raises(contains="ValueError:"):
+        _ = paired_cosine_distances(zeros[DType.float64](Shape(0, 2)), regular)
+    with assert_raises(contains="ValueError:"):
+        _ = paired_distances(_matrix[DType.float64]([[nan[DType.float64]()]]), regular)
+    with assert_raises(contains="ValueError:"):
+        _ = paired_distances(singleton, regular, metric="chebyshev")
+    with assert_raises(contains="ValueError:"):
+        _ = paired_distances(
+            singleton, _matrix[DType.float64]([[inf[DType.float64]()]]), metric=nonzero,
+        )
+    print("paired_error_checks", 7)
 
 
 def main() raises:
@@ -119,3 +180,4 @@ def main() raises:
     with assert_raises(contains="ValueError:"):
         _ = pairwise_distances(X, metric="invalid")
     print("error_checks", 15)
+    _test_paired()

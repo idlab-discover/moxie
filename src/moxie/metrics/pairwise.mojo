@@ -1,10 +1,10 @@
 # Pairwise semantics from scikit-learn. BSD-3-Clause, see LICENSES/scikit-learn.txt.
-"""Dense sample-by-sample distance matrices."""
+"""Dense distance matrices and matching-row distances."""
 
-from std.math import isfinite, isnan, nan
+from std.math import isfinite, isnan, nan, sqrt
 
 from moxie._kernel_ridge._kernels import pairwise as _kernel_matrix
-from moxie._kernel_ridge._validation import dense_cast
+from moxie._kernel_ridge._validation import dense_cast, epsilon
 from moxie.neighbors._distance import Metric, at, canonical_metric
 from numojo import NDArray, Shape, zeros
 
@@ -232,3 +232,107 @@ def nan_euclidean_distances[dtype: DType](
 ) raises -> NDArray[_result_dtype(dtype, dtype)]:
     """Compute missing-aware Euclidean distances between rows of X."""
     return nan_euclidean_distances(X, X, squared=squared, missing_values=missing_values)
+
+
+def _validate_paired[x_dtype: DType, y_dtype: DType](
+    X: NDArray[x_dtype], Y: NDArray[y_dtype],
+) raises:
+    _validate_matrix(X, False)
+    _validate_matrix(Y, False)
+    if X.shape != Y.shape:
+        raise Error("ValueError: paired distances require matching shapes")
+
+
+def _paired[
+    x_dtype: DType, y_dtype: DType, //, metric: StaticString,
+](X: NDArray[x_dtype], Y: NDArray[y_dtype]) raises -> NDArray[
+    _result_dtype(x_dtype, y_dtype)
+]:
+    _validate_paired(X, Y)
+    comptime dtype = _result_dtype(x_dtype, y_dtype)
+    var distances = zeros[dtype](Shape(X.shape[0]))
+    for i in range(X.shape[0]):
+        var x_norm = Scalar[dtype](1)
+        var y_norm = Scalar[dtype](1)
+        comptime if metric == "cosine":
+            var x_squared = Scalar[dtype](0)
+            var y_squared = Scalar[dtype](0)
+            for j in range(X.shape[1]):
+                var x = Scalar[dtype](at(X, i, j))
+                var y = Scalar[dtype](at(Y, i, j))
+                x_squared += x * x
+                y_squared += y * y
+            x_norm = sqrt(x_squared)
+            y_norm = sqrt(y_squared)
+            if x_norm < 10 * epsilon[dtype]():
+                x_norm = 1
+            if y_norm < 10 * epsilon[dtype]():
+                y_norm = 1
+
+        var total = Scalar[dtype](0)
+        for j in range(X.shape[1]):
+            var x = Scalar[dtype](at(X, i, j))
+            var y = Scalar[dtype](at(Y, i, j))
+            comptime if metric == "cosine":
+                x /= x_norm
+                y /= y_norm
+            var difference = x - y
+            comptime if metric == "manhattan":
+                total += abs(difference)
+            else:
+                total += difference * difference
+        comptime if metric == "euclidean":
+            total = sqrt(total)
+        elif metric == "cosine":
+            total *= 0.5
+        distances.unsafe_set(i, total)
+    return distances^
+
+
+def paired_euclidean_distances[x_dtype: DType, y_dtype: DType](
+    X: NDArray[x_dtype], Y: NDArray[y_dtype],
+) raises -> NDArray[_result_dtype(x_dtype, y_dtype)]:
+    """Return Euclidean distances between corresponding rows."""
+    return _paired["euclidean"](X, Y)
+
+
+def paired_manhattan_distances[x_dtype: DType, y_dtype: DType](
+    X: NDArray[x_dtype], Y: NDArray[y_dtype],
+) raises -> NDArray[_result_dtype(x_dtype, y_dtype)]:
+    """Return L1 distances between corresponding rows."""
+    return _paired["manhattan"](X, Y)
+
+
+def paired_cosine_distances[x_dtype: DType, y_dtype: DType](
+    X: NDArray[x_dtype], Y: NDArray[y_dtype],
+) raises -> NDArray[_result_dtype(x_dtype, y_dtype)]:
+    """Return half the squared Euclidean distance between normalized rows."""
+    return _paired["cosine"](X, Y)
+
+
+def paired_distances[x_dtype: DType, y_dtype: DType](
+    X: NDArray[x_dtype], Y: NDArray[y_dtype], *, metric: String = "euclidean",
+) raises -> NDArray[_result_dtype(x_dtype, y_dtype)]:
+    """Return one distance per pair of corresponding rows."""
+    var name = canonical_metric(metric)
+    if name == "euclidean":
+        return paired_euclidean_distances(X, Y)
+    if name == "manhattan":
+        return paired_manhattan_distances(X, Y)
+    if name == "cosine":
+        return paired_cosine_distances(X, Y)
+    raise Error("ValueError: unsupported paired metric: " + metric)
+
+
+def paired_distances[
+    x_dtype: DType, y_dtype: DType,
+    MetricFn: def(NDArray[x_dtype], NDArray[y_dtype], Int) raises -> Float64,
+](
+    X: NDArray[x_dtype], Y: NDArray[y_dtype], *, metric: MetricFn,
+) raises -> NDArray[DType.float64]:
+    """Call a native metric with borrowed input matrices and a shared row index."""
+    _validate_paired(X, Y)
+    var distances = zeros[DType.float64](Shape(X.shape[0]))
+    for i in range(X.shape[0]):
+        distances.unsafe_set(i, metric(X, Y, i))
+    return distances^

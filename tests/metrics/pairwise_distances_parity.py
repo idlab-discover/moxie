@@ -11,6 +11,10 @@ from sklearn.metrics.pairwise import (
     haversine_distances,
     manhattan_distances,
     nan_euclidean_distances,
+    paired_cosine_distances,
+    paired_distances,
+    paired_euclidean_distances,
+    paired_manhattan_distances,
 )
 
 from clustering_centroids_parity import verify_oracle
@@ -66,9 +70,31 @@ def main():
         ),
         "precomputed": pairwise_distances(precomputed[::-1, ::-1], Y, metric="precomputed"),
     })
+    paired_X = np.array([[0, 0], [1, -2], [3, 5], [1e-8, -1e-8]], dtype=np.float32)
+    paired_Y = np.array([[0, 0], [-1, 2], [0, 0], [4, -2]], dtype=np.float32)
+    reverse_Y = paired_Y[::-1, ::-1]
+    integers = np.array([[0, 0], [1, -2], [3, 5], [4, 1]], dtype=np.int32)
+    singleton = np.array([[0.0]])
+    regular = np.array([[1.0]])
+    expected.update({
+        "paired_euclidean": paired_euclidean_distances(paired_X, reverse_Y),
+        "paired_manhattan": paired_manhattan_distances(paired_X, reverse_Y),
+        "paired_cosine": paired_cosine_distances(paired_X, reverse_Y),
+        "paired_mixed": paired_distances(integers, reverse_Y),
+        "paired_mixed_cosine": paired_cosine_distances(paired_X, integers),
+        "paired_integer": paired_manhattan_distances(integers, integers),
+        "paired_singleton": paired_cosine_distances(singleton, regular),
+        "paired_callback": paired_distances(
+            paired_X, integers, metric=lambda a, b: 5 + a[0] - b[1],
+        ),
+        "paired_callback_self": paired_distances(singleton, singleton, metric=lambda a, b: 5),
+    })
+    for metric in ("euclidean", "l2", "manhattan", "l1", "cityblock", "cosine"):
+        expected[f"paired_{metric}_named"] = paired_distances(paired_X, paired_Y, metric=metric)
+
     for name, oracle in expected.items():
         rows, cols, bits, *values = actual.pop(name)
-        assert (rows, cols) == oracle.shape, name
+        assert ((rows,) if cols == -1 else (rows, cols)) == oracle.shape, name
         expected_bits = 64 if name.endswith("_dispatch") else oracle.dtype.itemsize * 8
         assert bits == expected_bits, name
         tol = 2e-6 if oracle.dtype == np.float32 else 1e-13
@@ -97,9 +123,23 @@ def main():
             metric(*inputs, **kwargs)
 
     assert actual.pop("error_checks") == [len(invalid) + 1]  # Positive p is required in Mojo.
+    paired_invalid = [
+        (paired_distances, (paired_X, np.zeros((2, 2))), {}),
+        (paired_distances, (paired_X, np.zeros((4, 3))), {}),
+        (paired_manhattan_distances, (paired_X, np.zeros(4)), {}),
+        (paired_cosine_distances, (np.zeros((0, 2)), regular), {}),
+        (paired_distances, ([[np.nan]], regular), {}),
+        (paired_distances, (singleton, regular), {"metric": "chebyshev"}),
+        (paired_distances, (singleton, [[np.inf]]), {"metric": lambda a, b: 5}),
+    ]
+    for metric, inputs, kwargs in paired_invalid:
+        with np.testing.assert_raises(ValueError):
+            metric(*inputs, **kwargs)
+    assert actual.pop("paired_error_checks") == [len(paired_invalid)]
     assert not actual
-    count = sum(matrix.size for matrix in expected.values())
-    print(f"Matched {count} values in {len(expected)} matrices and {len(invalid)} error cases "
+    count = sum(array.size for array in expected.values())
+    errors = len(invalid) + len(paired_invalid)
+    print(f"Matched {count} values in {len(expected)} arrays and {errors} error cases "
           f"against sklearn {REVISION}.")
 
 

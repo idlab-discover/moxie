@@ -46,7 +46,7 @@ def _read_array[dtype: DType](
             var extent = 1
             for dim in payload.shape:
                 if dim and extent > Int.MAX // dim:
-                    raise Error("ModelSchemaError: unrepresentable KMeans array strides")
+                    raise Error("ModelSchemaError: unrepresentable array strides")
                 if dim:
                     extent *= dim
             var array = nm.empty[dtype](payload.shape)

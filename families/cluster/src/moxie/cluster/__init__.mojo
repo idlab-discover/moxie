@@ -17,6 +17,7 @@ from ._spectral_coclustering import SpectralCoclustering, SpectralCoclusteringPa
 from ._kmeans import KMeans, k_means, kmeans_plusplus
 from ._kmeans_serialization import KMeansSchema
 from ._mini_batch_kmeans import MiniBatchKMeans
+from ._mini_batch_serialization import MiniBatchKMeansSchema
 from ._bisect_k_means import BisectingKMeans
 
 from ._dbscan import DBSCAN, dbscan

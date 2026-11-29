@@ -318,6 +318,9 @@
       "modules": {
         "moxie.cluster._mini_batch_kmeans": {
           "file": "src/moxie/cluster/_mini_batch_kmeans.mojo"
+        },
+        "moxie.cluster._mini_batch_serialization": {
+          "file": "src/moxie/cluster/_mini_batch_serialization.mojo"
         }
       },
       "assets": {
@@ -327,7 +330,8 @@
         "schema": 1,
         "packages": {
           "moxie.cluster": {
-            "MiniBatchKMeans": "moxie.cluster._mini_batch_kmeans"
+            "MiniBatchKMeans": "moxie.cluster._mini_batch_kmeans",
+            "MiniBatchKMeansSchema": "moxie.cluster._mini_batch_serialization"
           }
         }
       }

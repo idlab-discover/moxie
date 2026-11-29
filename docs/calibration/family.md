@@ -413,6 +413,8 @@ Use `set_score_request(sample_weight=...)` when a parent such as
 `sample_weight` key, an ASCII identifier for an alias, `False` to decline
 weights, or `None` to restore the unset request. The default unset request
 raises if a parent attempts to route `sample_weight`.
+`CalibratedStringClassifierCV` and `CalibratedNumericClassifierCV` expose the
+same score request. Their Naive Bayes archives preserve it before and after fit.
 
 ```mojo
 var calibration = CalibratedClassifierCV(cv=3)
@@ -425,12 +427,13 @@ var accuracy = pipeline.score(X_test, y_test, metadata={
 ```
 
 `get_metadata_routing().score` returns an owned snapshot of the wrapper's
-score request. The typed provider's `fit` entry is unset. Use
-`get_estimator_fit_request()` for the base classifier's independent fit
-request. Cloning retains the score request and drops fitted calibration
-state. Direct `score(X, y, sample_weight=...)` uses the supplied weights
-regardless of the request. Pipeline takes a typed metadata dictionary per
-call. It raises if that dictionary contains a key declined by all steps.
+score request. The typed provider's `fit` entry is unset.
+`CalibratedClassifierCV.get_estimator_fit_request()` exposes the base
+classifier's independent fit request. Cloning retains the score request
+and drops fitted calibration state. Direct `score(X, y, sample_weight=...)`
+uses the supplied weights regardless of the request. Pipeline takes a typed
+metadata dictionary per call. It raises if that dictionary contains a key
+declined by all steps.
 An alias can be passed on its own. The pinned scikit-learn `Pipeline.score`
 also adds its default `sample_weight=None` to the routing call, so its
 validator raises for an alias-only terminal request. The parity check

@@ -116,6 +116,18 @@ calibration with weighted binary and multiclass targets. The oracle compares
 the restored class order, predictions, probabilities and weighted accuracy.
 See the [string-label schema names](../calibration/family.md#native-model-files).
 
+To compare Pipeline score routing for native numeric and string calibrators:
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+  tests/naive_bayes/calibration/test_typed_score_routing.mojo -o builds/nb-typed-score-routing
+"${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
+  tests/naive_bayes/calibration/typed_score_parity.py builds/nb-typed-score-routing
+```
+
+This runs GaussianNB behind StandardScaler. It checks that the score alias
+survives clone, refit, and fitted and unfitted archives for both label types.
+
 The pre-migration family baseline failed at compilation against current Moxie
 traits, so no passing native or parity baseline is claimed. The implementations
 now return a mutable reference from `fit`, `partial_fit` and `set_params` and

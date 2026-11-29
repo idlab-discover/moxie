@@ -9,7 +9,7 @@ from std.testing import (
 )
 
 from moxie._labels import StringTarget
-from moxie.base import clone
+from moxie.base import NumericClassifierClasses, ProbabilityAvailability, clone
 from moxie.ensemble import RandomForestClassifier, VotingClassifier
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -53,6 +53,9 @@ def test_fit_clone_refit_and_validation() raises:
         X.unsafe_set(i, Float64(i))
         y.unsafe_set(i, Int64(i // 3) + 9007199254740993)
     var model = _model()
+    comptime assert conforms_to(Voting, NumericClassifierClasses)
+    comptime assert conforms_to(Voting, ProbabilityAvailability)
+    assert_false(model.has_predict_proba())
     with assert_raises(contains="NotFittedError"):
         _ = model.classes_()
     with assert_raises(contains="NotFittedError"):
@@ -87,6 +90,8 @@ def test_fit_clone_refit_and_validation() raises:
     with assert_raises(contains="voting must be"):
         _ = model.set_params(params).fit(X, y)
     params.voting = "soft"
+    _ = model.set_params(params)
+    assert_true(model.has_predict_proba())
     params.dropped = params.names.copy()
     with assert_raises(contains="all estimators are dropped"):
         _ = model.set_params(params).fit(X, y)
@@ -124,6 +129,7 @@ def test_string_labels_and_strided_float32() raises:
     var X = storage.view_with_layout(Shape(6, 1), Strides(2, 1), 1)
     var y = StringTarget(["z", "z", "z", "a", "a", "a"])
     var model = StringVoting(["tree"], (Tree32(max_depth=1),), voting="soft")
+    comptime assert not conforms_to(StringVoting, NumericClassifierClasses)
     _ = model.fit(X, y)
     assert_equal(model.get_classes().values(), ["a", "z"])
     assert_equal(model.predict(X).values(), y.values())

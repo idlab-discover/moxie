@@ -14,6 +14,8 @@ from moxie.base import (
     ClassifierClasses,
     ClassifierMixin,
     FitTransformer,
+    NumericClassifierClasses,
+    ProbabilityAvailability,
     ProbabilityPredictor,
     RegressorMixin,
     TransformerMixin,
@@ -400,8 +402,10 @@ struct VotingClassifier[
     string_labels: Bool = False,
 ](
     ClassifierClasses,
+    NumericClassifierClasses where not string_labels,
     Copyable,
     FitTransformer,
+    ProbabilityAvailability,
     ProbabilityPredictor,
     TransformerMixin,
     WeightedSupervisedEstimator,
@@ -410,6 +414,7 @@ struct VotingClassifier[
     """
 
     comptime Input = NDArray[Self.dtype]
+    comptime ClassLabelDType = Self.label_dtype
     comptime Target = StringTarget if Self.string_labels else NDArray[
         Self.label_dtype
     ]
@@ -841,8 +846,11 @@ struct VotingClassifier[
             result.unsafe_set(row, Int64(best))
         return result^
 
+    def has_predict_proba(self) -> Bool:
+        return self._params.voting == "soft"
+
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
-        if self._params.voting != "soft":
+        if not self.has_predict_proba():
             raise Error(
                 "AttributeError: predict_proba is not available for hard voting"
             )

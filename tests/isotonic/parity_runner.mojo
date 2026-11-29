@@ -965,6 +965,20 @@ def run_cases[dtype: DType]() raises:
             compare_table(column_fit[Table], name, expected_fit, context + " selected column List fit")
             compare_table(flat_result[Table], name, expected_query, context + " selected flat List transform")
             compare_table(column_result[Table], name, expected_query, context + " selected column List transform")
+            if weights:
+                ref dense_weights = weights.value()
+                var dense_table = model.fit_transform_table(column, target, sample_weight=dense_weights)
+                compare_table(dense_table, name, expected_fit, context + " borrowed dense weights")
+            if list_weights:
+                ref borrowed = list_weights.value()
+                var flat_weighted = model.fit_transform_table(x, y, sample_weight=borrowed)
+                var column_weighted = model.fit_transform_table(train_rows, y, sample_weight=borrowed)
+                compare_table(flat_weighted, name, expected_fit, context + " borrowed flat List weights")
+                compare_table(column_weighted, name, expected_fit, context + " borrowed column List weights")
+                var flat_selected = model.fit_transform_output(x, y, sample_weight=borrowed)
+                var column_selected = model.fit_transform_output(train_rows, y, sample_weight=borrowed)
+                compare_table(flat_selected[Table], name, expected_fit, context + " borrowed selected flat List weights")
+                compare_table(column_selected[Table], name, expected_fit, context + " borrowed selected column List weights")
         elif kind == "labeled_pipeline":
             var x = vector[dtype](String(fields[1]))
             var y = vector[dtype](String(fields[2]))

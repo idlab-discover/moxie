@@ -1031,6 +1031,25 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         return self.fit_transform_output(_column(X), y, sample_weight=sample_weight)
 
     def fit_transform_output(
+        mut self,
+        X: Self.Vector,
+        y: Self.Vector,
+        *,
+        sample_weight: Self.Vector,
+    ) raises -> Self.TransformOutput:
+        _ = self.fit(X, y, sample_weight=sample_weight)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self,
+        X: List[Self.Vector],
+        y: Self.Vector,
+        *,
+        sample_weight: Self.Vector,
+    ) raises -> Self.TransformOutput:
+        return self.fit_transform_output(_column(X), y, sample_weight=sample_weight)
+
+    def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.TransformOutput:
         """Fit dense samples and transform them using the selected container."""
@@ -1098,6 +1117,16 @@ struct IsotonicRegression[dtype: DType = DType.float64](
 
     def fit_transform_table(
         mut self,
+        X: Self.Input,
+        y: Self.Target,
+        *,
+        sample_weight: Self.SampleWeight,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y, sample_weight=sample_weight)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self,
         X: Self.Vector,
         y: Self.Vector,
         *,
@@ -1109,10 +1138,29 @@ struct IsotonicRegression[dtype: DType = DType.float64](
 
     def fit_transform_table(
         mut self,
+        X: Self.Vector,
+        y: Self.Vector,
+        *,
+        sample_weight: Self.Vector,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y, sample_weight=sample_weight)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self,
         X: List[Self.Vector],
         y: Self.Vector,
         *,
         sample_weight: Optional[Self.Vector] = None,
+    ) raises -> Self.LabeledOutput:
+        return self.fit_transform_table(_column(X), y, sample_weight=sample_weight)
+
+    def fit_transform_table(
+        mut self,
+        X: List[Self.Vector],
+        y: Self.Vector,
+        *,
+        sample_weight: Self.Vector,
     ) raises -> Self.LabeledOutput:
         return self.fit_transform_table(_column(X), y, sample_weight=sample_weight)
 

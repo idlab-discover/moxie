@@ -105,10 +105,10 @@ return `(n,)` in both fitted cases.
 Use `transform_table(X)` or `fit_transform_table(X, y, sample_weight=weights)`
 to return an owned [`ColumnTable`](../compose/named-columns.md). Pass a dense
 NDArray, a flat List, or a one-column nested List. When fitting with Lists, pass
-flat Lists for the required y and optional sample weights. If weights are
-stored in a bare List, pass `weights.copy()` to retain it or `weights^` to
-transfer it into the optional argument. Each result has shape `(n, 1)`,
-preserves the estimator dtype and input row order, and names the column
+flat Lists for the required y and sample weights. Both training output methods
+borrow directly supplied weight vectors and accept an `Optional` of the same
+vector type. Omit weights or pass `None` for equal weights. Each table has shape
+`(n, 1)`, preserves the estimator dtype and input row order, and names the column
 `isotonicregression0`. The explicit table methods give the labeled result a
 static Mojo type. Rows are indexed by position.
 

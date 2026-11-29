@@ -281,8 +281,17 @@ def exercise_output[dtype: DType]() raises:
     with assert_raises(contains="1 feature"):
         _ = model.fit_transform_output(empty_row, y)
     with assert_raises(contains="inconsistent number of sample weights"):
+        _ = model.fit_transform_output(rows, y, sample_weight=empty_query)
+    with assert_raises(contains="inconsistent number of sample weights"):
         _ = model.fit_transform_table(rows, y, sample_weight=empty_query^)
     var list_table = model.transform_table(rows)
+    var weighted_y: List[Scalar[dtype]] = [4, 1, 3]
+    var weighted_expected: List[Scalar[dtype]] = [2, 2, 3]
+    var default_fit = model.fit_transform_output(x, weighted_y, sample_weight=weight_values)
+    assert_true(default_fit.isa[Dense]())
+    assert_equal(default_fit[Dense].shape.tolist(), [3])
+    assert_equal(default_fit[Dense].tolist(), weighted_expected)
+    assert_equal(weight_values, [1, 2, 3])
     _ = model.fit(x, x)
     assert_equal(table.values().tolist(), expected)
     assert_equal(selected[Table].values().tolist(), expected)

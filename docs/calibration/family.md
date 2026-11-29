@@ -167,11 +167,36 @@ The adapter uses the numeric List or NDArray class storage exposed by
 Direct `sample_weight` weights calibration and reaches the final classifier
 through the Pipeline's weighted fit. Its prefix fits without weights.
 
+For independent weights, configure the Pipeline steps before adapting it and
+pass metadata to the calibrator.
+
+```mojo
+var scaler = StandardScaler()
+_ = scaler.set_fit_request(sample_weight="scaling")
+var classifier = GaussianNB()
+_ = classifier.set_fit_request(sample_weight="training")
+var model = CalibratedClassifierCV(
+    adapt_classifier(make_pipeline(scaler^, classifier^)), cv=3,
+)
+_ = model.fit(X, y, metadata={
+    "sample_weight": calibration_weights.copy(),
+    "scaling": scaling_weights.copy(),
+    "training": training_weights.copy(),
+})
+```
+
+The dictionary holds Float64 NDArrays. Calibration slices each requested
+vector to the fold's training rows before converting it to the Pipeline's
+metadata type. The calibrators receive the corresponding held-out rows of
+`sample_weight`. With `ensemble=False`, the final Pipeline refit receives
+the full requested vectors. Steps that request the same key share its vector.
+
 The [Naive Bayes Pipeline parity check](../../tests/naive_bayes/calibration/calibrated_nb_pipeline_parity.py)
-compares weighted ensemble sigmoid calibration with Float64 scaling and GaussianNB,
-and pooled isotonic calibration with Float32 scaling and MultinomialNB. It checks
-classes and predictions exactly and allows absolute probability differences
-of `1e-7` and `2e-6` for solver and scaling rounding.
+compares direct weights, separate aliases in Float64 ensemble folds, and a
+shared weight in Float32 pooled calibration. It also covers pooled isotonic
+calibration with Float32 scaling and MultinomialNB. It checks classes and
+predictions exactly and allows absolute probability differences of `1e-7`
+and `2e-6` for solver and scaling rounding.
 
 `ClassifierCalibrationAdapter(estimator, read_classes, name)` also supports
 custom classifiers with these input and target types and compatible response

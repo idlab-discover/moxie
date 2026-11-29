@@ -21,6 +21,7 @@ from .frozen._frozen import FrozenEstimator
 from .metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
+    FitWeightRouter,
     SampleWeightRequest,
 )
 from .svm._linear import LinearSVC
@@ -70,6 +71,26 @@ trait CalibrationEstimator(BaseEstimator, Copyable, Deinitable):
     def get_fit_request(self) -> Optional[SampleWeightRequest]:
         """Expose a base fit request when the adapter supports routing."""
         return None
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        """Expose the requests of all consumers in the base estimator."""
+        var request = self.get_fit_request()
+        if request:
+            return [request.take()]
+        return []
+
+    def fit_with_routed_weights(
+        mut self, X: Array, y: Array, metadata: Dict[String, Array],
+    ) raises:
+        self.fit(X, y, _resolve_fit_weight(self.get_fit_request(), metadata))
+
+
+def _resolve_fit_weight(
+    request: Optional[SampleWeightRequest], metadata: Dict[String, Array],
+) raises -> Optional[Array]:
+    if request:
+        return request.value().route(metadata)
+    return None
 
 
 comptime MAX_INTEGRAL_LABEL = 9007199254740991
@@ -234,19 +255,46 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                 return SampleWeightRequest()
         return None
 
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        comptime if conforms_to(Self.E, FitWeightRouter) and not conforms_to(
+            Self.E, FrozenEstimatorAPI
+        ):
+            return self._estimator[].get_fit_weight_requests()
+        var request = self.get_fit_request()
+        if request:
+            return [request.take()]
+        return []
+
+    def fit_with_routed_weights(
+        mut self, X: Array, y: Array, metadata: Dict[String, Array],
+    ) raises:
+        comptime if conforms_to(Self.E, FitWeightRouter) and not conforms_to(
+            Self.E, FrozenEstimatorAPI
+        ):
+            self._fit_features(X, y, None, metadata)
+        else:
+            self.fit(X, y, _resolve_fit_weight(self.get_fit_request(), metadata))
+
     def fit(
         mut self, X: Array, y: Array, sample_weight: Optional[Array] = None
+    ) raises:
+        self._fit_features(X, y, sample_weight, {})
+
+    def _fit_features(
+        mut self, X: Array, y: Array, sample_weight: Optional[Array],
+        metadata: Dict[String, Array],
     ) raises:
         comptime if conforms_to(Self.E, FrozenEstimatorAPI):
             check_is_fitted(self._estimator[])
         elif Self.E.Input == _Float32Array:
             var features = _cast_calibration_array[target=DType.float32](X)
-            self._fit(rebind[Self.E.Input](features), y, sample_weight)
+            self._fit(rebind[Self.E.Input](features), y, sample_weight, metadata)
         else:
-            self._fit(rebind[Self.E.Input](X), y, sample_weight)
+            self._fit(rebind[Self.E.Input](X), y, sample_weight, metadata)
 
     def _fit(
-        mut self, X: Self.E.Input, y: Array, sample_weight: Optional[Array]
+        mut self, X: Self.E.Input, y: Array, sample_weight: Optional[Array],
+        metadata: Dict[String, Array],
     ) raises:
         if y.ndim != 1 or y.size == 0:
             raise Error("ValueError: expected a nonempty one-dimensional array")
@@ -257,7 +305,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             var encoding = self._require_string_encoding()
             var labels = encoding[].decode(codes)
             Self._fit_target(
-                estimator, X, rebind[Self.E.Target](labels), sample_weight
+                estimator, X, rebind[Self.E.Target](labels), sample_weight, metadata,
             )
         elif Self._domain.supported:
             var labels: List[Self._domain.Label]
@@ -274,7 +322,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                             raise Error("ValueError: label cannot be represented exactly as Float32")
                     labels.append(label)
             Self._fit_target(
-                estimator, X, rebind[Self.E.Target](labels), sample_weight
+                estimator, X, rebind[Self.E.Target](labels), sample_weight, metadata,
             )
         else:
             var labels: Self._array_target
@@ -290,7 +338,7 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                             raise Error("ValueError: label cannot be represented exactly as Float32")
                     labels[nm.Item(i)] = label
             Self._fit_target(
-                estimator, X, rebind[Self.E.Target](labels), sample_weight
+                estimator, X, rebind[Self.E.Target](labels), sample_weight, metadata,
             )
         self._estimator = ArcPointer(estimator^)
 
@@ -317,7 +365,30 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         features: Self.E.Input,
         y: Self.E.Target,
         sample_weight: Optional[Array],
+        metadata: Dict[String, Array],
     ) raises:
+        comptime if conforms_to(Self.E, FitWeightRouter):
+            if len(metadata) != 0:
+                comptime if Self.E.FitMetadataWeight == Array:
+                    estimator.fit_with_routed_weights(
+                        features, y, rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
+                    )
+                else:
+                    var routed = Dict[String, Self.E.FitMetadataWeight]()
+                    for key in metadata:
+                        ref weight = metadata[key]
+                        comptime if Self.E.FitMetadataWeight == _Float32Array:
+                            routed[key] = rebind_var[Self.E.FitMetadataWeight](
+                                _cast_calibration_array[target=DType.float32](weight)
+                            )
+                        elif Self.E.FitMetadataWeight == List[Float64]:
+                            routed[key] = rebind_var[Self.E.FitMetadataWeight](
+                                Self._list_from_weights(weight)
+                            )
+                        else:
+                            raise Error("ValueError: incompatible routed classifier weight type")
+                    estimator.fit_with_routed_weights(features, y, routed)
+                return
         if not sample_weight:
             _ = estimator.fit(features, y)
             return
@@ -331,15 +402,20 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
                 comptime assert Self.E.SampleWeight == List[Float64], (
                     "Calibration requires Float64 array or list sample weights"
                 )
-                vector(weight)
-                var values = List[Float64](capacity=weight.size)
-                for i in range(weight.size):
-                    values.append(weight.item(i))
+                var values = Self._list_from_weights(weight)
                 _ = estimator.fit(
                     features, y, sample_weight=rebind[Self.E.SampleWeight](values)
                 )
         else:
             raise Error("ValueError: classifier does not support weighted fitting")
+
+    @staticmethod
+    def _list_from_weights(weight: Array) raises -> List[Float64]:
+        vector(weight)
+        var values = List[Float64](capacity=weight.size)
+        for i in range(weight.size):
+            values.append(weight.item(i))
+        return values^
 
     def class_labels(self) raises -> Array:
         check_is_fitted(self._estimator[])

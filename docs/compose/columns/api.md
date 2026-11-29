@@ -179,6 +179,16 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   The final estimator trains on the cross-fitted columns. At prediction
   time, the column transformer uses the encodings learned from all training
   rows. See the [mixed-table pipeline comparison](../../../tests/compose/columns/column_group_pipeline_parity.py).
+- When the table adapter is the final step of a transformer-only pipeline,
+  pass the same `groups_metadata` dictionary to the outer `fit_transform`,
+  `fit_transform_table`, or `fit_transform_output`. Earlier steps must
+  produce a `ColumnTable` whose rows still align with the groups and target.
+  The explicit table method returns a native `ColumnTable` with feature
+  names. The configurable method returns a dense array by default and a
+  native table after `set_output(transform="table")`. These methods return
+  the cross-fitted training values. Subsequent inference uses the encodings
+  learned from all training rows.
+  [Mixed-table projection comparison](../../../tests/compose/columns/column_group_projection_pipeline_parity.py)
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,

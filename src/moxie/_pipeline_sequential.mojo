@@ -220,6 +220,17 @@ trait _OutputTrainingGroupsRouter(_GroupsRoutingPipeline, ConfigurableTransformO
     ) raises -> Self.TransformOutput: ...
 
 
+def _validate_training_groups[P: _GroupsRoutingPipeline, G: Copyable & Deinitable](
+    pipeline: P, metadata: Dict[String, G], method: String,
+) raises:
+    var accepted = Set[String]()
+    var unset = pipeline._resolve_fit_groups[True](metadata, accepted)
+    if len(accepted) != len(metadata):
+        raise Error(t"TypeError: Pipeline.{method} got unexpected metadata keys")
+    if unset:
+        raise Error("UnsetMetadataPassedError: groups was not requested")
+
+
 comptime _RoutesPrefixGroups[P: TransformerMixin, E: SupervisedEstimator] = (
     conforms_to(P, FitTransformGroupsRequestProvider)
     and downcast[P, FitTransformGroupsRequestProvider].Target == E.Target
@@ -3026,6 +3037,14 @@ struct TransformerPipeline[
         or conforms_to(P, MutableTransformCopyRequestProvider) or conforms_to(E, MutableTransformCopyRequestProvider)
     ),
     FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
+    _GroupsRoutingPipeline where conforms_to(E, _GroupsRoutingPipeline)
+        and conforms_to(E.Target, Copyable & Deinitable) and conforms_to(P.Transformed, Deinitable),
+    _TrainingGroupsRoutingPipeline where conforms_to(E, _TrainingGroupsRoutingPipeline)
+        and conforms_to(E.Target, Copyable & Deinitable) and conforms_to(P.Transformed, Deinitable),
+    _LabeledTrainingGroupsRouter where conforms_to(E, _LabeledTrainingGroupsRouter)
+        and conforms_to(E.Target, Copyable & Deinitable) and conforms_to(P.Transformed, Deinitable),
+    _OutputTrainingGroupsRouter where conforms_to(E, _OutputTrainingGroupsRouter)
+        and conforms_to(E.Target, Copyable & Deinitable) and conforms_to(P.Transformed, Deinitable),
     _OptionalFitCopyRouter where _RoutesTrainingCopy[P] or conforms_to(E, _OptionalFitCopyRouter),
     _TrainingProjectionCopyRouter where _RoutesLabeledTrainingCopy[P, E] or _RoutesOutputTrainingCopy[P, E],
     _LabeledTrainingCopyRouter where _RoutesLabeledTrainingCopy[P, E],
@@ -3523,6 +3542,28 @@ struct TransformerPipeline[
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 
+    def _resolve_fit_groups[training: Bool, G: Copyable & Deinitable](
+        self, metadata: Dict[String, G], mut accepted: Set[String],
+    ) raises -> Bool where conforms_to(Self, _GroupsRoutingPipeline):
+        self._validate_names()
+        return self.estimator._resolve_fit_groups[training](metadata, accepted)
+
+    def fit_transform[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, groups_metadata: Dict[String, G],
+    ) raises -> Self.Transformed where conforms_to(Self, _TrainingGroupsRoutingPipeline):
+        """Route row groups to the final training transform."""
+        _validate_training_groups(self, groups_metadata, "fit_transform")
+        return self._fit_transform_with_groups(X, y, groups_metadata)
+
+    def _fit_transform_with_groups[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises -> Self.Transformed where conforms_to(Self, _TrainingGroupsRoutingPipeline):
+        var transformed = _fit_optional_step(self.transformer, X, y)
+        return rebind_var[Self.Transformed](self.estimator._fit_transform_with_groups(
+            rebind[Self.E.Input](transformed), rebind[Optional[Self.E.Target]](y), metadata,
+        ))
+
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed where conforms_to(Self.E, FitTransformer) or conforms_to(
@@ -3776,6 +3817,22 @@ struct TransformerPipeline[
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
+    def fit_transform_output[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, groups_metadata: Dict[String, G],
+    ) raises -> Self.TransformOutput where conforms_to(Self, _OutputTrainingGroupsRouter):
+        """Route row groups to the final training projection."""
+        _validate_training_groups(self, groups_metadata, "fit_transform_output")
+        return self._fit_transform_output_with_groups(X, y, groups_metadata)
+
+    def _fit_transform_output_with_groups[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises -> Self.TransformOutput where conforms_to(Self, _OutputTrainingGroupsRouter):
+        var transformed = _fit_optional_step(self.transformer, X, y)
+        return self.estimator._fit_transform_output_with_groups(
+            rebind[Self.E.Input](transformed), rebind[Optional[Self.E.Target]](y), metadata,
+        )
+
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.TransformOutput where conforms_to(Self.E, ConfigurableTransformOutput):
@@ -3971,6 +4028,22 @@ struct TransformerPipeline[
             )
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
+
+    def fit_transform_table[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, groups_metadata: Dict[String, G],
+    ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledTrainingGroupsRouter):
+        """Route row groups to the final training projection."""
+        _validate_training_groups(self, groups_metadata, "fit_transform_table")
+        return self._fit_transform_table_with_groups(X, y, groups_metadata)
+
+    def _fit_transform_table_with_groups[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledTrainingGroupsRouter):
+        var transformed = _fit_optional_step(self.transformer, X, y)
+        return self.estimator._fit_transform_table_with_groups(
+            rebind[Self.E.Input](transformed), rebind[Optional[Self.E.Target]](y), metadata,
+        )
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

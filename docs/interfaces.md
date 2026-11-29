@@ -231,11 +231,11 @@ as `groups_metadata` during `fit`, `fit_transform`, `fit_transform_table`, and
 `fit_transform_output`. A transformer-final supervised Pipeline also exposes
 its prefix's request to its parent and forwards the resolved groups during
 the training transform. This lets a parent route through nested prefixes
-using the original metadata key. For `fit` and dense `fit_transform`,
-the typed dictionary also reaches training prefixes inside a nested final
-Pipeline. The outermost call validates the supplied keys across those
-consumers before fitting. Nested calls borrow the validated dictionary and
-each provider resolves its own request from it.
+using the original metadata key. All four methods also route the typed
+dictionary to training prefixes inside a nested final Pipeline. The
+outermost call validates the supplied keys across those consumers before
+fitting. Nested calls borrow the validated dictionary and each provider
+resolves its own request from it.
 
 `FitGroupsRequestProvider` exposes the corresponding capability for a terminal
 supervised fit. Its `get_fit_groups_request()` returns one owned

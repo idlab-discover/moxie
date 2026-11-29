@@ -364,11 +364,12 @@ The same keyword works on `fit`, `fit_transform_table`, and
 `fit_transform_output`. The `groups` key also works when the encoder is
 the prefix of a transformer-final supervised Pipeline used before LDA. The
 outer pipeline resolves the key and forwards the groups through the nested
-prefix for cross-fitting. The `fit` and dense `fit_transform` methods
-also forward `groups_metadata` through a nested final Pipeline to that
-pipeline's training prefix. They check the keys across the participating
-steps before fitting. Later inference uses the encoder fitted on all rows
-and needs no groups.
+prefix for cross-fitting. All four methods also forward `groups_metadata`
+through a nested final Pipeline to that pipeline's training prefix. Use
+`fit_transform_table` for a native labeled table or `fit_transform_output`
+to honor the container selected by `set_output`. The outer pipeline checks
+the keys across participating steps before fitting. Later inference uses
+the encoder fitted on all rows and needs no groups.
 
 ## Native model persistence
 

@@ -3,8 +3,7 @@
 The reference is local scikit-learn
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. Public imports come from the single
 namespace assembled by Moxie's root `DEPENDENCIES.json` and `tools/family.py`.
-The family and engine export manifests name each module's owner; importing a
-reserved declaration does not mean its algorithm is implemented.
+The family and engine export manifests name each module's owner.
 
 | Public API | Implemented modes and native adaptations |
 | --- | --- |
@@ -19,16 +18,15 @@ reserved declaration does not mean its algorithm is implemented.
 | SparseCoder, sparse_encode | [Threshold, Lasso CD, OMP, LARS and Lasso LARS coding](sparse_coding.md) |
 | DictionaryLearning, dict_learning | [Batch dense dictionary factorization](dictionary.md) |
 | MiniBatchDictionaryLearning, dict_learning_online | [Online dense dictionary factorization and partial fit](online_dictionary.md) |
-| SparsePCA, MiniBatchSparsePCA | Raising declarations; dense SparsePCA fitting remains unfinished |
+| SparsePCA, MiniBatchSparsePCA | [Dense sparse loadings, ridge projection and reconstruction](sparse_pca.md) |
 
 The family also exports randomized_svd from its shared SVD engine and typed
 parameter/result records for implemented estimators. Capability traits remain
 in `_base`; numerical storage and generic estimator contracts remain external
 foundation-owned dependencies.
 
-Implemented estimators use typed NuMojo inputs and parameter records, not the
-historical opaque APIValue declarations. Fit and set_params mutate in place;
-learned array fields are generally Optional owned arrays. See each guide for
+Estimators use typed NuMojo inputs and parameter records. Fit and set_params
+mutate in place. Estimators own their learned array fields. See each guide for
 exact dtypes, defaults, validation, clone and unsupported settings. Python
 reflection, metadata routing and pandas output are not implemented.
 
@@ -36,8 +34,7 @@ Every implemented estimator declares the shared `FeatureNamesOut` and
 `InputFeatureCount` traits (`moxie._feature_metadata`), so it works as a
 `moxie.pipeline` `Pipeline` transformer and as a `FeatureUnion`/`make_union`
 branch, with sklearn's `<step>__<name>` output names and `n_features_in_()`
-delegation; `get_n_features_in()` raises an `AttributeError`-prefixed error
-before fit, like sklearn's absent attribute. Call
+delegation; `get_n_features_in()` raises before fit. Call
 `moxie.model_selection.cross_val_score(estimator, X)` to use the default score
 on PCA, FactorAnalysis or LatentDirichletAllocation. Search uses a typed adapter.
 `tests/test_composition.mojo` covers PCA regression/classification
@@ -56,10 +53,8 @@ assembled dependency directory, and `-I tests/support`. Set
 `python tests/unsupervised_cv/parity.py`. The checks cover default, integer
 and explicit folds, the estimator's own score, and fitted-state isolation.
 
-The remaining `_api.mojo` declarations retain recorded reference signatures and
-raise descriptive NotImplementedError messages. Historical scaffold locks and
-the historical `provenance/algorithms/lda` diagnostic child are preserved as provenance;
-the current LDA implementation is the root `_lda.mojo` family module.
+The historical scaffold locks and the original LDA diagnostic child are under
+`provenance/`. The current LDA implementation lives in the family module `_lda.mojo`.
 
 Use `pixi run test` for package compilation, native contracts, examples and two
 isolated consumers. Use `pixi run parity` for differential checks. Current tested

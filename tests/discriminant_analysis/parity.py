@@ -530,6 +530,48 @@ def check_training_metadata(output):
                 mean = np.asarray(results['mean', dtype.__name__, int(copy)]).ravel()
                 np.testing.assert_allclose(mean, weighted.mean_, atol=1e-12, rtol=1e-12)
     print('PASS: pinned sklearn joint fit weights and copy flags, 12 projections and 4 scaler means')
+    check_pipeline_prefix_training_metadata(output, frozen)
+
+
+def check_pipeline_prefix_training_metadata(output, frozen):
+    """Check a routed supervised pipeline used as the first transformation."""
+    results = defaultdict(list)
+    for line in output.splitlines():
+        kind, _, record = line.partition(' ')
+        if kind in ('prefix_mean', 'prefix_projection'):
+            dtype, *values = record.split()
+            results[kind, dtype].append([float(value) for value in values])
+    assert set(results) == {
+        (kind, dtype) for kind in ('prefix_mean', 'prefix_projection')
+        for dtype in ('float32', 'float64')
+    }
+    scaler = ORACLE['data'].StandardScaler
+    pipeline = ORACLE['pipeline'].make_pipeline
+    with config_context(enable_metadata_routing=True):
+        for dtype, tolerance in ((np.float32, 2e-6), (np.float64, 1e-10)):
+            train, prefit = np.split(composition_features(90).astype(dtype), 2)
+            y = np.arange(len(train)) % 3
+            weights = (1 + np.arange(len(train)) % 7).astype(dtype)
+            center = scaler(with_std=False).fit(prefit).set_transform_request(copy='prefix_copy')
+            weighted = scaler().set_fit_request(sample_weight='prefix_weight')
+            prefix = pipeline(frozen(center), pipeline(weighted, DA.LinearDiscriminantAnalysis(n_components=2)))
+            last = DA.LinearDiscriminantAnalysis(n_components=1).set_output(transform='pandas')
+            pipe = pipeline(prefix, last)
+            expected = pipe.fit_transform(train.copy(), y, prefix_weight=weights, prefix_copy=False)
+            assert expected.columns.tolist() == ['lineardiscriminantanalysis0']
+            reference = expected.to_numpy().ravel()
+            actual = np.asarray(results['prefix_projection', dtype.__name__])
+            assert actual.shape == (len(train), 5)
+            # Independent SVD implementations may choose opposite component signs.
+            for values in actual.T:
+                if np.dot(values, reference) < 0:
+                    values = -values
+                np.testing.assert_allclose(
+                    values, reference, rtol=0, atol=tolerance * np.max(np.abs(reference)),
+                )
+            mean = np.asarray(results['prefix_mean', dtype.__name__]).ravel()
+            np.testing.assert_allclose(mean, weighted.mean_, atol=1e-12, rtol=1e-12)
+    print('PASS: pinned sklearn weighted LDA pipeline prefix, 10 projections and 2 scaler means')
 
 
 def check_union_lda_training(output, pls, frozen):

@@ -433,6 +433,13 @@ comptime _RoutesFitWeights[P: TransformerMixin, E: SupervisedEstimator] = (
     _RoutesPrefixFitWeight[P] or _RoutesFinalFitWeight[E]
     or conforms_to(E, _FitWeightRoutingPipeline) or conforms_to(E, FitWeightRouter)
 )
+comptime _RoutesFitTransformWeights[P: TransformerMixin, E: SupervisedEstimator] = (
+    conforms_to(E, _FitTransformWeightRoutingPipeline)
+    or (_RoutesPrefixFitWeight[P]
+        and not conforms_to(E, WeightedSupervisedEstimator)
+        and not conforms_to(E, _FitWeightRoutingPipeline))
+    or (conforms_to(E, TransformerMixin) and _RoutesFinalFitWeight[E])
+)
 comptime _PrefixFitWeight[P: TransformerMixin] = (
     P.FitMetadataWeight if conforms_to(P, FitTransformWeightRouter) else (
         P.FitTransformWeight if conforms_to(P, WeightedFitTransformer) else (
@@ -613,17 +620,13 @@ struct Pipeline[
   FitWeightRouter where _RoutesFitWeights[P, E] and conforms_to(
       _PipelineFitMetadataWeight[P, E], Copyable & Deinitable
   ),
-  _FitTransformWeightRoutingPipeline where (
-      conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin)
-  ) and (
-      conforms_to(E, _FitTransformWeightRoutingPipeline)
-      or (_RoutesPrefixFitWeight[P]
-          and not conforms_to(E, WeightedSupervisedEstimator)
-          and not conforms_to(E, _FitWeightRoutingPipeline))
-      or (conforms_to(E, TransformerMixin & WeightedSupervisedEstimator) and (
-          conforms_to(E, FitScoreMetadataRequestProvider) or conforms_to(E, FitMetadataRequestProvider)
-      ))
-  ),
+  _FitTransformWeightRoutingPipeline where _RoutesFitTransformWeights[P, E]
+      and (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin)),
+  FitTransformWeightRouter where _RoutesFitTransformWeights[P, E] and _RoutesFitWeights[P, E]
+      and (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin)),
+  _TrainingCopyWeightRouter where _RoutesFitTransformWeights[P, E] and _RoutesFitWeights[P, E]
+      and (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
+      and (_RoutesTrainingCopy[P] or _RoutesTrainingCopy[E]),
   _LabeledFitTransformWeightRoutingPipeline where conforms_to(E, LabeledTransformer) and (
       conforms_to(E, _LabeledFitTransformWeightRoutingPipeline)
       or (_RoutesPrefixFitWeight[P]
@@ -1518,6 +1521,29 @@ struct Pipeline[
                 return self._fit_transform_final(final_input, y)
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def fit_transform_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises -> Self.Transformed where conforms_to(Self, FitTransformWeightRouter):
+        """Use this pipeline's fit requests from a parent-validated dictionary."""
+        var copy_index = 0
+        return self._fit_transform_with_copy_and_weights(
+            X, y, metadata, List[Optional[Bool]](), copy_index,
+        )
+
+    def _fit_transform_with_copy_and_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.Transformed where conforms_to(Self, FitTransformWeightRouter):
+        if not y:
+            raise Error("ValueError: supervised pipeline fit_transform requires y")
+        var used = Set[String]()
+        var keys = List[Optional[String]]()
+        if self._resolve_fit_weights(metadata, used, keys):
+            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        return self._fit_transform_with_training_metadata(
+            X, y, metadata, keys, 0, copy_requests, copy_index,
+        )
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,

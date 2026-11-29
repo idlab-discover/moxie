@@ -7,7 +7,7 @@ import sys
 import numpy as np
 from sklearn import config_context
 from sklearn.base import clone, is_clusterer
-from sklearn.cluster import DBSCAN, KMeans, MiniBatchKMeans
+from sklearn.cluster import BisectingKMeans, DBSCAN, KMeans, MiniBatchKMeans
 from sklearn.frozen import FrozenEstimator
 from sklearn.neighbors import KernelDensity, LocalOutlierFactor
 from sklearn.pipeline import Pipeline, make_pipeline
@@ -29,6 +29,7 @@ def main():
         StandardScaler: "sklearn/preprocessing/_data.py",
         DBSCAN: "sklearn/cluster/_dbscan.py",
         KMeans: "sklearn/cluster/_kmeans.py",
+        BisectingKMeans: "sklearn/cluster/_bisect_k_means.py",
         FrozenEstimator: "sklearn/frozen/_frozen.py",
         is_clusterer: "sklearn/base.py",
         _metadata_requests: "sklearn/utils/_metadata_requests.py",
@@ -40,6 +41,7 @@ def main():
         "terminal_dbscan_f32", "terminal_dbscan_f64",
         "weighted_kmeans_f32", "weighted_kmeans_f64",
         "weighted_minibatch_f32", "weighted_minibatch_f64",
+        "weighted_bisecting_f32", "weighted_bisecting_f64",
     }
     if not args.cluster_only:
         sources.update({
@@ -149,6 +151,7 @@ def main():
         for name, clusterer, params in (
             ("kmeans", KMeans, {}),
             ("minibatch", MiniBatchKMeans, {"max_iter": 10, "random_state": 42}),
+            ("bisecting", BisectingKMeans, {"init": "random", "random_state": 42}),
         ):
             for dtype, suffix, atol in [(np.float32, "f32", 2e-6), (np.float64, "f64", 1e-12)]:
                 train = X.astype(dtype)
@@ -156,7 +159,7 @@ def main():
                 weights[:] = 1
                 weights[8] = 30
                 centers = np.array([[-1, -1], [1, 1]], dtype=dtype)
-                final = clusterer(2, init=centers, n_init=1, **params)
+                final = clusterer(2, n_init=1, **({"init": centers} | params))
                 final.set_fit_request(sample_weight=True)
                 direct = Pipeline([("passthrough", "passthrough"), ("cluster", final)])
                 native = actual[f"weighted_{name}_{suffix}"]

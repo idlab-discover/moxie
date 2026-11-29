@@ -159,9 +159,9 @@ state without using the weight.
 A final estimator can implement `FitPredictWeightRequestProvider` to accept
 weights in `fit_predict` using the same request exposed by
 `FitMetadataRequestProvider`. The pipeline calls the weighted overload when
-that request resolves to a supplied value. DBSCAN, KMeans, and MiniBatchKMeans
-implement this capability and also accept routed weights in `fit` through
-`WeightedUnsupervisedEstimator`.
+that request resolves to a supplied value. DBSCAN, KMeans, MiniBatchKMeans,
+and BisectingKMeans implement this capability and also accept routed weights
+in `fit` through `WeightedUnsupervisedEstimator`.
 
 `PartialFitMetadataRequestProvider.get_partial_fit_request()` returns an owned
 `SampleWeightRequest` for incremental updates. Parents can resolve it with

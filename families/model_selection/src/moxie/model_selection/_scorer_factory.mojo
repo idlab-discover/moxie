@@ -1,5 +1,6 @@
-"""Construct single-metric scorers for the native evaluation contract."""
+"""Construct and validate scorers for the native evaluation contract."""
 
+from std.collections import Set
 from std.iter import downcast
 
 from moxie.base import (
@@ -135,3 +136,92 @@ def check_scoring[
     """Return a supplied scorer with a matching estimator type."""
     comptime assert E == S.Estimator, "Scorer must match the estimator"
     return scoring^
+
+
+struct MultiMetricScorer[S: TypedScorer & Copyable](Copyable):
+    """An ordered group of scorers sharing one typed evaluation contract."""
+
+    var _names: List[String]
+    var _scorers: List[Self.S]
+
+    def __init__(
+        out self, var names: List[String], var scorers: List[Self.S]
+    ) raises:
+        if len(names) == 0 or len(names) != len(scorers):
+            raise Error("ValueError: scorers and metric names must be nonempty and aligned")
+        var seen = Set[String]()
+        for name in names:
+            if name.byte_length() == 0:
+                raise Error("ValueError: metric names must be nonempty")
+            if name in seen:
+                raise Error("ValueError: duplicate metric name")
+            seen.add(name.copy())
+        self._names = names^
+        self._scorers = scorers^
+
+    def metric_names(self) -> List[String]:
+        """Return the names in scorer order for cross-validation or search."""
+        return self._names.copy()
+
+    def scorers(self) -> List[Self.S]:
+        """Return the typed scorers in metric-name order."""
+        return self._scorers.copy()
+
+    def score(
+        self,
+        estimator: Self.S.Estimator,
+        X: Self.S.Input,
+        y: Self.S.Target,
+        metadata: Self.S.Metadata,
+    ) raises -> Dict[String, Float64]:
+        """Evaluate each scorer on the fitted estimator, raising on error."""
+        var scores = Dict[String, Float64]()
+        for index in range(len(self._scorers)):
+            scores[self._names[index].copy()] = self._scorers[index].score(
+                estimator, X, y, metadata
+            )
+        return scores^
+
+
+def check_scoring[
+    E: Predictor & Deinitable, weight_dtype: DType = DType.float64
+](
+    estimator: E,
+    scoring: List[String],
+) raises -> MultiMetricScorer[ClassificationScorer[E, weight_dtype]]:
+    """Resolve a nonempty list of distinct registry names in order."""
+    var scorers = List[ClassificationScorer[E, weight_dtype]]()
+    for name in scoring:
+        scorers.append(get_scorer[E, weight_dtype](name))
+    return MultiMetricScorer(scoring.copy(), scorers^)
+
+
+def check_scoring[
+    E: Predictor & Deinitable, weight_dtype: DType = DType.float64
+](
+    estimator: E,
+    scoring: Dict[String, String],
+) raises -> MultiMetricScorer[ClassificationScorer[E, weight_dtype]]:
+    """Resolve aliased registry names in mapping iteration order."""
+    var names = List[String]()
+    var scorers = List[ClassificationScorer[E, weight_dtype]]()
+    for entry in scoring.items():
+        names.append(entry.key.copy())
+        scorers.append(get_scorer[E, weight_dtype](entry.value))
+    return MultiMetricScorer(names^, scorers^)
+
+
+def check_scoring[
+    E: BaseEstimator, S: TypedScorer & Copyable
+](
+    estimator: E,
+    scoring: Dict[String, S],
+) raises -> MultiMetricScorer[S]:
+    """Check a mapping of names to scorers of a single concrete Mojo type."""
+    comptime assert E == S.Estimator, "Scorer must match the estimator"
+    var names = List[String]()
+    var scorers = List[S]()
+    for entry in scoring.items():
+        names.append(entry.key.copy())
+        scorers.append(entry.value.copy())
+    return MultiMetricScorer(names^, scorers^)

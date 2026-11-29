@@ -1811,6 +1811,7 @@
             "get_scorer": "moxie.model_selection._classification_scoring",
             "get_scorer_names": "moxie.model_selection._classification_scoring",
             "MetricScorer": "moxie.model_selection._scorer_factory",
+            "MultiMetricScorer": "moxie.model_selection._scorer_factory",
             "check_scoring": "moxie.model_selection._scorer_factory",
             "make_scorer": "moxie.model_selection._scorer_factory"
           },

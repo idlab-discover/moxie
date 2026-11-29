@@ -102,12 +102,18 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `metric_params={"w": weights, "centered": False}`. The keyword defaults
   to `True` and is available in `get_params` and `set_params`. As in the
   pinned pairwise backend, uncentered correlation requires explicit weights.
-  The fit raises `ValueError` for zero weighted variance in centered mode
-  or a zero weighted norm in uncentered mode. Linkage with more than one
+  Zero weighted variance in centered mode or a zero weighted norm in
+  uncentered mode makes an off-diagonal distance undefined. With one
+  effective job the zero diagonal still supplies a defined core for
+  `min_samples=1`. Prim uses the larger of the two core distances for
+  undefined pairs. The fit raises `ValueError` if a row has fewer than
+  `min_samples` defined distances. Linkage with more than one
   effective job evaluates both pair orientations, matching SciPy's sliced
   queries. The second operand receives the weights in each orientation,
   which can change DBSCAN* cluster IDs at reachability ties. Single-job
-  linkage and medoid selection mirror the upper triangle.
+  linkage and medoid selection mirror the upper triangle. Sliced linkage
+  evaluates self-distances, so rows with zero weighted norm also have an
+  undefined diagonal.
 - For weighted `"dice"`, `"jaccard"`, `"rogerstanimoto"`, `"russellrao"`,
   `"sokalsneath"`, and `"yule"`, pass
   `metric_params=Metric[DType.float64](name, w=weights)` with the matching metric
@@ -243,6 +249,9 @@ norm. Large-offset weighted cases check centers and membership strengths
 across both input dtypes, layouts, and brute dispatch paths. Lifecycle tests
 change the centering option, clone it, and verify that a failed refit
 preserves learned labels.
+Degenerate weighted correlation cases verify serial fitting with a defined
+core, including labels, centers, strengths and exact DBSCAN* cuts. They also
+check rejection when serial or sliced evaluation leaves a core undefined.
 Weighted Boolean cases cover signed features, zero and reversed-stride
 weights, medoids, serial and sliced pairwise calls, and invalid weights
 and backend selections.

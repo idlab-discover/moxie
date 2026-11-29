@@ -11,6 +11,7 @@ from moxie.metadata_routing import (
     SampleWeightUpdate,
 )
 from moxie.warnings import FitWarning
+from moxie._feature_metadata import InputFeatureCount
 from moxie.utils.validation import check_is_fitted
 from moxie.svm._contracts import Dense, LinearModel, LinearOptions, validate_matrix, validate_vector
 from moxie.svm._contracts import _check_feature_names, _check_feature_names_width
@@ -222,6 +223,7 @@ struct LinearSVCParams[Label: Copyable & Comparable & Deinitable = Float64](Copy
 
 struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
     SupportVectorClassifier, ClassifierClasses, Copyable,
+    InputFeatureCount,
     FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
     NumericClassifierClasses where Label == Float64 or Label == Float32
         or Label == Int64 or Label == Int,
@@ -333,6 +335,11 @@ struct LinearSVC[Label: Copyable & Comparable & Deinitable = Float64](
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.n_features_in_ > 0
+
+    def get_n_features_in(self) raises -> Int:
+        if not self.__sklearn_is_fitted__():
+            raise Error("AttributeError: LinearSVC has no n_features_in_ before fit")
+        return self.n_features_in_
 
     def get_classes(self) raises -> Self.Target:
         """Return a copy of the fitted classes in prediction order."""

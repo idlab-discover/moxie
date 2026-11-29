@@ -4,6 +4,7 @@ import numojo as nm
 from numax.core.libm import log
 from moxie.compose._table import ColumnTable
 from moxie.base import ClassifierClasses, NumericClassifierClasses, WeightedSupervisedEstimator
+from moxie._feature_metadata import InputFeatureCount
 from moxie.utils.validation import check_is_fitted
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (
@@ -44,6 +45,7 @@ struct SVCParams[Label: Copyable & Comparable & Deinitable = Float64](Copyable, 
 
 struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
     ProbabilisticSVC, ClassifierClasses, Copyable, PairwiseInput,
+    InputFeatureCount,
     FitScoreMetadataRequestProvider, WeightedSupervisedEstimator,
     NumericClassifierClasses where Label == Float64 or Label == Float32
         or Label == Int64 or Label == Int,
@@ -139,6 +141,11 @@ struct SVC[Label: Copyable & Comparable & Deinitable = Float64](
         self.class_weight_ = nm.zeros[DType.float64](nm.Shape(0))
         self.probA_ = nm.zeros[DType.float64](nm.Shape(0))
         self.probB_ = nm.zeros[DType.float64](nm.Shape(0))
+
+    def get_n_features_in(self) raises -> Int:
+        if not self.__sklearn_is_fitted__():
+            raise Error("AttributeError: SVC has no n_features_in_ before fit")
+        return self.n_features_in_
 
     def get_classes(self) raises -> Self.Target:
         """Return a copy of the fitted classes in prediction order."""

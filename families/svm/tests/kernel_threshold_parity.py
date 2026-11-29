@@ -6,7 +6,7 @@ import subprocess
 
 import numpy as np
 from sklearn.model_selection import FixedThresholdClassifier, _classification_threshold
-from sklearn.svm import NuSVC, SVC, _base, _classes
+from sklearn.svm import LinearSVC, NuSVC, SVC, _base, _classes
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT.parents[2] / "scikit-learn"
@@ -27,7 +27,7 @@ def main():
     y = np.repeat([-3, 7], 4)
     truth = np.array([-3, -3, -3, 7, 7])
     weights = np.array([1, 3, 2, 5, 1])
-    names = {"svc", "nu-svc"}
+    names = {"svc", "nu-svc", "linear-svc"}
     output = subprocess.check_output([ROOT / "builds/test_kernel_threshold"], text=True)
     actual = {}
     for line in output.splitlines():
@@ -50,11 +50,18 @@ def main():
         prediction = model.predict(query)
         assert np.any(prediction != model.estimator_.predict(query)), name
         np.testing.assert_array_equal(actual[f"{name}-classes"], model.classes_)
+        assert actual[f"{name}-features"] == model.n_features_in_
         np.testing.assert_array_equal(actual[f"{name}-labels"], prediction)
         np.testing.assert_allclose(
             actual[f"{name}-score"], model.score(query, truth, sample_weight=weights),
             rtol=0, atol=1e-15,
         )
+
+    wider = np.column_stack((X, np.zeros(X.shape[0])))
+    svc_threshold = cases[0][1].fit(wider, y)
+    assert actual["svc-refit-features"] == svc_threshold.n_features_in_
+    linear_threshold = FixedThresholdClassifier(LinearSVC(dual=False, random_state=0))
+    assert actual["linear-svc-features"] == linear_threshold.fit(wider, y).n_features_in_
 
     svc = SVC(kernel="linear")
     assert actual["svc-proba-default"] == hasattr(svc, "predict_proba")
@@ -71,7 +78,7 @@ def main():
     assert actual["nu-svc-proba-enabled-after-fit"] == hasattr(nu_svc, "predict_proba")
     nu_svc.set_params(probability=False)
     assert actual["nu-svc-proba-disabled-after-fit"] == hasattr(nu_svc, "predict_proba")
-    print("PASS pinned sklearn fixed-threshold and probability availability parity for SVC and NuSVC")
+    print("PASS pinned sklearn fixed-threshold, feature-count and probability availability parity")
 
 
 if __name__ == "__main__":

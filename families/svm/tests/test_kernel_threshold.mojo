@@ -1,10 +1,11 @@
 """Fixed thresholds for dense SVC and NuSVC with native numeric labels."""
 
 from moxie.base import NumericClassifierClasses, clone
+from moxie._feature_metadata import InputFeatureCount
 from moxie.calibration import adapt_classifier
 from moxie.frozen import FrozenEstimator
 from moxie.model_selection import FixedThresholdClassifier
-from moxie.svm import NuSVC, Probability, ProbabilisticSVC, SVC
+from moxie.svm import LinearSVC, NuSVC, Probability, ProbabilisticSVC, SVC
 from numojo import Item, NDArray, Shape
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
@@ -34,6 +35,9 @@ def main() raises:
     comptime assert NuSVC[Int64].ClassLabelDType == DType.int64
     comptime assert not conforms_to(SVC[String], NumericClassifierClasses)
     comptime assert not conforms_to(NuSVC[String], NumericClassifierClasses)
+    comptime assert conforms_to(SVC[String], InputFeatureCount)
+    comptime assert conforms_to(NuSVC[String], InputFeatureCount)
+    comptime assert conforms_to(LinearSVC[String], InputFeatureCount)
 
     var X = column([-4.0, -3.0, -2.0, -0.25, 0.25, 2.0, 3.0, 4.0])
     var query = column([-3.0, -1.0, 0.0, 1.0, 3.0])
@@ -45,6 +49,8 @@ def main() raises:
     var labels: List[Float64] = [-3, -3, -3, -3, 7, 7, 7, 7]
     var truth: List[Float64] = [-3, -3, -3, 7, 7]
     var fitted = SVC(kernel="linear")
+    with assert_raises(contains="AttributeError"):
+        _ = fitted.get_n_features_in()
     check_probability(fitted, "svc-proba-default", False)
     _ = fitted.set_params(probability=Probability(False))
     check_probability(fitted, "svc-proba-explicit-false", False)
@@ -64,9 +70,13 @@ def main() raises:
     )
     with assert_raises(contains="NotFittedError"):
         _ = svc.predict(query)
+    with assert_raises(contains="NotFittedError"):
+        _ = svc.get_n_features_in()
     _ = svc.fit(X, labels)
     assert_false(svc.estimator.__sklearn_is_fitted__())
     assert_false(clone(svc).__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = clone(svc).get_n_features_in()
     var classes = svc.classes_()
     assert_equal(classes, [-3.0, 7.0])
     classes[0] = 100.0
@@ -74,9 +84,20 @@ def main() raises:
     print("svc-classes", svc.classes_())
     print("svc-labels", svc.predict(query))
     print("svc-score", svc.score(query, truth, weights.copy()))
+    print("svc-features", svc.get_n_features_in())
     _ = svc.set_params(response_method="auto")
     with assert_raises(contains="predict_proba"):
         _ = svc.predict(query)
+    _ = svc.set_params(response_method="decision_function")
+    var wider = Dense(Shape(X.shape[0], 2))
+    for i in range(X.shape[0]):
+        wider[Item(i, 0)] = X[Item(i, 0)]
+        wider[Item(i, 1)] = 0.0
+    with assert_raises(contains="ValueError"):
+        _ = svc.fit(wider, List[Float64]())
+    assert_equal(svc.get_n_features_in(), 1)
+    _ = svc.fit(wider, labels)
+    print("svc-refit-features", svc.get_n_features_in())
 
     var nu_labels: List[Int] = [-3, -3, -3, -3, 7, 7, 7, 7]
     var nu_truth: List[Int] = [-3, -3, -3, 7, 7]
@@ -93,6 +114,11 @@ def main() raises:
     print("nu-svc-classes", nu_svc.classes_())
     print("nu-svc-labels", nu_svc.predict(query))
     print("nu-svc-score", nu_svc.score(query, nu_truth, weights^))
+    print("nu-svc-features", nu_svc.get_n_features_in())
+
+    var linear = FixedThresholdClassifier(LinearSVC(dual=False, random_state=0))
+    _ = linear.fit(wider, labels)
+    print("linear-svc-features", linear.get_n_features_in())
 
     var calibrated = NuSVC[Int](kernel="linear", probability=True, random_state=23)
     _ = calibrated.fit(X, nu_labels)

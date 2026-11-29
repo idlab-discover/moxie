@@ -6,7 +6,7 @@ from std.collections import Set
 from std.io import FileHandle
 
 from moxie.feature_extraction._iso8859 import iso8859_extensions
-from moxie.feature_extraction._gbk import chinese_byte_tables
+from moxie.feature_extraction._gbk import GB18030_BMP_RANGES, chinese_byte_tables
 from moxie.feature_extraction._shift_jis import japanese_byte_tables
 from moxie.feature_extraction._stop_words import ENGLISH_STOP_WORDS
 from moxie.feature_extraction._unicode_data import (
@@ -1592,24 +1592,43 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         var japanese = japanese_byte_tables(codec)
         if japanese:
             var tables = japanese.value()
-            return _decode_double_byte[True](
+            return _decode_multibyte[True](
                 bytes, encoding, errors, tables[1], single_bytes=tables[0],
             )
         var chinese = chinese_byte_tables(codec)
         if chinese:
             var tables = chinese.value()
-            return _decode_double_byte[False](
+            return _decode_multibyte[False](
                 bytes, encoding, errors, tables[0], first_lead=tables[1], first_trail=tables[2],
+                gb18030=tables[3],
             )
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
             " UTF-16, UTF-32, ASCII, ISO-8859 parts 1–11 and 13–16,"
-            " Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK and GB2312"
+            " Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK, GB2312 and GB18030"
         )
     return _decode_utf8(bytes, encoding, errors, ascii_only)
 
 
-def _decode_double_byte[japanese: Bool](
+def _decode_gb18030_scalar(first: Int, second: Int, third: Int, fourth: Int) -> Int:
+    if not (0x81 <= first <= 0xFE and 0x81 <= third <= 0xFE and 0x30 <= fourth <= 0x39):
+        return -1
+    var pointer = (
+        ((first - 0x81) * 10 + second - 0x30) * 1260
+        + (third - 0x81) * 10 + fourth - 0x30
+    )
+    if pointer < 39420:
+        var ranges = GB18030_BMP_RANGES.as_bytes()
+        var index = 2 * _find_pair(GB18030_BMP_RANGES, pointer)
+        return _read_codepoint(ranges, index + 1) + pointer - _read_codepoint(ranges, index)
+    if pointer >= 189000:
+        var scalar = 0x10000 + pointer - 189000
+        if scalar <= 0x10FFFF:
+            return scalar
+    return -1
+
+
+def _decode_multibyte[japanese: Bool](
     bytes: Span[UInt8, _],
     encoding: String,
     errors: String,
@@ -1618,6 +1637,7 @@ def _decode_double_byte[japanese: Bool](
     single_bytes: StaticString = "",
     first_lead: Int = 0x81,
     first_trail: Int = 0x40,
+    gb18030: Bool = False,
 ) raises -> String:
     var singles = single_bytes.as_bytes()
     var pairs = byte_pairs.as_bytes()
@@ -1631,11 +1651,13 @@ def _decode_double_byte[japanese: Bool](
         var codepoint: Int
         comptime if japanese:
             codepoint = _read_codepoint[4](singles, first)
+            if codepoint == 0xFFFF:
+                codepoint = -1
         else:
             codepoint = first if first < 0x80 else 0xFFFE
         var width = 1
         if codepoint == 0xFFFE:
-            codepoint = 0xFFFF
+            codepoint = -1
             if offset + 1 < len(bytes):
                 var trail = Int(bytes[offset + 1])
                 var row = first - first_lead
@@ -1644,11 +1666,22 @@ def _decode_double_byte[japanese: Bool](
                     if first >= 0xE0:
                         row -= 0xE0 - 0xA0
                 if 0 <= row < row_count and first_trail <= trail <= last_trail:
-                    codepoint = _read_codepoint[4](pairs, row * row_width + trail - first_trail)
-                    if codepoint != 0xFFFF:
+                    var scalar = _read_codepoint[4](pairs, row * row_width + trail - first_trail)
+                    if scalar != 0xFFFF:
+                        codepoint = scalar
                         width = 2
-        if codepoint == 0xFFFF:
-            # Recover from an invalid pair by retrying its second byte as a new character.
+                elif gb18030 and 0x30 <= trail <= 0x39:
+                    # CPython checks the available length before validating the four bytes.
+                    if len(bytes) - offset < 4:
+                        width = len(bytes) - offset
+                    else:
+                        codepoint = _decode_gb18030_scalar(
+                            first, trail, Int(bytes[offset + 2]), Int(bytes[offset + 3]),
+                        )
+                        if codepoint >= 0:
+                            width = 4
+        if codepoint < 0:
+            # Retry after one invalid byte, or consume the whole incomplete suffix.
             if errors == "strict":
                 raise Error(t"UnicodeDecodeError: invalid {encoding} at byte {offset}")
             if errors == "replace":

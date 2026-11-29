@@ -121,7 +121,7 @@ UTF-32 (`"utf-32"` or `"utf32"`),
 explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
 explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
 ASCII (`"ascii"` or `"us-ascii"`), ISO-8859 parts 1–11 and 13–16,
-Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK and GB2312.
+Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK, GB2312 and GB18030.
 ISO-8859 names include `"iso8859-7"`, `"iso-8859-7"` and CPython 3.14.7 aliases
 such as `"greek"`, `"thai"` and `"latin-1"` for ISO-8859-1. Each Windows code page
 accepts three name forms, such as `"cp1250"`, `"windows-1250"` or `"1250"`.
@@ -129,8 +129,9 @@ Shift_JIS accepts CPython aliases such as `"sjis"`. Windows CP932 accepts
 aliases such as `"ms932"` and `"windows-31j"`, and preserves the Windows-specific
 character mappings.
 GBK accepts aliases such as `"cp936"` and `"ms936"`. GB2312 accepts aliases
-such as `"euc-cn"` and `"chinese"`. Each codec preserves its own mappings
-for punctuation and extension characters.
+such as `"euc-cn"` and `"chinese"`. GB18030 also accepts `"gb18030-2000"`
+and decodes four-byte sequences, including supplementary characters, using
+the CPython 3.14.7 mappings.
 These names are case-insensitive and accept underscores in place of hyphens.
 UTF-8-SIG strips one leading byte-order mark per document. UTF-16 and UTF-32
 use and strip one leading byte-order mark if present. They use native byte
@@ -146,6 +147,12 @@ For Shift_JIS, CP932, GBK and GB2312, `"strict"` reports the first byte's
 offset for a malformed pair. With `"ignore"` or `"replace"`, decoding consumes
 the first byte and retries the second byte as the start of the next character.
 A truncated final lead byte is also treated as a single invalid byte.
+GB18030 consumes the first byte of an illegal sequence before retrying.
+If a non-ASCII byte followed by a digit starts a suffix of fewer than four
+bytes, `"ignore"` skips the entire suffix and `"replace"` emits one U+FFFD.
+In either case `"strict"` raises a Mojo error with the zero-based offset
+where decoding failed. CPython exposes a `UnicodeDecodeError` with a byte
+range and reason.
 [CPython codec sources](https://github.com/python/cpython/tree/v3.14.7/Lib/encodings)
 [Microsoft Windows mapping tables](https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/)
 Use `decode(Span(bytes))` to decode a single byte sequence. String content
@@ -424,9 +431,12 @@ The Shift_JIS and CP932 comparator checks every single byte and byte pair,
 seeded longer sequences, all three error modes, codec aliases, and both
 vectorizers with bytes, filenames and open handles. Regenerate the tables with
 the locked Python and `algorithms/text/tools/generate_shift_jis.py`.
-Run `algorithms/text/tests/gbk_parity.py` with the text child's `tools` on
-`PYTHONPATH` to run the same exhaustive byte and vectorizer checks for GBK
-and GB2312. Regenerate their tables by running
+Run `algorithms/text/tests/gbk_parity.py` and
+`algorithms/text/tests/gb18030_parity.py` after assembly for the same
+exhaustive byte and vectorizer checks. The GB18030 comparator also covers
+every structurally valid four-byte sequence, all three-byte prefixes with a
+digit in the second position, and malformed four-byte sequences.
+Regenerate all three Chinese codec tables by running
 `algorithms/text/tools/generate_gbk.py` with the output path as its argument
 under the locked Python.
 Run `algorithms/text/tests/named_escape_parity.py` with the text child's

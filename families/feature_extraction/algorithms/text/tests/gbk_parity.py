@@ -2,7 +2,7 @@
 
 import count_parity as count
 from parity import BUILD
-from shift_jis_parity import check_double_byte_decoding
+from shift_jis_parity import check_multibyte_decoding
 from windows_parity import check_vectorizers
 
 
@@ -31,7 +31,7 @@ def main():
     reference = count.reference_text()["CountVectorizer"]
     # These pairs differ between GB2312 and GBK, followed by malformed input.
     sample = b"\xa1\xa4\xa1\xaa\xa8\x44\x81\x40\xff"
-    check_double_byte_decoding(reference, ("gbk", "gb2312"), sample, "gbk")
+    check_multibyte_decoding(reference, ("gbk", "gb2312"), sample, "gbk")
     check_vectorizers(reference, vectorizer_inputs(), "gbk")
 
 

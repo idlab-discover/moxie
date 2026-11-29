@@ -49,6 +49,13 @@ include that label among its fitted classes. Add `_macro`, `_micro`, or
 targets, including strings. The `_samples` variants raise because sample
 averaging requires multilabel targets. Each metric uses the supplied training
 and validation weights.
+
+`scoring="matthews_corrcoef"` uses predicted labels and sample weights for
+binary and multiclass targets, including strings. A zero covariance
+denominator gives a score of 0. When a scored split has the same single
+label in its targets and predictions, the metric emits a `UserWarning`
+diagnostic to stderr.
+
 The probability scorers use `predict_proba`. Log loss clips probabilities at
 Float64 epsilon, and Brier scoring uses the binary half-scale convention.
 Log-loss scoring and multiclass Brier scoring require every fitted class to

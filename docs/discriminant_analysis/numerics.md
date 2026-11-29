@@ -38,9 +38,11 @@ only needs singular values and right singular vectors.
 Compact Float64 work arrays preserve the existing reduction order in remaining
 family-specific products and class statistics. Valid strided Float32/Float64
 inputs are materialized without retaining aliases; outputs use the estimator
-dtype. Shared label encoders consume numeric NDArrays or `StringTarget`, whereas
-this API accepts `List[L]` for arbitrary `ClassLabel` types. Its small generic
-sorted-label adapter remains local.
+dtype. Shared label encoders produce class indices and sorted unique values.
+The discriminant estimators use a single label list for both fitting and
+scoring and accept arbitrary `ClassLabel` types through that list. The
+Int64 array overloads read NuMojo's logical `Item` coordinates directly into
+the list, preserving offsets and strides with one target-sized allocation.
 
 See the [shared storage policy](../../shared/numerics/docs/numerics.md) and
 [shared solve contract](../../shared/linalg/docs/linalg.md). The legacy

@@ -2,11 +2,13 @@
 
 import ast
 import subprocess
+import warnings
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import sklearn.base
+from sklearn.exceptions import DataConversionWarning
 from sklearn.utils import validation
 
 from oracle import SOURCE, _function, _module
@@ -47,6 +49,57 @@ def check_named_input(da, runner):
         for dtype in ['float32', 'float64']
     }, seen
     print('Named-table, labeled projection and routed score parity PASS in Float32 and Float64')
+
+
+def check_integer_array_targets(da, runner):
+    """Compare strided Int64 target fits, weighted scores, and LDA projections."""
+    seen = set()
+    output = subprocess.check_output([str(runner)], text=True)
+    for line in output.splitlines():
+        if '|' not in line:
+            continue
+        kind, dtype, *values = line.split('|')
+        assert (kind, dtype) not in seen, (kind, dtype)
+        seen.add((kind, dtype))
+        X = pd.DataFrame({'length': np.array([2, 3, 5, -5, -3, -2], dtype=dtype)})
+        low = 2**53
+        target = np.empty(12, dtype=np.int64)[::-2]
+        target[:] = [low + 1] * 3 + [low] * 3
+        # sklearn rounds some Float32 intermediates that Moxie evaluates in Float64.
+        tol = 5e-4 if dtype == 'float32' else 1e-10
+        if kind == 'projection':
+            expected = da.LinearDiscriminantAnalysis().fit_transform(X.to_numpy(), target)
+            actual = np.array(ast.literal_eval(values[0])).reshape(expected.shape)
+            actual *= np.sign(np.vdot(actual, expected))
+            np.testing.assert_allclose(actual, expected, atol=tol, rtol=tol)
+            continue
+
+        cls = {
+            'lda': da.LinearDiscriminantAnalysis,
+            'qda': da.QuadraticDiscriminantAnalysis,
+        }[kind]
+        if kind == 'qda':
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter('always', DataConversionWarning)
+                model = cls().fit(X, target[:, None])
+            assert any(item.category is DataConversionWarning for item in caught)
+        else:
+            model = cls().fit(X, target)
+        assert ast.literal_eval(values[0]) == model.predict(X).tolist()
+        expected = model.predict_proba(X)
+        actual = np.array(ast.literal_eval(values[1])).reshape(expected.shape)
+        np.testing.assert_allclose(actual, expected, atol=tol, rtol=tol)
+        score_labels = target.copy()
+        score_labels[0] = low
+        weights = np.array([4, 1, 1, 1, 1, 1], dtype=dtype)
+        np.testing.assert_allclose(
+            float(values[2]), model.score(X, score_labels, sample_weight=weights),
+            atol=1e-7 if dtype == 'float32' else 1e-15, rtol=0,
+        )
+    assert seen == {
+        (kind, dtype) for kind in ('lda', 'qda', 'projection') for dtype in ('float32', 'float64')
+    }, seen
+    print('Int64 target parity PASS for LDA, QDA, and LDA projection in Float32 and Float64')
 
 
 def _compare(da, routing, set_output, kind, dtype, names, values):

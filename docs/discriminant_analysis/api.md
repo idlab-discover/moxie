@@ -90,6 +90,17 @@ The default label type also works with the multiclass
 Weighted scoring rejects NaN, infinity, all-zero weights and weights whose sum
 is zero, as in scikit-learn. Signed weights with a nonzero sum are accepted.
 
+## Integer target arrays
+
+For direct calls with `Int` or `Int64` class labels, pass a native
+`NDArray[DType.int64]` of shape `(n_samples,)` or `(n_samples, 1)` to LDA or
+QDA `fit` and `score`, or to any LDA training projection method. Both
+positional feature matrices and named tables accept these targets. A single
+column is read in row order without sklearn's Python conversion warning.
+The estimator reads the target without modifying it and preserves integer
+values exactly. Learned classes, predictions, and the typed composition
+contract use `List[L]`.
+
 ## Named dense inputs
 
 Pass a [`ColumnTable`](../compose/named-columns.md) backed by a single Float32

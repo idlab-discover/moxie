@@ -20,7 +20,7 @@ from sklearn.exceptions import UnsetMetadataPassedError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from oracle import load, ROOT, REVISION, _module
-from named_input_parity import check_named_input
+from named_input_parity import check_integer_array_targets, check_named_input
 
 ORACLE = load()
 DA = ORACLE['da']
@@ -990,6 +990,7 @@ def main():
     check_pipeline_routed_scores(output)
     check_lda_search(output)
     check_named_input(DA, ROOT / 'builds/tests/discriminant_analysis/serialization')
+    check_integer_array_targets(DA, ROOT / 'builds/tests/discriminant_analysis/array_targets')
 
 
 if __name__ == '__main__':

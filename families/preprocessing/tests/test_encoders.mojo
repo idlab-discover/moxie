@@ -258,6 +258,8 @@ def test_runtime_output_selection() raises:
     comptime HotTable = type_of(onehot).LabeledOutput
     with assert_raises(contains="NotFittedError"):
         _ = onehot.transform_output(named)
+    with assert_raises(contains="NotFittedError"):
+        _ = onehot.transform(named)
     assert_true(onehot.fit_transform_output(X).isa[HotArray]())
     var positional = fit_selected(onehot, X)
     assert_equal(positional[HotTable].schema().names[0], "x0_blue")
@@ -273,9 +275,13 @@ def test_runtime_output_selection() raises:
     assert_true(fresh_hot.set_output(transform="default").transform_output(named).isa[HotArray]())
     with assert_raises(contains="feature_names_in_"):
         _ = fresh_hot.transform_output(swapped)
+    with assert_raises(contains="feature_names_in_"):
+        _ = fresh_hot.transform(swapped)
     assert_true(onehot.transform_output(X).isa[HotTable]())
 
     var ordinal = OrdinalEncoder[StringKind, DType.int64]()
+    with assert_raises(contains="NotFittedError"):
+        _ = ordinal.transform(named)
     comptime OrdinalArray = type_of(ordinal).Transformed
     comptime OrdinalTable = type_of(ordinal).LabeledOutput
     var named_codes = ordinal.fit_transform_output(named)
@@ -288,6 +294,8 @@ def test_runtime_output_selection() raises:
     assert_equal(output[OrdinalTable].schema().dtypes[1], "int64")
     with assert_raises(contains="feature_names_in_"):
         _ = ordinal.transform_output(swapped)
+    with assert_raises(contains="feature_names_in_"):
+        _ = ordinal.transform(swapped)
 
     var sparse = OneHotEncoder()
     _ = sparse.set_output(transform="table")

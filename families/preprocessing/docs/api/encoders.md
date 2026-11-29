@@ -72,6 +72,10 @@ Feature names use Python `str` formatting (`x0_1.5`, `x0_nan`,
 
 ## Labeled output
 
+OneHotEncoder and OrdinalEncoder accept a named `ColumnTable` in ordinary
+`fit_transform(X)` and `transform(X)` and return their usual dense arrays.
+Use the same categorical column domain as with list inputs.
+
 OneHotEncoder and OrdinalEncoder return an owned `ColumnTable` from
 `fit_transform_table(X)` and `transform_table(X)`. Both accept the usual list
 of typed categorical columns or a `ColumnTable` containing explicitly stored
@@ -276,6 +280,10 @@ shuffle, and `n_splits` greater than every class count all raise.
 
 ### TargetEncoder labeled output
 
+With a named `ColumnTable` input, ordinary `fit_transform(X, y)` and
+`transform(X)` return Float64 arrays. The training method cross-fits and
+accepts `groups=SplitLabels(...)` for grouped splitters.
+
 `fit_transform_table(X, y)` returns the cross-fitted training values in an
 owned Float64 `ColumnTable`. `transform_table(X)` returns the full-data
 encodings. Both accept a positional list of categorical columns or a
@@ -283,8 +291,8 @@ encodings. Both accept a positional list of categorical columns or a
 Use `add_categorical` to build a table input. Both training forms accept
 `groups=SplitLabels(...)` with a grouped splitter.
 
-A table fit through `fit(X, y)` or `fit_transform_table(X, y)` records the
-input names and requires them in the same order for subsequent table inputs.
+A table fit through any training entry point records the input names and
+requires them in the same order for subsequent table inputs.
 Positional fits generate `x0`, `x1`, and so on. Output names come from
 `get_feature_names_out()`, including the feature-major class suffixes for
 multiclass targets. The native table requires unique output names and keeps

@@ -1135,10 +1135,11 @@ struct TargetEncoder[
         var encoded = self.fit_transform(X, y, groups=groups)
         return Self.LabeledOutput(encoded, self.get_feature_names_out())
 
-    def _fit_transform_table_input[input_dtype: DType](
+    def fit_transform[input_dtype: DType](
         mut self, X: ColumnTable[input_dtype], y: Self.L, *,
-        groups: Optional[SplitLabels],
+        groups: Optional[SplitLabels] = None,
     ) raises -> Self.Transformed:
+        """Cross-fit named categorical columns and return the dense encoding."""
         var schema = X.schema()
         var columns = _table_columns[Self.K.Domain](X, len(schema.names))
         var group_codes: Optional[IndexArray] = None
@@ -1150,7 +1151,7 @@ struct TargetEncoder[
         mut self, X: ColumnTable[input_dtype], y: Self.L, *,
         groups: Optional[SplitLabels] = None,
     ) raises -> Self.LabeledOutput:
-        var encoded = self._fit_transform_table_input(X, y, groups=groups)
+        var encoded = self.fit_transform(X, y, groups=groups)
         return Self.LabeledOutput(encoded, self.get_feature_names_out())
 
     def fit_transform_output(
@@ -1167,7 +1168,7 @@ struct TargetEncoder[
         mut self, X: ColumnTable[input_dtype], y: Self.L, *,
         groups: Optional[SplitLabels] = None,
     ) raises -> Self.TransformOutput:
-        return self._selected_output(self._fit_transform_table_input(X, y, groups=groups))
+        return self._selected_output(self.fit_transform(X, y, groups=groups))
 
     # -- transformation -------------------------------------------------------
 
@@ -1188,6 +1189,12 @@ struct TargetEncoder[
                     var code = Int(codes.unsafe_get(r))
                     out.unsafe_set(r * out_width + i * width + c, encoding.unsafe_get(code) if code >= 0 else mean)
         return out^
+
+    def transform[input_dtype: DType](
+        self, X: ColumnTable[input_dtype],
+    ) raises -> Self.Transformed:
+        """Encode named categorical columns in fitted feature order."""
+        return self.transform(self._transform_table_columns(X))
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         var encoded = self.transform(X)

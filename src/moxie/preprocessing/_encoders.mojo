@@ -551,6 +551,19 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
         _ = self._fit_table_columns(X, y)
         return self
 
+    def fit_transform[input_dtype: DType](
+        mut self, X: ColumnTable[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        """Fit on named categorical columns and return their dense encoding."""
+        var columns = self._fit_table_columns(X, y)
+        return self.transform(columns)
+
+    def transform[input_dtype: DType](
+        self, X: ColumnTable[input_dtype],
+    ) raises -> Self.Transformed:
+        """Encode named categorical columns in fitted feature order."""
+        return self.transform(self._transform_table_columns(X))
+
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
@@ -970,6 +983,19 @@ struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64
     ) raises -> ref[self] Self:
         _ = self._fit_table_columns(X, y)
         return self
+
+    def fit_transform[input_dtype: DType](
+        mut self, X: ColumnTable[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        """Fit on named categorical columns and return their dense encoding."""
+        var columns = self._fit_table_columns(X, y)
+        return self.transform(columns)
+
+    def transform[input_dtype: DType](
+        self, X: ColumnTable[input_dtype],
+    ) raises -> Self.Transformed:
+        """Encode named categorical columns in fitted feature order."""
+        return self.transform(self._transform_table_columns(X))
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

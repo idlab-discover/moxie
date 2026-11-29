@@ -850,6 +850,17 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         self._fit(_feature(X), _vector(y, "y"), _vector(sample_weight, "sample_weight"))
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        ref[y_origin] y: Self.Target,
+        *,
+        sample_weight: Optional[Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        if sample_weight:
+            return self.fit(X, y, sample_weight=sample_weight.value())
+        return self.fit(X, y)
+
     def f_(self, T: Self.Input) raises -> Self.Prediction:
         """Evaluate the fitted interpolator and preserve the query shape."""
         check_is_fitted(self)
@@ -893,6 +904,12 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         _ = self.fit(X, y, sample_weight=sample_weight)
         return self.transform(X)
 
+    def fit_transform(
+        mut self, X: Self.Input, y: Self.Target, *, sample_weight: Optional[Self.SampleWeight],
+    ) raises -> Self.Transformed:
+        _ = self.fit(X, y, sample_weight=sample_weight)
+        return self.transform(X)
+
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Return an owned, one-column table of transformed values in input order."""
         var names = self.get_feature_names_out()
@@ -915,10 +932,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Self.LabeledOutput:
         """Fit from dense samples and return their transformed values as a table."""
-        if sample_weight:
-            _ = self.fit(X, y, sample_weight=sample_weight.value())
-        else:
-            _ = self.fit(X, y)
+        _ = self.fit(X, y, sample_weight=sample_weight)
         return self.transform_table(X)
 
     def score(

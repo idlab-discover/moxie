@@ -58,7 +58,9 @@ Use floating-point literals for optional bounds (`0.0`, not `0`).
   reference estimator. At least one positive weight must remain.
 - `predict(X)` and `transform(X)` return the same piecewise linear values in
   input order. `fit_transform(X, y)` also accepts the weighted-fit overload.
-  Omitting y raises an error.
+  Omitting y raises an error. With dense inputs, both `fit` and
+  `fit_transform` accept `sample_weight=None` for equal weights or an
+  `Optional[NDArray[dtype]]` to forward weights supplied by a caller.
 - `score(X, y, sample_weight=None)` computes weighted R². Constant targets
   produce 1 for perfect predictions and 0 otherwise; fewer than two samples
   produce NaN. Nonfinite predictions or weights with zero total are rejected.

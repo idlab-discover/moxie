@@ -386,6 +386,12 @@ def main():
         for result in (fitted, transformed, predicted):
             assert result.dtype == dtype and result.shape == x.shape
         add("default_output", x, y, fitted, transformed, predicted)
+        for weights in (None, np.asarray([1, 1, 3], dtype=dtype)):
+            fitted = model.fit_transform(x[:, None], y, sample_weight=weights)
+            assert model.fit(x, y, sample_weight=weights) is model
+            np.testing.assert_array_equal(fitted, model.predict(x))
+            assert fitted.dtype == dtype and fitted.shape == x.shape
+            add("optional_fit_weights", x, y, weights, fitted)
 
     def labeled_output():
         x = np.asarray([0, 1, 1, 2, 3], dtype=dtype)

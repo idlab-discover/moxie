@@ -1,29 +1,15 @@
 """Compose native logistic regression with dense self-training."""
 
-from numojo import NDArray, Shape, zeros
+from numojo import NDArray
 from moxie.linear_model._logistic import LogisticRegression
 from moxie.utils.validation import check_is_fitted
 from ._contracts import ScoringEstimatorAdapter
+from ._numeric_adapter import _label_array, _label_list
 from ._self_training import (
     DecisionEstimatorAdapter,
     LogProbabilityEstimatorAdapter,
     PredictingEstimatorAdapter,
 )
-
-
-def _label_array(labels: List[Int]) raises -> NDArray[DType.int64]:
-    var values = zeros[DType.int64](Shape(len(labels)))
-    for i in range(len(labels)):
-        values.unsafe_set(i, Int64(labels[i]))
-    return values^
-
-
-def _label_list(values: NDArray[DType.int64]) raises -> List[Int]:
-    var labels = List[Int](capacity=values.size)
-    var stride = Int(values.strides[0])
-    for i in range(values.size):
-        labels.append(Int(values.unsafe_get(i * stride)))
-    return labels^
 
 
 @fieldwise_init

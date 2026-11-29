@@ -1,14 +1,14 @@
 from moxie.base import clone
 from moxie.metrics import ClassificationScorer
 from moxie.model_selection import (
-    DenseSupervisedAdapter, GridSearchCV, PrecisionMacro, StratifiedKFold,
-    cross_val_score,
+    DenseSupervisedAdapter, ErrorPolicy, GridSearchCV, PrecisionMacro,
+    StratifiedKFold, cross_val_score, cross_validate,
 )
 from moxie.svm import SVC
 from moxie.pipeline import Pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import Item, NDArray, Shape, array
-from std.testing import assert_equal, assert_false, assert_raises
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 comptime Dense = NDArray[DType.float64]
 comptime Model = Pipeline[StandardScaler[], SVC[]]
@@ -22,6 +22,62 @@ def configure(mut model: Model, params: Dict[String, Float64]) raises:
     var config = model.get_params()
     config.estimator.C = params["C"]
     _ = model.set_params(config)
+
+
+def check_named_validation(
+    model: Model, X: Dense, y: Labels, weights: Dense, split_target: NDArray[DType.int64],
+) raises:
+    var adapter = NamedAdapter(classifier=True)
+    var metric = "precision_macro"
+    var folds = adapter.default_cv(X, y)
+    var fit_weights = Dense(Shape(weights.size))
+    for row in range(weights.size):
+        fit_weights[Item(row)] = Float64(row % 4 + 1)
+    var defaults = cross_validate[NamedAdapter](
+        model, X, y, adapter, scoring=metric,
+        return_train_score=True, return_estimator=True, return_indices=True,
+        error_score=ErrorPolicy(True, 0),
+    )
+    var explicit = cross_validate[NamedAdapter](
+        model, X, y, adapter, scoring=metric, cv=adapter.default_cv(X, y),
+        fit_metadata=fit_weights.copy(), score_metadata=weights.copy(), return_train_score=True,
+    )
+    var splitter = cross_validate[NamedAdapter](
+        model, X, y, adapter, scoring=metric, cv=StratifiedKFold(5),
+        split_target=split_target.copy(),
+    )
+    var weighted_splitter = cross_validate[NamedAdapter](
+        model, X, y, adapter, scoring=metric, cv=StratifiedKFold(5),
+        split_target=split_target.copy(), fit_metadata=fit_weights^, score_metadata=weights.copy(),
+    )
+    assert_equal(len(defaults.scores.metric_names), 1)
+    assert_equal(defaults.scores.metric_names[0], "score")
+    assert_equal(len(defaults.estimators.value()), len(folds))
+    assert_equal(len(defaults.indices.value()), len(folds))
+    assert_false(Bool(splitter.scores.train_scores))
+    assert_false(Bool(splitter.estimators))
+    assert_false(Bool(splitter.indices))
+    for fold in range(len(folds)):
+        var index = Item(0, fold, 0)
+        assert_true(defaults.estimators.value()[fold].__sklearn_is_fitted__())
+        ref returned = defaults.indices.value()[fold]
+        assert_equal(returned.train.size, folds[fold].train.size)
+        assert_equal(returned.test.size, folds[fold].test.size)
+        for row in range(returned.train.size):
+            assert_equal(returned.train[Item(row)], folds[fold].train[Item(row)])
+        for row in range(returned.test.size):
+            assert_equal(returned.test[Item(row)], folds[fold].test[Item(row)])
+        assert_equal(defaults.scores.test_scores[index], splitter.scores.test_scores[index])
+        assert_equal(explicit.scores.test_scores[index], weighted_splitter.scores.test_scores[index])
+        print("validate_test", defaults.scores.test_scores[index])
+        print("validate_train", defaults.scores.train_scores.value()[index])
+        print("validate_weighted_test", explicit.scores.test_scores[index])
+        print("validate_weighted_train", explicit.scores.train_scores.value()[index])
+    assert_false(model.__sklearn_is_fitted__())
+    with assert_raises(contains="unknown scorer 'missing'"):
+        _ = cross_validate[NamedAdapter](
+            model, X, y, adapter, scoring="missing", cv=StratifiedKFold(31),
+        )
 
 
 def main() raises:
@@ -43,6 +99,8 @@ def main() raises:
     assert_equal(scores.size, 5)
     for fold in range(scores.size):
         print("weighted_cv", scores[Item(fold)])
+
+    check_named_validation(model, X, y, weights, array[DType.int64](codes, [30]))
 
     var named = NamedAdapter(classifier=True)
     var metric = "precision_macro"

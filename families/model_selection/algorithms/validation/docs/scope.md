@@ -67,18 +67,39 @@ The [dense adapter](../../search/docs/search.md) supplies five unshuffled
 folds with classifier-aware stratification.
 
 With a dense adapter specialized on `moxie.metrics.ClassificationScorer`,
-`cross_val_score` also accepts a registered classification name directly.
+`cross_validate` and `cross_val_score` accept a registered classification
+name directly.
 This example uses `List[Float64]` targets and Float64 array weights.
 
 ```mojo
 comptime Adapter = DenseSupervisedAdapter[Model, List[Float64], S=ClassificationScorer[Model]]
 var scores = cross_val_score[Adapter](model, X, y, Adapter(), scoring="precision_macro")
+var result = cross_validate[Adapter](
+    model, X, y, Adapter(), scoring="precision_macro", return_train_score=True,
+)
 ```
 
 The adapter still provides the concrete scorer type and row-selection policy.
 Name lookup checks the registry before generating folds or fitting clones.
 The string overloads accept omitted folds, a fold list, or a splitter, and
 use the same fit and score metadata as the typed scorer overloads.
+`cross_validate` stores a single named scorer under the metric label `"score"`.
+For multiple metrics, supply a typed scorer list with matching metric names.
+
+To check this composition against pinned scikit-learn, assemble the root
+dependency lock and compile the focused fixtures with the locked toolchain.
+Set `SKLEARN_PYTHON` to a Python executable that imports the pinned revision
+listed in [interfaces](../../../../../docs/interfaces.md).
+
+```bash
+python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/pipeline/test_named_classification_scoring.mojo -o builds/named_scoring_pipeline
+mojo build -O3 --fp-mode=contract=off -I builds/deps families/model_selection/algorithms/validation/tests/named_classification_scoring.mojo -o builds/named_scoring_validation
+"$SKLEARN_PYTHON" tests/pipeline/named_classification_scoring_parity.py builds/named_scoring_validation builds/named_scoring_pipeline
+```
+
+The parity check compares Float64 scores at an absolute tolerance of
+`1e-13` to allow for floating-point rounding in weighted metric aggregation.
 
 For a Float32 or Float64 feature matrix and an estimator implementing
 `UnsupervisedScorer`, call `cross_val_score(estimator, X)`. Each fold fits an

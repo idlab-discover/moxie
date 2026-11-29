@@ -1,5 +1,5 @@
-"""Compare native named scorers and Pipeline search with pinned sklearn."""
-import importlib.util
+"""Compare native named scorers, Pipeline CV and search with pinned sklearn."""
+from filecmp import cmp
 from pathlib import Path
 import subprocess
 import sys
@@ -8,7 +8,9 @@ import warnings
 import numpy as np
 import sklearn
 from sklearn.exceptions import UndefinedMetricWarning
-from sklearn.model_selection import GridSearchCV
+from sklearn.metrics import get_scorer
+from sklearn.model_selection import GridSearchCV, check_cv, cross_validate
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
@@ -18,17 +20,12 @@ REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 SOURCES = (
     "sklearn/metrics/_classification.py",
     "sklearn/metrics/_scorer.py",
+    "sklearn/model_selection/_search.py",
     "sklearn/model_selection/_split.py",
+    "sklearn/model_selection/_validation.py",
     "sklearn/pipeline.py",
 )
 NAMES = ("accuracy", "precision_macro", "recall_macro", "f1_macro")
-
-
-def load(name, path):
-    spec = importlib.util.spec_from_file_location(name, ORACLE / path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def output(binary):
@@ -36,20 +33,16 @@ def output(binary):
 
 
 def main():
-    assert sklearn.__version__ == "1.9.1"
     assert subprocess.check_output(
         ["git", "-C", ORACLE, "rev-parse", "HEAD"], text=True,
     ).strip() == REVISION
     assert not subprocess.check_output(
         ["git", "-C", ORACLE, "status", "--porcelain", "--", *SOURCES], text=True,
     )
-    metrics = load("sklearn.metrics._moxie_classification_reference", SOURCES[0])
-    scorer_module = load("sklearn.metrics._moxie_scorer_reference", SOURCES[1])
-    split = load("sklearn.model_selection._moxie_split_reference", SOURCES[2])
-    pipeline = load("sklearn._moxie_pipeline_reference", SOURCES[3])
-    scorers = {name: scorer_module.get_scorer(name) for name in NAMES}
-    for name, scorer in scorers.items():
-        scorer._score_func = getattr(metrics, f"{name.removesuffix('_macro')}_score")
+    installed = Path(sklearn.__file__).resolve().parent.parent
+    for source in SOURCES:
+        assert cmp(installed / source, ORACLE / source, shallow=False), source
+    scorers = {name: get_scorer(name) for name in NAMES}
 
     truth = np.array([0, 1, 2, 0, 2, 1])
     predicted = np.array([1, 1, 0, 0, 0, 1])
@@ -76,8 +69,8 @@ def main():
     X = np.column_stack([rows % 3 + rows / 10, (rows * 7) % 5])
     y = rows % 3
     sample_weight = rows % 7 + 1
-    model = pipeline.Pipeline([("scale", StandardScaler()), ("svc", SVC())])
-    cv = list(split.check_cv(None, y, classifier=True).split(X, y))
+    model = Pipeline([("scale", StandardScaler()), ("svc", SVC())])
+    cv = list(check_cv(None, y, classifier=True).split(X, y))
     precision = scorers["precision_macro"]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UndefinedMetricWarning)
@@ -92,7 +85,25 @@ def main():
         search = GridSearchCV(
             model, {"svc__C": [0.1, 1.0, 10.0]}, scoring=precision, cv=cv,
         ).fit(X, y)
+        validation = cross_validate(
+            model, X, y, scoring="precision_macro", return_train_score=True, error_score="raise",
+        )
+        with sklearn.config_context(enable_metadata_routing=True):
+            weighted_model = Pipeline([
+                ("scale", StandardScaler().set_fit_request(sample_weight=False)),
+                ("svc", SVC().set_fit_request(sample_weight="fit_weights")),
+            ])
+            weighted_validation = cross_validate(
+                weighted_model, X, y,
+                scoring=precision.set_score_request(sample_weight="score_weights"),
+                cv=cv, params={"fit_weights": rows % 4 + 1, "score_weights": sample_weight},
+                return_train_score=True, error_score="raise",
+            )
         expected = {
+            "validate_test": validation["test_score"],
+            "validate_train": validation["train_score"],
+            "validate_weighted_test": weighted_validation["test_score"],
+            "validate_weighted_train": weighted_validation["train_score"],
             "weighted_cv": weighted,
             "named_weighted_cv": weighted,
             "named_splitter_cv": unweighted,

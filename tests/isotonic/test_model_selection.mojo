@@ -231,6 +231,30 @@ def test_named_metadata() raises:
     assert_false(model.__sklearn_is_fitted__())
 
 
+def test_prediction_metadata() raises:
+    var adapter = IsotonicCVAdapter[DType.float64, list_inputs=True]()
+    var model = IsotonicRegression()
+    var metadata = Dict[String, List[Float64]]()
+    assert_false(Bool(adapter.route_fit_metadata(model, metadata)))
+    metadata["sample_weight"] = [1, 2]
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = adapter.route_fit_metadata(model, metadata)
+    _ = model.set_fit_request(sample_weight=True)
+    var routed = adapter.route_fit_metadata(model, metadata)
+    metadata["sample_weight"][0] = 3
+    assert_equal(routed.value(), [1.0, 2.0])
+
+    _ = model.set_fit_request(sample_weight=False).set_score_request(sample_weight=True)
+    with assert_raises(contains="unexpected metadata sample_weight"):
+        _ = adapter.route_fit_metadata(model, metadata)
+
+    metadata = Dict[String, List[Float64]]()
+    metadata["scoring"] = [1, 2]
+    _ = model.set_fit_request(sample_weight="training").set_score_request(sample_weight="scoring")
+    with assert_raises(contains="unexpected metadata scoring"):
+        _ = adapter.route_fit_metadata(model, metadata)
+
+
 def main() raises:
     var reversed_x: List[Float64] = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
     var backing = array(reversed_x, [10])
@@ -254,4 +278,5 @@ def main() raises:
     test_validation()
     test_prediction_validation()
     test_named_metadata()
+    test_prediction_metadata()
     print("PASS: isotonic model selection against pinned sklearn")

@@ -329,6 +329,11 @@ constructing the search with this model. This is an explicit adapter call in
 Mojo. The generic model-selection methods take typed `fit_metadata` and
 `score_metadata` arguments.
 
+For `cross_val_predict`, pass `adapter.route_fit_metadata(model, metadata)`
+as `fit_metadata`. This explicit adapter call returns the owned optional
+training weights for either NDArray or List inputs. It considers only the
+fit request and rejects keys used solely by scoring.
+
 ### Estimator tags
 
 `get_tags(model)` from `moxie.base` returns a value snapshot with

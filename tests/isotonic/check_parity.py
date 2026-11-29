@@ -216,6 +216,17 @@ def main():
                 predicted = validation.cross_val_predict(model, x, y, cv=folds, params=params)
                 assert predicted.shape == x.shape and predicted.dtype == x.dtype
                 add("model_selection_predict", x, y, fit_weights, mode, predicted)
+            with sklearn.config_context(enable_metadata_routing=True):
+                for name in ("sample_weight", "training"):
+                    # Leave score unset for the standard fit key.
+                    model.set_score_request(
+                        sample_weight=None if name == "sample_weight" else "scoring"
+                    )
+                    model.set_fit_request(sample_weight=name)
+                    predicted = validation.cross_val_predict(
+                        model, x, y, cv=folds, params={name: weights},
+                    )
+                    add("model_selection_predict", x, y, weights, mode, predicted, name)
 
     def routing_requests():
         source = args.sklearn_checkout / "sklearn/utils/_metadata_requests.py"

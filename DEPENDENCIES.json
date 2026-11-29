@@ -707,6 +707,9 @@
         "moxie.ensemble._stacking": {
           "file": "src/moxie/ensemble/_stacking.mojo"
         },
+        "moxie.ensemble._stacking_classifier": {
+          "file": "src/moxie/ensemble/_stacking_classifier.mojo"
+        },
         "moxie.ensemble._voting": {
           "file": "src/moxie/ensemble/_voting.mojo"
         },
@@ -1221,7 +1224,8 @@
             "RandomForestClassifier": "moxie.ensemble._forest",
             "RandomForestRegressor": "moxie.ensemble._forest",
             "RandomTreesEmbedding": "moxie.ensemble._api",
-            "StackingClassifier": "moxie.ensemble._api",
+            "StackingClassifier": "moxie.ensemble._stacking_classifier",
+            "StackingClassifierParams": "moxie.ensemble._stacking_classifier",
             "StackingCV": "moxie.ensemble._stacking",
             "StackingRegressor": "moxie.ensemble._stacking",
             "StackingRegressorParams": "moxie.ensemble._stacking",

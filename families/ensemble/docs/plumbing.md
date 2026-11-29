@@ -20,7 +20,7 @@ All implemented modules are in Moxie core, under `src/moxie/ensemble`. All modul
 | voting / algorithms/voting | `_voting`, `_heterogeneous`; VotingClassifier, VotingRegressor | dummy.estimators, naive_bayes.gaussian |
 | hist_grower / shared/hist_grower | `_hist_gradient_boosting.splitting`, `.grower`, `.predictor`; private | ensemble.hist_bins |
 | hist_gradient_boosting / algorithms/hist_gradient_boosting | `_hist_gradient_boosting.gradient_boosting`; HistGradientBoostingClassifier, HistGradientBoostingRegressor | ensemble.hist_grower, model_selection.splitters, preprocessing.categorical |
-| stacking / algorithms/stacking | `_stacking`; StackingClassifier, StackingRegressor | ensemble.voting, model_selection.validation, linear_model.logistic, linear_model.ridge_cv |
+| stacking / algorithms/stacking | `_stacking`, `_stacking_classifier`; StackingClassifier, StackingRegressor | ensemble.voting, model_selection.validation, linear_model.logistic, linear_model.ridge_cv |
 | adaboost / algorithms/adaboost | `_weight_boosting`; AdaBoostClassifier, AdaBoostRegressor | tree.decision_tree |
 | gradient_boosting / algorithms/gradient_boosting | `_gb`; GradientBoostingClassifier, GradientBoostingRegressor | tree.decision_tree, model_selection.splitters |
 | forest_engine (implemented, src/moxie/ensemble) | `_forest_engine`, `_sampling`, `_aggregation`; BaseEnsemble | tree.decision_tree, tree.extra_tree |
@@ -135,8 +135,9 @@ must reject unsupported active members explicitly, never discard weights.
 Stacking keeps cross-validation fitting with model_selection.validation;
 `prefit` uses fitted members only when explicitly requested. Binary probability
 stacking drops the first class column; passthrough appends dense X after member
-outputs. [StackingRegressor](stacking-regressor.md) uses the model-selection
-validation owner for out-of-fold predictions.
+outputs. [StackingClassifier](stacking-classifier.md) and
+[StackingRegressor](stacking-regressor.md) use the model-selection validation
+owner for out-of-fold predictions.
 
 ## Histogram boundary
 

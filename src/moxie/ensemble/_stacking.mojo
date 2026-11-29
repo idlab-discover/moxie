@@ -22,6 +22,7 @@ from moxie.model_selection import (
     KFold,
     PredictionAdapter,
     SplitCursor,
+    StratifiedKFold,
     TypedScorer,
     cross_val_predict,
     select_rows,
@@ -34,12 +35,15 @@ struct StackingCV(Copyable, Movable):
     """Select unshuffled folds, a configured splitter, explicit folds, or prefit members."""
 
     comptime _Pairs = List[Tuple[IndexArray, IndexArray]]
-    var _value: Variant[Int, KFold, Self._Pairs, String]
+    var _value: Variant[Int, KFold, StratifiedKFold, Self._Pairs, String]
 
     def __init__(out self, folds: Int):
         self._value = folds
 
     def __init__(out self, splitter: KFold):
+        self._value = splitter.copy()
+
+    def __init__(out self, splitter: StratifiedKFold):
         self._value = splitter.copy()
 
     def __init__(out self, splits: List[IndexSplit]):
@@ -53,6 +57,8 @@ struct StackingCV(Copyable, Movable):
             self._value = copy._value[Int]
         elif copy._value.isa[KFold]():
             self._value = copy._value[KFold].copy()
+        elif copy._value.isa[StratifiedKFold]():
+            self._value = copy._value[StratifiedKFold].copy()
         elif copy._value.isa[Self._Pairs]():
             self._value = copy._value[Self._Pairs].copy()
         else:
@@ -80,7 +86,7 @@ struct StackingCV(Copyable, Movable):
     def _is_prefit(self) -> Bool:
         return self._value.isa[String]()
 
-    def _splits(self, rows: Int) raises -> List[IndexSplit]:
+    def _splits(self, rows: Int, y: Optional[IndexArray] = None) raises -> List[IndexSplit]:
         if self._value.isa[Self._Pairs]():
             var folds = List[IndexSplit]()
             for pair in self._value[Self._Pairs]:
@@ -88,6 +94,10 @@ struct StackingCV(Copyable, Movable):
             return folds^
         if self._value.isa[KFold]():
             return Self._collect(self._value[KFold].split(rows))
+        if self._value.isa[StratifiedKFold]():
+            return Self._collect(self._value[StratifiedKFold].split(rows, y))
+        if y:
+            return Self._collect(StratifiedKFold(self._value[Int]).split(rows, y))
         return Self._collect(KFold(self._value[Int]).split(rows))
 
 

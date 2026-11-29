@@ -9,7 +9,8 @@ implemented in `_forest`; see [forests.md](forests.md).
 [GradientBoostingRegressor](gradient-boosting-regressor.md) implement dense CART boosting.
 [VotingClassifier](voting-classifier.md) and [VotingRegressor](voting-regressor.md)
 fit heterogeneous native estimators over dense arrays.
-[StackingRegressor](stacking-regressor.md) uses native out-of-fold predictions. The remaining
+[StackingClassifier](stacking-classifier.md) and
+[StackingRegressor](stacking-regressor.md) use native out-of-fold predictions. The remaining
 public names and callable parameter names/defaults follow the local scikit-learn
 checkout as declarations. Their constructors and operations raise `NotImplementedError`
 through Mojo `Error`; they do not perform numerical work. Existing implementations

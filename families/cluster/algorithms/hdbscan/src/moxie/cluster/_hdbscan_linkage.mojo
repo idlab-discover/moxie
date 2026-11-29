@@ -193,16 +193,39 @@ def _tree_core_distances(
     return core^
 
 
-def _brute_braycurtis(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Float64:
+def _brute_braycurtis(
+    X: nm.NDArray[DType.float64], i: Int, j: Int,
+    weights: Optional[nm.NDArray[DType.float64]],
+) raises -> Float64:
     # scipy.pdist uses |x + y|. The neighbors tree metric uses |x| + |y|.
     var numerator = Float64(0)
     var denominator = Float64(0)
     for feature in range(X.shape[1]):
         var left = X.item(i, feature)
         var right = X.item(j, feature)
-        numerator += abs(left - right)
-        denominator += abs(left + right)
+        var weight = weights.value().item(feature) if weights else Float64(1)
+        numerator += weight * abs(left - right)
+        denominator += weight * abs(left + right)
     return numerator / denominator
+
+
+def _weighted_additive_distance[squared: Bool](
+    X: nm.NDArray[DType.float64], i: Int, j: Int,
+    weights: nm.NDArray[DType.float64],
+) raises -> Float64:
+    var total: Float64 = 0
+    for feature in range(X.shape[1]):
+        var left = X.item(i, feature)
+        var right = X.item(j, feature)
+        var delta = left - right
+        var weight = weights.item(feature)
+        comptime if squared:
+            total += weight * delta * delta
+        else:
+            var scale = abs(left) + abs(right)
+            if scale != 0:
+                total += weight * abs(delta) / scale
+    return total
 
 
 struct BruteFeatureMetric(Movable):
@@ -215,20 +238,27 @@ struct BruteFeatureMetric(Movable):
         out self, X: nm.NDArray[DType.float64], metric: Metric[DType.float64],
     ) raises:
         var weight_sum: Float64 = 0
-        if metric.name == "hamming" and metric.w:
+        var name = metric.name
+        if metric.w and name in ("hamming", "braycurtis", "canberra", "chebyshev", "sqeuclidean"):
             ref weights = metric.w.value()
+            var label = "Hamming" if name == "hamming" else name
             if weights.ndim != 1 or weights.shape[0] != X.shape[1]:
-                raise Error("ValueError: HDBSCAN Hamming weights must match features")
+                raise Error(t"ValueError: HDBSCAN {label} weights must match features")
             for feature in range(X.shape[1]):
                 var weight = weights.item(feature)
                 if not isfinite(weight) or weight < 0:
-                    raise Error("ValueError: HDBSCAN Hamming weights must be finite and nonnegative")
-                weight_sum += weight
-            if weight_sum == 0 or not isfinite(weight_sum):
+                    raise Error(t"ValueError: HDBSCAN {label} weights must be finite and nonnegative")
+                if name == "hamming":
+                    weight_sum += weight
+            if name == "hamming" and (weight_sum == 0 or not isfinite(weight_sum)):
                 raise Error("ValueError: HDBSCAN Hamming weights must have a finite positive sum")
         else:
             metric.validate_features(X.shape[1])
-        self._metric = metric.self_query_metric(X)
+        if name == "chebyshev" and metric.w:
+            # Infinite-order weighted Minkowski includes exactly the positive-weight coordinates.
+            self._metric = Metric[DType.float64]("minkowski", p=Float64("inf"), w=metric.w)
+        else:
+            self._metric = metric.self_query_metric(X)
         self._hamming_weight_sum = weight_sum
 
     def distance(
@@ -248,7 +278,12 @@ struct BruteFeatureMetric(Movable):
         if self._metric.name == "cosine":
             return NormalizedCosine().distance(X, i, X, j)
         if self._metric.name == "braycurtis":
-            return _brute_braycurtis(X, i, j)
+            return _brute_braycurtis(X, i, j, self._metric.w)
+        if self._metric.w:
+            if self._metric.name == "canberra":
+                return _weighted_additive_distance[False](X, i, j, self._metric.w.value())
+            if self._metric.name == "sqeuclidean":
+                return _weighted_additive_distance[True](X, i, j, self._metric.w.value())
         return self._metric.distance(X, i, X, j)
 
 
@@ -287,7 +322,7 @@ def _feature_hierarchy(
 
     var backend = algorithm
     if algorithm == "auto":
-        if kd_eligible(metric):
+        if kd_eligible(metric) or metric.name == "chebyshev":
             backend = "kd_tree"
         elif ball_eligible(metric):
             backend = "ball_tree"
@@ -319,6 +354,10 @@ def _feature_hierarchy(
         if backend == "kd_tree":
             raise Error("ValueError: KDTree does not support Hamming distance")
         raise Error("TypeError: BallTree Hamming does not accept feature weights; use algorithm='brute'")
+    if metric.w:
+        var name = metric.name
+        if name == "chebyshev" or (backend == "ball_tree" and name in ("braycurtis", "canberra")):
+            raise Error(t"TypeError: {backend} {name} does not accept feature weights; use algorithm='brute'")
     if backend == "ball_tree" and metric.name == "mahalanobis" and not metric.VI and metric.V:
         # Share one precision matrix between tree queries and the Prim scan.
         var prepared = Metric[DType.float64](

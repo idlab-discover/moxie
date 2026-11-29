@@ -66,6 +66,14 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   of unequal feature values by the total weight. HDBSCAN raises for weights
   that would make the distance undefined. The reference's BallTree
   Hamming path, including `"auto"` with `metric="hamming"`, rejects weights.
+- Weighted `"braycurtis"`, `"canberra"`, `"chebyshev"`, and
+  `"sqeuclidean"` take the same typed Float64 weight vector with a matching
+  metric name. Use `algorithm="brute"`. For `"sqeuclidean"`, `"auto"`
+  also selects brute. For the other three metrics, `"auto"` selects a tree
+  and the tree rejects weights, as in the pinned reference. The vector has
+  one finite, nonnegative entry per feature. For Chebyshev, a positive
+  weight includes that coordinate in the maximum and a zero weight excludes
+  it. Brute linkage and medoid selection both use the supplied weights.
 - In the pinned sklearn and SciPy environment, `"p"` and `"infinity"` are tree
   aliases for `"minkowski"` and `"chebyshev"`. Use the canonical names
   for brute fits and medoids. `"sokalmichener"` uses BallTree linkage and
@@ -136,6 +144,9 @@ tree, brute and medoid availability of the metric aliases. Weighted Hamming
 and matching cases cover zero feature weights, invalid weight vectors, both
 serial and sliced reference pairwise calls, and weights that change
 membership strengths and medoid selection.
+The four other weighted metrics cover signed features, zero-weight
+coordinates, serial and sliced pairwise calls, invalid weight vectors,
+and the tree dispatch restrictions.
 Cosine cases cover zero and near-zero rows, core distances for `n_jobs=1`
 and `n_jobs=2`, and medoids returned in their original feature units.
 

@@ -61,6 +61,14 @@ formulas from the pinned brute and tree backends. The brute denominator sums
 `abs(x) + abs(y)`. Tree queries use batches of up to 16 rows to bound the
 returned top-k storage even when `min_samples=n_samples`.
 
+The brute Bray–Curtis calculation applies feature weights to both sums.
+Weighted Canberra and squared Euclidean each accumulate one scalar per
+pair without materializing weighted rows. Numax does not provide these
+weighted pair distances, and elementwise NuMojo operations would allocate
+per pair. Weighted Chebyshev reuses the neighbor metric's weighted Minkowski
+distance at infinite order. See the SciPy 1.18.1
+[pairwise formulas](https://github.com/scipy/scipy/blob/e4e854eaa8f18d807cd3496028e257e36caa93cc/scipy/spatial/src/distance_metrics.h).
+
 Callable feature distances use the same bounded-memory brute core-distance
 and Prim scans, with the distance callback called on sorted row indices.
 Kernel ridge's `pairwise_callable` would materialize an n-by-n matrix and

@@ -310,6 +310,83 @@ def k_best_boundary_case(training, graph):
     return name, '\n'.join(lines)
 
 
+def nested_self_training_cases(training, graph):
+    for dtype, string_labels, tolerance in (
+        ('float64', False, 2e-9),
+        ('float32', True, 3e-5),
+    ):
+        X = np.array([[0.], [.2], [2.], [2.2], [.1], [2.1]], dtype=dtype)
+        if string_labels:
+            y = np.array(['z', 'z', '-1', '-1', -1, -1], dtype=object)
+            truth = ['-1', 'z', '-1', '-1', 'z', '-1']
+        else:
+            y = [7, 7, 3, 3, -1, -1]
+            truth = [3, 7, 3, 3, 7, 3]
+        inner = training.SelfTrainingClassifier(graph.LabelPropagation(gamma=2.0))
+        pipeline = make_pipeline(StandardScaler(), inner)
+        outer = training.SelfTrainingClassifier(pipeline, threshold=.9).fit(X, y)
+
+        def native_labels(values):
+            if not string_labels:
+                return ints(values)
+            entries = ', '.join(
+                'Optional[String]()' if value == -1
+                else f'Optional(String({json.dumps(value)}))'
+                for value in values
+            )
+            return f'List[Optional[String]]([{entries}])'
+
+        name = f'nested_self_training_pipeline_{dtype}'
+        label_type = 'String' if string_labels else 'Int'
+        adapter = 'ClassifierAdapter' if string_labels else 'NumericClassifierAdapter'
+        lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
+        lines += [
+            f'    var graph = LabelPropagation[DType.{dtype}, RBFAffinity[DType.{dtype}], {label_type}](gamma=2.0)',
+            '    var inner = SelfTrainingClassifier(GraphClassifierAdapter(graph^))',
+            f'    var scaler = StandardScaler[DType.{dtype}]()',
+            '    var pipeline = make_pipeline(scaler^, inner^)',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = pipeline.get_classes()',
+            f'    var model = SelfTrainingClassifier({adapter}(pipeline^), threshold=.9)',
+            f'    _ = model.fit(X, {native_labels(y)})',
+            f'    assert_equal(model.labeled_iter_, {ints(outer.labeled_iter_)})',
+            f'    assert_equal(model.n_iter_, {outer.n_iter_})',
+            f'    assert_equal(model.termination_condition_, "{outer.termination_condition_}")',
+            '    ref fitted = model.estimator_.value().estimator',
+            '    var classes = fitted.get_classes()',
+            f'    assert_equal(len(classes), {len(outer.classes_)})',
+        ]
+        for index, label in enumerate(outer.classes_):
+            actual = f'classes[{index}].value()' if string_labels else f'classes[{index}]'
+            expected = json.dumps(label) if string_labels else str(label)
+            lines.append(f'    assert_equal({actual}, {expected})')
+        for index, label in enumerate(outer.transduction_):
+            if label == -1:
+                lines.append(f'    assert_true(not model.transduction_[{index}])')
+            else:
+                expected = json.dumps(label) if string_labels else str(label)
+                lines.append(f'    assert_equal(model.transduction_[{index}].value(), {expected})')
+        lines += [
+            '    classes[0] = None' if string_labels else '    classes[0] = 999',
+            '    assert_equal(fitted.get_classes()[0].value(), "-1")' if string_labels
+            else '    assert_equal(fitted.get_classes()[0], 3)',
+            '    var clone = model.__sklearn_clone__()',
+            '    assert_true(not clone.__sklearn_is_fitted__())',
+            f'    _ = clone.fit(X, {native_labels(y)})',
+            '    assert_equal(clone.predict(X), model.predict(X))',
+        ]
+        expected = (
+            'List[String]([' + ', '.join(json.dumps(value) for value in outer.predict(X)) + '])'
+            if string_labels else ints(outer.predict(X))
+        )
+        lines += [
+            f'    assert_equal(model.predict(X), {expected})',
+            f'    assert_equal(model.score(X, {native_labels(truth)}), {literal(outer.score(X, truth))})',
+        ]
+        lines += check_array('model.predict_proba(X)', outer.predict_proba(X), tolerance)
+        yield name, '\n'.join(lines)
+
+
 def logistic_cases(training, logistic):
     rng = np.random.default_rng(LOGISTIC_SEED)
     for dtype, tolerances in LOGISTIC_TOLERANCES.items():
@@ -1103,6 +1180,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['graph_pipeline_base'] = len(cases)
+    for name, code in nested_self_training_cases(training, graph):
+        source.append(code)
+        cases.append(name)
+    batches['nested_self_training'] = len(cases)
     for name, code in self_training_score_routing_cases(training, nb, lda):
         source.append(code)
         cases.append(name)
@@ -1130,7 +1211,8 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             imports = (
                 '\nfrom moxie.pipeline import make_pipeline\n'
                 'from moxie.preprocessing import StandardScaler\n'
-                if name in ('graph_routing', 'pipeline_base', 'graph_pipeline_base', 'self_training_routing') else ''
+                if name in ('graph_routing', 'pipeline_base', 'graph_pipeline_base',
+                            'nested_self_training', 'self_training_routing') else ''
             )
             if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'

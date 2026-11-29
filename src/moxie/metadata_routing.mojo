@@ -2,7 +2,14 @@
 
 from std.utils import Variant
 
-from moxie.base import BaseEstimator, InverseTransformer, Predictor, SupervisedEstimator, TransformerMixin
+from moxie.base import (
+    BaseEstimator,
+    ConfigurableTransformOutput,
+    InverseTransformer,
+    Predictor,
+    SupervisedEstimator,
+    TransformerMixin,
+)
 
 
 comptime _UNCHANGED = "$UNCHANGED$"
@@ -170,6 +177,18 @@ trait MutableTransformCopyRequestProvider(TransformerMixin):
         self, mut X: Self.Input, *, copy: Optional[Bool]
     ) raises -> Self.Transformed:
         """Transform with the resolved copy argument, which may allow mutation of X."""
+        ...
+
+
+trait MutableTransformOutputCopyRequestProvider(
+    MutableTransformCopyRequestProvider, ConfigurableTransformOutput,
+):
+    """Use the same copy request for the runtime-selected transform result."""
+
+    def transform_output(
+        self, mut X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput:
+        """Return the selected output, allowing mutation when copy is false."""
         ...
 
 

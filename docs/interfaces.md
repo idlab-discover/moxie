@@ -185,6 +185,12 @@ explicit `False` may let the child modify X. The ordinary `transform(X)`
 still borrows X immutably. PLSRegression, PLSCanonical, CCA and their
 `TableProjection` wrappers implement this capability.
 
+`MutableTransformOutputCopyRequestProvider` extends this contract to
+`transform_output(X, copy=...)` for estimators implementing
+`ConfigurableTransformOutput`. The overload returns the selected container
+and uses the same request and mutable-input semantics as `transform`.
+PLSRegression, PLSCanonical and CCA implement this capability.
+
 ## Inverse transform copy requests
 
 `InverseTransformCopyRequestProvider` extends `InverseTransformer` with

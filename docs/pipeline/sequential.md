@@ -706,7 +706,12 @@ call. Distinct aliases allow different flags, and a shared key reaches every
 step that requests it. The pipeline validates all keys before applying any
 transform. `transform_output` routes through both nested transformer prefixes
 and prefixes of nested supervised pipelines, then returns the configured array
-or table from the terminal estimator.
+or table from the terminal estimator. It also routes the terminal copy request
+when the estimator implements `MutableTransformOutputCopyRequestProvider`.
+For example, set `pipe.estimator.set_transform_request(copy=String("pls_copy"))`
+on a pipeline ending in PLSRegression, then call
+`pipe.transform_output(X_query, metadata={"pls_copy": False})`. The final
+step may normalize the mutable intermediate in place.
 
 The [PLS composition parity check](../../tests/cross_decomposition/composition_parity.py)
 covers both copy flags in nested supervised pipelines with Float32 and Float64

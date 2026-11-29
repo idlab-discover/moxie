@@ -67,7 +67,7 @@ the same request values and return a mutable borrow. Their getters
 snapshots. The requests survive cloning, fitting and native archive round trips.
 A parent can validate the keys, call `route(metadata)` with a
 `Dict[String, Bool]`, and pass the resulting `Optional[Bool]` directly to
-`transform`, `transform_table` for X-only or paired labeled scores, or `predict`.
+`transform`, `transform_table`, `transform_output`, or `predict`.
 For X-only projections, typed callers can use
 [`MutableTransformCopyRequestProvider`](../../interfaces.md#transform-copy-requests)
 with either the estimator or its `as_table_transformer()` wrapper. The wrapper's
@@ -88,8 +88,9 @@ place for `transform` and centers X in place for `predict`. Named tables
 follow the [same overloads with table storage rules](../README.md#named-dense-inputs).
 `True` and `None` leave the inputs untouched. Omit the keyword to borrow inputs
 immutably.
-Automatic discovery and forwarding of copy requests belong to composition
-owners. PLSSVD's transform takes no `copy` argument in scikit-learn.
+Supervised Pipeline uses `MutableTransformOutputCopyRequestProvider` to route
+the terminal estimator's request through `transform_output`, including
+nested final steps. PLSSVD's transform takes no `copy` argument in scikit-learn.
 
 ## Numerical and output behavior
 

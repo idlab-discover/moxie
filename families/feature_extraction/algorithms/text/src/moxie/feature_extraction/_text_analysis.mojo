@@ -282,28 +282,38 @@ def _character_offsets(document: String) -> List[Int]:
     return offsets^
 
 
-struct _AsciiClass(ImplicitlyCopyable):
+struct _BracketClass(Copyable, Movable):
     var _low: UInt64
     var _high: UInt64
     var _negated: Bool
+    var _non_ascii: List[Tuple[Int, Int]]
 
     def __init__(out self, negated: Bool):
         self._low = 0
         self._high = 0
         self._negated = negated
+        self._non_ascii = []
 
-    def add(mut self, cp: Int):
-        var bit = UInt64(1) << UInt64(cp % 64)
-        if cp < 64:
-            self._low |= bit
-        else:
-            self._high |= bit
+    def add_range(mut self, lower: Int, upper: Int):
+        for cp in range(lower, min(upper, 127) + 1):
+            var bit = UInt64(1) << UInt64(cp % 64)
+            if cp < 64:
+                self._low |= bit
+            else:
+                self._high |= bit
+        if upper >= 128:
+            self._non_ascii.append((max(128, lower), upper))
 
     def contains(self, cp: Int) -> Bool:
         var present = False
         if cp < 128:
             var bits = self._low if cp < 64 else self._high
             present = ((bits >> UInt64(cp % 64)) & 1) != 0
+        else:
+            for bounds in self._non_ascii:
+                if bounds[0] <= cp <= bounds[1]:
+                    present = True
+                    break
         return present != self._negated
 
 
@@ -316,7 +326,7 @@ struct _ClassPosition(Copyable, Movable):
 
 
 def _class_tokens(
-    document: String, characters: _AsciiClass, min_length: Int, max_length: Int,
+    document: String, characters: _BracketClass, min_length: Int, max_length: Int,
     ascii_only: Bool, start_boundary: Bool, end_boundary: Bool, *, lazy: Bool,
 ) -> List[String]:
     var positions = List[_ClassPosition]()
@@ -342,7 +352,7 @@ def _class_tokens(
     positions.append(_ClassPosition(offset, end, previous_boundary, end + 1))
 
     # A bracket class can cross a word boundary or stop inside a word. Cache
-    # run ends and both directions of boundary lookup for linear matching.
+    # run ends and both directions of boundary lookup to avoid rescanning.
     var next_boundary = end + 1
     for i in range(end, -1, -1):
         if positions[i].previous_boundary == i:
@@ -521,40 +531,43 @@ def _pattern_quantifier(suffix: StringSpan) raises -> Tuple[Int, Int, Bool]:
     raise Error("NotImplementedError: unsupported word token_pattern")
 
 
-def _class_character(bytes: Span[UInt8, _], mut i: Int) raises -> Int:
+def _class_character(body: String, mut i: Int) raises -> Int:
+    var bytes = body.as_bytes()
     var cp = Int(bytes[i])
-    i += 1
-    if cp == ord("\\") and i < len(bytes):
-        cp = Int(bytes[i])
-        i += 1
-        if (
-            cp == ord("\\") or cp == ord("[") or cp == ord("]")
-            or cp == ord("^") or cp == ord("-")
-        ):
+    if cp == ord("\\") and i + 1 < len(bytes):
+        cp = Int(bytes[i + 1])
+        i += 2
+        if cp in (ord("\\"), ord("["), ord("]"), ord("^"), ord("-")):
             return cp
     elif cp < 128 and cp != ord("[") and cp != ord("\\"):
+        i += 1
         return cp
+    elif cp >= 128:
+        for scalar in body[byte=i:body.byte_length()].codepoints():
+            cp = Int(scalar)
+            i += _utf8_width(cp)
+            return cp
     raise Error("NotImplementedError: unsupported word token_pattern character class")
 
 
-def _parse_ascii_class(body: String) raises -> Tuple[_AsciiClass, Int]:
+def _parse_bracket_class(body: String, mut atom_end: Int) raises -> _BracketClass:
     var bytes = body.as_bytes()
     var negated = len(bytes) > 1 and Int(bytes[1]) == ord("^")
-    var characters = _AsciiClass(negated)
+    var characters = _BracketClass(negated)
     var i = 2 if negated else 1
     var first = i
     while i < len(bytes):
         if i > first and Int(bytes[i]) == ord("]"):
-            return (characters, i + 1)
-        var lower = _class_character(bytes, i)
+            atom_end = i + 1
+            return characters^
+        var lower = _class_character(body, i)
         var upper = lower
         if i + 1 < len(bytes) and Int(bytes[i]) == ord("-") and Int(bytes[i + 1]) != ord("]"):
             i += 1
-            upper = _class_character(bytes, i)
+            upper = _class_character(body, i)
             if upper < lower:
                 raise Error("ValueError: token_pattern character range is reversed")
-        for cp in range(lower, upper + 1):
-            characters.add(cp)
+        characters.add_range(lower, upper)
     raise Error("ValueError: token_pattern character class is unterminated")
 
 
@@ -566,7 +579,7 @@ struct DocumentTokenizer(Copyable, Movable):
     var _start_boundary: Bool
     var _end_boundary: Bool
     var _lazy: Bool
-    var _characters: Optional[_AsciiClass]
+    var _characters: Optional[_BracketClass]
 
     def __init__(out self, callback: Optional[TextTokenizer]):
         self.callback = callback
@@ -597,9 +610,7 @@ struct DocumentTokenizer(Copyable, Movable):
             body = captured^
         var atom_end = 2
         if body.startswith("["):
-            var characters, offset = _parse_ascii_class(body)
-            self._characters = characters
-            atom_end = offset
+            self._characters = _parse_bracket_class(body, atom_end)
         elif body == "\\w\\w+" or body == "\\w\\w+?":
             self._lazy = body.endswith("?")
             return

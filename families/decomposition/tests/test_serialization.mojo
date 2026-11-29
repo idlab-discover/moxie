@@ -700,6 +700,7 @@ def test_lda[dtype: DType](path: String) raises:
     assert_equal(dumps(Schema.encode(restored)), dumps(Schema.encode(model)))
 
     _ = model.fit(X)
+    assert_equal(Schema.encode(model).schema_version, 1)
     save_model[Schema](model, path)
     restored = load_model[Schema](path)
     assert_equal(restored.bound_, model.bound_)
@@ -708,8 +709,11 @@ def test_lda[dtype: DType](path: String) raises:
     assert_equal(restored.perplexity(X), model.perplexity(X))
     same_array(restored.transform(X), model.transform(X))
 
+    assert_true(not restored.feature_names_in_)
+    var names: List[String] = ["apple", "pear", "plum"]
+    var table = ColumnTable(X, names)
     model = clone(model)
-    _ = model.partial_fit(X)
+    _ = model.partial_fit(table)
     var params = model.get_params()
     params.n_components = 2
     params.doc_topic_prior = 0.5
@@ -720,22 +724,26 @@ def test_lda[dtype: DType](path: String) raises:
         _ = model.random_state_.value().standard_normal()
     save_model[Schema](model, path)
     restored = load_model[Schema](path)
+    assert_equal(Schema.encode(restored).schema_version, 2)
+    assert_equal(restored.feature_names_in_.value(), names)
+    with assert_raises(contains="feature names should match"):
+        _ = restored.partial_fit(ColumnTable(X, ["pear", "apple", "plum"]))
     assert_true(restored.random_state_.value().has_gauss())
     assert_equal(restored.n_iter_, 0)
     assert_equal(restored.n_components, 2)
     assert_equal(restored.doc_topic_prior_, 0.25)
     assert_equal(restored.get_feature_names_out(), model.get_feature_names_out())
     assert_equal(dumps(Schema.encode(restored)), dumps(Schema.encode(model)))
-    _ = restored.partial_fit(X)
-    _ = model.partial_fit(X)
+    _ = restored.partial_fit(table)
+    _ = model.partial_fit(table)
     assert_equal(dumps(Schema.encode(restored)), dumps(Schema.encode(model)))
     assert_true(not clone(restored).__sklearn_is_fitted__())
 
     var archive = Schema.encode(restored)
-    archive.schema_version = 2
+    archive.schema_version = 3
     with assert_raises(contains="unsupported estimator type or state schema"):
         _ = Schema.decode(archive)
-    archive.schema_version = 1
+    archive.schema_version = 2
     archive.payloads[0].shape = [1, 624]
     with assert_raises(contains="invalid shape for random_state_"):
         _ = Schema.decode(archive)
@@ -743,6 +751,15 @@ def test_lda[dtype: DType](path: String) raises:
     archive.payloads[1].shape = [3, 4]
     with assert_raises(contains="invalid shape for components_"):
         _ = Schema.decode(archive)
+    var short_names: List[String] = ["apple", "pear"]
+    restored.feature_names_in_ = short_names^
+    with assert_raises(contains="invalid LDA feature name count"):
+        _ = Schema.encode(restored)
+    var duplicate_names: List[String] = ["apple", "pear", "pear"]
+    restored.feature_names_in_ = duplicate_names^
+    with assert_raises(contains="LDA feature names must be unique"):
+        _ = Schema.encode(restored)
+    restored.feature_names_in_ = names^
     restored.random_state_ = None
     with assert_raises(contains="invalid fitted LDA metadata"):
         _ = Schema.encode(restored)
@@ -776,6 +793,11 @@ def main() raises:
         test_kernel_pca[DType.float32](path)
         test_kernel_pca[DType.float64](path)
         print("PASS: KernelPCA serialization in Float32 and Float64")
+        return
+    if len(argv()) == 3 and argv()[2] == "lda":
+        test_lda[DType.float32](path)
+        test_lda[DType.float64](path)
+        print("PASS: LatentDirichletAllocation serialization in Float32 and Float64")
         return
     test_pca[DType.float32](path)
     test_pca[DType.float64](path)

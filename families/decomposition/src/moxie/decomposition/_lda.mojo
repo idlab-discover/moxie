@@ -12,6 +12,7 @@ from std.utils.numerics import nan
 from moxie.base import UnsupervisedScorer
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._random import RandomState
+from moxie.compose._table import ColumnTable
 from ._base import DecompositionTransformer
 from ._contracts import validate_matrix
 from ._matrix import libm_exp as exp, libm_log as log
@@ -181,6 +182,7 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
     var n_iter_: Int
     var bound_: Float64
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
     var random_state_: Optional[RandomState]
 
     def __init__(
@@ -216,6 +218,7 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
         self.n_iter_ = 0
         self.bound_ = 0
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
         self.random_state_ = None
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -350,6 +353,17 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         """Batch or online variational Bayes over max_iter passes."""
+        self._fit(X, None)
+        return self
+
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        var schema = X.schema()
+        self._fit(X._numeric_input(), schema.names.copy())
+        return self
+
+    def _fit(mut self, X: Self.Input, var names: Optional[List[String]]) raises:
         self._validate_params()
         var x = self._check_counts(X, "LatentDirichletAllocation.fit")
         var n = x.shape[0]
@@ -372,7 +386,7 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
                 last_bound = bound
             self.n_iter_ += 1
         self.bound_ = self._perplexity(x, self._e_step_fixed(x), False)
-        return self
+        self.feature_names_in_ = names^
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         """Online update on X in batch_size chunks; the first call initializes the model."""
@@ -390,9 +404,33 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
             start = stop
         return self
 
-    def _check_fitted_input(self, X: Self.Input, whom: String) raises -> NDArray[Self.dtype]:
+    def partial_fit[origin: MutOrigin](
+        ref[origin] self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        var first = not self.components_
+        var schema = X.schema()
+        self._check_feature_names(schema.names)
+        _ = self.partial_fit(X._numeric_input(), y)
+        if first:
+            self.feature_names_in_ = schema.names.copy()
+        return self
+
+    def _check_feature_names(self, names: List[String]) raises:
+        if Bool(self.feature_names_in_) and names != self.feature_names_in_.value():
+            raise Error("ValueError: The feature names should match those that were passed during fit.")
+
+    def _require_fitted(self) raises:
         if not self.components_:
             raise Error("NotFittedError: This LatentDirichletAllocation instance is not fitted yet. Call 'fit' first.")
+
+    def _named_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
+        self._require_fitted()
+        if self.feature_names_in_:
+            self._check_feature_names(X.schema().names)
+        return X._numeric_input()
+
+    def _check_fitted_input(self, X: Self.Input, whom: String) raises -> NDArray[Self.dtype]:
+        self._require_fitted()
         var x = self._check_counts(X, whom)
         if x.shape[1] != self.n_features_in_:
             raise Error("ValueError: X has " + String(x.shape[1]) + " features, but LatentDirichletAllocation is expecting "
@@ -413,6 +451,9 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
                 for t in range(distribution.shape[1]): set2(distribution, i, t, get2(distribution, i, t) / total)
         return distribution^
 
+    def transform(self, X: ColumnTable[Self.dtype], *, normalize: Bool = True) raises -> Self.Transformed:
+        return self.transform(self._named_input(X), normalize=normalize)
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         self.fit(X)
         return self.transform(X)
@@ -420,6 +461,14 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
     def fit_transform(mut self, X: Self.Input, *, normalize: Bool) raises -> Self.Transformed:
         self.fit(X)
         return self.transform(X, normalize=normalize)
+
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None, *, normalize: Bool = True,
+    ) raises -> Self.Transformed:
+        var schema = X.schema()
+        var x = X._numeric_input()
+        self._fit(x, schema.names.copy())
+        return self.transform(x, normalize=normalize)
 
     def _approx_bound(self, X: NDArray[Self.dtype], distribution: NDArray[Self.dtype], sub_sampling: Bool) raises -> Float64:
         """Variational ELBO as in sklearn _approx_bound (dense)."""
@@ -463,10 +512,16 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
         var x = self._check_fitted_input(X, "LatentDirichletAllocation.score")
         return self._approx_bound(x, self._e_step_fixed(x), False)
 
+    def score(self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None) raises -> Float64:
+        return self.score(self._named_input(X), y)
+
     def perplexity(self, X: Self.Input, sub_sampling: Bool = False) raises -> Float64:
         """exp(-bound / word_count) of X."""
         var x = self._check_fitted_input(X, "LatentDirichletAllocation.perplexity")
         return self._perplexity(x, self._e_step_fixed(x), sub_sampling)
+
+    def perplexity(self, X: ColumnTable[Self.dtype], sub_sampling: Bool = False) raises -> Float64:
+        return self.perplexity(self._named_input(X), sub_sampling)
 
     def get_n_features_in(self) raises -> Int:
         """sklearn's `n_features_in_` attribute, which exists only after fit."""
@@ -475,8 +530,9 @@ struct LatentDirichletAllocation[dtype: DType = DType.float64](
         return self.n_features_in_
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
-        if not self.components_:
-            raise Error("NotFittedError: This LatentDirichletAllocation instance is not fitted yet. Call 'fit' first.")
+        self._require_fitted()
+        if Bool(input_features) and Bool(self.feature_names_in_) and input_features.value() != self.feature_names_in_.value():
+            raise Error("ValueError: input_features is not equal to feature_names_in_")
         return feature_names("latentdirichletallocation", self.components_.value().shape[0], input_features, self.n_features_in_)
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:

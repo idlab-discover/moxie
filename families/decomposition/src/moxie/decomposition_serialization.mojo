@@ -1845,17 +1845,27 @@ def _check_lda_state[dtype: DType](
 
 
 struct LatentDirichletAllocationSchema[dtype: DType = DType.float64](ModelSchema):
-    """Version 1 of dense LDA, including state for continuing partial fit."""
+    """Dense LDA with resumable partial fit. Version 2 includes learned input names."""
 
     comptime Model = LatentDirichletAllocation[Self.dtype]
     comptime _type_id = "moxie.decomposition.LatentDirichletAllocation"
     comptime _rng_words = 624
 
     @staticmethod
+    def _validate_names(state: _ComponentState, names: List[String]) raises:
+        if not state.fitted or len(names) != state.features:
+            raise Error("ModelSchemaError: invalid LDA feature name count")
+        var seen = Dict[String, Bool]()
+        for name in names:
+            if name in seen:
+                raise Error("ModelSchemaError: LDA feature names must be unique")
+            seen[name] = True
+
+    @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
         var state = _component_state(model.components_, model.n_features_in_)
         _check_lda_state(model, state)
-        var archive = ModelArchive(Self._type_id, 1)
+        var archive = ModelArchive(Self._type_id, 2 if model.feature_names_in_ else 1)
         var writer = BinaryWriter()
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         _write_lda_params(writer, model.get_params())
@@ -1875,6 +1885,12 @@ struct LatentDirichletAllocationSchema[dtype: DType = DType.float64](ModelSchema
                 words.append(rng.state_word(i))
             var rng_shape: List[Int] = [Self._rng_words]
             archive.add_array("random_state_", rng_shape, words)
+        if model.feature_names_in_:
+            ref names = model.feature_names_in_.value()
+            Self._validate_names(state, names)
+            writer.uint(UInt64(len(names)))
+            for name in names:
+                writer.string(name)
         archive.manifest = writer^.finish()
         var shape: List[Int] = [state.rank, state.features]
         var zero_prior = model.doc_topic_prior_ == 0 or model.topic_word_prior_ == 0
@@ -1886,7 +1902,8 @@ struct LatentDirichletAllocationSchema[dtype: DType = DType.float64](ModelSchema
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
-        archive.expect(Self._type_id, 1)
+        var named = archive.schema_version == 2
+        archive.expect(Self._type_id, 2 if named else 1)
         archive.validate()
         var reader = BinaryReader(archive.manifest)
         _check_dtype[Self.dtype](reader)
@@ -1910,6 +1927,15 @@ struct LatentDirichletAllocationSchema[dtype: DType = DType.float64](ModelSchema
                 raise Error("ModelSchemaError: invalid shape for random_state_")
             model.random_state_ = RandomState(state_words=payload.values[DType.uint32](),
                 position=position, has_gauss=has_gauss, cached_gauss=cached_gauss)
+        if named:
+            var count = reader.count(reader.remaining() // 8)
+            if not state.fitted or count != state.features:
+                raise Error("ModelSchemaError: invalid LDA feature name count")
+            var names = List[String](capacity=count)
+            for _ in range(count):
+                names.append(reader.string())
+            Self._validate_names(state, names)
+            model.feature_names_in_ = names^
         reader.finish()
         _check_lda_state(model, state)
         var shape: List[Int] = [state.rank, state.features]

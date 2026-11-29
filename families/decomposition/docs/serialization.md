@@ -95,7 +95,9 @@ models in state version 1 and models with learned column names in version 2.
 The loader accepts both versions. FastICA saves learned column names and fit
 warnings in version 3 and reads versions 1 and 2 for earlier positional models.
 FactorAnalysis preserves positive infinity in likelihood history when a
-singular value is zero.
+singular value is zero. LatentDirichletAllocation writes named models in
+version 2 and positional models in version 1. Both versions preserve the RNG
+and batch state for continuing `partial_fit`.
 
 From the Moxie root, run the focused check:
 

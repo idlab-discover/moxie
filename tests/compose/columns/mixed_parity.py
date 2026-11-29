@@ -1,7 +1,7 @@
 """Compare mixed tables with the pinned sklearn compositions.
 
-One-hot values, names and spans must match exactly. Numeric outputs allow
-1e-12 absolute and relative error for rounding differences in reductions.
+One-hot values, names and spans must match exactly. Numeric outputs default to
+1e-12 absolute and relative tolerance unless a fixture specifies its own.
 """
 from pathlib import Path
 import json
@@ -61,7 +61,7 @@ def check_mixed(case, column, train_categories, test_categories):
 
 
 def check_composition(case, model, train, test, extra_outputs=(), *,
-                      numeric_width=1, extra_sources=None, labeled=False):
+                      numeric_width=1, numeric_tolerance=1e-12, extra_sources=None, labeled=False):
     if labeled:
         io.pinned_code(model.set_output, COMPOSE)
         io.pinned_code(model._hstack, COMPOSE)
@@ -85,7 +85,8 @@ def check_composition(case, model, train, test, extra_outputs=(), *,
         *((label, expected_transform) for label in extra_outputs),
     ]:
         errors[label] = io.close(
-            actual[label][:, :numeric_width], expected[:, :numeric_width], 1e-12, 1e-12, label,
+            actual[label][:, :numeric_width], expected[:, :numeric_width],
+            numeric_tolerance, numeric_tolerance, label,
         )
         np.testing.assert_array_equal(actual[label][:, numeric_width:], expected[:, numeric_width:])
     names = [line.split("|")[1] for line in output.splitlines() if line.startswith("name|")]
@@ -101,7 +102,7 @@ def check_composition(case, model, train, test, extra_outputs=(), *,
         "numeric_max_errors": errors,
         "names": names, "spans": {name: [span.start, span.stop] for name, span in spans.items()},
     }, indent=2) + "\n")
-    print(f"{case}: one-hot values, names and spans exact, numeric output within 1e-12")
+    print(f"{case}: one-hot values, names and spans exact, numeric tolerance {numeric_tolerance:g}")
 
 
 def check_categorical_imputation(case, *, numeric=False):
@@ -738,6 +739,49 @@ def check_mixed_factor_analysis():
     )
 
 
+def check_mixed_minibatch_nmf():
+    source = "sklearn/decomposition/_nmf.py"
+    base_source = "sklearn/base.py"
+    reference = io.verify_reference([source, base_source])
+    minibatch_nmf = io.load_pinned(source).MiniBatchNMF
+    base = io.load_pinned(base_source)
+    minibatch_nmf.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+    for method, path in [
+        (minibatch_nmf.fit_transform, source),
+        (minibatch_nmf._minibatch_step, source),
+        (minibatch_nmf.transform, source),
+        (minibatch_nmf.get_feature_names_out, base_source),
+    ]:
+        io.pinned_code(method, path)
+
+    train = pd.DataFrame({
+        "count": [2, 3, 7, 8, 10, 12],
+        "reading": [1.0, np.nan, 2.0, 4.0, 5.0, 7.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue", "amber"]),
+    })
+    test = pd.DataFrame({
+        "reading": [np.nan, 4.0, 3.0],
+        "color": pd.Categorical(["green", None, "red"]),
+        "count": [0, 6, 9],
+    })
+    numeric = pipeline.make_pipeline(
+        impute.SimpleImputer(strategy="median"),
+        minibatch_nmf(
+            n_components=2, init="random", batch_size=3, max_iter=20,
+            tol=0.0, max_no_improvement=None, random_state=0,
+        ),
+    )
+    model = compose.ColumnTransformer([
+        ("num", numeric, compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
+         compose.make_column_selector(dtype_include="category")),
+    ])
+    check_composition(
+        "mixed_minibatch_nmf", model, train, test, ("cloned_transform",),
+        numeric_width=2, numeric_tolerance=1e-9, extra_sources=reference, labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -759,3 +803,4 @@ if __name__ == "__main__":
     check_mixed_kernel_pca()
     check_mixed_fastica()
     check_mixed_factor_analysis()
+    check_mixed_minibatch_nmf()

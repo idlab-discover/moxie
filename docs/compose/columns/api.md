@@ -149,6 +149,17 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   Both requests may reach the same branch, including different steps of a
   nested transformer pipeline. The column transformer validates both
   dictionaries before fitting and replaces its fitted state only on success.
+- For named-table training, pass `groups_metadata={"groups": SplitLabels(groups)}`
+  to `fit`, `fit_transform`, `fit_transform_table`, or
+  `fit_transform_output` on either column transformer. The separate typed
+  dictionary carries row groups to direct components that implement
+  `FitTransformGroupsRequestProvider`, such as `TargetEncoder(cv=GroupKFold(3))`.
+  Supply the groups in input row order and pass the training target as usual.
+  Each component receives only its requested group key. The column transformer
+  checks the configured branches and remainder, including empty selections,
+  and rejects unset or unexpected keys before training. A grouped encoder's
+  training output is cross-fitted. Its later inference uses the encodings
+  learned from the full training data.
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,

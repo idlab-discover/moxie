@@ -22,7 +22,7 @@ from ._calibration_estimator import (
 )
 from ._labels import StringTarget, encode_column
 from .base import (
-    ClassifierClasses, ClassifierMixin, ProbabilityPredictor,
+    ClassifierClasses, ClassifierMixin, NumericClassifierClasses, ProbabilityPredictor,
     WeightedSupervisedEstimator, clone,
 )
 from .compose._table import ColumnTable
@@ -861,6 +861,157 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         for i in range(y.rows()):
             total += w.item(i)
             if y.get(i) == predictions.get(i):
+                correct += w.item(i)
+        return correct / total
+
+    def score(
+        self, X: nm.NDArray[DType.float32], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return self.score(_widen_features(X), y, sample_weight)
+
+
+struct CalibratedNumericClassifierCV[
+    E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64
+](
+    CalibratedClassifier, NumericClassifierClasses, WeightedSupervisedEstimator,
+    Copyable, Movable,
+):
+    """Calibrate a classifier with native rank-one numeric array labels."""
+
+    comptime _Adapter = ClassifierCalibrationAdapter[Self.E]
+    comptime ClassLabelDType = Self.label_dtype
+    comptime Input = Array
+    comptime Target = nm.NDArray[Self.ClassLabelDType]
+    comptime Prediction = Self.Target
+    comptime Probabilities = Array
+    comptime SampleWeight = Array
+    comptime Params = CalibratedClassifierParams[Self._Adapter]
+    var _model: CalibratedClassifierCV[Self._Adapter]
+    var classes_: Self.Target
+    var n_features_in_: Int
+
+    def __init__(
+        out self,
+        var estimator: Self.E,
+        *,
+        var method: String = "sigmoid",
+        var cv: CalibrationCV = None,
+        n_jobs: Optional[Int] = None,
+        var ensemble: Variant[Bool, String] = "auto",
+    ) raises:
+        comptime assert Self.label_dtype in (
+            DType.int64, DType.float32, DType.float64,
+        ) and Self.E.Target == Self.Target, (
+            "CalibratedNumericClassifierCV requires Int64, Float32 or Float64 array targets"
+        )
+        self._model = CalibratedClassifierCV(
+            Self._Adapter(estimator^, String(reflect[Self.E].base_name()), _read_classes=None),
+            method=method^, cv=cv^, n_jobs=n_jobs, ensemble=ensemble^,
+        )
+        self.classes_ = Self.Target(nm.Shape(0))
+        self.n_features_in_ = 0
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(
+            clone(self._model.estimator.estimator()),
+            method=self._model.method.copy(), cv=self._model.cv.copy(),
+            n_jobs=self._model.n_jobs, ensemble=self._model.ensemble.copy(),
+        )
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return self._model.__sklearn_is_fitted__()
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self._model.get_params(deep)
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        _ = self._model.set_params(params)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, None)
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+        sample_weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
+    ) raises -> ref[self] Self:
+        self._fit(X, y, sample_weight.contiguous())
+        return self
+
+    def _fit(
+        mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+    ) raises:
+        if y.ndim != 1 or y.size == 0:
+            raise Error("ValueError: expected nonempty one-dimensional numeric labels")
+        var encoding = encode_column(y)
+        var codes = encoding.index.inverse.astype[DType.float64]()
+        var candidate = self._model.__sklearn_clone__()
+        # Fold clones only need the sorted classes, without the full target's index.
+        ref domain = rebind[Self._Adapter._array_target](encoding.classes)
+        candidate.estimator._numeric_encoding = ArcPointer(encode_column(domain))
+        if candidate.estimator.is_frozen():
+            var fitted_classes = candidate.estimator.class_labels()
+            if fitted_classes.size != encoding.classes.size:
+                raise Error("ValueError: calibration labels must match the frozen classifier's classes")
+        _ = candidate.fit(X, codes, sample_weight)
+        candidate.estimator._numeric_encoding = None
+        self.n_features_in_ = candidate.n_features_in_
+        self.classes_ = encoding.classes.copy()
+        self._model = candidate^
+
+    def fit(
+        mut self, X: nm.NDArray[DType.float32], y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self:
+        if sample_weight:
+            sample_weight = sample_weight.value().contiguous()
+        self._fit(_widen_features(X), y, sample_weight)
+        return self
+
+    def get_classes(self) raises -> Self.Target:
+        self._model._require_fitted()
+        return self.classes_.copy()
+
+    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
+        return self._model.predict_proba(X)
+
+    def predict_proba(self, X: nm.NDArray[DType.float32]) raises -> Self.Probabilities:
+        return self._model.predict_proba(X)
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        var codes = self._model.predict(X)
+        var labels = Self.Target(codes.shape)
+        for i in range(codes.size):
+            labels[nm.Item(i)] = self.classes_[nm.Item(Int(codes.item(i)))]
+        return labels^
+
+    def predict(self, X: nm.NDArray[DType.float32]) raises -> Self.Prediction:
+        return self.predict(_widen_features(X))
+
+    def score(
+        self, X: Self.Input, y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        if sample_weight and not sample_weight.value().is_c_contiguous():
+            return self.score(X, y, sample_weight.value().contiguous())
+        var predictions = self.predict(X)
+        if y.ndim != 1 or y.size != predictions.size:
+            raise Error("ValueError: expected one numeric label per sample")
+        var w = weights(y.size, sample_weight)
+        var correct = Float64(0)
+        var total = Float64(0)
+        for i in range(y.size):
+            total += w.item(i)
+            if y[nm.Item(i)] == predictions[nm.Item(i)]:
                 correct += w.item(i)
         return correct / total
 

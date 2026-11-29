@@ -2,6 +2,7 @@
 from ._calibration_cv import (
     CalibratedClassifier,
     CalibratedClassifierCV,
+    CalibratedNumericClassifierCV,
     CalibratedStringClassifierCV,
     CalibrationEstimator,
     CalibratedClassifierParams,

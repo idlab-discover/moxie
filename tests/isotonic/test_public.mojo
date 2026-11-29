@@ -156,10 +156,17 @@ def exercise_dense_helpers[dtype: DType]() raises:
     assert_equal(weight_backing.tolist(), weight_data)
 
     var column = backing.view_with_layout(Shape(3, 1), NDArrayStrides(2, 1), 0)
-    with assert_raises(contains="x should be a 1d array"):
-        _ = check_increasing(column, ascending)
-    with assert_raises(contains="y should be a 1d array"):
-        _ = check_increasing(ascending, column)
+    var reversed_column = backing.view_with_layout(
+        Shape(3, 1), NDArrayStrides(-2, 1), 4,
+    )
+    assert_true(check_increasing(column, ascending))
+    assert_true(check_increasing(ascending, column))
+    assert_false(check_increasing(column, reversed_column))
+    assert_equal(backing.tolist(), buffer)
+    with assert_raises(contains="x should be a 1d array or 2d array with 1 variable"):
+        _ = check_increasing(zeros[dtype](Shape(3, 2)), ascending)
+    with assert_raises(contains="y should be a 1d array or 2d array with 1 variable"):
+        _ = check_increasing(ascending, zeros[dtype](Shape(3, 1, 1)))
     with assert_raises(contains="y should be a 1d array"):
         _ = isotonic_regression(column)
     with assert_raises(contains="sample_weight should be a 1d array"):

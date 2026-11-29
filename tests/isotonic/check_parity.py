@@ -176,8 +176,10 @@ def main():
                 expected = reference.check_increasing(x, y)
             except ValueError:
                 expected = "error"
-        add("direction", x, y, expected, *warning_fields(caught))
-        add("dense_direction", x, y, expected, *warning_fields(caught))
+        if x.ndim == y.ndim == 1:
+            add("direction", x, y, expected, *warning_fields(caught))
+        add("dense_direction", x.ravel(), y.ravel(), expected,
+            x.ndim == 2, y.ndim == 2, *warning_fields(caught))
 
     def score_warnings():
         model = reference.IsotonicRegression().fit(
@@ -437,6 +439,13 @@ def main():
             ([0, 1], [1]),
         ]:
             direction_check(np.asarray(x, dtype=dtype), np.asarray(y, dtype=dtype))
+        x = np.arange(4, dtype=dtype)
+        direction_check(x[:, None], x)
+        direction_check(x, x[:, None])
+        direction_check(x[:, None], x[[0, 2, 1, 3], None])
+        direction_check(x[:, None], np.ones_like(x)[:, None])
+        direction_check(x[:, None], x[:2])
+        direction_check(x[:0, None], x[:0, None])
         for mode in ("nan", "clip", "raise"):
             for n in (1, 2):
                 x = np.arange(n, dtype=dtype)
@@ -628,7 +637,7 @@ def main():
         for case in cases:
             kind, *fields = case.split("|")
             if kind in ("direction", "dense_direction", "score_warnings"):
-                warning_fields = fields[5:] if kind == "score_warnings" else fields[3:]
+                warning_fields = fields[3:] if kind == "direction" else fields[5:]
                 expected.extend(
                     f"{category}: {message}"
                     for category, message in zip(

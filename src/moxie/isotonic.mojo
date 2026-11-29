@@ -215,9 +215,11 @@ def check_increasing[dtype: DType = DType.float64](
 def check_increasing[dtype: DType](
     x: NDArray[dtype], y: NDArray[dtype],
 ) raises -> Bool:
-    """Check direction for two same-dtype, one-dimensional dense arrays."""
+    """Check direction for two same-dtype dense vectors or single columns."""
     comptime assert dtype == DType.float32 or dtype == DType.float64
-    return check_increasing(_vector(x, "x"), _vector(y, "y"))
+    return check_increasing(
+        _single_column(x, "x", "variable"), _single_column(y, "y", "variable"),
+    )
 
 
 def _is_constant[dtype: DType](values: List[Scalar[dtype]]) -> Bool:

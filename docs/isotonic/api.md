@@ -164,8 +164,7 @@ These are algorithmic bounds, not measured performance claims.
 
 Both public helpers accept same-dtype Float32 or Float64 vectors as Lists or
 one-dimensional NDArrays. Dense views are read in logical order. Pass the
-same container type for every input of a helper. The estimator also accepts
-one-column X, while the helpers require one-dimensional vectors.
+same container type for every input of a helper.
 
 `isotonic_regression(y, sample_weight=None, y_min=None, y_max=None,
 increasing=True)` fits an **already ordered** target sequence. All options
@@ -176,13 +175,15 @@ require finite caller-supplied weights. The helper returns a new vector with
 the same length, dtype and container type as y and preserves input order.
 
 `check_increasing(x, y)` returns a Bool from Spearman's rank correlation.
-The vectors must have equal lengths. Infinities participate in ranking. Empty
-vectors, NaN values and constant inputs give undefined correlation and return
-`False`. Direct calls write reference warnings to standard error as
-`Category: message` lines, in occurrence order. A constant vector with two or
-more entries triggers `ConstantInputWarning`. For more than three pairs, the
-Fisher interval spanning zero or an undefined correlation triggers
-`UserWarning`. Automatic fit records the same diagnostics in `fit_warnings`.
+Each dense input may independently have shape `(n,)` or `(n, 1)`. Each List
+input is flat. Both inputs must have the same number of samples. Infinities
+participate in ranking. Empty inputs, NaN values and constant inputs give
+undefined correlation and return `False`. Direct calls write reference
+warnings to standard error as `Category: message` lines, in occurrence order.
+A constant vector with two or more entries triggers `ConstantInputWarning`.
+For more than three pairs, a Fisher interval spanning zero or an undefined
+correlation triggers `UserWarning`. Automatic fit records the same diagnostics
+in `fit_warnings`.
 
 `score` returns NaN for a valid single-sample query and writes
 `UndefinedMetricWarning` to standard error in the same format. It validates

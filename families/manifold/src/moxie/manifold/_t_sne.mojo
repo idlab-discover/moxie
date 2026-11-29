@@ -3,7 +3,7 @@
 """Dense t-SNE and neighborhood preservation diagnostics."""
 from numojo import NDArray, zeros, Shape
 from std.builtin.sort import sort
-from std.math import abs, sqrt, isfinite, inf, nan
+from std.math import abs, asin, cos, sin, sqrt, isfinite, inf, nan
 from std.utils import Variant
 from std.sys import num_logical_cores
 from max.algorithm import parallelize
@@ -923,6 +923,33 @@ struct _StandardizedNeighborReduced[input_dtype: DType](DenseMetric):
 
 
 @fieldwise_init
+struct _HaversineNeighborReduced[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+
+    def validate_features(self, n_features: Int) raises:
+        if n_features != 2:
+            raise Error("ValueError: haversine requires two features")
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        var latitude_x = at(x, i, 0)
+        var latitude_y = at(y, j, 0)
+        var latitude_delta = latitude_x.cast[Self.dtype]() - latitude_y.cast[Self.dtype]()
+        var longitude_delta = at(x, i, 1).cast[Self.dtype]() - at(y, j, 1).cast[Self.dtype]()
+        var latitude_sine = sin(0.5 * Float64(latitude_delta))
+        var longitude_sine = sin(0.5 * Float64(longitude_delta))
+        var reduced = (
+            latitude_sine * latitude_sine
+            + cos(latitude_x) * cos(latitude_y) * longitude_sine * longitude_sine
+        )
+        if not isfinite(reduced):
+            raise Error("ValueError: haversine requires finite reduced distances")
+        # A central angle's reduced distance is in [0, 1], including antipodes.
+        return Float64(min(Float64(1), max(Float64(0), reduced)).cast[Self.dtype]())
+
+
+@fieldwise_init
 struct _RoundedMahalanobisNeighborDistance[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var metric: Metric[Self.dtype]
@@ -1366,6 +1393,17 @@ def _neighbor_probabilities[dtype: DType](
     var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
     var tree_eligible = X.shape[1] <= 15 and k < X.shape[0] // 2
     var kernel = _metric("euclidean" if precomputed else name, options, allow_covariance=tree_eligible)
+    if name == "haversine":
+        comptime if dtype == DType.float32:
+            if tree_eligible:
+                return _metric_neighbor_probabilities(
+                    _HaversineNeighborReduced[DType.float64](), _float64_matrix(X),
+                    False, perplexity, verbose, workers, haversine_reduced=True,
+                )
+        return _metric_neighbor_probabilities(
+            _HaversineNeighborReduced[dtype](), X, False, perplexity, verbose, workers,
+            haversine_reduced=True,
+        )
     if name == "mahalanobis":
         if not kernel.VI and kernel.V:
             ref covariance = kernel.V.value()
@@ -1491,6 +1529,7 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     kernel: M, X: NDArray[M.dtype], precomputed: Bool, perplexity: Float64, verbose: Int, workers: Int,
     *, allow_nan: Bool = False, root_reduced_distance: Bool = False,
     round_squared_to_float32: Bool = False, minkowski_p: Optional[Float64] = None,
+    haversine_reduced: Bool = False,
 ) raises -> List[_Pair]:
     var n = X.shape[0]
     var k = min(n - 1, Int(3 * perplexity + 1))
@@ -1534,6 +1573,10 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
             elif minkowski_p:
                 var root = pow_float64(Float64(distance), 1 / minkowski_p.value()).cast[M.dtype]()
                 value = Float32(Float64(root) * Float64(root))
+            elif haversine_reduced:
+                # ArgKmin rounds the angle to the input dtype, then returns it as Float64.
+                var angle = (2 * asin(sqrt(Float64(distance)))).cast[M.dtype]()
+                value = Float32(Float64(angle) * Float64(angle))
             else:
                 value = Float32(distance * distance)
             if not isfinite(value):

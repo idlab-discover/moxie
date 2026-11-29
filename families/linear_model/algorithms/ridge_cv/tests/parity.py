@@ -1,7 +1,8 @@
-"""Compare the dense leave-one-out branch with pinned RidgeCV and explicit refits."""
+"""Compare dense leave-one-out and explicit fold selection with pinned RidgeCV."""
 from pathlib import Path
 import subprocess
 import sys
+import warnings
 
 import numpy as np
 
@@ -9,25 +10,37 @@ CHILD = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CHILD.parents[1] / 'tools'))
 import parity_io as io
 
-SOURCES = ['sklearn/linear_model/_base.py', 'sklearn/linear_model/_ridge.py']
+BASE = 'sklearn/linear_model/_base.py'
+RIDGE = 'sklearn/linear_model/_ridge.py'
+SPLIT = 'sklearn/model_selection/_split.py'
+VALIDATION = 'sklearn/model_selection/_validation.py'
+SEARCH = 'sklearn/model_selection/_search.py'
 RNG = np.random.default_rng(8149)
 
 
 def compare(driver):
-    print('Pinned sources', io.verify_reference(SOURCES))
-    io.load_pinned(SOURCES[0], register=True)
-    ridge = io.load_pinned(SOURCES[1], register=True)
+    print('Pinned sources', io.verify_reference([BASE, RIDGE, SPLIT, VALIDATION, SEARCH]))
+    split = io.load_pinned(SPLIT, register=True)
+    io.load_pinned(VALIDATION, register=True)
+    search = io.load_pinned(SEARCH, register=True)
+    io.load_pinned(BASE, register=True)
+    ridge = io.load_pinned(RIDGE, register=True)
+    # The support package's public re-export was bound before loading the pinned module.
+    ridge.GridSearchCV = search.GridSearchCV
+    io.pinned_code(search.GridSearchCV.fit, SEARCH)
     for function in (ridge.RidgeCV.fit, ridge._BaseRidgeCV.fit, ridge._RidgeGCV.fit, ridge.Ridge.fit):
-        io.pinned_code(function, SOURCES[1])
+        io.pinned_code(function, RIDGE)
     fixture = driver.parent / 'loo.fixtures'
     cases = []
 
     def add(name, X, y, *, mode=None, alphas=(0.01, 0.1, 1.0, 10.0, 100.0), intercept=True,
-            per_target=False, weights=None, store=True, reject=False, brute=False):
+            per_target=False, weights=None, store=True, reject=False, brute=False,
+            folds=None, scoring=None):
         for bits, dtype in ((32, np.float32), (64, np.float64)):
             params = dict(mode=mode, alphas=list(alphas) if np.ndim(alphas) else alphas,
                           fit_intercept=intercept,
-                          alpha_per_target=per_target, store_cv_results=store)
+                          alpha_per_target=per_target, store_cv_results=store,
+                          folds=folds, scoring=scoring)
             sw = np.asarray(weights, dtype=dtype) if weights is not None and np.ndim(weights) else weights
             cases.append((f'{name}-{bits}', bits, X.astype(dtype), y.astype(dtype), sw, params, reject, brute))
 
@@ -57,12 +70,43 @@ def compare(driver):
     add('invalid-samples', X, y[:-1], reject=True)
     add('nonfinite-target', X, np.full_like(y, np.inf), reject=True)
 
+    X = RNG.normal(size=(23, 5))
+    y = X[:, 0] - X[:, 1] + RNG.normal(size=len(X))
+    Y = np.column_stack([y, RNG.normal(size=len(X))])
+    weights = RNG.uniform(0.1, 3, len(X))
+    for folds in (4, 'shuffled', 'time_series'):
+        add(f'fold-{folds}-vector', X, y, folds=folds, store=False)
+        add(f'fold-{folds}-weighted-column', X, y[:, None], folds=folds, store=False,
+            scoring='r2', weights=weights)
+        add(f'fold-{folds}-weighted-multioutput', X, Y, folds=folds, store=False,
+            scoring='neg_mean_squared_error', weights=weights, intercept=False)
+        add(f'fold-{folds}-weighted-default', X, y, folds=folds, store=False, weights=weights)
+        add(f'fold-{folds}-zero-alpha', X[:, :2], y, folds=folds, store=False, alphas=(0.0,))
+    add('fold-zero-alpha-sensitive', X, y, folds='time_series', store=False, alphas=(0.0,))
+    add('fold-max-error', X, y, folds=4, store=False, scoring='neg_max_error', weights=weights)
+    add('fold-scalar-weight', X, Y, folds=4, store=False, scoring='neg_mean_absolute_error', weights=2.0)
+    for scoring in ('d2_absolute_error_score', 'explained_variance', 'neg_mean_absolute_percentage_error',
+                    'neg_mean_gamma_deviance', 'neg_mean_poisson_deviance', 'neg_mean_squared_log_error',
+                    'neg_median_absolute_error', 'neg_root_mean_squared_error', 'neg_root_mean_squared_log_error'):
+        add(f'fold-{scoring}', X, y + 12, folds=4, store=False, scoring=scoring, weights=weights)
+    add('fold-tie', X, np.zeros(len(y)), folds=4, store=False, alphas=(7.0, 0.2, 2.0))
+    add('fold-singleton-r2', X[:6], y[:6], folds=6, store=False, alphas=(1.0, 0.01))
+    add('fold-store-incompatible', X, y, folds=4, reject=True)
+    add('fold-per-target-incompatible', X, Y, folds=4, store=False, per_target=True, reject=True)
+    add('fold-invalid-count', X, y, folds=1, store=False, reject=True)
+    add('fold-negative-alpha', X, y, folds=4, store=False, alphas=(-1.0,), reject=True)
+    add('fold-invalid-scorer', X, y, folds=4, store=False, scoring='invalid', reject=True)
+
     lines = []
     for name, bits, X, y, weights, params, *_ in cases:
         options = dict(mode=params['mode'] or 'none', intercept=int(params['fit_intercept']),
                        store=int(params['store_cv_results']), per_target=int(params['alpha_per_target']),
                        scalar=int(np.ndim(params['alphas']) == 0))
         arrays = dict(x=X, y=y, alphas=params['alphas'])
+        if params['folds'] is not None:
+            options['folds'] = params['folds']
+        if params['scoring'] is not None:
+            options['scoring'] = params['scoring']
         if isinstance(weights, np.ndarray):
             arrays['weights'] = weights
         elif weights is not None:
@@ -76,7 +120,11 @@ def compare(driver):
     distinct = 0
     for name, bits, X, y, weights, params, reject, brute in cases:
         actual = results[name]
-        expected = ridge.RidgeCV(**{k: v for k, v in params.items() if k != 'mode'}, gcv_mode=params['mode'])
+        folds = params['folds']
+        cv = (split.KFold(4, shuffle=True, random_state=41) if folds == 'shuffled' else
+              list(split.TimeSeriesSplit(n_splits=3).split(X)) if folds == 'time_series' else folds)
+        expected = ridge.RidgeCV(**{k: v for k, v in params.items() if k not in ('mode', 'folds')},
+                                 gcv_mode=params['mode'], cv=cv)
         if reject:
             try:
                 expected.fit(X, y, sample_weight=weights)
@@ -85,7 +133,17 @@ def compare(driver):
             else:
                 raise AssertionError(f'{name} accepted by the reference')
             continue
-        expected.fit(X, y, sample_weight=weights)
+        # Native scalar fit weights are expanded once so every fold scorer gets a vector.
+        oracle_weights = np.full(len(y), weights, dtype=X.dtype) if (
+            folds is not None and weights is not None and np.ndim(weights) == 0
+        ) else weights
+        with warnings.catch_warnings():
+            if folds == len(y):
+                warnings.filterwarnings('ignore', message=r'R\^2 score is not well-defined.*')
+                warnings.filterwarnings('ignore', message='One or more of the test scores are non-finite.*')
+            if params['scoring'] == 'neg_max_error':
+                warnings.filterwarnings('ignore', message='The scoring .* does not support sample_weight.*')
+            expected.fit(X, y, sample_weight=oracle_weights)
         assert 'error' not in actual, (name, actual)
         assert actual['features'] == expected.n_features_in_
         assert actual['scalar_alpha'] == (np.ndim(expected.alpha_) == 0)
@@ -101,7 +159,12 @@ def compare(driver):
             expected_values['cv_results'] = expected.cv_results_.ravel()
         tol = 2e-10 if bits == 64 else 4e-6
         for key, values in expected_values.items():
-            error = io.close(actual[key], values, tol, tol, f'{name}.{key}')
+            if key == 'best_score' and np.isnan(values).all():
+                assert np.isnan(actual[key]).all(), (name, actual[key])
+                continue
+            # The first unregularized TimeSeriesSplit fold amplifies Float32 solver rounding.
+            value_tol = 2e-5 if name == 'fold-zero-alpha-sensitive-32' and key == 'best_score' else tol
+            error = io.close(actual[key], values, value_tol, value_tol, f'{name}.{key}')
             maximum[key] = max(maximum.get(key, 0), error)
         if brute:
             X, y = X.astype(np.float64), y.astype(np.float64)

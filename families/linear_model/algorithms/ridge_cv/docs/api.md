@@ -16,7 +16,7 @@ var predictions = ridge.fit(X, y, sample_weight=weights).predict(X)
 ```
 
 The default candidates are `[0.1, 1.0, 10.0]`. A single Float64 or a
-`List[Float64]` is accepted. Candidate values must be positive and finite.
+`List[Float64]` is accepted. Leave-one-out candidates must be finite and positive.
 Leave-one-out selection (`cv=None`, `scoring=None`) maximizes negative mean squared
 leave-one-out error in the weighted design. The first candidate wins exact
 ties. Differences in reduction order can change the winner when candidates'
@@ -27,6 +27,21 @@ otherwise. Explicit `"svd"` factors the design matrix. The intercept is
 unpenalized and enabled by default. X and y are centered and rescaled in
 Float64 in either input dtype. After selection, the shared Ridge SVD solver
 fits the selected penalty on the full prepared data in Float64.
+
+Pass `cv=5` for unshuffled `KFold`, `cv=LinearCV(KFold(...))` for a configured
+splitter, or `cv=LinearCV(splits)` for a `List[IndexSplit]`. Use
+`LinearCV.from_cursor(splitter.split(...))` to capture another native splitter's
+folds. The typed parameter record holds `Optional[LinearCV]` and accepts
+`LinearCV(5)` for a count. Import `LinearCV` from `moxie.linear_model`.
+
+Explicit folds use `GridSearchCV` to select the first alpha with the highest
+mean held-out score, then refit dense `Ridge` on all rows in the feature dtype.
+They accept finite nonnegative alphas and default to R². `scoring=` accepts the
+named regression scorers in `moxie.metrics.get_scorer_names()`, including
+`"r2"` and `"neg_mean_squared_error"`. Array weights are sliced for fold fitting
+and for scorers that accept weights. Scalar weights expand to a full vector so
+they work with fold scorers that require array weights in scikit-learn.
+`store_cv_results=True` and `alpha_per_target=True` each raise with explicit folds.
 
 `alpha_` and `best_score_` are Float64 values held in the same typed union
 used by Ridge for alpha configuration. With `alpha_per_target=True` and more
@@ -45,18 +60,21 @@ during fit leaves the previous fitted state available. The typed parameter
 record supports keyword updates and can reset optional configuration to
 `None`. Clone copies configuration into an unfitted estimator.
 
-Explicit `cv` folds, alternative scorers and RidgeClassifierCV remain open
-under tracking PR #8. Passing an explicit fold count or scorer raises.
+Named scorers for leave-one-out, callable scorers and `RidgeClassifierCV`
+remain open under tracking PR #8.
 
 ## Validation
 
 With the locked toolchain on PATH, run
 `python families/linear_model/tools/check.py ridge_cv-test` followed by
 `python families/linear_model/tools/check.py ridge_cv-parity-only`. Parity
-loads the pinned scikit-learn `_base.py` and `_ridge.py` directly and
+loads the pinned scikit-learn Ridge, splitter and search sources directly and
 compares both dtypes, all GCV modes, wide and tall designs, rank deficiency,
-weighted fits, per-target selection, and coefficient and diagnostic shapes.
+weighted fits, per-target selection, coefficient and diagnostic shapes,
+ordered and shuffled folds, materialized indices and named fold scoring.
 The oracle also checks the analytic errors against independently refitted
 leave-one-out Ridge models. Alpha selection is checked exactly. Numerical
-tolerances account for spectral factorization and reduction order and for
-Float32 public outputs.
+tolerances are `2e-10` (Float64) and `4e-6` (Float32) for spectral factorization,
+reduction order and Float32 fitting and scoring. The Float32 mean score of the
+sensitive unregularized time-series case uses `2e-5` to account for rounding
+amplified by the first fold's normal equations.

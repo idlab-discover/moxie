@@ -516,6 +516,18 @@
         },
         "moxie.model_selection._indices": {
           "file": "src/moxie/model_selection/_indices.mojo"
+        },
+        "moxie.model_selection._candidates": {
+          "file": "src/moxie/model_selection/_candidates.mojo"
+        },
+        "moxie.model_selection._classification_scoring": {
+          "file": "src/moxie/model_selection/_classification_scoring.mojo"
+        },
+        "moxie.model_selection._evaluation": {
+          "file": "src/moxie/model_selection/_evaluation.mojo"
+        },
+        "moxie.model_selection._results": {
+          "file": "src/moxie/model_selection/_results.mojo"
         }
       },
       "assets": {},
@@ -529,6 +541,41 @@
             "SplitCursor": "moxie.model_selection._indices"
           }
         }
+      }
+    },
+    {
+      "id": "search",
+      "path": "../../families/model_selection/algorithms/search",
+      "modules": {
+        "moxie.model_selection._search": {
+          "file": "src/moxie/model_selection/_search.mojo"
+        },
+        "moxie.model_selection._search_parameters": {
+          "file": "src/moxie/model_selection/_search_parameters.mojo"
+        }
+      },
+      "assets": {
+        "licenses/model_selection-search-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {}
+      }
+    },
+    {
+      "id": "validation",
+      "path": "../../families/model_selection/algorithms/validation",
+      "modules": {
+        "moxie.model_selection._validation": {
+          "file": "src/moxie/model_selection/_validation.mojo"
+        }
+      },
+      "assets": {
+        "licenses/model_selection-validation-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+      },
+      "exports": {
+        "schema": 1,
+        "packages": {}
       }
     },
     {

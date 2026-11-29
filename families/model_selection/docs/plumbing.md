@@ -11,7 +11,7 @@ candidate enumeration and serial grid/random search. The family implements
 native adaptation that keeps evaluation independent of concrete estimators.
 
 The threshold module shares fitted class ordering and cutoff-to-label
-conversion between fixed prediction and automatic fold scoring. The fold scorer
+conversion between fixed prediction and fold scoring. The fold scorer
 borrows one response array and calls a typed metric with the held-out targets,
 predicted labels and score metadata at each cutoff. It preserves Float32 or
 Float64 thresholds and returns Float64 scores. Probability matrices contribute
@@ -19,6 +19,15 @@ the positive class column. Binary decision vectors reverse sign when the first
 class is positive. The bounds scan combines finite-value validation and
 stride-aware response selection without allocating an oriented response copy.
 A fold with an empty or nonfinite selected response raises a `ValueError`.
+
+Explicit grids are nonempty rank-one Float32 or Float64 arrays of finite,
+nondecreasing cutoffs. The order requirement follows the interpolation
+contract. Repeated cutoffs are allowed. The fold scorer and reducer each own
+their returned grid and preserve its dtype. Comparisons widen to Float64 when
+the response and cutoff dtypes differ. Explicit scoring can evaluate constant
+responses, since the supplied cutoffs need not depend on the response range.
+Selection still checks each fold's grid endpoints for near equality, as in
+scikit-learn, and uses the first maximum of the mean interpolated scores.
 
 ## Shared interfaces and layouts
 

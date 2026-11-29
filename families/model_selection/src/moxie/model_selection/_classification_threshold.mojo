@@ -44,10 +44,18 @@ struct _ThresholdSelection[dtype: DType](Movable):
     var best_index: Int
 
 
-def _select_threshold[dtype: DType](
-    folds: List[_ThresholdCurve[dtype]], count: Int,
-) raises -> _ThresholdSelection[dtype] where dtype.is_floating_point():
-    """Interpolate onto one grid and select the first maximum of the fold means."""
+def _check_threshold_grid[dtype: DType](grid: NDArray[dtype]) raises:
+    if grid.ndim != 1 or grid.size == 0:
+        raise Error("ValueError: expected a nonempty threshold vector")
+    for index in range(grid.size):
+        var knot = grid[Item(index)]
+        if not isfinite(knot) or (index > 0 and knot < grid[Item(index - 1)]):
+            raise Error("ValueError: thresholds must be finite and ascending")
+
+
+def _fold_threshold_bounds[dtype: DType](
+    folds: List[_ThresholdCurve[dtype]],
+) raises -> Tuple[Scalar[dtype], Scalar[dtype]] where dtype.is_floating_point():
     if len(folds) == 0:
         raise Error("ValueError: threshold tuning requires at least one fold")
     var lower = inf[dtype]()
@@ -57,18 +65,37 @@ def _select_threshold[dtype: DType](
         ref knots = curve.thresholds
         if knots.ndim != 1 or knots.size == 0 or curve.scores.shape != knots.shape:
             raise Error("ValueError: threshold fold requires aligned nonempty vectors")
+        _check_threshold_grid(knots)
         var first = knots[Item(0)]
         var last = knots[Item(knots.size - 1)]
-        for index in range(knots.size):
-            var knot = knots[Item(index)]
-            if not isfinite(knot) or (index > 0 and knot < knots[Item(index - 1)]):
-                raise Error("ValueError: fold thresholds must be finite and ascending")
         if abs(Float64(first) - Float64(last)) <= 1e-8 + 1e-5 * abs(Float64(last)):
             raise Error("ValueError: the estimator makes constant predictions on a fold")
         lower = min(lower, first)
         upper = max(upper, last)
 
-    var thresholds = _threshold_grid(lower, upper, count)
+    return lower, upper
+
+
+def _select_threshold[dtype: DType](
+    folds: List[_ThresholdCurve[dtype]], count: Int,
+) raises -> _ThresholdSelection[dtype] where dtype.is_floating_point():
+    var lower, upper = _fold_threshold_bounds(folds)
+    return _reduce_threshold_curves(folds, _threshold_grid(lower, upper, count))
+
+
+def _select_threshold[dtype: DType](
+    folds: List[_ThresholdCurve[dtype]], grid: NDArray[dtype],
+) raises -> _ThresholdSelection[dtype] where dtype.is_floating_point():
+    _check_threshold_grid(grid)
+    _ = _fold_threshold_bounds(folds)
+    return _reduce_threshold_curves(folds, grid.contiguous())
+
+
+def _reduce_threshold_curves[dtype: DType](
+    folds: List[_ThresholdCurve[dtype]], var thresholds: NDArray[dtype],
+) raises -> _ThresholdSelection[dtype] where dtype.is_floating_point():
+    """Interpolate onto one grid and select the first maximum of the fold means."""
+    var count = thresholds.size
     var means = zeros[DType.float64](Shape(count))
     for fold in range(len(folds)):
         ref curve = folds[fold]
@@ -388,20 +415,24 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             return -score if positive_column == 0 else score
 
     def _threshold_response[
-        response_dtype: DType, probability: Bool,
+        response_dtype: DType, probability: Bool, grid_dtype: DType = response_dtype,
     ](
         self, response: NDArray[response_dtype], positive_column: Int,
         first: Self._Label, second: Self._Label,
-        cutoff: Scalar[response_dtype],
+        cutoff: Scalar[grid_dtype],
     ) raises -> Self.Prediction:
         ref positive_label = first if positive_column == 0 else second
         ref negative_label = second if positive_column == 0 else first
         var rows = response.shape[0]
 
-        def is_positive(row: Int) raises {imm response, cutoff, positive_column} -> Bool:
-            return Self._response_at[response_dtype, probability](
+        comptime compare_dtype = response_dtype if response_dtype == grid_dtype else DType.float64
+        var cutoff_value = cutoff.cast[compare_dtype]()
+
+        def is_positive(row: Int) raises {imm response, cutoff_value, positive_column} -> Bool:
+            var value = Self._response_at[response_dtype, probability](
                 response, row, positive_column,
-            ) >= cutoff
+            )
+            return value.cast[compare_dtype]() >= cutoff_value
 
         comptime if Self._UsesList or Self._UsesStringTarget:
             var predicted = List[Self._ListLabel](capacity=rows)
@@ -454,35 +485,67 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             return 1
         raise Error("ValueError: pos_label is not a fitted class")
 
-    def _score_response_curve[
-        dtype: DType, probability: Bool,
-        Y: Movable & Deinitable, Metadata: Movable,
-    ](
-        self, response: NDArray[dtype], count: Int, y: Y, metadata: Metadata,
-        score: def(Y, Y, Metadata) thin raises -> Float64,
-    ) raises -> _ThresholdCurve[dtype] where dtype.is_floating_point():
-        """Score the held-out binary response on its own automatic grid."""
-        comptime assert Y == Self.Target, "Expected the classifier target type"
-        Self._check_response[dtype, probability](response)
-        var rows = response.shape[0]
-        if rows == 0:
+    @staticmethod
+    def _response_bounds[dtype: DType, probability: Bool](
+        response: NDArray[dtype], column: Int,
+    ) raises -> Tuple[Scalar[dtype], Scalar[dtype]] where dtype.is_floating_point():
+        if response.shape[0] == 0:
             raise Error("ValueError: threshold tuning requires a nonempty response")
-
-        var first, second = self._binary_labels()
-        var column = self._positive_column(first, second)
         var lower = inf[dtype]()
         var upper = -inf[dtype]()
-        for row in range(rows):
+        for row in range(response.shape[0]):
             var value = Self._response_at[dtype, probability](response, row, column)
             if not isfinite(value):
                 raise Error("ValueError: threshold tuning requires finite responses")
             lower = min(lower, value)
             upper = max(upper, value)
+        return lower, upper
 
-        var thresholds = _threshold_grid(lower, upper, count)
-        var scores = NDArray[DType.float64](Shape(count))
-        for point in range(count):
-            var labels = self._threshold_response[dtype, probability](
+    def _score_response_curve[
+        dtype: DType, probability: Bool, Y: Movable & Deinitable, Metadata: Movable,
+    ](
+        self, response: NDArray[dtype], count: Int, y: Y, metadata: Metadata,
+        score: def(Y, Y, Metadata) thin raises -> Float64,
+    ) raises -> _ThresholdCurve[dtype] where dtype.is_floating_point():
+        """Score the held-out binary response on its own automatic grid."""
+        Self._check_response[dtype, probability](response)
+        var first, second = self._binary_labels()
+        var column = self._positive_column(first, second)
+        var lower, upper = Self._response_bounds[dtype, probability](response, column)
+        return self._score_threshold_grid[dtype, probability](
+            response, _threshold_grid(lower, upper, count), column, first, second,
+            y, metadata, score,
+        )
+
+    def _score_response_curve[
+        dtype: DType, probability: Bool, grid_dtype: DType,
+        Y: Movable & Deinitable, Metadata: Movable,
+    ](
+        self, response: NDArray[dtype], grid: NDArray[grid_dtype], y: Y, metadata: Metadata,
+        score: def(Y, Y, Metadata) thin raises -> Float64,
+    ) raises -> _ThresholdCurve[grid_dtype] where dtype.is_floating_point() and grid_dtype.is_floating_point():
+        """Score one held-out response at the supplied cutoffs."""
+        _check_threshold_grid(grid)
+        Self._check_response[dtype, probability](response)
+        var first, second = self._binary_labels()
+        var column = self._positive_column(first, second)
+        _ = Self._response_bounds[dtype, probability](response, column)
+        return self._score_threshold_grid[dtype, probability](
+            response, grid.contiguous(), column, first, second, y, metadata, score,
+        )
+
+    def _score_threshold_grid[
+        dtype: DType, probability: Bool, grid_dtype: DType,
+        Y: Movable & Deinitable, Metadata: Movable,
+    ](
+        self, response: NDArray[dtype], var thresholds: NDArray[grid_dtype],
+        column: Int, first: Self._Label, second: Self._Label, y: Y, metadata: Metadata,
+        score: def(Y, Y, Metadata) thin raises -> Float64,
+    ) raises -> _ThresholdCurve[grid_dtype]:
+        comptime assert Y == Self.Target, "Expected the classifier target type"
+        var scores = NDArray[DType.float64](Shape(thresholds.size))
+        for point in range(thresholds.size):
+            var labels = self._threshold_response[dtype, probability, grid_dtype](
                 response, column, first, second, thresholds[Item(point)],
             )
             scores[Item(point)] = score(y, rebind_var[Y](labels^), metadata)

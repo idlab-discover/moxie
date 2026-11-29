@@ -35,6 +35,16 @@ def exercise[dtype: DType](name: String, X: nm.NDArray[dtype], T: nm.NDArray[dty
     var model = SimpleImputer[dtype](strategy=strategy, missing_values=MissingValue[dtype](marker), keep_empty_features=keep, add_indicator=indicator, fill_value=SIMD[dtype, 1](7))
     model.fit(X)
     emit(name + "s", model.statistics_)
+    var statistics = model.get_statistics()
+    if strategy == "constant":
+        ref constants = statistics[SimpleImputer[dtype].ConstantStatistics]
+        print("R", name + "t", 1, len(constants))
+        for value in constants:
+            print(Float64(value.or_else(Float64("nan").cast[dtype]())))
+    elif dtype == DType.float32 and strategy == "median":
+        emit(name + "t", statistics[nm.NDArray[DType.float32]])
+    else:
+        emit(name + "t", statistics[nm.NDArray[DType.float64]])
     var output = model.transform(T)
     emit(name + "o", output)
     if indicator:
@@ -81,6 +91,7 @@ def callback_case(name: String, X: nm.NDArray[DType.float64], keep: Bool) raises
     var model=SimpleImputer[DType.float64, Minimum](strategy="callable", keep_empty_features=keep)
     emit(name + "o", model.fit_transform(X))
     emit(name + "s", model.statistics_)
+    emit(name + "t", model.get_statistics()[nm.NDArray[DType.float64]])
 
 @no_inline
 def ownership_case[dtype: DType](
@@ -158,6 +169,10 @@ with warnings.catch_warnings():
                         output=model.transform(T)
                         name=f'c{cases}'
                         record(name+'s',model.statistics_,dtype);record(name+'o',output,dtype)
+                        stats_dtype = (object if strategy == 'constant' else
+                                       dtype if strategy == 'median' else 'float64')
+                        assert model.statistics_.dtype == np.dtype(stats_dtype)
+                        record(name+'t', model.statistics_, dtype)
                         if indicator:
                             try:
                                 inverse = model.inverse_transform(output)
@@ -204,6 +219,8 @@ with warnings.catch_warnings():
             model=oracle.SimpleImputer(strategy=callback if strategy=='callable' else strategy,keep_empty_features=keep)
             output=model.fit_transform(X)
             name=f'c{cases}';record(name+'s',model.statistics_,'float64');record(name+'o',output,'float64')
+            assert model.statistics_.dtype == np.dtype('float64')
+            record(name+'t', model.statistics_, 'float64')
             lines.extend(['@no_inline',f'def case{cases}() raises:'])
             array('X',X,'float64')
             if strategy=='callable': lines.append(f'    callback_case("{name}", X, {keep})')

@@ -38,6 +38,17 @@ def exercise[dtype: DType](name: String, X: nm.NDArray[dtype], T: nm.NDArray[dty
     var model = IntegerSimpleImputer[dtype, Minimum](strategy=strategy, callback=Minimum(), missing_values=marker, fill_value=fill, keep_empty_features=keep, add_indicator=indicator)
     model.fit(X)
     emit(name + "s", model.statistics_)
+    var statistics = model.get_statistics()
+    if strategy == "constant":
+        ref constants = statistics[IntegerSimpleImputer[dtype, Minimum].ConstantStatistics]
+        print("C", name + "t", len(constants))
+        for value in constants:
+            if value:
+                print(value.value())
+            else:
+                print("None")
+    else:
+        emit(name + "t", statistics[nm.NDArray[DType.float64]])
     var output = model.transform(T)
     if strategy == "mean" or strategy == "median" or strategy == "callable":
         emit(name + "o", output[nm.NDArray[DType.float64]])
@@ -74,6 +85,15 @@ def case(X, T, strategy, marker, fill, keep, indicator):
     assert out.dtype == (np.dtype('float64') if strategy in ('mean', 'median', 'callable') else X.dtype)
     name = f'c{cases}'
     record(name + 's', np.asarray(model.statistics_, dtype=np.float64))
+    if strategy == 'constant':
+        assert model.statistics_.dtype == np.dtype(object)
+        expected[name + 't'] = tuple(
+            None if isinstance(value, float) and np.isnan(value) else int(value)
+            for value in model.statistics_
+        )
+    else:
+        assert model.statistics_.dtype == np.dtype('float64')
+        record(name + 't', model.statistics_)
     record(name + 'o', out)
     if indicator:
         try:
@@ -144,11 +164,18 @@ output = iter(result.stdout.splitlines())
 seen = set()
 for line in output:
     header = line.split()
-    assert header[0] in ('R', 'E'), line
+    assert header[0] in ('R', 'E', 'C'), line
     name = header[1]
     assert name in expected and name not in seen, name
     seen.add(name)
     wanted = expected[name]
+    if header[0] == 'C':
+        values = tuple(
+            None if value == 'None' else int(value)
+            for value in (next(output) for _ in range(int(header[2])))
+        )
+        assert values == wanted, (name, values, wanted)
+        continue
     if header[0] == 'E':
         error = next(output)
         assert error == wanted, (name, error, wanted)

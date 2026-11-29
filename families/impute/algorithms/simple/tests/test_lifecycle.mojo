@@ -1,5 +1,6 @@
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
+from moxie import clone
 from moxie.impute import SimpleImputer, MissingIndicator
 from moxie.impute._plumbing import MissingValue
 from moxie.impute._simple import ColumnStrategy
@@ -17,6 +18,8 @@ def main() raises:
         X.unsafe_set(i, Float64(i))
     X.unsafe_set(0, Float64("nan"))
     var model = SimpleImputer(copy=False)
+    with assert_raises():
+        _ = model.get_statistics()
     var names: List[String] = ["a", "b", "c"]
     model.fit_named(X, names)
     assert_equal(model.get_feature_names_out(), names)
@@ -31,13 +34,22 @@ def main() raises:
     # Fitted statistics own storage independent from later training mutation.
     X.unsafe_set(3, 100)
     assert_equal(model.statistics_.unsafe_get(0), 4.5)
+    var statistics = model.get_statistics()
+    statistics[nm.NDArray[DType.float64]].unsafe_set(0, 99)
+    assert_equal(model.statistics_.unsafe_get(0), 4.5)
+    var fresh = clone(model)
+    with assert_raises():
+        _ = fresh.get_statistics()
     var small = nm.zeros[DType.float32](nm.Shape(1, 3))
     small.unsafe_set(0, Float64("nan").cast[DType.float32]())
     var transformed = model.transform[DType.float32](small)
     assert_equal(transformed.unsafe_get(0), Float32(4.5))
     _ = model.set_params(strategy=String("median"))
     assert_false(model.__sklearn_is_fitted__())
+    with assert_raises():
+        _ = model.get_statistics()
     _ = model.fit(X)
+    assert_equal(model.get_statistics()[nm.NDArray[DType.float64]].unsafe_get(0), 53)
     assert_equal(model.get_feature_names_out()[0], "x0")
     # Arbitrary positive and negative element strides with offset.
     var strided = X.view_with_layout(nm.Shape(2, 2), nm.Strides(-3, 1), 6)
@@ -54,6 +66,14 @@ def main() raises:
     var all_empty = nm.full[DType.float64](nm.Shape(2, 2), Float64("nan"))
     var none = model.fit_transform(all_empty)
     assert_equal(none.shape[1], 0)
+    _ = model.set_params(strategy=String("constant"))
+    _ = model.fit(contiguous)
+    var first_constants = model.get_statistics()
+    assert_equal(first_constants[SimpleImputer.ConstantStatistics][0].value(), 0)
+    _ = model.fit(all_empty)
+    var next_constants = model.get_statistics()
+    assert_false(Bool(next_constants[SimpleImputer.ConstantStatistics][0]))
+    assert_equal(first_constants[SimpleImputer.ConstantStatistics][0].value(), 0)
     var custom = SimpleImputer[DType.float64, NanStatistic](strategy="callable", callback=NanStatistic())
     assert_equal(custom.fit_transform(contiguous).shape[1], 0)
     _ = custom.set_params(keep_empty_features=True)

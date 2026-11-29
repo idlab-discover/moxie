@@ -41,6 +41,16 @@ methods still raise NotFittedError-prefixed Error. `fit_named(X, names)` retains
 owned name metadata; ordinary fit clears it. `get_feature_names_out` validates
 explicit names against fitted names and otherwise generates x0, x1, etc.
 
+`get_statistics()` returns an owned snapshot for both `SimpleImputer` and
+`IntegerSimpleImputer`. The result is the estimator's
+`Statistics` variant. Float32 median uses `NDArray[DType.float32]`. Other
+non-constant strategies use `NDArray[DType.float64]`. Constant strategy uses
+`ConstantStatistics`, a list of optional scalars in the input dtype, with
+`None` for a dropped feature. This represents sklearn's numeric object
+statistics with typed native values, including exact integer fills. Each arm
+has one entry per original input feature. The method raises before fit and
+after parameter updates until the next fit.
+
 `fit` and `set_params` mutate in place. `fit_transform` returns the transformation.
 `get_params` returns the typed record; `set_params(record)` replaces configuration
 and clears fitted state. Named updates cover missing_values/strategy/fill_value/copy/add_indicator/
@@ -328,9 +338,10 @@ limited to floating estimators. Integer `inverse_transform` takes the returned
 Variant and produces Float64, with the same possible 64-bit rounding as sklearn.
 
 Constant fills remain exact across the entire integer range. `statistics_`
-retains this library's Float64 metadata representation, so its displayed constant
-can round even when the actual fill is exact (sklearn uses object statistics for
-constant). Most-frequent follows sklearn's Float64 statistics and their rounding.
+is a Float64 vector, so its displayed constant can round even when the actual
+fill is exact. Use the `ConstantStatistics` arm of `get_statistics()` to
+read exact constants. Most-frequent follows sklearn's Float64 statistics and
+their rounding.
 If a modal Int64/UInt64 value rounds beyond its representable range, replacing
 missing entries raises a ValueError instead of performing an undefined native
 cast; NumPy may warn and produce a wrapped value in this case.

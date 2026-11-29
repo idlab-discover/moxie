@@ -11,6 +11,7 @@
 | LogisticRegression, LogisticRegressionParams | [Logistic regression](../algorithms/logistic/docs/api.md) |
 | orthogonal_mp, orthogonal_mp_gram, OMPGramResult | [Orthogonal matching pursuit](../algorithms/omp/docs/api.md) |
 | OrthogonalMatchingPursuit, OrthogonalMatchingPursuitParams | [Dense OMP regressor](../algorithms/omp/docs/api.md#orthogonalmatchingpursuit) |
+| OrthogonalMatchingPursuitCV, OrthogonalMatchingPursuitCVParams, OMPCV | [Cross-validated OMP](../algorithms/omp/docs/api.md#orthogonalmatchingpursuitcv) |
 
 The capability traits `LinearRegressor`, `LinearClassifier`,
 `ProbabilisticLinearClassifier`, `OnlineLinearRegressor`, and

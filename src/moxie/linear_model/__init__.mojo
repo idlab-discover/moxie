@@ -17,6 +17,11 @@ from moxie.linear_model._base import ProbabilisticLinearClassifier
 from moxie.linear_model._logistic import LogisticRegression
 from moxie.linear_model._logistic import LogisticRegressionParams
 from moxie.linear_model._omp import OMPGramResult, orthogonal_mp, orthogonal_mp_gram
+from moxie.linear_model._omp_cv import (
+    OMPCV,
+    OrthogonalMatchingPursuitCV,
+    OrthogonalMatchingPursuitCVParams,
+)
 from moxie.linear_model._omp_estimator import (
     OrthogonalMatchingPursuit,
     OrthogonalMatchingPursuitParams,

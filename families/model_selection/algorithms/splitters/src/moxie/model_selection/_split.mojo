@@ -758,7 +758,7 @@ def _sizes(n: Int, test_size: Optional[SplitSize], train_size: Optional[SplitSiz
         if train_size.value().is_fraction and test_size.value().is_fraction:
             if train_size.value().fraction + test_size.value().fraction > 1:
                 raise Error("ValueError: size fractions sum to more than one")
-    if n_train <= 0 or n_test <= 0 or n_train + n_test > n:
+    if n_train <= 0 or n_test <= 0 or n_train > n - n_test:
         raise Error("ValueError: invalid train/test sizes")
     return (n_train, n_test)
 
@@ -1410,6 +1410,59 @@ def _split_labeled_indices(
     if stratify:
         codes = _stratify(stratify.value(), n_samples)
     return _train_test_indices(n_samples, rng, test_size, train_size, shuffle, codes)
+
+
+struct TrainTestPartition(Movable):
+    """One train/test row partition that can be reused across dense arrays."""
+
+    var _n_samples: Int
+    var _indices: IndexSplit
+
+    def __init__(
+        out self, n_samples: Int, mut rng: RandomState, *,
+        test_size: Optional[SplitSize] = None, train_size: Optional[SplitSize] = None,
+        shuffle: Bool = True, stratify: Optional[SplitLabels] = None,
+    ) raises:
+        if n_samples <= 0:
+            raise Error("ValueError: n_samples must be positive")
+        self._n_samples = n_samples
+        self._indices = _split_labeled_indices(
+            n_samples, rng, test_size, train_size, shuffle, stratify,
+        )
+
+    def apply[dtype: DType](
+        self, array: NDArray[dtype],
+    ) raises -> Tuple[NDArray[dtype], NDArray[dtype]]:
+        """Copy the same train and test rows, preserving the array's dtype."""
+        if _split_sample_count(array) != self._n_samples:
+            raise Error("ValueError: inconsistent sample counts")
+        return (_rows(array, self._indices.train), _rows(array, self._indices.test))
+
+
+def train_test_split(
+    n_samples: Int, mut rng: RandomState, *,
+    test_size: Optional[SplitSize] = None, train_size: Optional[SplitSize] = None,
+    shuffle: Bool = True, stratify: Optional[SplitLabels] = None,
+) raises -> TrainTestPartition:
+    """Draw a partition once from an application-owned random stream."""
+    return TrainTestPartition(
+        n_samples, rng, test_size=test_size, train_size=train_size,
+        shuffle=shuffle, stratify=stratify,
+    )
+
+
+def train_test_split(
+    n_samples: Int, *,
+    test_size: Optional[SplitSize] = None, train_size: Optional[SplitSize] = None,
+    random_state: Optional[Int] = None, shuffle: Bool = True,
+    stratify: Optional[SplitLabels] = None,
+) raises -> TrainTestPartition:
+    """Create a reusable partition for arrays of any combination of dtypes."""
+    var rng = _seed(random_state, shuffle)
+    return train_test_split(
+        n_samples, rng, test_size=test_size, train_size=train_size,
+        shuffle=shuffle, stratify=stratify,
+    )
 
 
 def train_test_split[dx: DType, dy: DType, dz: DType](

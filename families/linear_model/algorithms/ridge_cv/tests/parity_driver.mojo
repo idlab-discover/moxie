@@ -2,6 +2,7 @@ from numojo import NDArray, Shape, zeros
 from moxie.linear_model import LinearCV, RidgeCV
 from moxie.linear_model._ridge import ScalarOrVector, alpha_values
 from moxie.model_selection._split import KFold, TimeSeriesSplit
+from callable_scorer import ValidationScorer
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
 
@@ -31,10 +32,14 @@ def run[dtype: DType](case_data: Fixture) raises:
     var scoring = Optional[String](None)
     if case_data.has("scoring"):
         scoring = case_data.text("scoring")
-    var model = RidgeCV[dtype](
+    var scorer = Optional[ValidationScorer](None)
+    if case_data.has("callable"):
+        scorer = ValidationScorer(0.25, False)
+    var model = RidgeCV[dtype, ValidationScorer](
         candidate_grid^,
         fit_intercept=case_data.flag("intercept"),
         scoring=scoring^,
+        scorer=scorer^,
         cv=cv^,
         gcv_mode=Optional(mode.copy()) if mode != "none" else None,
         store_cv_results=case_data.flag("store"),

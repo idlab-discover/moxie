@@ -17,7 +17,7 @@ from the assembled package.
 | ElasticNet, Lasso | Cyclic and random residual and Gram fitting, including supplied Gram matrices, and single-target `path` static methods. `sparse_coef_` is a sparse deferral |
 | enet_path, lasso_path | [Single-target coordinate paths](../algorithms/elastic_net/docs/api.md#single-target-regularization-paths). Residual and Gram solvers are supported. Multi-task paths remain open. |
 | MultiTaskElasticNet, MultiTaskLasso | [Dense multi-task coordinate regression](../algorithms/multitask/docs/api.md) with cyclic or seeded random block updates |
-| RidgeCV | [Dense leave-one-out and explicit fold selection](../algorithms/ridge_cv/docs/api.md), with eigen and SVD leave-one-out modes, weights, per-target leave-one-out alphas and named regression scorers in both modes. Callable scorers remain open. |
+| RidgeCV | [Dense leave-one-out and explicit fold selection](../algorithms/ridge_cv/docs/api.md), with eigen and SVD leave-one-out modes, weights, per-target leave-one-out alphas and named or callable regression scorers in both modes. |
 | RidgeClassifierCV | Missing |
 | ElasticNetCV, LassoCV, MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |
 | lars_path, lars_path_gram | [Dense least-angle and Lasso paths](../algorithms/lars/docs/api.md) |

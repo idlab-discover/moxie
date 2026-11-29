@@ -40,6 +40,7 @@
             "Ridge": "moxie.linear_model._ridge",
             "RidgeCV": "moxie.linear_model._ridge_cv",
             "RidgeCVParams": "moxie.linear_model._ridge_cv",
+            "RidgeCVScorer": "moxie.linear_model._ridge_cv",
             "RidgeClassifier": "moxie.linear_model._ridge",
             "RidgeClassifierParams": "moxie.linear_model._ridge",
             "RidgeParams": "moxie.linear_model._ridge",

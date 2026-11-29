@@ -28,15 +28,16 @@ unpenalized and enabled by default. X and y are centered and rescaled in
 Float64 in either input dtype. After selection, the shared Ridge SVD solver
 fits the selected penalty on the full prepared data in Float64.
 
-For named leave-one-out scoring, the estimator reconstructs one held-out
+For named or callable leave-one-out scoring, the estimator reconstructs one held-out
 prediction per row and scores the full set of predictions once per alpha.
 Use any registered regression scorer. With `alpha_per_target=True`, each
 target is scored independently. Scorer input restrictions still apply.
 For example, maximum error requires a single output per score and raises
 if sample weights are supplied. When weights are provided, prediction
 reconstruction divides by their square roots. A zero weight produces a
-nonfinite prediction and named scoring fails, matching the pinned reference.
-Scalar weights expand to a vector for named scoring, including leave-one-out.
+nonfinite prediction. Named regression scorers reject these predictions,
+matching the pinned reference. Scalar weights expand to a vector for scoring,
+including leave-one-out.
 The pinned Python regression scorers that accept weights expect array-like weights.
 
 Pass `cv=5` for unshuffled `KFold`, `cv=LinearCV(KFold(...))` for a configured
@@ -53,6 +54,44 @@ named regression scorers in `moxie.metrics.get_scorer_names()`, including
 and for scorers that accept weights.
 `store_cv_results=True` and `alpha_per_target=True` each raise with explicit folds.
 
+### Callable scoring
+
+Implement the public `RidgeCVScorer` trait on a copyable Mojo struct and
+pass it as `scorer=` to `RidgeCV[dtype, MyScorer]`. The constructor uses
+`scoring=` for a registered name. Fit rejects supplying both options.
+The callable is part of the copied configuration. Set `params.scorer = None`
+and apply the parameter record to clear it.
+
+```mojo
+from moxie.base import Predictor
+from moxie.linear_model import RidgeCV, RidgeCVScorer
+from numojo import NDArray
+
+@fieldwise_init
+struct FirstPrediction(RidgeCVScorer, Copyable):
+    var multiplier: Float64
+
+    def score[dtype: DType, E: Predictor](
+        self, estimator: E, X: E.Input, y: NDArray[dtype],
+        sample_weight: Optional[NDArray[dtype]],
+    ) raises -> Float64:
+        comptime assert E.Prediction == NDArray[dtype]
+        var prediction = rebind_var[NDArray[dtype]](estimator.predict(X))
+        return self.multiplier * Float64(prediction.unsafe_get(0))
+
+var model = RidgeCV[DType.float64, FirstPrediction](cv=4, scorer=FirstPrediction(1))
+```
+
+The callable receives a fitted Ridge and held-out features in explicit-fold
+mode. In leave-one-out mode, the predictor returns the precomputed held-out
+predictions passed in as `X`, matching the identity predictor in scikit-learn.
+Leave-one-out scoring uses Float64 predictions, targets and weights. Explicit
+folds use the estimator dtype and pass the corresponding validation weights.
+Each callable returns one score to maximize. With per-target selection,
+leave-one-out invokes the callable for each target vector, including for a
+single-column matrix. A rank-one target is scored directly. Public
+`RidgeCV.score()` continues to compute R².
+
 `alpha_` and `best_score_` are Float64 values held in the same typed union
 used by Ridge for alpha configuration. With `alpha_per_target=True` and more
 than one target they each hold a `List[Float64]` in target order. `coef_`,
@@ -64,14 +103,14 @@ Public `score()` computes uniform-average R², with optional sample weights.
 
 `cv_results_` is an `Optional[NDArray[dtype]]`. With `store_cv_results=True`,
 it holds squared leave-one-out residuals for `scoring=None` and held-out
-predictions in the original target scale for named scoring. Its shape is
+predictions in the original target scale for named or callable scoring. Its shape is
 `(samples, alphas)` for a vector target and `(samples, targets, alphas)`
 for a matrix target. Fit replaces the fitted model on success. An error
 during fit leaves the previous fitted state available. The typed parameter
 record supports keyword updates and can reset optional configuration to
 `None`. Clone copies configuration into an unfitted estimator.
 
-Callable scorers and `RidgeClassifierCV` remain open under tracking PR #8.
+`RidgeClassifierCV` remains open under tracking PR #8.
 
 ## Validation
 
@@ -81,8 +120,9 @@ With the locked toolchain on PATH, run
 loads the pinned scikit-learn Ridge, splitter, search and scorer sources and
 compares both dtypes, all GCV modes, wide and tall designs, rank deficiency,
 weighted fits, per-target selection, coefficient and diagnostic shapes,
-ordered and shuffled folds, materialized indices and all named regression
-scorers for both selection modes. The oracle also checks analytic errors
+ordered and shuffled folds, materialized indices, all named regression
+scorers and a weighted estimator-aware callable for both selection modes.
+The oracle also checks analytic errors
 and predictions against independently refitted leave-one-out Ridge models.
 Alpha selection is checked exactly. Numerical tolerances are
 `2e-10` (Float64) and `4e-6` (Float32) for spectral factorization,

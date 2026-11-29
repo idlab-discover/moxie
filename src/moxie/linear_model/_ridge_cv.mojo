@@ -5,12 +5,14 @@ at 4358542a1b (BSD-3-Clause, see the linear_model family license).
 """
 from std.math import isfinite
 from numojo import NDArray, Shape, full, zeros
-from moxie.base import WeightedSupervisedEstimator
+from moxie.base import Predictor, WeightedSupervisedEstimator
 from moxie.model_selection._classification_scoring import (
+    NamedScorer,
     _regression_metrics,
     _score_regression,
     get_scorer,
 )
+from moxie.model_selection._evaluation import TypedScorer
 from moxie.model_selection._search import DenseSupervisedAdapter, GridSearchCV
 from moxie.utils.validation import check_is_fitted
 from moxie._linear_linalg import svd
@@ -36,6 +38,81 @@ from ._linear_base import (
     transpose_product,
 )
 from ._ridge import Ridge, ScalarOrVector, _column, alpha_values, solve_ridge
+
+
+trait RidgeCVScorer(Copyable, Deinitable):
+    """Score a fitted fold model or the leave-one-out prediction proxy."""
+
+    def score[dtype: DType, E: Predictor](
+        self, estimator: E, X: E.Input, y: NDArray[dtype],
+        sample_weight: Optional[NDArray[dtype]],
+    ) raises -> Float64:
+        ...
+
+
+struct _NoRidgeCVScorer(RidgeCVScorer, Copyable):
+    def score[dtype: DType, E: Predictor](
+        self, estimator: E, X: E.Input, y: NDArray[dtype],
+        sample_weight: Optional[NDArray[dtype]],
+    ) raises -> Float64:
+        raise Error("ValueError: no custom RidgeCV scorer configured")
+
+
+struct _HeldOutRegressor(Copyable, Predictor):
+    comptime Input = NDArray[DType.float64]
+    comptime Prediction = Self.Input
+    comptime Params = NoneType
+
+    def __init__(out self):
+        pass
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return None
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self()
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return True
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        return X.copy()
+
+
+@fieldwise_init
+struct _RidgeFoldScorer[dtype: DType, S: RidgeCVScorer](Copyable, TypedScorer):
+    comptime Estimator = Ridge[Self.dtype]
+    comptime Input = NDArray[Self.dtype]
+    comptime Target = Self.Input
+    comptime Metadata = Optional[Self.Input]
+
+    var named: NamedScorer[Self.Estimator, Self.dtype]
+    var custom: Optional[Self.S]
+
+    def score(
+        self, estimator: Self.Estimator, X: Self.Input, y: Self.Target,
+        metadata: Self.Metadata,
+    ) raises -> Float64:
+        comptime if Self.S != _NoRidgeCVScorer:
+            if self.custom:
+                return self.custom.value().score(estimator, X, y, metadata)
+        return self.named.score(estimator, X, y, metadata)
+
+
+def _score_loo_predictions[S: RidgeCVScorer](
+    scoring: Optional[String], scorer: Optional[S],
+    y: NDArray[DType.float64], predictions: NDArray[DType.float64],
+    weights: Optional[NDArray[DType.float64]],
+) raises -> Float64:
+    comptime if S != _NoRidgeCVScorer:
+        if scorer:
+            return scorer.value().score(_HeldOutRegressor(), predictions, y, weights)
+    return _score_regression(scoring.value(), y, predictions, weights)
 
 
 @fieldwise_init
@@ -66,7 +143,7 @@ def _loo_spectrum(X: NDArray[DType.float64], mode: String) raises -> _RidgeLOOSp
         raise Error(String("LinAlgError: RidgeCV ", mode, " factorization failed: ", error))
 
 
-def _select_loo_alpha(
+def _select_loo_alpha[S: RidgeCVScorer](
     data: PreparedData[DType.float64],
     y: NDArray[DType.float64],
     weights: Optional[NDArray[DType.float64]],
@@ -75,6 +152,7 @@ def _select_loo_alpha(
     fit_intercept: Bool,
     per_target: Bool,
     scoring: Optional[String],
+    scorer: Optional[S],
     mut results: Optional[NDArray[DType.float64]],
 ) raises -> Tuple[List[Float64], List[Float64]]:
     var spectrum = _loo_spectrum(data.X, mode)
@@ -97,7 +175,8 @@ def _select_loo_alpha(
     var scores = List[Float64](length=groups, fill=0)
     var predictions = Optional[NDArray[DType.float64]](None)
     var target_columns = List[NDArray[DType.float64]]()
-    if scoring:
+    var score_predictions = Bool(scoring) or Bool(scorer)
+    if score_predictions:
         predictions = zeros[DType.float64](y.shape)
         if per_target:
             for target in range(outputs):
@@ -146,19 +225,18 @@ def _select_loo_alpha(
                     scores[target if per_target else 0] -= value
                 if results:
                     results.value().unsafe_set(index * len(alphas) + candidate, value)
-        if scoring:
-            ref metric = scoring.value()
+        if score_predictions:
             ref held_out = predictions.value()
             if per_target:
                 for target in range(outputs):
-                    scores[target] = _score_regression(
-                        metric, target_columns[target], _column(held_out, target), weights,
+                    scores[target] = _score_loo_predictions(
+                        scoring, scorer, target_columns[target], _column(held_out, target), weights,
                     )
             else:
-                scores[0] = _score_regression(metric, y, held_out, weights)
+                scores[0] = _score_loo_predictions(scoring, scorer, y, held_out, weights)
         for group in range(groups):
             var score = scores[group]
-            if not scoring:
+            if not score_predictions:
                 score /= Float64(n * (1 if per_target else outputs))
             if candidate == 0 or score > best_scores[group]:
                 best_scores[group] = score
@@ -177,8 +255,7 @@ def _configure_ridge_alpha[dtype: DType](
     model.alpha = ScalarOrVector(params["alpha"])
 
 
-@fieldwise_init
-struct RidgeCVParams(Copyable, Movable):
+struct RidgeCVParams[Scorer: RidgeCVScorer = _NoRidgeCVScorer](Copyable, Movable):
     var alphas: ScalarOrVector
     var fit_intercept: Bool
     var scoring: Optional[String]
@@ -186,20 +263,39 @@ struct RidgeCVParams(Copyable, Movable):
     var gcv_mode: Optional[String]
     var store_cv_results: Bool
     var alpha_per_target: Bool
+    var scorer: Optional[Self.Scorer]
+
+    def __init__(
+        out self, var alphas: ScalarOrVector, fit_intercept: Bool,
+        var scoring: Optional[String], var cv: Optional[LinearCV],
+        var gcv_mode: Optional[String], store_cv_results: Bool, alpha_per_target: Bool,
+        var scorer: Optional[Self.Scorer] = None,
+    ):
+        self.alphas = alphas^
+        self.fit_intercept = fit_intercept
+        self.scoring = scoring^
+        self.cv = cv^
+        self.gcv_mode = gcv_mode^
+        self.store_cv_results = store_cv_results
+        self.alpha_per_target = alpha_per_target
+        self.scorer = scorer^
 
 
-struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, WeightedSupervisedEstimator):
+struct RidgeCV[dtype: DType = DType.float64, Scorer: RidgeCVScorer = _NoRidgeCVScorer](
+    Copyable, LinearRegressor, WeightedSupervisedEstimator,
+):
     """Dense ridge with leave-one-out or explicit cross-validation selection."""
 
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Prediction = NDArray[Self.dtype]
     comptime SampleWeight = NDArray[Self.dtype]
-    comptime Params = RidgeCVParams
+    comptime Params = RidgeCVParams[Self.Scorer]
 
     var alphas: ScalarOrVector
     var fit_intercept: Bool
     var scoring: Optional[String]
+    var scorer: Optional[Self.Scorer]
     var cv: Optional[LinearCV]
     var gcv_mode: Optional[String]
     var store_cv_results: Bool
@@ -218,6 +314,7 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
         *,
         fit_intercept: Bool = True,
         var scoring: Optional[String] = None,
+        var scorer: Optional[Self.Scorer] = None,
         var cv: Optional[LinearCV] = None,
         var gcv_mode: Optional[String] = None,
         store_cv_results: Bool = False,
@@ -227,6 +324,7 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
         self.alphas = alphas^
         self.fit_intercept = fit_intercept
         self.scoring = scoring^
+        self.scorer = scorer^
         self.cv = cv^
         self.gcv_mode = gcv_mode^
         self.store_cv_results = store_cv_results
@@ -245,13 +343,14 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
         *,
         fit_intercept: Bool = True,
         var scoring: Optional[String] = None,
+        var scorer: Optional[Self.Scorer] = None,
         cv: Int,
         var gcv_mode: Optional[String] = None,
         store_cv_results: Bool = False,
         alpha_per_target: Bool = False,
     ) raises:
         self = Self(
-            alphas^, fit_intercept=fit_intercept, scoring=scoring^, cv=LinearCV(cv),
+            alphas^, fit_intercept=fit_intercept, scoring=scoring^, scorer=scorer^, cv=LinearCV(cv),
             gcv_mode=gcv_mode^, store_cv_results=store_cv_results,
             alpha_per_target=alpha_per_target,
         )
@@ -260,6 +359,7 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
         return Self.Params(
             self.alphas.copy(), self.fit_intercept, self.scoring.copy(), self.cv.copy(),
             self.gcv_mode.copy(), self.store_cv_results, self.alpha_per_target,
+            self.scorer.copy(),
         )
 
     def set_params[origin: MutOrigin, params_origin: ImmOrigin](
@@ -268,6 +368,7 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
         self.alphas = params.alphas.copy()
         self.fit_intercept = params.fit_intercept
         self.scoring = params.scoring.copy()
+        self.scorer = params.scorer.copy()
         self.cv = params.cv.copy()
         self.gcv_mode = params.gcv_mode.copy()
         self.store_cv_results = params.store_cv_results
@@ -280,6 +381,7 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
         alphas: Optional[ScalarOrVector] = None,
         fit_intercept: Optional[Bool] = None,
         scoring: Optional[String] = None,
+        var scorer: Optional[Self.Scorer] = None,
         var cv: Optional[LinearCV] = None,
         gcv_mode: Optional[String] = None,
         store_cv_results: Optional[Bool] = None,
@@ -291,6 +393,8 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
             self.fit_intercept = fit_intercept.value()
         if scoring:
             self.scoring = scoring.value().copy()
+        if scorer:
+            self.scorer = scorer^
         if cv:
             self.cv = cv^
         if gcv_mode:
@@ -307,13 +411,14 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
         alphas: Optional[ScalarOrVector] = None,
         fit_intercept: Optional[Bool] = None,
         scoring: Optional[String] = None,
+        var scorer: Optional[Self.Scorer] = None,
         cv: Int,
         gcv_mode: Optional[String] = None,
         store_cv_results: Optional[Bool] = None,
         alpha_per_target: Optional[Bool] = None,
     ) raises -> ref[self] Self:
         return self.set_params(
-            alphas=alphas, fit_intercept=fit_intercept, scoring=scoring, cv=LinearCV(cv),
+            alphas=alphas, fit_intercept=fit_intercept, scoring=scoring, scorer=scorer^, cv=LinearCV(cv),
             gcv_mode=gcv_mode, store_cv_results=store_cv_results,
             alpha_per_target=alpha_per_target,
         )
@@ -361,6 +466,8 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
                     raise Error("ValueError: RidgeCV explicit-fold alphas must be finite and nonnegative")
                 raise Error("ValueError: RidgeCV leave-one-out alphas must be finite and positive")
         if self.scoring:
+            if self.scorer:
+                raise Error("ValueError: provide either scoring or scorer to RidgeCV")
             ref metric = self.scoring.value()
             if metric not in _regression_metrics():
                 raise Error(t"ValueError: unsupported RidgeCV regression scorer '{metric}'")
@@ -378,19 +485,21 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
     ) raises:
         if self.store_cv_results or self.alpha_per_target:
             raise Error("ValueError: RidgeCV explicit folds require store_cv_results=False and alpha_per_target=False")
-        var scoring = self.scoring.or_else(String("r2"))
         check_finite(X, "X", "RidgeCV")
         check_finite(y, "y", "RidgeCV")
         var fit_weights = Optional[Self.SampleWeight](None)
         if weights:
             validate_weights(weights.value(), X.shape[0])
             fit_weights = weights.value().astype[Self.dtype]()
+        var scoring = self.scoring.or_else(String("r2"))
         # sklearn forwards weights to fold scorers that accept them.
         var score_weights = fit_weights.copy() if scoring != "neg_max_error" else None
         var grid = Dict[String, List[Float64]]()
         grid["alpha"] = candidates^
         comptime Model = Ridge[Self.dtype]
-        var scorer = get_scorer[Model, Self.dtype](scoring)
+        var scorer = _RidgeFoldScorer[Self.dtype, Self.Scorer](
+            get_scorer[Model, Self.dtype](scoring), self.scorer.copy(),
+        )
         comptime Adapter = DenseSupervisedAdapter[
             Model, Self.Target, Self.dtype, S=type_of(scorer),
         ]
@@ -424,7 +533,8 @@ struct RidgeCV[dtype: DType = DType.float64](Copyable, LinearRegressor, Weighted
             var shape = Shape(samples, len(candidates)) if data.vector_target else Shape(samples, outputs, len(candidates))
             results = zeros[DType.float64](shape)
         var selection = _select_loo_alpha(
-            data, y, weights, candidates, mode, self.fit_intercept, per_target, self.scoring, results,
+            data, y, weights, candidates, mode, self.fit_intercept, self.alpha_per_target and y.ndim == 2,
+            self.scoring, self.scorer, results,
         )
         ref selected = selection[0]
         ref scores = selection[1]

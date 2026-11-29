@@ -5,6 +5,7 @@ from moxie.base import clone
 from moxie.linear_model import LinearCV, RidgeCV
 from moxie.linear_model._ridge import ScalarOrVector
 from moxie.model_selection import IndexArray, IndexSplit
+from callable_scorer import ValidationScorer
 
 
 def check[dtype: DType]() raises:
@@ -117,7 +118,44 @@ def check[dtype: DType]() raises:
     assert_true(named_clone.cv_results_.value().unsafe_get(0) < 1)
 
 
+def check_callable[dtype: DType]() raises:
+    var x = zeros[dtype](Shape(8, 1))
+    var y = zeros[dtype](Shape(8))
+    for i in range(8):
+        x.unsafe_set(i, Scalar[dtype](i))
+        y.unsafe_set(i, Scalar[dtype](i * 2 + 3))
+    var model = RidgeCV[dtype, ValidationScorer](
+        scorer=ValidationScorer(0, False), store_cv_results=True,
+    )
+    _ = model.fit(x, y, sample_weight=2.0)
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    _ = fresh.fit(x, y, sample_weight=2.0)
+    assert_equal(fresh.best_score_[Float64], model.best_score_[Float64])
+    var before = fresh.predict(x)
+    _ = fresh.set_params(scorer=ValidationScorer(0, True))
+    with assert_raises(contains="callable failed"):
+        _ = fresh.fit(x, y, sample_weight=2.0)
+    assert_equal(fresh.predict(x).unsafe_get(0), before.unsafe_get(0))
+    _ = fresh.set_params(scoring=String("r2"))
+    with assert_raises(contains="provide either scoring or scorer"):
+        _ = fresh.fit(x, y)
+    var params = fresh.get_params()
+    params.scoring = None
+    params.scorer = None
+    _ = fresh.set_params(params).fit(x, y)
+    assert_true(fresh.cv_results_.value().unsafe_get(0) < model.cv_results_.value().unsafe_get(0))
+    _ = fresh.set_params(cv=4, scorer=ValidationScorer(1, False), store_cv_results=False)
+    _ = fresh.fit(x, y)
+    var scored = RidgeCV[dtype, ValidationScorer](cv=4, scorer=ValidationScorer(1, False))
+    _ = scored.fit(x, y)
+    assert_equal(scored.best_score_[Float64], fresh.best_score_[Float64])
+    assert_true(scored.score(x, y) > 0.99)
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_callable[DType.float32]()
+    check_callable[DType.float64]()
     print("PASS: RidgeCV contracts in Float32 and Float64")

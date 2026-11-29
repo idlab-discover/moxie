@@ -14,13 +14,14 @@ from ._forest_engine import BaseEnsemble
 
 # Public scikit-learn API scaffold.
 from ._api import (
-    AdaBoostClassifier,
     AdaBoostRegressor,
     BaggingClassifier,
     BaggingRegressor,
     IsolationForest,
     RandomTreesEmbedding,
 )
+
+from ._adaboost_classifier import AdaBoostClassifier, AdaBoostClassifierParams
 
 from ._forest import RandomForestClassifier, RandomForestRegressor, ExtraTreesClassifier, ExtraTreesRegressor
 

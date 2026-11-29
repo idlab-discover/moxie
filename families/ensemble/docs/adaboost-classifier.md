@@ -1,0 +1,53 @@
+# Dense AdaBoostClassifier
+
+`AdaBoostClassifier(random_state=17)` fits decision stumps with discrete
+SAMME. The default input is a Float64 feature matrix. Select
+`feature_dtype=DType.float32` at compile time for a Float32 pipeline. The
+default target is a Float64 label vector. The estimator also accepts a
+single-column target, numeric labels in the selected `label_dtype`, and
+`StringTarget` with `string_labels=True`.
+
+Pass a typed native classifier as `estimator` to change the weak learner.
+Its input and target types must match those of AdaBoost, its prediction must
+contain one label per row, and it must implement weighted fit with Float64
+weights. Decision and extra tree seeds are assigned per stage. Other members
+can implement `SeededEstimator` to receive the same RNG stream. An integer
+`random_state` replays the member seeds on each fit. Omission uses the shared
+global stream. `fit_with_random_state` borrows a caller-owned stream for one
+fit.
+
+`get_params` and `set_params` use a typed configuration record. Fits replace
+fitted members on success. `clone` retains the weak learner configuration and
+starts unfitted. The training weights and errors are Float64 arrays of length
+`n_estimators`. The fitted member list may be shorter after early stopping.
+The fitted classifier exposes sorted `classes_`, `n_classes_`,
+`n_features_in_`, and weight-averaged `feature_importances_()` when its
+members supply Float64 importances. Inspect members through `estimators_`,
+`len(model)` and integer indexing. Overflow warnings are available through
+`fit_warnings_`.
+
+Binary decisions are Float64 vectors and multiclass decisions are Float64
+matrices in class order. `predict_proba` and `predict_log_proba` return
+matrices. Staged methods return owned lists in fit order. A one-class fit returns zero decisions and
+unit probabilities for its single stage. The pinned Python staged decision
+path divides by zero on this input.
+
+Run `python families/ensemble/tools/check.py adaboost-classifier` with the
+locked toolchain. The check exercises the default and custom weak learners
+against the pinned scikit-learn oracle. The fit reuses the ensemble's NumPy-order
+weight reduction. The bounded SAMME logits let probability conversion use
+Numax Float64 exponentials directly in the output array.
+Using `numax.special.activations.softmax` would require materializing those
+logits as a separate TileTensor and scanning for their maximum.
+
+The pinned comparison uses exact labels and member seeds and `1e-12` absolute
+and relative tolerances for Float64 outputs. On weighted Iris with depth-three
+trees, the native and reference trees distribute importance differently between
+the two petal features while their staged predictions and combined petal
+importance agree. The weighted two-class fixture compares each feature
+importance separately.
+
+Reproduce the four-column Iris decision surfaces with
+`python tools/run_notebooks.py notebooks/ensemble/plot_forest_iris.ipynb` in the
+notebook environment. The notebook compares training scores, coarse-grid
+predictions and member-tree predictions across all three feature pairs.

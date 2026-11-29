@@ -1,10 +1,14 @@
 """Native contracts and deterministic sklearn input for fixed thresholds."""
 
-from moxie.base import ClassifierClasses, ClassifierMixin, NumericClassifierClasses, clone
+from moxie._labels import StringTarget
+from moxie.base import (
+    ClassifierClasses, ClassifierMixin, NumericClassifierClasses, WeightedSupervisedEstimator, clone,
+)
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
 from moxie.linear_model import LogisticRegression
 from moxie.model_selection import FixedThresholdClassifier
+from moxie.naive_bayes import GaussianNB, StringDomain
 from numojo import Item, NDArray, NDArrayStrides, Shape
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
@@ -182,8 +186,62 @@ def string_label_cases() raises:
         _ = fixed.fit(X, multiclass)
 
 
+def gaussian_string_target_cases[dtype: DType]() raises:
+    var X = fixture[dtype]([-3.0, -2.0, -1.0, 1.0, 2.0, 3.0], matrix=True)
+    var test = fixture[dtype]([-3.0, -1.0, -0.025, 1.0, 3.0], matrix=True)
+    var y = StringTarget(["zebra", "zebra", "zebra", "ant", "ant", "ant"])
+    var flipped = StringTarget(["ant", "ant", "ant", "zebra", "zebra", "zebra"])
+    var truth = StringTarget(["zebra", "zebra", "zebra", "ant", "ant"])
+    var fit_weights: List[Float64] = [1.0, 1.0, 1.0, 2.0, 2.0, 2.0]
+    var score_weights: List[Float64] = [1.0, 1.0, 5.0, 2.0, 1.0]
+    var model = FixedThresholdClassifier(GaussianNB[StringDomain, dtype]())
+    comptime assert conforms_to(type_of(model), WeightedSupervisedEstimator)
+    assert_false(model.__sklearn_is_fitted__())
+    with assert_raises():
+        _ = model.predict(test)
+
+    var unweighted = model.fit(X, y).predict(test)
+    assert_equal(unweighted.rank(), 1)
+    print("gaussian-auto", String(dtype), " ".join(unweighted.values()))
+    var weighted = model.fit(X, y, sample_weight=fit_weights).predict(test)
+    assert_true(weighted.values() != unweighted.values())
+    assert_false(model.estimator.__sklearn_is_fitted__())
+    assert_false(clone(model).__sklearn_is_fitted__())
+    var classes = model.classes_()
+    assert_equal(classes.rank(), 1)
+    print("gaussian-classes", String(dtype), " ".join(classes.values()))
+    classes.set(0, "changed")
+    assert_equal(model.classes_().get(0), "ant")
+    print("gaussian-weighted-fit", String(dtype), " ".join(weighted.values()))
+    print("gaussian-weighted-score", String(dtype), model.score(test, truth, score_weights^))
+    with assert_raises():
+        _ = model.score(test, truth, List[Float64]([1.0]))
+
+    _ = model.set_params(pos_label=String("ant"), threshold=0.8)
+    print("gaussian-first-probability", String(dtype), " ".join(model.predict(test).values()))
+    var previous = model.predict(test).values()
+    with assert_raises(contains="only binary classification"):
+        _ = model.fit(X, StringTarget(["a", "b", "c", "a", "b", "c"]))
+    assert_equal(model.predict(test).values(), previous)
+    with assert_raises():
+        _ = model.fit(X, StringTarget(["short"]))
+    _ = model.fit(X, flipped)
+    print("gaussian-repeat-fit", String(dtype), " ".join(model.predict(test).values()))
+
+    var frozen = FixedThresholdClassifier(
+        FrozenEstimator(model.estimator_.value().copy()),
+        pos_label=String("ant"), threshold=0.8,
+    )
+    _ = frozen.fit(X, y)
+    var snapshot = clone(frozen).predict(test)
+    assert_equal(snapshot.values(), model.predict(test).values())
+    print("gaussian-frozen", String(dtype), " ".join(snapshot.values()))
+
+
 def main() raises:
     logistic_cases[DType.float32]()
     logistic_cases[DType.float64]()
     lifecycle()
     string_label_cases()
+    gaussian_string_target_cases[DType.float32]()
+    gaussian_string_target_cases[DType.float64]()

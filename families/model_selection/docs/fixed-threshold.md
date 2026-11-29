@@ -47,6 +47,28 @@ A classifier with `List[String]` targets, such as
 returns owned `List[String]` predictions. For example, pass
 `pos_label=String("approved")` to select that fitted class.
 
+The wrapper also preserves rank-one `StringTarget` classes and predictions for
+`GaussianNB[StringDomain]` with Float32 or Float64 responses.
+
+```mojo
+from moxie._labels import StringTarget
+from moxie.model_selection import FixedThresholdClassifier
+from moxie.naive_bayes import GaussianNB, StringDomain
+
+var y_train = StringTarget(["rejected", "rejected", "approved", "approved"])
+var weights: List[Float64] = [1.0, 1.0, 2.0, 2.0]
+var model = FixedThresholdClassifier(
+    GaussianNB[StringDomain](), threshold=0.8, pos_label=String("approved"),
+)
+var labels = model.fit(X_train, y_train, sample_weight=weights).predict(X_train)
+var accuracy = model.score(X_train, y_train, sample_weight=weights^)
+```
+
+The wrapper follows the classifier's weight type. GaussianNB borrows a
+`List[Float64]` for fit. For score, transfer the list into the optional weight
+argument with `^` or pass `weights.copy()` to retain it. Score materializes one
+Float64 weight vector for the shared accuracy metric.
+
 `FrozenEstimator` forwards class-order capabilities. Clone preserves the
 fitted state of a frozen constructor estimator and clones an ordinary
 constructor estimator according to its usual unfitted-clone rule.
@@ -55,7 +77,8 @@ constructor estimator according to its usual unfitted-clone rule.
 public method forwarding, invalid targets, thresholds and response selection.
 `tests/frozen/compare_fixed_threshold.py` compares predictions and scores
 exactly with the threshold classifier loaded from scikit-learn revision
-`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. The oracle uses the installed
-scikit-learn package for the underlying classifiers. The frozen gallery compares
-the complete test-set predictions at a cutoff of 0.9 and the delegated
-probabilities.
+`4358542a1bd39af2e7e1cbace8b9fed067473c5b`. The GaussianNB cases load their
+classifier from the same revision. The logistic regression and LDA cases use
+the installed scikit-learn package for those classifiers. The frozen gallery
+compares the complete test-set predictions at a cutoff of 0.9 and the
+delegated probabilities.

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Nested grouped CV preserves native labels and routes fold-local weights."""
 
+from grouped_search import check_search
 from numojo import Item, NDArray, Shape
 from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises
@@ -65,6 +66,9 @@ def check_numeric(
         split_target=adapter.split_target(y),
     )
     assert_equal(predicted.shape, Shape(X.shape[0]))
+    check_search[Adapter, type_of(model)](
+        model, X, y, adapter, outer, fit, score, adapter.split_target(y), X,
+    )
     assert_false(model.__sklearn_is_fitted__())
     for fold in range(3):
         ref test = result.indices.value()[fold].test
@@ -103,6 +107,9 @@ def check_string(
     )
     assert_equal(predicted.rows(), X.shape[0])
     assert_equal(predicted.columns(), 1)
+    check_search[Adapter, type_of(model)](
+        model, X, y, adapter, outer, fit, score, adapter.split_target(y), X.astype[DType.float64](),
+    )
     assert_false(model.__sklearn_is_fitted__())
     for fold in range(3):
         ref test = result.indices.value()[fold].test

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Outer CV selects inner calibration groups and weights in training-row order."""
 
+from grouped_search import check_search
 from numojo import Item, NDArray, Shape, zeros
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.calibration import (
@@ -86,6 +87,9 @@ def main() raises:
     assert_equal(predicted32.tolist(), predicted.tolist())
     assert_equal(predicted.ndim, 1)
     assert_equal(predicted.size, y.size)
+    check_search[Adapter, type_of(model)](
+        model, X, y, adapter, outer_groups, fit, score, adapter.split_target(y), X,
+    )
     assert_false(model.__sklearn_is_fitted__())
     for fold in range(3):
         ref indices = result.indices.value()[fold]

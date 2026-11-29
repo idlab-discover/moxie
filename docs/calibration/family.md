@@ -940,12 +940,13 @@ whose splitter interface accepts a rank-one array.
 
 ```mojo
 var adapter = GroupedCalibratedCVAdapter(model, X)
+var fit = GroupedCalibrationMetadata(
+    groups=SplitLabels(inner_group_ids), weights=fit_weights.copy(),
+)
+var score = GroupedCalibrationMetadata(groups=None, weights=score_weights.copy())
 var result = cross_validate[type_of(adapter)](
     model, X, y, adapter, cv=GroupKFold(3), groups=outer_group_ids.view(),
-    fit_metadata=GroupedCalibrationMetadata(
-        groups=SplitLabels(inner_group_ids), weights=fit_weights.copy(),
-    ),
-    score_metadata=GroupedCalibrationMetadata(groups=None, weights=score_weights.copy()),
+    fit_metadata=fit, score_metadata=score,
 )
 ```
 
@@ -961,6 +962,39 @@ The string case uses Float32 features. The adapter widens these before
 calibration, so the comparison checks the widened Float64 reference at
 `1e-7` absolute and relative tolerance and also checks the Float32 reference
 at `6e-5` absolute tolerance for its different response and sigmoid precision.
+
+### Grouped calibration in search and curves
+
+The same adapters work with `GridSearchCV`, `RandomizedSearchCV`,
+`validation_curve`, and `learning_curve`. The searches accept the fit and
+score records as positional arguments to `fit`. The curves use
+`fit_metadata=` and `score_metadata=`. A learning curve selects the inner
+groups and fit weights for each training prefix. Each prefix needs enough
+distinct inner groups for the configured splitter. Search refits the winning
+configuration with the full fit record.
+
+```mojo
+comptime Adapter = type_of(adapter)
+var search = GridSearchCV[Adapter](
+    model,
+    {"method": [CalibrationSearchValue("sigmoid"), CalibrationSearchValue("isotonic")]},
+    adapter,
+)
+_ = search.fit(
+    X, y, fit, score, cv=GroupKFold(3), groups=outer_group_ids.copy(),
+    split_target=adapter.split_target(y),
+)
+var weighted_accuracy = search.score(X, y, metadata=score)
+```
+
+Here `fit` and `score` are the same `GroupedCalibrationMetadata` records
+used for outer CV. The candidate values change the calibration method and
+preserve the grouped inner splitter. For probabilities after a search on
+Float32 features, call `search.best_estimator_().predict_proba(X)`. This
+uses the calibrator's Float32 overload. For string labels on Float32
+features, call `search.best_estimator_().predict(X)` for the same reason.
+The nested CV comparison also checks both search types, both curves, and the
+full-data grid refit's probabilities against the Float64 oracle.
 
 ## Native model files
 

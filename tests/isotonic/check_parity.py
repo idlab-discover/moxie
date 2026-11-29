@@ -191,6 +191,7 @@ def main():
                 scorer.set_score_request(sample_weight="scoring")
                 model = reference.IsotonicRegression(out_of_bounds="clip")
                 model.set_fit_request(sample_weight="training")
+                model.set_score_request(sample_weight="unused")
                 metadata = {"training": fit_weights, "scoring": score_weights}
                 scores = cross_val_score(
                     model, x, y, scoring=scorer, params=metadata, error_score="raise"

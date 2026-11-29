@@ -231,6 +231,36 @@ def test_named_metadata() raises:
     assert_false(model.__sklearn_is_fitted__())
 
 
+def test_explicit_scorer_metadata() raises:
+    comptime Adapter = IsotonicCVAdapter[DType.float64, list_inputs=True]
+    var adapter = Adapter()
+    var model = IsotonicRegression()
+    _ = model.set_fit_request(sample_weight=True).set_score_request(sample_weight="unused")
+    var scorer = Adapter.Scorer("neg_mean_absolute_error")
+    var metadata = Dict[String, List[Float64]]()
+    metadata["sample_weight"] = [1, 2]
+    var fit_only = adapter.route_metadata(model, metadata, scoring=scorer)
+    assert_equal(fit_only.fit.value(), [1, 2])
+    assert_false(Bool(fit_only.score))
+
+    _ = scorer.set_score_request(sample_weight=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = adapter.route_metadata(model, metadata, scoring=scorer)
+    _ = scorer.set_score_request(sample_weight=False)
+    assert_false(Bool(adapter.route_metadata(model, metadata, scoring=scorer).score))
+
+    _ = scorer.set_score_request(sample_weight="validation")
+    metadata["validation"] = [4, 3]
+    var routed = adapter.route_metadata(model, metadata, scoring=scorer)
+    assert_equal(routed.fit.value(), [1, 2])
+    assert_equal(routed.score.value(), [4, 3])
+    metadata["validation"][0] = 0
+    assert_equal(routed.score.value(), [4, 3])
+    metadata["unused"] = [1, 1]
+    with assert_raises(contains="unexpected metadata unused"):
+        _ = adapter.route_metadata(model, metadata, scoring=scorer)
+
+
 def test_prediction_metadata() raises:
     var adapter = IsotonicCVAdapter[DType.float64, list_inputs=True]()
     var model = IsotonicRegression()
@@ -278,5 +308,6 @@ def main() raises:
     test_validation()
     test_prediction_validation()
     test_named_metadata()
+    test_explicit_scorer_metadata()
     test_prediction_metadata()
     print("PASS: isotonic model selection against pinned sklearn")

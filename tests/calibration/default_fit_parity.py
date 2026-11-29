@@ -55,9 +55,16 @@ with config_context(enable_metadata_routing=True):
     )
     chain.fit(X, y, sample_weight=weights, scale_weight=scale_weights)
 
+with config_context(enable_metadata_routing=False):
+    direct_chain = pipeline.make_pipeline(
+        scaler.StandardScaler(), calibration.CalibratedClassifierCV(cv=2),
+    )
+    direct_chain.fit(X, y, calibratedclassifiercv__sample_weight=weights)
+
 for offset, name, model, features in (
     (0, "Float32 pooled direct fit", direct, X32),
     (3, "Float64 ensemble Pipeline", chain, X),
+    (6, "Float64 Pipeline with direct final-step weights", direct_chain, X),
 ):
     np.testing.assert_array_equal(model.classes_, [-7, -2])
     np.testing.assert_array_equal(native[:, offset], model.predict(features))

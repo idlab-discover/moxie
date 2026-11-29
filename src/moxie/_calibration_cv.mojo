@@ -65,7 +65,16 @@ struct _FitWeights(Movable):
     var metadata: Dict[String, Array]
 
     @staticmethod
-    def direct(weight: Optional[Array]) -> Self:
+    def direct(weight: Optional[Array]) raises -> Self:
+        if weight:
+            return Self.direct(weight.value())
+        return Self(None, True, {})
+
+    @staticmethod
+    def direct(weight: Array) raises -> Self:
+        # NuMojo's flat vector reads require unit stride.
+        if weight.ndim == 1 and weight.size > 0 and not weight.is_c_contiguous():
+            return Self(weight.contiguous(), True, {})
         return Self(weight.copy(), True, {})
 
 
@@ -321,11 +330,13 @@ def _table_features[dtype: DType](X: ColumnTable[dtype]) raises -> Array:
 
 
 struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstimator](
-    CalibratedClassifier, CalibrationDisplayEstimator, EstimatorTagsProvider,
+    CalibratedClassifier, NumericClassifierClasses, WeightedSupervisedEstimator,
+    CalibrationDisplayEstimator, EstimatorTagsProvider,
     FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
 ):
     comptime Input = Array
     comptime Target = Array
+    comptime ClassLabelDType = DType.float64
     comptime Prediction = Array
     comptime Probabilities = Array
     comptime SampleWeight = Array
@@ -463,6 +474,16 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         ref[x_origin] X: Self.Input,
         ref[y_origin] y: Self.Target,
         sample_weight: Optional[Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        self._fit(X, y, _FitWeights.direct(sample_weight))
+        return self
+
+    def fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+        sample_weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
         self._fit(X, y, _FitWeights.direct(sample_weight))
         return self
@@ -733,9 +754,12 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         self._check_table_names(X)
         return self.predict_proba(_table_features(X))
 
-    def class_labels(self) raises -> Array:
+    def get_classes(self) raises -> Self.Target:
         self._require_fitted()
         return self.classes_.copy()
+
+    def class_labels(self) raises -> Array:
+        return self.get_classes()
 
     def calibration_probabilities(self, X: Array) raises -> Array:
         return self.predict_proba(X)

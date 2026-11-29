@@ -3,7 +3,7 @@
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises
 
-from moxie.base import clone
+from moxie.base import WeightedSupervisedEstimator, clone
 from moxie.calibration import CalibratedClassifierCV, adapt_classifier
 from moxie.calibration_serialization import CalibratedClassifierCVSchema
 from moxie.pipeline import make_pipeline
@@ -13,6 +13,12 @@ from moxie.svm import LinearSVC
 
 comptime Array = nm.NDArray[DType.float64]
 comptime Schema = CalibratedClassifierCVSchema
+
+
+def fit_weighted[E: WeightedSupervisedEstimator](
+    mut model: E, X: E.Input, y: E.Target, weights: E.SampleWeight,
+) raises:
+    _ = model.fit(X, y, sample_weight=weights)
 
 
 def main() raises:
@@ -66,12 +72,26 @@ def main() raises:
     assert_equal(model.classes_.tolist(), [-7.0, -2.0])
     assert_equal(pipeline.estimator.classes_.tolist(), [-7.0, -2.0])
 
+    var direct_pipeline = make_pipeline(StandardScaler(), CalibratedClassifierCV(cv=2))
+    var weight_storage = Array(nm.Shape(2 * y.size))
+    var strided_weights = weight_storage.view_with_layout(
+        weights.shape, nm.NDArrayStrides(-2), 2 * y.size - 1,
+    )
+    for i in range(y.size):
+        strided_weights[nm.Item(i)] = weights[nm.Item(i)]
+    fit_weighted(direct_pipeline, X, y, strided_weights)
+    assert_equal(direct_pipeline.get_classes().tolist(), [-7.0, -2.0])
+
     var direct_prediction = model.predict(X32)
     var pipeline_prediction = pipeline.predict(X)
     var pipeline_prob = pipeline.predict_proba(X)
+    var direct_pipeline_prediction = direct_pipeline.predict(X)
+    var direct_pipeline_prob = direct_pipeline.predict_proba(X)
     for i in range(y.size):
         print(
             direct_prediction[nm.Item(i)], direct[nm.Item(i, 0)], direct[nm.Item(i, 1)],
             pipeline_prediction[nm.Item(i)], pipeline_prob[nm.Item(i, 0)],
             pipeline_prob[nm.Item(i, 1)],
+            direct_pipeline_prediction[nm.Item(i)],
+            direct_pipeline_prob[nm.Item(i, 0)], direct_pipeline_prob[nm.Item(i, 1)],
         )

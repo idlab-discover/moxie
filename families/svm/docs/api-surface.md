@@ -93,17 +93,19 @@ For example, a pipeline ending in `LinearSVC[String]` exposes the ordered
 strings through `pipe.classes_()`.
 
 All three classifiers expose `NumericClassifierClasses` with `Float64`,
-`Float32`, `Int64`, and `Int` labels. `Int` labels use Int64 for selecting
-a positive class. `FixedThresholdClassifier` accepts these estimators with
-their native `List` targets and returns predictions in the same label type.
+`Float32`, `Int32`, `Int64`, and `Int` labels. `Int` labels use Int64 for
+selecting a positive class. `FixedThresholdClassifier` accepts these estimators
+with their native `List` targets and returns predictions in the same label type.
 
 Direct `fit(X, y)` and `score(X, y, sample_weight=...)` on `SVC`, `NuSVC`,
-and `LinearSVC` accept a rank-one numeric `NDArray` target with one element
-per row of Float32 or Float64 `X`. The default Float64 label type converts
-numeric array elements to Float64. To preserve integer labels beyond the
+and `LinearSVC` accept a rank-one numeric or Boolean `NDArray` target with
+one element per row of Float32 or Float64 `X`. The default Float64 label type
+converts numeric array elements to Float64. To preserve integer labels beyond the
 exact range of Float64, use a typed estimator such as `SVC[Int64]()` with
-an `NDArray[DType.int64]` target. Int32 and Float32 labels also accept arrays
-of their matching dtype, and native Int labels accept Int64 arrays.
+an `NDArray[DType.int64]` target. Signed and unsigned integer labels and
+Float32 labels accept arrays of their matching dtype. Native `Int` labels
+accept Int64 arrays. Use `NuSVC[Bool]()` with an `NDArray[DType.bool]`
+target to retain Boolean classes and predictions.
 Array targets are read in logical order, including strided views.
 Reshape single-column target matrices before calling these overloads.
 Predictions and the composition target type are typed Lists. String labels
@@ -125,8 +127,9 @@ LinearSVC composition test, then run
 `python families/svm/tests/typed_array_targets_parity.py` with the pinned
 scikit-learn build on the Python import path. It uses the adjacent Int64
 labels `2**53` and `2**53 + 1` for array, named, table, and callable fits.
-Classes and predictions compare exactly. Weighted accuracy allows
-`atol=1e-15` for Float64 division.
+It also checks adjacent UInt64 labels above Int64's range, Boolean labels in
+a named table fit, and signed Int16 labels. Classes and predictions compare
+exactly. Weighted accuracy allows `atol=1e-15` for Float64 division.
 
 ```mojo
 from moxie.model_selection import FixedThresholdClassifier

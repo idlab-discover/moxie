@@ -1,4 +1,4 @@
-"""Preserve integer class identity through the SVM array target entry points."""
+"""Preserve discrete class identity through the SVM array target entry points."""
 
 import numojo as nm
 from moxie.base import clone
@@ -16,12 +16,50 @@ struct LinearKernel(KernelProvider):
         return X @ train.T()
 
 
-def report(
-    name: String, classes: List[Int64], predictions: List[Int64], score: Float64,
+def report[Label: Copyable & Deinitable & Writable](
+    name: String, classes: List[Label], predictions: List[Label], score: Float64,
 ) raises:
     print(name, classes[0], classes[1], score)
     for label in predictions:
         print(label)
+
+
+def check_discrete_labels(
+    X: Dense, table: ColumnTable[DType.float32], weights: Optional[Dense],
+) raises:
+    var unsigned_backing = nm.zeros[DType.uint64](nm.Shape(16))
+    var unsigned = unsigned_backing.view_with_layout(
+        nm.Shape(8), nm.NDArrayStrides(2), 1,
+    )
+    var low = UInt64(1) << 63
+    var signed = nm.zeros[DType.int16](nm.Shape(8))
+    var boolean = nm.zeros[DType.bool](nm.Shape(8))
+    for i in range(8):
+        unsigned[nm.Item(i)] = low + 1 if i < 4 else low
+        signed[nm.Item(i)] = 25 if i < 4 else -12
+        boolean[nm.Item(i)] = Scalar[DType.bool](i < 4)
+
+    var svc = SVC[UInt64](kernel="linear", tol=1e-9)
+    _ = svc.fit(X, unsigned, weights)
+    var nu_svc = NuSVC[Bool](kernel="linear", nu=0.25, tol=1e-9)
+    _ = nu_svc.fit(table, boolean, sample_weight=weights)
+    var linear = LinearSVC[Int16](dual=False, random_state=0, tol=1e-9)
+    _ = linear.fit(X, signed, weights)
+
+    unsigned[nm.Item(1)] = low
+    boolean[nm.Item(1)] = Scalar[DType.bool](False)
+    signed[nm.Item(1)] = -12
+    report(
+        "svc-uint64", svc.classes_, svc.predict(X), svc.score(X, unsigned, weights),
+    )
+    report(
+        "nu-svc-bool", nu_svc.classes_, nu_svc.predict(table),
+        nu_svc.score(table, boolean, weights),
+    )
+    report(
+        "linear-svc-int16", linear.classes_, linear.predict(X),
+        linear.score(X, signed, weights),
+    )
 
 
 def main() raises:
@@ -106,3 +144,4 @@ def main() raises:
     with assert_raises(contains="vector must be finite"):
         _ = float32_model.fit(X, floating)
     assert_equal(float32_model.classes_, expected_float32)
+    check_discrete_labels(X64, table, sample_weight)

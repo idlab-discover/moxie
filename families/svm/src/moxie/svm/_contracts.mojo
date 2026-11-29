@@ -58,14 +58,14 @@ def validate_vector(x: Dense, length: Int) raises:
 def _classifier_array_labels[Label: Copyable & Deinitable, dtype: DType](
     target: nm.NDArray[dtype], rows: Int,
 ) raises -> List[Label]:
-    """Read strided labels without converting typed integer classes to Float64."""
+    """Read strided labels without converting matching discrete types to Float64."""
     comptime assert (
         Label == Float64
-        or (Label == Int32 and dtype == DType.int32)
-        or (Label == Int64 and dtype == DType.int64)
+        or (dtype.is_integral() and Label == Scalar[dtype])
+        or (Label == Bool and dtype == DType.bool)
         or (Label == Float32 and dtype == DType.float32)
         or (Label == Int and dtype == DType.int64)
-    ), "Array targets require Float64 labels or a matching numeric label type"
+    ), "Array targets require Float64 labels or a supported matching label type"
     if target.ndim != 1 or target.shape[0] != rows:
         raise Error("ValueError: expected matching rank-1 vector")
     var labels = List[Label](capacity=rows)
@@ -78,6 +78,8 @@ def _classifier_array_labels[Label: Copyable & Deinitable, dtype: DType](
             labels.append(rebind[Label](label).copy())
         elif Label == Int:
             labels.append(rebind[Label](Int(value)).copy())
+        elif Label == Bool:
+            labels.append(rebind[Label](Bool(value)).copy())
         else:
             comptime if dtype.is_floating_point():
                 if not isfinite(value):

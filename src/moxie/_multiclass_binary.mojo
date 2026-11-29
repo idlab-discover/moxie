@@ -6,7 +6,10 @@ from moxie._labels import StringTarget
 from max.algorithm import parallelize
 from std.sys import num_logical_cores
 from std.utils import Variant
-from moxie.base import DecisionFunction, Predictor, ProbabilityPredictor, RegressorMixin, SupervisedEstimator
+from moxie.base import (
+    DecisionFunction, Predictor, ProbabilityPredictor, RegressorMixin,
+    SupervisedEstimator, WeightedSupervisedEstimator,
+)
 
 comptime BinaryTarget = NDArray[DType.int64]
 """Component targets: 0/1 for OvR/OvO, or -1/+1 for margin-based output codes."""
@@ -35,6 +38,19 @@ def fit_binary_target[E: SupervisedEstimator](
         comptime target_dtype = DType.float32 if E.Target == NDArray[DType.float32] else DType.float64
         var target = codes.astype[target_dtype]()
         _ = estimator.fit(X, rebind[E.Target](target))
+
+
+def fit_binary_target[E: WeightedSupervisedEstimator](
+    mut estimator: E, X: E.Input, codes: BinaryTarget, *, sample_weight: E.SampleWeight,
+) raises:
+    """Fit binary codes with the component's native target and weight types."""
+    comptime assert SupportsBinaryTarget[E], "unsupported binary component target"
+    comptime if E.Target == BinaryTarget:
+        _ = estimator.fit(X, rebind[E.Target](codes), sample_weight=sample_weight)
+    else:
+        comptime target_dtype = DType.float32 if E.Target == NDArray[DType.float32] else DType.float64
+        var target = codes.astype[target_dtype]()
+        _ = estimator.fit(X, rebind[E.Target](target), sample_weight=sample_weight)
 
 
 def n_workers(n_jobs: Optional[Int], n_tasks: Int) raises -> Int:

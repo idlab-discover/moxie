@@ -36,9 +36,13 @@ indicators and -1/+1 codes for signed output codes. The outer wrapper still
 encodes and restores arbitrary supported labels, including strings. Any class
 weights configured on the underlying estimator refer to the binary codes.
 
-The adapter borrows features, keeps the native score weight type and forwards
-decisions, probabilities and log probabilities when the component provides
-those capabilities. It preserves response shape, precision and class order.
+The adapter borrows features and preserves response shape, precision and
+class order. It forwards decisions, probabilities and log probabilities when
+the component provides those capabilities. It preserves the component's native
+weight types for scoring and weighted batch fitting. Weighted fit and
+`FitScoreMetadataRequestProvider` conformances are conditional on the component.
+Configure requests on the inner estimator before wrapping it or through the
+adapter's `estimator` field.
 For an incremental classifier whose class declarations use the native target
 type, the adapter also forwards `partial_fit`. Pass optional `classes` as
 rank-one Int64 binary codes. The component validates the declared class set

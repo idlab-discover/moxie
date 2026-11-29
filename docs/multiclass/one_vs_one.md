@@ -75,6 +75,46 @@ rechecks `X` and its feature count. Learned state is committed only after every
 component fits, so a failed fit leaves the previous model intact (sklearn may
 leave partial state).
 
+## Batch fit metadata
+
+Pass `fit(X, y, metadata=weights)` to route sample weights. The component
+must implement `WeightedSupervisedEstimator` and
+`FitScoreMetadataRequestProvider`, with weights of type `List[Float64]`
+or a rank-one Float32 or Float64 `NDArray`. This example routes weights to SVC.
+
+```mojo
+from moxie.multiclass import BinaryAdapter, OneVsOneClassifier
+from moxie.svm import SVC
+from numojo import NDArray
+
+var child = SVC(kernel="precomputed")
+_ = child.set_fit_request(sample_weight=True)
+var model = OneVsOneClassifier(BinaryAdapter(child^))
+var metadata = Dict[String, NDArray[DType.float64]]()
+metadata["sample_weight"] = weights.copy()
+_ = model.fit(K_train, y, metadata=metadata)
+```
+
+The typed dictionary enables routing for that call. The fit request accepts
+the standard key or a configured alias. Unset requests and unconsumed keys
+raise through the shared routing contract. An empty dictionary uses ordinary
+fit. The wrapper subsets sample-aligned weights using the same rows and order
+as the component targets, including for precomputed kernels. As in scikit-learn,
+weights whose length differs from the training set are passed unchanged to
+the component, which validates them.
+
+After assembling dependencies, the scoped production check is:
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/multiclass/test_ovo_metadata.mojo -o builds/ovo_metadata
+builds/reference-env/bin/python tests/multiclass/ovo_metadata_parity.py builds/ovo_metadata
+```
+
+The check compares class order, predictions and decision values with pinned
+scikit-learn. It checks exact MultinomialNB class counts, exact precomputed SVC
+pair indices with strided weights, and native Float32 weights and targets
+with IsotonicRegression.
+
 ## Dense precomputed kernels
 
 A component opts into sklearn's `input_tags.pairwise` semantics by conforming
@@ -199,8 +239,8 @@ the component.
   `std.sys.num_logical_cores()`, which ignores the CPU-affinity and cgroup
   limits joblib honours, and `joblib.parallel_config` has no equivalent.
 - The column-vector `y` `DataConversionWarning` is not emitted.
-- Not yet supported: sparse inputs, `fit_params`/metadata
-  routing and `feature_names_in_`. Unsupported targets raise; other cases fail
+- Not yet supported: sparse inputs, incremental fit metadata routing
+  and `feature_names_in_`. Unsupported targets raise; other cases fail
   to compile.
 
 ## Validation

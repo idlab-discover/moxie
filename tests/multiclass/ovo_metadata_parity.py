@@ -1,0 +1,124 @@
+"""Compare weighted OvO production fits against the pinned scikit-learn source."""
+
+import inspect
+from pathlib import Path
+import subprocess
+import sys
+
+import numpy as np
+from sklearn import config_context, isotonic, multiclass, naive_bayes, svm
+from sklearn.utils import _metadata_requests, validation
+from sklearn.utils._metadata_requests import UnsetMetadataPassedError
+
+
+REFERENCE = Path(__file__).resolve().parents[3] / "scikit-learn"
+REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
+
+
+def training_data(dtype):
+    rows = np.arange(6)
+    labels = rows % 3
+    X = np.zeros((6, 3), dtype=dtype)
+    X[rows, labels] = 2 + rows
+    X[rows, (labels + 1) % 3] = 1
+    return X, 7 - 5 * labels
+
+
+def check_checkpoint(lines, model, X, *, rtol=1e-12, atol=1e-14):
+    np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), model.classes_)
+    np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), model.predict(X))
+    native = np.fromstring(next(lines), sep=" ")
+    oracle = model.decision_function(X).ravel()
+    np.testing.assert_allclose(native, oracle, rtol=rtol, atol=atol)
+    return float(np.max(np.abs(native - oracle)))
+
+
+def main():
+    for module, path in (
+        (isotonic, "sklearn/isotonic.py"),
+        (multiclass, "sklearn/multiclass.py"),
+        (naive_bayes, "sklearn/naive_bayes.py"),
+        (svm._classes, "sklearn/svm/_classes.py"),
+        (_metadata_requests, "sklearn/utils/_metadata_requests.py"),
+        (validation, "sklearn/utils/validation.py"),
+    ):
+        source = subprocess.check_output(
+            ["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"]
+        )
+        assert Path(inspect.getfile(module)).read_bytes() == source, path
+    lines = iter(subprocess.check_output(
+        [Path(sys.argv[1]).resolve()], text=True,
+    ).splitlines())
+    weights = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+    nb_error = 0.0
+
+    with config_context(enable_metadata_routing=True):
+        for dtype in (np.float32, np.float64):
+            X, y = training_data(dtype)
+            child = naive_bayes.MultinomialNB(alpha=0.5)
+            model = multiclass.OneVsOneClassifier(child)
+            np.testing.assert_raises(
+                UnsetMetadataPassedError, model.fit, X, y, sample_weight=weights,
+            )
+            child.set_fit_request(sample_weight=False)
+            np.testing.assert_raises(TypeError, model.fit, X, y, sample_weight=weights)
+            child.set_fit_request(sample_weight=True)
+            assert next(lines).split() == [dtype.__name__, "requested"]
+            model.fit(X, y, sample_weight=weights)
+            nb_error = max(nb_error, check_nb_checkpoint(lines, model, X))
+
+            child.set_fit_request(sample_weight="training")
+            np.testing.assert_raises(TypeError, model.fit, X, y, sample_weight=weights)
+            assert next(lines).split() == [dtype.__name__, "aliased"]
+            model.fit(X, y, training=weights)
+            nb_error = max(nb_error, check_nb_checkpoint(lines, model, X))
+            np.testing.assert_raises(TypeError, model.fit, X, y, training=weights, unexpected=weights)
+            np.testing.assert_raises(ValueError, model.fit, X, y, training=[1.0])
+
+            for name, metadata in (("pair-sized", {"training": [1.0, 2.0, 4.0, 8.0]}), ("empty", {})):
+                assert next(lines).split() == [dtype.__name__, name]
+                model.fit(X, y, **metadata)
+                nb_error = max(nb_error, check_nb_checkpoint(lines, model, X))
+
+        X, y = training_data(np.float64)
+        kernel = X @ X.T
+        storage = np.zeros(12)
+        strided_weights = storage[::-2]
+        strided_weights[:] = np.arange(1, 7)
+        child = svm.SVC(kernel="precomputed", C=0.02, tol=1e-9)
+        model = multiclass.OneVsOneClassifier(child.set_fit_request(sample_weight=True))
+        assert next(lines).split() == ["float64", "svc-precomputed"]
+        model.fit(kernel, y, sample_weight=strided_weights)
+        # Use the SVC family tolerance for solver and floating-point differences.
+        svc_error = check_checkpoint(lines, model, kernel, rtol=3e-5, atol=3e-6)
+        np.testing.assert_array_equal(
+            np.fromstring(next(lines), sep=" "), np.concatenate(model.pairwise_indices_),
+        )
+        unweighted = multiclass.OneVsOneClassifier(child).fit(kernel, y)
+        assert not np.allclose(model.decision_function(kernel), unweighted.decision_function(kernel))
+
+        X = np.arange(6, dtype=np.float32).reshape(-1, 1)
+        child = isotonic.IsotonicRegression(out_of_bounds="clip")
+        model = multiclass.OneVsOneClassifier(child.set_fit_request(sample_weight=True))
+        assert next(lines).split() == ["float32", "isotonic"]
+        model.fit(X, y, sample_weight=np.arange(1, 7, dtype=np.float32))
+        # Float32 fitted thresholds can differ by rounding in weighted means.
+        isotonic_error = check_checkpoint(lines, model, X, rtol=1e-6, atol=1e-7)
+        unweighted = multiclass.OneVsOneClassifier(child).fit(X, y)
+        assert not np.allclose(model.decision_function(X), unweighted.decision_function(X))
+
+    assert next(lines, None) is None
+    print("PASS: 10 OvO metadata checkpoints match pinned sklearn.")
+    print(f"Max decision errors: MultinomialNB {nb_error:.3g}, SVC {svc_error:.3g}, "
+          f"IsotonicRegression {isotonic_error:.3g}.")
+
+
+def check_nb_checkpoint(lines, model, X):
+    error = check_checkpoint(lines, model, X)
+    counts = np.concatenate([component.class_count_ for component in model.estimators_])
+    np.testing.assert_array_equal(np.fromstring(next(lines), sep=" "), counts)
+    return error
+
+
+if __name__ == "__main__":
+    main()

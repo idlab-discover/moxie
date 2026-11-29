@@ -1,4 +1,4 @@
-"""Compare search fold scores for fit-time group splitters."""
+"""Compare search fold scores for stored and fit-time group splitters."""
 from collections import defaultdict
 import subprocess
 
@@ -38,8 +38,11 @@ def check_fit_time_cv(reference, split, dummy, binary):
 
     grid = reference.GridSearchCV(model, constants, cv=split.GroupKFold(3), return_train_score=True)
     compare("grid", grid.fit(X, y, groups=groups))
+    compare("stored_grid", grid)
+
 
     train, _ = next(split.KFold(3).split(X))
+    compare("stored_grid_subset", grid.fit(X[train], y[train], groups=groups[train]))
     with sklearn.config_context(enable_metadata_routing=True):
         weighted_model = model.set_fit_request(sample_weight=True).set_score_request(sample_weight=True)
         random = reference.RandomizedSearchCV(
@@ -48,5 +51,8 @@ def check_fit_time_cv(reference, split, dummy, binary):
         )
         compare("random", random.fit(X[train], y[train], groups=groups[train], sample_weight=weights[train]))
 
+        compare("stored_random", random)
+        compare("stored_rng", random)
+
     assert not actual, actual.keys()
-    print("PASS pinned sklearn fit-time CV: GroupKFold grid and weighted LeaveOneGroupOut randomized search")
+    print("PASS pinned sklearn group CV: six fits across stored splitters and fit-time overrides")

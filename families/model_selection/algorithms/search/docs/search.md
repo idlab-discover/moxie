@@ -149,31 +149,43 @@ Use `None` or an explicit empty record when unused. The inherited adapter slices
 sample-aligned weights and preserves unsliced options. Pairwise inputs require
 a pairwise-aware adapter. These responsibilities are not inferred dynamically.
 
-The constructor's optional `cv` stores a snapshot of a materialized
-`List[IndexSplit]`. Custom fold order and duplicate or overlapping test
-indices are preserved. Fold means are unweighted even when fold sizes differ.
+The constructor can store materialized `List[IndexSplit]` folds or a copyable
+splitter. A fold list is snapshotted, preserving fold order and duplicate or
+overlapping test indices. Fold means are unweighted even when fold sizes differ.
 
-For a splitter whose folds depend on the current training subset, pass it to
-`fit` with the groups for that subset.
+Choose the splitter type with the `CV` type parameter and pass an instance as
+`cv=`. Both searches copy that configuration and generate fresh folds from the
+current training rows on each fit. Clone keeps the splitter configuration and
+starts unfitted. Use the typed parameter record to update the splitter within
+the same `CV` type.
 
 ```mojo
-_ = search.fit(X_train, y_train, cv=GroupKFold(3), groups=train_groups.copy())
+var search = GridSearchCV[RegressionAdapter, CV=GroupKFold](
+    model, grid, adapter, cv=GroupKFold(3),
+)
+_ = search.fit(X_train, y_train, groups=train_groups.copy())
 ```
 
-Both search types accept this overload with implicit or explicit fit and score
-metadata. The splitter must implement `CrossValidator` for an `Int` sample
-count and return a `SplitCursor`. The search generates one set of folds per fit
-and checks the count against `get_n_splits`. The supplied groups go to the
-splitter. The fit target is forwarded automatically when its type matches the
-splitter's target and is copyable. Use `split_target=` to supply an explicit
-target of the splitter's type, such as rank-one Int64 labels for
-`StratifiedKFold`. An owned group or split target can be transferred with
-`^`; pass `.copy()` when retaining it.
+For a one-call override, pass a splitter to `fit` as `cv=`. A later plain fit
+uses the constructor configuration or the adapter default. In generic nested
+CV, a stored splitter such as `KFold` receives the current outer training
+subset's sample count through the fluent two-argument fit. Supply groups for
+the current subset when calling a group-aware fit overload.
 
-This fit-time override takes precedence over constructor folds for that call.
-A later plain `fit(X, y)` uses the constructor folds or the adapter default.
-The fluent two-argument trait entry point uses the adapter's `default_cv` for
-inner folds that must follow each training subset in generic nested CV.
+```mojo
+_ = search.fit(X_train, y_train, cv=LeaveOneGroupOut(), groups=train_groups.copy())
+```
+
+Splitters implement `CrossValidator` for an `Int` sample count and produce a
+`SplitCursor`. A stored splitter's target, groups and cursor must support
+normal destruction (`Deinitable`). Search materializes the folds once per fit and checks their
+count against `get_n_splits`. The fit target is forwarded automatically when
+its type matches the splitter's target and is copyable. Use `split_target=`
+to pass an explicit target, for example rank-one Int64 labels for
+`StratifiedKFold`. With implicit fit and score metadata and a stored
+splitter, pass `groups=None` when supplying only `split_target=`. Pass
+`.copy()` when you want to keep an owned splitter, group array, or split
+target that is being converted to an optional argument.
 
 `scoring` accepts an optional list of one scorer type. A tagged scorer can
 represent different metric implementations. Omit `metric_names` for one scalar
@@ -206,10 +218,22 @@ python families/model_selection/algorithms/search/tests/dense_adapter_parity.py 
   builds/dense_adapter
 ```
 
+The grouped CV check compares stored splitters and one-call overrides,
+including weighted randomized search and fits on an outer training subset.
+Candidate order, ranks and refit predictions are exact. Per-fold R² scores
+allow an absolute tolerance of `1e-14` for Float64 summation differences.
+
+```sh
+search=families/model_selection/algorithms/search
+mojo build -O3 --fp-mode=contract=off -I builds/deps \
+  "$search/tests/fit_time_cv.mojo" -o builds/search-group-cv
+python "$search/tests/search_parity.py" --fit-time-cv builds/search-group-cv
+```
+
 The Iris SVC parity check compares candidate order, per-fold scores, ranks,
 refit output and nested cross-validation against the pinned gallery scenario.
-The outer CV takes materialized folds. Each inner search builds fresh shuffled
-folds from its own training subset through the adapter's `default_cv`.
+The outer CV takes materialized folds. Each inner search uses its
+constructor-stored shuffled `KFold` to split the current outer training subset.
 Run the SVC check by itself with the root-assembled sources.
 
 ```sh

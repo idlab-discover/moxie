@@ -1,3 +1,5 @@
+from moxie._random import RandomState
+from moxie.base import clone
 from moxie.dummy import DummyRegressor
 from moxie.model_selection import (
     CrossValidator, DenseSupervisedAdapter, GridSearchCV, GroupKFold, IndexArray, KFold,
@@ -12,7 +14,7 @@ comptime Dense = NDArray[DType.float64]
 
 
 @fieldwise_init
-struct TargetCV(CrossValidator):
+struct TargetCV(CrossValidator, Copyable):
     comptime Input = Int
     comptime Target = Dense
     comptime Groups = IndexArray
@@ -97,7 +99,51 @@ def main() raises:
         return_train_score=True,
     )
     assert_equal(random.fit(
-        X_train, y_train, weights_train.copy(), weights_train^,
-        cv=LeaveOneGroupOut(), groups=groups_train^,
+        X_train, y_train, weights_train.copy(), weights_train.copy(),
+        cv=LeaveOneGroupOut(), groups=groups_train.copy(),
     ).n_splits_(), 4)
     emit("random", random.cv_results_(), random.best_index_(), random.predict(X)[Item(0)])
+
+    comptime GroupGrid = GridSearchCV[Adapter, CV=GroupKFold]
+    var stored_grid = GroupGrid(model, grid, adapter, cv=group_cv.copy(), return_train_score=True)
+    with assert_raises(contains="NotFittedError"):
+        _ = stored_grid.cv_results_()
+    assert_equal(stored_grid.fit(X, y, groups=groups.copy()).n_splits_(), 3)
+    emit("stored_grid", stored_grid.cv_results_(), stored_grid.best_index_(), stored_grid.predict(X)[Item(0)])
+    with assert_raises(contains="groups are required"):
+        _ = stored_grid.fit(X, y)
+    assert_false(stored_grid.__sklearn_is_fitted__())
+    assert_equal(stored_grid.fit(X, y, cv=KFold(2)).n_splits_(), 2)
+    var copied = clone(stored_grid)
+    assert_false(copied.__sklearn_is_fitted__())
+    assert_equal(copied.fit(X_train, y_train, groups=groups_train.copy()).n_splits_(), 3)
+    emit("stored_grid_subset", copied.cv_results_(), copied.best_index_(), copied.predict(X)[Item(0)])
+    var params = copied.get_params()
+    params.options.cv = GroupKFold(2)
+    assert_false(copied.set_params(params).__sklearn_is_fitted__())
+    assert_equal(copied.fit(X_train, y_train, groups=groups_train.copy()).n_splits_(), 2)
+
+    var target_grid = GridSearchCV[Adapter, CV=TargetCV](model, grid, adapter, cv=TargetCV(2))
+    assert_equal(target_grid.fit(X, y).n_splits_(), 2)
+    var changed_y = y.copy()
+    changed_y[Item(0)] = 1.0
+    with assert_raises(contains="inconsistent counts"):
+        _ = target_grid.fit(X, changed_y)
+    assert_false(target_grid.__sklearn_is_fitted__())
+    assert_equal(target_grid.fit(X, changed_y, groups=None, split_target=y.copy()).n_splits_(), 2)
+
+    comptime GroupRandom = RandomizedSearchCV[Adapter, CV=LeaveOneGroupOut]
+    var stored_random = GroupRandom(
+        model, ParameterGrid[Float64](grid), adapter, n_iter=3, random_state=42,
+        cv=LeaveOneGroupOut(), return_train_score=True,
+    )
+    assert_equal(stored_random.fit(
+        X_train, y_train, weights_train.copy(), weights_train.copy(), groups=groups_train.copy(),
+    ).n_splits_(), 4)
+    emit("stored_random", stored_random.cv_results_(), stored_random.best_index_(), stored_random.predict(X)[Item(0)])
+    stored_random.set_params(random_state=None)
+    var rng = RandomState(42)
+    assert_equal(stored_random.fit(
+        X_train, y_train, weights_train.copy(), weights_train.copy(), rng, groups=groups_train.copy(),
+    ).n_splits_(), 4)
+    emit("stored_rng", stored_random.cv_results_(), stored_random.best_index_(), stored_random.predict(X)[Item(0)])

@@ -59,6 +59,7 @@ matching scikit-learn's output-code wrapper.
 | `code_book_` | Float64 array `(n_classes, n_estimators)`, containing −1/+1 or 0/1 |
 | `estimators_` | Ordered `List[BinaryComponent[E]]`; constant columns use a constant predictor |
 | `n_features_in_` | `Optional[Int]`, populated from the dense matrix on a successful fit |
+| `feature_names_in_` | `Optional[List[String]]`, in training column order after a named fit |
 
 One-class fits are supported. Duplicate codewords are retained; exact distance
 ties choose the first class. Constant columns predict their actual code bit,
@@ -129,10 +130,28 @@ caller-owned stream. Invalid routing leaves the stream at its current position.
 If a component subsequently rejects the weights, the previous fitted model
 remains usable and the stream has advanced by the codebook draws.
 
+## Named batch inputs
+
+Pass a numeric `moxie.compose.ColumnTable[dtype]` to `fit`, `predict` or
+`score`. Named fits accept the same routed metadata and caller-owned stream
+as array fits. The wrapper stores the column names and gives each component
+the numeric matrix in table order.
+
+Table inference after a named fit requires the fitted names in the same order.
+This check also applies when all code columns are constant. Scikit-learn
+copies the names from its first fitted component when it exposes them and
+delegates inference checks to the components, including constant predictors.
+
+Array inference uses column positions and emits no feature-name warning.
+A successful array refit clears the names. A failed fit preserves the earlier
+names and fitted model.
+Cloning returns an unfitted wrapper with no names.
+
 ## Scope and numerical differences
 
-- Sparse inputs, arbitrary Python `fit_params`, and `feature_names_in_`
-  are not supported. Unsupported types fail compilation; invalid targets raise.
+- Sparse inputs remain deferred. Fit metadata uses the typed sample-weight
+  dictionary described above. Unsupported types fail compilation and invalid
+  targets raise.
 - The input contract is a nonempty dense matrix, even if a component would
   accept another rank. Feature count is recorded from this matrix rather than
   conditionally delegated from the first component's attributes.
@@ -190,6 +209,13 @@ features and strided Float64 weights with a precomputed SVC through
 its libsvm binding rejects the strided weight vector. Checks cover requests
 and aliases, fitted-state preservation, constant columns, native stream
 advancement, class counts, codebooks, component scores and decoded predictions.
+
+Pass `--feature-names` to the same parity script for the named-input checks.
+This mode uses pandas in the reference environment. It compares named,
+weighted and constant-column fits with Float32 and Float64 features, including
+class order, weighted class counts and scores, codebooks, predictions and the
+borrowed RNG position. The native driver also checks clone, failed-fit
+preservation, array refits and schema validation for constant models.
 
 ## String labels
 

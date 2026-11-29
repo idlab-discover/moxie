@@ -1,9 +1,9 @@
-"""Compare weighted production OutputCode fits with pinned scikit-learn."""
+"""Compare weighted and named production OutputCode fits with pinned scikit-learn."""
 
+import argparse
 import inspect
 from pathlib import Path
 import subprocess
-import sys
 
 import numpy as np
 from sklearn import config_context, multiclass, naive_bayes, svm
@@ -37,6 +37,7 @@ def check_checkpoint(lines, model, X, *, rtol, atol, count_classes=False):
         assert native[0] == 0
         scores = native[1:]
         if count_classes:
+            np.testing.assert_array_equal(component.classes_, [0, 1])
             np.testing.assert_array_equal(scores[:2], component.class_count_)
             scores = scores[2:]
         expected = multiclass._predict_binary(component, X)
@@ -106,7 +107,61 @@ def check_svc(lines):
     return error
 
 
+def check_feature_names(binary):
+    import pandas as pd
+
+    lines = iter(subprocess.check_output([binary, "feature-names"], text=True).splitlines())
+    names = ["tokens", "counts", "flags"]
+    swapped = ["counts", "tokens", "flags"]
+    error = 0.0
+    for dtype in (np.float32, np.float64):
+        X, y = training_data(dtype)
+        table = pd.DataFrame(X, columns=names)
+        reordered = pd.DataFrame(X, columns=swapped)
+        renamed = pd.DataFrame(X, columns=["tokens", "counts", "other"])
+        child = naive_bayes.MultinomialNB(alpha=0.5).set_fit_request(sample_weight="training")
+        rng = np.random.RandomState(42)
+        model = multiclass.OutputCodeClassifier(child, random_state=rng)
+        model.fit(table, y, training=[1.0, 2.0, 4.0, 3.0, 5.0, 8.0])
+        assert next(lines).split() == [dtype.__name__, "named-weighted"]
+        assert next(lines).split() == model.feature_names_in_.tolist() == names
+        assert model.n_features_in_ == 3
+        # Both implementations accumulate the sampled NB statistics in Float64.
+        comparison = dict(rtol=1e-12, atol=1e-14, count_classes=True)
+        error = max(error, check_checkpoint(lines, model, table, **comparison))
+        truth = y.copy()
+        truth[0] = y[1]
+        np.testing.assert_allclose(
+            float(next(lines)), model.score(table, truth, sample_weight=np.arange(1, 7)),
+            rtol=1e-15, atol=0,
+        )
+        assert float(next(lines)) == rng.uniform()
+        np.testing.assert_raises_regex(ValueError, "feature names", model.predict, reordered)
+        np.testing.assert_raises_regex(ValueError, "feature names", model.score, renamed, y)
+
+        model.set_params(random_state=42).fit(reordered, y)
+        assert next(lines).split() == [dtype.__name__, "named-refit"]
+        assert next(lines).split() == model.feature_names_in_.tolist() == swapped
+        np.testing.assert_raises_regex(ValueError, "feature names", model.predict, table)
+        error = max(error, check_checkpoint(lines, model, reordered, **comparison))
+        model.fit(X, y)
+        assert not hasattr(model, "feature_names_in_")
+
+        constant = multiclass.OutputCodeClassifier(child, random_state=rng).fit(table, np.zeros_like(y))
+        assert constant.feature_names_in_.tolist() == names
+        np.testing.assert_raises_regex(ValueError, "feature names", constant.predict, reordered)
+        assert next(lines).split() == [dtype.__name__, "named-constant"]
+        error = max(error, check_checkpoint(lines, constant, table, **comparison))
+
+    assert next(lines, None) is None
+    print(f"PASS: 6 named OutputCode/MultinomialNB checkpoints match pinned sklearn. Max probability error {error:.3g}.")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--feature-names", action="store_true")
+    args = parser.parse_args()
     for module, path in (
         (multiclass, "sklearn/multiclass.py"),
         (naive_bayes, "sklearn/naive_bayes.py"),
@@ -115,8 +170,11 @@ def main():
     ):
         source = subprocess.check_output(["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"])
         assert Path(inspect.getfile(module)).read_bytes() == source, path
-    lines = iter(subprocess.check_output([Path(sys.argv[1]).resolve()], text=True).splitlines())
     with config_context(enable_metadata_routing=True):
+        if args.feature_names:
+            check_feature_names(args.binary.resolve())
+            return
+        lines = iter(subprocess.check_output([args.binary.resolve()], text=True).splitlines())
         nb_error = max(check_multinomial(lines, dtype) for dtype in (np.float32, np.float64))
         svc_error = check_svc(lines)
     assert next(lines, None) is None

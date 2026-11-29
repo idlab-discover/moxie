@@ -8,6 +8,7 @@ from moxie.base import (
     ClassifierMixin, DecisionFunction, Predictor, ProbabilityPredictor,
     RegressorMixin, SupervisedEstimator, WeightedSupervisedEstimator, clone,
 )
+from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import FitScoreMetadataRequestProvider
 from moxie._random import RandomState, check_random_state
 from moxie._multiclass_binary import BinaryTarget, predict_binary, fit_components, n_workers
@@ -61,6 +62,7 @@ struct OutputCodeClassifier[
     var classes_: Self.ClassValues
     var code_book_: NDArray[DType.float64]
     var n_features_in_: Optional[Int]
+    var feature_names_in_: Optional[List[String]]
     var _encoding: Optional[Self.Domain]
 
     def __init__(
@@ -82,6 +84,7 @@ struct OutputCodeClassifier[
         self.classes_ = rebind_var[Self.ClassValues](Self.kind.empty())
         self.code_book_ = nm.zeros[DType.float64](Shape(0, 0))
         self.n_features_in_ = None
+        self.feature_names_in_ = None
         self._encoding = None
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -154,6 +157,51 @@ struct OutputCodeClassifier[
     ):
         """Route sample weights while borrowing the caller's random stream."""
         self._fit_with_metadata(X, y, metadata, stream=Optional(Pointer(to=random_state)))
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+    ) raises -> ref[self] Self:
+        """Fit on named numeric columns in table order."""
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, mut random_state: RandomState,
+    ) raises -> ref[self] Self:
+        """Fit on named numeric columns using the caller's random stream."""
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, random_state=random_state)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
+        and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        """Fit on named numeric columns with routed sample weights."""
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, metadata=metadata)
+        self.feature_names_in_ = names^
+        return self
+
+    def fit(
+        mut self, X: ColumnTable[Self.dtype], y: Self.Target,
+        *, metadata: Dict[String, Self._FitWeight], mut random_state: RandomState,
+    ) raises -> ref[self] Self where (
+        conforms_to(Self.E, WeightedSupervisedEstimator & FitScoreMetadataRequestProvider)
+        and conforms_to(Self._FitWeight, Copyable & Deinitable)
+    ):
+        """Fit on named numeric columns with routed weights and a caller stream."""
+        var names = X.schema().names.copy()
+        _ = self.fit(X._numeric_input(), y, metadata=metadata, random_state=random_state)
+        self.feature_names_in_ = names^
         return self
 
     @staticmethod
@@ -259,7 +307,18 @@ struct OutputCodeClassifier[
         self.code_book_ = book^
         self.estimators_ = components^
         self.n_features_in_ = n_features
+        self.feature_names_in_ = None
         self._encoding = rebind_var[Self.Domain](encoding^)
+
+    def _table_input(self, X: ColumnTable[Self.dtype]) raises -> Self.Input:
+        if not self.__sklearn_is_fitted__():
+            raise Error(_NOT_FITTED)
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match the names and order used during fit")
+        return X._numeric_input()
+
+    def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
+        return self.predict(self._table_input(X))
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         """Euclidean nearest codeword, with the first class winning exact ties."""
@@ -319,3 +378,9 @@ struct OutputCodeClassifier[
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64:
         var predicted = self.predict(X)
         return Self.kind.accuracy(self._flat_target(y), predicted, sample_weight)
+
+    def score(
+        self, X: ColumnTable[Self.dtype], y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64:
+        return self.score(self._table_input(X), y, sample_weight)

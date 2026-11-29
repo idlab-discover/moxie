@@ -31,8 +31,8 @@ verify the assembled module matches the Moxie source.
 The parity runner executes the clean local scikit-learn source at
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`, including its compiled Cython tie
 engine. The installed scikit-learn wheel supplies validation infrastructure.
-It generates 858 Float64 and 721 Float32 cases, including scaler pipeline
-predictions, labeled transforms, schema reconstruction with sample-weight
+It generates Float64 and Float32 cases for pooled-target cancellation, scaler
+pipeline predictions, labeled transforms, schema reconstruction with sample-weight
 requests, warnings from fit, direct direction checks and singleton scores,
 and validation edges for `check_increasing` and `f_`.
 The respective tolerances are `2e-12` and

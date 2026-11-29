@@ -3,7 +3,10 @@ import numojo as nm
 from std.utils import Variant
 from moxie._categorical import CategoricalColumn, StringCategories, categorical_column
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut
-from moxie.base import UnsupervisedEstimator, TransformerMixin, FitTransformer, LabeledTransformer
+from moxie.base import (
+    ConfigurableTransformOutput, FitTransformer, LabeledTransformer,
+    TransformerMixin, UnsupervisedEstimator,
+)
 from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from moxie.impute._base import Imputer
@@ -477,14 +480,16 @@ struct StringIndicatorParams(Copyable, Movable):
 
 struct StringMissingIndicator(
     UnsupervisedEstimator, TransformerMixin, FitTransformer, FeatureNamesOut,
-    LabeledTransformer, Copyable, Movable,
+    LabeledTransformer, ConfigurableTransformOutput, Copyable, Movable,
 ):
     comptime Params = StringIndicatorParams
     comptime Input = StringMatrix
     comptime Target = StringMatrix
     comptime Transformed = nm.NDArray[DType.bool]
     comptime LabeledOutput = ColumnTable[DType.float64]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     var _params: Self.Params
+    var _table_output: Bool
     var _layout: FeatureLayout
     var features_: List[Int]
     var n_features_in_: Int
@@ -492,6 +497,7 @@ struct StringMissingIndicator(
 
     def __init__(out self, *, missing_values: Optional[String] = None, features: String = "missing-only", sparse: Variant[Bool, String] = "auto", error_on_new: Bool = True):
         self._params = Self.Params(missing_values=missing_values, features=features, sparse=sparse, error_on_new=error_on_new)
+        self._table_output = False
         self._layout = FeatureLayout()
         self.features_ = List[Int]()
         self.n_features_in_ = 0
@@ -507,7 +513,9 @@ struct StringMissingIndicator(
         ref[origin] self,
         ref[params_origin] params: Self.Params,
     ) raises -> ref[self] Self:
+        var table_output = self._table_output
         self = Self(missing_values=params.missing_values, features=params.features, sparse=params.sparse, error_on_new=params.error_on_new)
+        self._table_output = table_output
         return self
 
     def _updated_params(self, features: Optional[String], sparse: Optional[Bool], error_on_new: Optional[Bool]) raises -> Self.Params:
@@ -541,7 +549,12 @@ struct StringMissingIndicator(
         return self.set_params(params)
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(missing_values=self._params.missing_values, features=self._params.features, sparse=self._params.sparse, error_on_new=self._params.error_on_new)
+        var result = Self(
+            missing_values=self._params.missing_values, features=self._params.features,
+            sparse=self._params.sparse, error_on_new=self._params.error_on_new,
+        )
+        result._table_output = self._table_output
+        return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._layout.state.is_fitted()
@@ -586,6 +599,30 @@ struct StringMissingIndicator(
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        """Select the container returned by the runtime transform methods."""
+        if transform:
+            var mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error(t"ValueError: StringMissingIndicator output must be 'default' or 'table', got '{mode}'")
+            self._table_output = mode == "table"
+        return self
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
+
+    def _selected_output(self, var mask: Self.Transformed) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(_indicator_table(mask, self.get_feature_names_out()))
+        return Self.TransformOutput(mask^)
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Return indicators with fitted or generated names."""

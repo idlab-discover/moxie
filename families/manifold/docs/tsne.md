@@ -55,6 +55,13 @@ input. Norm and dot-product accumulations can round differently from
 sklearn's NumPy and BLAS reductions. Barnes–Hut uses the dense neighbor
 engine's cosine metric.
 
+Exact `euclidean` and `l2` compute squared distances from Float64 row norms
+and dot products, following sklearn's dense pairwise path. They clamp
+negative roundoff to zero and round squared distances to the input dtype
+before any square root. Large shared coordinates can cause cancellation,
+and native reductions can round differently from NumPy and BLAS. The norm
+calculation uses sample-sized scratch space and reads strided input directly.
+
 With `method="exact"` and `metric="l2"`, use
 `TSNEMetricParams[dtype](squared=True)` to compute squared Euclidean distances
 before t-SNE applies its own square. This passes fourth powers of Euclidean
@@ -208,11 +215,11 @@ Exact t-SNE uses `n_jobs` for its pairwise distance calculation. `None` and
 count (`-1` uses all available logical cores), and the number of workers
 is capped at the number of samples. Zero raises for computed metrics
 other than `euclidean`. As in sklearn, exact `euclidean` and `precomputed`
-skip worker selection. Parallel exact fits evaluate each unordered pair
-once, so native metric callbacks must be safe to call concurrently. The
-distance stage rounds to the input dtype before squaring, as sklearn does with
-its parallel pairwise matrix, except that SciPy's boolean metrics use
-Float64.
+skip worker selection. Exact `euclidean` and `l2` evaluate ordered pairs
+because the norm additions can round differently in each direction. Parallel
+native metric callbacks must be safe to call concurrently. The distance stage
+rounds to the input dtype before squaring, as sklearn does with its parallel
+pairwise matrix, except that SciPy's boolean metrics use Float64.
 
 Barnes–Hut uses `n_jobs` for computed dense neighbor search, including
 Euclidean. Its workers own disjoint query rows, preserving distances and tie
@@ -306,6 +313,10 @@ coordinates for optimizer rounding.
 Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned
 rows around the normalization cutoff, with zero and opposite rows, and
 compare fits in both input dtypes with one or two workers.
+Exact `euclidean` and `l2` checks compare Float32 distance matrices bit for
+bit on inputs with large shared coordinates, including cancellation and
+negative roundoff. The corresponding fits allow absolute errors of `1e-6`
+in KL and `2e-5` in coordinates for optimizer rounding.
 Exact `l2` tests compare squared distance matrices bit for bit for both flag
 values and one or two workers. The cache tests also cover X and Y norms
 independently and exercise asymmetric distances with parallel workers.

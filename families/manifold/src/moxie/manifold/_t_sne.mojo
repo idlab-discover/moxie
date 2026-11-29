@@ -823,7 +823,7 @@ def _l2_row_norms[dtype: DType](
 
 
 @fieldwise_init
-struct _ExactL2WithNorms[input_dtype: DType](DenseMetric):
+struct _ExactEuclidean[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var left_norms: List[Float64]
     var right_norms: Optional[List[Float64]]
@@ -845,7 +845,7 @@ struct _ExactL2WithNorms[input_dtype: DType](DenseMetric):
 
 
 def _metric[dtype: DType](
-    name: String, options: Optional[TSNEMetricParams[dtype]], *, squared_euclidean: Bool = False,
+    name: String, options: Optional[TSNEMetricParams[dtype]],
 ) raises -> Metric[dtype]:
     # Use the neighbors owner's kernels where their distance conventions match
     # sklearn's dense pairwise distances.
@@ -862,14 +862,8 @@ def _metric[dtype: DType](
         or params.VI and name != "mahalanobis"
         or params.missing_values and name != "nan_euclidean"):
         raise Error("ValueError: metric_params do not match the selected metric")
-    var distance_name = name
-    # The exact distance writer still applies the outer square for "l2".
-    if squared_euclidean and (
-        name == "euclidean" or (name == "l2" and params.squared.or_else(False))
-    ):
-        distance_name = "sqeuclidean"
     return Metric[dtype](
-        distance_name,
+        name,
         params.p.or_else(2.0), params.w, params.V, params.VI,
         params.missing_values.or_else(nan[DType.float64]()),
     )
@@ -919,6 +913,31 @@ comptime _SQUARED_OPTION_ERROR = (
 comptime _NORM_OPTION_ERROR = "ValueError: squared row norms require method='exact' and metric='l2'"
 
 
+def _exact_euclidean_distances[dtype: DType](
+    X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
+    jobs: Int,
+) raises -> NDArray[DType.float32]:
+    var left: List[Float64]
+    var right: Optional[List[Float64]] = None
+    var squared = name == "euclidean"
+    if options:
+        ref params = options.value()
+        if params.p or params.w or params.V or params.VI or params.missing_values or params.distance or params.centered:
+            raise Error("ValueError: metric_params do not match the selected metric")
+        squared = squared or params.squared.or_else(False)
+        left = _l2_row_norms(X, params.X_norm_squared)
+        # A serial self-query reuses the left norms. Validate any right cache.
+        if params.Y_norm_squared or (jobs > 1 and params.X_norm_squared):
+            right = _l2_row_norms(X, params.Y_norm_squared)
+    else:
+        left = _l2_row_norms(X, None)
+    if jobs == 1:
+        right = None
+    var kernel = _ExactEuclidean[dtype](left^, right^, squared)
+    # Adding the two norms in opposite orders can round differently.
+    return _dense_squared_distances[symmetric=False](kernel, X, name, jobs)
+
+
 def _squared_distances[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     *, n_jobs: Optional[Int] = None,
@@ -926,24 +945,10 @@ def _squared_distances[dtype: DType](
     if options and Bool(options.value().squared) and name not in ["l2", "euclidean", "nan_euclidean"]:
         raise Error(_SQUARED_OPTION_ERROR)
     var jobs = 1 if name in ["euclidean", "precomputed"] else _distance_jobs(n_jobs)
-    if options:
-        ref params = options.value()
-        if params._has_l2_norms():
-            if name != "l2":
-                raise Error(_NORM_OPTION_ERROR)
-            if params.p or params.w or params.V or params.VI or params.missing_values or params.distance or params.centered:
-                raise Error("ValueError: metric_params do not match the selected metric")
-            var left = _l2_row_norms(X, params.X_norm_squared)
-            var right: Optional[List[Float64]] = None
-            # The serial self-query uses the left norms on both sides.
-            # Validate any supplied right norms even when the oracle ignores them.
-            if jobs > 1 or Bool(params.Y_norm_squared):
-                right = _l2_row_norms(X, params.Y_norm_squared)
-            if jobs == 1:
-                var kernel = _ExactL2WithNorms[dtype](left^, None, params.squared.or_else(False))
-                return _dense_squared_distances(kernel, X, name, jobs)
-            var kernel = _ExactL2WithNorms[dtype](left^, right^, params.squared.or_else(False))
-            return _dense_squared_distances[symmetric=False](kernel, X, name, jobs)
+    if options and options.value()._has_l2_norms() and name != "l2":
+        raise Error(_NORM_OPTION_ERROR)
+    if name in ["euclidean", "l2"]:
+        return _exact_euclidean_distances(X, name, options, jobs)
     var callback = _metric_callback(name, options)
     if callback:
         var kernel = _CallableDistance[dtype](callback.value())
@@ -1007,7 +1012,7 @@ def _squared_distances[dtype: DType](
             var squared_euclidean = _WeightedSquaredEuclidean[dtype](_feature_weights(params.w.value()))
             squared_euclidean.validate_features(X.shape[1])
             return _dense_squared_distances(squared_euclidean, X, name, jobs)
-    var kernel = _metric(metric_name, options, squared_euclidean=True)
+    var kernel = _metric(metric_name, options)
     kernel.validate_features(X.shape[1])
     if name == "cosine":
         var normalized = _exact_cosine_rows(X)

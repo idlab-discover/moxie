@@ -728,6 +728,24 @@ def unsquared_nan_euclidean_contract[dtype: DType]() raises:
     assert_equal(at(X, 0, 0), Float64(Scalar[dtype](-8.1)))
 
 
+def exact_euclidean_contract[dtype: DType]() raises:
+    var backing = zeros[dtype](Shape(4, 4))
+    var X = backing.view_with_layout(Shape(4, 2), NDArrayStrides(4, -2), 3)
+    for row in range(4):
+        X.unsafe_set(row * 4, 134217728)
+        X.unsafe_set(row * 4 - 2, Scalar[dtype](row))
+    for metric in ["euclidean", "l2"]:
+        for jobs in [1, 2]:
+            var distances = _squared_distances(X, metric, None, n_jobs=jobs)
+            assert_equal(distances.unsafe_get(1), Float32(0))
+            assert_equal(distances.unsafe_get(2), Float32(4))
+            assert_equal(distances.unsafe_get(11), Float32(0))
+            for row in range(4):
+                assert_equal(distances.unsafe_get(row * 5), Float32(0))
+                assert_equal(at(X, row, 0), Float64(134217728))
+                assert_equal(at(X, row, 1), Float64(row))
+
+
 def exact_cosine_contract[dtype: DType](tiny: Scalar[dtype]) raises:
     var backing = zeros[dtype](Shape(4, 6))
     var X = backing.view_with_layout(Shape(4, 3), NDArrayStrides(6, -2), 5)
@@ -831,6 +849,8 @@ def main() raises:
     ordered_callable_contract()
     l2_norm_cache_contract[DType.float32]()
     l2_norm_cache_contract[DType.float64]()
+    exact_euclidean_contract[DType.float32]()
+    exact_euclidean_contract[DType.float64]()
     squared_l2_contract[DType.float32]()
     squared_l2_contract[DType.float64]()
     squared_nan_euclidean_contract[DType.float32]()

@@ -339,6 +339,41 @@ def exact_cosine_checks(reference):
             np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
 
 
+def exact_euclidean_checks(reference):
+    # A large shared coordinate exposes cancellation in the norm/dot
+    # formula. In particular, the raw squared distance for rows 2 and 3
+    # rounds negative before the oracle clamps it.
+    X = np.column_stack((np.full(12, 2**27), np.arange(12)))
+    initial = np.random.RandomState(59).normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    count = 0
+    for dtype in (np.float32, np.float64):
+        data = X.astype(dtype)
+        for metric, jobs in (("euclidean", 1), ("l2", 1), ("l2", 2)):
+            params = {"squared": True} if metric == "euclidean" else {}
+            distances = reference.pairwise_distances(data, metric=metric, n_jobs=jobs, **params)
+            expected = (distances if metric == "euclidean" else distances**2).astype(np.float32)
+            assert expected[0, 1] == expected[2, 3] == 0
+            assert expected[0, 2] == 4
+            got = np.fromstring(native(
+                "parallel_distances", data.dtype, matrix("X", data), metric, jobs,
+            ), sep="\n", dtype=np.float32).reshape(expected.shape)
+            np.testing.assert_array_equal(got, expected)
+            model = reference.TSNE(
+                method="exact", metric=metric, n_jobs=jobs, init=initial.copy(),
+                perplexity=4, max_iter=275, early_exaggeration=1,
+                learning_rate=2, min_grad_norm=0, random_state=0,
+            )
+            coordinates = model.fit_transform(data)
+            iteration, kl, rate, features, got = native_fit(
+                data, initial, metric=metric, max_iter=275, n_jobs=jobs,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
+            np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
+            count += 1
+    return count
+
+
 def squared_l2_checks(reference):
     rng = np.random.RandomState(73)
     # Exactly representable squared Euclidean distances isolate the alias's
@@ -861,12 +896,14 @@ def main():
         pairwise_worker_checks(reference)
         ordered_callable_checks(reference)
         exact_cosine_checks(reference)
+        euclidean_checks = exact_euclidean_checks(reference)
         squared_l2_checks(reference)
         norm_checks = l2_norm_cache_checks(reference)
         nan_euclidean_option_checks(reference)
     print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
     print("PASS: 4 exact ordered callable distance matrices and 4 fits")
     print("PASS: 4 exact cosine distance matrices and 4 fits with tiny and zero rows")
+    print(f"PASS: {euclidean_checks} exact Euclidean and l2 distance matrices and fits with large shared coordinates")
     print("PASS: 8 exact l2 squared-option distance matrices and 8 fits")
     print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")
     print("PASS: 16 exact nan_euclidean distance matrices and 16 fits, with and without squared distances")

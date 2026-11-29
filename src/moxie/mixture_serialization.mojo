@@ -325,11 +325,14 @@ def _read_optional_scalar(mut reader: BinaryReader[_]) raises -> Optional[Float6
 
 def _check_bayesian_values[dtype: DType](
     array: NDArray[dtype], name: String, minimum: Float64,
+    prior_floor: Float64 = -inf[DType.float64](),
 ) raises:
     for index in range(array.size):
         var value = Float64(_logical_value(array, index))
         if not isfinite(value) or value <= minimum:
             raise Error("ModelSchemaError: invalid BayesianGaussianMixture " + name)
+        if value < prior_floor:
+            raise Error(t"ModelSchemaError: BayesianGaussianMixture {name} is below its prior")
 
 
 def _check_covariance_prior[dtype: DType](
@@ -463,8 +466,17 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
     _check_finite(model.covariances_, "covariances")
     _check_finite(model.precisions_, "precisions")
     _check_finite(model.precisions_cholesky_, "precision factors")
-    _check_bayesian_values(model.mean_precision_, "mean precision", 0.0)
-    _check_bayesian_values(model.degrees_of_freedom_, "degrees of freedom", Float64(features - 1))
+    var mean_precision_floor = -inf[DType.float64]()
+    var degrees_of_freedom_floor = -inf[DType.float64]()
+    if model.n_iter_ > 0:
+        # Each Gaussian posterior adds a nonnegative count to the resolved prior.
+        mean_precision_floor = rounded[dtype](model.mean_precision_prior_)
+        degrees_of_freedom_floor = rounded[dtype](model.degrees_of_freedom_prior_)
+    _check_bayesian_values(model.mean_precision_, "mean precision", 0.0, mean_precision_floor)
+    _check_bayesian_values(
+        model.degrees_of_freedom_, "degrees of freedom", Float64(features - 1),
+        degrees_of_freedom_floor,
+    )
 
     if model.n_iter_ != len(model.lower_bounds_):
         raise Error("ModelSchemaError: BayesianGaussianMixture history length differs from n_iter_")

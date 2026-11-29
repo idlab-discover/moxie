@@ -90,10 +90,10 @@ def unfitted_configuration() raises:
     )
 
     var archive = Schema.encode(restored)
-    replace_array(archive, "covariance_prior", [0, large, large, large], [])
+    replace_array[DType.float64](archive, "covariance_prior", [0, large, large, large], [])
     with assert_raises(contains="mixture array dimensions overflow"):
         _ = Schema.decode(loads(dumps(archive)))
-    replace_array(archive, "covariance_prior", [large, large, large, 0], [])
+    replace_array[DType.float64](archive, "covariance_prior", [large, large, large, 0], [])
     with assert_raises(contains="mixture array dimensions overflow"):
         _ = Schema.decode(loads(dumps(archive)))
 
@@ -205,11 +205,13 @@ def pending_layout_changes() raises:
     _ = Schema.encode(restored)
 
 
-def replace_array(mut archive: ModelArchive, name: String, shape: List[Int], values: List[Float64]) raises:
+def replace_array[dtype: DType](
+    mut archive: ModelArchive, name: String, shape: List[Int], values: List[Scalar[dtype]],
+) raises:
     for index in range(len(archive.payloads)):
         if archive.payloads[index].name == name:
             _ = archive.payloads.pop(index)
-            archive.add_array[DType.float64](name, shape, values)
+            archive.add_array[dtype](name, shape, values)
             return
     raise Error("Missing test payload")
 
@@ -418,6 +420,63 @@ def posterior_weight_priors() raises:
         same_array(restored.weight_concentration_[index], concentration)
 
 
+def posterior_gaussian_priors[dtype: DType]() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[dtype]
+    var x = data[dtype]()
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    var model = BayesianGaussianMixture[dtype](
+        covariance_type="tied", mean_precision_prior=4.0,
+        degrees_of_freedom_prior=4.0, max_iter=1, random_state=7, warm_start=True,
+    )
+    _ = model.fit(x)
+    assert_equal(model.n_iter_, 1)
+    save_model[Schema](model, path)
+    var original = dumps(Schema.encode(model))
+    var invalid = Scalar[dtype](2)
+
+    model.mean_precision_.unsafe_set(0, invalid)
+    with assert_raises(contains="mean precision is below its prior"):
+        save_model[Schema](model, path)
+    model = load_model[Schema](path)
+    assert_equal(dumps(Schema.encode(model)), original)
+
+    model.degrees_of_freedom_.unsafe_set(0, invalid)
+    with assert_raises(contains="degrees of freedom is below its prior"):
+        save_model[Schema](model, path)
+    model = load_model[Schema](path)
+    assert_equal(dumps(Schema.encode(model)), original)
+
+    var names: List[String] = ["mean_precision_", "degrees_of_freedom_"]
+    for name in names:
+        var archive = loads(original)
+        replace_array[dtype](archive, name, [1], [invalid])
+        with assert_raises(contains="is below its prior"):
+            _ = Schema.decode(loads(dumps(archive)))
+
+    var mean_precision = model.mean_precision_.copy()
+    var degrees_of_freedom = model.degrees_of_freedom_.copy()
+    _ = model.set_params(
+        mean_precision_prior=1_000_000_001.0, degrees_of_freedom_prior=1_000_000_001.0,
+        max_iter=0,
+    )
+    _ = model.fit(x)
+    var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+    assert_equal(restored.n_iter_, 0)
+    assert_equal(restored.mean_precision_prior_, 1_000_000_001.0)
+    assert_equal(restored.degrees_of_freedom_prior_, 1_000_000_001.0)
+    same_array(restored.mean_precision_, mean_precision)
+    same_array(restored.degrees_of_freedom_, degrees_of_freedom)
+
+    _ = model.set_params(max_iter=1)
+    _ = model.fit(x)
+    comptime if dtype == DType.float32:
+        assert_equal(model.mean_precision_.unsafe_get(0), Scalar[dtype](1_000_000_000))
+        assert_equal(model.degrees_of_freedom_.unsafe_get(0), Scalar[dtype](1_000_000_000))
+    restored = Schema.decode(loads(dumps(Schema.encode(model))))
+    same_array(restored.mean_precision_, model.mean_precision_)
+    same_array(restored.degrees_of_freedom_, model.degrees_of_freedom_)
+
+
 def zero_iteration_warm_start_concentrations[dtype: DType]() raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]
     var x = data[dtype]()
@@ -461,6 +520,8 @@ def main() raises:
     matrix_covariance_priors()
     invalid_stick_breaking_concentrations()
     posterior_weight_priors()
+    posterior_gaussian_priors[DType.float32]()
+    posterior_gaussian_priors[DType.float64]()
     zero_iteration_warm_start_concentrations[DType.float32]()
     zero_iteration_warm_start_concentrations[DType.float64]()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

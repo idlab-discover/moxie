@@ -6,6 +6,7 @@ LICENSES/scikit-learn.txt). Factorizations come from the shared SVD engine.
 from numojo import NDArray, Shape, zeros
 from std.math import isfinite
 from moxie.base import UnsupervisedEstimator
+from moxie.compose._table import ColumnTable
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from ._base import InvertibleDecomposition
 from ._contracts import validate_matrix
@@ -54,6 +55,7 @@ struct TruncatedSVD[dtype: DType = DType.float64](
     var explained_variance_ratio_: Optional[NDArray[Self.dtype]]
     var singular_values_: Optional[NDArray[Self.dtype]]
     var n_features_in_: Int
+    var feature_names_in_: Optional[List[String]]
 
     def __init__(
         out self, n_components: Int = 2, *, algorithm: String = "randomized", n_iter: Int = 5,
@@ -73,6 +75,7 @@ struct TruncatedSVD[dtype: DType = DType.float64](
         self.explained_variance_ratio_ = None
         self.singular_values_ = None
         self.n_features_in_ = 0
+        self.feature_names_in_ = None
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.n_components, self.algorithm, self.n_iter, self.n_oversamples,
@@ -131,6 +134,22 @@ struct TruncatedSVD[dtype: DType = DType.float64](
         _ = self.fit_transform(X)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self.fit_transform(X)
+        return self
+
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        """Fit on numeric columns in schema order and remember their names."""
+        var names = X.schema().names.copy()
+        var scores = self.fit_transform(X._numeric_input())
+        self.feature_names_in_ = names^
+        return scores^
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         """Fit on X (n_samples, n_features >= 2) and return X projected on components_."""
         self._validate_params()
@@ -187,6 +206,7 @@ struct TruncatedSVD[dtype: DType = DType.float64](
         self.explained_variance_ratio_ = ratios^
         self.singular_values_ = sigma^
         self.n_features_in_ = p
+        self.feature_names_in_ = None
         return transformed^
 
     def _check(self) raises:
@@ -201,6 +221,12 @@ struct TruncatedSVD[dtype: DType = DType.float64](
             raise Error("ValueError: X has " + String(X.shape[1]) + " features, but TruncatedSVD is expecting "
                 + String(self.n_features_in_) + " features as input.")
         return X @ self.components_.value().T()
+
+    def transform(self, X: ColumnTable[Self.dtype]) raises -> Self.Transformed:
+        self._check()
+        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
+            raise Error("ValueError: The feature names should match those that were passed during fit.")
+        return self.transform(X._numeric_input())
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
         """Map (n, n_components_) scores back to feature space: X @ components_."""
@@ -219,6 +245,9 @@ struct TruncatedSVD[dtype: DType = DType.float64](
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._check()
+        if Bool(self.feature_names_in_) and Bool(input_features):
+            if input_features.value() != self.feature_names_in_.value():
+                raise Error("ValueError: input_features is not equal to feature_names_in_")
         return feature_names("truncatedsvd", self.components_.value().shape[0], input_features, self.n_features_in_)
 
     def set_output(mut self, *, transform: Optional[String] = None) raises:

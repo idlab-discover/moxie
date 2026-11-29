@@ -3,7 +3,10 @@ from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from std.math import abs
 from numojo import NDArray, Shape, zeros, NDArrayStrides
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.decomposition import TruncatedSVD
+from moxie.decomposition_serialization import TruncatedSVDSchema
+from moxie.serialization import dumps, loads
 
 
 def matrix[dtype: DType](n: Int, p: Int) raises -> NDArray[dtype]:
@@ -86,7 +89,68 @@ def check[dtype: DType]() raises:
     assert_equal(zero.singular_values_.value().unsafe_get(0), 0)
 
 
+def named_inputs[dtype: DType]() raises:
+    comptime Schema = TruncatedSVDSchema[dtype]
+    var x = matrix[dtype](8, 4)
+    var names: List[String] = ["first", "second", "third", "fourth"]
+    var other_names: List[String] = ["second", "first", "third", "fourth"]
+    var table = ColumnTable(x, names)
+    var reordered = ColumnTable(x, other_names)
+    var model = TruncatedSVD[dtype](random_state=0)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(table)
+
+    _ = model.fit(table)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.get_feature_names_out(names.copy()), model.get_feature_names_out())
+    with assert_raises(contains="input_features is not equal to feature_names_in_"):
+        _ = model.get_feature_names_out(other_names.copy())
+    assert_true(not clone(model).feature_names_in_)
+    assert_equal(model.copy().feature_names_in_.value(), names)
+
+    var archive = Schema.encode(model)
+    assert_equal(archive.schema_version, 2)
+    var restored = Schema.decode(loads(dumps(archive)))
+    assert_equal(restored.feature_names_in_.value(), names)
+    var projected = restored.transform(table)
+    var positional = restored.transform(x)
+    for i in range(projected.size):
+        assert_equal(projected.unsafe_get(i), positional.unsafe_get(i))
+    with assert_raises(contains="feature names should match"):
+        _ = restored.transform(reordered)
+
+    _ = archive.manifest.pop()
+    with assert_raises(contains="truncated"):
+        _ = Schema.decode(archive)
+    var duplicates: List[String] = ["first", "first", "third", "fourth"]
+    restored.feature_names_in_ = duplicates^
+    with assert_raises(contains="feature names must be unique"):
+        _ = Schema.encode(restored)
+    var short_names: List[String] = ["first"]
+    restored.feature_names_in_ = short_names^
+    with assert_raises(contains="invalid TruncatedSVD feature name count"):
+        _ = Schema.encode(restored)
+
+    var invalid = table.copy()
+    invalid.add_strings("text", ["a", "a", "a", "a", "a", "a", "a", "a"])
+    with assert_raises(contains="numeric"):
+        _ = model.fit(invalid)
+    assert_equal(model.feature_names_in_.value(), names)
+    _ = model.fit_transform(reordered)
+    assert_equal(model.feature_names_in_.value(), other_names)
+
+    _ = model.fit(x)
+    assert_true(not model.feature_names_in_)
+    archive = Schema.encode(model)
+    assert_equal(archive.schema_version, 1)
+    restored = Schema.decode(loads(dumps(archive)))
+    assert_true(not restored.feature_names_in_)
+    _ = restored.transform(table)
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    named_inputs[DType.float32]()
+    named_inputs[DType.float64]()
     print("PASS: TruncatedSVD contracts in Float32 and Float64")

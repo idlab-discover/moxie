@@ -182,7 +182,7 @@ def test_truncated_svd[dtype: DType](path: String) raises:
     same_array(projected, restored.transform(X))
 
     var archive = Schema.encode(restored)
-    archive.schema_version = 2
+    archive.schema_version = 3
     with assert_raises(contains="unsupported estimator type or state schema"):
         _ = Schema.decode(archive)
     archive.schema_version = 1
@@ -669,6 +669,11 @@ def test_lda[dtype: DType](path: String) raises:
 
 def main() raises:
     var path = String(argv()[1])
+    if len(argv()) == 3 and argv()[2] == "truncated_svd":
+        test_truncated_svd[DType.float32](path)
+        test_truncated_svd[DType.float64](path)
+        print("PASS: TruncatedSVD serialization in Float32 and Float64")
+        return
     if len(argv()) == 3 and argv()[2] == "fastica":
         test_fastica[DType.float32](path)
         test_fastica[DType.float64](path)

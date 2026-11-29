@@ -433,14 +433,24 @@ def _component_state[dtype: DType](
 
 
 struct TruncatedSVDSchema[dtype: DType = DType.float64](ModelSchema):
-    """Version 1 of the dense TruncatedSVD configuration and learned projection."""
+    """Dense TruncatedSVD state. Version 2 includes learned input names."""
 
     comptime Model = TruncatedSVD[Self.dtype]
     comptime _type_id = "moxie.decomposition.TruncatedSVD"
 
     @staticmethod
+    def _validate_names(state: _ComponentState, names: List[String]) raises:
+        if not state.fitted or len(names) != state.features:
+            raise Error("ModelSchemaError: invalid TruncatedSVD feature name count")
+        var seen = Dict[String, Bool]()
+        for name in names:
+            if name in seen:
+                raise Error("ModelSchemaError: TruncatedSVD feature names must be unique")
+            seen[name] = True
+
+    @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
-        var archive = ModelArchive(Self._type_id, 1)
+        var archive = ModelArchive(Self._type_id, 2 if model.feature_names_in_ else 1)
         var writer = BinaryWriter()
         writer.uint(UInt64(dtype_code[Self.dtype]()))
         writer.integer(model.n_components)
@@ -453,6 +463,12 @@ struct TruncatedSVDSchema[dtype: DType = DType.float64](ModelSchema):
         var state = _component_state(model.components_, model.n_features_in_)
         state.validate(minimum_features=2, minimum_rank=1)
         state.write(writer)
+        if model.feature_names_in_:
+            ref names = model.feature_names_in_.value()
+            Self._validate_names(state, names)
+            writer.uint(UInt64(len(names)))
+            for name in names:
+                writer.string(name)
         archive.manifest = writer^.finish()
         _write_array(archive, "components_", model.components_, state.fitted, [state.rank, state.features])
         _write_array(archive, "singular_values_", model.singular_values_, state.fitted, [state.rank])
@@ -465,7 +481,8 @@ struct TruncatedSVDSchema[dtype: DType = DType.float64](ModelSchema):
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
-        archive.expect(Self._type_id, 1)
+        var named = archive.schema_version == 2
+        archive.expect(Self._type_id, 2 if named else 1)
         archive.validate()
         var reader = BinaryReader(archive.manifest)
         _check_dtype[Self.dtype](reader)
@@ -476,6 +493,15 @@ struct TruncatedSVDSchema[dtype: DType = DType.float64](ModelSchema):
         )
         var state = _ComponentState.read(reader)
         state.validate(minimum_features=2, minimum_rank=1)
+        if named:
+            var count = reader.count(reader.remaining() // 8)
+            if not state.fitted or count != state.features:
+                raise Error("ModelSchemaError: invalid TruncatedSVD feature name count")
+            var names = List[String](capacity=count)
+            for _ in range(count):
+                names.append(reader.string())
+            Self._validate_names(state, names)
+            model.feature_names_in_ = names^
         reader.finish()
         _check_arrays(archive, state.fitted, 4)
         model.components_ = _read_array[Self.dtype](archive, "components_", state.fitted, [state.rank, state.features])

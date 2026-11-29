@@ -1,4 +1,5 @@
 """TruncatedSVD versus the pinned local sklearn/decomposition/_truncated_svd.py."""
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -9,20 +10,29 @@ from oracle import ROOT, REVISION, load_pinned, run_native, assert_close, tolera
 
 module = load_pinned("sklearn/decomposition/_truncated_svd.py")
 Reference = module.TruncatedSVD
-DRIVER = ROOT / "builds/truncated_svd_driver"
+DRIVER = Path(os.environ.get("MOXIE_TRUNCATED_SVD_DRIVER", ROOT / "builds/truncated_svd_driver"))
 count = 0
 
 
-def compare(x, k, algorithm="randomized", n_iter=5, oversamples=10, normalizer="auto", seed=0, tol=0.0, unique=True):
+def compare(x, k, algorithm="randomized", n_iter=5, oversamples=10, normalizer="auto", seed=0, tol=0.0, unique=True, named=False):
     global count
     reference = Reference(k, algorithm=algorithm, n_iter=n_iter, n_oversamples=oversamples,
                           power_iteration_normalizer=normalizer, random_state=seed, tol=tol)
+    data = x
+    if named:
+        import pandas as pd
+
+        data = pd.DataFrame(x, columns=[f"feature{i}" for i in range(x.shape[1])])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        expected_fit = reference.fit_transform(x)
-        expected_transform = reference.transform(x)
+        expected_fit = reference.fit_transform(data)
+        expected_transform = reference.transform(data)
         expected_inverse = reference.inverse_transform(expected_transform)
-    got = run_native(DRIVER, x.dtype, [x], k, algorithm, n_iter, oversamples, normalizer, seed, tol)
+    options = ["named"] if named else []
+    got = run_native(DRIVER, x.dtype, [x], k, algorithm, n_iter, oversamples, normalizer, seed, tol, *options)
+    if named:
+        assert [got[f"input_name_{i}"] for i in range(x.shape[1])] == reference.feature_names_in_.tolist()
+        assert [got[f"output_name_{i}"] for i in range(k)] == reference.get_feature_names_out().tolist()
     t = tolerance(x.dtype)
     # Randomized factors pass through products and QR/LU of the sketch; allow
     # a multiple of the direct-factor tolerance for accumulated rounding.
@@ -68,4 +78,8 @@ for dtype in (np.float64, np.float32):
     compare(low, 2, "arpack")
     compare(low, 2, "randomized", n_iter=7)
     compare(low, 3, "arpack", unique=False)
+    if "--named" in sys.argv:
+        for data in (counts, counts.T):
+            compare(data, 2, "randomized", oversamples=3, named=True)
+            compare(data, 2, "arpack", named=True)
 print(f"PASS: {count} dense TruncatedSVD cases against local sklearn {REVISION}")

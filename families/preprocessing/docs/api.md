@@ -129,7 +129,8 @@ same steps give by hand.
   [QuantileTransformer and PowerTransformer](api/quantiles.md#runtime-output-selection),
   [PolynomialFeatures and SplineTransformer](api/polynomial.md#runtime-output-selection),
   [Normalizer, Binarizer and KernelCenterer](api/simple.md#runtime-output-selection),
-  and [KBinsDiscretizer](api/discretization.md#runtime-output-selection).
+  [KBinsDiscretizer](api/discretization.md#runtime-output-selection), and
+  [OneHotEncoder and OrdinalEncoder](api/encoders.md#runtime-output-selection).
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline

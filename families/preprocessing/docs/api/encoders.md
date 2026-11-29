@@ -87,6 +87,20 @@ expose their dense block through `values()`. Int64 outputs use typed numeric
 columns on a table with an empty Float64 block, and `schema().dtypes` records
 their Int64 storage. These explicit methods keep the result type static.
 
+### Runtime output selection
+
+`set_output(transform="table")` selects native labeled output for
+`fit_transform_output(X)` and `transform_output(X)`. Both methods accept typed
+categorical columns or a `ColumnTable` input and return a
+`Variant[Transformed, LabeledOutput]`. Subscript the result with the encoder's
+`LabeledOutput` type to access the table arm. The initial mode and
+`transform="default"` select the `Transformed` array arm. Calling
+`set_output()` preserves the selection.
+The mode survives refits and is carried into unfitted clones. Ordinary
+`fit_transform` and `transform` continue to return arrays. The labeled arm
+follows the same dtype, unique-name and positional-row rules as the explicit
+table methods.
+
 ## Native adaptations
 
 * `categories="auto"` is `None`; the sklearn `dtype` argument is the output
@@ -119,15 +133,16 @@ control. Raw numbers are kept in ignored `docs/private/categorical/memory.json`.
 
 ## Parity
 
-`tests/parity/test_encoders.py`, 717 checks. It covers string (None and NaN
+`tests/parity/test_encoders.py`, 744 checks. It covers string (None and NaN
 missing), single-category, Float64 and Int64 features; plain, `drop="first"`, `"if_binary"`,
 value drops (including the missing category), explicit categories, every
 unknown mode, count/fraction `min_frequency`, `max_categories` alone and with
 drops; OrdinalEncoder unknown values (-1, 99, NaN), `encoded_missing_value`,
 Int64/Float32 output and an infrequent `None`. Outputs, `categories_`,
 `infrequent_categories_`, `drop_idx_`, feature names and inverse transforms
-are compared exactly. Labeled tests also compare values, column names and
-dtypes with pandas output, including the zero-column one-hot case.
+are compared exactly. Both labeled APIs compare values, column names and
+dtypes with pandas output, including the zero-column one-hot case. Runtime
+selection also compares the array arm with sklearn's default output.
 24 error cases cover parameter, category, drop,
 unknown, missing-value, shape and unfitted errors. Error messages match sklearn's
 prefix and fields, but unknown-value lists use NumPy-like formatting and are not

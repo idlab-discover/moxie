@@ -406,8 +406,13 @@ for tag, ref, native, train, test, source, domain, names in (
 ):
     ref.set_output(transform='pandas')
     # Keep object columns as objects so pandas preserves the None category.
-    fit = ref.fit_transform(pd.DataFrame(train, columns=names, dtype=train.dtype))
-    inference = ref.transform(pd.DataFrame(test, columns=names, dtype=test.dtype))
+    train_frame = pd.DataFrame(train, columns=names, dtype=train.dtype)
+    test_frame = pd.DataFrame(test, columns=names, dtype=test.dtype)
+    fit = ref.fit_transform(train_frame)
+    inference = ref.transform(test_frame)
+    ref.set_output(transform='default')
+    default_fit = ref.fit_transform(train_frame)
+    default_inference = ref.transform(test_frame)
     d.case(tag, f"""
 var names = {d.strings(names)}
 var training: List[CategoricalColumn[{domain}]] = {source(train)}
@@ -417,8 +422,21 @@ var x_test = named_input(inference, names)
 var model = {native}
 emit_table("fit", model.fit_transform_table(x_train))
 emit_table("inference", model.transform_table(x_test))
+comptime Array = type_of(model).Transformed
+comptime Table = type_of(model).LabeledOutput
+emit("default_fit", model.fit_transform_output(x_train)[Array])
+emit("default_inference", model.transform_output(x_test)[Array])
+_ = model.set_output(transform="table")
+emit_table("selected_fit", model.fit_transform_output(x_train)[Table])
+emit_table("selected_inference", model.transform_output(x_test)[Table])
+_ = model.set_output(transform="default")
+emit("restored_inference", model.transform_output(x_test)[Array])
 """)
-    for name, frame in [('fit', fit), ('inference', inference)]:
+    for name, value in [('default_fit', default_fit), ('default_inference', default_inference),
+                        ('restored_inference', default_inference)]:
+        expect(tag, name, value, 'array')
+    for name, frame in [('fit', fit), ('inference', inference),
+                        ('selected_fit', fit), ('selected_inference', inference)]:
         expect(tag, name, frame.to_numpy(), 'array')
         expect(tag, name + '_names', frame.columns.tolist(), 'names')
         expect(tag, name + '_dtypes', frame.dtypes.astype(str).tolist(), 'names')

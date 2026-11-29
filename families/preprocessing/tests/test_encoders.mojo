@@ -2,7 +2,7 @@
 from numojo import NDArray, Shape, Item, zeros
 from std.math import isnan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose._table import ColumnTable
 from moxie._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
 from moxie.preprocessing import InvertiblePreprocessor, OneHotEncoder, OrdinalEncoder
@@ -206,10 +206,78 @@ def test_labeled_output() raises:
     assert_equal(len(empty.schema().names), 0)
 
 
+def fit_selected[E: ConfigurableTransformOutput](
+    mut encoder: E, X: E.Input,
+) raises -> E.TransformOutput where conforms_to(E.Target, Deinitable):
+    return encoder.set_output(transform="table").fit_transform_output(X)
+
+
+def test_runtime_output_selection() raises:
+    var X = table()
+    var named = ColumnTable(zeros[DType.float32](Shape(4, 0)), [])
+    named.add_categorical("color", X[0])
+    named.add_categorical("size", X[1])
+    var swapped = ColumnTable(zeros[DType.float32](Shape(4, 0)), [])
+    swapped.add_categorical("size", X[1])
+    swapped.add_categorical("color", X[0])
+
+    var onehot = OneHotEncoder[StringKind, DType.float32](sparse_output=False)
+    comptime HotArray = type_of(onehot).Transformed
+    comptime HotTable = type_of(onehot).LabeledOutput
+    with assert_raises(contains="NotFittedError"):
+        _ = onehot.transform_output(named)
+    assert_true(onehot.fit_transform_output(X).isa[HotArray]())
+    var positional = fit_selected(onehot, X)
+    assert_equal(positional[HotTable].schema().names[0], "x0_blue")
+    with assert_raises(contains="output must be 'default' or 'table'"):
+        _ = onehot.set_output(transform="pandas")
+    assert_true(onehot.set_output().transform_output(X).isa[HotTable]())
+    assert_equal(onehot.transform(X).item(0, 1), 1)
+    var fresh_hot = clone(onehot)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh_hot.transform_output(X)
+    var named_hot = fresh_hot.fit_transform_output(named)
+    assert_equal(named_hot[HotTable].schema().names[0], "color_blue")
+    assert_true(fresh_hot.set_output(transform="default").transform_output(named).isa[HotArray]())
+    with assert_raises(contains="feature_names_in_"):
+        _ = fresh_hot.transform_output(swapped)
+    assert_true(onehot.transform_output(X).isa[HotTable]())
+
+    var ordinal = OrdinalEncoder[StringKind, DType.int64]()
+    comptime OrdinalArray = type_of(ordinal).Transformed
+    comptime OrdinalTable = type_of(ordinal).LabeledOutput
+    var named_codes = ordinal.fit_transform_output(named)
+    assert_equal(named_codes[OrdinalArray].item(0, 1), 2)
+    _ = ordinal.set_output(transform="table")
+    var fresh_ordinal = clone(ordinal)
+    var positional_codes = fresh_ordinal.fit_transform_output(X)
+    assert_equal(positional_codes[OrdinalTable].schema().names[1], "x1")
+    var output = ordinal.transform_output(named)
+    assert_equal(output[OrdinalTable].schema().dtypes[1], "int64")
+    with assert_raises(contains="feature_names_in_"):
+        _ = ordinal.transform_output(swapped)
+
+    var sparse = OneHotEncoder()
+    _ = sparse.set_output(transform="table")
+    with assert_raises(contains="sparse output"):
+        _ = sparse.fit_transform_output(named)
+
+    var duplicate_names = ColumnTable(zeros[DType.float32](Shape(2, 0)), [])
+    duplicate_names.add_categorical("a_b", strings(["c", "c"]))
+    duplicate_names.add_categorical("a", strings(["b_c", "b_c"]))
+    assert_equal(
+        fresh_hot.fit_transform_output(duplicate_names)[HotArray].shape[1], 2,
+    )
+    _ = fresh_hot.set_output(transform="table")
+    with assert_raises(contains="column names must be unique"):
+        _ = fresh_hot.transform_output(duplicate_names)
+
+
 def main() raises:
     test_one_hot()
     test_infrequent_and_explicit()
     test_ordinal_missing()
     test_numeric()
     test_labeled_output()
+    test_runtime_output_selection()
     print("PASS encoder lifecycle contracts")

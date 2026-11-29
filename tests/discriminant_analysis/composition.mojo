@@ -273,14 +273,16 @@ def selected_projection[
     assert_true(rebind_var[Output](fresh.transform_output(query_input)).isa[Table]())
 
     if emit:
-        for name in training[Table].schema().names:
-            print(tag + "_column", String(dtype), "train", name)
-        for name in projected[Table].schema().names:
-            print(tag + "_column", String(dtype), "query", name)
-        for row in range(train.shape[0]):
-            print(tag, String(dtype), "train", train.item(row, 0), train.item(row, 1))
-        for row in range(held_out.shape[0]):
-            print(tag, String(dtype), "query", held_out.item(row, 0), held_out.item(row, 1))
+        emit_projection(tag, "train", training[Table])
+        emit_projection(tag, "query", projected[Table])
+
+
+def emit_projection[dtype: DType](tag: String, split: String, table: ColumnTable[dtype]) raises:
+    for name in table.schema().names:
+        print(tag + "_column", String(dtype), split, name)
+    ref values = table.values()
+    for row in range(values.shape[0]):
+        print(tag, String(dtype), split, values.item(row, 0), values.item(row, 1))
 
 
 def runtime_output_projections[dtype: DType](emit: Bool) raises:
@@ -416,14 +418,16 @@ def lda_then_qda[dtype: DType]() raises:
     assert_equal(pipe.estimator.get_n_features_in(), 2)
 
 
-def score_weights[dtype: DType](n: Int) raises -> NDArray[dtype]:
+def score_weights[dtype: DType](n: Int, offset: Int = 0) raises -> NDArray[dtype]:
     var weights = zeros[dtype](Shape(n))
     for i in range(n):
-        weights.unsafe_set(i, Scalar[dtype](1 + i % 7))
+        weights.unsafe_set(i, Scalar[dtype](1 + (i + offset) % 7))
     return weights^
 
 
 def routed_projection[dtype: DType](emit: Bool) raises:
+    comptime Table = ColumnTable[dtype]
+    comptime Array = NDArray[dtype]
     var x = blobs[dtype](45, 4)
     var query = blobs[dtype](7, 4, offset=45)
     var y = labels(45)
@@ -437,15 +441,21 @@ def routed_projection[dtype: DType](emit: Bool) raises:
         _ = pipe.fit_transform(x, metadata=standard)
     with assert_raises(contains="requires y"):
         _ = pipe.fit_transform_table(x, metadata=standard)
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform_output(x, metadata=standard)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = pipe.fit_transform(x, y.copy(), metadata=standard)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = pipe.fit_transform_table(x, y.copy(), metadata=standard)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform_output(x, y.copy(), metadata=standard)
     _ = pipe.transformer.set_fit_request(sample_weight=False)
     with assert_raises(contains="unexpected metadata"):
         _ = pipe.fit_transform(x, y.copy(), metadata=standard)
     with assert_raises(contains="unexpected metadata"):
         _ = pipe.fit_transform_table(x, y.copy(), metadata=standard)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit_transform_output(x, y.copy(), metadata=standard)
     assert_false(pipe.transformer.__sklearn_is_fitted__())
     assert_false(pipe.estimator.__sklearn_is_fitted__())
 
@@ -455,6 +465,9 @@ def routed_projection[dtype: DType](emit: Bool) raises:
     var expected = lda.fit_transform(scaled, y.copy())
     _ = pipe.transformer.set_fit_request(sample_weight=True)
     same(pipe.fit_transform(x, y.copy(), metadata=standard), expected)
+    var dense = pipe.fit_transform_output(x, y.copy(), metadata=standard)
+    assert_true(dense.isa[Array]())
+    same(dense[Array], expected)
     same(pipe.transformer.mean_.value(), scaler.mean_.value())
 
     _ = pipe.transformer.set_fit_request(sample_weight=String("training_weight"))
@@ -471,22 +484,77 @@ def routed_projection[dtype: DType](emit: Bool) raises:
         assert_equal(schema.names, names)
         assert_equal(schema.dtypes, [String(dtype), String(dtype)])
 
+    var selected = pipe.set_output(transform="table").fit_transform_output(x, y.copy(), metadata=aliased)
+    assert_true(selected.isa[Table]())
+    same(selected[Table].values(), train.values())
+    var projected = pipe.transform_output(query)
+    same(projected[Table].values(), validation.values())
+    assert_equal(selected[Table].schema().names, names)
+    assert_equal(selected[Table].schema().dtypes, train.schema().dtypes)
+
     var empty = Dict[String, NDArray[dtype]]()
     var plain = clone(pipe)
     var unweighted = plain.fit_transform(x, y.copy())
     same(pipe.fit_transform(x, y.copy(), metadata=empty), unweighted)
     same(pipe.fit_transform_table(x, y.copy(), metadata=empty).values(), unweighted)
+    var empty_output = pipe.fit_transform_output(x, y.copy(), metadata=empty)
+    same(empty_output[Table].values(), unweighted)
     if emit:
-        for name in train.schema().names:
-            print("routed_projection_column", String(dtype), "train", name)
-        for name in validation.schema().names:
-            print("routed_projection_column", String(dtype), "query", name)
-        for row in range(train.values().shape[0]):
-            print("routed_projection", String(dtype), "train",
-                train.values().unsafe_get(2 * row), train.values().unsafe_get(2 * row + 1))
-        for row in range(validation.values().shape[0]):
-            print("routed_projection", String(dtype), "query",
-                validation.values().unsafe_get(2 * row), validation.values().unsafe_get(2 * row + 1))
+        emit_projection("routed_projection", "train", selected[Table])
+        emit_projection("routed_projection", "query", projected[Table])
+
+
+def nested_routed_output_projection[dtype: DType](emit: Bool) raises:
+    comptime Table = ColumnTable[dtype]
+    comptime Array = NDArray[dtype]
+    var x = blobs[dtype](45, 4)
+    var query = blobs[dtype](7, 4, offset=45)
+    var y = labels(45)
+    var outer_weights = score_weights[dtype](45)
+    var inner_weights = score_weights[dtype](45, offset=3)
+    var metadata = {"outer_weight": outer_weights.copy(), "inner_weight": inner_weights.copy()}
+    var pipe = make_pipeline(
+        StandardScaler[dtype](), StandardScaler[dtype](),
+        LinearDiscriminantAnalysis[dtype](n_components=2),
+    )
+    _ = pipe.transformer.set_fit_request(sample_weight=String("outer_weight"))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform_output(
+            x, y.copy(), metadata={"outer_weight": outer_weights.copy(), "sample_weight": inner_weights.copy()},
+        )
+    _ = pipe.estimator.transformer.set_fit_request(sample_weight=String("inner_weight"))
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit_transform_output(x, y.copy(), metadata={"extra": outer_weights.copy()})
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.estimator.__sklearn_is_fitted__())
+
+    var outer = StandardScaler[dtype]()
+    var inner = StandardScaler[dtype]()
+    var lda = LinearDiscriminantAnalysis[dtype](n_components=2)
+    var scaled = outer.fit_transform(x, sample_weight=outer_weights)
+    var twice_scaled = inner.fit_transform(scaled, sample_weight=inner_weights)
+    var expected = lda.fit_transform(twice_scaled, y.copy())
+    var expected_query = lda.transform(inner.transform(outer.transform(query)))
+    var dense = pipe.fit_transform_output(x, y.copy(), metadata=metadata)
+    assert_true(dense.isa[Array]())
+    same(dense[Array], expected)
+
+    var fresh = clone(pipe.set_output(transform="table"))
+    var training = fresh.fit_transform_output(x, y.copy(), metadata=metadata)
+    var projected = fresh.transform_output(query)
+    assert_true(training.isa[Table]())
+    assert_true(projected.isa[Table]())
+    same(training[Table].values(), expected)
+    same(projected[Table].values(), expected_query)
+    same(fresh.transformer.mean_.value(), outer.mean_.value())
+    same(fresh.estimator.transformer.mean_.value(), inner.mean_.value())
+    for schema in [training[Table].schema(), projected[Table].schema()]:
+        assert_equal(schema.names, lda.get_feature_names_out())
+        assert_equal(schema.dtypes, [String(dtype), String(dtype)])
+    if emit:
+        emit_projection("nested_weighted_output_projection", "train", training[Table])
+        emit_projection("nested_weighted_output_projection", "query", projected[Table])
 
 
 def nested_copy_projection[dtype: DType](emit: Bool) raises:
@@ -881,6 +949,8 @@ def main() raises:
     runtime_output_projections[DType.float32](emit)
     routed_projection[DType.float64](emit)
     routed_projection[DType.float32](emit)
+    nested_routed_output_projection[DType.float64](emit)
+    nested_routed_output_projection[DType.float32](emit)
     nested_copy_projection[DType.float64](emit)
     nested_copy_projection[DType.float32](emit)
     lda_then_qda[DType.float64]()

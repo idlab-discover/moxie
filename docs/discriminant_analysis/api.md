@@ -203,8 +203,20 @@ If the prefix is StandardScaler, the Pipeline can also route weights during
 [`fit`](../pipeline/sequential.md#prefix-sample-weight-routing) using the
 scaler's fit request. The scaler uses the weights to learn its statistics.
 LDA or QDA then fits on the scaled features. With LDA as the final step,
-the same `metadata` dictionary works with `fit_transform` and
-`fit_transform_table` for weighted scaling before a training projection.
+the same `metadata` dictionary works with `fit_transform`,
+`fit_transform_table`, and `fit_transform_output` for weighted scaling
+before a training projection. With a single scaler prefix, select a native
+table and pass the training weights by alias.
+
+```mojo
+_ = pipe.transformer.set_fit_request(sample_weight=String("training_weight"))
+var training = pipe.set_output(transform="table").fit_transform_output(
+    X, y, metadata={"training_weight": weights},
+)
+```
+
+Pass all fit-weight keys to the outermost call for nested pipelines. Distinct
+aliases let each scaler receive its own weight array.
 
 ## Native model persistence
 

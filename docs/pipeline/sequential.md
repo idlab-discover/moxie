@@ -372,8 +372,9 @@ python tests/pipeline/fit_metadata_parity.py
 ```
 
 For a pipeline with an unweighted final transformer such as LDA, the prefix
-fit request also applies to `fit_transform(X, y, metadata=...)` and
-`fit_transform_table(X, y, metadata=...)`. Both methods use the weighted
+fit request also applies to `fit_transform(X, y, metadata=...)`,
+`fit_transform_table(X, y, metadata=...)`, and
+`fit_transform_output(X, y, metadata=...)`. Each method uses the weighted
 prefix output to fit the final step and return its training projection.
 
 A `FrozenEstimator` wrapping a fitted StandardScaler can request the same fit

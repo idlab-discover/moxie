@@ -203,6 +203,7 @@ struct StochasticTrainer[dtype: DType](Copyable, Movable):
     var t: Int
     var loss: Float64
     var best_loss: Float64
+    var _best_loss_is_float32: Bool
     var loss_curve: List[Float64]
     var no_improvement_count: Int
     var validation_scores: Optional[List[Float64]]
@@ -228,6 +229,7 @@ struct StochasticTrainer[dtype: DType](Copyable, Movable):
         self.t = 0
         self.loss = inf[DType.float64]()
         self.best_loss = inf[DType.float64]()
+        self._best_loss_is_float32 = False
         self.loss_curve = []
         self.no_improvement_count = 0
         self.validation_scores = None
@@ -349,11 +351,19 @@ struct StochasticTrainer[dtype: DType](Copyable, Movable):
             self.best_validation_score = None
             self._best_params = None
             self.best_loss = inf[DType.float64]()
+            self._best_loss_is_float32 = False
             self.no_improvement_count = 0
 
         var sample_order = arange[DType.int](n_samples)
         self.n_iter = 0
         var limit = 1 if options.incremental else options.max_iter
+        # Automatic batch sizes give Python integer slice lengths. Explicit
+        # sizes go through np.clip, whose NumPy integer lengths promote the
+        # weighted loss to Float64. Boolean binary loss already uses Float64.
+        var float32_loss = (
+            Self.dtype == DType.float32 and not options.batch_size
+            and loss != "boolean_binary_log_loss"
+        )
         var stopped = False
         for epoch in range(limit):
             if options.shuffle:
@@ -377,12 +387,19 @@ struct StochasticTrainer[dtype: DType](Copyable, Movable):
                         X_batch, y_batch, self._params, hidden_activation, output_activation,
                         loss, alpha,
                     )
-                accumulated_loss += objective[0] * Float64(size)
+                if float32_loss:
+                    var batch_total = Float32(objective[0]) * Float32(size)
+                    accumulated_loss = Float64(Float32(accumulated_loss) + batch_total)
+                else:
+                    accumulated_loss += objective[0] * Float64(size)
                 self._update(objective[1])
 
             self.n_iter = epoch + 1
             self.t += n_samples
-            self.loss = accumulated_loss / Float64(n_samples)
+            self.loss = (
+                Float64(Float32(accumulated_loss) / Float32(n_samples))
+                if float32_loss else accumulated_loss / Float64(n_samples)
+            )
             self.loss_curve.append(self.loss)
             if options.verbose:
                 print("Iteration ", self.n_iter, ", loss = ", self.loss, sep="")
@@ -394,7 +411,7 @@ struct StochasticTrainer[dtype: DType](Copyable, Movable):
                 var score = held_out.score(held_out.y, prediction, held_out.weights)
                 self._record_validation(score, options)
             else:
-                self._record_training_loss(options)
+                self._record_training_loss(options, float32_loss)
             stopped = self._epoch_ends(options)
             if stopped:
                 break
@@ -420,13 +437,18 @@ struct StochasticTrainer[dtype: DType](Copyable, Movable):
             self.best_validation_score = score
             self._best_params = self._params.copy()
 
-    def _record_training_loss(mut self, options: StochasticOptions):
-        if self.loss > self.best_loss - options.tol:
+    def _record_training_loss(mut self, options: StochasticOptions, float32_loss: Bool):
+        var threshold = (
+            Float64(Float32(self.best_loss) - Float32(options.tol))
+            if self._best_loss_is_float32 else self.best_loss - options.tol
+        )
+        if self.loss > threshold:
             self.no_improvement_count += 1
         else:
             self.no_improvement_count = 0
         if self.loss < self.best_loss:
             self.best_loss = self.loss
+            self._best_loss_is_float32 = float32_loss
 
     def _epoch_ends(mut self, options: StochasticOptions) -> Bool:
         if self._options.solver == "sgd" and self._options.learning_rate == "invscaling":

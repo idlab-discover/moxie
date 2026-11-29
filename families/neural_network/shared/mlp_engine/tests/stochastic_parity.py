@@ -58,7 +58,8 @@ def expected_case(reference, kind, weighted, mode, dtype):
         (2, "relu", "identity", "squared_error"),
     ][kind]
     units = (2, 9, width)
-    size = 203 if mode == 6 else 8
+    check_epoch_precision = mode >= 7
+    size = 203 if mode >= 6 else 8
     rows = np.arange(size)
     a, b = (rows % 8 - 3) / 4, (rows**2 % 7 - 3) / 4
     X = np.column_stack([a, b]).astype(dtype)
@@ -71,6 +72,9 @@ def expected_case(reference, kind, weighted, mode, dtype):
         y = (rows % 3)[:, None]
     y = y.astype(dtype)
     weights = ((rows % 4 + 1) / 2).astype(dtype) if weighted else None
+    if check_epoch_precision:
+        X.fill(0)
+        y = np.where(rows < 200, 1, rows - 198).astype(dtype)[:, None]
 
     model = SimpleNamespace(
         activation=hidden,
@@ -106,11 +110,26 @@ def expected_case(reference, kind, weighted, mode, dtype):
         reference["_init_coef"](model, n_in, n_out, dtype)
         for n_in, n_out in zip(units, units[1:])
     ]))
+    if check_epoch_precision:
+        for tensor in model.coefs_ + model.intercepts_:
+            tensor.fill(0)
+        model.solver = "sgd"
+        model.learning_rate_init = 1e-30
+        model.momentum = 0
+        model.batch_size = "auto" if mode == 7 else 200
+        model.shuffle = False
+        model.tol = 2.0**-27
+        model.n_iter_no_change = 1
+        model.max_iter = 5
     count = len(units) - 1
     updates = 0
-    for cycle in range({2: 2, 4: 3}.get(mode, 1)):
+    for cycle in range({2: 2, 4: 3, 8: 2}.get(mode, 1)):
         if cycle == 1 and mode == 2:
             model.max_iter = 3
+            updates = 0
+        elif cycle == 1 and mode == 8:
+            model.batch_size = "auto"
+            model.max_iter = 1
             updates = 0
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -145,7 +164,8 @@ def expected_case(reference, kind, weighted, mode, dtype):
             reference["_pack"](model.coefs_, model.intercepts_),
             model._forward_pass([X] + [None] * count)[-1].ravel(),
         ))
-        yield f"{kind} {weighted} {mode} {dtype.__name__} {cycle}", metadata, values
+        exact_loss_count = 2 + len(model.loss_curve_) if check_epoch_precision else 0
+        yield f"{kind} {weighted} {mode} {dtype.__name__} {cycle}", metadata, values, exact_loss_count
 
 
 def main(binary):
@@ -159,15 +179,22 @@ def main(binary):
         for dtype in (np.float32, np.float64)
         for case in expected_case(reference, kind, weighted, mode, dtype)
     ]
+    for mode in (7, 8):
+        for dtype in (np.float32, np.float64):
+            expected.extend(expected_case(reference, 0, 0, mode, dtype))
     assert len(cases) == len(expected)
     worst = {"float32": 0.0, "float64": 0.0}
-    for actual, (title, metadata, values) in zip(cases, expected):
+    for actual, (title, metadata, values, exact_loss_count) in zip(cases, expected):
         label, numbers = actual.split("\n", 1)
         assert label == title
         result = np.fromstring(numbers, sep=" ")
         np.testing.assert_array_equal(result[:7], metadata, err_msg=title)
         np.testing.assert_allclose(result[7], values[0], rtol=1e-13, atol=1e-16, err_msg=title)
         dtype = title.split()[3]
+        if exact_loss_count:
+            np.testing.assert_array_equal(
+                result[8 : 8 + exact_loss_count], values[1 : 1 + exact_loss_count], err_msg=title,
+            )
         tolerance = 3e-6 if dtype == "float32" else 2e-12
         np.testing.assert_allclose(result[8:], values[1:], rtol=tolerance, atol=tolerance, err_msg=title)
         worst[dtype] = max(worst[dtype], float(np.max(np.abs(result[8:] - values[1:]))))

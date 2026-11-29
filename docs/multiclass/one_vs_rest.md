@@ -79,6 +79,18 @@ produce a single column. For a wrapper using `StringTarget`, pass
 The snapshot follows the native preprocessing API and uses
 `sparse_output=False`. Editing it leaves the classifier unchanged.
 
+### Configured probability availability
+
+When the component implements `ProbabilityAvailability`, OvR also
+implements it. Call `has_predict_proba()` to check the prototype before fit
+and the first fitted component after fit. A constant first component supplies
+probabilities. Replacing the prototype changes availability on the next fit.
+For example, wrap `BinaryAdapter(SVC[Int8](probability=True))` to enable
+probabilities on nonconstant SVC components.
+
+Mojo resolves the method at compile time. For configurations where sklearn
+hides it, the call raises an `AttributeError`-prefixed Mojo error.
+
 ### Dense multilabel targets
 
 Pass an `NDArray[label]` of shape `(n_samples, n_labels)` containing 0/1,
@@ -361,10 +373,9 @@ builds/reference-env/bin/python tests/multiclass/ovr_metadata_parity.py builds/o
   limits joblib honours, and `joblib.parallel_config` has no equivalent.
 - Verbose output uses native thread and batch completion messages. The message
   format and frequency differ from joblib's per-task progress output.
-- `decision_function`/`predict_proba` availability is decided at compile time
-  from `E`. When the first component is constant, sklearn may expose methods
-  absent on the prototype (and fail on later nonconstant components); here
-  those methods stay unavailable.
+- The component type must supply a decision or probability trait for OvR to
+  expose the corresponding method. Sklearn may also expose a method solely
+  because the first fitted component is constant.
 - Sparse inputs remain deferred. Unsupported targets raise or fail to compile.
 
 ## Validation

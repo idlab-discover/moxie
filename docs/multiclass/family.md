@@ -106,14 +106,13 @@ and owns the update. The weighted overload takes the component's native
 `PartialFitWeight` type. If the component exposes a partial-fit weight request,
 the adapter forwards it for wrapper metadata routing.
 The multiclass wrappers still require the corresponding dense input and
-response types. `SVC` and `LinearSVC` declare Float64 inputs for generic
-composition. `BinaryAdapter(SVC())` works in all three wrappers. OutputCode
-uses the binary decision margins with signed -1/+1 codes. OvO forwards
+response types. `SVC`, `NuSVC`, and `LinearSVC` declare Float64 inputs for
+generic composition. For example, use `BinaryAdapter(SVC[Int8]())` or
+`BinaryAdapter(NuSVC[String]())` in any of the three wrappers. OutputCode
+uses binary decision margins with signed -1/+1 codes. OvO forwards
 `kernel="precomputed"` through the adapter and retains the training indices
-for each class pair. OvR exposes `predict_proba` through SVC's static
-probability capability. Set `probability=True` before fit to use it. A fitted
-OvR with ordinary SVC components raises on a probability call when the
-option is disabled. Scikit-learn hides the method in that configuration.
+for each class pair. With SVC or NuSVC, use OvR's `has_predict_proba()` to
+check the [runtime capability](one_vs_rest.md#configured-probability-availability).
 `BinaryAdapter(LinearDiscriminantAnalysis())` uses LDA's default native
 `List[Int]` label type and preserves its decision and probability responses
 for either feature dtype.

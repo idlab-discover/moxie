@@ -19,6 +19,7 @@ from moxie.base import (
     DecisionFunction,
     IncrementalClassifier,
     Predictor,
+    ProbabilityAvailability,
     ProbabilityPredictor,
     RegressorMixin,
     SupervisedEstimator,
@@ -191,6 +192,8 @@ struct OneVsRestClassifier[
     ) and conforms_to(_FitMetadataWeight[E], Copyable & Deinitable),
     MulticlassDecision where conforms_to(E, DecisionFunction),
     MulticlassProbability where conforms_to(E, ProbabilityPredictor),
+    ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
 ):
     """One-vs-the-rest (OvR) multiclass strategy: one binary classifier per class.
 
@@ -199,7 +202,8 @@ struct OneVsRestClassifier[
     Prediction uses the component's `decision_function` when a classifier
     provides one, otherwise `predict_proba(X)[:, 1]`; regressors use `predict(X)`
     with a binary threshold of 0.5. `decision_function` and
-    `predict_proba` are available exactly when `E` provides them.
+    `predict_proba` require the corresponding component traits. For configurable
+    probability support, query `has_predict_proba()`.
     Class labels are a rank-one `NDArray[label]` (or an `(n, 1)` column).
     Dense 0/1 indicator targets have shape (n, n_labels), with n_labels > 1.
     `partial_fit` requires an IncrementalClassifier component.
@@ -849,8 +853,20 @@ struct OneVsRestClassifier[
                 result[Item(i, k)] = scores[Item(i)]
         return result^
 
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        """Use the prototype before fit and the first fitted component afterwards."""
+        if len(self.estimators_) == 0:
+            return self.estimator.has_predict_proba()
+        ref first = self.estimators_[0]
+        if first.is_constant():
+            return True
+        return first.estimator().has_predict_proba()
+
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         """Positive-class probabilities, normalized per row (single-label case)."""
+        comptime if conforms_to(Self.E, ProbabilityAvailability):
+            if not self.has_predict_proba():
+                raise Error("AttributeError: predict_proba is unavailable for the component")
         var n_samples = self._n_samples(X)
         var n_estimators = len(self.estimators_)
         var n_columns = 2 if n_estimators == 1 else n_estimators

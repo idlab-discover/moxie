@@ -9,7 +9,7 @@ wraps real Moxie estimators and their sklearn counterparts:
   caller-owned random stream),
 - `moxie.tree.DecisionTreeClassifier` with native Float32 features, Int64
   component targets and one Float64 probability matrix per output, and
-- `moxie.svm.SVC` and `moxie.svm.LinearSVC`,
+- `moxie.svm.SVC`, `moxie.svm.NuSVC` and `moxie.svm.LinearSVC`,
   `moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
   `QuadraticDiscriminantAnalysis`, and
   `moxie.naive_bayes.GaussianNB` through `BinaryAdapter` for the native List
@@ -94,7 +94,7 @@ from sklearn.linear_model import LogisticRegression, RidgeClassifier
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier, _predict_binary
 from sklearn.naive_bayes import GaussianNB
 from sklearn.neighbors import KNeighborsClassifier, _classification as neighbors_classification
-from sklearn.svm import SVC, LinearSVC, _classes as svm_classes
+from sklearn.svm import LinearSVC, NuSVC, SVC, _classes as svm_classes
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.tree import _classes as tree_classes
 
@@ -200,6 +200,14 @@ COMPONENTS = {
                         "BinaryAdapter(SVC(probability=True, tol=1e-6, random_state=0))"),
     "svc-precomputed": (lambda: SVC(kernel="precomputed", tol=1e-6, random_state=0),
                         'BinaryAdapter(SVC(kernel="precomputed", tol=1e-6, random_state=0))'),
+    "svc-int8": (lambda: SVC(tol=1e-6, random_state=0),
+                 "BinaryAdapter(SVC[Int8](tol=1e-6, random_state=0))"),
+    "nu-svc-string": (lambda: NuSVC(nu=0.25, tol=1e-6, random_state=0),
+                      "BinaryAdapter(NuSVC[String](nu=0.25, tol=1e-6, random_state=0))"),
+    "nu-svc-probability": (
+        lambda: NuSVC(nu=0.25, probability=True, tol=1e-6, random_state=0),
+        "BinaryAdapter(NuSVC[String](nu=0.25, probability=True, tol=1e-6, random_state=0))",
+    ),
     "lda": (LinearDiscriminantAnalysis,
             "BinaryAdapter(LinearDiscriminantAnalysis[{dtype}]())"),
     "qda": (QuadraticDiscriminantAnalysis,
@@ -241,6 +249,9 @@ COMPONENT_TYPE = {
     "svc": "BinaryAdapter[SVC[]]",
     "svc-probability": "BinaryAdapter[SVC[]]",
     "svc-precomputed": "BinaryAdapter[SVC[]]",
+    "svc-int8": "BinaryAdapter[SVC[Int8]]",
+    "nu-svc-string": "BinaryAdapter[NuSVC[String]]",
+    "nu-svc-probability": "BinaryAdapter[NuSVC[String]]",
     "lda": "BinaryAdapter[LinearDiscriminantAnalysis[{dtype}]]",
     "qda": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
     "qda-eigen": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
@@ -254,6 +265,9 @@ COMPONENT_TYPE = {
 }
 GAUSSIAN_NB_COMPONENTS = tuple(GAUSSIAN_NB_DOMAIN)
 SVC_COMPONENTS = ("svc", "svc-probability", "svc-precomputed")
+TYPED_SVC_COMPONENTS = ("svc-int8", "nu-svc-string", "nu-svc-probability")
+PROBABILITY_SVC_COMPONENTS = ("svc-probability", "nu-svc-probability")
+MARGIN_SVC_COMPONENTS = ("svc", "svc-int8", "nu-svc-string")
 KNN_PRECOMPUTED = ("knn-precomputed", "knn-precomputed-distance")
 KERNEL_RIDGE_COMPONENTS = ("kernel-ridge", "kernel-ridge-precomputed")
 OVO_ONLY_COMPONENTS = ("svc-precomputed", *KNN_PRECOMPUTED)
@@ -268,7 +282,7 @@ OUTPUT_CODE_RESPONSE = {
     "dummy": ("predict_proba", "response[Item(i, 1)]"),
     "knn": ("predict_proba", "response[0][Item(i, 1)]"),
     "knn-distance": ("predict_proba", "response[0][Item(i, 1)]"),
-    "svc": ("decision_function", "response[Item(i)]"),
+    **{name: ("decision_function", "response[Item(i)]") for name in MARGIN_SVC_COMPONENTS},
     "linear-svc": ("decision_function", "response[Item(i)]"),
     **{name: ("decision_function", "response[Item(i)]") for name in LINEAR_SVC_LABELS},
     "qda": ("decision_function", "Float64(response[Item(i)])"),
@@ -282,7 +296,7 @@ def cases(components):
     result = []
     for wrapper in ("ovr", "ovo", "oc"):
         for component in components:
-            if component == "svc-probability" and wrapper != "ovr":
+            if component in PROBABILITY_SVC_COMPONENTS and wrapper != "ovr":
                 continue
             if component in KERNEL_RIDGE_COMPONENTS and wrapper == "oc":
                 continue
@@ -290,7 +304,9 @@ def cases(components):
                 continue
             for k in (2, 3, 5):
                 for labels in ("int64", "float64", "string", "float32-features"):
-                    if labels == "float32-features" and component in ("linear-svc", *SVC_COMPONENTS):
+                    if labels == "float32-features" and component in (
+                        "linear-svc", *SVC_COMPONENTS, *TYPED_SVC_COMPONENTS,
+                    ):
                         continue
                     if labels != "int64" and k != 3:
                         continue
@@ -370,7 +386,7 @@ def reference(c):
             model.partial_fit(c["X"][mid:], target[mid:])
     else:
         with catch_warnings():
-            if c["component"] == "svc-probability":
+            if c["component"] in PROBABILITY_SVC_COMPONENTS:
                 filterwarnings("ignore", r"The `probability` parameter was deprecated", FutureWarning)
             model.fit(c["X"], target)
     classes, predict = model.classes_, model.predict(c["Xt"])
@@ -393,8 +409,8 @@ def reference(c):
             )
     if c["wrapper"] in ("ovr", "ovo") and hasattr(model, "decision_function"):
         out["decision"] = np.asarray(model.decision_function(c["Xt"]), dtype=float).tolist()
-    if c["wrapper"] == "ovr" and c["component"] == "svc":
-        assert not hasattr(model, "predict_proba")
+    if c["wrapper"] == "ovr" and c["component"] in (*MARGIN_SVC_COMPONENTS, *PROBABILITY_SVC_COMPONENTS):
+        assert hasattr(model, "predict_proba") == (c["component"] in PROBABILITY_SVC_COMPONENTS)
     if c["wrapper"] == "ovr" and hasattr(model, "predict_proba"):
         out["proba"] = model.predict_proba(c["Xt"]).tolist()
     if c["component"] in KERNEL_RIDGE_COMPONENTS and c["wrapper"] == "ovr":
@@ -435,7 +451,7 @@ from moxie.kernel_ridge import KernelRidge
 from moxie.linear_model import LogisticRegression, RidgeClassifier
 from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, IntListDomain, MultinomialNB, NumericDomain, StringDomain
 from moxie.neighbors import KNeighborsClassifier
-from moxie.svm import LinearSVC, SVC
+from moxie.svm import LinearSVC, NuSVC, SVC
 from moxie.tree import DecisionTreeClassifier
 from std.testing import assert_equal, assert_raises
 
@@ -519,9 +535,9 @@ def emit(name: String, y: StringTarget) raises:
             body.append("    emit('decision', m.decision_function(Xt))")
         if "proba" in ref:
             body.append("    emit('proba', m.predict_proba(Xt))")
-        elif c["wrapper"] == "ovr" and c["component"] == "svc":
+        elif c["wrapper"] == "ovr" and c["component"] in MARGIN_SVC_COMPONENTS:
             body += [
-                '    with assert_raises(contains="AttributeError: predict_proba requires probability=True"):',
+                '    with assert_raises(contains="AttributeError: predict_proba is unavailable"):',
                 "        _ = m.predict_proba(Xt)",
             ]
         if "class_counts" in ref:
@@ -602,7 +618,7 @@ def tolerance(c, key):
     if c["component"] in ("linear-svc", *LINEAR_SVC_LABELS):
         rtol, atol = TOLERANCE["linear-svc"]
         return rtol, 4e-8 if key == "scores" else atol
-    if c["component"] in SVC_COMPONENTS:
+    if c["component"] in (*SVC_COMPONENTS, *TYPED_SVC_COMPONENTS):
         return TOLERANCE["svc"]
     if c["component"] in ("lda", "qda", "qda-eigen"):
         return TOLERANCE["lda32" if c["dtype"] == "float32" else "lda64"]
@@ -639,6 +655,7 @@ def main():
         "tree": ("tree", "tree-depth2"),
         **{group: ("linear-svc",) for group in LINEAR_SVC_GROUPS},
         "svc": SVC_COMPONENTS,
+        "typed-svc": TYPED_SVC_COMPONENTS,
         "lda": ("lda",),
         "qda": ("qda", "qda-eigen"),
         **{name: (name,) for name in GAUSSIAN_NB_COMPONENTS},
@@ -669,7 +686,7 @@ def main():
             assert Path(inspect.getfile(OutputCodeClassifier)).read_bytes() == (
                 REFERENCE / "sklearn/multiclass.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in (*LINEAR_SVC_GROUPS, "svc"):
+        if group in (*LINEAR_SVC_GROUPS, "svc", "typed-svc"):
             assert Path(inspect.getfile(svm_classes)).read_bytes() == (
                 REFERENCE / "sklearn/svm/_classes.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"

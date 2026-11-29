@@ -6,6 +6,7 @@ from moxie.base import (
     IncrementalClassifier,
     LogProbabilityPredictor,
     NumericClassifierClasses,
+    ProbabilityAvailability,
     ProbabilityPredictor,
     WeightedIncrementalClassifier,
     clone,
@@ -17,7 +18,7 @@ from moxie.metadata_routing import PartialFitMetadataRequestProvider
 from moxie.multiclass import BinaryAdapter, OneVsRestClassifier, OutputCodeClassifier, StringTarget
 from moxie._naive_bayes_dense import ClassDomain
 from moxie.naive_bayes import GaussianNB, IntListDomain, NumericDomain, StringDomain
-from moxie.svm import LinearSVC
+from moxie.svm import LinearSVC, SVC
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 
@@ -529,6 +530,53 @@ def check_dummy() raises:
     assert_false(clone(wrapper).__sklearn_is_fitted__())
 
 
+def check_svc_probability_availability() raises:
+    var X = nm.zeros[DType.float64](nm.Shape(6, 1))
+    var y = nm.full[DType.int64](nm.Shape(6), -7)
+    for i in range(3):
+        X[nm.Item(i, 0)] = Float64(i - 3)
+        X[nm.Item(i + 3, 0)] = Float64(i + 1)
+        y[nm.Item(i + 3)] = 12
+
+    var model = OneVsRestClassifier(BinaryAdapter(SVC[Int8](random_state=0)))
+    comptime assert conforms_to(type_of(model), ProbabilityAvailability)
+    comptime assert conforms_to(type_of(model.estimator), ProbabilityAvailability)
+    assert_false(model.has_predict_proba())
+    with assert_raises(contains="AttributeError: predict_proba is unavailable"):
+        _ = model.predict_proba(X)
+    _ = model.fit(X, y)
+    check_class_codes(model.estimators_[0].estimator(), 0)
+    assert_false(model.has_predict_proba())
+
+    var enabled = BinaryAdapter(SVC[Int8](probability=True, random_state=0))
+    assert_true(enabled.has_predict_proba())
+    _ = model.set_params(estimator=enabled^)
+    assert_false(model.has_predict_proba())
+    var fresh = clone(model)
+    assert_true(fresh.has_predict_proba())
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.predict_proba(X)
+
+    _ = model.fit(X, y)
+    assert_true(model.has_predict_proba())
+    var probabilities = model.predict_proba(X)
+    assert_equal(probabilities.shape, nm.Shape(6, 2))
+    _ = model.set_params(estimator=BinaryAdapter(SVC[Int8](random_state=0)))
+    assert_true(model.has_predict_proba())
+    assert_equal(model.predict_proba(X).item(0, 0), probabilities.item(0, 0))
+
+    var one_class = nm.full[DType.int64](nm.Shape(6), -7)
+    _ = model.fit(X, one_class)
+    assert_true(model.estimators_[0].is_constant())
+    assert_true(model.has_predict_proba())
+    probabilities = model.predict_proba(X)
+    for i in range(6):
+        assert_equal(probabilities.item(i, 0), 1.0)
+        assert_equal(probabilities.item(i, 1), 0.0)
+    _ = model.fit(X, y)
+    assert_false(model.has_predict_proba())
+
+
 def main() raises:
     check_labels[Float64]()
     check_labels[Float32, DType.float32]()
@@ -559,3 +607,4 @@ def main() raises:
     check_gaussian_nb_zero_one[DType.uint32]()
     check_gaussian_nb_zero_one[DType.uint64]()
     check_dummy()
+    check_svc_probability_availability()

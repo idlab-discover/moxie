@@ -11,6 +11,7 @@ from moxie.base import (
     IncrementalClassifier,
     LogProbabilityPredictor,
     NumericClassifierClasses,
+    ProbabilityAvailability,
     ProbabilityPredictor,
     WeightedIncrementalClassifier,
     WeightedSupervisedEstimator,
@@ -42,6 +43,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     PartialFitMetadataRequestProvider where conforms_to(E, PartialFitMetadataRequestProvider),
     DecisionFunction where conforms_to(E, DecisionFunction),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
 ):
     """Adapt rank-one Int64 binary codes to the classifier's native labels.
@@ -366,6 +368,9 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         return self.estimator.predict_proba(X)
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        return self.estimator.has_predict_proba()
 
     def predict_log_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityPredictor):
         return self.estimator.predict_log_proba(X)

@@ -125,8 +125,9 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   request set to `True`. Unknown keys and unset requests raise before any
   transformer runs. Requests come from the fitted snapshot, including retained
   estimators for empty explicit selections, so configuration updates take
-  effect at the next fit. An estimator remainder participates when a remainder
-  entry was retained at fit. The input is read-only. Use `transform_table`
+  effect at the next fit. An estimator remainder participates in request
+  validation even when it has no columns. An unused remainder is skipped and
+  contributes no output. The input is read-only. Use `transform_table`
   for an owned labeled result and `transform_output` to follow the current
   `set_output` setting. All three methods accept native arrays and tables on
   `ColumnTransformer` and tables on `TableColumnTransformer`.

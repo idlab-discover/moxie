@@ -178,6 +178,18 @@ def check_pipeline_branch_copy() raises:
         assert_equal(named_output.item(1, 0), expected)
         assert_equal(named_output.item(1, 1), -expected)
 
+    var one_column = zeros[DType.float32](Shape(2, 1))
+    var one_column_table = ColumnTable(one_column.copy(), ["left"])
+    _ = positional.fit(one_column)
+    _ = named.fit(one_column_table)
+    var metadata = {"left_copy": True, "right_copy": False}
+    var positional_output = positional.transform(one_column, metadata=metadata)
+    var named_output = named.transform(one_column_table, metadata=metadata)
+    assert_equal(positional_output.shape[1], 1)
+    assert_equal(named_output.shape[1], 1)
+    assert_equal(positional_output.item(1, 0), Float32(10.0))
+    assert_equal(named_output.item(1, 0), Float32(10.0))
+
 
 def table(
     counts: List[Int64], ages: List[Float64], colors: List[Optional[String]],
@@ -236,9 +248,12 @@ def main() raises:
 
     var scaler = StandardScaler()
     _ = scaler.set_transform_request(copy="scale_copy").set_fit_request(sample_weight="scale_weight")
+    var remainder = StandardScaler()
+    _ = remainder.set_transform_request(copy="remainder_copy").set_fit_request(sample_weight=False)
     var model = ColumnTransformer(
         ColumnEntry("num", make_pipeline(SimpleImputer(strategy="median"), scaler^), number^),
         ColumnEntry("cat", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), category^),
+        remainder=remainder^,
     )
     with assert_raises(contains="NotFittedError"):
         _ = model.transform_output(test)
@@ -275,10 +290,26 @@ def main() raises:
         _ = model.transform_output(test, metadata={"copy": False})
     _ = model.set_params(n_jobs=2)
     result.add("routed_parallel", model.transform(test, metadata={"scale_copy": True}))
-    var routed_selected = model.transform_output(test, metadata={"scale_copy": True})
+    result.add("routed_unused_remainder", model.transform(test, metadata={"remainder_copy": False}))
+    var routed_selected = model.transform_output(
+        test, metadata={"scale_copy": True, "remainder_copy": False},
+    )
     assert_equal(routed_selected[Table].schema().names, training.schema().names)
     result.add("routed_selected", routed_selected[Table].values())
     _ = model.set_params(n_jobs=1)
+    assert_equal(len(model.transformers_()), 2)
+    with assert_raises(contains="not a valid transformer name"):
+        _ = model.named_transformers_[StandardScaler[]]("remainder")
+    var unset_remainder = clone(model)
+    _ = unset_remainder.set_params(remainder=StandardScaler()).fit(train)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset_remainder.transform(test, metadata={"copy": False})
+    _ = unset_remainder.set_params(remainder="drop")
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset_remainder.transform(test, metadata={"copy": False})
+    _ = unset_remainder.fit(train)
+    with assert_raises(contains="TypeError"):
+        _ = unset_remainder.transform(test, metadata={"copy": False})
     for mode in ["pandas", "polars", "unknown"]:
         with assert_raises(contains=mode):
             _ = model.set_output(transform=mode)

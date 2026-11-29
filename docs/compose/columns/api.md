@@ -129,7 +129,12 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   before fitting, including an estimator remainder and estimators with empty
   selections. Both Boolean values preserve borrowed inputs. Arrays and
   named tables support the same training calls, including through
-  `as_table_transformer()` for named tables.
+  `as_table_transformer()` for named tables. When the column transformer is a
+  pipeline prefix, pass the same aliases to the parent in its Boolean
+  `metadata` dictionary. For example,
+  `pipe.fit(X, metadata={"branch_copy": False})` routes the request to the
+  branch that produces training features. The parent can also route aliases
+  to other steps in the same call.
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,

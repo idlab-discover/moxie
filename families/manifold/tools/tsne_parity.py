@@ -105,15 +105,17 @@ def native(*args):
 
 def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", max_iter=300,
                exaggeration=1, lr=2, min_grad=0, patience=300, seed=0, perplexity=4,
-               method="exact", angle=0.5, feature_weights=None, n_jobs=None):
+               method="exact", angle=0.5, feature_weights=None, n_jobs=None, centered=None):
     path = matrix("X", X)
     dtype = init.dtype if isinstance(init, np.ndarray) else np.dtype("float32")
     init = matrix("init", init) if isinstance(init, np.ndarray) else init
     options = [] if feature_weights is None else [matrix("weights", feature_weights[None, :])]
-    if n_jobs is not None:
+    if n_jobs is not None or centered is not None:
         if not options:
             options.append("-")
-        options.append(n_jobs)
+        options.append(1 if n_jobs is None else n_jobs)
+    if centered is not None:
+        options.append("centered" if centered else "uncentered")
     lines = native(operation, X.dtype, dtype, path, init, components, metric, max_iter,
                    exaggeration, lr, min_grad, patience, seed, perplexity, method, angle, *options).splitlines()
     if operation == "init":
@@ -448,28 +450,33 @@ def weighted_distance_checks(reference, metrics):
                     model.set_params(method="barnes_hut").fit(data)
 
 
-def weighted_correlation_checks(reference):
+def weighted_correlation_checks(reference, centered=None):
     rng = np.random.RandomState(64)
     X = rng.normal(size=(36, 5))
     initial = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
     for dtype in (np.float32, np.float64):
         data = X.astype(dtype)
         weights = np.array([0, 1.25, 2, 0.5, 3], dtype=dtype)
-        expected_distances = pairwise_distances(data, metric="correlation", w=weights)
+        metric_params = {"w": weights}
+        mode = []
+        if centered is not None:
+            metric_params["centered"] = centered
+            mode.append("centered" if centered else "uncentered")
+        expected_distances = reference.pairwise_distances(data, metric="correlation", **metric_params)
         values = native("distances", data.dtype, matrix("X", data), "correlation",
-                        matrix("weights", weights[None, :]))
+                        matrix("weights", weights[None, :]), *mode)
         squared = np.fromstring(values, sep="\n", dtype=np.float32).reshape(len(X), len(X))
         np.testing.assert_array_equal(squared, (expected_distances ** 2).astype(np.float32))
         for method in ("exact", "barnes_hut"):
             model = reference.TSNE(
-                method=method, metric="correlation", metric_params={"w": weights},
+                method=method, metric="correlation", metric_params=metric_params,
                 init=initial.copy(), perplexity=4, max_iter=275, early_exaggeration=1,
                 learning_rate=0.5, min_grad_norm=0, random_state=0,
             )
             expected = model.fit_transform(data)
             iteration, kl, rate, features, got = native_fit(
                 data, initial, metric="correlation", feature_weights=weights, method=method,
-                max_iter=275, lr=0.5,
+                max_iter=275, lr=0.5, centered=centered,
             )
             assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
             np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
@@ -680,8 +687,10 @@ def main():
     weighted_distance_checks(reference, ("chebyshev", "sqeuclidean"))
     print("PASS: 4 weighted Chebyshev/squared Euclidean distance matrices and 4 exact fits")
     print("PASS: sklearn Barnes–Hut rejects Chebyshev weights and warns before ignoring squared Euclidean weights")
-    weighted_correlation_checks(reference)
-    print("PASS: 2 weighted correlation distance matrices and 4 exact/Barnes–Hut fits")
+    with patch.object(reference, "pairwise_distances", pinned_pairwise.pairwise_distances):
+        for centered in (None, True, False):
+            weighted_correlation_checks(reference, centered)
+    print("PASS: 6 weighted correlation distance matrices and 12 exact/Barnes–Hut fits for default, centered and uncentered options")
     weighted_boolean_checks(reference)
     print("PASS: 12 weighted boolean distance matrices, 12 Barnes–Hut probability comparisons, "
           "24 fits and 10 sklearn BallTree rejections")

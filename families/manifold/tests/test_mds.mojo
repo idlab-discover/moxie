@@ -1,7 +1,7 @@
 from numojo import array, NDArrayStrides, Shape, zeros
 from std.testing import assert_almost_equal, assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
-from moxie.manifold import MDS, NormalizedStress, smacof
+from moxie.manifold import MDS, MDSMetricParams, NormalizedStress, smacof
 
 
 def check[dtype: DType]() raises:
@@ -85,6 +85,11 @@ def check[dtype: DType]() raises:
         _ = smacof(zeros[dtype](Shape(2, 2)), normalized_stress="invalid")
     with assert_raises(contains="provided both"):
         _ = model.set_params(metric="cosine", dissimilarity="precomputed").fit(distances)
+    var unsupported = MDS[dtype](
+        metric="correlation", metric_params=MDSMetricParams[dtype](centered=False),
+    )
+    with assert_raises(contains="MDS does not support the centered metric parameter"):
+        _ = unsupported.fit(contiguous)
 
 
 def check_inferred_metrics[dtype: DType]() raises:

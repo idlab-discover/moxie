@@ -41,6 +41,8 @@ struct MDSParams[dtype: DType](Copyable, Movable):
 def _pairwise[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[MDSMetricParams[dtype]],
 ) raises -> NDArray[dtype]:
+    if options and Bool(options.value().centered):
+        raise Error("ValueError: MDS does not support the centered metric parameter")
     if name == "precomputed":
         _validate_dissimilarities(X)
         return X.copy()

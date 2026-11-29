@@ -78,8 +78,8 @@ and the multioutput fit methods require a target matrix.
 ## Model files
 
 Use the experimental [native model file API](../serialization.md) with a
-`MultiOutputRegressorSchema`, `MultiOutputClassifierSchema` or
-`RegressorChainSchema` from
+`MultiOutputRegressorSchema`, `MultiOutputClassifierSchema`,
+`RegressorChainSchema` or `ClassifierChainSchema` from
 `moxie.multioutput_serialization`. Supply the component type and its schema at
 compile time. Specify the wrapper's feature and target dtypes when they differ
 from the defaults. For example, use
@@ -99,21 +99,24 @@ var restored = load_model[Schema]("regressor.moxie")
 
 Each schema preserves the configured estimator and `n_jobs` separately from
 the fitted components and feature names. Loading reconstructs both fitted and
-unfitted models without fitting. The classifier also restores one ordered
+unfitted models without fitting. Each classifier also restores one ordered
 `classes_` vector per output in the original label dtype. The component
 schema validates its own state. The wrapper validates fitted-state consistency,
 feature names, component order and fitted status, and the classifier's class
 vector count, shape, and labels. All component arrays count toward the shared
 archive limits.
 
-`RegressorChainSchema[E, Component, dtype, label, feature_dtype]` also saves
+Both chain schemas take `[E, Component, dtype, label, feature_dtype]` and save
 the configured order, random seed, verbosity, chain method and built-in CV
 configuration (`None`, integer fold count, `KFold`, `StratifiedKFold` or
-`ChainFolds`). It verifies that the learned order is a permutation with one
-fitted link per output and restores those links in chain order. Use the
+`ChainFolds`). They verify that the learned order is a permutation with one
+fitted link per output and restore those links in chain order. Use the
 chain's input, target and augmentation dtypes when selecting the schema.
-Fixed fold indices are stored in the manifest and count toward its size limit.
-The schema supports the built-in `ChainCV` type. A custom `ChainSplitter`
+`ClassifierChainSchema` stores class vectors in learned link order. It keeps
+the configured `chain_method` string or preference list separately from the
+resolved `chain_method_` used by the fitted links. Fixed fold indices are
+stored in the manifest and count toward its size limit.
+The schemas support the built-in `ChainCV` type. A custom `ChainSplitter`
 stored on the chain requires a separate schema. A per-fit provider or borrowed
 random stream is fit input, and its learned effects are saved in the links
 and order.
@@ -123,8 +126,10 @@ After building `tests/multioutput/test_serialization.mojo`, run
 weighted DummyRegressor predictions and weighted DummyClassifier predictions,
 classes, scores, and probabilities with the pinned scikit-learn fixture.
 The independent estimators exercise Float32 and Float64 features. The
-regressor-chain fixture checks exact predictions, score and learned order
-with Float32 input, Float64 augmentation and seeded KFold.
+chain fixtures check exact predictions, scores and learned orders with Float32
+input and Float64 augmentation. The regressor uses seeded KFold. The classifier
+uses integer CV and checks class order and probabilities after changing the
+configured chain method.
 
 ## Capability contracts
 

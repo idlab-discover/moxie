@@ -88,6 +88,19 @@ def oracle(named=False, persistence=False):
             *np.asarray(chain.order_).tolist(), *chain.predict(features)[0].tolist(),
             chain.score(features, y),
         ]
+        features = np.arange(6, dtype=np.float32).reshape(-1, 1)
+        targets = np.array([[0, 0]] * 2 + [[0, 1]] * 2 + [[1, 1]] * 2)
+        chain = module.ClassifierChain(
+            DummyClassifier(), order=[1, 0], random_state=17, cv=2,
+            chain_method=['decision_function', 'predict_proba'],
+        ).fit(features, targets)
+        chain.set_params(estimator__strategy='most_frequent', chain_method='predict', order=None, cv=None)
+        expected['classifier-chain'] = [
+            *np.asarray(chain.order_).tolist(),
+            *(label for classes in chain.classes_ for label in classes.tolist()),
+            *chain.predict(features)[0].tolist(), *chain.predict_proba(features)[0].tolist(),
+            chain.score(features, targets),
+        ]
         print(json.dumps(expected))
         return
     expected = {}

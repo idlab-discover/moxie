@@ -8,9 +8,11 @@ from moxie.compose import ColumnTable
 from moxie.dummy import DummyClassifier, DummyRegressor, Label
 from moxie.dummy_serialization import DummyClassifierSchema, DummyRegressorSchema
 from moxie.model_selection import KFold, StratifiedKFold
-from moxie.multioutput import ChainCV, ChainFolds, MultiOutputClassifier, MultiOutputRegressor, RegressorChain
+from moxie.multioutput import (
+    ChainCV, ChainFolds, ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
+)
 from moxie.multioutput_serialization import (
-    MultiOutputClassifierSchema, MultiOutputRegressorSchema, RegressorChainSchema,
+    ClassifierChainSchema, MultiOutputClassifierSchema, MultiOutputRegressorSchema, RegressorChainSchema,
 )
 from moxie.serialization import BinaryReader, load_model, save_model
 
@@ -395,6 +397,141 @@ def regressor_chain_round_trip() raises:
     assert_true(default_model.cv.isa[type_of(None)]())
 
 
+def classifier_chain_round_trip() raises:
+    comptime Component = DummyClassifier[]
+    comptime Schema = ClassifierChainSchema[
+        Component, DummyClassifierSchema[], DType.float32, DType.int64, DType.float64,
+    ]
+    var path = "builds/tests/multioutput/classifier-chain.moxie"
+    var x = nm.zeros[DType.float32](Shape(6, 1))
+    var y = nm.zeros[DType.int64](Shape(6, 2))
+    for row in range(6):
+        x[Item(row, 0)] = Float32(row)
+        y[Item(row, 0)] = 0 if row < 4 else 1
+        y[Item(row, 1)] = 0 if row < 2 else 1
+
+    var model = Schema.Model(
+        Component(), order=List[Int]([1, 0]), random_state=17, cv=2,
+        chain_method=List[String](["decision_function", "predict_proba"]),
+    )
+    save_model[Schema](model, path)
+    var fresh = load_model[Schema](path)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.cv[Int], 2)
+    assert_equal(fresh.random_state.or_else(-1), 17)
+    assert_equal(fresh.chain_method_, "predict")
+    assert_equal(len(fresh.classes_), 0)
+    assert_equal(len(fresh.chain_method[List[String]]), 2)
+    assert_equal(fresh.chain_method[List[String]][0], "decision_function")
+    assert_equal(fresh.chain_method[List[String]][1], "predict_proba")
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.predict(x)
+
+    var table = ColumnTable(x, ["time"])
+    _ = fresh.fit(table, y)
+    assert_equal(fresh.chain_method_, "predict_proba")
+    fresh.estimator = Component(strategy="most_frequent")
+    fresh.chain_method = String("predict")
+    fresh.order = None
+    fresh.cv = ChainCV(None)
+    save_model[Schema](fresh, path)
+    var restored = load_model[Schema](path)
+    assert_true(restored.__sklearn_is_fitted__())
+    assert_equal(restored.n_features_in_.or_else(0), 1)
+    assert_equal(restored.feature_names_in_.value()[0], "time")
+    assert_false(Bool(restored.order))
+    assert_equal(restored.order_[0], 1)
+    assert_equal(restored.order_[1], 0)
+    assert_equal(restored.chain_method[String], "predict")
+    assert_equal(restored.chain_method_, "predict_proba")
+    assert_equal(restored.estimator.strategy, "most_frequent")
+    assert_true(restored.cv.isa[type_of(None)]())
+    assert_equal(len(restored.estimators_), 2)
+    assert_equal(len(restored.classes_), 2)
+    var actual = restored.predict(table)
+    var expected = fresh.predict(table)
+    var probabilities = restored.predict_proba(table)
+    var expected_probabilities = fresh.predict_proba(table)
+    assert_equal(actual.shape[0], 6)
+    assert_equal(actual.shape[1], 2)
+    for link in range(2):
+        assert_equal(restored.estimators_[link].strategy, "prior")
+        assert_equal(restored.classes_[link].shape[0], 2)
+        for label_idx in range(2):
+            assert_equal(restored.classes_[link].item(label_idx), fresh.classes_[link].item(label_idx))
+        for row in range(6):
+            assert_equal(actual.item(row, link), expected.item(row, link))
+            assert_equal(probabilities.item(row, link), expected_probabilities.item(row, link))
+    assert_equal(restored.score(table, y), fresh.score(table, y))
+    with assert_raises():
+        _ = restored.predict(ColumnTable(x, ["other"]))
+    var cloned = clone(restored)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(cloned.chain_method[String], "predict")
+    assert_equal(cloned.estimator.strategy, "most_frequent")
+
+    print(
+        "PARITY classifier-chain", restored.order_[0], restored.order_[1],
+        restored.classes_[0].item(0), restored.classes_[0].item(1),
+        restored.classes_[1].item(0), restored.classes_[1].item(1),
+        actual.item(0, 0), actual.item(0, 1), probabilities.item(0, 0),
+        probabilities.item(0, 1), restored.score(table, y),
+    )
+
+    var archive = Schema.encode(restored)
+    var invalid_method = archive.copy()
+    var reader = BinaryReader(Span(archive.manifest))
+    _ = reader.string()  # feature dtype
+    _ = reader.string()  # label dtype
+    assert_false(reader.boolean())  # n_jobs
+    assert_equal(reader.integer(), 1)
+    assert_true(reader.boolean())
+    assert_equal(reader.string(), "time")
+    assert_equal(reader.uint(), 2)
+    _ = reader.string()  # augmentation dtype
+    assert_false(reader.boolean())  # configured order
+    assert_true(reader.boolean())
+    assert_equal(reader.integer(), 17)
+    assert_false(reader.boolean())  # random_order
+    assert_false(reader.boolean())  # verbose
+    assert_false(reader.boolean())  # configured method is a string
+    assert_equal(reader.string(), "predict")
+    assert_equal(reader.uint(), 0)  # no CV
+    assert_equal(reader.uint(), 2)  # learned order
+    assert_equal(reader.integer(), 1)
+    assert_equal(reader.integer(), 0)
+    var saved_method = reader.string()
+    assert_equal(saved_method, "predict_proba")
+    invalid_method.manifest[reader.position - saved_method.byte_length()] = 120  # 'x'
+    with assert_raises(contains="invalid learned classifier chain method"):
+        _ = Schema.decode(invalid_method)
+    restored.classes_.clear()
+    with assert_raises(contains="expected one class vector per classifier chain link"):
+        _ = Schema.encode(restored)
+    _ = restored.fit(x, y)
+    assert_equal(restored.chain_method_, "predict")
+    assert_equal(restored.order_[0], 0)
+    assert_equal(restored.estimators_[0].strategy, "most_frequent")
+    assert_false(Bool(restored.feature_names_in_))
+
+
+def wide_chain_labels() raises:
+    comptime Schema = ClassifierChainSchema[DummyClassifier[], DummyClassifierSchema[]]
+    var model = ClassifierChain(DummyClassifier(), order=List[Int]([1, 0]))
+    var x = nm.zeros[DType.float64](Shape(2, 1))
+    var y = nm.zeros[DType.int64](Shape(2, 2))
+    y[Item(0, 0)] = 9007199254740992
+    y[Item(1, 0)] = 9007199254740993
+    y[Item(0, 1)] = -5
+    y[Item(1, 1)] = -4
+    _ = model.fit(x, y)
+    var restored = Schema.decode(Schema.encode(model))
+    assert_equal(restored.classes_[0].item(0), -5)
+    assert_equal(restored.classes_[0].item(1), -4)
+    assert_equal(restored.classes_[1].item(0), 9007199254740992)
+    assert_equal(restored.classes_[1].item(1), 9007199254740993)
+
+
 def main() raises:
     round_trip[DType.float64]()
     round_trip[DType.float32]()
@@ -405,3 +542,6 @@ def main() raises:
     print("PASS: multioutput classifier fitted and unfitted model files")
     regressor_chain_round_trip()
     print("PASS: regressor chain fitted and unfitted model files")
+    classifier_chain_round_trip()
+    wide_chain_labels()
+    print("PASS: classifier chain fitted and unfitted model files")

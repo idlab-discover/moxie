@@ -14,13 +14,13 @@ import subprocess
 import warnings
 import sys
 import hashlib
+from unittest.mock import patch
 
 import numpy as np
 import scipy
 from scipy.optimize import isotonic_regression as scipy_isotonic
 import sklearn
 from sklearn.exceptions import UnsetMetadataPassedError
-from sklearn.model_selection import GridSearchCV, cross_val_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -31,6 +31,9 @@ REFERENCE_SOURCES = (
     "sklearn/isotonic.py",
     "sklearn/_isotonic.pyx",
     "sklearn/metrics/_regression.py",
+    "sklearn/model_selection/_search.py",
+    "sklearn/model_selection/_validation.py",
+    "sklearn/utils/_array_api.py",
     "sklearn/utils/_metadata_requests.py",
     "sklearn/utils/_set_output.py",
     "sklearn/utils/_tags.py",
@@ -78,11 +81,33 @@ def encode(value):
     return ",".join(repr(float(x)) for x in value) or "-"
 
 
+def load_model_selection(checkout):
+    def load(package, name):
+        spec = importlib.util.spec_from_file_location(
+            f"sklearn.{package}._moxie_reference{name}",
+            checkout / f"sklearn/{package}/{name}.py",
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    # Initialize the support wheel before temporarily replacing its array helpers.
+    importlib.import_module("sklearn.model_selection")
+    # The validation source uses the checkout's array_device spelling.
+    array_api = load("utils", "_array_api")
+    with patch.dict(sys.modules, {"sklearn.utils._array_api": array_api}):
+        validation = load("model_selection", "_validation")
+    with patch.dict(sys.modules, {"sklearn.model_selection._validation": validation}):
+        search = load("model_selection", "_search")
+    return validation.cross_val_score, search.GridSearchCV
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sklearn-checkout", type=Path, default=ROOT.parent / "scikit-learn")
     args = parser.parse_args()
     reference = load_reference(args.sklearn_checkout.resolve())
+    cross_val_score, GridSearchCV = load_model_selection(args.sklearn_checkout.resolve())
     regression_source = args.sklearn_checkout / "sklearn/metrics/_regression.py"
     spec = importlib.util.spec_from_file_location(
         "sklearn.metrics._moxie_reference_regression", regression_source
@@ -127,6 +152,26 @@ def main():
                     with np.testing.assert_raises_regex(ValueError, "inconsistent numbers of samples"):
                         search.fit(x, x, **metadata)
         print(f"PASS: pinned isotonic rejects misaligned CV and search weights ({dtype.__name__})")
+
+    def model_selection_routes_aliases():
+        x = np.arange(10, dtype=dtype)
+        y = np.asarray([0, 2, 1, 4, 3, 6, 5, 8, 7, 9], dtype=dtype)
+        fit_weights = np.asarray([1, 2, 5, 3, 1, 4, 2, 4, 8, 6], dtype=dtype)
+        score_weights = np.asarray([5, 1, 9, 3, 6, 13, 8, 2, 4, 19], dtype=dtype)
+        for score_alias in ("scoring", "training"):
+            model = reference.IsotonicRegression(out_of_bounds="clip")
+            metadata = {"training": fit_weights}
+            if score_alias != "training":
+                metadata[score_alias] = score_weights
+            with sklearn.config_context(enable_metadata_routing=True):
+                model.set_fit_request(sample_weight="training")
+                model.set_score_request(sample_weight=score_alias)
+                scores = cross_val_score(model, x, y, params=metadata, error_score="raise")
+                search = GridSearchCV(model, {"y_max": [4.0, 8.0]}, error_score="raise")
+                search.fit(x, y, **metadata)
+            add("model_selection_aliases", x, y, fit_weights, metadata[score_alias],
+                score_alias, scores, search.cv_results_["mean_test_score"],
+                str(search.best_index_), search.predict(x))
 
     def routing_requests():
         source = args.sklearn_checkout / "sklearn/utils/_metadata_requests.py"
@@ -526,6 +571,7 @@ def main():
     serialized_requests()
     estimator_tags()
     model_selection_rejects_misaligned_weights()
+    model_selection_routes_aliases()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for i in range(240):
@@ -601,6 +647,7 @@ def main():
     serialized_requests()
     estimator_tags()
     model_selection_rejects_misaligned_weights()
+    model_selection_routes_aliases()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for i in range(150):

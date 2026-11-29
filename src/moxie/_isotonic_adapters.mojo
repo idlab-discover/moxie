@@ -17,6 +17,14 @@ from numojo import NDArray
 comptime IsotonicSearchValue = Variant[Float64, Bool, String, NoneType]
 
 
+@fieldwise_init
+struct IsotonicRoutedMetadata[Weight: Copyable & Deinitable](Movable):
+    """Resolved weights for the model-selection fit and score arguments."""
+
+    var fit: Optional[Self.Weight]
+    var score: Optional[Self.Weight]
+
+
 struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
     SearchScorer
 ):
@@ -64,6 +72,29 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
 
     def __init__(out self):
         pass
+
+    def route_metadata(
+        self, estimator: Self.Scorer.Estimator, metadata: Dict[String, Self.Scorer.Target]
+    ) raises -> IsotonicRoutedMetadata[Self.Scorer.Target]:
+        """Resolve named weights before evaluating any folds."""
+        var requests = estimator.get_metadata_routing()
+        var fit_name = requests.fit.requested_name()
+        var score_name = requests.score.requested_name()
+        var rejects_standard_name = (
+            requests.fit.value().isa[NoneType]()
+            or requests.score.value().isa[NoneType]()
+        )
+        for key in metadata.keys():
+            if (
+                (fit_name and key == fit_name.value())
+                or (score_name and key == score_name.value())
+                or (rejects_standard_name and key == "sample_weight")
+            ):
+                continue
+            raise Error("TypeError: unexpected metadata " + key)
+        return IsotonicRoutedMetadata(
+            requests.fit.route(metadata), requests.score.route(metadata),
+        )
 
     def n_samples(self, X: Self.Scorer.Input, y: Self.Scorer.Target) raises -> Int:
         var n: Int

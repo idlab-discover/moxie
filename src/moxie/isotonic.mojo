@@ -18,7 +18,12 @@ from moxie.base import (
     WeightedSupervisedEstimator,
 )
 from moxie.compose._table import ColumnTable
-from moxie._isotonic_adapters import IsotonicCVAdapter, IsotonicScorer, IsotonicSearchValue
+from moxie._isotonic_adapters import (
+    IsotonicCVAdapter,
+    IsotonicRoutedMetadata,
+    IsotonicScorer,
+    IsotonicSearchValue,
+)
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,

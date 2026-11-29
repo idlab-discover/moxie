@@ -15,11 +15,14 @@ from moxie.metadata_routing import (
 )
 from std.math import isfinite, isnan
 from moxie.isotonic import (
+    IsotonicCVAdapter,
     IsotonicRegression,
+    IsotonicSearchValue,
     Increasing,
     isotonic_regression,
     check_increasing,
 )
+from moxie.model_selection import GridSearchCV, cross_val_score
 
 
 def vector[dtype: DType](text: String) raises -> List[Scalar[dtype]]:
@@ -160,6 +163,40 @@ def run_cases[dtype: DType]() raises:
         var context = kind + " case " + String(count)
         if kind == "routing":
             check_routing[dtype](String(fields[1]), String(fields[2]), String(fields[3]), String(fields[4]))
+        elif kind == "model_selection_aliases":
+            comptime Adapter = IsotonicCVAdapter[dtype]
+            var x = vector[dtype](String(fields[1]))
+            var y = vector[dtype](String(fields[2]))
+            var X = array(x, [len(x), 1])
+            var target = array(y, [len(y)])
+            var fit_weights = vector[dtype](String(fields[3]))
+            var score_weights = vector[dtype](String(fields[4]))
+            var score_alias = String(fields[5])
+            var metadata = Dict[String, NDArray[dtype]]()
+            metadata["training"] = array(fit_weights, [len(fit_weights)])
+            if score_alias != "training":
+                metadata[score_alias] = array(score_weights, [len(score_weights)])
+            var model = IsotonicRegression[dtype](out_of_bounds="clip")
+            _ = model.set_fit_request(sample_weight="training").set_score_request(
+                sample_weight=score_alias,
+            )
+            var adapter = Adapter()
+            var routed = adapter.route_metadata(model, metadata)
+            var scores = cross_val_score[Adapter](
+                model, X, target, adapter, fit_metadata=routed.fit, score_metadata=routed.score,
+            )
+            comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
+            compare(scores.tolist(), vector[DType.float64](String(fields[6])),
+                    context + " folds", tolerance)
+            var grid = Dict[String, List[IsotonicSearchValue]]()
+            grid["y_max"] = [IsotonicSearchValue(4.0), IsotonicSearchValue(8.0)]
+            var search = GridSearchCV[Adapter](model, grid, adapter)
+            _ = search.fit(X, target, routed.fit, routed.score)
+            var results = search.cv_results_()
+            compare(results.mean_test_score.tolist(), vector[DType.float64](String(fields[7])),
+                    context + " candidate scores", tolerance)
+            assert_equal(String(search.best_index_()), String(fields[8]))
+            compare(search.predict(X).tolist(), vector[dtype](String(fields[9])), context + " refit")
         elif kind == "tags":
             var model = IsotonicRegression[dtype]()
             if fields[1] == "true":

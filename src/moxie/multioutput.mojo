@@ -3,6 +3,7 @@
 from numax.core.libm import log
 import numojo as nm
 from numojo import NDArray, Shape
+from std.collections import Set
 from std.math import isfinite, floor, nan
 from std.time import perf_counter_ns
 from std.utils import Variant
@@ -16,6 +17,7 @@ from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     ClassesRequest, PartialFitClassesRequestProvider,
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider,
+    FitWeightRouter,
     PartialFitMetadataRequestProvider, SampleWeightRequest,
 )
 from moxie._multioutput_contracts import MultiOutputClassifierAPI, MultiOutputRegressorAPI, MultiOutputProbability
@@ -263,6 +265,29 @@ def _fit_weight_request[E: BaseEstimator](estimator: E) -> SampleWeightRequest:
         return estimator.get_metadata_routing()
     else:
         return SampleWeightRequest()
+
+
+comptime _RoutesNestedFitWeights[E: SupervisedEstimator] = (
+    E.FitMetadataWeight == NDArray[DType.float64] if conforms_to(E, FitWeightRouter) else False
+)
+
+
+def _validate_nested_fit_weights(
+    requests: List[SampleWeightRequest], metadata: Dict[String, NDArray[DType.float64]],
+) raises:
+    var used = Set[String]()
+    var unset = False
+    for request in requests:
+        var name = request.requested_name()
+        if name and name.value() in metadata:
+            used.add(name.value())
+        elif "sample_weight" in metadata and request.value().isa[NoneType]():
+            used.add("sample_weight")
+            unset = True
+    if len(used) != len(metadata):
+        raise Error("ValueError: unexpected fit metadata for multioutput estimator")
+    if unset:
+        raise Error("UnsetMetadataPassedError: sample_weight was not requested")
 
 
 def _route_fit_weights[E: BaseEstimator](
@@ -648,6 +673,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
+    FitWeightRouter where conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E],
     IncrementalRegressor where conforms_to(E, IncrementalRegressor),
     WeightedIncrementalRegressor where conforms_to(E, WeightedIncrementalRegressor),
     PartialFitMetadataRequestProvider where conforms_to(
@@ -658,6 +684,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     comptime Target = NDArray[Self.label]
     comptime Prediction = Self.Target
     comptime SampleWeight = NDArray[DType.float64]
+    comptime FitMetadataWeight = Self.SampleWeight
     comptime PartialFitWeight = Self.SampleWeight
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
@@ -691,6 +718,18 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     ):
         """Expose the configured component's update-weight request to a parent."""
         return self.estimator.get_partial_fit_request()
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(
+        Self.E, FitWeightRouter
+    ) and _RoutesNestedFitWeights[Self.E]:
+        """Expose the configured component's fit requests before or after fit."""
+        return self.estimator.get_fit_weight_requests()
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+        """Forward a parent's validated fit metadata to each output component."""
+        self._fit(X, y, None, metadata)
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.estimator.get_params(deep), self.n_jobs)
@@ -765,8 +804,13 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
-        var weights = _route_fit_weights(self.estimator, metadata)
-        self._fit(X, y, weights^)
+        comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+            if len(metadata):
+                _validate_nested_fit_weights(self.get_fit_weight_requests(), metadata)
+            self.fit_with_routed_weights(X, y, metadata)
+        else:
+            var weights = _route_fit_weights(self.estimator, metadata)
+            self._fit(X, y, weights^)
         return self
 
     def fit[
@@ -781,16 +825,26 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         self.feature_names_in_ = names^
         return self
 
-    def _fit(mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight]) raises:
+    def _fit(
+        mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        metadata: Dict[String, Self.FitMetadataWeight] = {},
+    ) raises:
         _features(X)
         validate_targets(y, X.shape[0])
         _finite(y)
         var workers = output_workers(self.n_jobs, y.shape[1])
         var models = clone_outputs(self.estimator, y.shape[1])
 
-        def fit_one(mut model: Self.E, j: Int) raises {X, y, sample_weight}:
+        def fit_one(mut model: Self.E, j: Int) raises {X, y, sample_weight, metadata}:
             var target = target_column(y, j)
             ref input = X
+            comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+                if len(metadata):
+                    model.fit_with_routed_weights(
+                        rebind[Self.E.Input](input), rebind[Self.E.Target](target),
+                        rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
+                    )
+                    return
             if sample_weight:
                 comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
                     comptime if Self.E.SampleWeight == NDArray[DType.float32]:

@@ -171,6 +171,16 @@ contract for incremental weights through
 component supports weighted updates and exposes a request.
 The parent supplies classifier class declarations as a separate typed argument.
 
+When a `MultiOutputRegressor` component implements `FitWeightRouter` with
+Float64 NDArray weights, the wrapper also accepts multiple fit aliases in
+the same `metadata=` dictionary. For example, a component Pipeline with two
+scalers can request `"scale_weights"` and `"center_weights"` separately. Every
+output clone receives the same sample-aligned metadata. Dense arrays and
+`ColumnTable` inputs support this call. A parent Pipeline can discover the
+nested requests and supply its own fit weights alongside the component's
+aliases. Use `metadata=` for these routes. The direct `sample_weight=` overload
+still follows the component's direct weighted-fit capability.
+
 Chain constructors accept `order=None`, `random_state=None`,
 `random_order=False`, `verbose=False`, and `cv=None`. `ClassifierChain` also
 accepts a `chain_method` string, defaulting to `"predict"`, or a preference

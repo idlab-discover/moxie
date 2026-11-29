@@ -119,6 +119,26 @@ per-fold scores, ranks, best parameters, and predictions from the refitted model
 Pipeline cross-validation and grid search use weighted balanced accuracy with
 distinct fit and score weights.
 
+For a precomputed kernel, use `PrecomputedSVCSearch()` from the same example
+module with `SVC(kernel="precomputed")`. Pass the square training Gram matrix
+to CV or search. The adapter selects training columns in fold index order
+for both the square training blocks and the rectangular test blocks. Labels
+and weights are selected by row. Refitting uses the full Gram matrix and fit
+weights, and subsequent queries need one column per original training sample.
+The adapter's explicit type selects pairwise slicing in Mojo. It supports the
+same default stratified folds, estimator scoring, and `C` and `gamma`
+candidate keys as the ordinary SVC adapter. As in sklearn, `gamma` does not
+affect a precomputed kernel.
+
+Build `test_svc_pairwise_search.mojo` with the locked toolchain and the same
+include paths as `test_linear_composition.mojo`, then run
+`python families/svm/tests/svc_pairwise_search_parity.py` with pinned
+scikit-learn on the Python import path. The comparison uses nonascending
+training indices and separate fit and score weights. Weighted scores allow
+`atol=1e-15` for floating-point arithmetic. Candidate ranks, selected
+parameters, and refit labels compare exactly. Refit margins allow
+`rtol=2e-6` and `atol=2e-7` for solver stopping and reduction order.
+
 ## Routed fit weights in multioutput models
 
 `MultiOutputClassifier` and `MultiOutputRegressor` use the generic SVM fit

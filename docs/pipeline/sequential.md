@@ -682,10 +682,13 @@ var labeled_query = pipe.transform_table(X_query, metadata={"scaler_copy": False
 var predictions_with_metadata = pipe.predict(X_query, metadata={"scaler_copy": False})
 ```
 
-For `transform` and `transform_table`, the final step can itself be a supervised
-projection pipeline. Pass all copy keys to the outermost call. Distinct aliases
-allow different values for each prefix, and a shared key reaches every prefix
-that requests it. The pipeline validates all keys before applying any transform.
+For `transform`, either step can be a nested pipeline, and a final estimator
+that implements `TransformCopyRequestProvider` can request its own copy flag.
+For `transform_table`, the final step can itself be a supervised projection
+pipeline, with requests on its prefixes. Pass all copy keys to the outermost
+call. Distinct aliases allow different flags, and a shared key reaches every
+step that requests it. The pipeline validates all keys before applying any
+transform.
 
 ```mojo
 var nested = make_pipeline(
@@ -748,6 +751,22 @@ two pipelines for more steps. It shares the predictive pipeline's typed
 parameter records, clone semantics and feature-name forwarding. The fitted
 query follows the final step. `fit` fits that step and `fit_transform`
 also returns its result.
+
+Use `transform(X, metadata=...)` to route a `Dict[String, Bool]` to forward
+transforms that implement `TransformCopyRequestProvider`. Requests can come
+from either step, including steps inside nested pipelines.
+
+```mojo
+_ = numeric.estimator.set_transform_request(copy="scale_copy")
+var query = numeric.transform(X_query, metadata={"scale_copy": False})
+```
+
+Distinct aliases pass separate flags, and a shared key reaches all requesting
+steps. The pipeline checks fitted state and validates all keys before applying
+transforms in forward order. An empty dictionary uses the ordinary transform.
+An unexpected key raises `TypeError`. Supplying the standard `copy` key
+with an unset request raises `UnsetMetadataPassedError`. StandardScaler's
+borrowed-input transform returns an owned array for either copy flag.
 
 When both children implement `InverseTransformer`, the pipeline exposes
 `inverse_transform` through that same trait. It applies the last child's

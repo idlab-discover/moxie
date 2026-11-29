@@ -37,10 +37,11 @@ and otherwise packs rows into a contiguous Float64 buffer. It returns an owned
 NaN and infinite feature rows raise at this kernel boundary. The [estimator](api.md) handles filtering and remapping around this call.
 
 - `brute` computes pairwise distances on demand. Both the core distances and
-  pair distances use the same alpha scaling. The diagonal contributes zero
-  to each row's neighborhood. Cosine and weighted correlation with explicit
-  `n_jobs > 1` use the computed self-distance. The Prim traversal uses the
-  precomputed brute path's edge convention.
+  pair distances use the same alpha scaling. By default the diagonal contributes
+  zero to each row's neighborhood. Cosine, weighted correlation and weighted
+  Boolean metrics use the computed self-distance when the effective job count
+  exceeds one. The Prim traversal uses the precomputed brute path's edge
+  convention.
 - `kd_tree` and `ball_tree` query explicit training rows through
   `NearestNeighbors.kneighbors`, so the queries include the sample itself.
   Core distances stay in the original metric and Prim scales the pair
@@ -80,7 +81,8 @@ NuMojo's vector `dot` does not reduce to a scalar. The scalar loops handle
 runtime feature counts without allocating centered rows for each pair.
 
 Callable feature distances use the same bounded-memory brute core-distance
-and Prim scans, with the distance callback called on sorted row indices.
+and Prim scans. The callback receives ordered pairs when the effective job
+count exceeds one and sorted row indices otherwise.
 Kernel ridge's `pairwise_callable` would materialize an n-by-n matrix and
 reject positive infinity, which HDBSCAN treats as a missing edge. Reusing the
 row and Prim scans keeps distance scratch linear in sample count. The

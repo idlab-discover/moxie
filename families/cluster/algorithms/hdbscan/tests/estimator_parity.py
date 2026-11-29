@@ -3,10 +3,12 @@
 import hashlib
 import itertools
 import json
+import os
 import subprocess
 import warnings
 
 import numpy as np
+from joblib import effective_n_jobs
 from scipy.spatial.distance import cdist
 
 from hierarchy_parity import BUILD, REFERENCE, REVISION, SOURCE, pinned_linkage_oracles
@@ -235,8 +237,14 @@ def main():
         "allow_single_cluster": True, "cluster_selection_epsilon": 1.1,
         "store_centers": "both",
     }))
+    visible_cpus = os.process_cpu_count() or 1
+    callable_jobs = [1, 2, -visible_cpus]
+    # The native runtime uses visible CPUs. Joblib can additionally cap the
+    # count through its own environment or container configuration.
+    if visible_cpus > 1 and effective_n_jobs(-1) == visible_cpus:
+        callable_jobs.append(1 - visible_cpus)  # Resolves to two workers.
     for backend, method, sample_count, jobs in itertools.product(
-        ("auto", "brute"), ("eom", "leaf"), (1, 4), (1, 2)
+        ("auto", "brute"), ("eom", "leaf"), (1, 4), callable_jobs,
     ):
         cases.append(("callable", groups, {
             "metric": _distance, "algorithm": backend, "cluster_selection_method": method,

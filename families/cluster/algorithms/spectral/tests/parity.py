@@ -311,6 +311,42 @@ def compare_borrowed_streams(reference):
     return records
 
 
+def compare_callback_streams(reference):
+    records = []
+    for dtype, assignment, solver in itertools.product(
+        (np.float32, np.float64), ASSIGNMENTS, ("dense", None),
+    ):
+        x = np.array([[0], [0.125], [0.25], [3], [3.25], [3.5]], dtype=dtype)
+        seed = 29
+        rng = np.random.RandomState(seed)
+
+        def random_affinity(a, b):
+            return (1 + 0.01 * rng.random_sample()) / (1 + abs(a[0] - b[0]))
+
+        options = {"assign_labels": assignment, "n_clusters": 2, "n_init": 2}
+        model = reference.SpectralClustering(
+            affinity=random_affinity, random_state=rng,
+            eigen_solver="lobpcg" if solver == "dense" else solver, **options,
+        )
+        result = native(
+            x, eigen_solver=solver, random_state=seed, operation="callback_stream",
+            layout="strided", **options,
+        )
+        assert result.returncode == 0 and not result.stderr, result
+        lines = iter(result.stdout.splitlines())
+        for _ in range(2):
+            expected = model.fit_predict(x)
+            assert int(next(lines)) == rng.randint(2**32, dtype=np.uint32)
+            affinity = np.array([float(next(lines)) for _ in range(len(x) ** 2)])
+            np.testing.assert_allclose(
+                affinity.reshape(len(x), len(x)), model.affinity_matrix_, rtol=2e-15, atol=0,
+            )
+            assert_partition(np.array([int(next(lines)) for _ in x]), expected)
+        assert next(lines, None) is None
+        records.append((str(x.dtype), assignment, solver))
+    return records
+
+
 def main():
     reference, hashes = oracle()
     records = []
@@ -341,17 +377,20 @@ def main():
             ))
             functions += compare_function
     borrowed_streams = compare_borrowed_streams(reference)
+    callback_streams = compare_callback_streams(reference)
     rejected = rejections(reference)
     (FAMILY / "builds/spectral-parity.json").write_text(json.dumps({
         "revision": REVISION, "sources": hashes, "numpy": np.__version__,
         "scipy": scipy.__version__, "sklearn_support": sklearn.__version__,
         "estimator_cases": records, "function_cases": functions, "rejections": rejected,
         "borrowed_stream_cases": borrowed_streams,
+        "callback_stream_cases": callback_streams,
         "embedding_oracle": "Pinned sklearn ARPACK and dense LAPACK, independent SciPy LAPACK on native dense moons and kernel fixtures",
         "threads": 1, "flags": ["-O3", "--fp-mode=contract=off"],
     }, indent=2) + "\n")
     print(f"PASS: {len(records)} estimator fits, {functions} function comparisons and {rejected} rejections")
     print(f"PASS: {2 * len(borrowed_streams)} borrowed-stream fits and next-word comparisons")
+    print(f"PASS: {2 * len(callback_streams)} callback-stream fits, affinities and next-word comparisons")
 
 
 if __name__ == "__main__":

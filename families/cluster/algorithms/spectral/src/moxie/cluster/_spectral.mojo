@@ -98,7 +98,7 @@ struct SpectralClusteringParams(Copyable, Movable):
         self.affinity_function = affinity_function
         self.affinity_kernel = affinity_kernel
 
-    def _validate(self) raises -> Bool:
+    def _validate(self, seed: Optional[Int]) raises -> Bool:
         if self.n_clusters < 1 or self.n_components.or_else(1) < 1:
             raise Error("ValueError: n_clusters and n_components must be positive")
         if self.n_init < 1 or self.n_neighbors < 1:
@@ -123,7 +123,7 @@ struct SpectralClusteringParams(Copyable, Movable):
             if self.affinity_function or self.affinity_kernel:
                 raise Error("ValueError: affinity callbacks require affinity='callable'")
             validate_kernel(self.affinity)
-        return _validate_solver(self.eigen_solver, self.eigen_tol, self.random_state)
+        return _validate_solver(self.eigen_solver, self.eigen_tol, seed)
 
 
 struct SpectralClustering[dtype: DType = DType.float64](
@@ -240,20 +240,28 @@ struct SpectralClustering[dtype: DType = DType.float64](
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        var arpack = self.params._validate()
-        with check_random_state(self.params.random_state) as rng:
-            self._fit(X, arpack, rng[])
+        var seed = self.params.random_state
+        var arpack = self.params._validate(seed)
+        var warnings = List[FitWarning]()
+        # A callable affinity can use the process stream before the solver leases it.
+        var affinity = self._build_affinity(X, warnings)
+        with check_random_state(seed) as rng:
+            self._fit_affinity(affinity^, X.shape[1], arpack, rng[], warnings^)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
         *, mut random_state: RandomState,
     ) raises -> ref[self] Self:
-        var arpack = self.params._validate()
-        self._fit(X, arpack, random_state)
+        var arpack = self.params._validate(None)
+        var warnings = List[FitWarning]()
+        var affinity = self._build_affinity(X, warnings)
+        self._fit_affinity(affinity^, X.shape[1], arpack, random_state, warnings^)
         return self
 
-    def _fit(mut self, X: Self.Input, arpack: Bool, mut rng: RandomState) raises:
+    def _build_affinity(
+        self, X: Self.Input, mut warnings: List[FitWarning],
+    ) raises -> NDArray[DType.float64]:
         validate_matrix(X)
         if X.shape[0] < 2:
             raise Error("ValueError: SpectralClustering requires at least two samples")
@@ -261,7 +269,6 @@ struct SpectralClustering[dtype: DType = DType.float64](
         ref params = self.params
         if params.assign_labels == "kmeans" and params.n_clusters > X.shape[0]:
             raise Error("ValueError: n_clusters exceeds the number of samples")
-        var warnings = List[FitWarning]()
         var input: NDArray[DType.float64]
         comptime if Self.dtype == DType.float64:
             var contiguous = X.contiguous()
@@ -299,7 +306,13 @@ struct SpectralClustering[dtype: DType = DType.float64](
                     input, input, params.affinity, params.gamma,
                     degree=params.degree, coef0=params.coef0, same_data=True,
                 )
+        return affinity^
 
+    def _fit_affinity(
+        mut self, var affinity: NDArray[DType.float64], n_features: Int,
+        arpack: Bool, mut rng: RandomState, var warnings: List[FitWarning],
+    ) raises:
+        ref params = self.params
         var coordinates = _spectral_coordinates(
             affinity, params.n_components.or_else(params.n_clusters), True, False,
             arpack, rng, warnings,
@@ -320,7 +333,7 @@ struct SpectralClustering[dtype: DType = DType.float64](
 
         self.labels_ = labels^
         self.affinity_matrix_ = affinity^
-        self.n_features_in_ = X.shape[1]
+        self.n_features_in_ = n_features
         self.fit_warnings = warnings^
 
     def fit_predict(
@@ -328,7 +341,6 @@ struct SpectralClustering[dtype: DType = DType.float64](
     ) raises -> Self.Labels:
         _ = self.fit(X, y)
         return self.labels_.copy()
-
 
     def fit_predict(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

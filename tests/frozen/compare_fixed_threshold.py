@@ -106,6 +106,10 @@ def expected(FixedThresholdClassifier, GaussianNB, LinearSVC):
         yield "gaussian-classes", dtype, model.classes_
         yield "gaussian-weighted-fit", dtype, model.predict(test)
         yield "gaussian-weighted-score", dtype, model.score(test, truth, sample_weight=score_weights)
+        with config_context(enable_metadata_routing=True):
+            estimator.set_fit_request(sample_weight="training_weight")
+            model.fit(X, y, training_weight=fit_weights)
+        yield "gaussian-routed-fit", dtype, model.predict(test)
         model.set_params(pos_label="ant", threshold=0.8)
         yield "gaussian-first-probability", dtype, model.predict(test)
         model.fit(X, y[::-1])

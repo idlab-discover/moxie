@@ -8,6 +8,7 @@ from moxie.base import (
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
 from moxie.linear_model import LogisticRegression
+from moxie.metadata_routing import FitWeightRouter
 from moxie.model_selection import FixedThresholdClassifier
 from moxie.naive_bayes import GaussianNB, StringDomain
 from moxie.svm import LinearSVC
@@ -198,6 +199,7 @@ def gaussian_string_target_cases[dtype: DType]() raises:
     var score_weights: List[Float64] = [1.0, 1.0, 5.0, 2.0, 1.0]
     var model = FixedThresholdClassifier(GaussianNB[StringDomain, dtype]())
     comptime assert conforms_to(type_of(model), WeightedSupervisedEstimator)
+    comptime assert conforms_to(type_of(model), FitWeightRouter)
     assert_false(model.__sklearn_is_fitted__())
     with assert_raises():
         _ = model.predict(test)
@@ -216,6 +218,36 @@ def gaussian_string_target_cases[dtype: DType]() raises:
     assert_equal(model.classes_().get(0), "ant")
     print("gaussian-weighted-fit", String(dtype), " ".join(weighted.values()))
     print("gaussian-weighted-score", String(dtype), model.score(test, truth, score_weights^))
+
+    var standard_metadata = {"sample_weight": fit_weights.copy()}
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.fit(X, flipped, metadata=standard_metadata)
+    _ = model.estimator.set_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = model.fit(X, flipped, metadata=standard_metadata)
+    assert_equal(model.predict(test).values(), weighted.values())
+
+    _ = model.estimator.set_fit_request(sample_weight=True)
+    assert_equal(model.fit(X, y, metadata=standard_metadata).predict(test).values(), weighted.values())
+    _ = model.estimator.set_fit_request(sample_weight="training_weight")
+    var aliased_metadata = {"training_weight": fit_weights.copy()}
+    var routed = model.fit(X, y, metadata=aliased_metadata).predict(test)
+    assert_equal(routed.values(), weighted.values())
+    assert_equal(aliased_metadata["training_weight"], fit_weights)
+    print("gaussian-routed-fit", String(dtype), " ".join(routed.values()))
+
+    var cloned = clone(model)
+    assert_equal(cloned.get_fit_weight_requests()[0].requested_name().value(), "training_weight")
+    var nested = FixedThresholdClassifier(cloned^)
+    assert_equal(nested.fit(X, y, metadata=aliased_metadata).predict(test).values(), routed.values())
+    with assert_raises(contains="unexpected metadata"):
+        _ = model.fit(X, flipped, metadata=standard_metadata)
+    with assert_raises():
+        _ = model.fit(X, flipped, metadata={"training_weight": List[Float64]([1.0])})
+    assert_equal(model.predict(test).values(), routed.values())
+    assert_equal(model.fit(X, y, metadata=Dict[String, List[Float64]]()).predict(test).values(), unweighted.values())
+    _ = model.fit(X, y, metadata=aliased_metadata)
+
     with assert_raises():
         _ = model.score(test, truth, List[Float64]([1.0]))
 

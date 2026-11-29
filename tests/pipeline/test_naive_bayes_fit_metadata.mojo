@@ -4,6 +4,7 @@ from numojo import NDArray, NDArrayStrides, Item, Shape
 from std.testing import assert_equal, assert_false, assert_raises
 
 from moxie.base import clone
+from moxie.model_selection import FixedThresholdClassifier
 from moxie.naive_bayes import GaussianNB, NumericDomain
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -49,6 +50,11 @@ def check[dtype: DType]() raises:
     result.add("classes", fresh.get_classes())
     result.add("predictions", fresh.predict(X))
     result.add("probabilities", fresh.predict_proba(X))
+
+    var fixed = FixedThresholdClassifier(clone(pipe), threshold=0.7)
+    _ = fixed.fit(X, y, metadata=metadata)
+    result.add("fixed_predictions", fixed.predict(X))
+    result.add("fixed_probabilities", fixed.predict_proba(X))
 
     _ = fresh.fit(X, y, metadata={"scale_weights": scale.copy()})
     result.add("scale_only_counts", fresh.estimator.class_count_)

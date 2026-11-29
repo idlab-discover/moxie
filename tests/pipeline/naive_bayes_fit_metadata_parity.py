@@ -19,6 +19,7 @@ sources = {
     "scalers": "sklearn/preprocessing/_data.py",
     "nb": "sklearn/naive_bayes.py",
     "routing": "sklearn/utils/_metadata_requests.py",
+    "threshold": "sklearn/model_selection/_classification_threshold.py",
 }
 io.verify_reference(sources.values())
 assert Path(_metadata_requests.__file__).read_bytes() == (
@@ -27,12 +28,13 @@ assert Path(_metadata_requests.__file__).read_bytes() == (
 pipeline = io.load_pinned(sources["pipeline"])
 scalers = io.load_pinned(sources["scalers"])
 nb = io.load_pinned(sources["nb"])
+threshold = io.load_pinned(sources["threshold"])
 io.pinned_code(pipeline.Pipeline.fit, sources["pipeline"])
 io.pinned_code(pipeline.Pipeline.get_metadata_routing, sources["pipeline"])
 io.pinned_code(scalers.StandardScaler.fit, sources["scalers"])
 io.pinned_code(nb.GaussianNB.fit, sources["nb"])
 
-binary = ROOT / "builds/tests/pipeline/test_naive_bayes_fit_metadata"
+binary = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "builds/tests/pipeline/test_naive_bayes_fit_metadata"
 actual = io.parse_results(subprocess.check_output([binary], text=True))
 assert set(actual) == {"float32", "float64"}
 i = np.arange(12)
@@ -62,6 +64,12 @@ for dtype, result in sorted(actual.items()):
         io.close(result["counts"], classifier.class_count_, 0, 0, f"{dtype} counts")
         error = io.close(result["probabilities"], model.predict_proba(X), 0, atol,
                          f"{dtype} probabilities")
+        fixed = threshold.FixedThresholdClassifier(model, threshold=0.7)
+        fixed.fit(X, y, scale_weights=scale, train_weights=train)
+        io.close(result["fixed_predictions"], fixed.predict(X), 0, 0,
+                 f"{dtype} routed threshold predictions")
+        io.close(result["fixed_probabilities"], fixed.predict_proba(X), 0, atol,
+                 f"{dtype} routed threshold probabilities")
         model.fit(X, y, scale_weights=scale)
         io.close(result["scale_only_counts"], classifier.class_count_, 0, 0,
                  f"{dtype} unweighted class counts")

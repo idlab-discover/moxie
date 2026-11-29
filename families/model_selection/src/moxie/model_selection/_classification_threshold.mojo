@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Binary threshold predictions and cross-validation curve reduction."""
 
+from std.collections import Set
+from std.iter import downcast
 from std.math import abs, inf, isfinite, isnan
 from std.utils import Variant
 
@@ -12,6 +14,10 @@ from moxie._random import RandomState
 from moxie.base import (
     ClassifierClasses, DecisionFunction, LogProbabilityPredictor, NumericClassifierClasses,
     ProbabilityAvailability, ProbabilityPredictor, WeightedSupervisedEstimator, clone,
+)
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider, FitScoreMetadataRequestProvider, FitWeightRouter,
+    SampleWeightRequest,
 )
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._ranking import average_precision_score, roc_auc_score
@@ -220,6 +226,18 @@ struct FixedThresholdParams[E: ClassifierClasses](Copyable):
     var response_method: String
 
 
+comptime _RequestsFitWeight[E: ClassifierClasses] = (
+    conforms_to(E, WeightedSupervisedEstimator)
+    and conforms_to(E.SampleWeight, Copyable & Deinitable)
+    and (conforms_to(E, FitScoreMetadataRequestProvider)
+         or conforms_to(E, FitMetadataRequestProvider))
+)
+comptime _FixedFitMetadataWeight[E: ClassifierClasses] = (
+    E.FitMetadataWeight if conforms_to(E, FitWeightRouter)
+    else E.SampleWeight if _RequestsFitWeight[E] else NoneType
+)
+
+
 struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     ClassifierClasses,
     NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
@@ -229,6 +247,8 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     DecisionFunction where conforms_to(E, DecisionFunction),
     InputFeatureCount where conforms_to(E, InputFeatureCount),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+    FitWeightRouter where (conforms_to(E, FitWeightRouter) or _RequestsFitWeight[E])
+    and conforms_to(_FixedFitMetadataWeight[E], Copyable & Deinitable),
 ):
     """Apply a fixed threshold to an owned classifier's binary response.
 
@@ -240,6 +260,7 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     comptime Target = Self.E.Target
     comptime Prediction = Self.Target
     comptime SampleWeight = Self.E.SampleWeight
+    comptime FitMetadataWeight = downcast[_FixedFitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime ClassLabelDType = _NumericLabelDType[Self.E]
     comptime _InputDType = DType.float32 if Self.Input == NDArray[DType.float32] else DType.float64
     comptime _Labels = NDArray[Self.ClassLabelDType]
@@ -422,6 +443,60 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         _ = estimator.fit(X, y, sample_weight=sample_weight)
         self.estimator_ = estimator^
         return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self, FitWeightRouter):
+        """Validate named fit weights and route them to the classifier."""
+        var used = Set[String]()
+        var unset = False
+        for request in self.get_fit_weight_requests():
+            var name = request.requested_name()
+            if name and name.value() in metadata:
+                used.add(name.value())
+            elif "sample_weight" in metadata and request.value().isa[NoneType]():
+                used.add("sample_weight")
+                unset = True
+        if len(used) != len(metadata):
+            raise Error("TypeError: FixedThresholdClassifier.fit got unexpected metadata keys")
+        if unset:
+            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        self.fit_with_routed_weights(X, y, metadata)
+        return self
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(Self, FitWeightRouter):
+        comptime if conforms_to(Self.E, FitWeightRouter):
+            return self.estimator.get_fit_weight_requests()
+        else:
+            return [self._fit_weight_request()]
+
+    def _fit_weight_request(self) -> SampleWeightRequest:
+        comptime if conforms_to(Self.E, FitScoreMetadataRequestProvider):
+            return self.estimator.get_metadata_routing().fit.copy()
+        elif conforms_to(Self.E, FitMetadataRequestProvider):
+            return self.estimator.get_metadata_routing()
+        else:
+            return SampleWeightRequest()
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self, FitWeightRouter):
+        """Fit from parent-validated metadata, leaving sibling keys to their consumers."""
+        comptime if conforms_to(Self.E, FitWeightRouter):
+            self._validate_fit(X, y)
+            var estimator = clone(self.estimator)
+            estimator.fit_with_routed_weights(
+                X, y, rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
+            )
+            self.estimator_ = estimator^
+        elif _RequestsFitWeight[Self.E]:
+            var weight = self._fit_weight_request().route(metadata)
+            if weight:
+                _ = self.fit(X, y, sample_weight=rebind[Self.SampleWeight](weight.value()))
+            else:
+                _ = self.fit(X, y)
 
     def _uses_probability(self, estimator: Self.E) raises -> Bool:
         if self.response_method == "auto":

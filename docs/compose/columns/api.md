@@ -187,7 +187,7 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   target. The table adapter retains the function when cloned or when its column
   parameters change. See the [grouped LDA example](../../discriminant_analysis/api.md#grouped-mixed-table-training).
 - In a transformer-only pipeline, pass the same `groups_metadata` dictionary
-  to the outer `fit_transform`, `fit_transform_table`, or
+  to the outer `fit`, `fit_transform`, `fit_transform_table`, or
   `fit_transform_output` when the table adapter is a prefix or a final step.
   Earlier steps must produce a `ColumnTable` whose rows still align with the
   groups and target. A later step such as `StandardScaler` trains on the
@@ -198,7 +198,8 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   the column transformer's feature names. The configurable method returns a
   dense array by default and a native table after
   `set_output(transform="table")`. Subsequent inference uses the encodings
-  learned from all training rows.
+  learned from all training rows. The fluent `fit` returns the pipeline,
+  running the prefix training transforms before fitting the final step.
   [Mixed-table projection comparison](../../../tests/compose/columns/column_group_projection_pipeline_parity.py)
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and

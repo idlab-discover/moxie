@@ -82,6 +82,15 @@ def main() raises:
     assert_equal(cloned[Table].schema().names, names)
     result.add("clone", cloned[Table].values())
 
+    var terminal_fit = clone(pipe)
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = terminal_fit.fit(train, target, groups_metadata=unexpected)
+    with assert_raises(contains="TargetEncoder requires y"):
+        _ = terminal_fit.fit(train, groups_metadata=metadata)
+    assert_false(terminal_fit.__sklearn_is_fitted__())
+    result.add("terminal_fit", terminal_fit.fit(train, target, groups_metadata=metadata).transform(test))
+    assert_equal(terminal_fit.get_feature_names_out(), names)
+
     var prefix_pipe = make_pipeline(clone(pipe), StandardScaler())
     with assert_raises(contains="Pipeline.fit_transform got unexpected metadata keys"):
         _ = prefix_pipe.fit_transform(train, target, groups_metadata=unexpected)
@@ -104,4 +113,9 @@ def main() raises:
     with assert_raises(contains="expected a rank-one array of matching length"):
         _ = prefix_pipe.fit_transform_table(train, target, groups_metadata=invalid)
     result.add("prefix_after_invalid", prefix_pipe.transform(test))
+    var prefix_fit = clone(prefix_pipe)
+    result.add("prefix_fit", prefix_fit.fit(train, target, groups_metadata=metadata).transform(test))
+    with assert_raises(contains="expected a rank-one array of matching length"):
+        _ = prefix_fit.fit(train, target, groups_metadata=invalid)
+    result.add("prefix_fit_after_invalid", prefix_fit.transform(test))
     result.emit()

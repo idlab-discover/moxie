@@ -196,6 +196,12 @@ trait _FitGroupsRoutingPipeline(_GroupsRoutingPipeline, SupervisedEstimator):
     ) raises: ...
 
 
+trait _OptionalFitGroupsRoutingPipeline(_GroupsRoutingPipeline, UnsupervisedEstimator):
+    def _fit_with_groups[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises: ...
+
+
 trait _FitGroupsWeightRoutingPipeline(_FitGroupsRoutingPipeline, _FitWeightRoutingPipeline):
     def _fit_with_groups_and_weights[G: Copyable & Deinitable, W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Self.Target,
@@ -241,11 +247,13 @@ trait _OutputTrainingGroupsRouter(_GroupsRoutingPipeline, ConfigurableTransformO
     ) raises -> Self.TransformOutput: ...
 
 
-def _validate_training_groups[P: _GroupsRoutingPipeline, G: Copyable & Deinitable](
+def _validate_pipeline_groups[
+    P: _GroupsRoutingPipeline, G: Copyable & Deinitable, //, training: Bool,
+](
     pipeline: P, metadata: Dict[String, G], method: String,
 ) raises:
     var accepted = Set[String]()
-    var unset = pipeline._resolve_fit_groups[True](metadata, accepted)
+    var unset = pipeline._resolve_fit_groups[training](metadata, accepted)
     if len(accepted) != len(metadata):
         raise Error(t"TypeError: Pipeline.{method} got unexpected metadata keys")
     if unset:
@@ -1031,19 +1039,9 @@ struct Pipeline[
         groups_metadata: Dict[String, G],
     ) raises -> ref[self] Self where conforms_to(Self, _FitGroupsRoutingPipeline):
         """Route row groups to the training transforms used by fit."""
-        self._validate_fit_groups[False](groups_metadata, "fit")
+        _validate_pipeline_groups[False](self, groups_metadata, "fit")
         self._fit_with_groups(X, y, groups_metadata)
         return self
-
-    def _validate_fit_groups[training: Bool, G: Copyable & Deinitable](
-        self, metadata: Dict[String, G], method: String,
-    ) raises where conforms_to(Self, _FitGroupsRoutingPipeline):
-        var accepted = Set[String]()
-        var unset = self._resolve_fit_groups[training](metadata, accepted)
-        if len(accepted) != len(metadata):
-            raise Error(t"TypeError: Pipeline.{method} got unexpected metadata keys")
-        if unset:
-            raise Error("UnsetMetadataPassedError: groups was not requested")
 
     def _resolve_fit_groups[training: Bool, G: Copyable & Deinitable](
         self, metadata: Dict[String, G], mut accepted: Set[String],
@@ -1117,7 +1115,7 @@ struct Pipeline[
         groups_metadata: Dict[String, G], metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self where conforms_to(Self, _FitGroupsWeightRoutingPipeline):
         """Fit with row groups and requested sample weights along the pipeline."""
-        self._validate_fit_groups[False](groups_metadata, "fit")
+        _validate_pipeline_groups[False](self, groups_metadata, "fit")
         var keys = self._fit_weight_keys(metadata, "fit")
         self._fit_with_groups_and_weights(X, y, groups_metadata, metadata, keys, 0)
         return self
@@ -1703,7 +1701,7 @@ struct Pipeline[
         """Route row groups before projecting the training rows."""
         if not y:
             raise Error("ValueError: supervised pipeline fit_transform requires y")
-        self._validate_fit_groups[True](groups_metadata, "fit_transform")
+        _validate_pipeline_groups[True](self, groups_metadata, "fit_transform")
         return self._fit_transform_with_groups(X, y, groups_metadata)
 
     def _fit_transform_with_groups[G: Copyable & Deinitable](
@@ -1730,7 +1728,7 @@ struct Pipeline[
         """Route row groups and sample weights in one supervised training projection."""
         if not y:
             raise Error("ValueError: supervised pipeline fit_transform requires y")
-        self._validate_fit_groups[True](groups_metadata, "fit_transform")
+        _validate_pipeline_groups[True](self, groups_metadata, "fit_transform")
         var keys = self._fit_weight_keys(metadata, "fit_transform")
         return self._fit_transform_with_groups_and_weights(X, y, groups_metadata, metadata, keys, 0)
 
@@ -2063,7 +2061,7 @@ struct Pipeline[
         """Route row groups before projecting the training rows."""
         if not y:
             raise Error("ValueError: supervised pipeline fit_transform_output requires y")
-        self._validate_fit_groups[True](groups_metadata, "fit_transform_output")
+        _validate_pipeline_groups[True](self, groups_metadata, "fit_transform_output")
         return self._fit_transform_output_with_groups(X, y, groups_metadata)
 
     def _fit_transform_output_with_groups[G: Copyable & Deinitable](
@@ -2279,7 +2277,7 @@ struct Pipeline[
         """Route row groups before projecting the training rows."""
         if not y:
             raise Error("ValueError: supervised pipeline fit_transform_table requires y")
-        self._validate_fit_groups[True](groups_metadata, "fit_transform_table")
+        _validate_pipeline_groups[True](self, groups_metadata, "fit_transform_table")
         return self._fit_transform_table_with_groups(X, y, groups_metadata)
 
     def _fit_transform_table_with_groups[G: Copyable & Deinitable](
@@ -3118,6 +3116,11 @@ struct TransformerPipeline[
     FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
     _GroupsRoutingPipeline where (_RoutesOptionalPrefixGroups[P, E] or conforms_to(E, _GroupsRoutingPipeline))
         and conforms_to(E.Target, Copyable & Deinitable) and conforms_to(P.Transformed, Deinitable),
+    _OptionalFitGroupsRoutingPipeline where (
+        _RoutesOptionalPrefixGroups[P, E] or conforms_to(E, _OptionalFitGroupsRoutingPipeline)
+    ) and (
+        _RoutesOptionalPrefixGroups[P, E] or conforms_to(E, _GroupsRoutingPipeline)
+    ) and conforms_to(E.Target, Copyable & Deinitable) and conforms_to(P.Transformed, Deinitable),
     _TrainingGroupsRoutingPipeline where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
         and (_RoutesOptionalPrefixGroups[P, E] or conforms_to(E, _TrainingGroupsRoutingPipeline))
         and (_RoutesOptionalPrefixGroups[P, E] or conforms_to(E, _GroupsRoutingPipeline))
@@ -3648,12 +3651,31 @@ struct TransformerPipeline[
             )
         return _fit_optional_step(self.transformer, X, y)
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, G: Copyable & Deinitable](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+        *, groups_metadata: Dict[String, G],
+    ) raises -> ref[self] Self where conforms_to(Self, _OptionalFitGroupsRoutingPipeline):
+        """Route groups through prefix training transforms and the terminal fit."""
+        _validate_pipeline_groups[False](self, groups_metadata, "fit")
+        self._fit_with_groups(X, y, groups_metadata)
+        return self
+
+    def _fit_with_groups[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises where conforms_to(Self, _OptionalFitGroupsRoutingPipeline):
+        var transformed = self._fit_optional_prefix_with_groups(X, y, metadata)
+        ref final_input = rebind[Self.E.Input](transformed)
+        comptime if conforms_to(Self.E, _OptionalFitGroupsRoutingPipeline):
+            self.estimator._fit_with_groups(final_input, y, metadata)
+        else:
+            _ = self.estimator.fit(final_input, y)
+
     def fit_transform[G: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
         *, groups_metadata: Dict[String, G],
     ) raises -> Self.Transformed where conforms_to(Self, _TrainingGroupsRoutingPipeline):
         """Route row groups to the requesting training transforms."""
-        _validate_training_groups(self, groups_metadata, "fit_transform")
+        _validate_pipeline_groups[True](self, groups_metadata, "fit_transform")
         return self._fit_transform_with_groups(X, y, groups_metadata)
 
     def _fit_transform_with_groups[G: Copyable & Deinitable](
@@ -3934,7 +3956,7 @@ struct TransformerPipeline[
         *, groups_metadata: Dict[String, G],
     ) raises -> Self.TransformOutput where conforms_to(Self, _OutputTrainingGroupsRouter):
         """Route row groups before producing the configured training output."""
-        _validate_training_groups(self, groups_metadata, "fit_transform_output")
+        _validate_pipeline_groups[True](self, groups_metadata, "fit_transform_output")
         return self._fit_transform_output_with_groups(X, y, groups_metadata)
 
     def _fit_transform_output_with_groups[G: Copyable & Deinitable](
@@ -4150,7 +4172,7 @@ struct TransformerPipeline[
         *, groups_metadata: Dict[String, G],
     ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledTrainingGroupsRouter):
         """Route row groups before producing the labeled training output."""
-        _validate_training_groups(self, groups_metadata, "fit_transform_table")
+        _validate_pipeline_groups[True](self, groups_metadata, "fit_transform_table")
         return self._fit_transform_table_with_groups(X, y, groups_metadata)
 
     def _fit_transform_table_with_groups[G: Copyable & Deinitable](

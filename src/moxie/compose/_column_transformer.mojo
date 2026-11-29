@@ -36,7 +36,7 @@ from moxie._pipeline_sequential import (
     _resolve_training_step_copy,
     _resolve_optional_step_weights,
     _TrainingGroupsRoutingPipeline, _LabeledTrainingGroupsRouter, _OutputTrainingGroupsRouter,
-    _TrainingGroupsWeightRouter,
+    _OptionalFitGroupsRoutingPipeline, _TrainingGroupsWeightRouter,
 )
 from moxie.base import (
     BaseEstimator,
@@ -2768,7 +2768,7 @@ struct TableColumnTransformer[
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
     _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter, _TrainingProjectionCopyWeightRouter,
     _TrainingGroupsRoutingPipeline, _LabeledTrainingGroupsRouter, _OutputTrainingGroupsRouter,
-    _TrainingGroupsWeightRouter,
+    _OptionalFitGroupsRoutingPipeline, _TrainingGroupsWeightRouter,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2837,6 +2837,12 @@ struct TableColumnTransformer[
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
     ) raises -> Self.Transformed:
         return self._fit_grouped_projection[False](X, y, metadata)
+
+    def _fit_with_groups[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises:
+        # ColumnTransformer.fit also builds the training blocks to learn their layout.
+        _ = self._fit_grouped_projection[False](X, y, metadata)
 
     def _fit_transform_table_with_groups[G: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],

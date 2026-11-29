@@ -277,15 +277,16 @@ def main():
             )
             offset += 2
     for width in (1, 2, 3):
-        for dtype in (np.float64, np.float32):
-            for rows in (7, 8, 127, 128, 129, 173):
-                expected = expected_bias_gradients(reference, rows, width, dtype)
-                end = offset + len(expected)
-                np.testing.assert_array_equal(
-                    actual[offset:end].astype(dtype), expected,
-                    err_msg=f"bias gradient, {dtype=}, {rows=}, {width=}",
-                )
-                offset = end
+        for layer in ("output", "hidden"):
+            for dtype in (np.float64, np.float32):
+                for rows in (7, 8, 127, 128, 129, 173):
+                    expected = expected_bias_gradients(reference, rows, width, dtype)
+                    end = offset + len(expected)
+                    np.testing.assert_array_equal(
+                        actual[offset:end].astype(dtype), expected,
+                        err_msg=f"{layer} bias gradient, {dtype=}, {rows=}, {width=}",
+                    )
+                    offset = end
     for dtype in (np.float64, np.float32):
         for rows, width in ((7, 1), (8, 1), (129, 1), (129, 3), (17, 9)):
             row, col = np.ogrid[:rows, :width]
@@ -392,7 +393,7 @@ def main():
     print("PASS Float32 and Float64 Poisson loss and residual edges against pinned sklearn")
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")
     print("PASS 24 single-output binary loss reduction cases against pinned sklearn")
-    print("PASS 72 weighted and unweighted Float32 and Float64 bias gradient reductions against pinned sklearn")
+    print("PASS 144 weighted and unweighted Float32 and Float64 output and hidden bias reductions against pinned sklearn")
     print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
     print("PASS 8 Float32 and Float64 per-layer regularized loss reductions against pinned sklearn")
     print("PASS 14 dense and strided Float64 coefficient norms against the pinned L2 dot"

@@ -50,7 +50,9 @@ struct _MLPObjective[
         # SciPy evaluates using the initial dtype and retains the accepted
         # coordinates in double precision.
         unpack(x, self.params)
-        var result = _loss_gradient(
+        # Float32 row-order hidden sums change the L-BFGS stopping point
+        # on the unweighted tanh parity fixture (tracking PR #29).
+        var result = _loss_gradient[widen_hidden_bias=Self.data_dtype == DType.float32](
             self.X[], self.y[], self.params, self.hidden_activation,
             self.output_activation, self.loss, self.alpha, self.weights,
             training_weight_sum=self.training_weight_sum,

@@ -89,12 +89,16 @@ offset and cover widths on both sides of the eight-element and 128-element
 reduction boundaries. The chosen numerator is one, isolating denominator
 rounding from differences in the exponential implementations.
 
-Output-layer bias gradients sum and normalize residuals in the working dtype.
-A single output uses NumPy's contiguous pairwise order, and multiple outputs
-accumulate each column in sample order. Seventy-two exact comparisons with
-pinned sklearn cover cancellation, pairwise block boundaries, one to three
-outputs, and weighted and unweighted batches in both dtypes. Hidden layers
-with multiple units use a Float64 accumulator.
+The batch objective used by SGD and Adam sums and normalizes bias gradients in
+the working dtype. A layer of width one uses NumPy's contiguous pairwise order,
+and wider layers accumulate each column in sample order. The 144 exact
+comparisons with pinned sklearn cover cancellation, pairwise block boundaries,
+widths one through three, and weighted and unweighted batches in both dtypes.
+The hidden-layer fixtures backpropagate through an identity output matrix to
+isolate the sum. A Float32 L-BFGS objective still widens the sum and division
+for multi-unit hidden layers. Using Float32 for both operations moved the
+unweighted tanh fixture from 27 iterations and 29 evaluations to 26 and 28,
+with a maximum test probability difference of about 1.62e-3.
 
 L-BFGS parity compares 76 fixtures using SciPy 1.18.1 from the root lock.
 Absolute and relative tolerances for loss and predictions are 3e-6 in

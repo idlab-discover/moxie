@@ -309,7 +309,7 @@ def dump_regression_loss_reductions[dtype: DType](losses: List[String]) raises:
             dump_weighted_loss(prediction, y, weights, Float64(weight_sum), loss, delta)
 
 
-def dump_bias_gradients[dtype: DType](width: Int) raises:
+def dump_bias_gradients[dtype: DType](width: Int, hidden: Bool) raises:
     comptime large = 16777216 if dtype == DType.float32 else 9007199254740992
     var residuals: List[Scalar[dtype]] = [Scalar[dtype](large), 1, Scalar[dtype](-large), 1]
     var sizes: List[Int] = [7, 8, 127, 128, 129, 173]
@@ -317,7 +317,13 @@ def dump_bias_gradients[dtype: DType](width: Int) raises:
         var X = zeros[dtype](Shape(rows, 1))
         var weights = zeros[dtype](Shape(rows))
         var y = zeros[dtype](Shape(rows, width))
-        var params = allocate[dtype](LayerLayout([1, width]))
+        var units: List[Int] = [1, width, width] if hidden else [1, width]
+        var params = allocate[dtype](LayerLayout(units))
+        if hidden:
+            # Backpropagate the output residuals through an identity matrix
+            # to isolate the hidden bias reduction from matmul rounding.
+            for j in range(width):
+                params.coefs[1].unsafe_set(j * width + j, 1)
         for i in range(rows):
             weights.unsafe_set(i, Scalar[dtype](1 + i % 2))
             for j in range(width):
@@ -472,8 +478,10 @@ def main() raises:
     dump_binary_loss_reductions[DType.float32]()
     dump_binary_loss_reductions[DType.float64]()
     for width in range(1, 4):
-        dump_bias_gradients[DType.float64](width)
-        dump_bias_gradients[DType.float32](width)
+        dump_bias_gradients[DType.float64](width, False)
+        dump_bias_gradients[DType.float32](width, False)
+        dump_bias_gradients[DType.float64](width, True)
+        dump_bias_gradients[DType.float32](width, True)
     dump_regression_loss_reductions[DType.float64](["squared_error", "poisson"])
     dump_regression_loss_reductions[DType.float32](["squared_error", "poisson"])
     var groupings: List[Bool] = [False, True]

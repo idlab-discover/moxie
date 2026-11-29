@@ -22,6 +22,9 @@ from moxie._pipeline import (
     _project_step_with_copy, _resolve_copy_request, _resolve_projection_step,
     _validate_copy_metadata, _TrainingCopyWeightRouter, _fit_transform_weight_router,
     _resolve_fit_weight,
+    _LabeledProjectionCopyPipeline,
+    _OutputProjectionCopyPipeline,
+    _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
 )
 from moxie._pipeline_contracts import (
     FlatPipelineSlice, FlatPipelineSteps, PipelineEstimator, PipelineSteps,
@@ -504,42 +507,6 @@ trait _OptionalScoreCopyRoutingPipeline(UnsupervisedScorer):
         ...
 
 
-trait _LabeledProjectionCopyRoutingPipeline(LabeledTransform):
-    def _resolve_labeled_projection_copy[mutable_input: Bool = False](
-        self, metadata: Dict[String, Bool], mut accepted: Set[String],
-        mut requests: List[Optional[Bool]],
-    ) raises -> Bool:
-        ...
-
-    def _project_table_with_copy(
-        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
-    ) raises -> Self.LabeledOutput:
-        ...
-
-    def _project_mutable_table_with_copy(
-        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
-    ) raises -> Self.LabeledOutput:
-        ...
-
-
-trait _OutputProjectionCopyRoutingPipeline(TransformOutputProvider):
-    def _resolve_output_projection_copy[mutable_input: Bool = False](
-        self, metadata: Dict[String, Bool], mut accepted: Set[String],
-        mut requests: List[Optional[Bool]],
-    ) raises -> Bool:
-        ...
-
-    def _project_output_with_copy(
-        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
-    ) raises -> Self.TransformOutput:
-        ...
-
-    def _project_output_mutable_with_copy(
-        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
-    ) raises -> Self.TransformOutput:
-        ...
-
-
 def _project_mutable_step_with_copy[Step: TransformerMixin](
     step: Step, mut X: Step.Input, requests: List[Optional[Bool]], mut index: Int,
 ) raises -> Step.Transformed:
@@ -739,8 +706,8 @@ struct Pipeline[
   TransformOutputProvider where conforms_to(E, TransformOutputProvider),
   ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
   _PipelineOutputConfiguration where _SupportsOutputConfiguration[P] or _SupportsOutputConfiguration[E],
-  _OutputProjectionCopyRoutingPipeline where _RoutesOutputProjectionCopy[P, E],
-  _LabeledProjectionCopyRoutingPipeline where _RoutesTableProjectionCopy[P, E],
+  _OutputProjectionCopyPipeline where _RoutesOutputProjectionCopy[P, E],
+  _LabeledProjectionCopyPipeline where _RoutesTableProjectionCopy[P, E],
   SupervisedScorer where conforms_to(E, SupervisedScorer),
   _PredictCopyRoutingPipeline where conforms_to(P, TransformCopyRequestProvider)
       or conforms_to(P, _ProjectionCopyRoutingPipeline)
@@ -2966,8 +2933,8 @@ struct TransformerPipeline[
     TransformOutputProvider where conforms_to(E, TransformOutputProvider),
     ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
     _PipelineOutputConfiguration where _SupportsOutputConfiguration[P] or _SupportsOutputConfiguration[E],
-    _OutputProjectionCopyRoutingPipeline where _RoutesOutputProjectionCopy[P, E],
-    _LabeledProjectionCopyRoutingPipeline where _RoutesTableProjectionCopy[P, E],
+    _OutputProjectionCopyPipeline where _RoutesOutputProjectionCopy[P, E],
+    _LabeledProjectionCopyPipeline where _RoutesTableProjectionCopy[P, E],
     _ProjectionCopyRoutingPipeline where conforms_to(E, TransformerMixin) and (
         conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline)
         or conforms_to(E, TransformCopyRequestProvider) or conforms_to(E, _ProjectionCopyRoutingPipeline)

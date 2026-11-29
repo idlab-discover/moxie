@@ -424,6 +424,12 @@ def main():
             frame = pipe.transform(query.astype(dtype), scaler_copy=False)
             assert frame.to_numpy().dtype == dense.dtype == dtype
             np.testing.assert_array_equal(dense, frame.to_numpy())
+            wrapped_frame = Frozen(clone(Frozen(pipe))).transform(
+                query.astype(dtype), scaler_copy=False,
+            )
+            assert wrapped_frame.to_numpy().dtype == dtype
+            assert list(wrapped_frame.columns) == list(frame.columns)
+            np.testing.assert_array_equal(wrapped_frame.to_numpy(), frame.to_numpy())
             key = f"frozen_scaler_{dtype.__name__}"
             expected[f"{key}_names"] = " ".join(frame.columns)
             projected_output_observations[f"{key}_scores"] = dense.ravel()
@@ -442,6 +448,22 @@ def main():
         expected["frozen_projection_names"] = " ".join(frame.columns)
         projected_output_observations["frozen_projection_output_input"] = query.ravel()
         projected_output_observations["frozen_projection_output_scores"] = frame.to_numpy().ravel()
+
+        prefix = clone(fitted_pls).set_output(transform="default").fit(
+            features, [5.0, 11.0, 17.0, 23.0],
+        )
+        final_projection = (
+            PLSRegression(n_components=1, scale=False)
+            .set_transform_request(copy="final_copy")
+            .set_output(transform="pandas")
+            .fit(features, [5.0, 11.0, 17.0, 23.0])
+        )
+        wrapped = Frozen(reference_pipeline.make_pipeline(Frozen(prefix), final_projection))
+        mutable_query = np.array([[2.0], [6.0]])
+        frame = wrapped.transform(mutable_query, projection_copy=False, final_copy=True)
+        expected["frozen_pipeline_output_names"] = " ".join(frame.columns)
+        projected_output_observations["frozen_pipeline_output_input"] = mutable_query.ravel()
+        projected_output_observations["frozen_pipeline_output_scores"] = frame.to_numpy().ravel()
 
         model = GaussianNB().set_partial_fit_request(
             classes="batch_classes", sample_weight="batch_weights"

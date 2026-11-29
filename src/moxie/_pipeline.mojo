@@ -4,7 +4,10 @@
 from numojo import NDArray
 from std.collections import Set
 from std.iter import downcast
-from moxie.base import BaseEstimator, FitTransformer, TransformerMixin, clone
+from moxie.base import (
+    BaseEstimator, FitTransformer, LabeledTransform, TransformerMixin,
+    TransformOutputProvider, clone,
+)
 from moxie.metadata_routing import (
     FitTransformWeightRouter, MetadataRequest, MutableTransformCopyRequestProvider,
     SampleWeightRequest, TransformCopyRequestProvider,
@@ -157,6 +160,66 @@ trait _ProjectionCopyRoutingPipeline(TransformerMixin):
     def _project_mutable_with_copy(
         self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.Transformed:
+        ...
+
+
+trait _LabeledProjectionCopyRoutingPipeline(LabeledTransform):
+    def _resolve_labeled_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+    def _project_table_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput:
+        ...
+
+    def _project_mutable_table_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput:
+        ...
+
+
+trait _OutputProjectionCopyRoutingPipeline(TransformOutputProvider):
+    def _resolve_output_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+    def _project_output_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput:
+        ...
+
+    def _project_output_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput:
+        ...
+
+
+trait _LabeledProjectionCopyPipeline(_LabeledProjectionCopyRoutingPipeline):
+    def transform_table(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput:
+        ...
+
+    def transform_table_inplace(
+        self, mut X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput:
+        ...
+
+
+trait _OutputProjectionCopyPipeline(_OutputProjectionCopyRoutingPipeline):
+    def transform_output(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput:
+        ...
+
+    def transform_output_inplace(
+        self, mut X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput:
         ...
 
 

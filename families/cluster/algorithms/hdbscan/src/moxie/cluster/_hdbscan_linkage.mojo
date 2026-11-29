@@ -578,12 +578,13 @@ def _feature_hierarchy(
         var prepared = BruteFeatureMetric(
             X, metric, correlation_centered, pairwise_euclidean=pairwise_euclidean,
         )
-        # These metrics can legitimately yield NaN for pairs with no overlap.
-        var empty_boolean_pairs = not metric.w and metric.name in ("dice", "sokalsneath")
+        # A pair of empty rows has a zero denominator, including when feature
+        # weights exclude every nonzero coordinate in those rows.
+        var empty_row_pairs = metric.name in ("braycurtis", "dice", "sokalsneath")
         var nan_euclidean = metric.name == "nan_euclidean"
-        var allow_undefined_pair = empty_boolean_pairs or (nan_euclidean and not isnan(metric.missing_values))
+        var allow_undefined_pair = empty_row_pairs or (nan_euclidean and not isnan(metric.missing_values))
         # Sliced pairwise queries evaluate self-distances that self-queries skip.
-        var compute_diagonal = metric.name == "cosine" or nan_euclidean or empty_boolean_pairs or (
+        var compute_diagonal = metric.name == "cosine" or nan_euclidean or empty_row_pairs or (
             Bool(metric.w) and (metric.name == "correlation" or _scipy_boolean_metric(metric.name))
         )
         var zero_diagonal = not compute_diagonal or not _uses_sliced_pairwise(n_jobs)

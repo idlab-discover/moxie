@@ -28,6 +28,7 @@ from .metadata_routing import (
 )
 from .svm._linear import LinearSVC
 from .svm._c_svm import SVC
+from .svm._nu_svm import NuSVC
 from .utils.validation import check_is_fitted
 
 
@@ -44,6 +45,15 @@ def _check_svc_response[
             raise Error("ValueError: multiclass SVC calibration requires ovr scores")
     elif E == FrozenEstimator[SVC[Label]]:
         ref frozen = rebind[FrozenEstimator[SVC[Label]]](estimator)
+        _check_svc_response[Label=Label](frozen.estimator())
+    elif E == NuSVC[Label]:
+        ref model = rebind[NuSVC[Label]](estimator)
+        if model.kernel == "precomputed" or model.kernel == "callable":
+            raise Error("ValueError: calibration requires NuSVC feature input")
+        if len(model.classes_) > 2 and model.decision_function_shape == "ovo":
+            raise Error("ValueError: multiclass NuSVC calibration requires ovr scores")
+    elif E == FrozenEstimator[NuSVC[Label]]:
+        ref frozen = rebind[FrozenEstimator[NuSVC[Label]]](estimator)
         _check_svc_response[Label=Label](frozen.estimator())
     elif conforms_to(E, PipelineSteps):
         _check_svc_response[Label=Label](estimator._final_step())

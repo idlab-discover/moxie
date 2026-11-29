@@ -81,6 +81,8 @@ def parity(run):
     run(python, TESTS / 'check_discriminant_adapter.py', ROOT / 'builds/tests/calibration/test_discriminant_adapter')
     run(python, TESTS / 'check_numeric_classifier_adapter.py',
         ROOT / 'builds/tests/calibration/test_numeric_classifier_adapter')
+    run(python, TESTS / 'check_nu_svc_adapter.py',
+        ROOT / 'builds/tests/calibration/test_nu_svc_adapter')
     matplotlib_test = TESTS / 'matplotlib/test_matplotlib.mojo'
     binary = ROOT / 'builds/calibration-matplotlib/test_matplotlib'
     binary.parent.mkdir(parents=True, exist_ok=True)

@@ -30,6 +30,7 @@ from .naive_bayes import (
 from .pipeline import Pipeline, PipelineEstimator
 from .svm import SVC
 from .svm._linear import LinearSVC
+from .svm._nu_svm import NuSVC
 
 
 def _numeric_classes(labels: List[Int]) raises -> Array:
@@ -308,6 +309,20 @@ def adapt_classifier(
     var adapter = ClassifierCalibrationAdapter(estimator^, classes, "SVC")
     adapter._builtin_reader = True
     return adapter^
+
+
+def adapt_classifier[Label: Copyable & Comparable & Deinitable](
+    var estimator: NuSVC[Label],
+) -> ClassifierCalibrationAdapter[NuSVC[Label]]:
+    """Calibrate decision scores from a dense NuSVC classifier."""
+    comptime assert NumericListTarget[List[Label]].supported, (
+        "Calibration requires Float64, Float32, Int, or Int64 NuSVC labels"
+    )
+
+    def classes(model: NuSVC[Label]) raises -> Array:
+        return _dense_numeric_classes(model.get_classes())
+
+    return ClassifierCalibrationAdapter(estimator^, classes, "NuSVC")
 
 
 def adapt_classifier[P: TransformerMixin & Deinitable](

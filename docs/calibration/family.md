@@ -182,8 +182,9 @@ Scikit-learn evaluates the sigmoid objective in the response dtype. The
 [MLP comparison](../../tests/calibration/check_numeric_classifier_adapter.py)
 allows an absolute probability difference of `2e-4` for this precision difference.
 
-The adapter also supports all five Naive Bayes classifiers and the default
-type specialization of `SVC`. For `LinearDiscriminantAnalysis` and
+The adapter also supports all five Naive Bayes classifiers, the default
+type specialization of `SVC`, and dense `NuSVC` with `Float64`, `Float32`,
+`Int`, or `Int64` labels. For `LinearDiscriminantAnalysis` and
 `QuadraticDiscriminantAnalysis`, use Float32 or Float64 features with the
 default `Int` label type and covariance type. The adapter widens Float32
 decision scores for calibration. For `LinearSVC`, use any of `Int`, `Int64`,
@@ -200,14 +201,23 @@ representable in the component's target type. For example,
 `adapt_classifier(LinearSVC[Float32]())` rejects 16777217
 because Float32 rounds it to 16777216. For a Boolean base the Float64 adapter
 accepts and returns the class codes 0 and 1. The adapter forwards explicit
-weights to all five Naive Bayes classifiers, LogisticRegression, LinearSVC and
-SVC. LDA and QDA require unweighted classifier fits. SVC calibration expects
-feature input with a built-in kernel. Multiclass SVC requires one-vs-rest
-decision scores, the default `decision_function_shape="ovr"`. This check
+weights to all five Naive Bayes classifiers, LogisticRegression, LinearSVC,
+SVC and NuSVC. LDA and QDA require unweighted classifier fits. SVC and NuSVC
+calibration expect feature input with a built-in kernel. For multiclass
+calibration, both require the default one-vs-rest decision scores
+(`decision_function_shape="ovr"`). This check
 also applies through nested and frozen pipelines. Scikit-learn accepts the
 three-class one-vs-one case, where three pairwise columns coincide with the
-expected number of class columns. Moxie raises before calibration. Binary SVC
-accepts either decision shape because both yield one score per sample.
+expected number of class columns. Moxie raises before calibrating those scores.
+Binary SVC and NuSVC accept either decision shape because both yield one score
+per sample.
+
+Use `make_numeric_calibrator(FrozenEstimator(fitted_nu_svc), cv=3)` to
+preserve the base classifier's supported native label list. The
+[NuSVC comparison](../../tests/calibration/check_nu_svc_adapter.py) checks
+multiclass calibration and frozen binary calibration with adjacent Int64 labels
+above `2**53`. It uses an absolute probability tolerance of `5e-6` for
+differences in the SVM solver and sigmoid optimizer.
 
 For `LogisticRegression[dtype, label_dtype]`, use Float32 or Float64 features
 and signed or unsigned 8-, 16-, 32-, or 64-bit integer, Float32, or Float64

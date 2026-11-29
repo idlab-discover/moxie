@@ -139,6 +139,14 @@ During inference, `transform(X, y)` and `transform_table(X, y)` preserve the
 row count of each block independently. Fit and fit-transform require the
 same number of X and y rows.
 
+On PLSRegression, PLSCanonical and CCA, pass `copy=False` to
+`transform_table(X, y, copy=...)` to normalize both dense inputs in place
+before projecting them. An explicit `True` or `None` preserves the inputs.
+All four estimators provide `fit_transform_table_inplace(X, y)` for paired
+labeled scores that honor the estimator's configured fit copy behavior.
+It projects the blocks after fit, including any modified Float64 workspaces.
+These entry points take mutable NDArrays.
+
 ```mojo
 var model = PLSRegression(n_components=2)
 var training = model.fit_transform_table(X, y)

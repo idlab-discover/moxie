@@ -153,6 +153,21 @@ def run_case[flavor: Int, dtype: DType](f: List[String]) raises:
         var table = estimator.transform_table(Xtable, copy=transform_copy)
         emit(case_id, "transform_table_copy_false", table.values())
         emit(case_id, "transform_table_copy_false_X", Xtable)
+        var absent_copy = estimator.get_transform_request().route(Dict[String, Bool]())
+        for flag in [transform_copy, Optional[Bool](True), absent_copy]:
+            var mode = "default"
+            if flag:
+                mode = "true" if flag.or_else(False) else "false"
+            var table_x = Xt.copy()
+            var table_y = yt.copy()
+            var scores = estimator.transform_table(table_x, table_y, copy=flag)
+            if scores.x_scores.schema().names != names:
+                raise Error("Wrong component names on paired labeled projection")
+            var key = "transform_table_pair_copy_" + mode
+            emit(case_id, key + "_X_scores", scores.x_scores.values())
+            emit(case_id, key + "_y_scores", scores.y_scores)
+            emit(case_id, key + "_X", table_x)
+            emit(case_id, key + "_y", table_y)
         var Xp = Xt.copy()
         var predict_copy = estimator.get_predict_request().route({"copy": False})
         emit(case_id, "predict_inplace", estimator.predict(Xp, copy=predict_copy))
@@ -174,8 +189,10 @@ def run_case[flavor: Int, dtype: DType](f: List[String]) raises:
     var yw = y.copy()
     var mutable = estimator.__sklearn_clone__()
     try:
-        var training = mutable.fit_transform_inplace(Xw, yw)
-        emit(case_id, "fit_transform_x", training.x_scores)
+        var training = mutable.fit_transform_table_inplace(Xw, yw)
+        if training.x_scores.schema().names != mutable.get_feature_names_out():
+            raise Error("Wrong component names on paired labeled fit projection")
+        emit(case_id, "fit_transform_x", training.x_scores.values())
         emit(case_id, "fit_transform_y", training.y_scores)
         emit(case_id, "fit_inplace_X", Xw)
         emit(case_id, "fit_inplace_y", yw)

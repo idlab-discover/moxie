@@ -188,9 +188,13 @@ representable in the component's target type. For example,
 because Float32 rounds it to 16777216. For a Boolean base the Float64 adapter
 accepts and returns the class codes 0 and 1. The adapter forwards explicit
 weights to all five Naive Bayes classifiers, LogisticRegression, LinearSVC and
-SVC. LDA and QDA require unweighted classifier fits. Standalone and frozen SVC calibration expect
+SVC. LDA and QDA require unweighted classifier fits. SVC calibration expects
 feature input with a built-in kernel. Multiclass SVC requires one-vs-rest
-decision scores, the default `decision_function_shape="ovr"`.
+decision scores, the default `decision_function_shape="ovr"`. This check
+also applies through nested and frozen pipelines. Scikit-learn accepts the
+three-class one-vs-one case, where three pairwise columns coincide with the
+expected number of class columns. Moxie raises before calibration. Binary SVC
+accepts either decision shape because both yield one score per sample.
 
 For `LogisticRegression[dtype, label_dtype]`, use Float32 or Float64 features
 and signed or unsigned 8-, 16-, 32-, or 64-bit integer, Float32, or Float64
@@ -229,6 +233,14 @@ The [Pipeline parity test](../../tests/pipeline/calibrated_pipeline_parity.py)
 compares held-out probabilities, predictions and class order after refitting
 with pinned scikit-learn for both ensemble and pooled sigmoid calibration.
 The probability tolerance allows rounding in scaling, SVC and sigmoid fitting.
+
+For a pipeline ending in `SVC[Int64]`, `make_numeric_calibrator` keeps
+`List[Int64]` classes and predictions, including adjacent labels above
+`2**53`. Pass `FrozenEstimator(fitted_pipeline)` to calibrate a previously
+fitted pipeline on separate data while retaining its preprocessing and SVC
+state. The same parity test checks exact class order, predictions and accuracy,
+with a `2e-7` absolute tolerance for multiclass probabilities after SVC
+scoring, sigmoid fitting and row normalization.
 
 Pass a dense numeric-label Pipeline ending in Naive Bayes to the same adapter.
 For example, `CalibratedClassifierCV(adapt_classifier(make_pipeline(StandardScaler(),

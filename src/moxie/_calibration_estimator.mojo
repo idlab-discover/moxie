@@ -8,6 +8,7 @@ from ._calibration_algorithms import Array, vector
 from ._calibration_display import CalibrationDisplayEstimator
 from ._labels import StringEncoding, StringTarget
 from ._naive_bayes_dense import NumericDomain
+from ._pipeline_contracts import PipelineSteps
 from .base import (
     BaseEstimator,
     ClassifierClasses,
@@ -30,13 +31,22 @@ from .svm._c_svm import SVC
 from .utils.validation import check_is_fitted
 
 
-def _check_svc_response[Label: Copyable & Comparable & Deinitable](
-    model: SVC[Label],
+def _check_svc_response[
+    E: BaseEstimator, //, Label: Copyable & Comparable & Deinitable,
+](
+    estimator: E,
 ) raises:
-    if model.kernel == "precomputed" or model.kernel == "callable":
-        raise Error("ValueError: calibration requires SVC feature input")
-    if len(model.classes_) > 2 and model.decision_function_shape == "ovo":
-        raise Error("ValueError: multiclass SVC calibration requires ovr scores")
+    comptime if E == SVC[Label]:
+        ref model = rebind[SVC[Label]](estimator)
+        if model.kernel == "precomputed" or model.kernel == "callable":
+            raise Error("ValueError: calibration requires SVC feature input")
+        if len(model.classes_) > 2 and model.decision_function_shape == "ovo":
+            raise Error("ValueError: multiclass SVC calibration requires ovr scores")
+    elif E == FrozenEstimator[SVC[Label]]:
+        ref frozen = rebind[FrozenEstimator[SVC[Label]]](estimator)
+        _check_svc_response[Label=Label](frozen.estimator())
+    elif conforms_to(E, PipelineSteps):
+        _check_svc_response[Label=Label](estimator._final_step())
 
 
 trait CalibrationEstimator(BaseEstimator, Copyable, Deinitable):
@@ -454,15 +464,13 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
 
     def class_labels(self) raises -> Array:
         check_is_fitted(self._estimator[])
+        comptime if Self._string_target:
+            _check_svc_response[Label=String](self._estimator[])
+        elif Self._domain.supported:
+            _check_svc_response[Label=Self._domain.Label](self._estimator[])
         if self._read_classes:
             return self._read_classes.value()(self._estimator[])
         comptime if Self._string_target:
-            comptime if Self.E == SVC[String]:
-                _check_svc_response(rebind[SVC[String]](self._estimator[]))
-            elif Self.E == FrozenEstimator[SVC[String]]:
-                _check_svc_response(
-                    rebind[FrozenEstimator[SVC[String]]](self._estimator[]).estimator()
-                )
             var labels: StringTarget
             comptime if Self.E.Target == List[String]:
                 var classes = rebind_var[List[String]](self._estimator[].get_classes())
@@ -475,14 +483,6 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             if self._numeric_domain:
                 ref domain = self._numeric_domain.value()[]
                 comptime if Self._domain.supported:
-                    comptime if Self.E == SVC[Self._domain.Label]:
-                        _check_svc_response(rebind[SVC[Self._domain.Label]](self._estimator[]))
-                    elif Self.E == FrozenEstimator[SVC[Self._domain.Label]]:
-                        _check_svc_response(
-                            rebind[FrozenEstimator[SVC[Self._domain.Label]]](
-                                self._estimator[]
-                            ).estimator()
-                        )
                     var classes = rebind_var[List[Self._domain.Label]](
                         self._estimator[].get_classes()
                     )

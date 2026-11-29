@@ -452,19 +452,19 @@ struct _TokenStep(Copyable, Movable):
     var minimum: Int
     var maximum: Int
     var lazy: Bool
-    var alternatives: List[List[Int]]
+    var branch_offsets: List[Int]
 
     def __init__(
         out self, kind: Int, var characters: _BracketClass,
         minimum: Int = 1, maximum: Int = 1, lazy: Bool = False,
-        var alternatives: List[List[Int]] = [],
+        var branch_offsets: List[Int] = [],
     ):
         self.kind = kind
         self.characters = characters^
         self.minimum = minimum
         self.maximum = maximum
         self.lazy = lazy
-        self.alternatives = alternatives^
+        self.branch_offsets = branch_offsets^
 
 
 def _pattern_byte(bytes: Span[UInt8, _], i: Int) -> Int:
@@ -587,21 +587,6 @@ def _literal_character(pattern: String, mut i: Int, *, in_class: Bool = False) r
     raise Error("NotImplementedError: unsupported word token_pattern")
 
 
-def _literal_alternatives(pattern: String, mut i: Int) raises -> List[List[Int]]:
-    var alternatives = List[List[Int]]()
-    var bytes = pattern.as_bytes()
-    while True:
-        var literal = List[Int]()
-        while _pattern_byte(bytes, i) not in (-1, ord("|"), ord(")")):
-            literal.append(_literal_character(pattern, i))
-        if i == len(bytes):
-            raise Error("ValueError: unterminated noncapturing group in token_pattern")
-        alternatives.append(literal^)
-        i += 1
-        if Int(bytes[i - 1]) == ord(")"):
-            return alternatives^
-
-
 def _take_quantifier(pattern: String, mut i: Int) raises -> Tuple[Int, Int, Bool]:
     var bytes = pattern.as_bytes()
     var start = i
@@ -620,40 +605,38 @@ def _take_quantifier(pattern: String, mut i: Int) raises -> Tuple[Int, Int, Bool
     return _pattern_quantifier(pattern[byte=start:i])
 
 
-def _parse_token_branches(
-    pattern: String, start: Int, mut branches: List[List[_TokenStep]],
-    dotall: Bool, multiline: Bool,
-) raises -> Bool:
-    var steps = List[_TokenStep]()
+def _parse_token_group(
+    pattern: String, mut i: Int, mut steps: List[_TokenStep], mut has_capture: Bool,
+    dotall: Bool, multiline: Bool, *, require_close: Bool,
+) raises:
     var bytes = pattern.as_bytes()
-    var i = start
-    var has_capture = False
-    var in_capture = False
+    var branch_offsets: List[Int] = [len(steps)]
     while i < len(bytes):
         var byte = Int(bytes[i])
         var empty = _BracketClass(False)
-        if pattern[byte=i:pattern.byte_length()].startswith("(?:"):
-            i += 3
-            var alternatives = _literal_alternatives(pattern, i)
-            steps.append(_TokenStep(_TokenStep.ALTERNATIVES, empty^, alternatives=alternatives^))
-        elif byte == ord("("):
-            if _pattern_byte(bytes, i + 1) == ord("?"):
-                raise Error("NotImplementedError: unsupported word token_pattern group")
-            if has_capture:
-                raise Error("ValueError: More than 1 capturing group in token pattern")
-            has_capture = True
-            in_capture = True
-            steps.append(_TokenStep(_TokenStep.CAPTURE_START, empty^))
+        if byte == ord("("):
             i += 1
+            var capture = _pattern_byte(bytes, i) != ord("?")
+            if capture:
+                if has_capture:
+                    raise Error("ValueError: More than 1 capturing group in token pattern")
+                has_capture = True
+                steps.append(_TokenStep(_TokenStep.CAPTURE_START, empty^))
+            else:
+                if _pattern_byte(bytes, i + 1) != ord(":"):
+                    raise Error("NotImplementedError: unsupported word token_pattern group")
+                i += 2
+            _parse_token_group(
+                pattern, i, steps, has_capture, dotall, multiline, require_close=True,
+            )
+            if capture:
+                steps.append(_TokenStep(_TokenStep.CAPTURE_END, _BracketClass(False)))
         elif byte == ord(")"):
-            if not in_capture:
+            if not require_close:
                 raise Error("ValueError: unmatched closing parenthesis in token_pattern")
-            in_capture = False
-            steps.append(_TokenStep(_TokenStep.CAPTURE_END, empty^))
-            i += 1
-        elif byte == ord("|") and not in_capture:
-            branches.append(steps^)
-            steps = []
+            break
+        elif byte == ord("|"):
+            branch_offsets.append(len(steps))
             i += 1
         else:
             var assertion = _take_position_assertion(bytes, i, multiline).or_else(-1)
@@ -681,10 +664,17 @@ def _parse_token_branches(
             steps.append(_TokenStep(
                 _TokenStep.REPEAT, characters^, bounds[0], bounds[1], bounds[2],
             ))
-    if in_capture:
-        raise Error("ValueError: unterminated capture in token_pattern")
-    branches.append(steps^)
-    return has_capture
+    if require_close:
+        if i == len(bytes):
+            raise Error("ValueError: unterminated group in token_pattern")
+        i += 1
+    if len(branch_offsets) > 1:
+        # The marker follows its branch ranges so reverse evaluation reaches it
+        # before any branch, with the group's continuation already computed.
+        branch_offsets.append(len(steps))
+        steps.append(_TokenStep(
+            _TokenStep.ALTERNATIVES, _BracketClass(False), branch_offsets=branch_offsets^,
+        ))
 
 
 struct _TokenMatch(ImplicitlyCopyable):
@@ -744,29 +734,39 @@ def _repeat_matches(
             current[i] = _TokenChoices(match_result, nonempty)
 
 
-def _starts_with_literal(codepoints: List[Int], start: Int, literal: List[Int]) -> Bool:
-    if len(literal) > len(codepoints) - start:
-        return False
-    for j in range(len(literal)):
-        if codepoints[start + j] != literal[j]:
-            return False
-    return True
-
-
-def _match_token_branch(
-    steps: List[_TokenStep], codepoints: List[Int], boundaries: List[Bool], ascii_only: Bool,
+def _match_token_steps(
+    steps: List[_TokenStep], start_step: Int, stop_step: Int,
+    codepoints: List[Int], boundaries: List[Bool], ascii_only: Bool,
     mut suffix: List[_TokenChoices], mut current: List[_TokenChoices], mut reachable: List[Int],
 ):
-    # Compute the first successful suffix for every start position. Two
-    # rows suffice, even for a repetition whose next atom forces a retry.
     var end = len(codepoints)
     var end_anchor_start = end - Int(end > 0 and codepoints[end - 1] == ord("\n"))
-    for i in range(end + 1):
-        var terminal = _TokenMatch()
-        terminal.end = i
-        suffix[i] = _TokenChoices(terminal)
-    for k in range(len(steps) - 1, -1, -1):
+    var k = stop_step
+    while k > start_step:
+        k -= 1
         ref step = steps[k]
+        if step.kind == _TokenStep.ALTERNATIVES:
+            var continuation = suffix.copy()
+            # Evaluate each branch against the same continuation. The earlier
+            # branch wins independently for ordinary and nonempty matches.
+            var last_branch = len(step.branch_offsets) - 2
+            _match_token_steps(
+                steps, step.branch_offsets[last_branch], step.branch_offsets[last_branch + 1],
+                codepoints, boundaries, ascii_only, suffix, current, reachable,
+            )
+            for branch in range(last_branch - 1, -1, -1):
+                var branch_matches = continuation.copy()
+                _match_token_steps(
+                    steps, step.branch_offsets[branch], step.branch_offsets[branch + 1],
+                    codepoints, boundaries, ascii_only, branch_matches, current, reachable,
+                )
+                for i in range(end + 1):
+                    if branch_matches[i].first.end >= 0:
+                        suffix[i].first = branch_matches[i].first
+                    if branch_matches[i].nonempty.end >= 0:
+                        suffix[i].nonempty = branch_matches[i].nonempty
+            k = step.branch_offsets[0]
+            continue
         if step.kind == _TokenStep.REPEAT:
             _repeat_matches(step, codepoints, ascii_only, suffix, current, reachable)
         else:
@@ -778,19 +778,6 @@ def _match_token_branch(
                 elif step.kind == _TokenStep.CAPTURE_END:
                     choices.first.capture_end = i
                     choices.nonempty.capture_end = i
-                elif step.kind == _TokenStep.ALTERNATIVES:
-                    choices = _TokenChoices()
-                    for literal in step.alternatives:
-                        if _starts_with_literal(codepoints, i, literal):
-                            var continuation = suffix[i + len(literal)]
-                            if choices.first.end < 0:
-                                choices.first = continuation.first
-                            # An empty alternative can consume through its suffix.
-                            choices.nonempty = (
-                                continuation.nonempty if not literal else continuation.first
-                            )
-                            if choices.nonempty.end >= 0:
-                                break
                 elif (
                     (step.kind == _TokenStep.BOUNDARY and not boundaries[i])
                     or (step.kind == _TokenStep.NON_BOUNDARY and boundaries[i])
@@ -805,8 +792,8 @@ def _match_token_branch(
         swap(suffix, current)
 
 
-def _token_branches(
-    document: String, branches: List[List[_TokenStep]], ascii_only: Bool, has_capture: Bool,
+def _match_token_pattern(
+    document: String, steps: List[_TokenStep], ascii_only: Bool, has_capture: Bool,
 ) -> List[String]:
     var codepoints = List[Int]()
     var offsets: List[Int] = [0]
@@ -827,22 +814,11 @@ def _token_branches(
     var suffix = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
     var current = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
     var reachable = List[Int](length=end + 1, fill=-1)
-    if len(branches) == 1:
-        _match_token_branch(branches[0], codepoints, boundaries, ascii_only, suffix, current, reachable)
-    else:
-        var matches = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
-        # A successful earlier branch takes precedence. Track the retry
-        # independently since it skips empty matches across all branches.
-        for branch_index in range(len(branches) - 1, -1, -1):
-            _match_token_branch(
-                branches[branch_index], codepoints, boundaries, ascii_only, suffix, current, reachable,
-            )
-            for i in range(end + 1):
-                if suffix[i].first.end >= 0:
-                    matches[i].first = suffix[i].first
-                if suffix[i].nonempty.end >= 0:
-                    matches[i].nonempty = suffix[i].nonempty
-        swap(suffix, matches)
+    for i in range(end + 1):
+        var terminal = _TokenMatch()
+        terminal.end = i
+        suffix[i] = _TokenChoices(terminal)
+    _match_token_steps(steps, 0, len(steps), codepoints, boundaries, ascii_only, suffix, current, reachable)
 
     var tokens = List[String]()
     var start = 0
@@ -867,13 +843,13 @@ def _token_branches(
 
 struct DocumentTokenizer(Copyable, Movable):
     var callback: Optional[TextTokenizer]
-    var _branches: List[List[_TokenStep]]
+    var _steps: Optional[List[_TokenStep]]
     var _ascii_only: Bool
     var _has_capture: Bool
 
     def __init__(out self, callback: Optional[TextTokenizer]):
         self.callback = callback
-        self._branches = []
+        self._steps = None
         self._ascii_only = False
         self._has_capture = False
 
@@ -903,14 +879,18 @@ struct DocumentTokenizer(Copyable, Movable):
             start = i + 1
         if self._ascii_only and unicode_mode:
             raise Error("ValueError: token_pattern flags 'a' and 'u' are incompatible")
-        self._has_capture = _parse_token_branches(pattern, start, self._branches, dotall, multiline)
+        var steps = List[_TokenStep]()
+        _parse_token_group(
+            pattern, start, steps, self._has_capture, dotall, multiline, require_close=False,
+        )
+        self._steps = steps^
 
     def __call__(self, document: String) raises -> List[String]:
         if self.callback:
             return self.callback.value()(document)
-        if not self._branches:
-            return _default_word_tokens(document)
-        return _token_branches(document, self._branches, self._ascii_only, self._has_capture)
+        if self._steps:
+            return _match_token_pattern(document, self._steps.value(), self._ascii_only, self._has_capture)
+        return _default_word_tokens(document)
 
 
 @fieldwise_init

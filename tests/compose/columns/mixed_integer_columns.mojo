@@ -12,7 +12,7 @@ from moxie.preprocessing import OneHotEncoder, StandardScaler
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from parity_io import ResultLine
 from std.math import nan
-from std.testing import assert_equal, assert_false, assert_raises, assert_true
+from std.testing import assert_almost_equal, assert_equal, assert_false, assert_raises, assert_true
 
 
 def selected_output[T: ConfigurableTransformOutput](
@@ -112,6 +112,30 @@ def check_positional_output() raises:
         _ = model.transform(X, metadata={"copy": False})
 
 
+def check_positional_fit_weights() raises:
+    var X = zeros[DType.float32](Shape(2, 1))
+    X.unsafe_set(1, 4.0)
+    var weight = zeros[DType.float32](Shape(2))
+    weight.unsafe_set(0, 1.0)
+    weight.unsafe_set(1, 3.0)
+    var metadata = {"sample_weight": weight^}
+    var scaler = StandardScaler[DType.float32](with_std=False)
+    var model = ColumnTransformer(EndColumns[DType.float32](), remainder=scaler.copy())
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.fit(X, metadata=metadata)
+    assert_false(model.__sklearn_is_fitted__())
+    _ = scaler.set_fit_request(sample_weight=True)
+    _ = model.set_params(remainder=scaler^)
+    var result = model.fit_transform(X, metadata=metadata)
+    assert_almost_equal(result.item(0, 0), Float32(-3.0))
+    assert_almost_equal(result.item(1, 0), Float32(1.0))
+    _ = model.fit(X, metadata={})
+    assert_almost_equal(model.transform(X).item(0, 0), Float32(-2.0))
+    # A configured estimator may request weights even when it has no columns.
+    var empty = zeros[DType.float32](Shape(2, 0))
+    assert_equal(model.fit_transform(empty, metadata=metadata).shape[1], 0)
+
+
 def check_pipeline_branch_copy() raises:
     var X = zeros[DType.float32](Shape(2, 2))
     var left_request = MetadataRequest["copy"]()
@@ -164,6 +188,7 @@ def table(
 
 def main() raises:
     check_positional_output()
+    check_positional_fit_weights()
     check_pipeline_branch_copy()
     var train = table(
         [-4, 0, 7, 0, 13], [10.0, nan[DType.float64](), 30.0, 40.0, 20.0],
@@ -198,7 +223,7 @@ def main() raises:
     assert_equal(train.schema().names, ["count", "age", "color"])
 
     var scaler = StandardScaler()
-    _ = scaler.set_transform_request(copy="scale_copy")
+    _ = scaler.set_transform_request(copy="scale_copy").set_fit_request(sample_weight="scale_weight")
     var model = ColumnTransformer(
         ColumnEntry("num", make_pipeline(SimpleImputer(strategy="median"), scaler^), number^),
         ColumnEntry("cat", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), category^),
@@ -290,6 +315,29 @@ def main() raises:
     result.add("reset", reset[Dense])
     result.add("routed_adapter_default", adapted.transform_output(test, metadata={"scale_copy": True})[Dense])
     assert_true(model.transform_output(test).isa[Table]())
+    var sample_weight = zeros[DType.float64](Shape(train.rows()))
+    for row in range(train.rows()):
+        sample_weight.unsafe_set(row, Float64(row + 1))
+    var training_metadata = {"scale_weight": sample_weight.copy()}
+    var weighted = clone(model)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = weighted.fit_transform(train, metadata={"sample_weight": sample_weight.copy()})
+    assert_false(weighted.__sklearn_is_fitted__())
+    result.add("weighted_fit", weighted.fit_transform(train, metadata=training_metadata))
+    result.add("weighted_transform", weighted.transform(test))
+    _ = weighted.set_params(n_jobs=2)
+    result.add("weighted_parallel_fit", weighted.fit_transform(train, metadata=training_metadata))
+    result.add("weighted_parallel_transform", weighted.transform(test))
+    _ = weighted.fit(train, metadata=training_metadata)
+    result.add("weighted_after_fit", weighted.transform(test))
+    with assert_raises(contains="sample_weight.shape"):
+        _ = weighted.fit_transform(train, metadata={"scale_weight": zeros[DType.float64](Shape(2))})
+    result.add("weighted_after_failed_refit", weighted.transform(test))
+    var weighted_adapter = clone(weighted).as_table_transformer()
+    result.add("weighted_adapter_fit", weighted_adapter.fit_transform(train, metadata=training_metadata))
+    _ = weighted_adapter.fit(train, metadata=training_metadata)
+    result.add("weighted_adapter_after_fit", weighted_adapter.transform(test))
+
     result.emit()
     for name in model.get_feature_names_out():
         print(String("name|", name))

@@ -12,8 +12,10 @@ categorical columns that share one domain, or scalar raw text columns as
 8 entries per constructor call (more through explicit `ColumnCons` lists).
 
 `transform`, `transform_table`, and `transform_output` route typed copy
-metadata to components and nested transformer pipelines. Training metadata
-routing remains open.
+metadata to components and nested transformer pipelines. `fit` and
+`fit_transform` route typed sample weights to compatible components and
+nested transformer pipelines. Training metadata on labeled and
+runtime-selected output methods remains open.
 
 Not provided: sparse inputs, sparse component outputs and `sparse_threshold`
 density decisions (`_hstack` sparse branch), regex patterns and HTML display. Pandas/polars

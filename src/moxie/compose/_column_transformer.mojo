@@ -22,6 +22,12 @@ from moxie._pipeline import (
     _resolve_projection_step,
     _validate_copy_metadata,
 )
+from moxie._pipeline_sequential import (
+    _OptionalStepFitWeight,
+    _RoutesOptionalFitWeight,
+    _fit_optional_routed_step,
+    _resolve_optional_step_weights,
+)
 from moxie.base import (
     BaseEstimator,
     ConfigurableTransformOutput,
@@ -29,6 +35,7 @@ from moxie.base import (
     LabeledTransformer,
     TransformerMixin,
     UnsupervisedEstimator,
+    WeightedFitTransformer,
     clone,
 )
 from moxie.utils.validation import check_is_fitted
@@ -580,6 +587,7 @@ def _fixed(value: Float64, width: Int) -> String:
 
 
 comptime _CopyRequests = Dict[String, List[Optional[Bool]]]
+comptime _FitWeightKeys = Dict[String, List[Optional[String]]]
 
 
 def _transform_impl[dtype: DType, E: ColumnComponent, A: Deinitable](
@@ -595,10 +603,24 @@ def _transform_impl[dtype: DType, E: ColumnComponent, A: Deinitable](
 
 
 def _fit_transform_one[dtype: DType, E: ColumnComponent, A: Deinitable](
-    mut estimator: E, X: A, y: Optional[NDArray[dtype]]
+    mut estimator: E, X: A, y: Optional[NDArray[dtype]],
+    context: FitContext[dtype, _], name: String,
 ) raises -> NDArray[dtype]:
     comptime assert E.Input == A, "column component input must match column storage"
     comptime assert E.Transformed == NDArray[dtype], "column components return NDArray[dtype]"
+    comptime if _RoutesOptionalFitWeight[E] and _OptionalStepFitWeight[E] == NDArray[dtype]:
+        if name in context.fit_weight_keys:
+            ref keys = context.fit_weight_keys[name]
+            var index = 0
+            comptime if conforms_to(E, UnsupervisedEstimator):
+                return rebind_var[NDArray[dtype]](_fit_optional_routed_step(
+                    estimator, rebind[E.Input](X), y, context.metadata[], keys, index,
+                ))
+            elif conforms_to(E, WeightedFitTransformer):
+                return rebind_var[NDArray[dtype]](estimator.fit_transform(
+                    rebind[E.Input](X),
+                    sample_weight=rebind[E.FitTransformWeight](context.metadata[][keys[0].value()]),
+                ))
     comptime if conforms_to(E, FitTransformer):
         comptime assert E.Target == NDArray[dtype], "column components take NDArray[dtype] targets"
         return rebind_var[NDArray[dtype]](
@@ -634,12 +656,14 @@ def _names_out[E: ColumnComponent](estimator: E, selected: List[String]) raises 
 
 
 @fieldwise_init
-struct FitContext(Copyable, Movable):
+struct FitContext[dtype: DType, metadata_origin: ImmOrigin](Copyable, Movable):
     """Per-fit settings shared by all entries."""
 
     var weights: Optional[Dict[String, Float64]]
     var verbose: Bool
     var total: Int
+    var metadata: Pointer[Dict[String, NDArray[Self.dtype]], Self.metadata_origin]
+    var fit_weight_keys: _FitWeightKeys
 
     def weight(self, name: String) raises -> Optional[Float64]:
         if self.weights and name in self.weights.value():
@@ -720,8 +744,9 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
     # Keep component instantiations shared by the serial and parallel traversals.
     @no_inline
     def fit_transform(
-        mut self, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]], context: FitContext, mut counter: Int,
-        mut blocks: List[NDArray[Self.dtype]], mut names: List[String]
+        mut self, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]],
+        context: FitContext[Self.dtype, _], mut counter: Int,
+        mut blocks: List[NDArray[Self.dtype]], mut names: List[String],
     ) raises:
         self.mode_ = self.transformer.mode()
         self.fitted_ = None
@@ -743,17 +768,21 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
                 var estimator = clone(self.transformer.estimator.value())
                 try:
                     comptime if Self.E.Input == NDArray[Self.dtype]:
-                        block = _fit_transform_one[Self.dtype](estimator, X.numeric(self.indices_, scalar), y)
+                        block = _fit_transform_one[Self.dtype](
+                            estimator, X.numeric(self.indices_, scalar), y, context, self.name,
+                        )
                     elif Self.E.Input == List[String]:
-                        block = _fit_transform_one[Self.dtype](estimator, X.text(self.indices_, scalar), y)
+                        block = _fit_transform_one[Self.dtype](
+                            estimator, X.text(self.indices_, scalar), y, context, self.name,
+                        )
                     elif Self.E.Input == List[StringColumn]:
                         block = _fit_transform_one[Self.dtype](
-                            estimator, X.string_categories(self.indices_, scalar), y,
+                            estimator, X.string_categories(self.indices_, scalar), y, context, self.name,
                         )
                     else:
                         comptime category_dtype = _numeric_category_dtype[Self.E.Input]()
                         block = _fit_transform_one[Self.dtype](
-                            estimator, X.numeric_categories[category_dtype](self.indices_, scalar), y,
+                            estimator, X.numeric_categories[category_dtype](self.indices_, scalar), y, context, self.name,
                         )
                 except error:
                     raise _remap_1d(error)
@@ -765,6 +794,23 @@ struct ColumnEntry[E: ColumnComponent = NoTransformer[DType.float64], dtype: DTy
             print(_elapsed_message(self.name, counter, context.total, Float64(perf_counter_ns() - started) / 1e9))
         blocks.append(block^)
         names.append(self.name)
+
+    def resolve_fit_weights(
+        self, metadata: Dict[String, NDArray[Self.dtype]], mut accepted: Set[String],
+        mut routes: _FitWeightKeys,
+    ) raises -> Bool:
+        comptime if _RoutesOptionalFitWeight[Self.E] and _OptionalStepFitWeight[Self.E] == NDArray[Self.dtype]:
+            if self.transformer.estimator:
+                var keys = List[Optional[String]]()
+                var unset = _resolve_optional_step_weights[Self.E, False, NDArray[Self.dtype]](
+                    self.transformer.estimator.value(), metadata, accepted, keys,
+                )
+                for key in keys:
+                    if key:
+                        routes[self.name] = keys^
+                        return unset
+                return unset
+        return False
 
     # -- fitted use ---------------------------------------------------------
 
@@ -910,7 +956,16 @@ trait ColumnList(Copyable, Movable, Deinitable):
     def active_before(self, index: Int) -> Int:
         ...
 
-    def fit_at(mut self, index: Int, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]], context: FitContext, mut counter: Int, mut result: _TaskResult[Self.dtype]) raises:
+    def fit_at(
+        mut self, index: Int, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]],
+        context: FitContext[Self.dtype, _], mut counter: Int, mut result: _TaskResult[Self.dtype],
+    ) raises:
+        ...
+
+    def resolve_fit_weights(
+        self, metadata: Dict[String, NDArray[Self.dtype]], mut accepted: Set[String],
+        mut routes: _FitWeightKeys,
+    ) raises -> Bool:
         ...
 
     def resolve_transform_copy(
@@ -947,8 +1002,11 @@ trait ColumnList(Copyable, Movable, Deinitable):
     def count_active(self) -> Int:
         ...
 
-    def fit_transform(mut self, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]], context: FitContext,
-                      mut counter: Int, mut blocks: List[NDArray[Self.dtype]], mut names: List[String]) raises:
+    def fit_transform(
+        mut self, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]],
+        context: FitContext[Self.dtype, _], mut counter: Int,
+        mut blocks: List[NDArray[Self.dtype]], mut names: List[String],
+    ) raises:
         ...
 
     def transform(
@@ -984,8 +1042,17 @@ struct EndColumns[d: DType = DType.float64](ColumnList):
     def active_before(self, index: Int) -> Int:
         return 0
 
-    def fit_at(mut self, index: Int, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]], context: FitContext, mut counter: Int, mut result: _TaskResult[Self.dtype]) raises:
+    def fit_at(
+        mut self, index: Int, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]],
+        context: FitContext[Self.dtype, _], mut counter: Int, mut result: _TaskResult[Self.dtype],
+    ) raises:
         pass
+
+    def resolve_fit_weights(
+        self, metadata: Dict[String, NDArray[Self.dtype]], mut accepted: Set[String],
+        mut routes: _FitWeightKeys,
+    ) raises -> Bool:
+        return False
 
     def resolve_transform_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -1021,8 +1088,11 @@ struct EndColumns[d: DType = DType.float64](ColumnList):
     def count_active(self) -> Int:
         return 0
 
-    def fit_transform(mut self, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]], context: FitContext,
-                      mut counter: Int, mut blocks: List[NDArray[Self.dtype]], mut names: List[String]) raises:
+    def fit_transform(
+        mut self, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]],
+        context: FitContext[Self.dtype, _], mut counter: Int,
+        mut blocks: List[NDArray[Self.dtype]], mut names: List[String],
+    ) raises:
         pass
 
     def transform(
@@ -1062,11 +1132,22 @@ struct ColumnCons[E: ColumnComponent, Rest: ColumnList](ColumnList):
             return 0
         return (0 if self.head.is_skipped() else 1) + self.tail.active_before(index - 1)
 
-    def fit_at(mut self, index: Int, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]], context: FitContext, mut counter: Int, mut result: _TaskResult[Self.dtype]) raises:
+    def fit_at(
+        mut self, index: Int, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]],
+        context: FitContext[Self.dtype, _], mut counter: Int, mut result: _TaskResult[Self.dtype],
+    ) raises:
         if index == 0:
             self.head.fit_transform(X, y, context, counter, result.blocks, result.names)
         else:
             self.tail.fit_at(index - 1, X, y, context, counter, result)
+
+    def resolve_fit_weights(
+        self, metadata: Dict[String, NDArray[Self.dtype]], mut accepted: Set[String],
+        mut routes: _FitWeightKeys,
+    ) raises -> Bool:
+        var head_unset = self.head.resolve_fit_weights(metadata, accepted, routes)
+        var tail_unset = self.tail.resolve_fit_weights(metadata, accepted, routes)
+        return head_unset or tail_unset
 
     def resolve_transform_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -1115,8 +1196,11 @@ struct ColumnCons[E: ColumnComponent, Rest: ColumnList](ColumnList):
     def count_active(self) -> Int:
         return (0 if self.head.is_skipped() else 1) + self.tail.count_active()
 
-    def fit_transform(mut self, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]], context: FitContext,
-                      mut counter: Int, mut blocks: List[NDArray[Self.dtype]], mut names: List[String]) raises:
+    def fit_transform(
+        mut self, X: _ColumnSource[Self.dtype, _], y: Optional[NDArray[Self.dtype]],
+        context: FitContext[Self.dtype, _], mut counter: Int,
+        mut blocks: List[NDArray[Self.dtype]], mut names: List[String],
+    ) raises:
         self.head.fit_transform(X, y, context, counter, blocks, names)
         self.tail.fit_transform(X, y, context, counter, blocks, names)
 
@@ -1592,6 +1676,24 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         self._validate_params()
         return self._fit_transform(_ColumnSource(Pointer(to=X)), len(schema.names), y, schema^)
 
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises -> Self.Transformed:
+        """Fit with requested sample weights and return the dense training output."""
+        self._validate_params()
+        self._check_input(X)
+        return self._fit_transform(_ColumnSource(Pointer(to=X)), X.shape[1], y, metadata=metadata)
+
+    def fit_transform(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises -> Self.Transformed:
+        """Fit the selected table columns with requested sample weights."""
+        var schema = X.schema()
+        self._validate_params()
+        return self._fit_transform(_ColumnSource(Pointer(to=X)), len(schema.names), y, schema^, metadata=metadata)
+
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
@@ -1619,9 +1721,24 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         _ = self.fit_transform(X, y)
         return self
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        y: Optional[Self.Target] = None, *, metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises -> ref[self] Self:
+        _ = self.fit_transform(X, y, metadata=metadata)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype],
+        y: Optional[Self.Target] = None, *, metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises -> ref[self] Self:
+        _ = self.fit_transform(X, y, metadata=metadata)
+        return self
+
     def _fit_transform[labeled: Bool = False](
         mut self, X: _ColumnSource[Self.dtype, _], n_features: Int,
         y: Optional[Self.Target], schema: Optional[ColumnSchema] = None,
+        *, metadata: Dict[String, NDArray[Self.dtype]] = Dict[String, NDArray[Self.dtype]](),
     ) raises -> (Self.LabeledOutput if labeled else Self.Transformed):
         """Fit all transformers and return the horizontally stacked outputs.
 
@@ -1656,7 +1773,19 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         var total = fitted.count_active()
         if included and not remainder.is_skipped():
             total += 1
-        var context = FitContext(self.transformer_weights.copy(), self.verbose, total)
+        var fit_weight_keys = _FitWeightKeys()
+        if len(metadata) > 0:
+            var accepted = Set[String]()
+            var entries_unset = self.transformers.resolve_fit_weights(metadata, accepted, fit_weight_keys)
+            # sklearn includes configured estimators even when their selection is empty.
+            var remainder_unset = remainder.resolve_fit_weights(metadata, accepted, fit_weight_keys)
+            if len(accepted) != len(metadata):
+                raise Error("TypeError: ColumnTransformer.fit_transform got unexpected metadata keys")
+            if entries_unset or remainder_unset:
+                raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        var context = FitContext[Self.dtype, origin_of(metadata)](
+            self.transformer_weights.copy(), self.verbose, total, Pointer(to=metadata), fit_weight_keys^,
+        )
         var counter = 0
         var tasks = Self.L.size + Int(included)
         var workers = _workers(self.n_jobs, tasks)
@@ -2138,6 +2267,19 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.Transformed:
         return self.columns.fit_transform(X, y)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self.Target],
+    ) raises -> ref[self] Self:
+        _ = self.columns.fit(X, y, metadata=metadata)
+        return self
+
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.Target],
+    ) raises -> Self.Transformed:
+        return self.columns.fit_transform(X, y, metadata=metadata)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         return self.columns.transform(X)

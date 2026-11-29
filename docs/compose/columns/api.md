@@ -100,6 +100,18 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   sparse inputs/outputs remain deferred. Components receive
   numeric arrays or selected typed categorical columns. Array selection
   callables require a numeric-only table and may return positional or named keys.
+- Pass `metadata=Dict[String, NDArray[dtype]]` to `fit` or `fit_transform` to
+  route per-sample weights. Configure a compatible component or a step in a
+  transformer pipeline with `set_fit_request(sample_weight="scale_weight")`
+  and call `ct.fit(X, metadata={"scale_weight": weights})`. The dictionary
+  opts into routing for that call. Its keys come from the current
+  configuration, including an estimator remainder and estimators with empty
+  selections. An empty selection skips fitting the estimator. A request set
+  to `True` uses the key `"sample_weight"`. Unexpected keys and unset
+  requests raise before any component trains. Each selected component
+  receives its requested weights in the original row order. Both methods
+  accept arrays and tables on `ColumnTransformer` and tables on
+  `TableColumnTransformer`.
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,
@@ -158,8 +170,10 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
 
 The [mixed Int64 and Float64 contract](../../../tests/compose/columns/mixed_integer_columns.mojo)
 selects native table output at runtime from a numeric median imputer and
-scaler alongside a dense one-hot encoder. It also routes a copy alias to the
-scaler on reordered input with serial and parallel execution. Pinned parity
+scaler alongside a dense one-hot encoder. It routes a sample-weight alias
+during training and a copy alias during inference on reordered input. The
+contract exercises serial and parallel execution and verifies that invalid
+weights leave the previous fit usable. Pinned parity
 uses pandas output on the scikit-learn side. It checks exact names, spans and
 one-hot values and uses a `1e-12` absolute and relative tolerance for scaling.
 

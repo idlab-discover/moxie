@@ -4,7 +4,7 @@
 features by their importances. It delegates optimization to the wrapped model.
 The family supplies adapters for the live dense Lasso, ElasticNet, LinearRegression,
 BayesianRidge, Ridge, RidgeClassifier, MultiTaskLasso, MultiTaskElasticNet,
-LinearSVC, linear-kernel SVC,
+Lars, LassoLars, LinearSVC, linear-kernel SVC,
 LogisticRegression, LogisticRegressionCV, DecisionTreeClassifier, RandomForest and ExtraTrees classifiers
 and regressors, and IncrementalPCA implementations.
 Both Float32 and Float64 features are supported.
@@ -23,8 +23,8 @@ var selected = selector.transform(X)
 ```
 
 Run the complete example in `examples/feature_selection/from_model.mojo` against the assembled
-`builds/deps` namespace. The consumed linear-model modules are external,
-live source dependencies; this family does not modify their solvers.
+`builds/deps` namespace. The adapters delegate fitting to the current
+`moxie.linear_model` implementations.
 
 ## Selection and lifecycle
 
@@ -37,8 +37,8 @@ original order. Features equal to the threshold are retained.
 
 Thresholds accept `ModelThreshold(Float64(...))`, `"mean"`, `"median"`, and
 scaled strings such as `"1.25*mean"`, wrapped as above. The default is `1e-5`
-for Lasso, ElasticNet whose `l1_ratio` is close to one, and LinearSVC with
-`penalty="l1"`. LogisticRegression uses scikit-learn’s threshold heuristic
+for Lasso, LassoLars, ElasticNet whose `l1_ratio` is close to one, and LinearSVC
+with `penalty="l1"`. LogisticRegression uses scikit-learn’s threshold heuristic
 based on the configured penalty and L1 ratio. The usual L2 configuration
 and other supplied models use the mean.
 Vector importances use absolute values. Matrix coefficients use column norms:
@@ -84,6 +84,28 @@ An adapter with importances in a different dtype from its inputs can declare
 `selection_importance_dtype` and override `selection_importances(getter)` for
 `SelectFromModel`, `RFE`, and `RFECV`. The recursive selectors square and rank
 importances in that dtype.
+
+### Least-angle regressors
+
+Wrap `Lars` in `LarsImportance` or `LassoLars` in `LassoLarsImportance`.
+Both adapters work with SelectFromModel, RFE, and
+`RFECV[DenseSupervisedCV[Adapter, Adapter.dtype]]`. The model and selector
+share the Float32 or Float64 dtype. Specify the model's dtype when
+constructing it, for example `LarsImportance(Lars[DType.float64]())`.
+The adapters return owned coefficients with the estimator's vector or
+matrix shape through `"auto"` and `"coef_"`.
+Lars defaults to mean importance. LassoLars defaults to `1e-5`.
+Fitting is unweighted. Passing `sample_weight` to fit raises a `ValueError`.
+RFE and RFECV accept a typed weight array when scoring R².
+Use `.model` to access the underlying model in an owned fitted adapter.
+
+After assembling `builds/deps`, run
+`python tests/feature_selection/parity_least_angle_importance.py` in the pinned
+oracle environment. The runner checks Lars with a vector target and LassoLars
+with multiple targets in both dtypes. It compares masks and rankings exactly,
+and checks coefficients, predictions, weighted scores, and serial and parallel
+RFECV. Numerical tolerances account for solver and reduction rounding
+with `rtol=5e-5, atol=3e-6` for Float32 and `rtol=1e-9, atol=1e-10` for Float64.
 
 ### Multi-task regressors
 

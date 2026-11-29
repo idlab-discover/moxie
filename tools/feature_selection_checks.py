@@ -112,6 +112,7 @@ def main(action=None):
         run(sys.executable, TESTS/'parity_rfecv.py')
         run(sys.executable, TESTS/'parity_classifier_selection.py')
         run(sys.executable, TESTS/'parity_linear_svc.py')
+        run(sys.executable, TESTS/'parity_least_angle_importance.py')
         run(sys.executable, TESTS/'parity_multitask_importance.py')
         run(sys.executable, TESTS/'parity_svc.py')
         run(sys.executable, TESTS/'parity_logistic_importance.py')

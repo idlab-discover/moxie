@@ -116,10 +116,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `metric_function=Optional[HDBSCANDistance]()` to `set_params`. The callable
   type is available from `moxie.cluster._hdbscan`.
 - Callable distances use `auto` or `brute`. The estimator evaluates the
-  diagonal. For linkage with explicit `n_jobs > 1`, it evaluates each ordered
-  pair, matching scikit-learn's sliced pairwise inputs. Other settings mirror
-  the upper triangle. Medoid selection always mirrors the upper triangle,
-  as the reference's center calculation uses a separate pairwise call.
+  diagonal. For linkage with an effective job count above one, it evaluates
+  each ordered pair, matching scikit-learn's sliced pairwise inputs. One job
+  mirrors the upper triangle. Medoid selection uses the same mirroring as
+  the reference's separate pairwise call.
   Return a deterministic nonnegative distance. Positive infinity represents
   a missing edge. A NaN, a negative distance, or an error raised by the
   callback fails the fit and preserves previously learned state. The
@@ -137,14 +137,14 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `copy()` method available. The named mutation accepts a typed
   `HDBSCANCopy` from `moxie.cluster._hdbscan`. Default-copy and disconnected
   minimum spanning tree warnings are available in `fit_warnings`.
-- `n_jobs` is retained as configuration. The current linkage and center
-  kernels run serially. For cosine, weighted correlation, and weighted
-  Boolean brute linkage, explicit values greater than one use the computed
-  self-distances that sklearn gets from sliced pairwise calls. The other
-  accepted settings use a zero diagonal for these metrics. Callable linkage
-  uses the same explicit threshold to choose pair orientation. Negative
-  job counts use serial pairwise semantics. The estimator raises on zero
-  for feature input.
+- `n_jobs` is retained as configuration. The linkage and center kernels run
+  serially. `None` resolves to one job. Negative values resolve to
+  `max(1, logical_cores + 1 + n_jobs)` using the logical CPUs visible to the
+  Mojo runtime. Python Joblib settings can give the reference a different CPU
+  count. For cosine, weighted correlation, and weighted Boolean brute linkage,
+  an effective count above one uses the computed self-distances from sliced
+  pairwise calls. Otherwise these metrics use a zero diagonal. The estimator
+  raises on zero for feature input.
   This native API uses the shared dense metrics and Mojo estimator traits.
   Python dictionaries, arbitrary Python callables, automatic feature name
   extraction and metadata routing are outside the native interface.
@@ -173,8 +173,9 @@ from one. See [tree extraction](tree.md) for the oracle's NumPy compatibility
 adjustments.
 Callable cases cover both dtypes, signed strides, alpha scaling, nonzero
 diagonals, asymmetric callbacks with upper-triangle mirroring and ordered
-pairs, filtered nonfinite rows, both selection methods, and learned centers
-and cuts.
+pairs, negative job counts that resolve to serial and sliced pairwise
+evaluation, filtered nonfinite rows, both selection methods, and learned
+centers and cuts.
 Named metric cases check matching on distinct nonzero coordinates and the
 tree, brute and medoid availability of the metric aliases. Weighted Hamming
 and matching cases cover zero feature weights, invalid weight vectors, both

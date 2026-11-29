@@ -4,6 +4,7 @@
 import numojo as nm
 from std.builtin.sort import sort
 from std.math import abs, isfinite, isnan, max, min, sqrt
+from std.sys import num_logical_cores
 from moxie._linalg import covariance_inverse
 from moxie.cluster._agglomerative import _root
 from moxie.cluster._centroid_selection import count_order
@@ -14,6 +15,11 @@ from moxie.neighbors._unsupervised import NearestNeighbors
 
 
 comptime HDBSCANDistance = def(nm.NDArray[DType.float64], Int, Int) thin raises -> Float64
+
+
+def _uses_sliced_pairwise(n_jobs: Int) -> Bool:
+    # Negative requests resolve to max(1, logical_cores + 1 + n_jobs).
+    return n_jobs > 1 or (n_jobs < 0 and n_jobs > -num_logical_cores())
 
 
 def callable_feature_distance(
@@ -164,7 +170,7 @@ def dense_callable_hierarchy(
 
     # Sliced pairwise queries pass distinct X and Y arrays to the callable
     # backend and evaluate both orientations, even during the core-distance pass.
-    var mirror = n_jobs <= 1
+    var mirror = not _uses_sliced_pairwise(n_jobs)
     def distance(i: Int, j: Int) raises {imm X, imm metric, imm alpha, imm mirror} -> Float64:
         return callable_feature_distance(X, metric, i, j, mirror=mirror) / alpha
 
@@ -461,7 +467,7 @@ def _feature_hierarchy(
         var compute_diagonal = metric.name == "cosine" or (
             Bool(metric.w) and (metric.name == "correlation" or _scipy_boolean_metric(metric.name))
         )
-        var zero_diagonal = not compute_diagonal or n_jobs <= 1
+        var zero_diagonal = not compute_diagonal or not _uses_sliced_pairwise(n_jobs)
 
         def brute_distance(
             i: Int, j: Int,

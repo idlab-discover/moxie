@@ -120,6 +120,8 @@ same steps give by hand.
   expose the same methods.
   [OneHotEncoder and OrdinalEncoder](api/encoders.md#labeled-output) expose
   labeled output for typed categorical inputs in all supported dense dtypes.
+  [TargetEncoder](api/encoders.md#targetencoder-labeled-output) exposes
+  Float64 labeled output for cross-fitted training and inference.
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline

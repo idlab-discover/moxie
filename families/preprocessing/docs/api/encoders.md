@@ -246,6 +246,26 @@ with one RandomState, as sklearn does. Both functions validate as sklearn's
 splitters do: `n_splits` greater than the sample count, `random_state` without
 shuffle, and `n_splits` greater than every class count all raise.
 
+### TargetEncoder labeled output
+
+`fit_transform_table(X, y)` returns the cross-fitted training values in an
+owned Float64 `ColumnTable`. `transform_table(X)` returns the full-data
+encodings. Both accept a positional list of categorical columns or a
+`ColumnTable` of explicitly stored categorical columns of the encoder's domain.
+Use `add_categorical` to build a table input. Both training forms accept
+`groups=SplitLabels(...)` with a grouped splitter.
+
+A table fit through `fit(X, y)` or `fit_transform_table(X, y)` records the
+input names and requires them in the same order for subsequent table inputs.
+Positional fits generate `x0`, `x1`, and so on. Output names come from
+`get_feature_names_out()`, including the feature-major class suffixes for
+multiclass targets. The native table requires unique output names and keeps
+rows by position. Use the explicit table methods for a statically typed result.
+The table API copies the selected categorical columns and the output matrix
+into owned storage.
+The overload taking a caller-owned `RandomState` returns an array through
+`fit_transform`.
+
 ### Native adaptations
 
 * `categories="auto"` is `None`. `smooth="auto"` is `None` and a float is an
@@ -317,7 +337,7 @@ An explicit CV configuration also stores all indices supplied by the caller.
 
 ### Parity
 
-`tests/parity/test_target_encoder.py`, 977 checks. All values are compared
+`tests/parity/test_target_encoder.py`, 1434 checks. All values are compared
 exactly (rtol=0), because the native code reproduces each source of rounding:
 - the fold indices;
 - NumPy's pairwise `mean`/`var` in the target dtype (Float32 for Float32
@@ -365,3 +385,7 @@ and fitted), `transform` of training and unseen data, and plain `fit`. Error
 cases check that both sides raise: parameter validation, inconsistent lengths,
 multioutput and NaN targets, splitter errors, a two-class multiclass target, an
 unfitted estimator and a feature-count mismatch.
+
+Labeled cases compare the training and inference values, column names, and
+dtypes with pandas output for continuous, binary, multiclass, and grouped
+cross-fitting.

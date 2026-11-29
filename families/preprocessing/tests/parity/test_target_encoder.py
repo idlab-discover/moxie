@@ -15,6 +15,7 @@ import math
 import warnings
 
 import numpy as np
+import pandas as pd
 
 from harness import Driver, oracle
 
@@ -39,6 +40,7 @@ def expect(case, name, value, kind='array'):
 
 d.prelude('''
 from moxie._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
+from moxie.compose._table import ColumnTable
 from moxie._random import seed_global_random_state, RandomState
 from moxie.model_selection import GroupKFold, IndexSplit, KFold, LeaveOneGroupOut, LeaveOneOut, PredefinedSplit, SplitLabels, StratifiedGroupKFold, StratifiedKFold
 from moxie.model_selection import LeavePGroupsOut, LeavePOut, RepeatedKFold, RepeatedStratifiedKFold
@@ -294,6 +296,59 @@ def run_case(tag, kind, y, kw, *, column_y=False, global_seed=None, test=True, g
     body.append('var plain = ' + f'{native}({native_args(kind, kw)})' + '\nplain.fit(Xtr, y)\nemit("plain", plain.transform(Xtr))')
     expect(tag, 'plain', TargetEncoder(**sklearn_kw(kind, kw)).fit(Xtr, y.reshape(-1, 1) if column_y else y).transform(Xtr))
     d.case(tag, '\n'.join(body))
+
+
+def labeled_case(tag, y, *, named, groups=None):
+    Xtr, Xte = DATA['s']
+    Xtr = Xtr[:len(y)]
+    names = ['color', 'size', 'pattern']
+    y_kind, y_expr = target(y)
+    native = f'TargetEncoder[StringKind, {y_kind}]'
+    cv = 'GroupKFold(3)' if groups is not None else 'KFold(3)'
+    body = [
+        f'var Xtr: List[CategoricalColumn[StringCategories]] = {columns("s", Xtr)}',
+        f'var Xte: List[CategoricalColumn[StringCategories]] = {columns("s", Xte)}',
+        f'var y = {y_expr}',
+        f'var enc = {native}(cv={cv})',
+    ]
+    train_input, test_input = 'Xtr', 'Xte'
+    if named:
+        for source, array in [('Xtr', Xtr), ('Xte', Xte)]:
+            body.append(f'var {source}_table = ColumnTable(nm.zeros[DType.float32](Shape({len(array)}, 0)), [])')
+            for j, name in enumerate(names):
+                body.append(f'{source}_table.add_categorical("{name}", {source}[{j}])')
+        train_input, test_input = 'Xtr_table', 'Xte_table'
+        Xtr = pd.DataFrame(Xtr, columns=names, dtype=object)
+        Xte = pd.DataFrame(Xte, columns=names, dtype=object)
+    ref = TargetEncoder(cv=GroupKFold(3) if groups is not None else KFold(3))
+    ref.set_output(transform='pandas')
+    group_arg = '' if groups is None else f', groups=SplitLabels({d.input(groups)})'
+    training = (
+        ref.fit_transform(Xtr, y)
+        if groups is None else grouped_fit_transform(ref, Xtr, y, groups)
+    )
+    body.extend([
+        f'var training = enc.fit_transform_table({train_input}, y{group_arg})',
+        f'var inference = enc.transform_table({test_input})',
+    ])
+    for label, frame in [('training', training), ('inference', ref.transform(Xte))]:
+        body.extend([
+            f'emit("{label}", {label}.values())',
+            f'emit_names("{label}_names", {label}.schema().names)',
+            f'emit_names("{label}_dtypes", {label}.schema().dtypes)',
+        ])
+        expect(tag, label, frame.to_numpy())
+        expect(tag, f'{label}_names', frame.columns.tolist(), 'names')
+        expect(tag, f'{label}_dtypes', frame.dtypes.astype(str).tolist(), 'names')
+    d.case(tag, '\n'.join(body))
+
+
+labeled_case('labeled_continuous', y_cont, named=True)
+labeled_case('labeled_binary', y_bin, named=False)
+labeled_case('labeled_multiclass', y_multi_s, named=True)
+groups_for_labels = np.arange(n, dtype=np.int64) % 6
+labeled_case('labeled_grouped', y_cont, named=True, groups=groups_for_labels)
+labeled_case('labeled_grouped_positional', y_cont, named=False, groups=groups_for_labels)
 
 
 seeded = dict(random_state=0)

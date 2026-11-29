@@ -319,6 +319,14 @@ struct ClassifierAdapter[
         # The locked compiler does not refine the return type from the where clause.
         return rebind_var[NDArray[Self.probability_dtype]](values^)
 
+    def has_predict_log_proba(self) raises -> Bool where conforms_to(
+        Self.E, LogProbabilityPredictor
+    ):
+        comptime if conforms_to(Self.E, ProbabilityAvailability):
+            return self.estimator.has_predict_proba()
+        else:
+            return True
+
     def predict_log_proba(
         self, X: Self.Input
     ) raises -> NDArray[DType.float64] where conforms_to(Self.E, LogProbabilityPredictor):

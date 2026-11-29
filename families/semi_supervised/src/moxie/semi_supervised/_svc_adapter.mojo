@@ -79,6 +79,9 @@ struct SVCAdapter[
         else:
             return self.estimator.predict_proba(rebind[NDArray[DType.float64]](X))
 
+    def has_predict_log_proba(self) raises -> Bool:
+        return self.has_predict_proba()
+
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         comptime if Self.dtype == DType.float32:
             return self.estimator.predict_log_proba(rebind[NDArray[DType.float32]](X))
@@ -169,6 +172,9 @@ struct CallableSVCAdapter[
             return self.estimator.predict_proba(rebind[NDArray[DType.float32]](X), self.provider)
         else:
             return self.estimator.predict_proba(rebind[NDArray[DType.float64]](X), self.provider)
+
+    def has_predict_log_proba(self) raises -> Bool:
+        return self.has_predict_proba()
 
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         comptime if Self.dtype == DType.float32:

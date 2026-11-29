@@ -41,8 +41,8 @@ original sample order.
 - Ordinary fit and both independent wrappers' updates support routing a component's
   sample-weight request from a typed metadata map. Both independent wrappers
   accept direct incremental sample weights with a compatible component.
-  Arbitrary metadata, parent routing through a wrapper, and Python reflection
-  remain unsupported.
+  Typed parents can discover these weight requests and forward the resolved
+  values. Arbitrary metadata and Python reflection remain unsupported.
 - Numeric `ColumnTable` input preserves fitted feature names at the wrapper.
   Components receive positional matrices in schema order, including when the
   table mixes numeric or Boolean column dtypes. See the [API](api-surface.md)

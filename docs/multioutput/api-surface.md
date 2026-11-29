@@ -117,12 +117,25 @@ selects routing in Mojo. Pass class declarations separately with `classes=`.
 
 All four wrappers also accept `fit(X, Y, metadata=weights_by_name)` with a
 `Dict[String, NDArray[DType.float64]]`. This call uses the component's
-`FitScoreMetadataRequestProvider` fit request. A `True` request accepts
+fit request from `FitMetadataRequestProvider` or
+`FitScoreMetadataRequestProvider`. A `True` request accepts
 `"sample_weight"`, and an alias accepts that key. A lone standard key
 with an unset request raises `UnsetMetadataPassedError`. Declined, unrequested,
 and extra keys raise a Mojo error. An empty map uses ordinary unweighted fit.
 The direct `sample_weight=` overload passes weights without routing. Chains use
 their configured CV for routed fits and pass weights to full-data links only.
+
+A typed parent can discover a wrapper's fit-weight request through
+`FitMetadataRequestProvider.get_metadata_routing()` when the component exposes
+a fit request and supports weighted fitting. This returns an owned snapshot
+of the configured component's request, including its alias, even before fit.
+After validating its metadata keys, the parent resolves the weight with
+`request.route(metadata)` and calls the wrapper's direct
+`fit(X, Y, sample_weight=weights)`. Independent wrappers expose the same
+contract for incremental weights through
+`PartialFitMetadataRequestProvider.get_partial_fit_request()` when their
+component supports weighted updates and exposes a request.
+The parent supplies classifier class declarations as a separate typed argument.
 
 Chain constructors accept `order=None`, `random_state=None`,
 `random_order=False`, `verbose=False`, and `cv=None`. `ClassifierChain` also

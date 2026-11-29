@@ -13,7 +13,10 @@ from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, Probabili
 from moxie._labels import encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
-from moxie.metadata_routing import FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider, FitScoreMetadataRequestProvider,
+    PartialFitMetadataRequestProvider, SampleWeightRequest,
+)
 from moxie._multioutput_contracts import MultiOutputClassifierAPI, MultiOutputRegressorAPI, MultiOutputProbability
 from moxie._multioutput import (
     validate_targets, clone_outputs, target_column, stack_predictions,
@@ -243,16 +246,27 @@ def _prediction_vector[T: Movable, label: DType](var values: T) raises -> NDArra
         return result^
 
 
+def _fit_weight_request[E: BaseEstimator](estimator: E) -> SampleWeightRequest:
+    comptime if conforms_to(E, FitScoreMetadataRequestProvider):
+        var requests = estimator.get_metadata_routing()
+        return requests.fit.copy()
+    elif conforms_to(E, FitMetadataRequestProvider):
+        return estimator.get_metadata_routing()
+    else:
+        return SampleWeightRequest()
+
+
 def _route_fit_weights[E: BaseEstimator](
     estimator: E, metadata: Dict[String, NDArray[DType.float64]],
 ) raises -> Optional[NDArray[DType.float64]]:
     if len(metadata) == 0:
         return None
-    comptime if conforms_to(E, FitScoreMetadataRequestProvider):
+    comptime if (
+        conforms_to(E, FitScoreMetadataRequestProvider)
+        or conforms_to(E, FitMetadataRequestProvider)
+    ):
         if len(metadata) == 1:
-            var requests = estimator.get_metadata_routing()
-            # The request also diagnoses an unset request for the standard name.
-            var weights = requests.fit.route(metadata)
+            var weights = _fit_weight_request(estimator).route(metadata)
             if weights:
                 comptime if conforms_to(E, WeightedSupervisedEstimator):
                     return weights^
@@ -617,8 +631,14 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     MultiOutputRegressorAPI,
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+    FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
+        conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
+    ),
     IncrementalRegressor where conforms_to(E, IncrementalRegressor),
     WeightedIncrementalRegressor where conforms_to(E, WeightedIncrementalRegressor),
+    PartialFitMetadataRequestProvider where conforms_to(
+        E, WeightedIncrementalRegressor & PartialFitMetadataRequestProvider
+    ),
 ):
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.label]
@@ -642,6 +662,21 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         self.estimators_ = List[Self.E]()
         self.n_features_in_ = None
         self.feature_names_in_ = None
+
+    def get_metadata_routing(self) -> SampleWeightRequest where conforms_to(
+        Self.E, WeightedSupervisedEstimator
+    ) and (
+        conforms_to(Self.E, FitMetadataRequestProvider)
+        or conforms_to(Self.E, FitScoreMetadataRequestProvider)
+    ):
+        """Expose the configured component's fit-weight request to a parent."""
+        return _fit_weight_request(self.estimator)
+
+    def get_partial_fit_request(self) -> SampleWeightRequest where conforms_to(
+        Self.E, WeightedIncrementalRegressor & PartialFitMetadataRequestProvider
+    ):
+        """Expose the configured component's update-weight request to a parent."""
+        return self.estimator.get_partial_fit_request()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.estimator.get_params(deep), self.n_jobs)
@@ -884,8 +919,14 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
     MultiOutputClassifierAPI,
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+    FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
+        conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
+    ),
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
     WeightedIncrementalClassifier where conforms_to(E, WeightedIncrementalClassifier),
+    PartialFitMetadataRequestProvider where conforms_to(
+        E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider
+    ),
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
 ):
     comptime Classes = List[NDArray[Self.label]]
@@ -918,6 +959,21 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         self.classes_ = List[NDArray[Self.label]]()
         self.n_features_in_ = None
         self.feature_names_in_ = None
+
+    def get_metadata_routing(self) -> SampleWeightRequest where conforms_to(
+        Self.E, WeightedSupervisedEstimator
+    ) and (
+        conforms_to(Self.E, FitMetadataRequestProvider)
+        or conforms_to(Self.E, FitScoreMetadataRequestProvider)
+    ):
+        """Expose the configured component's fit-weight request to a parent."""
+        return _fit_weight_request(self.estimator)
+
+    def get_partial_fit_request(self) -> SampleWeightRequest where conforms_to(
+        Self.E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider
+    ):
+        """Expose the configured component's update-weight request to a parent."""
+        return self.estimator.get_partial_fit_request()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.estimator.get_params(deep), self.n_jobs)
@@ -1240,6 +1296,9 @@ struct RegressorChain[
     MultiOutputRegressorAPI,
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+    FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
+        conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
+    ),
 ):
     comptime Input = NDArray[Self.dtype]
     comptime _AugmentedInput = NDArray[Self.feature_dtype]
@@ -1301,6 +1360,15 @@ struct RegressorChain[
         self.order_ = List[Int]()
         self.n_features_in_ = None
         self.feature_names_in_ = None
+
+    def get_metadata_routing(self) -> SampleWeightRequest where conforms_to(
+        Self.E, WeightedSupervisedEstimator
+    ) and (
+        conforms_to(Self.E, FitMetadataRequestProvider)
+        or conforms_to(Self.E, FitScoreMetadataRequestProvider)
+    ):
+        """Expose the configured component's fit-weight request to a parent."""
+        return _fit_weight_request(self.estimator)
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.estimator.get_params(deep), self.order.copy(), self.random_state, self.random_order, self.verbose, self.chain_method, self.cv.copy())
@@ -1535,6 +1603,9 @@ struct ClassifierChain[
     MultiOutputClassifierAPI,
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
+    FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
+        conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
+    ),
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
 ):
     comptime Input = NDArray[Self.dtype]
@@ -1614,6 +1685,15 @@ struct ClassifierChain[
         self.order_ = List[Int]()
         self.n_features_in_ = None
         self.feature_names_in_ = None
+
+    def get_metadata_routing(self) -> SampleWeightRequest where conforms_to(
+        Self.E, WeightedSupervisedEstimator
+    ) and (
+        conforms_to(Self.E, FitMetadataRequestProvider)
+        or conforms_to(Self.E, FitScoreMetadataRequestProvider)
+    ):
+        """Expose the configured component's fit-weight request to a parent."""
+        return _fit_weight_request(self.estimator)
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(

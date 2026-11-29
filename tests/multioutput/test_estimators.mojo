@@ -7,8 +7,22 @@ from moxie.base import SupervisedEstimator, Predictor, ProbabilityPredictor, Sup
 from moxie._multioutput import ChainResponses
 from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.compose import ColumnTable
-from moxie.metadata_routing import FitScoreMetadataRequest, FitScoreMetadataRequestProvider, SampleWeightRequest
+from moxie.metadata_routing import FitMetadataRequestProvider, SampleWeightRequest
 from moxie.multioutput import MultiOutputRegressor, MultiOutputClassifier, RegressorChain, ClassifierChain
+
+def fit_from_parent[E: WeightedSupervisedEstimator & FitMetadataRequestProvider](
+    mut estimator: E, X: E.Input, y: E.Target,
+    metadata: Dict[String, NDArray[DType.float64]],
+) raises:
+    comptime assert E.SampleWeight == NDArray[DType.float64]
+    var weights = estimator.get_metadata_routing().route(metadata)
+    if weights and len(metadata) == 1:
+        _ = estimator.fit(X, y, sample_weight=rebind[E.SampleWeight](weights.value()))
+    elif len(metadata) == 0:
+        _ = estimator.fit(X, y)
+    else:
+        raise Error("Unexpected parent fit metadata")
+
 
 @fieldwise_init
 struct Params(Copyable, Movable):
@@ -168,7 +182,7 @@ struct TwoFold[label: DType](ChainResponses):
         return result^
 
 
-struct WeightedMean(WeightedSupervisedEstimator, Predictor, FitScoreMetadataRequestProvider):
+struct WeightedMean(WeightedSupervisedEstimator, Predictor, FitMetadataRequestProvider):
     comptime Input = NDArray[DType.float64]
     comptime Target = NDArray[DType.float64]
     comptime Prediction = Self.Target
@@ -189,11 +203,14 @@ struct WeightedMean(WeightedSupervisedEstimator, Predictor, FitScoreMetadataRequ
         pass
         return self
 
-    def get_metadata_routing(self) -> FitScoreMetadataRequest:
-        return FitScoreMetadataRequest(self._fit_request.copy(), SampleWeightRequest())
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        return self._fit_request.copy()
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self()
+        var fresh = Self()
+        fresh._fit_request = self._fit_request.copy()
+        return fresh^
+
     def __sklearn_is_fitted__(self) -> Bool:
         return self.fitted
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
@@ -631,6 +648,19 @@ def main() raises:
     var weighted_chain = RegressorChain(WeightedMean(), cv=2)
     var chained = weighted_chain.fit(table, y, metadata=metadata).predict(named_query)
     parity_matrix("RegressorChainRoutedFit", chained)
+    comptime assert not conforms_to(type_of(reg), FitMetadataRequestProvider)
+    var parent_weights = Dict[String, NDArray[DType.float64]]()
+    parent_weights["training_weights"] = weights.copy()
+    var snapshot = weighted.get_metadata_routing()
+    weighted.estimator._fit_request.set(String("training_weights"))
+    assert_equal(snapshot.requested_name().value(), "sample_weight")
+    var nested_regressor = clone(weighted)
+    assert_false(nested_regressor.__sklearn_is_fitted__())
+    fit_from_parent(nested_regressor, X, y, parent_weights)
+    parity_matrix("MultiOutputRegressorParentFit", nested_regressor.predict(query))
+    weighted_chain.estimator._fit_request.set(String("training_weights"))
+    fit_from_parent(weighted_chain, X, y, parent_weights)
+    parity_matrix("RegressorChainParentFit", weighted_chain.predict(query))
     print("PARITY MultiOutputRegressorScore", reg.score(table, changed))
     print("PARITY MultiOutputRegressorWeightedScore", reg.score(table, changed, weights.copy()))
     var changed_labels = labels.copy()

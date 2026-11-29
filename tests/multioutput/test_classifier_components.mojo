@@ -12,6 +12,15 @@ from moxie.neighbors import KNeighborsClassifier
 from moxie.svm import SVC
 from moxie.tree import DecisionTreeClassifier
 from moxie.multioutput import ClassifierChain, MultiOutputClassifier
+from moxie.metadata_routing import PartialFitMetadataRequestProvider
+from test_estimators import fit_from_parent
+
+
+def update_request[E: WeightedIncrementalClassifier & PartialFitMetadataRequestProvider](
+    estimator: E,
+) -> Optional[String]:
+    return estimator.get_partial_fit_request().requested_name()
+
 
 
 def features() raises -> NDArray[DType.float64]:
@@ -150,6 +159,12 @@ def main() raises:
     )
     _ = routed_chain.fit(table, binary.astype[DType.int64](), metadata=metadata)
     parity["ComponentsGaussianNBChainRoutedCVProba"](routed_chain.predict_proba(X))
+    var nested_classifier = clone(routed)
+    fit_from_parent(nested_classifier, X, integer_targets, metadata)
+    parity["ComponentsGaussianNBParentProba"](nested_classifier.predict_proba(X)[1])
+    var nested_chain = clone(routed_chain)
+    fit_from_parent(nested_chain, X, binary.astype[DType.int64](), metadata)
+    parity["ComponentsGaussianNBChainParentProba"](nested_chain.predict_proba(X))
 
     var incremental = clone(list_bayes)
     var first_X = nm.zeros[DType.float64](Shape(6, 1))
@@ -223,7 +238,11 @@ def main() raises:
     )
     assert_equal(routed_update.feature_names_in_.value()[0], "time")
 
+    assert_equal(update_request(routed_update).value(), "sample_weight")
+    var update_snapshot = routed_update.get_partial_fit_request()
     _ = routed_update.estimator.set_partial_fit_request(sample_weight="batch_weights")
+    assert_equal(update_snapshot.requested_name().value(), "sample_weight")
+    assert_equal(update_request(clone(routed_update)).value(), "batch_weights")
     with assert_raises(contains="unexpected metadata keys"):
         _ = routed_update.partial_fit(second_X, second_y, metadata=update_metadata)
     var signed_weights = nm.array[DType.float64]([3, 0, 2, -1, 2, 2], [6])

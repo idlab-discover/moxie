@@ -110,7 +110,7 @@ def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", ma
                exaggeration=1, lr=2, min_grad=0, patience=300, seed=0, perplexity=4,
                method="exact", angle=0.5, feature_weights=None, n_jobs=None, centered=None,
                squared=None, missing_values=None, norm_cache=None, p=None, variance=None,
-               mahalanobis_matrix=None, covariance=False):
+               mahalanobis_matrix=None, covariance=False, expected_warnings=None):
     path = matrix("X", X)
     dtype = init.dtype if isinstance(init, np.ndarray) else np.dtype("float32")
     init = matrix("init", init) if isinstance(init, np.ndarray) else init
@@ -138,6 +138,9 @@ def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", ma
         options.extend(["p", p])
     elif covariance:
         options.append("covariance")
+    if expected_warnings is not None:
+        assert operation == "fit"
+        operation = "fit_warnings"
     lines = native(operation, X.dtype, dtype, path, init, components, metric, max_iter,
                    exaggeration, lr, min_grad, patience, seed, perplexity, method, angle, *options).splitlines()
     if operation == "init":
@@ -145,7 +148,14 @@ def native_fit(X, init, *, operation="fit", components=2, metric="euclidean", ma
     iteration, kl, rate, features = lines[0].split()
     n, m, kind = lines[1].split()
     assert (int(n), int(m), kind) == (len(X), components, dtype.name)
-    return int(iteration), float(kl), float(rate), int(features), np.asarray(lines[2:], dtype=dtype).reshape(len(X), components)
+    values = lines[2:]
+    if expected_warnings is not None:
+        size = len(X) * components
+        reported = values[size:]
+        values = values[:size]
+        actual_warnings = list(zip(reported[::2], reported[1::2], strict=True))
+        assert actual_warnings == expected_warnings, (actual_warnings, expected_warnings)
+    return int(iteration), float(kl), float(rate), int(features), np.asarray(values, dtype=dtype).reshape(len(X), components)
 
 
 def weighted_distance(x, y):
@@ -804,9 +814,14 @@ def barnes_hut_finite_minkowski_checks(reference):
             )
             with warnings.catch_warnings():
                 warnings.filterwarnings("ignore", message="Mind that for 0 < p < 1")
-                warnings.filterwarnings("ignore", message="Parameter p is found in metric_params")
                 nearest.fit(data)
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
                 coordinates = model.fit_transform(data)
+            expected_warnings = [(w.category.__name__, str(w.message)) for w in caught]
+            assert [kind for kind, _ in expected_warnings] == (
+                ["SyntaxWarning", "UserWarning"] if p < 1 else ["SyntaxWarning"]
+            )
             assert nearest._fit_method == backend
             distances = nearest.kneighbors_graph(mode="distance")
             assert distances.dtype == np.dtype(np.float64)
@@ -834,6 +849,7 @@ def barnes_hut_finite_minkowski_checks(reference):
                 data, initial, method="barnes_hut", metric="minkowski", max_iter=275,
                 perplexity=2, lr=0.125, angle=0, n_jobs=jobs, p=p,
                 feature_weights=weights if weighted else None,
+                expected_warnings=expected_warnings,
             )
             assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
             np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
@@ -1892,7 +1908,7 @@ def main():
     print(f"PASS: {brute_euclidean_checks} Barnes–Hut brute Euclidean probability matrices and fits with large offsets")
     print(f"PASS: {manhattan_checks} Barnes–Hut Manhattan probability matrices and fits")
     print(f"PASS: {chebyshev_checks} Barnes–Hut Chebyshev probability matrices and fits")
-    print(f"PASS: {minkowski_checks} Barnes–Hut finite Minkowski probability matrices and fits")
+    print(f"PASS: {minkowski_checks} Barnes–Hut finite Minkowski probability matrices, fits and warning records")
     print(f"PASS: {sqeuclidean_weights_checks} Barnes–Hut squared Euclidean probability matrices and fits with ignored weights")
     print(f"PASS: {standardized_neighbor_checks} Barnes–Hut standardized Euclidean probability matrices and fits")
     print(f"PASS: {mahalanobis_checks} Barnes–Hut Mahalanobis probability matrices and fits")

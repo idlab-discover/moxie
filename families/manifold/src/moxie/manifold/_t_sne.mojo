@@ -448,10 +448,22 @@ struct TSNE[dtype: DType = DType.float64, embedding_dtype: DType = DType.float32
                 n_jobs=self.n_jobs,
             )
             probabilities = zeros[DType.float64](Shape(0))
-            if self.metric == "sqeuclidean" and self.metric_params and self.metric_params.value().w:
-                warnings.append(FitWarning(
-                    "UserWarning", "Barnes–Hut t-SNE ignores feature weights for metric='sqeuclidean'.",
-                ))
+            if self.metric_params:
+                ref params = self.metric_params.value()
+                if self.metric == "sqeuclidean" and params.w:
+                    warnings.append(FitWarning(
+                        "UserWarning", "Barnes–Hut t-SNE ignores feature weights for metric='sqeuclidean'.",
+                    ))
+                elif self.metric == "minkowski" and params.p:
+                    warnings.append(FitWarning(
+                        "SyntaxWarning", "Parameter p is found in metric_params. "
+                        "The corresponding parameter from __init__ is ignored.",
+                    ))
+                    if params.p.value() < 1:
+                        warnings.append(FitWarning(
+                            "UserWarning", "Mind that for 0 < p < 1, Minkowski metrics are not distance"
+                            " metrics. Continuing the execution with `algorithm='brute'`.",
+                        ))
         else:
             var distances = _squared_distances(
                 X, self.metric, self.metric_params, n_jobs=self.n_jobs,

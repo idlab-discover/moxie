@@ -133,6 +133,10 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
     print(model.n_iter_, model.kl_divergence_, model.learning_rate_, model.n_features_in_)
     print(Y.shape[0], Y.shape[1], String(output_dtype))
     write_array(Y)
+    if args[1] == "fit_warnings":
+        for warning in model.fit_warnings:
+            print(warning.category)
+            print(warning.message)
 
 
 def pairwise[input_dtype: DType]() raises:

@@ -147,11 +147,17 @@ powered sum before taking the root. For Float32 data it uses Float64
 arithmetic when sklearn's auto policy selects KDTree or weighted BallTree.
 Otherwise it subtracts in Float32, accumulates powers in Float64, and
 rounds both the sum and the rooted distance to Float32. Orders below one
-always use the brute-force precision. Sklearn emits a triangle-inequality
-warning for these orders. Moxie takes this path silently. Moxie applies
-this precision policy to packed and strided inputs and breaks cutoff ties
-by sample index. Sklearn can select a pairwise fallback based on input
-layout or runtime configuration.
+always use the brute-force precision. Moxie applies this precision policy to
+packed and strided inputs and breaks cutoff ties by sample index.
+Sklearn can select a pairwise fallback based on input layout or runtime
+configuration.
+
+Barnes–Hut records a `SyntaxWarning` in `fit_warnings` when
+`TSNEMetricParams(p=...)` overrides the neighbor search's default Minkowski
+order. For `0 < p < 1`, it then records a `UserWarning` about using brute
+force for a distance that lacks the triangle inequality. Exact t-SNE uses
+its pairwise metric path without these warnings. Read the ordered records
+on the fitted estimator.
 
 For Float32 `manhattan`, `cityblock`, `l1` and unweighted Minkowski with
 `p=1`, Barnes–Hut uses Float64 distances when sklearn's auto policy selects
@@ -500,10 +506,11 @@ with packed rows for both dispatch paths.
 Float32 Chebyshev and unweighted Minkowski with `p=inf` use the same
 dispatch fixtures, worker counts, tolerances and negative-stride contract.
 Finite-order Minkowski checks use both input dtypes and the same tolerances
-and workers. They cover KDTree, weighted BallTree, both brute-force triggers,
-and an order below one. The native contract covers negative sample and
-weight strides and a cutoff where taking the root before ranking ties
-two distinct powered sums.
+and workers. They compare warning categories, messages and order across
+KDTree, weighted BallTree, both brute-force triggers, and an order below one.
+The native contract covers warning records on refits, failed fits and clones,
+negative sample and weight strides, and a cutoff where taking the root
+before ranking ties two distinct powered sums.
 Float32 Canberra and Bray–Curtis comparisons use signed inputs with zero
 coordinates, exercise BallTree and both brute-force triggers, and check
 the same probability, fit, worker and negative-stride contracts.

@@ -1,0 +1,77 @@
+import numojo as nm
+from std.testing import assert_equal, assert_false, assert_raises
+from moxie.base import LabeledTransformer, clone
+from moxie.compose import ColumnTable
+from moxie.impute import IterativeImputer
+
+
+def fit_table[E: LabeledTransformer](
+    mut model: E, X: E.Input,
+) raises -> E.LabeledOutput where conforms_to(E.Target, Deinitable):
+    return model.fit_transform_table(X)
+
+
+def emit[dtype: DType](table: ColumnTable[dtype]) raises:
+    ref values = table.values()
+    print(values.shape[0], values.shape[1], String(dtype))
+    for name in table.schema().names:
+        print(name)
+    for i in range(values.size):
+        print(Float64(values.unsafe_get(i)))
+
+
+def check[dtype: DType]() raises:
+    var nan = Float64("nan").cast[dtype]()
+    var X = nm.array[dtype](
+        [1, nan, 2, 2, nan, nan, 3, nan, 6, 4, nan, 7, 5, nan, 11], [5, 3],
+    )
+    var query = nm.array[dtype]([2, 3, nan, 4, nan, nan], [2, 3])
+    var names: List[String] = ["age", "empty", "count"]
+    var training = ColumnTable(X, names)
+    var named_query = ColumnTable(query, names)
+    var model = IterativeImputer[dtype](
+        random_state=17, max_iter=2, sample_posterior=True, add_indicator=True,
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_table(named_query)
+    var fitted = model.fit_transform_table(training)
+    emit(fitted)
+    assert_equal(model.get_feature_names_out()[0], "age")
+    assert_equal(training.values().unsafe_get(0), 1)
+
+    var reordered = ColumnTable(query, [String("empty"), String("age"), String("count")])
+    with assert_raises():
+        _ = model.transform_table(reordered)
+    var mixed = named_query.copy()
+    mixed.add_strings("label", [String("a"), String("b")])
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = model.fit_transform_table(mixed)
+    emit(model.transform_table(named_query))
+    emit(model.transform_table(query))
+
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    emit(fit_table(fresh, X))
+    assert_false(Bool(fresh.feature_names_in_))
+    emit(fresh.transform_table(named_query))
+
+    var plain = clone(model)
+    var dense = plain.fit_transform(X)
+    ref labeled = fitted.values()
+    for i in range(dense.size):
+        assert_equal(labeled.unsafe_get(i), dense.unsafe_get(i))
+
+    var empty = IterativeImputer[dtype](max_iter=0)
+    emit(empty.fit_transform_table(nm.full[dtype](nm.Shape(2, 1), nan)))
+
+    var collision = IterativeImputer[dtype](max_iter=0, add_indicator=True)
+    collision.fit_named(
+        X, [String("missingindicator_count"), String("empty"), String("count")],
+    )
+    with assert_raises(contains="native column names must be unique"):
+        _ = collision.transform_table(X)
+
+
+def main() raises:
+    check[DType.float32]()
+    check[DType.float64]()

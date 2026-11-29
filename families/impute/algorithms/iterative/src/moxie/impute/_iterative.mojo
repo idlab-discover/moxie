@@ -8,7 +8,8 @@ from std.math import abs, inf, isfinite, sqrt
 from std.builtin.sort import sort
 from std.memory import ArcPointer, Pointer
 from std.utils import Variant
-from moxie.base import Predictor, SupervisedEstimator, WeightedSupervisedEstimator
+from moxie.base import LabeledTransformer, Predictor, SupervisedEstimator, WeightedSupervisedEstimator
+from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
@@ -257,12 +258,13 @@ def _limit(
 struct IterativeImputer[
     dtype: DType = DType.float64,
     R: IterativeRegressor = BayesianRidge[dtype],
-](Imputer, FeatureNamesOut, Copyable, Movable):
+](Imputer, FeatureNamesOut, LabeledTransformer, Copyable, Movable):
     """Impute missing cells from regressions on the other features."""
 
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.Input
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     comptime Params = IterativeParams[Self.dtype, Self.R]
     comptime Step = ImputationStep[Self.R]
     comptime _FitWeight = Self.R.SampleWeight if conforms_to(
@@ -828,6 +830,53 @@ struct IterativeImputer[
         self, X: nm.NDArray[input_dtype],
     ) raises -> Self.Transformed where input_dtype.is_integral():
         return self.transform(Self._promote_integer_input(X))
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Replay imputation and label the output columns."""
+        var names = self.get_feature_names_out()
+        return ColumnTable(self.transform(X), names)
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        """Replay on a dense table, checking any fitted feature names."""
+        var input_names: Optional[List[String]] = None
+        if self.feature_names_in_:
+            input_names = X.schema().names.copy()
+        var names = self.get_feature_names_out(input_names)
+        return ColumnTable(self.transform(X.values()), names)
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        """Label the training result with generated feature names."""
+        var values = self.fit_transform(X, y)
+        return ColumnTable(values, self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        """Label the training result using the dense table's feature names."""
+        var values = self._fit_transform(
+            X.values(), Optional(X.schema().names.copy()), Self._fit_unweighted,
+        )
+        return ColumnTable(values, self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.LabeledOutput where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        """Label the training result after routing regressor fit metadata."""
+        var values = self.fit_transform(X, y, metadata=metadata)
+        return ColumnTable(values, self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self._FitWeight],
+    ) raises -> Self.LabeledOutput where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        """Retain table names when routing regressor fit metadata."""
+        var values = self._fit_transform_routed(
+            X.values(), Optional(X.schema().names.copy()), metadata,
+        )
+        return ColumnTable(values, self.get_feature_names_out())
 
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None,

@@ -1,0 +1,59 @@
+"""Compare owned labeled IterativeImputer output with pinned pandas output."""
+
+import subprocess
+import sys
+import warnings
+
+import numpy as np
+import pandas as pd
+
+from parity import oracle
+
+
+def compare(records, expected, dtype):
+    rows, columns, storage = next(records).split()
+    shape = (int(rows), int(columns))
+    assert shape == expected.shape
+    assert storage == dtype.__name__
+    names = [next(records) for _ in range(shape[1])]
+    assert names == expected.columns.tolist()
+    assert all(kind == dtype for kind in expected.dtypes)
+    values = [float(next(records)) for _ in range(shape[0] * shape[1])]
+    native = np.asarray(values, dtype=dtype).reshape(shape)
+    indicators = [i for i, name in enumerate(names) if name.startswith("missingindicator_")]
+    np.testing.assert_array_equal(native[:, indicators], expected.iloc[:, indicators])
+    tolerance = 3e-4 if dtype == np.float32 else 5e-8
+    np.testing.assert_allclose(native, expected, rtol=tolerance, atol=tolerance)
+
+
+def main(binary):
+    iterative, bayesian = oracle()
+    records = iter(subprocess.check_output([binary], text=True).splitlines())
+    names = ["age", "empty", "count"]
+    for dtype in (np.float32, np.float64):
+        X = np.array([[1, np.nan, 2], [2, np.nan, np.nan], [3, np.nan, 6],
+                      [4, np.nan, 7], [5, np.nan, 11]], dtype=dtype)
+        query = np.array([[2, 3, np.nan], [4, np.nan, np.nan]], dtype=dtype)
+        named_query = pd.DataFrame(query, columns=names, index=[41, 12])
+        settings = dict(random_state=17, max_iter=2, sample_posterior=True, add_indicator=True)
+        model = iterative(estimator=bayesian(), **settings).set_output(transform="pandas")
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="Skipping features without any observed values")
+            warnings.filterwarnings("ignore", message="X does not have valid feature names")
+            warnings.filterwarnings("ignore", message="X has feature names")
+            training = pd.DataFrame(X, columns=names, index=[19, 2, 36, 11, 5])
+            compare(records, model.fit_transform(training), dtype)
+            compare(records, model.transform(named_query), dtype)
+            compare(records, model.transform(query), dtype)
+
+            fresh = iterative(estimator=bayesian(), **settings).set_output(transform="pandas")
+            compare(records, fresh.fit_transform(X), dtype)
+            compare(records, fresh.transform(named_query), dtype)
+            empty = iterative(max_iter=0).set_output(transform="pandas")
+            compare(records, empty.fit_transform(np.full((2, 1), np.nan, dtype=dtype)), dtype)
+    assert next(records, None) is None
+    print("PASS: 12 Float32/Float64 labeled training and replay comparisons")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

@@ -171,9 +171,15 @@ Use a leading `(?x)` for verbose patterns. Outside bracket classes, it
 ignores unescaped ASCII spaces, tabs, line feeds, carriage returns, vertical
 tabs and form feeds. It also skips comments starting with an unescaped `#`
 and ending at the next unescaped line feed or the end of the pattern.
-Use `(?x:...)` or `(?-x:...)` to enable or disable verbose parsing inside
-a noncapturing group. An inline comment `(?#...)` works in either mode
-and ends at the first unescaped closing parenthesis. Place spaces and
+Enable `s`, `m`, or `x` for a noncapturing group with `(?smx:...)`.
+Disable any of them after `-`, as in `(?-s:...)` or `(?m-sx:...)`.
+Use `(?a:...)` or `(?u:...)` to switch the character categories and word
+boundaries within a group. For example, `(?a:\w+)(?u:\d+)` matches
+ASCII word characters followed by Unicode decimal digits. Combine a
+character mode with the other flags, as in `(?am-x:...)`. Nested groups
+inherit the enclosing flags and can override them for their own contents.
+An inline comment `(?#...)` works in either verbose mode and ends at
+the first unescaped closing parenthesis. Place spaces and
 comments between atoms or before a quantifier. Keep the characters of
 an escape, group opener, or quantifier together, including a lazy suffix.
 

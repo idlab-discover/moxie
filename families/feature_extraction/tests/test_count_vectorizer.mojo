@@ -342,6 +342,30 @@ def test_verbose_token_patterns() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
+def test_scoped_token_pattern_flags() raises:
+    var mode = CountVectorizer(
+        token_pattern="(?a:(\\b\\w+\\b))(?u:\\w+)",
+    ).build_tokenizer()
+    assert_equal(mode("abé écd猫 _é"), ["ab", "cd", "_"])
+    var restored = CountVectorizer(token_pattern="(?a)(?u:\\w+)\\w").build_tokenizer()
+    assert_equal(restored("éa é猫"), ["éa"])
+    var boundaries = CountVectorizer(
+        token_pattern="(?a:\\B)\\w|(?u:\\b)\\w",
+    ).build_tokenizer()
+    assert_equal(boundaries("éab"), ["é", "b"])
+    var lines = CountVectorizer(token_pattern="(?m)(?-m:^a$)|^b$").build_tokenizer()
+    assert_equal(lines("x\na\nb\n"), ["b"])
+    var dot = CountVectorizer(token_pattern="(?s)(?-s:.)|.").build_tokenizer()
+    assert_equal(dot("a\nb"), ["a", "\n", "b"])
+    var mixed = CountVectorizer(
+        token_pattern="(?xu: [\\w]+ (?-x: # ) (?a:\\d+) )",
+    ).build_tokenizer()
+    assert_equal(mixed("é # 12 猫 # ٣"), ["é # 12"])
+    for pattern in ["(?au:a)", "(?-a:a)", "(?-u:a)", "(?m-m:a)", "(?m-:a)", "(?-:a)", "(?m :a)"]:
+        with assert_raises(contains="token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_position_assertions() raises:
     var tokenize = CountVectorizer(token_pattern="^(\\w+?)$").build_tokenizer()
     assert_equal(tokenize("é猫\n"), ["é猫"])
@@ -400,7 +424,7 @@ def test_wildcard_and_line_modes() raises:
     assert_equal(literal("a..\n"), [".."])
     with assert_raises(contains="incompatible"):
         _ = CountVectorizer(token_pattern="(?a)(?us).").build_tokenizer()
-    for pattern in ["(?si).", "(?s:.)", "a(?m)."]:
+    for pattern in ["(?si).", "a(?m)."]:
         with assert_raises(contains="unsupported word token_pattern"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
@@ -570,6 +594,7 @@ def main() raises:
     test_optional_token_groups()
     test_fixed_token_group_repetition()
     test_verbose_token_patterns()
+    test_scoped_token_pattern_flags()
     test_position_assertions()
     test_empty_token_pattern_matches()
     test_wildcard_and_line_modes()

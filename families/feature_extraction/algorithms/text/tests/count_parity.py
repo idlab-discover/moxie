@@ -572,6 +572,47 @@ def verbose_count_cases(reference, start):
     ]
 
 
+SCOPED_FLAG_DOCS = [
+    "", "abé écd猫 _é", "éa é猫", "éab", "é # 12 猫 # ٣",
+    "x\na\nb\n", "a\nb", "a \t\u00a0\u001c٣2", "é\n猫\n",
+]
+SCOPED_FLAG_PATTERNS = (
+    r"(?a:(\b\w+\b))(?u:\w+)",
+    r"(?a)(?u:\w+)\w",
+    r"(?a:\B)\w|(?u:\b)\w",
+    r"(?m)(?-m:^a$)|^b$",
+    r"(?s)(?-s:.)|.",
+    r"(?sm-x:^(.+?)$)",
+    r"(?xu: [\w]+ (?-x: # ) (?a:\d+) )",
+    r"(?a:[^\W]+|[\D_])|(?u:[\s\d]+)",
+    r"(?a:\s+)|(?u:\s+)",
+    r"(?a:(?:\w|(?u:\w)){2})(?:\w)?",
+    r"(?s:\A(?:.){2})|(?m:^\w+$)|\w\z",
+    r"(?a:\b)|(?u:\B)|\w",
+    r"(?a:(?u:\b)\B)\w|\w+",
+    r"(?sx: a . (?-sx: [ ] . ) ) | \w+",
+)
+INVALID_SCOPED_FLAG_PATTERNS = (
+    "(?au:a)", "(?-a:a)", "(?-u:a)", "(?m-m:a)", "(?m-:a)", "(?-:a)", "(?m :a)",
+)
+
+
+def scoped_flag_count_cases(reference, start):
+    for pattern in INVALID_SCOPED_FLAG_PATTERNS:
+        try:
+            reference(token_pattern=pattern).build_tokenizer()
+        except re.PatternError:
+            pass
+        else:
+            raise AssertionError(f"Reference accepted invalid scoped flags in {pattern!r}")
+    return [
+        mojo_case(start + i, reference, SCOPED_FLAG_DOCS, SCOPED_FLAG_DOCS[::-1],
+                  inspect=SCOPED_FLAG_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(SCOPED_FLAG_PATTERNS)
+    ]
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -702,6 +743,7 @@ def main():
     cases.extend(optional_group_count_cases(reference, len(cases)))
     cases.extend(fixed_group_count_cases(reference, len(cases)))
     cases.extend(verbose_count_cases(reference, len(cases)))
+    cases.extend(scoped_flag_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

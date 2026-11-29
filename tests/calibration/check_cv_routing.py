@@ -52,7 +52,8 @@ native_scores = np.asarray(lines[offset : offset + score_count], dtype=np.float6
 offset += score_count
 native_strings = np.array([line.split() for line in lines[offset : offset + len(rows)]])
 offset += len(rows)
-native_string_scores = np.asarray(lines[offset:], dtype=np.float64)
+native_string_scores = np.asarray(lines[offset : offset + score_count], dtype=np.float64)
+offset += score_count
 
 with config_context(enable_metadata_routing=True):
     base = gaussian_nb().set_fit_request(sample_weight="training_weight")
@@ -97,3 +98,32 @@ with config_context(enable_metadata_routing=True):
     np.testing.assert_allclose(native_string_scores, expected, atol=2e-15, rtol=0)
     error = np.max(np.abs(native_string_scores - expected))
     print(f"PASS routed string fit and score: {len(expected)} scores, max error {error:.3g}")
+
+integer_y = (1 << 54) + labels
+with config_context(enable_metadata_routing=True):
+    for name, numeric_y in (
+        ("Int64 array", integer_y.astype(np.int64)),
+        ("Int List", integer_y.tolist()),
+        ("Float32 array", y.astype(np.float32)),
+        ("Float64 array", y.astype(np.float64)),
+    ):
+        # Parse integer predictions directly as int64 to preserve values above 2**53.
+        dtype = np.asarray(numeric_y).dtype
+        predicted = np.loadtxt(StringIO("\n".join(lines[offset : offset + len(rows)])), dtype=dtype)
+        offset += len(rows)
+        scores = np.asarray(lines[offset : offset + score_count], dtype=np.float64)
+        offset += score_count
+        for column, cv_kwargs in (
+            (0, {}),
+            (1, {"cv": split.StratifiedKFold(3, shuffle=True, random_state=17)}),
+        ):
+            expected = selection.cross_val_predict(model, X, numeric_y, params=params, **cv_kwargs)
+            np.testing.assert_array_equal(predicted[:, column], expected)
+        expected = selection.cross_val_score(
+            model, X, numeric_y, params={**params, "scoring_weight": scoring_weights},
+            error_score="raise",
+        )
+        np.testing.assert_allclose(scores, expected, atol=2e-15, rtol=0)
+        error = np.max(np.abs(scores - expected))
+        print(f"PASS routed {name}: {predicted.size} predictions, {len(scores)} scores, max score error {error:.3g}")
+assert offset == len(lines)

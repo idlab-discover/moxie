@@ -5,14 +5,16 @@ from numojo import Item, NDArray, NDArrayStrides, Shape
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie._labels import StringTarget
 from moxie.calibration import (
-    CalibratedClassifierCV, CalibratedCVAdapter, CalibratedStringClassifierCV,
-    CalibratedStringCVAdapter, adapt_classifier,
+    CalibratedClassifierCV, CalibratedCVAdapter, CalibratedNumericClassifierCV,
+    CalibratedNumericCVAdapter, CalibratedStringClassifierCV, CalibratedStringCVAdapter,
+    adapt_classifier, make_numeric_calibrator,
 )
+from moxie.base import ClassifierClasses
 from moxie.model_selection import (
     ErrorPolicy, KFold, StratifiedKFold, encode_prediction_target,
     cross_val_predict, cross_val_score, select_rows,
 )
-from moxie.naive_bayes import GaussianNB, StringDomain
+from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 
 comptime Array = NDArray[DType.float64]
 
@@ -105,6 +107,88 @@ def main() raises:
         _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=metadata)
 
     check_strings(X, calibration, training, scoring)
+    var integer_labels = NDArray[DType.int64](Shape(n))
+    var list_labels = List[Int](capacity=n)
+    var float_backing = NDArray[DType.float32](Shape(n * 2))
+    var float_labels = float_backing.view_with_layout(
+        Shape(n), NDArrayStrides(-2), 2 * (n - 1),
+    )
+    for i in range(n):
+        var label = (1 << 54) + i % 3
+        integer_labels[Item(i)] = Int64(label)
+        list_labels.append(label)
+        float_labels[Item(i)] = Float32(5 * (i % 3) - 7)
+
+    var int_base = GaussianNB[NumericDomain[DType.int64]]()
+    _ = int_base.set_fit_request(sample_weight="training_weight")
+    var int_model = make_numeric_calibrator(int_base^, cv=2)
+    check_numeric(int_model^, X, integer_labels, calibration, training, scoring)
+
+    var list_base = GaussianNB()
+    _ = list_base.set_fit_request(sample_weight="training_weight")
+    check_numeric(make_numeric_calibrator(list_base^, cv=2), X, list_labels, calibration, training, scoring)
+
+    var float_base = GaussianNB[NumericDomain[DType.float32]]()
+    _ = float_base.set_fit_request(sample_weight="training_weight")
+    var float_model = make_numeric_calibrator(float_base^, cv=2)
+    check_numeric(float_model^, X, float_labels, calibration, training, scoring)
+
+    var double_base = GaussianNB[NumericDomain[DType.float64]]()
+    _ = double_base.set_fit_request(sample_weight="training_weight")
+    check_numeric(make_numeric_calibrator(double_base^, cv=2), X, y, calibration, training, scoring)
+
+
+def check_numeric[E: ClassifierClasses & Deinitable, label_dtype: DType](
+    var model: CalibratedNumericClassifierCV[E, label_dtype],
+    X: Array, y: CalibratedNumericClassifierCV[E, label_dtype].Target,
+    calibration: Array, training: Array, scoring: Array,
+) raises:
+    _ = model.set_fit_request(sample_weight=True).set_score_request(sample_weight="scoring_weight")
+    var adapter = CalibratedNumericCVAdapter(model)
+    comptime Adapter = type_of(adapter)
+    var fit_weights = {
+        "sample_weight": calibration.copy(),
+        "training_weight": training.copy(),
+    }
+    var predicted: NDArray[label_dtype] = cross_val_predict[Adapter](
+        model, X, y, adapter, metadata=fit_weights,
+    )
+    var splitter = StratifiedKFold(3, shuffle=True, random_state=17)
+    var shuffled = cross_val_predict[Adapter](
+        model, X, y, adapter, cv=splitter, split_target=adapter.split_target(y),
+        metadata=fit_weights,
+    )
+    assert_equal(predicted.ndim, 1)
+    assert_equal(predicted.size, X.shape[0])
+    for i in range(predicted.size):
+        print(predicted[Item(i)], shuffled[Item(i)])
+
+    var all_weights = fit_weights.copy()
+    all_weights["scoring_weight"] = scoring.copy()
+    var scores = cross_val_score[Adapter](
+        model, X, y, adapter, metadata=all_weights, error_score=ErrorPolicy(True, 0.0),
+    )
+    assert_equal(scores.size, 5)
+    for i in range(scores.size):
+        print(scores[Item(i)])
+    assert_false(model.__sklearn_is_fitted__())
+
+    with assert_raises(contains="unexpected metadata"):
+        _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=all_weights)
+    with assert_raises(contains="inconsistent cross-validation sample weights"):
+        _ = cross_val_predict[Adapter](
+            model, X, y, adapter, metadata={"training_weight": Array(Shape(3))},
+        )
+    comptime if Adapter.Target == NDArray[label_dtype]:
+        ref labels = rebind[NDArray[label_dtype]](y)
+        var columns = labels.reshape(Shape(X.shape[0], 1))
+        with assert_raises(contains="expected one-dimensional numeric labels"):
+            _ = cross_val_predict[Adapter](
+                model, X, rebind[Adapter.Target](columns), adapter, metadata=fit_weights,
+            )
+    _ = model.set_fit_request(sample_weight=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = cross_val_score[Adapter](model, X, y, adapter, metadata=all_weights)
 
 
 def check_strings(X: Array, calibration: Array, training: Array, scoring: Array) raises:

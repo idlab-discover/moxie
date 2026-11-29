@@ -2,12 +2,16 @@
 """Dense calibration support for model selection."""
 
 from std.collections import Set
-from numojo import Item
+from numojo import Item, NDArray
 from ._labels import StringTarget
 from .base import ClassifierClasses, SupervisedScorer
 from .metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
 from ._calibration_algorithms import Array
-from ._calibration_cv import CalibratedClassifierCV, CalibratedStringClassifierCV
+from ._calibration_cv import (
+    CalibratedClassifierCV,
+    CalibratedNumericClassifierCV,
+    CalibratedStringClassifierCV,
+)
 from ._calibration_estimator import CalibrationEstimator
 from .model_selection import (
     IndexArray,
@@ -18,6 +22,7 @@ from .model_selection import (
     StratifiedKFold,
     StringPredictionAdapter,
     TypedScorer,
+    encode_prediction_target,
     select_rows,
 )
 
@@ -102,9 +107,9 @@ def _route_scoring(
     return (fit^, score^)
 
 
-def _stratified_folds(n: Int, labels: SplitLabels) raises -> List[IndexSplit]:
+def _stratified_folds(n: Int, var labels: IndexArray) raises -> List[IndexSplit]:
     var cv = StratifiedKFold()
-    var cursor = cv.split(n, labels)
+    var cursor = cv.split(n, labels^)
     var folds = List[IndexSplit](capacity=cv.n_splits)
     for _ in range(cv.n_splits):
         var split = cursor.next()
@@ -176,7 +181,106 @@ struct CalibratedCVAdapter[E: CalibrationEstimator](
         return Self.Scorer()
 
     def default_cv(self, X: Array, y: Array) raises -> List[IndexSplit]:
-        return _stratified_folds(self.n_samples(X, y), SplitLabels(y))
+        return _stratified_folds(self.n_samples(X, y), SplitLabels(y).class_codes())
+
+
+struct CalibratedNumericCVAdapter[
+    E: ClassifierClasses & Deinitable, label_dtype: DType = DType.int64,
+](RoutedScoringAdapter, RoutedPredictionAdapter):
+    """Route CV weights for numeric array and list targets.
+
+    Out-of-fold predictions use a rank-one array of the native label dtype.
+    """
+
+    comptime _Model = CalibratedNumericClassifierCV[Self.E, Self.label_dtype]
+    comptime _BaseAdapter = Self._Model._Adapter
+    comptime _Domain = Self._BaseAdapter._domain
+    comptime Target = Self._Model.Target
+    comptime Scorer = _CalibratedAccuracy[Self._Model, Self.Target]
+    comptime PredictionDType = Self.label_dtype
+    comptime FitMetadataValue = Array
+    comptime ScoringMetadataValue = Array
+    comptime _LabelArray = NDArray[Self.label_dtype]
+
+    def __init__(out self):
+        pass
+
+    def __init__(out self, estimator: CalibratedNumericClassifierCV[Self.E, Self.label_dtype]):
+        """Infer the classifier and label dtype from the calibrator."""
+        pass
+
+    def n_samples(self, X: Array, y: Self.Target) raises -> Int:
+        var count = self._target_count(y)
+        if X.ndim != 2 or X.shape[0] != count:
+            raise Error("ValueError: expected a feature matrix and one label per row")
+        return count
+
+    def _target_count(self, y: Self.Target) raises -> Int:
+        comptime if Self._Domain.supported:
+            return len(rebind[List[Self._Domain.Label]](y))
+        else:
+            ref labels = rebind[Self._LabelArray](y)
+            if labels.ndim != 1:
+                raise Error("ValueError: expected one-dimensional numeric labels")
+            return labels.size
+
+    def input_rows(self, X: Array, rows: IndexArray, train: IndexArray) raises -> Array:
+        return select_rows(X, rows)
+
+    def target_rows(self, y: Self.Target, rows: IndexArray) raises -> Self.Target:
+        comptime if Self._Domain.supported:
+            return rebind_var[Self.Target](select_rows(rebind[List[Self._Domain.Label]](y), rows))
+        else:
+            return rebind_var[Self.Target](select_rows(rebind[Self._LabelArray](y), rows))
+
+    def metadata_rows(self, metadata: _Weights, rows: IndexArray) raises -> _Weights:
+        return _select_weights(metadata, rows)
+
+    def validate_metadata(self, metadata: _Weights, n_samples: Int) raises:
+        _validate_weights(metadata, n_samples)
+
+    def route_fit_metadata(self, estimator: Self._Model, metadata: _Weights) raises -> _Weights:
+        _check_requests(estimator.get_fit_weight_requests(), metadata)
+        return metadata.copy()
+
+    def route_scoring_metadata(
+        self, estimator: Self._Model, metadata: _Weights, scoring: Optional[Self.Scorer],
+    ) raises -> Tuple[_Weights, _Weights]:
+        return _route_scoring(
+            estimator.get_fit_weight_requests(), estimator.get_metadata_routing().score, metadata,
+        )
+
+    def fit(self, mut estimator: Self._Model, X: Array, y: Self.Target, metadata: _Weights) raises:
+        _check_requests(estimator.get_fit_weight_requests(), metadata)
+        estimator.fit_with_routed_weights(X, y, metadata)
+
+    def _list_array(self, labels: Self.Target) raises -> Self._LabelArray:
+        return rebind_var[Self._LabelArray](
+            Self._BaseAdapter._list_as_array(rebind[List[Self._Domain.Label]](labels))
+        )
+
+    def predict(self, estimator: Self._Model, X: Array) raises -> Self._LabelArray:
+        var labels = estimator.predict(X)
+        comptime if Self._Domain.supported:
+            return self._list_array(labels)
+        else:
+            return rebind_var[Self._LabelArray](labels^)
+
+    def default_scorer(self) -> Self.Scorer:
+        return Self.Scorer()
+
+    def split_target(self, y: Self.Target) raises -> IndexArray:
+        """Encode rank-one labels for an explicit stratified splitter."""
+        comptime if Self._Domain.supported:
+            return encode_prediction_target(self._list_array(y))
+        else:
+            ref labels = rebind[Self._LabelArray](y)
+            if labels.ndim != 1:
+                raise Error("ValueError: expected one-dimensional numeric labels")
+            return encode_prediction_target(labels)
+
+    def default_cv(self, X: Array, y: Self.Target) raises -> List[IndexSplit]:
+        return _stratified_folds(self.n_samples(X, y), self.split_target(y))
 
 
 struct CalibratedStringCVAdapter[E: ClassifierClasses & Deinitable](
@@ -242,4 +346,4 @@ struct CalibratedStringCVAdapter[E: ClassifierClasses & Deinitable](
         return Self.Scorer()
 
     def default_cv(self, X: Array, y: StringTarget) raises -> List[IndexSplit]:
-        return _stratified_folds(self.n_samples(X, y), SplitLabels(y))
+        return _stratified_folds(self.n_samples(X, y), SplitLabels(y).class_codes())

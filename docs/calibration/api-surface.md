@@ -24,6 +24,10 @@ Use `get_estimator_fit_request()` to inspect the base fit request.
 `CalibratedClassifierCV.fit(..., fit_params=...)` forwards a typed argument
 record to each base fit.
 
+The model-selection adapters are `CalibratedCVAdapter`,
+`CalibratedNumericCVAdapter` and `CalibratedStringCVAdapter`. They preserve
+label dtype and route fit and score weights through cross-validation.
+
 See [the family guide](family.md) for supported inputs, examples and explicit
 differences from Python scikit-learn. No public operation uses an opaque
 placeholder result type.

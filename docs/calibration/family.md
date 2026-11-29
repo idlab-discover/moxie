@@ -657,7 +657,16 @@ The string adapter uses five stratified folds by default. When supplying a
 custom stratified splitter, pass `split_target=encode_prediction_target(string_y)`
 from `moxie.model_selection` so the splitter can consume its typed class codes.
 
-For `cross_val_score`, both adapters accept a single typed `metadata`
+Construct `CalibratedNumericCVAdapter(numeric_model)` from a
+`CalibratedNumericClassifierCV` to use its native numeric targets with
+the same `metadata` argument as the Float64 adapter. Each fold fits and
+scores with the model's original target type. Out-of-fold predictions
+are a rank-one `NDArray` with the calibrator's label dtype, including when
+the model takes List targets. Int64 labels retain their full precision.
+The adapter defaults to five stratified folds. With an explicit stratified
+splitter, pass `split_target=adapter.split_target(numeric_y)`.
+
+For `cross_val_score`, all three adapters accept a single typed `metadata`
 dictionary in place of scikit-learn's `params`. The adapter resolves the
 calibrator's fit request, its base estimator's fit requests and the
 calibrator's score request before running folds. The default scorer uses

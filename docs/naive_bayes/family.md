@@ -374,6 +374,33 @@ mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
   tests/naive_bayes/composition/text_pipeline_parity.py builds/nb-text-pipeline
 ```
 
+#### Grid search on raw documents
+
+The [runnable text search](../../tests/naive_bayes/composition/test_text_grid.mojo)
+uses `GridSearchCV` with `TfidfVectorizer` and `ComplementNB`. Pass documents
+directly to search so each stratified training fold learns its own vocabulary
+and IDF weights. Search refits the winning configuration on all training
+documents and exposes `predict`, `predict_proba`, and `classes_()`.
+
+The example implements the public `SearchAdapter` contract for raw document
+lists, Int64 label arrays, and Naive Bayes' optional `List[Float64]` weights.
+It uses the model-selection row selector for every sample-aligned input.
+A typed `Variant` holds the mixed grid values, and the adapter applies them
+to the Pipeline's typed parameter record. Fit weights go to `fit_metadata`.
+Pass a separate weight list to `score_metadata` when fold scoring needs weights.
+
+The check compares 32 candidates across three folds, then repeats the search
+with fit weights. Candidate order, fold scores, ranks, winner, class order
+and predictions compare exactly. Refitted probabilities allow an absolute
+error of `1e-13` for dense and sparse reduction rounding.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  tests/naive_bayes/composition/test_text_grid.mojo -o builds/nb-text-grid
+"${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
+  tests/naive_bayes/composition/text_grid_parity.py builds/nb-text-grid
+```
+
 ## Named dense inputs
 
 All five classifiers accept an owned [ColumnTable](../compose/named-columns.md)

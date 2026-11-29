@@ -22,9 +22,9 @@ self-query standardized-Euclidean variance inference, arbitrary positive Minkows
 powers through native Float64 power, and default-stream KDE sampling. Capability
 traits and native API adaptations are documented in [estimators.md](estimators.md).
 Radius prediction writes warning categories and messages to stderr.
-The supported native interface excludes Python reflection and metadata routing
-and follows the documented numerical-domain restrictions. `n_jobs` remains a
-serial scheduling hint.
+KernelDensity exposes typed fit sample-weight requests for pipelines. The native
+interface follows the documented numerical-domain restrictions. `n_jobs`
+remains a serial scheduling hint.
 
 Deferred by the retained dense-only contract: sparse
 feature/precomputed storage, VALID_METRICS_SPARSE, KNeighborsTransformer,

@@ -4,7 +4,10 @@ from std.utils import Variant
 from std.math import isfinite
 # Numax fdlibm exp/log (within one ulp): Mojo 1.0 std.math exp/log/pow are ~1e-10 relative in Float64.
 from numax.core.libm import exp, log
-from moxie.base import BaseEstimator
+from moxie.base import WeightedUnsupervisedEstimator
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie.neighbors._base import NeighborDensity
 from moxie._random import RandomState, check_random_state
 from moxie.neighbors._contracts import fit_snapshot, validate_matrix
@@ -28,12 +31,16 @@ struct KDEParams[dtype: DType](Copyable, Movable):
     var bandwidth_rule: String
     var metric_params: Optional[Metric[Self.dtype]]
 
-struct KernelDensity[dtype: DType = DType.float64](NeighborDensity):
+struct KernelDensity[dtype: DType = DType.float64](
+    NeighborDensity, WeightedUnsupervisedEstimator, FitMetadataRequestProvider,
+):
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.Input
+    comptime FitWeight = Self.Input
     comptime SampleScores = nm.NDArray[DType.float64]
     comptime Params = KDEParams[Self.dtype]
     var _params: Self.Params
+    var _fit_request: SampleWeightRequest
     var tree_: Optional[Variant[KDTree[Self.dtype], BallTree[Self.dtype]]]
     var _X: Optional[nm.NDArray[Self.dtype]]
     var _weights: nm.NDArray[DType.float64]
@@ -48,6 +55,7 @@ struct KernelDensity[dtype: DType = DType.float64](NeighborDensity):
                  leaf_size: Int = 40, bandwidth_rule: String = "",
                  metric_params: Optional[Metric[Self.dtype]] = None) raises:
         self._params = Self.Params(bandwidth,algorithm,kernel,metric,atol,rtol,breadth_first,leaf_size,bandwidth_rule,metric_params.copy())
+        self._fit_request = SampleWeightRequest()
         self.tree_ = None
         self._X = None
         self._weights = nm.zeros[DType.float64](nm.Shape(0))
@@ -88,10 +96,30 @@ struct KernelDensity[dtype: DType = DType.float64](NeighborDensity):
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         result.set_params(self.get_params())
+        result._fit_request = self._fit_request.copy()
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._X)
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent routes sample weights to fit."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        return self._fit_request.copy()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, sample_weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        *, ref[sample_weight_origin] sample_weight: Self.FitWeight,
+    ) raises -> ref[self] Self:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit(X, sample_weight=Optional[Self.Input](weights^))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         self.fit(X,y,sample_weight=None)

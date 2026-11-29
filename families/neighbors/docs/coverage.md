@@ -40,8 +40,8 @@ with brute, auto and BallTree selection; KDTree rejects them. General classifica
 labels use the shared label owner. Self queries infer omitted standardized-Euclidean
 V and Mahalanobis VI. KDE supports both trees and default-stream sampling.
 Concrete capabilities, stored callable weights and remaining native adaptations
-are documented in the API guide. Python reflection and metadata routing remain
-outside the interface; export coverage does not establish exhaustive edge parity.
+are documented in the API guide. KernelDensity supports typed fit sample-weight
+routing. Export coverage does not establish exhaustive edge parity.
 See [KDE sampling](kde-sampling.md) for the 216 sampling parity configurations. See
 [estimators.md](estimators.md) for precise type, shape, parameter and tolerance
 adaptations and [scope.md](scope.md) for dense versus deferred work.

@@ -349,10 +349,24 @@ var scores = cross_val_score[Adapter](
 For grid search with one explicit scorer, pass `scoring=List[Adapter.Scorer]([scorer^])`
 to the constructor and the resolved weights to `fit`.
 
-For `cross_val_predict`, pass `adapter.route_fit_metadata(model, metadata)`
-as `fit_metadata`. This explicit adapter call returns the owned optional
-training weights for either NDArray or List inputs. It considers only the
-fit request and rejects keys used solely by scoring.
+For `cross_val_predict`, pass the typed dictionary directly as
+`metadata`, the native counterpart of scikit-learn's `params`. The adapter
+resolves the fit request before fitting any folds and rejects keys used solely
+by scoring. Both NDArray and List adapters support default folds, materialized
+folds and explicit splitters.
+
+```mojo
+_ = model.set_fit_request(sample_weight="training_weights")
+var prediction_metadata = Dict[String, NDArray[DType.float64]]()
+prediction_metadata["training_weights"] = training_weights.copy()
+var predicted = cross_val_predict[Adapter](
+    model, X, y, adapter, metadata=prediction_metadata,
+)
+```
+
+Use `fit_metadata` to pass weights directly without consulting requests.
+`adapter.route_fit_metadata(model, metadata)` remains available when a caller
+needs an owned resolved fit vector.
 
 ### Estimator tags
 

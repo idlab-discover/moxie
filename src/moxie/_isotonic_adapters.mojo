@@ -9,7 +9,7 @@ from moxie.model_selection import (
     IndexArray,
     IndexSplit,
     KFold,
-    PredictionAdapter,
+    RoutedPredictionAdapter,
     SearchAdapter,
     SearchScorer,
     select_rows,
@@ -108,13 +108,14 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
 
 
 struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False](
-    SearchAdapter, PredictionAdapter
+    SearchAdapter, RoutedPredictionAdapter
 ):
     """Adapt isotonic data for cross-validation and typed parameter search."""
 
     comptime Scorer = IsotonicScorer[Self.dtype, Self.list_inputs]
     comptime Value = IsotonicSearchValue
     comptime PredictionDType = Self.dtype
+    comptime FitMetadataValue = Self.Scorer.Target
     comptime _Vector = Self.Scorer.Vector
     comptime _Dense = Self.Scorer.Dense
 
@@ -122,7 +123,7 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
         pass
 
     def route_fit_metadata(
-        self, estimator: Self.Scorer.Estimator, metadata: Dict[String, Self.Scorer.Target]
+        self, estimator: Self.Scorer.Estimator, metadata: Dict[String, Self.FitMetadataValue]
     ) raises -> Self.Scorer.Metadata:
         """Resolve the training weights for cross_val_predict."""
         var requests = estimator.get_metadata_routing()

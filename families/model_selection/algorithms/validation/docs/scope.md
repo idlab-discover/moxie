@@ -139,7 +139,8 @@ original row order. Numeric, String and class-response adapters are described
 below. Fit/prediction errors always propagate.
 
 Execution is serial. The native adapter explicitly supplies fit and score
-metadata. Python parallelism, `pre_dispatch`, and metadata routing remain unsupported.
+metadata. Prediction adapters can opt into named fit metadata as described
+below. Python parallelism and `pre_dispatch` remain unsupported.
 Use [named classification scorers](../../../../../docs/metrics/classification.md#named-classification-scorers)
 with the scorer type selected by the adapter. Sparse inputs, slicing and
 predictions remain deferred.
@@ -164,6 +165,15 @@ accepts the same sample-count, group and split-target conventions described
 above for scoring. An explicit splitter works with any prediction adapter.
 Its test indices must partition the input rows exactly once.
 Omitting metadata requires a default-constructible associated metadata type.
+An adapter that implements `RoutedPredictionAdapter` also accepts
+`metadata=Dict[String, A.FitMetadataValue]` in place of `fit_metadata=`.
+This is the typed counterpart of scikit-learn's `params` for the estimator's
+fit request. The adapter resolves the dictionary once using the original
+estimator's configuration. The existing prediction path then validates and
+slices the result by training fold. Splitter inputs still use the typed
+`groups` and `split_target` keywords. With a materialized list or omitted
+`cv`, the adapter also implements `DefaultCVAdapter`.
+
 With `DenseSupervisedAdapter`, ordinary `predict` uses the estimator's native
 return type. It supports rank-one or rank-two Float32, Float64 and Int64
 arrays and lists of `String`, `Int`, `Int64`, `Float32` or `Float64`. Each

@@ -959,6 +959,7 @@
             "CVAdapter": "moxie.model_selection._validation",
             "CVResult": "moxie.model_selection._validation",
             "PredictionAdapter": "moxie.model_selection._validation",
+            "RoutedPredictionAdapter": "moxie.model_selection._validation",
             "cross_val_predict": "moxie.model_selection._validation",
             "cross_val_score": "moxie.model_selection._validation",
             "cross_validate": "moxie.model_selection._validation",

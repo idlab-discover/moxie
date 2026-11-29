@@ -39,6 +39,9 @@
         "moxie.metrics._precision_recall": {
           "file": "src/moxie/metrics/_precision_recall.mojo"
         },
+        "moxie.metrics._log_loss": {
+          "file": "src/moxie/metrics/_log_loss.mojo"
+        },
         "moxie.metrics._classification": {
           "file": "src/moxie/metrics/_classification.mojo"
         },
@@ -70,6 +73,16 @@
         }
       },
       "path": "../../../../shared/numerics"
+    },
+    {
+      "assets": {
+        "licenses/numax.txt": "LICENSE",
+        "numax/core/libm.mojo": "numax/core/libm.mojo"
+      },
+      "exports": null,
+      "id": "numax",
+      "modules": {},
+      "path": "../../../../../numax"
     },
     {
       "assets": {

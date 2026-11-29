@@ -3,8 +3,9 @@ from named_classification_scoring import FixedPrediction
 
 from std.testing import assert_false, assert_raises
 
+from moxie.base import ProbabilityPredictor
 from moxie.linear_model import LogisticRegression
-from moxie.metrics import ClassificationScorer, get_scorer, get_scorer_names
+from moxie.metrics import ClassificationScorer, check_scoring, get_scorer, get_scorer_names
 from moxie.model_selection import (
     DenseSupervisedAdapter,
     ErrorPolicy,
@@ -20,6 +21,38 @@ comptime Scorer = ClassificationScorer[Estimator]
 comptime Adapter = DenseSupervisedAdapter[Estimator, Labels, S=Scorer]
 
 
+@fieldwise_init
+struct FixedProbabilities[Y: Movable, dtype: DType](ProbabilityPredictor):
+    comptime Input = Int
+    comptime Params = Int
+    comptime Prediction = Self.Y
+    comptime Probabilities = NDArray[Self.dtype]
+
+    var probabilities: Optional[Self.Probabilities]
+
+    def get_params(self, deep: Bool = True) raises -> Int:
+        return 0
+
+    def set_params[origin: MutOrigin, p_origin: ImmOrigin](
+        ref[origin] self, ref[p_origin] params: Int,
+    ) raises -> ref[self] Self:
+        return self
+
+    def __sklearn_clone__(self) -> Self:
+        return Self(None)
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return Bool(self.probabilities)
+
+    def predict(self, X: Int) raises -> Self.Y:
+        raise Error("probability scorers must not call predict")
+
+    def predict_proba(self, X: Int) raises -> Self.Probabilities:
+        if not self.__sklearn_is_fitted__():
+            raise Error("NotFittedError: missing fitted probabilities")
+        return self.probabilities.value().copy()
+
+
 def check_predictions() raises:
     comptime Binary = FixedPrediction[List[Int]]
     var binary = Binary(List[Int]([0, 1, 1, 0]))
@@ -31,6 +64,10 @@ def check_predictions() raises:
     var multilabel = Multilabel(array[DType.int64]([1, 0, 1, 1, 0, 1, 0, 1], [4, 2]))
     for name in get_scorer_names():
         print("name_" + name)
+        if name == "neg_log_loss" or name == "d2_log_loss_score":
+            with assert_raises(contains="requires predict_proba"):
+                _ = get_scorer[Binary](name)
+            continue
         var binary_scorer = get_scorer[Binary, DType.float32](name)
         var multilabel_scorer = get_scorer[Multilabel](name)
         if name.endswith("_samples"):
@@ -60,13 +97,54 @@ def check_predictions() raises:
         _ = get_scorer[Binary]("accuracy").score(Binary(None), 0, truth, None)
 
 
+def check_probabilities() raises:
+    comptime Binary = FixedProbabilities[List[String], DType.float32]
+    var backing = array[DType.float32]([1, 2, 3, 4], [4])
+    var weights = backing.view_with_layout(Shape(4), Strides(-1), 3)
+    var response_backing = array[DType.float32](
+        [0.625, 0.375, 0.1875, 0.8125, 0.25, 0.75, 0.875, 0.125], [4, 2],
+    )
+    var binary = Binary(response_backing.view_with_layout(Shape(4, 2), Strides(-2, 1), 6))
+    var truth: List[String] = ["ant", "ant", "zebra", "zebra"]
+    var names: List[String] = ["neg_log_loss", "d2_log_loss_score"]
+    for name in names:
+        var scorer = get_scorer[Binary, DType.float32](name)
+        print("probability_binary_" + name, scorer.score(binary, 0, truth, weights.view()))
+        with assert_raises(contains="at least two class labels"):
+            _ = scorer.score(binary, 0, ["ant", "ant", "ant", "ant"], None)
+        with assert_raises(contains="NotFittedError"):
+            _ = scorer.score(binary.__sklearn_clone__(), 0, truth, None)
+        with assert_raises(contains="at least two columns"):
+            _ = scorer.score(Binary(NDArray[DType.float32](Shape(4, 1))), 0, truth, None)
+
+    comptime Multiclass = FixedProbabilities[Labels, DType.float64]
+    var multiclass = Multiclass(array[DType.float64](
+        [0.75, 0.125, 0.125, 0.25, 0.25, 0.5, 0.125, 0.125, 0.75, 0.25, 0.5, 0.25],
+        [4, 3],
+    ))
+    var labels = array[DType.int64]([-4, 7, 13, 7], [4])
+    var scores = check_scoring(multiclass, scoring=names).score(multiclass, 0, labels, None)
+    for name in names:
+        print("probability_multiclass_" + name, scores[name])
+
+    var multilabel = Multiclass(array[DType.float64](
+        [0.8, 0.2, 0.7, 0.3, 0.4, 0.6, 0.2, 0.8], [4, 2],
+    ))
+    var indicators = array[DType.int64]([1, 0, 0, 1, 1, 1, 0, 1], [4, 2])
+    for name in names:
+        print(
+            "probability_multilabel_" + name,
+            check_scoring(multilabel, scoring=name).score(multilabel, 0, indicators, None),
+        )
+
+
 def check_cv() raises:
     var X = array[DType.float64]([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5], [12, 1])
     var y = array[DType.int64]([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1], [12])
     var weights = array[DType.float64]([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [12])
     var names: List[String] = [
         "accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted",
-        "matthews_corrcoef",
+        "matthews_corrcoef", "neg_log_loss", "d2_log_loss_score",
     ]
     var scorers = List[Scorer]()
     for name in names:
@@ -93,4 +171,5 @@ def check_cv() raises:
 
 def main() raises:
     check_predictions()
+    check_probabilities()
     check_cv()

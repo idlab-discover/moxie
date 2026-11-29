@@ -48,7 +48,7 @@ Estimator `score` methods provide accuracy for `ClassifierMixin`, R² for
 `RegressorMixin`, and estimator-specific scores for other families.
 [Model selection](../families/model_selection/docs/plumbing.md) uses typed
 scorer structs. `get_scorer` and `get_scorer_names` expose the
-[dense classification label scorer registry](metrics/classification.md#named-classification-scorers),
+[dense classification scorer registry](metrics/classification.md#named-classification-scorers),
 whose result implements `TypedScorer`.
 [Custom scorers and scoring checks](metrics/classification.md#custom-scorers-and-scoring-checks)
 are available through `make_scorer` and `check_scoring`, with typed

@@ -249,6 +249,10 @@ The `_samples` names require multilabel indicator arrays. For string labels,
 use a nonbinary average or supply a custom typed scorer that passes `pos_label`
 to the metric. Unknown names raise `ValueError:` at lookup.
 
+The registry also includes [negative log loss and D² log loss](log_loss.md#named-probability-scorers).
+They require an estimator with `ProbabilityPredictor` and can appear in the
+same scoring list or alias mapping as label metrics.
+
 Named scorers use the label representations and weight validation of the
 classification metrics. They receive optional fold-local weights through
 `score_metadata`. Supply fit weights independently through `fit_metadata`.
@@ -315,7 +319,7 @@ comptime Adapter = DenseSupervisedAdapter[E, Labels, S=ClassificationScorer[E]]
 
 def evaluate(X: NDArray[DType.float64], y: Labels) raises:
     var estimator = E()
-    var scoring = check_scoring(estimator, scoring=["f1_macro", "accuracy"])
+    var scoring = check_scoring(estimator, scoring=["f1_macro", "neg_log_loss"])
     var result = cross_validate[Adapter](
         estimator, X, y, Adapter(),
         scorers=scoring.scorers(), metric_names=scoring.metric_names(),
@@ -392,9 +396,10 @@ mojo build -I builds/deps "$validation_tests/named_classification_scoring.mojo" 
 ```
 
 The registry suite checks the supported name order, weighted binary scores,
-multilabel samples averages, lookup and scoring errors, and four named metrics
-in one weighted logistic-regression CV run. It also checks the existing type
-aliases across nine target representations with strided Float32 score weights.
+multilabel samples averages, lookup and scoring errors, and seven named metrics
+in one weighted logistic-regression CV run. It covers Float32 string-label and
+Float64 numeric probability scoring and checks the existing type aliases
+across nine target representations with strided Float32 score weights.
 
 The scorer factory contract covers custom label metrics, explicit probability
 responses, weighted cross-validation, loss signs, and default, named, and

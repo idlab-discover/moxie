@@ -34,9 +34,21 @@ Fewer than two samples emit `UndefinedMetricWarning:` on stderr and return
 NaN. A zero total weight or zero null loss raises `ZeroDivisionError:`.
 The native signature takes `y_proba` as a required argument.
 
-Use a thin probability callback and a metric function with `make_scorer`.
-For example, this scorer supplies the expected binary class domain even
-when a test fold contains only one class.
+## Named probability scorers
+
+`get_scorer[Estimator]("neg_log_loss")` negates log loss.
+`get_scorer[Estimator]("d2_log_loss_score")` returns D² directly. Both names
+work with `check_scoring` and accept fold-local `score_metadata`. Use a
+classifier with the `ProbabilityPredictor` trait and Float32 or Float64 dense
+probabilities. Lookup raises `ValueError:` for estimators without that trait.
+Binary scorers select the positive-class column. Multiclass probabilities
+follow sorted class order, and dense multilabel indicators use one probability
+column per output.
+
+Like the pinned scikit-learn registry, named scorers infer labels from the
+scored targets. To supply the entire class domain for test folds that omit
+classes, use a thin probability callback and pass `labels` in the metric
+function supplied to `make_scorer`.
 
 ```mojo
 from moxie.linear_model import LogisticRegression

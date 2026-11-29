@@ -20,6 +20,11 @@ BRIER_NAMES = {"neg_brier_score", "d2_brier_score"}
 DECISION_NAMES = {"average_precision", "roc_auc", "top_k_accuracy"}
 ROC_NAMES = {"roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted"}
 LIKELIHOOD_NAMES = {"positive_likelihood_ratio", "neg_negative_likelihood_ratio"}
+PARTITION_NAMES = (
+    "adjusted_mutual_info_score", "adjusted_rand_score", "completeness_score",
+    "fowlkes_mallows_score", "homogeneity_score", "mutual_info_score",
+    "normalized_mutual_info_score", "rand_score", "v_measure_score",
+)
 
 
 class FixedPrediction(ClassifierMixin, BaseEstimator):
@@ -66,6 +71,8 @@ def named_scores(names):
     matrix = [[1, 0], [1, 0], [0, 1], [1, 1]]
     expected = {"default_accuracy": [get_scorer("accuracy")(binary, None, truth)]}
     for name in names:
+        if name in PARTITION_NAMES:
+            continue
         scorer = get_scorer(name)
         if name in PROBABILITY_NAMES | BRIER_NAMES | ROC_NAMES | DECISION_NAMES:
             with np.testing.assert_raises(AttributeError):
@@ -98,6 +105,27 @@ def named_scores(names):
     for name in ["", "unknown", "Accuracy", "f1_binary", "precision_macro_extra"]:
         with np.testing.assert_raises(ValueError):
             get_scorer(name)
+    return expected
+
+
+def partition_scores():
+    truth = [-4, 7, 13, 7, 7, 7]
+    numeric = FixedPrediction([8, 20, 8, 20, 20, 8])
+    words = ["ant", "elm", "zebra", "elm", "elm", "elm"]
+    text = FixedPrediction(["one", "two", "one", "two", "two", "one"])
+    matrix = [[1, 0], [0, 1]]
+    multilabel = FixedPrediction(matrix)
+    expected = {}
+    for name in PARTITION_NAMES:
+        scorer = get_scorer(name)
+        expected[f"partition_{name}"] = [scorer(numeric, None, truth)]
+        expected[f"partition_strings_{name}"] = [scorer(text, None, words)]
+        with np.testing.assert_raises(TypeError):
+            scorer(numeric, None, truth, sample_weight=np.arange(1, 7))
+        with np.testing.assert_raises(ValueError):
+            scorer(numeric, None, [7])
+        with np.testing.assert_raises(ValueError):
+            scorer(multilabel, None, matrix)
     return expected
 
 
@@ -332,6 +360,16 @@ def multiclass_cv_scores():
     return {f"cv_multiclass_{name}": result[f"test_{name}"] for name in names}
 
 
+def partition_cv_scores():
+    X = np.array([0, 2, 4, 3, 1, 2, 3, 5, 0, 1, 3, 4])[:, None]
+    y = np.array([-4, 7, 13, 7, -4, 7, 13, 13, -4, 7, 13, 7])
+    result = cross_validate(
+        LogisticRegression(), X, y, cv=KFold(3),
+        scoring=PARTITION_NAMES, error_score="raise",
+    )
+    return {f"cv_partition_{name}": result[f"test_{name}"] for name in PARTITION_NAMES}
+
+
 def check_existing_aliases(executable):
     result = subprocess.run([executable.resolve()], text=True, capture_output=True, check=True)
     truth = [0, 1, 2, 0, 2, 1]
@@ -370,10 +408,12 @@ def main():
     parser.add_argument("aliases", type=Path)
     args = parser.parse_args()
     verify_oracle(scoring=True, log_loss=True, ranking=True)
+    verify_oracle(clustering=True)
 
     expected_names = [
         name for name in get_scorer_names()
         if name in {"accuracy", "balanced_accuracy", "matthews_corrcoef"}
+        or name in PARTITION_NAMES
         or name in PROBABILITY_NAMES | BRIER_NAMES | ROC_NAMES | DECISION_NAMES | LIKELIHOOD_NAMES
         or name.split("_")[0] in {"f1", "jaccard", "precision", "recall"}
     ]
@@ -383,15 +423,19 @@ def main():
     actual_names = [key.removeprefix("name_") for key in actual if key.startswith("name_")]
     np.testing.assert_equal(actual_names, expected_names)
     scores = {key: value for key, value in actual.items() if not key.startswith("name_")}
-    expected = named_scores(expected_names) | probability_scores() | roc_auc_scores() | decision_scores
+    expected = (
+        named_scores(expected_names) | probability_scores() | roc_auc_scores()
+        | decision_scores | partition_scores()
+    )
     cv = cv_scores() | multiclass_cv_scores()
+    partition_cv = partition_cv_scores()
     probability_keys = {
         f"{prefix}_{name}"
         for prefix in ("probability_binary", "cv")
         for name in PROBABILITY_NAMES | BRIER_NAMES
     }
     likelihood_cv = likelihood_cv_scores()
-    values = expected | cv | likelihood_cv
+    values = expected | cv | likelihood_cv | partition_cv
     for key in probability_keys:
         # Float32 metric arithmetic and independently fitted logistic models.
         tolerance = 2e-7 if key.startswith("probability_binary") else 1e-9
@@ -402,7 +446,8 @@ def main():
         f"Matched {len(expected_names)} registry names, {len(expected)} direct scores, "
         f"{sum(map(len, cv.values()))} weighted CV scores, "
         f"{sum(map(len, likelihood_cv.values()))} unweighted likelihood-ratio CV scores, "
-        "42 shared error cases, "
+        f"{sum(map(len, partition_cv.values()))} unweighted partition CV scores, "
+        f"{42 + 3 * len(PARTITION_NAMES)} shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

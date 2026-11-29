@@ -151,6 +151,26 @@ Cases cover singleton clusters, coincident centroids, near-zero scatter
 and separation, integer features, string and fractional labels, reversed
 views, and invalid inputs. See the [reference source](https://github.com/scikit-learn/scikit-learn/blob/4358542a1bd39af2e7e1cbace8b9fed067473c5b/sklearn/metrics/cluster/_unsupervised.py).
 
+## Named partition scorers
+
+Use `moxie.metrics.get_scorer[Estimator]("adjusted_rand_score")` or
+`check_scoring(estimator, scoring="adjusted_rand_score")` to compare reference
+labels with a fitted estimator's `predict(X)` assignments. The registry also
+includes `rand_score`, `fowlkes_mallows_score`, `homogeneity_score`,
+`completeness_score`, `v_measure_score`, `mutual_info_score`,
+`adjusted_mutual_info_score`, and `normalized_mutual_info_score`.
+These names use the default metric options and raise `TypeError:` when
+score metadata supplies sample weights, matching scikit-learn.
+
+The typed scorer takes reference labels in the estimator's prediction type.
+It accepts the rank-one representations above and also accepts lists of
+Int64, Float32 or Float64 by converting them to rank-one arrays. Use an
+adapter specialized on `ClassificationScorer[Estimator]` with the matching
+target type to pass a name to `cross_val_score` or a list of names to
+`cross_validate`. For a predictor fitted without reference labels, use a
+typed fit adapter that ignores the training labels and retains the held-out
+labels for scoring. See the [scorer registry checks](classification.md#validation).
+
 ## Silhouette coefficients
 
 Use `silhouette_samples(X, labels)` for one coefficient per row and

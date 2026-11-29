@@ -6,6 +6,11 @@ from moxie._labels import StringTarget
 from moxie.base import ClassifierClasses, DecisionFunction, Predictor, ProbabilityPredictor
 from moxie.metrics._brier import brier_score_loss, d2_brier_score
 from moxie.metrics._classification import accuracy_score
+from moxie.metrics._clustering import adjusted_rand_score, fowlkes_mallows_score, rand_score
+from moxie.metrics._clustering_information import (
+    adjusted_mutual_info_score, completeness_score, homogeneity_score,
+    mutual_info_score, normalized_mutual_info_score, v_measure_score,
+)
 from moxie.metrics._confusion import (
     _numeric_labels, balanced_accuracy_score, class_likelihood_ratios, matthews_corrcoef,
 )
@@ -97,6 +102,47 @@ def _score_labels[metric: StaticString](
         return recall_score(y, predicted, average=average, sample_weight=weights)
     else:
         return f1_score(y, predicted, average=average, sample_weight=weights)
+
+
+def _score_partition[Labels: Movable](
+    y: Labels, predicted: Labels, metric: String,
+) raises -> Float64:
+    comptime if (
+        Labels == List[Int] or Labels == List[String] or Labels == StringTarget
+        or Labels == NDArray[DType.int64] or Labels == NDArray[DType.float32]
+        or Labels == NDArray[DType.float64]
+    ):
+        if metric == "adjusted_mutual_info_score":
+            return adjusted_mutual_info_score(y, predicted)
+        if metric == "adjusted_rand_score":
+            return adjusted_rand_score(y, predicted)
+        if metric == "completeness_score":
+            return completeness_score(y, predicted)
+        if metric == "fowlkes_mallows_score":
+            return fowlkes_mallows_score(y, predicted)
+        if metric == "homogeneity_score":
+            return homogeneity_score(y, predicted)
+        if metric == "mutual_info_score":
+            return mutual_info_score(y, predicted)
+        if metric == "normalized_mutual_info_score":
+            return normalized_mutual_info_score(y, predicted)
+        if metric == "rand_score":
+            return rand_score(y, predicted)
+        if metric == "v_measure_score":
+            return v_measure_score(y, predicted)
+        raise Error(t"ValueError: unknown partition scorer '{metric}'")
+    else:
+        comptime for i in range(3):
+            comptime dtype = DType.int64 if i == 0 else DType.float32 if i == 1 else DType.float64
+            comptime if Labels == List[Scalar[dtype]]:
+                ref actual = rebind[List[Scalar[dtype]]](y)
+                ref estimates = rebind[List[Scalar[dtype]]](predicted)
+                return _score_partition(
+                    array[dtype](actual, [len(actual)]),
+                    array[dtype](estimates, [len(estimates)]),
+                    metric,
+                )
+        raise Error("ValueError: unsupported clustering target representation")
 
 
 def _single_label_response[dtype: DType](probabilities: NDArray[dtype]) raises -> NDArray[dtype]:
@@ -286,7 +332,11 @@ struct _ClassificationScorer[
                 return self._score_metric["neg_negative_likelihood_ratio"](y, predicted, weights)
             if self._metric == "precision":
                 return self._score_metric["precision"](y, predicted, weights)
-            return self._score_metric["recall"](y, predicted, weights)
+            if self._metric == "recall":
+                return self._score_metric["recall"](y, predicted, weights)
+            if weights:
+                raise Error(t"TypeError: scorer '{self._metric}' does not accept sample_weight")
+            return _score_partition(y, predicted, self._metric)
 
     def _score_response[from_probabilities: Bool, dtype: DType](
         self, estimator: Self.E, y: Self.Target, response: NDArray[dtype],
@@ -453,11 +503,13 @@ def _average_suffixes() -> List[String]:
 
 def _unaveraged_metrics() -> List[String]:
     return [
-        "accuracy", "average_precision", "balanced_accuracy", "d2_brier_score", "d2_log_loss_score",
-        "matthews_corrcoef", "neg_brier_score", "neg_log_loss", "neg_negative_likelihood_ratio",
-        "positive_likelihood_ratio",
+        "accuracy", "adjusted_mutual_info_score", "adjusted_rand_score", "average_precision",
+        "balanced_accuracy", "completeness_score", "d2_brier_score", "d2_log_loss_score",
+        "fowlkes_mallows_score", "homogeneity_score", "matthews_corrcoef", "mutual_info_score",
+        "neg_brier_score", "neg_log_loss", "neg_negative_likelihood_ratio",
+        "normalized_mutual_info_score", "positive_likelihood_ratio", "rand_score",
         "roc_auc", "roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted",
-        "top_k_accuracy",
+        "top_k_accuracy", "v_measure_score",
     ]
 
 
@@ -496,7 +548,7 @@ comptime ClassificationScorer[E: Predictor & Deinitable, weight_dtype: DType = D
 def get_scorer[E: Predictor & Deinitable, weight_dtype: DType = DType.float64](
     name: String,
 ) raises -> ClassificationScorer[E, weight_dtype]:
-    """Look up a named scorer for class labels, dense decisions or probabilities."""
+    """Look up a named scorer for labels, dense decisions or probabilities."""
     return ClassificationScorer[E, weight_dtype](name)
 
 

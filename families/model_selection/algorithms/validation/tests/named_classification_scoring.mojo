@@ -1,8 +1,9 @@
 from moxie._labels import StringTarget
 from moxie.base import Predictor
 from moxie.model_selection import Accuracy, F1Macro, PrecisionMacro, RecallMacro
+from moxie.model_selection._classification_scoring import get_scorer
 from numojo import NDArray, Shape, Strides, array
-from std.testing import assert_raises
+from std.testing import assert_raises, assert_true
 from std.math import inf
 
 comptime Weights = NDArray[DType.float32]
@@ -64,6 +65,9 @@ def main() raises:
         check(String(dtype) + "_array", array[dtype](truth, [6, 1]), array[dtype](estimate, [6]))
 
     comptime E = FixedPrediction[List[Int]]
+    var equivalent = E(List[Int]([13, 4, 9, 13, 9, 4]))
+    var partition = get_scorer[E]("adjusted_mutual_info_score")
+    assert_true(abs(partition.score(equivalent, 0, actual, None) - 1.0) < 1e-14)
     var model = E(predicted^)
     var scorer = Accuracy[E, Int, List[Int], DType.float32]()
     with assert_raises(contains="NotFittedError"):

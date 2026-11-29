@@ -1,6 +1,6 @@
 """Assemble, build, test and validate the dense decomposition estimators.
 
-Usage: python tools/family.py {build,test,parity,start,serialization-check}
+Usage: python tools/family.py {build,test,parity,start,serialization-check,unsupervised-cv-check}
 
 Builds use the current Moxie dependency manifest and materialize its public
 namespace in the ignored `builds/deps` directory.
@@ -181,6 +181,16 @@ def parity():
     engine("parity-only")
 
 
+def unsupervised_cv_check():
+    assemble()
+    ownership()
+    run("mojo", "build", *FLAGS, ROOT / "tests/test_composition.mojo", "-o", ROOT / "builds/composition")
+    run(ROOT / "builds/composition")
+    run("mojo", "build", *FLAGS, ROOT / "tests/unsupervised_cv/driver.mojo",
+        "-o", ROOT / "builds/unsupervised_cv_driver")
+    run(sys.executable, ROOT / "tests/unsupervised_cv/parity.py")
+
+
 def serialization_check():
     drivers = {
         "pca": "evaluate",
@@ -212,10 +222,11 @@ def serialization_check():
 
 if __name__ == "__main__":
     action = sys.argv[1] if len(sys.argv) > 1 else "build"
-    if action not in ("test-only", "parity-only", "serialization-check"):
+    if action not in ("test-only", "parity-only", "serialization-check", "unsupervised-cv-check"):
         build()
     if action in ("test", "test-only"): test()
     elif action in ("parity", "parity-only"): parity()
     elif action == "serialization-check": serialization_check()
+    elif action == "unsupervised-cv-check": unsupervised_cv_check()
     elif action == "start": run(ROOT / "builds/pca_example")
     elif action != "build": raise ValueError(action)

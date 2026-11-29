@@ -1,4 +1,4 @@
-"""Compare targetless dense CV with the pinned sklearn validation and estimators."""
+"""Compare targetless dense CV and search with pinned scikit-learn."""
 import ast
 import os
 from pathlib import Path
@@ -33,11 +33,16 @@ with (
                    move_to=lambda x, **kwargs: np.asarray(x), **array_helpers),
 ):
     validation = load_pinned("sklearn/model_selection/_validation.py")
+    split = load_pinned("sklearn/model_selection/_split.py")
+    with patch.dict(sys.modules, {
+        "sklearn.model_selection._split": split,
+        "sklearn.model_selection._validation": validation,
+    }):
+        search = load_pinned("sklearn/model_selection/_search.py")
     base_pca = load_pinned("sklearn/decomposition/_base.py")
     with patch.dict(sys.modules, {"sklearn.decomposition._base": base_pca}):
         pca = load_pinned("sklearn/decomposition/_pca.py")
 
-split = load_pinned("sklearn/model_selection/_split.py")
 # Match the pinned validator's split interpretation as well as its fold execution.
 validation.check_cv = split.check_cv
 fa = load_pinned("sklearn/decomposition/_factor_analysis.py")
@@ -47,6 +52,29 @@ kde = load_pinned("sklearn/neighbors/_kde.py")
 driver = Path(os.environ.get("MOXIE_UNSUPERVISED_CV_DRIVER", ROOT / "builds/unsupervised_cv_driver"))
 rng = np.random.RandomState(2718)
 samples = rng.poisson(5, size=(23, 5))
+
+
+def compare_grid(x, got, tol):
+    reference = search.GridSearchCV(
+        pca.PCA(svd_solver="full"), {"n_components": [2, 1, 3]}, error_score="raise",
+    ).fit(x)
+    results = reference.cv_results_
+    expected_folds = np.stack([results[f"split{i}_test_score"] for i in range(5)], axis=1)
+    for name, expected in {
+        "grid_candidates": [params["n_components"] for params in results["params"]],
+        "grid_ranks": results["rank_test_score"],
+        "grid_best_index": [reference.best_index_],
+        "grid_best_count": [reference.best_params_["n_components"]],
+    }.items():
+        np.testing.assert_array_equal(got[name], expected, err_msg=f"{x.dtype} {name}")
+    for name, expected in {
+        "grid_fold_scores": expected_folds,
+        "grid_mean_scores": results["mean_test_score"],
+        "grid_refit_score": reference.score(x),
+        "grid_transform": reference.transform(x),
+    }.items():
+        assert_close(got[name], expected, tol, f"{x.dtype} {name}")
+
 
 for dtype in (np.float32, np.float64):
     x = samples.astype(dtype)
@@ -60,9 +88,10 @@ for dtype in (np.float32, np.float64):
         ("lda", lda.LatentDirichletAllocation(n_components=2, random_state=0, max_iter=3), 3),
         ("kde", kde.KernelDensity(bandwidth=1.3), None),
     ]
+    # Native decomposition and sklearn use different SVD/reduction kernels.
+    tol = 3e-4 if dtype == np.float32 else 2e-8
     for name, estimator, cv in cases:
         expected = validation.cross_val_score(estimator, x, cv=cv, error_score="raise")
-        # Native decomposition and sklearn use different SVD/reduction kernels.
-        tol = 3e-4 if dtype == np.float32 else 2e-8
         assert_close(got[name], expected, tol, f"{dtype} {name}")
-print(f"PASS: 12 targetless CV cases against sklearn {REVISION}")
+    compare_grid(x, got, tol)
+print(f"PASS: 12 targetless CV cases and 2 PCA grid searches against sklearn {REVISION}")

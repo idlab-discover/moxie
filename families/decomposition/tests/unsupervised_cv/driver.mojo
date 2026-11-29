@@ -1,13 +1,66 @@
-"""Exercise the targetless CV overloads with real unsupervised estimators."""
+"""Exercise targetless CV and grid search with real unsupervised estimators."""
 from std.sys import argv
-from std.testing import assert_equal, assert_raises, assert_true
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.decomposition import FactorAnalysis, LatentDirichletAllocation, PCA
+from moxie.decomposition._pca import ComponentCount
 from moxie.model_selection import (
-    DenseUnsupervisedAdapter, ErrorPolicy, IndexSplit, cross_val_score, cross_validate,
+    DenseUnsupervisedAdapter, DenseUnsupervisedSearchAdapter, ErrorPolicy,
+    GridSearchCV, IndexSplit, cross_val_score, cross_validate,
 )
 from moxie.neighbors import KernelDensity
 from numojo import NDArray, Shape, zeros
-from decomposition_testing import emit, read_matrix
+from decomposition_testing import emit, emit_scalar, read_matrix
+
+
+def apply_rank[dtype: DType](mut model: PCA[dtype], params: Dict[String, Int]) raises:
+    for name in params.keys():
+        if name != "n_components":
+            raise Error("ValueError: Invalid parameter " + name + " for estimator PCA")
+        _ = model.set_params(n_components=ComponentCount(params[name]))
+
+
+def evaluate_search[dtype: DType](X: NDArray[dtype]) raises:
+    comptime Adapter = DenseUnsupervisedSearchAdapter[PCA[dtype], dtype, Int]
+    var model = PCA[dtype](svd_solver="full")
+    var grid = Dict[String, List[Int]]()
+    grid["n_components"] = [2, 1, 3]
+    var search = GridSearchCV[Adapter](
+        model, grid, Adapter(apply_rank[dtype]), error_score=ErrorPolicy(True, 0),
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = search.best_estimator_()
+    _ = search.fit(X, None)
+    assert_false(model.__sklearn_is_fitted__())
+
+    var results = search.cv_results_()
+    assert_equal(results.scores.test_scores.shape, Shape(3, 5, 1))
+    for candidate in range(len(results.params)):
+        var count = results.params[candidate]["n_components"]
+        emit_scalar("grid_candidates", Float64(count))
+        var scores = cross_val_score(PCA[dtype](count, svd_solver="full"), X)
+        for fold in range(scores.size):
+            assert_equal(results.scores.test_scores.item(candidate, fold, 0), scores.item(fold))
+    emit("grid_fold_scores", results.scores.test_scores)
+    emit("grid_mean_scores", results.mean_test_score)
+    emit("grid_ranks", results.rank_test_score)
+    emit_scalar("grid_best_index", Float64(search.best_index_()))
+    var best_count = search.best_params_()["n_components"]
+    emit_scalar("grid_best_count", Float64(best_count))
+    ref refitted = search.best_estimator_()
+    assert_equal(refitted.n_samples_, X.shape[0])
+    assert_equal(refitted.components_.value().shape, Shape(best_count, X.shape[1]))
+    emit_scalar("grid_refit_score", refitted.score(X))
+    var projected = search.transform(X)
+    assert_equal(projected.shape, Shape(X.shape[0], best_count))
+    emit("grid_transform", projected)
+
+    var invalid_grid = Dict[String, List[Int]]()
+    invalid_grid["unknown_rank"] = [2]
+    var invalid_search = GridSearchCV[Adapter](
+        model, invalid_grid, Adapter(apply_rank[dtype]), error_score=ErrorPolicy(True, 0),
+    )
+    with assert_raises(contains="Invalid parameter unknown_rank for estimator PCA"):
+        _ = invalid_search.fit(X, None)
 
 
 def evaluate[dtype: DType](X: NDArray[dtype]) raises:
@@ -54,6 +107,7 @@ def evaluate[dtype: DType](X: NDArray[dtype]) raises:
         _ = cross_val_score(
             PCA[dtype](X.shape[1] + 1, svd_solver="full"), X, error_score=ErrorPolicy(True, 0),
         )
+    evaluate_search(X)
 
 
 def main() raises:

@@ -1,4 +1,5 @@
 """Capabilities shared by the dense cross-decomposition estimators."""
+from numojo import NDArray
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFeatureCount
 from moxie.base import RegressorMixin, SupervisedEstimator, TransformerMixin, UnsupervisedEstimator, clone
 from moxie.compose._table import ColumnTable
@@ -18,6 +19,16 @@ def _as_table_scores(
 ) raises -> PairedTableScores:
     var x_table = ColumnTable[DType.float64](scores.x_scores, names)
     return PairedTableScores(x_table^, scores^._take_y_scores())
+
+
+def _mutable_table_workspace[dtype: DType](
+    mut table: ColumnTable[dtype],
+) raises -> NDArray[dtype]:
+    """Share writable matrix storage, or gather individually stored columns."""
+    try:
+        return table.values().view()
+    except:
+        return table._numeric_input()
 
 
 trait CrossDecompositionTransformer(SupervisedEstimator, TransformerMixin):

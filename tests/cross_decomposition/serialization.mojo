@@ -436,6 +436,94 @@ def check_named_copy[flavor: Int, dtype: DType](
 
 
 @no_inline
+def emit_named_fit[dtype: DType](
+    name: String, mixed: Bool, copy: Bool, scores: PairedTableScores,
+    X: ColumnTable[dtype], y: NDArray[dtype],
+) raises:
+    print(
+        "named_fit|" + name + "|" + String(dtype) + "|"
+        + String(mixed) + "|" + String(copy) + "|"
+        + ",".join(scores.x_scores.schema().names) + "|"
+        + encode_values(scores.x_scores.values()) + "|"
+        + encode_values(scores.y_scores) + "|"
+        + encode_values(X._numeric_input().astype[DType.float64]()) + "|"
+        + encode_values(y.astype[DType.float64]())
+    )
+
+
+@no_inline
+def check_named_pls_fit[flavor: Int, dtype: DType](
+    var model: _PLS[flavor, dtype], single: Bool,
+) raises:
+    var x = inputs[dtype]()
+    var y = targets[dtype](single)
+    var names: List[String] = ["mass", "âge", "taux"]
+    for mixed in [False, True]:
+        for copy in [False, True]:
+            _ = model.set_params(copy=copy)
+            var table = split_columns(x, names) if mixed else ColumnTable(x, names)
+            var schema = table.schema()
+            var target = y.copy()
+            var labeled = model.fit_transform_table_inplace(table, target)
+            assert_equal(model.feature_names_in_.value(), names)
+            assert_equal(table.schema().dtypes, schema.dtypes)
+            same_table_scores(labeled, model.transform(table, target), model.get_feature_names_out())
+            if mixed or copy or dtype == DType.float32:
+                same_array(table._numeric_input(), x)
+            if copy or dtype == DType.float32:
+                same_array(target, y)
+            emit_named_fit(model.name(), mixed, copy, labeled, table, target)
+
+    _ = model.set_params(copy=False)
+    var table = ColumnTable(x, ["un", "deux", "trois"])
+    var short = targets[dtype](single, 3)
+    var short_before = short.copy()
+    with assert_raises(contains="inconsistent numbers of samples"):
+        _ = model.fit_inplace(table, short)
+    assert_equal(model.feature_names_in_.value(), names)
+    same_array(table.values(), x)
+    same_array(short, short_before)
+    var target = y.copy()
+    var scores = model.fit_inplace(table, target).transform(table, target)
+    assert_equal(model.feature_names_in_.value(), ["un", "deux", "trois"])
+    var next_table = ColumnTable(x, names)
+    target = y.copy()
+    same_scores(model.fit_transform_inplace(next_table, target), scores)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_true(not clone(model).feature_names_in_)
+    var positional = x.copy()
+    _ = model.fit_inplace(positional, target)
+    assert_true(not model.feature_names_in_)
+
+
+@no_inline
+def check_named_plssvd_fit[dtype: DType]() raises:
+    var x = inputs[dtype]()
+    var y = targets[dtype](False)
+    var names: List[String] = ["mass", "âge", "taux"]
+    var model = PLSSVD[dtype](2)
+    for mixed in [False, True]:
+        for copy in [False, True]:
+            _ = model.set_params(copy=copy)
+            var table = split_columns(x, names) if mixed else ColumnTable(x, names)
+            var schema = table.schema()
+            var target = y.copy()
+            var scores = model.fit_transform_inplace(table, target)
+            assert_equal(model.feature_names_in_.value(), names)
+            assert_equal(table.schema().dtypes, schema.dtypes)
+            same_scores(model.transform(table, target), scores)
+            if mixed or copy or dtype == DType.float32:
+                same_array(table._numeric_input(), x)
+            if copy or dtype == DType.float32:
+                same_array(target, y)
+            var next_table = split_columns(x, names) if mixed else ColumnTable(x, names)
+            target = y.copy()
+            var labeled = model.fit_transform_table_inplace(next_table, target)
+            same_table_scores(labeled, scores, model.get_feature_names_out())
+            emit_named_fit(model.name(), mixed, copy, labeled, next_table, target)
+
+
+@no_inline
 def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single: Bool) raises:
     comptime Schema = _PLSSchema[flavor, dtype]
     var x = inputs[dtype]()
@@ -630,4 +718,10 @@ def main() raises:
     named_pls(PLSCanonical(2, algorithm="svd"), False)
     named_pls(CCA(2), False)
     named_plssvd()
+    check_named_pls_fit(PLSRegression[DType.float32](2), True)
+    check_named_pls_fit(PLSRegression(2), True)
+    check_named_pls_fit(PLSCanonical(2, algorithm="svd"), False)
+    check_named_pls_fit(CCA(2), False)
+    check_named_plssvd_fit[DType.float32]()
+    check_named_plssvd_fit[DType.float64]()
     print("PASS: cross-decomposition model schemas")

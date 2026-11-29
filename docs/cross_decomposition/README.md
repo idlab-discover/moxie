@@ -49,8 +49,8 @@ share centering/scaling and the PLS engine. PLSRegression, PLSCanonical and
 CCA expose structured `fit_warnings` and typed requests for score weights
 and inference `copy` metadata.
 All four retain feature names from [named dense inputs](#named-dense-inputs).
-Pandas output and automatic forwarding of inference copy requests require
-shared support.
+Supervised Pipeline and FrozenEstimator can route prediction copy requests.
+Automatic final-transform copy routing and pandas output require shared support.
 The native estimators accept dense inputs and use
 the native model container for persistence.
 
@@ -123,9 +123,18 @@ Named overloads borrow their inputs by default. A table backed by its
 constructor matrix is read directly. For tables with added columns, Float32,
 Float64, Int64 and Bool columns are gathered in schema order and converted to
 the table's configured dtype. Select Float64 when Float32 conversion would
-lose precision. String and categorical columns raise a type error. The
-`*_inplace` methods take NuMojo arrays. Generic compositions use the
-estimator's NDArray-associated traits.
+lose precision. String and categorical columns raise a type error. Generic
+compositions use the estimator's NDArray-associated traits.
+
+All four estimators accept a mutable table and target in `fit_inplace`,
+`fit_transform_inplace`, and `fit_transform_table_inplace`. These calls learn
+the table's feature names. With `copy=False` and Float64 inputs, fitting writes
+back to the table's backing matrix and the target. If the table has added
+columns, fitting gathers X and preserves its columns and storage dtypes, while
+still updating the Float64 target. Float32 inputs undergo Float64 conversion
+during fit and retain their original values. With `copy=True`, both inputs
+retain their values. Both fit-transform methods project the caller-visible
+table and target after fitting.
 
 PLSRegression, PLSCanonical and CCA accept `copy=` on named `transform`,
 `transform_table` and `predict` calls. The keyword overloads require a mutable
@@ -153,7 +162,7 @@ before projecting them. An explicit `True` or `None` preserves the inputs.
 All four estimators provide `fit_transform_table_inplace(X, y)` for paired
 labeled scores that honor the estimator's configured fit copy behavior.
 It projects the blocks after fit, including any modified Float64 workspaces.
-These entry points take mutable NDArrays.
+Pass mutable NDArrays or a [mutable named table and target](#named-dense-inputs).
 
 ```mojo
 var model = PLSRegression(n_components=2)
@@ -281,7 +290,8 @@ round trips, exact learned and inference values, and malformed archives.
 It also checks the lifecycle of fitted names, named inference and the typed
 table return paths. The focused oracle compares the paired result with
 `set_output(transform="pandas")` on the pinned estimators, including component
-labels, Float64 dtype and both score matrices.
+labels, Float64 dtype and both score matrices. It also compares mutable named
+fit-transform results and post-fit inputs with both copy settings.
 
 ```sh
 mojo build -O3 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/serialization.mojo -o builds/cross_decomposition_serialization

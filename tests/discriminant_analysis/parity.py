@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 from sklearn import config_context
+from sklearn.base import BaseEstimator
 from sklearn.datasets import make_blobs
 from sklearn.exceptions import UnsetMetadataPassedError
 
@@ -539,6 +540,25 @@ def check_grouped_training(output):
     print('PASS: pinned sklearn grouped LDA projections, including nested-final output modes')
 
 
+class _TrainingCopyProbe(BaseEstimator):
+    """Mirror the native copy probe with an observable value for each flag."""
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X, copy=None):
+        output = np.array(X, copy=True)
+        if copy is not None:
+            output.flat[1] = 10.0 if copy else -10.0
+        return output
+
+    def get_feature_names_out(self, input_features=None):
+        return np.asarray(input_features, dtype=object)
+
+    def set_output(self, *, transform=None):
+        return self
+
+
 def check_grouped_column_training(output):
     """Compare native grouped mixed-table training to a pinned sklearn pipeline."""
     import pandas as pd
@@ -628,8 +648,37 @@ def check_grouped_column_training(output):
             train.copy(), y, **metadata, column_copy=True, prefix_copy=False,
         ).ravel()
 
+        observed_columns = columns_type([
+            ('scaled', pipeline(
+                scaler_type(with_mean=False).set_fit_request(sample_weight='signal_weight'),
+                _TrainingCopyProbe().set_transform_request(copy='column_copy'),
+                # Route the probe through sklearn's intermediate fit/transform path.
+                'passthrough',
+            ), ['signal']),
+            ('encoded', encoder(cv=cv, smooth=1.0), ['category']),
+        ])
+        observed = pipeline(
+            'passthrough',
+            pipeline(observed_columns, pipeline(
+                scaler_type().set_fit_request(sample_weight='training_weight'),
+                pipeline(_TrainingCopyProbe().set_transform_request(copy='prefix_copy'),
+                         DA.LinearDiscriminantAnalysis(n_components=1)),
+            )),
+        )
+        projected = {}
+        for flag in (False, True):
+            params = dict(metadata, column_copy=flag, prefix_copy=not flag)
+            key = int(flag)
+            dense = observed.set_output(transform='default').fit_transform(train, y, **params)
+            labeled_copy = observed.set_output(transform='pandas').fit_transform(train, y, **params)
+            assert labeled_copy.columns.tolist() == ['lineardiscriminantanalysis0']
+            assert labeled_copy.dtypes.tolist() == [np.dtype('float64')]
+            projected[f'copy_labeled_{key}'] = labeled_copy.to_numpy().ravel()
+            projected[f'copy_selected_dense_{key}'] = dense.ravel()
+            projected[f'copy_selected_table_{key}'] = labeled_copy.to_numpy().ravel()
 
     expected = {
+        **projected,
         'training': training, 'train_inference': train_inference,
         'query': query_projection, 'fit_query': fit_query,
         'labeled': labeled_values, 'selected_dense': training, 'selected_table': labeled_values,
@@ -645,7 +694,12 @@ def check_grouped_column_training(output):
     weighted_sign = -1 if np.dot(results['weighted_training'], weighted_training) < 0 else 1
     copy_sign = -1 if np.dot(results['copy_training'], copy_training) < 0 else 1
     for method, values in expected.items():
-        if method.startswith('copy_'):
+        if method in projected:
+            # The flag changes the training data, so each fit has its own SVD sign.
+            key = method.rsplit('_', 1)[1]
+            dense_key = f'copy_selected_dense_{key}'
+            factor = -1 if np.dot(results[dense_key], projected[dense_key]) < 0 else 1
+        elif method.startswith('copy_'):
             factor = copy_sign
         elif method.startswith('weighted_') and method != 'weighted_mean':
             factor = weighted_sign
@@ -1308,9 +1362,11 @@ def main():
     check_grouped_training(subprocess.check_output([str(grouped_training)], text=True))
     grouped_columns = ROOT / 'builds/tests/discriminant_analysis/grouped_column_training'
     grouped_column_copy = grouped_columns.with_name('grouped_column_copy_training')
+    grouped_copy_output = grouped_columns.with_name('grouped_column_copy_output')
     check_grouped_column_training(
         subprocess.check_output([str(grouped_columns)], text=True)
-        + subprocess.check_output([str(grouped_column_copy)], text=True),
+        + subprocess.check_output([str(grouped_column_copy)], text=True)
+        + subprocess.check_output([str(grouped_copy_output)], text=True),
     )
     training_metadata = ROOT / 'builds/tests/discriminant_analysis/training_metadata'
     check_training_metadata(subprocess.check_output([str(training_metadata)], text=True))

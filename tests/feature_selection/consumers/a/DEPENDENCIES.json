@@ -235,6 +235,7 @@
             "LinearRegressionParams": "moxie.linear_model._least_squares",
             "LinearCV": "moxie.linear_model._linear_cv",
             "LogisticRegressionCV": "moxie.linear_model._logistic_cv",
+            "LogisticRegressionCVScorer": "moxie.linear_model._logistic_cv",
             "LogisticRegression": "moxie.linear_model._logistic",
             "LogisticRegressionParams": "moxie.linear_model._logistic",
             "RidgeClassifier": "moxie.linear_model._ridge",
@@ -715,6 +716,7 @@
         "packages": {
           "moxie": {},
           "moxie.linear_model": {
+            "ProbabilisticLinearClassifier": "moxie.linear_model._base",
             "ElasticNet": "moxie.linear_model._coordinate_descent",
             "ElasticNetParams": "moxie.linear_model._coordinate_descent",
             "Lasso": "moxie.linear_model._coordinate_descent",

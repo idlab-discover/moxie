@@ -228,14 +228,42 @@ selected value repeated for multiclass fits. An omitted grid gives
 selected ratio of `None` after a refit and `0.0` when averaging folds,
 matching the pinned legacy behavior.
 
-Custom scorers remain open.
+### Custom scoring
+
+Implement `LogisticRegressionCVScorer` for a copyable Mojo scorer and pass its
+type as the third estimator parameter. Supply the scorer value with `scorer=`.
+For example, `LogisticRegressionCV[dtype, DType.int64, MyScorer](scorer=MyScorer(...))`
+uses it for candidate validation and public `score`. The `scoring=` keyword
+continues to accept names. Supplying both raises an error. Use the typed
+`LogisticRegressionCVParams[MyScorer]` returned by `get_params` to change or
+clear the scorer. A clone copies scorer configuration and starts unfitted.
+
+The scorer's generic `score[E: ProbabilisticLinearClassifier & NumericClassifierClasses]`
+method borrows a fitted classifier, `X: E.Input`, `y: E.Target`, and
+`sample_weight: Optional[NDArray[DType.float64]]`, and returns a Float64
+score. Higher scores are better. The classifier exposes the ordered classes,
+predictions, decision margins, and probabilities. During fold validation,
+both the target vector and the classifier's classes use sorted Int64 class
+indices starting at zero. During public scoring, the classifier is the fitted
+CV estimator and its classes and the supplied targets use the original label
+dtype. A scorer can use `E.ClassLabelDType` to handle both. Use the response
+methods to evaluate the classifier. Calling its own `score` from the callback
+would recurse during public scoring.
+
+A fold receives its share of the effective fit weights, including any
+class-derived weights. A public score receives only the weights explicitly
+passed to `score`. The weight argument is empty in either call when there
+are no corresponding weights. The scorer may be called concurrently when
+`n_jobs` enables parallel folds, so a scorer sharing mutable state must
+synchronize that access. A scorer error or a nonfinite fold score aborts fit
+and preserves the previously fitted state. The [custom-scoring contract](../tests/custom_scoring.mojo) implements a probability-based scorer.
 
 ## Validation
 
 With the locked environment active, run the focused checks from the repository root.
 
 ```sh
-python families/linear_model/tools/check.py logistic_cv-test
+MOXIE_MOJO_FLAGS='-O1 --fp-mode=contract=off' python families/linear_model/tools/check.py logistic_cv-test
 python families/linear_model/tools/check.py logistic_cv-parity-only
 ```
 
@@ -278,7 +306,13 @@ domains. Float32 regression scores also allow a relative tolerance of 2e-6
 for differences from the reference's Float32 metric arithmetic. This matters
 for mean absolute percentage error on zero-valued class indices. With
 `refit=False`, the average of the selected strengths can differ by one
-Float32 rounding step.
+Float32 rounding step. Custom scorer comparisons use a weighted mean of
+the predicted probability assigned to each row's observed class, with a
+label-dependent offset and a second offset for absent weights. They cover
+unweighted fits, class weights alone, sample weights alone, and both, with
+binary and multinomial data and both refit modes. The probability-loss
+score tolerances and the Float32 averaged-strength rounding bound also
+apply to these cases, which compare each fold's winning candidate exactly.
 Score comparisons use absolute
 tolerances of 3e-7 for Float32 and 3e-12 for Float64. Probability-loss
 comparisons use 2e-6 for Float32 and 2e-8 for Float64 to account for differences

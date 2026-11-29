@@ -210,6 +210,8 @@ Each selector fit uses the model's configured inner CV. Use Float32 or Float64
 features and weights, with the model's native numeric label dtype. The adapter
 reads an owned coefficient matrix through `"auto"` or `"coef_"`. RFE and RFECV
 forward class labels, decisions, probabilities, log probabilities, and scores.
+When the model has a typed custom scorer, the adapter carries its scorer type
+and configuration through fit, score, and clone.
 
 With the default threshold, the support mask uses `1e-5` if the fitted model's
 `l1_ratio_` is close to one and the mean importance otherwise. Like pinned

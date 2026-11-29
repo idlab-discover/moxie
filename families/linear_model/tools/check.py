@@ -30,16 +30,26 @@ def algorithm_check(algorithm, action):
         name = 'logistic_cv' if algorithm == 'logistic_cv' else 'lars'
         child = ROOT / 'algorithms' / name / 'tests'
         program = 'information_criterion' if algorithm == 'lars_ic' else 'cross_validation'
-        output = ROOT / 'builds' / name / program
-        output.parent.mkdir(parents=True, exist_ok=True)
+        build = ROOT / 'builds' / name
+        build.mkdir(parents=True, exist_ok=True)
+        programs = [(program, build / program, [])]
+        if algorithm == 'logistic_cv':
+            # Keep scorer and dtype instantiations within the compiler memory cap.
+            programs = [
+                (entry, build / f'{entry}_{bits}', [f'-DMOXIE_LOGISTIC_CV_TEST_BITS={bits}'])
+                for entry in (program, 'custom_scoring') for bits in (32, 64)
+            ]
         if not action.endswith('-only'):
-            child_run(ROOT, 'mojo', 'build', *FLAGS, '-I', ROOT/'builds/deps', '-I', SUPPORT,
-                      child/f'{program}.mojo', '-o', output)
+            for entry, output, defines in programs:
+                child_run(ROOT, 'mojo', 'build', *FLAGS, *defines, '-I', ROOT/'builds/deps',
+                          '-I', SUPPORT, child/f'{entry}.mojo', '-o', output)
+        outputs = [output for _, output, _ in programs]
         mode = action.removesuffix('-only')
         if mode == 'test':
-            child_run(ROOT, output)
+            for output in outputs:
+                child_run(ROOT, output)
         if mode == 'parity':
-            child_run(ROOT, sys.executable, child/f'{program}_parity.py', output)
+            child_run(ROOT, sys.executable, child/f'{program}_parity.py', *outputs)
         return
     child = ROOT / 'algorithms' / algorithm
     output = ROOT / 'builds' / algorithm

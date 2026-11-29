@@ -183,6 +183,16 @@ def oracle(sag_folder):
     return logistic.LogisticRegressionCV, split.StratifiedKFold, scorer.get_scorer
 
 
+def class_probability(estimator, X, y, *, sample_weight=None):
+    """Mean probability assigned to the observed class, plus routing probes."""
+    labels = estimator.classes_
+    targets = np.asarray(y).ravel()
+    probabilities = estimator.predict_proba(X).astype(np.float64)
+    correct = probabilities[np.arange(targets.size), np.searchsorted(labels, targets)]
+    return (np.average(correct, weights=sample_weight) + 0.01 * float(labels[0])
+            + (0.02 if sample_weight is None else 0.0))
+
+
 def fixtures():
     rng = np.random.default_rng(812)
     for bits in (32, 64):
@@ -230,6 +240,15 @@ def fixtures():
                    scoring_grid | {"scoring": "neg_log_loss", "refit": False, "cv": splits,
                                    "class_weight": {-3: 1.7}, "fit_intercept": False},
                    X, y[:, None], Z, sw)
+            for scenario, options, weights in (
+                ("unweighted", {}, None),
+                ("sample-weight", {"refit": False}, sw),
+                ("class-weight", {"class_weight": {-3: 1.7}}, None),
+                ("both-weights", {"refit": False, "cv": splits, "class_weight": "balanced"}, sw),
+            ):
+                yield (f"{bits}-{classes}-scoring-custom-{scenario}", bits,
+                       scoring_grid | {"scoring": class_probability} | options,
+                       X, y[:, None], Z, weights)
             for scoring in PARTITION_SCORERS:
                 yield (f"{bits}-{classes}-scoring-{scoring}", bits,
                        scoring_grid | {"scoring": scoring}, X, y, Z, None)
@@ -458,7 +477,7 @@ def fixtures():
 
 def add_solver_options(params, native):
     for key in ("solver", "penalty", "intercept_scaling", "random_state", "scoring"):
-        if key in params:
+        if key in params and (key != "scoring" or params[key] is not class_probability):
             native[key] = params[key]
     if "dual" in params:
         native["dual"] = int(params["dual"])
@@ -573,13 +592,16 @@ def check_boundary_score(actual, reference, X, y, test):
     np.testing.assert_allclose(*scores, rtol=0, atol=3e-7)
 
 
-def main(binary):
-    sag_folder = binary.parent / "sag_reference"
+def main(binaries):
+    build = binaries[0].parent
+    sag_folder = build / "sag_reference"
     sag_folder.mkdir(exist_ok=True)
     estimator, stratified_folds, get_scorer = oracle(sag_folder)
-    lines, expected = [], {}
+    lines = {32: [], 64: []}
+    custom_lines = {32: [], 64: []}
+    expected = {}
     solver_options, widened, legacy_cases = {}, {}, {}
-    with warnings.catch_warnings(), patch.object(_liblinear, "train_wrap", load_pinned_liblinear(binary.parent)):
+    with warnings.catch_warnings(), patch.object(_liblinear, "train_wrap", load_pinned_liblinear(build)):
         warnings.simplefilter("ignore")
         for ident, bits, params, X, y, Z, sw in fixtures():
             arrays = dict(X=X, y=y, Z=Z)
@@ -610,7 +632,8 @@ def main(binary):
                 for suffix, (train, test) in zip(("a", "b"), params["cv"], strict=True):
                     arrays[f"train_{suffix}"] = train
                     arrays[f"test_{suffix}"] = test
-            lines.append(case_line(ident, bits, native_params, arrays))
+            destination = custom_lines if params.get("scoring") is class_probability else lines
+            destination[bits].append(case_line(ident, bits, native_params, arrays))
             fit_params = params
             if params.get("scoring") in QUALIFIED_LABEL_SCORERS and np.unique(y).size == 2:
                 fold_scorer = get_scorer(params["scoring"])
@@ -657,11 +680,15 @@ def main(binary):
                     "iterations": wide.n_iter_.ravel(),
                     "probability": wide.predict_proba(Z.astype(np.float64)),
                 }
-        rejected = rejections(estimator, lines)
+        rejected = rejections(estimator, lines[64])
 
-    fixtures_file = binary.with_suffix(".txt")
-    fixtures_file.write_text("\n".join(lines) + "\n")
-    actual = parse_results(subprocess.check_output([binary, fixtures_file], text=True))
+    actual = {}
+    for program, cases in zip(binaries, (*lines.values(), *custom_lines.values()), strict=True):
+        fixtures_file = program.with_suffix(".txt")
+        fixtures_file.write_text("\n".join(cases) + "\n")
+        results = parse_results(subprocess.check_output([program, fixtures_file], text=True))
+        assert not actual.keys() & results.keys()
+        actual.update(results)
     assert actual.keys() == expected.keys() | rejected.keys()
     for ident, error_type in rejected.items():
         assert actual[ident]["error"].startswith(f"{error_type}:"), (ident, actual[ident])
@@ -690,6 +717,14 @@ def main(binary):
         bits = int(ident.split("-")[0])
         params = solver_options[ident]
         solver = params.get("solver", "lbfgs")
+        custom = params.get("scoring") is class_probability
+        if custom:
+            candidates = len(params["Cs"])
+            np.testing.assert_array_equal(
+                result["scores"].reshape(-1, candidates).argmax(axis=1),
+                oracle_result["scores"].reshape(-1, candidates).argmax(axis=1),
+                err_msg=f"{ident} fold winners",
+            )
         errors = maximum.setdefault(solver, {})
         for field, value in widened.get(ident, {}).items():
             atol = 0 if field == "iterations" else 2e-7
@@ -718,7 +753,10 @@ def main(binary):
             atol = 0
             if field in ("Cs", "C", "scores", "score"):
                 atol = 3e-7 if bits == 32 else 3e-12
-            if field in ("scores", "score") and params.get("scoring") in PROBABILITY_SCORERS:
+            if field in ("scores", "score") and (
+                params.get("scoring") in PROBABILITY_SCORERS
+                or custom
+            ):
                 atol = 2e-6 if bits == 32 else 2e-8
             if solver == "liblinear" and field in ("coef", "intercept", "path", "decision", "probability"):
                 atol = 5e-6 if field == "decision" else 2e-6
@@ -747,12 +785,12 @@ def main(binary):
                     atol = {"coef": 6e-6, "intercept": 6e-6,
                             "decision": 2e-5, "probability": 3e-6}[field]
             rtol = 1e-12
-            if bits == 32 and params.get("scoring") in REGRESSION_SCORERS:
-                if field in ("scores", "score"):
-                    rtol = 2e-6
-                elif field == "C" and not params["refit"]:
-                    # Averaging fold strengths can differ by a Float32 rounding step.
-                    rtol = 1e-7
+            regression_scoring = params.get("scoring") in REGRESSION_SCORERS
+            if bits == 32 and regression_scoring and field in ("scores", "score"):
+                rtol = 2e-6
+            if bits == 32 and (regression_scoring or custom) and field == "C" and not params["refit"]:
+                # Averaging fold strengths can differ by a Float32 rounding step.
+                rtol = 1e-7
             np.testing.assert_allclose(result[name], value, rtol=rtol, atol=atol,
                                        err_msg=f"{ident} {name}")
             finite = np.isfinite(value)
@@ -760,7 +798,8 @@ def main(binary):
                 difference = np.abs(np.asarray(result[name])[finite] - np.asarray(value)[finite])
                 errors[field] = max(errors.get(field, 0), float(difference.max()))
     print(f"PASS: {len(expected)} dense LogisticRegressionCV fits and {len(rejected)} rejections")
-    print(f"PASS: {len(legacy_cases)} legacy fitted snapshots")
+    custom_count = sum(map(len, custom_lines.values()))
+    print(f"PASS: {len(legacy_cases)} legacy fitted snapshots and {custom_count} custom scorer comparisons")
     for solver, errors in maximum.items():
         print(f"{solver} maximum absolute errors {errors}")
 
@@ -783,4 +822,4 @@ def legacy_result(model):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(tuple(map(Path, sys.argv[1:])))

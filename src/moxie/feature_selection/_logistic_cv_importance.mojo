@@ -7,13 +7,14 @@ from moxie.base import (
     LogProbabilityPredictor,
     WeightedSupervisedEstimator,
 )
-from moxie.linear_model._logistic_cv import LogisticRegressionCV
+from moxie.linear_model._logistic_cv import LogisticRegressionCV, LogisticRegressionCVScorer
 from ._model_importance import SelectionClassLabels
 
 
 struct LogisticRegressionCVImportance[
     dt: DType = DType.float64,
     label_dtype: DType = DType.int64,
+    Scorer: LogisticRegressionCVScorer = LogisticRegressionCV[].Scorer,
 ](
     SelectionClassLabels,
     ClassifierMixin,
@@ -24,7 +25,7 @@ struct LogisticRegressionCVImportance[
     """Expose logistic coefficients and classifier capabilities to selectors."""
 
     comptime dtype = Self.dt
-    comptime Model = LogisticRegressionCV[Self.dtype, Self.label_dtype]
+    comptime Model = LogisticRegressionCV[Self.dtype, Self.label_dtype, Self.Scorer]
     comptime Params = Self.Model.Params
     comptime Input = Self.Model.Input
     comptime Target = Self.Model.Target
@@ -35,7 +36,9 @@ struct LogisticRegressionCVImportance[
     comptime SampleWeight = Self.Model.SampleWeight
     var model: Self.Model
 
-    def __init__(out self, var model: LogisticRegressionCV[Self.dt, Self.label_dtype]):
+    def __init__(
+        out self, var model: LogisticRegressionCV[Self.dt, Self.label_dtype, Self.Scorer],
+    ):
         self.model = model^
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:

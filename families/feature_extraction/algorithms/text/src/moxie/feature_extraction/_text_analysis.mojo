@@ -459,6 +459,10 @@ struct _TokenStep(Copyable, Movable):
     comptime CAPTURE_START = 2
     comptime CAPTURE_END = 3
     comptime ALTERNATIVES = 4
+    comptime NON_BOUNDARY = 5
+    comptime DOCUMENT_START = 6
+    comptime DOCUMENT_END = 7
+    comptime END_OR_FINAL_NEWLINE = 8
 
     var kind: Int
     var characters: _BracketClass
@@ -482,6 +486,29 @@ struct _TokenStep(Copyable, Movable):
 
 def _pattern_byte(bytes: Span[UInt8, _], i: Int) -> Int:
     return Int(bytes[i]) if i < len(bytes) else -1
+
+
+def _take_position_assertion(bytes: Span[UInt8, _], mut i: Int) -> Optional[Int]:
+    var byte = Int(bytes[i])
+    if byte == ord("^"):
+        i += 1
+        return _TokenStep.DOCUMENT_START
+    if byte == ord("$"):
+        i += 1
+        return _TokenStep.END_OR_FINAL_NEWLINE
+    if byte != ord("\\"):
+        return None
+    var escape = _pattern_byte(bytes, i + 1)
+    if escape not in (ord("b"), ord("B"), ord("A"), ord("Z"), ord("z")):
+        return None
+    i += 2
+    if escape == ord("b"):
+        return _TokenStep.BOUNDARY
+    if escape == ord("B"):
+        return _TokenStep.NON_BOUNDARY
+    if escape == ord("A"):
+        return _TokenStep.DOCUMENT_START
+    return _TokenStep.DOCUMENT_END
 
 
 def _literal_character(pattern: String, mut i: Int) raises -> Int:
@@ -568,10 +595,11 @@ def _parse_token_steps(pattern: String, start: Int, mut steps: List[_TokenStep])
             in_capture = False
             steps.append(_TokenStep(_TokenStep.CAPTURE_END, empty^))
             i += 1
-        elif byte == ord("\\") and _pattern_byte(bytes, i + 1) == ord("b"):
-            steps.append(_TokenStep(_TokenStep.BOUNDARY, empty^))
-            i += 2
         else:
+            var assertion = _take_position_assertion(bytes, i).or_else(-1)
+            if assertion >= 0:
+                steps.append(_TokenStep(assertion, empty^))
+                continue
             var characters: _BracketClass
             var category = _category_escape(bytes, i)
             if byte == ord("["):
@@ -683,6 +711,7 @@ def _token_sequence(
     # Compute the first successful suffix for every start position. Two
     # rows suffice, even for a repetition whose next atom forces a retry.
     var end = len(codepoints)
+    var end_anchor_start = end - Int(end > 0 and codepoints[end - 1] == ord("\n"))
     var suffix = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
     var current = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
     var reachable = List[Int](length=end + 1, fill=-1)
@@ -695,16 +724,13 @@ def _token_sequence(
         else:
             for i in range(end + 1):
                 var choices = suffix[i]
-                if step.kind == _TokenStep.BOUNDARY:
-                    if not boundaries[i]:
-                        choices = _TokenChoices()
-                elif step.kind == _TokenStep.CAPTURE_START:
+                if step.kind == _TokenStep.CAPTURE_START:
                     choices.first.capture_start = i
                     choices.nonempty.capture_start = i
                 elif step.kind == _TokenStep.CAPTURE_END:
                     choices.first.capture_end = i
                     choices.nonempty.capture_end = i
-                else:
+                elif step.kind == _TokenStep.ALTERNATIVES:
                     choices = _TokenChoices()
                     for literal in step.alternatives:
                         if _starts_with_literal(codepoints, i, literal):
@@ -712,6 +738,14 @@ def _token_sequence(
                             if candidate.end >= 0:
                                 choices = _TokenChoices(candidate, candidate)
                                 break
+                elif (
+                    (step.kind == _TokenStep.BOUNDARY and not boundaries[i])
+                    or (step.kind == _TokenStep.NON_BOUNDARY and boundaries[i])
+                    or (step.kind == _TokenStep.DOCUMENT_START and i != 0)
+                    or (step.kind == _TokenStep.DOCUMENT_END and i != end)
+                    or (step.kind == _TokenStep.END_OR_FINAL_NEWLINE and i < end_anchor_start)
+                ):
+                    choices = _TokenChoices()
                 current[i] = choices
         swap(suffix, current)
 

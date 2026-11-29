@@ -1438,13 +1438,21 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
 
         y may be (n,) or (n,q). For copy=False mutation use `fit_inplace`.
         """
+        return self.fit[Self.dtype](X, y)
+
+    def fit[y_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: NDArray[y_dtype],
+    ) raises -> ref[self] Self:
+        """Fit dense blocks with independently typed Float32 or Float64 input."""
         self._validate_params()
         check_consistent_length(X.shape[0], y.shape[0])
         check_matrix(X, "X", Self.name(), 2)
         self._fit_checked_features(X, y)
         return self
 
-    def _fit_checked_features(mut self, X: Self.Input, y: Self.Target) raises:
+    def _fit_checked_features[y_dtype: DType](
+        mut self, X: Self.Input, y: NDArray[y_dtype],
+    ) raises:
         self._check_fit_target(X, y)
         var xk = compact_float64(X)
         var yk = as_target_matrix(compact_float64(y))
@@ -1506,14 +1514,13 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self.feature_names_in_ = names^
         return (values^, target^)
 
-    def fit_inplace[origin: MutOrigin](
-        ref[origin] self, mut X: Self.Input, mut y: Self.Target
+    def fit_inplace[y_dtype: DType, origin: MutOrigin](
+        ref[origin] self, mut X: Self.Input, mut y: NDArray[y_dtype]
     ) raises -> ref[self] Self:
         """scikit-learn `fit` honouring `copy`.
 
-        With copy=False and Float64 inputs, X and y end holding the centered,
-        scaled and deflated residuals, exactly like scikit-learn's in-place
-        workspaces. Float32 inputs are converted, so they are never modified.
+        With copy=False, each Float64 block receives its centered, scaled and
+        deflated workspace. Float32 blocks retain their original values.
         """
         self._validate_params()
         check_consistent_length(X.shape[0], y.shape[0])
@@ -1521,20 +1528,17 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self._fit_inplace_checked_features(X, y)
         return self
 
-    def _fit_inplace_checked_features(
-        mut self, mut X: Self.Input, mut y: Self.Target,
+    def _fit_inplace_checked_features[y_dtype: DType](
+        mut self, mut X: Self.Input, mut y: NDArray[y_dtype],
     ) raises:
         self._check_fit_target(X, y)
         var xk = compact_float64(X)
         var yk = as_target_matrix(compact_float64(y))
         self._fit_workspace(xk, yk, y.ndim == 1)
-        comptime if Self.dtype == DType.float64:
-            if not self.copy_input:
-                write_back_float64(X, xk)
-                if y.ndim == 1:
-                    write_back_float64(y, yk.reshape(Shape(yk.shape[0])))
-                else:
-                    write_back_float64(y, yk)
+        if not self.copy_input:
+            write_back_float64(X, xk)
+            comptime if y_dtype == DType.float64:
+                write_back_float64(y, yk)
 
     def fit_inplace[origin: MutOrigin](
         ref[origin] self, mut X: ColumnTable[Self.dtype], mut y: Self.Target
@@ -1574,7 +1578,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self.feature_names_in_ = names^
         return self
 
-    def _check_fit_target(self, X: Self.Input, y: Self.Target) raises:
+    def _check_fit_target[y_dtype: DType](self, X: Self.Input, y: NDArray[y_dtype]) raises:
         check_target(y, Self.name())
         var n = X.shape[0]
         var p = X.shape[1]
@@ -1619,9 +1623,9 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         check_matrix(X, "X", Self.name(), 1)
         check_n_features(X.shape[1], self.n_features_in_, Self.name())
 
-    def _normalized_y[broadcast_single_target: Bool = False](
-        self, y: Self.Target,
-    ) raises -> NDArray[Self.dtype]:
+    def _normalized_y[y_dtype: DType, //, broadcast_single_target: Bool = False](
+        self, y: NDArray[y_dtype],
+    ) raises -> NDArray[y_dtype]:
         check_target(y, Self.name())
         var y2 = y.reshape(Shape(y.shape[0], 1)) if y.ndim == 1 else y.copy()
         comptime if broadcast_single_target:
@@ -1662,8 +1666,8 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
         return _selected_output(self, self._table_output, self.transform(X))
 
-    def transform_output(
-        self, X: Self.Input, y: Self.Target,
+    def transform_output[y_dtype: DType](
+        self, X: Self.Input, y: NDArray[y_dtype],
     ) raises -> Self.PairedTransformOutput:
         return _selected_output(self, self._table_output, self.transform(X, y))
 
@@ -1676,14 +1680,14 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         _ = self.fit(X, y.value())
         return self.transform_output(X)
 
-    def fit_transform_output(
-        mut self, X: Self.Input, y: Self.Target,
+    def fit_transform_output[y_dtype: DType](
+        mut self, X: Self.Input, y: NDArray[y_dtype],
     ) raises -> Self.PairedTransformOutput:
         var scores = self.fit_transform(X, y)
         return _selected_output(self, self._table_output, scores^)
 
-    def fit_transform_output_inplace(
-        mut self, mut X: Self.Input, mut y: Self.Target,
+    def fit_transform_output_inplace[y_dtype: DType](
+        mut self, mut X: Self.Input, mut y: NDArray[y_dtype],
     ) raises -> Self.PairedTransformOutput:
         var scores = self.fit_transform_inplace(X, y)
         return _selected_output(self, self._table_output, scores^)
@@ -1693,8 +1697,8 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     ) raises -> Self.TransformOutput:
         return _selected_output(self, self._table_output, self.transform(X, copy=copy))
 
-    def transform_output(
-        self, mut X: Self.Input, mut y: Self.Target, *, copy: Optional[Bool],
+    def transform_output[y_dtype: DType](
+        self, mut X: Self.Input, mut y: NDArray[y_dtype], *, copy: Optional[Bool],
     ) raises -> Self.PairedTransformOutput:
         return _selected_output(self, self._table_output, self.transform(X, y, copy=copy))
 
@@ -1803,12 +1807,12 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     ) raises -> Self.LabeledOutput:
         return ColumnTable(self.transform(X, copy=copy), self.get_feature_names_out())
 
-    def transform_table(self, X: Self.Input, y: Self.Target) raises -> PairedTableScores:
+    def transform_table[y_dtype: DType](self, X: Self.Input, y: NDArray[y_dtype]) raises -> PairedTableScores:
         """Return labeled X scores and dense Y scores."""
         return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
 
-    def transform_table(
-        self, mut X: Self.Input, mut y: Self.Target, *, copy: Optional[Bool]
+    def transform_table[y_dtype: DType](
+        self, mut X: Self.Input, mut y: NDArray[y_dtype], *, copy: Optional[Bool]
     ) raises -> PairedTableScores:
         """Return paired scores, labeling X and honoring the copy flag for both inputs."""
         return _as_table_scores(
@@ -1849,12 +1853,12 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     ) raises -> PairedTableScores:
         return _as_table_scores(self.transform(X, y, copy=copy), self.get_feature_names_out())
 
-    def fit_transform_table(mut self, X: Self.Input, y: Self.Target) raises -> PairedTableScores:
+    def fit_transform_table[y_dtype: DType](mut self, X: Self.Input, y: NDArray[y_dtype]) raises -> PairedTableScores:
         """Fit both blocks and return labeled X scores and dense Y scores."""
         return _as_table_scores(self.fit_transform(X, y), self.get_feature_names_out())
 
-    def fit_transform_table_inplace(
-        mut self, mut X: Self.Input, mut y: Self.Target
+    def fit_transform_table_inplace[y_dtype: DType](
+        mut self, mut X: Self.Input, mut y: NDArray[y_dtype]
     ) raises -> PairedTableScores:
         """Honor the configured copy flag during fit and label the resulting X scores."""
         return _as_table_scores(self.fit_transform_inplace(X, y), self.get_feature_names_out())
@@ -1963,11 +1967,16 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         return compact_float64(xr) @ self.x_rotations_
 
     def transform(self, X: Self.Input, y: Self.Target) raises -> Self.PairedTransform:
+        return self.transform[Self.dtype](X, y)
+
+    def transform[y_dtype: DType](
+        self, X: Self.Input, y: NDArray[y_dtype],
+    ) raises -> Self.PairedTransform:
         """Project each block independently, preserving its row count."""
         var x_scores = self.transform(X)
         return PairedScores(x_scores^, self._transform_target(y))
 
-    def _transform_target(self, y: Self.Target) raises -> Matrix:
+    def _transform_target[y_dtype: DType](self, y: NDArray[y_dtype]) raises -> Matrix:
         var yr = self._normalized_y(y)
         return compact_float64(yr) @ self.y_rotations_
 
@@ -1979,8 +1988,8 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
             return self.transform(X)
         return self.transform_inplace(X)
 
-    def transform(
-        self, mut X: Self.Input, mut y: Self.Target, *, copy: Optional[Bool]
+    def transform[y_dtype: DType](
+        self, mut X: Self.Input, mut y: NDArray[y_dtype], *, copy: Optional[Bool]
     ) raises -> Self.PairedTransform:
         """Project both blocks with the requested input copy behavior."""
         if copy.or_else(True):
@@ -1994,14 +2003,14 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         write_back(X, xr)
         return compact_float64(xr) @ self.x_rotations_
 
-    def transform_inplace(
-        self, mut X: Self.Input, mut y: Self.Target
+    def transform_inplace[y_dtype: DType](
+        self, mut X: Self.Input, mut y: NDArray[y_dtype]
     ) raises -> Self.PairedTransform:
         """transform(X, y, copy=False): X and y are normalized in place."""
         var x_scores = self.transform_inplace(X)
         return PairedScores(x_scores^, self._transform_target_inplace(y))
 
-    def _transform_target_inplace(self, mut y: Self.Target) raises -> Matrix:
+    def _transform_target_inplace[y_dtype: DType](self, mut y: NDArray[y_dtype]) raises -> Matrix:
         var yr = self._normalized_y[broadcast_single_target=True](y)
         write_back(y, yr)
         self._check_transform_target_width(yr.shape[1])
@@ -2061,7 +2070,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         var values = self._fit_named(X, y)
         return self.transform(values, y)
 
-    def fit_transform(mut self, X: Self.Input, y: Self.Target) raises -> Self.PairedTransform:
+    def fit_transform[y_dtype: DType](mut self, X: Self.Input, y: NDArray[y_dtype]) raises -> Self.PairedTransform:
         """fit(X, y) followed by the paired transform(X, y)."""
         _ = self.fit(X, y)
         return self.transform(X, y)
@@ -2154,22 +2163,22 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         var scores = self.fit_transform_x_inplace(X, y)
         return _selected_output(self, self._table_output, scores^)
 
-    def fit_transform_x_inplace(
-        mut self, mut X: Self.Input, mut y: Self.Target,
+    def fit_transform_x_inplace[y_dtype: DType](
+        mut self, mut X: Self.Input, mut y: NDArray[y_dtype],
     ) raises -> Self.Transformed:
         """Honor the fit copy setting and project X after fitting both blocks."""
         _ = self.fit_inplace(X, y)
         return self.transform(X)
 
-    def fit_transform_x_table_inplace(
-        mut self, mut X: Self.Input, mut y: Self.Target,
+    def fit_transform_x_table_inplace[y_dtype: DType](
+        mut self, mut X: Self.Input, mut y: NDArray[y_dtype],
     ) raises -> Self.LabeledOutput:
         """Fit in place and return only the labeled X scores."""
         var scores = self.fit_transform_x_inplace(X, y)
         return ColumnTable(scores, self.get_feature_names_out())
 
-    def fit_transform_x_output_inplace(
-        mut self, mut X: Self.Input, mut y: Self.Target,
+    def fit_transform_x_output_inplace[y_dtype: DType](
+        mut self, mut X: Self.Input, mut y: NDArray[y_dtype],
     ) raises -> Self.TransformOutput:
         """Fit in place and return X scores in the selected output container."""
         var scores = self.fit_transform_x_inplace(X, y)
@@ -2208,8 +2217,8 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         _ = self.fit_inplace(X, y)
         return self.transform(X, y)
 
-    def fit_transform_inplace(
-        mut self, mut X: Self.Input, mut y: Self.Target
+    def fit_transform_inplace[y_dtype: DType](
+        mut self, mut X: Self.Input, mut y: NDArray[y_dtype]
     ) raises -> Self.PairedTransform:
         """Honor copy during fit, then project the resulting X and y."""
         _ = self.fit_inplace(X, y)

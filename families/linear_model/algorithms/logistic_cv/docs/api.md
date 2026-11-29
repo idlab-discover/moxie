@@ -193,8 +193,13 @@ reference reports `l1_ratio_=0` for fixed penalties with a supplied ratio grid
 and for an all-L1 grid with the default penalty. An explicit `"l1"` penalty
 with the ratio grid omitted reports `l1_ratio_=1` in either refit mode.
 
-`get_params` and `set_params` use `LogisticRegressionCVParams`. Cloning
-copies only configuration. Each successful fit installs new learned state.
+`get_params` returns `LogisticRegressionCVParams`. Use keyword `set_params`
+for partial updates, such as `model.set_params(Cs=5, cv=3).fit(X, y)`.
+For an explicit C grid or ratio grid in a keyword update, pass a typed
+`List[Float64]`. For configured splits, pass a `LinearCV`. Use the parameter
+record with `set_params(params)` to clear optional fields such as `scoring`
+or `l1_ratios`. Both forms return a mutable borrow for chaining.
+Cloning copies only configuration. Each successful fit installs new learned state.
 A failed fit preserves the fitted model. Prediction, decision scores,
 probabilities, log probabilities, and learned class/parameter shapes match
 the dense LogisticRegression interface.

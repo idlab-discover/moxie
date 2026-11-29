@@ -13,7 +13,6 @@ def run[dtype: DType](fx: Fixture) raises:
         var weights = Dict[Int, Float64]()
         weights[-3] = 2.0
         class_weight = ClassWeight.explicit(weights^)
-    var solver = fx.text("solver") if fx.has("solver") else String("lbfgs")
     var penalty = Optional(String("deprecated"))
     if fx.has("penalty"):
         penalty = None if fx.text("penalty") == "None" else Optional(fx.text("penalty"))
@@ -23,8 +22,10 @@ def run[dtype: DType](fx: Fixture) raises:
     var model = LogisticRegression[dtype](
         penalty^, C=C, class_weight=class_weight^, fit_intercept=fx.flag("intercept"),
         l1_ratio=ratio, dual=fx.has("dual") and fx.flag("dual"), intercept_scaling=scale, random_state=seed,
-        solver=solver^, max_iter=fx.integer("max_iter"), tol=fx.number("tol"), warm_start=fx.has("refit_C"),
+        max_iter=fx.integer("max_iter"), tol=fx.number("tol"), warm_start=fx.has("refit_C"),
     )
+    if fx.has("solver"):
+        _ = model.set_params(solver=fx.text("solver"))
     var X = fx.array[dtype]("X")
     var y = fx.array[DType.int64]("y")
     var sw = Optional[NDArray[dtype]](None)

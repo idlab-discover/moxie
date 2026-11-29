@@ -6,7 +6,7 @@ from numojo import NDArray, NDArrayStrides, Shape, full, zeros
 from moxie.base import clone
 from moxie.linear_model import (
     ClassWeight, LinearCV, LogisticRegressionCV, LogisticRegressionCVLegacyAttributes,
-    LogisticRegressionCVParams, LogisticRegressionCVScorer,
+    LogisticRegressionCVScorer,
 )
 from moxie.model_selection._indices import IndexSplit
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
@@ -48,8 +48,8 @@ def contract[dtype: DType](solver: String) raises:
     assert_equal(opts.intercept_scaling, 2.0)
     assert_equal(opts.l1_ratios.value()[0], ratios[0])
     assert_equal(model.l1_ratios_.unsafe_get(0), ratios[0])
-    opts.n_jobs = 2
-    _ = unfitted.set_params(opts)
+    _ = unfitted.set_params(n_jobs=2)
+    assert_equal(unfitted.get_params().n_jobs.value(), 2)
     var weights = full[dtype](Shape(30), 2)
     var weight_view = weights.view_with_layout(Shape(15), NDArrayStrides(2), 1)
     _ = unfitted.fit(X, y, sample_weight=weight_view)
@@ -63,8 +63,7 @@ def contract[dtype: DType](solver: String) raises:
         _ = model.fit(X, single_class)
     assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
     var unsupported = model.get_params()
-    unsupported.solver = "unsupported"
-    _ = model.set_params(unsupported)
+    _ = model.set_params(solver="unsupported")
     with assert_raises():
         _ = model.fit(X, y)
     assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
@@ -74,18 +73,15 @@ def contract[dtype: DType](solver: String) raises:
     with assert_raises():
         _ = model.fit(X, y)
     assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
-    opts.Cs = 1
-    opts.fit_intercept = False
     if solver == "liblinear":
         opts.Cs = List[Float64](length=1, fill=inf[DType.float64]())
         _ = model.set_params(opts)
         with assert_raises():
             _ = model.fit(X, y)
         assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
-        opts.Cs = 1
     if solver in ("liblinear", "sag", "saga"):
         opts.random_state = None
-    _ = model.set_params(opts).fit(X, y)
+    _ = model.set_params(opts).set_params(Cs=1, cv=3, fit_intercept=False).fit(X, y)
     assert_equal(model.C_, Float64(Scalar[dtype](0.0001)))
     assert_equal(model.coefs_paths_.shape, Shape(3, len(ratios), 1, outputs, 2))
     assert_equal(model.intercept_.unsafe_get(0), Scalar[dtype](0))
@@ -393,25 +389,23 @@ def add_optional_ratios(mut result: ResultLine, name: String, ratios: List[Optio
 def run[
     dtype: DType, S: LogisticRegressionCVScorer = LogisticRegressionCV[].Scorer,
 ](fx: Fixture, var scorer: Optional[S] = None) raises:
-    var Cs = LogisticRegressionCVParams.CGrid(fx.integer("count"))
+    var model = LogisticRegressionCV[dtype, DType.int64, S]()
     if fx.has("Cs"):
         var grid = fx.array[DType.float64]("Cs")
         var values = List[Float64](capacity=grid.size)
         for i in range(grid.size):
             values.append(grid.unsafe_get(i))
-        Cs = values^
+        _ = model.set_params(Cs=values^)
+    else:
+        _ = model.set_params(Cs=fx.integer("count"))
     var class_weight = Optional[ClassWeight](None)
     if fx.text("class_weight") == "balanced":
         class_weight = ClassWeight.balanced_weights()
     elif fx.text("class_weight") == "explicit":
         var weights: Dict[Int, Float64] = {-3: 1.7}
         class_weight = ClassWeight.explicit(weights^)
-    var model = LogisticRegressionCV[dtype, DType.int64, S]()
-    var params = model.get_params()
-    params.scorer = scorer^
-    params.Cs = Cs^
     if fx.has("folds"):
-        params.cv = fx.integer("folds")
+        _ = model.set_params(cv=fx.integer("folds"))
     if fx.has("train_a"):
         var splits = List[IndexSplit]()
         var suffixes = ["_a", "_b"]
@@ -421,31 +415,29 @@ def run[
             splits.append(IndexSplit(
                 fx.array[DType.int64]("train" + suffix), fx.array[DType.int64]("test" + suffix),
             ))
-        params.cv = LinearCV(splits)
-    params.class_weight = class_weight^
-    params.fit_intercept = fx.flag("intercept")
-    params.refit = fx.flag("refit")
-    params.tol = fx.number("tol")
-    params.max_iter = fx.integer("max_iter")
+        _ = model.set_params(cv=LinearCV(splits))
+    _ = model.set_params(
+        scorer=scorer^, class_weight=class_weight^, fit_intercept=fx.flag("intercept"),
+        refit=fx.flag("refit"), tol=fx.number("tol"), max_iter=fx.integer("max_iter"),
+    )
     if fx.has("solver"):
-        params.solver = fx.text("solver")
+        _ = model.set_params(solver=fx.text("solver"))
     if fx.has("scoring"):
-        params.scoring = fx.text("scoring")
+        _ = model.set_params(scoring=fx.text("scoring"))
     if fx.has("dual"):
-        params.dual = fx.flag("dual")
+        _ = model.set_params(dual=fx.flag("dual"))
     if fx.has("intercept_scaling"):
-        params.intercept_scaling = fx.number("intercept_scaling")
+        _ = model.set_params(intercept_scaling=fx.number("intercept_scaling"))
     if fx.has("random_state"):
-        params.random_state = fx.integer("random_state")
+        _ = model.set_params(random_state=fx.integer("random_state"))
     if fx.has("penalty"):
-        params.penalty = fx.text("penalty")
+        _ = model.set_params(penalty=fx.text("penalty"))
     if fx.has("l1_ratios"):
         var grid = fx.array[DType.float64]("l1_ratios")
         var ratios = List[Float64](capacity=grid.size)
         for i in range(grid.size):
             ratios.append(grid.unsafe_get(i))
-        params.l1_ratios = ratios^
-    _ = model.set_params(params)
+        _ = model.set_params(l1_ratios=ratios^)
     var X = fx.array[dtype]("X")
     var y = fx.array[DType.int64]("y")
     var sw = Optional[NDArray[dtype]](None)

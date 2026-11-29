@@ -48,11 +48,15 @@ def check[dtype: DType](solver: String, var scoring: Optional[String] = None) ra
 
     var fresh = clone(pipeline)
     assert_false(fresh.__sklearn_is_fitted__())
-    var params = fresh.get_params()
     var strengths: List[Float64] = [2.0]
-    params.estimator.Cs = strengths^
-    _ = fresh.set_params(params).fit(X, y)
+    _ = fresh.estimator.set_params(Cs=strengths^)
+    _ = fresh.fit(X, y)
     assert_equal(fresh.estimator.C_, 2.0)
+    var params = fresh.get_params()
+    var other_strengths: List[Float64] = [0.6]
+    params.estimator.Cs = other_strengths^
+    _ = fresh.set_params(params).fit(X, y)
+    assert_equal(fresh.estimator.C_, Float64(Scalar[dtype](0.6)))
     assert_equal(pipeline.estimator.C_, Float64(Scalar[dtype](0.04)))
 
 

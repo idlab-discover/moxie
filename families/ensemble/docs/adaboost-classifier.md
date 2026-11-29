@@ -70,3 +70,10 @@ Reproduce the four-column Iris decision surfaces with
 `python tools/run_notebooks.py notebooks/ensemble/plot_forest_iris.ipynb` in the
 notebook environment. The notebook compares training scores, coarse-grid
 predictions and member-tree predictions across all three feature pairs.
+
+The [two-class gallery](../../../notebooks/ensemble/plot_adaboost_twoclass.ipynb)
+compares stump-ensemble labels on the decision grid and decision scores on the
+training data. The [multiclass gallery](../../../notebooks/ensemble/plot_adaboost_multiclass.ipynb)
+compares held-out predictions, the staged error curve, and the weak learners'
+weights and errors for the eight-leaf tree configuration. Both notebooks
+document the explicit seeds used for the comparison.

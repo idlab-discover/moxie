@@ -335,6 +335,45 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   `StringTarget`. Both `predict` and `get_classes()` return `StringTarget`,
   and the Float64 probability columns follow lexicographic class order.
 
+### Dense text classification
+
+Use the text vectorizers from `moxie.feature_extraction.text` as Pipeline
+prefixes. The default `CountVectorizer` returns Int64 counts, so specialize
+the classifier's feature dtype to match. The label dtype is independent.
+
+```mojo
+from moxie.feature_extraction.text import CountVectorizer, TfidfTransformer
+from moxie.naive_bayes import ComplementNB, MultinomialNB, NumericDomain
+from moxie.pipeline import make_pipeline
+
+comptime Labels = NumericDomain[DType.int64]
+
+var counts = make_pipeline(CountVectorizer(), MultinomialNB[Labels, DType.int64]())
+var tfidf = make_pipeline(
+    CountVectorizer(), TfidfTransformer[DType.int64](), ComplementNB[Labels](),
+)
+```
+
+Both pipelines take a `List[String]` of documents and an Int64 label array in
+`fit`. Integer counts become Float64 after TF–IDF weighting, so the terminal
+`ComplementNB` uses its default feature dtype. `make_pipeline(TfidfVectorizer(),
+ComplementNB[Labels]())` combines the two text steps with the same default
+weighting. The classifiers expose Float64 probability arrays in fitted class
+order. Pass terminal sample weights as a `List[Float64]`, either directly to
+`fit` or by a requested alias in the metadata dictionary.
+
+The focused differential check uses weighted document counts and TF–IDF,
+including an unseen query document. It checks class order and predictions
+exactly and allows `1e-13` absolute probability error for rounding from
+dense versus sparse reductions and log normalization.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  tests/naive_bayes/composition/test_text_pipeline.mojo -o builds/nb-text-pipeline
+"${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
+  tests/naive_bayes/composition/text_pipeline_parity.py builds/nb-text-pipeline
+```
+
 ## Named dense inputs
 
 All five classifiers accept an owned [ColumnTable](../compose/named-columns.md)

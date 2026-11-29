@@ -1,8 +1,11 @@
 # Dense regression metrics
 
 Import `mean_absolute_error`, `median_absolute_error`, `mean_squared_error`,
-`root_mean_squared_error`, `max_error`, `r2_score`, and
-`explained_variance_score` from `moxie.metrics`.
+`root_mean_squared_error`, `max_error`, `r2_score`,
+`explained_variance_score`, `d2_absolute_error_score`,
+`mean_absolute_percentage_error`, `mean_squared_log_error`,
+`root_mean_squared_log_error`, `mean_poisson_deviance`, and
+`mean_gamma_deviance` from `moxie.metrics`.
 
 Targets are NuMojo vectors `(n_samples,)` or matrices
 `(n_samples, n_outputs)`. A vector and a one-column matrix describe the
@@ -15,12 +18,13 @@ default. For custom multioutput aggregation, pass `output_weight` as a
 rank-1 Float64 NDArray with one weight per output. `r2_score` and
 `explained_variance_score` also accept `multioutput="variance_weighted"`.
 They average uniformly if all target variances are zero. A custom
-`output_weight` and variance weighting are mutually exclusive. The six
-aggregating metrics have `*_raw` entry points for scikit-learn's
+`output_weight` and variance weighting are mutually exclusive. Metrics
+with multioutput aggregation have `*_raw` entry points for scikit-learn's
 `multioutput="raw_values"`. These return rank-1 Float64 NDArrays in input
-column order. `max_error` accepts only a single output.
+column order. `max_error`, `mean_poisson_deviance`, and
+`mean_gamma_deviance` require a single output.
 
-The six aggregating metrics accept `sample_weight` as a rank-1 Float64
+Metrics other than `max_error` accept `sample_weight` as a rank-1 Float64
 NDArray with one finite weight per sample. All-zero sample weights raise.
 An average with zero total weight also raises. Weighted median uses the
 averaged inverse CDF and skips zero-weight residuals when choosing the
@@ -33,7 +37,16 @@ zero-variance output this gives 1 for a zero numerator and 0 otherwise.
 With `force_finite=False`, IEEE division can produce NaN or infinity.
 R² with one sample emits `UndefinedMetricWarning` on stderr and returns
 NaN. Its raw form returns one NaN per output even though scikit-learn
-returns a scalar NaN in that case.
+returns a scalar NaN in that case. D² absolute error uses a weighted target
+median as its baseline. It applies the same finite-score rule and emits a
+D² warning for a single sample, returning NaN in each raw output.
+
+Absolute percentage error uses Float64 epsilon as the minimum absolute
+denominator, so zero targets can produce large finite errors. Logarithmic
+errors require target and prediction values greater than −1. The root
+version takes the square root for each output before aggregating. Poisson
+deviance accepts nonnegative targets and positive predictions. Gamma
+deviance requires positive targets and predictions.
 
 Calculations widen values to Float64 before subtracting. This can differ
 from scikit-learn's Float32 steps and avoids integral subtraction overflow
@@ -46,7 +59,10 @@ can also produce different rounding.
 Use `get_scorer[E](name)` or `check_scoring(estimator, name)` to select
 `r2`, `explained_variance`, `neg_mean_absolute_error`,
 `neg_median_absolute_error`, `neg_mean_squared_error`,
-`neg_root_mean_squared_error`, or `neg_max_error`. These names call
+`neg_root_mean_squared_error`, `neg_max_error`,
+`d2_absolute_error_score`, `neg_mean_absolute_percentage_error`,
+`neg_mean_squared_log_error`, `neg_root_mean_squared_log_error`,
+`neg_mean_poisson_deviance`, or `neg_mean_gamma_deviance`. These names call
 `predict`, use the metrics' default uniform aggregation, and negate losses.
 `neg_max_error` accepts one output and raises if score weights are supplied.
 The other names accept fold-local sample weights.
@@ -94,7 +110,13 @@ Numax's `median` uses a host copy and has no weighted overload. NuMojo's
 column and separate ordering, sorted weight and cumulative weight buffers.
 The metric sorts one residual list per output in place with Mojo's
 standard sort. The weighted list keeps both the weight and cumulative sum.
-The scalar reductions other than median require constant auxiliary storage.
+D² absolute error shares the median reducer to compute its baseline.
+Other scalar reductions require constant auxiliary storage. The deviance
+reductions use Numax's scalar Float64 `log`. Numax's row-major tensor
+`log1p` delegates to Mojo's standard `log1p`, whose Float64 precision is
+insufficient for these metrics. The logarithmic errors use a corrected
+`log(1 + x)` with Numax's scalar `log` and preserve small inputs when
+`1 + x` rounds to one.
 
 Use the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and set `SKLEARN_PYTHON`
 to the Python built from the pinned local scikit-learn checkout.

@@ -114,9 +114,11 @@ def check_predictions() raises:
     for name in get_scorer_names():
         print("name_" + name)
         if name in partitions or name in (
-            "explained_variance", "neg_max_error", "neg_mean_absolute_error",
-            "neg_mean_squared_error", "neg_median_absolute_error",
-            "neg_root_mean_squared_error", "r2",
+            "d2_absolute_error_score", "explained_variance", "neg_max_error",
+            "neg_mean_absolute_error", "neg_mean_absolute_percentage_error",
+            "neg_mean_gamma_deviance", "neg_mean_poisson_deviance", "neg_mean_squared_error",
+            "neg_mean_squared_log_error", "neg_median_absolute_error",
+            "neg_root_mean_squared_error", "neg_root_mean_squared_log_error", "r2",
         ):
             continue
         if name in ("positive_likelihood_ratio", "neg_negative_likelihood_ratio"):

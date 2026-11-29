@@ -418,15 +418,7 @@ def main():
         or name in PROBABILITY_NAMES | BRIER_NAMES | ROC_NAMES | DECISION_NAMES | LIKELIHOOD_NAMES
         or name.split("_")[0] in {"f1", "jaccard", "precision", "recall"}
     ]
-    regression_names = {
-        "explained_variance", "neg_max_error", "neg_mean_absolute_error",
-        "neg_mean_squared_error", "neg_median_absolute_error",
-        "neg_root_mean_squared_error", "r2",
-    }
-    expected_registry = [
-        name for name in get_scorer_names()
-        if name in expected_names or name in regression_names
-    ]
+    expected_registry = get_scorer_names()
     decision_scores, expected_warnings = decision_ranking_scores()
     likelihood_warnings = ["UndefinedMetricWarning: positive_likelihood_ratio is ill-defined."] * 2
     actual = native_output(args.registry, expected_warnings=likelihood_warnings + expected_warnings)

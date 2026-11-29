@@ -7,6 +7,7 @@ from std.sys import stderr
 
 from moxie.metrics._classification import _Weights
 from moxie.metrics._confusion import _validate_weights
+from numax.core.libm import log
 from numojo import NDArray, Shape
 
 comptime _Output = NDArray[DType.float64]
@@ -64,20 +65,20 @@ def _check_finite_pair(truth: Float64, prediction: Float64) raises:
 
 
 @fieldwise_init
-struct _WeightedResidual(Comparable, Copyable, Movable):
-    var error: Float64
+struct _WeightedValue(Comparable, Copyable, Movable):
+    var value: Float64
     var row: Int
     var weight: Float64
     var cumulative: Float64
 
     def __eq__(self, other: Self) -> Bool:
-        return self.error == other.error and self.row == other.row
+        return self.value == other.value and self.row == other.row
 
     def __lt__(self, other: Self) -> Bool:
-        return self.error < other.error or (self.error == other.error and self.row < other.row)
+        return self.value < other.value or (self.value == other.value and self.row < other.row)
 
 
-def _cdf_search(values: List[_WeightedResidual], rank: Float64, upper: Bool = False) -> Int:
+def _cdf_search(values: List[_WeightedValue], rank: Float64, upper: Bool = False) -> Int:
     var low = 0
     var high = len(values)
     while low < high:
@@ -90,36 +91,50 @@ def _cdf_search(values: List[_WeightedResidual], rank: Float64, upper: Bool = Fa
     return low
 
 
-def _median_error[actual_dtype: DType, predicted_dtype: DType](
+def _median_value[
+    actual_dtype: DType, predicted_dtype: DType, //, absolute_residual: Bool,
+](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype],
+    row: Int, column: Int,
+) raises -> Float64:
+    var truth = _entry(y_true, row, column)
+    comptime if absolute_residual:
+        var prediction = _entry(y_pred, row, column)
+        _check_finite_pair(truth, prediction)
+        return abs(truth - prediction)
+    else:
+        return truth
+
+
+def _median[
+    actual_dtype: DType, predicted_dtype: DType, //, absolute_residual: Bool,
+](
     y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype],
     column: Int, weights: _Weights,
 ) raises -> Float64:
     var rows = y_true.shape[0]
     if not weights:
-        var errors = List[Float64](capacity=rows)
+        var values = List[Float64](capacity=rows)
         for row in range(rows):
-            var truth = _entry(y_true, row, column)
-            var prediction = _entry(y_pred, row, column)
-            _check_finite_pair(truth, prediction)
-            errors.append(abs(truth - prediction))
-        sort(Span(errors))
+            values.append(_median_value[absolute_residual](y_true, y_pred, row, column))
+        sort(Span(values))
         if rows % 2 != 0:
-            return errors[rows // 2]
-        return (errors[rows // 2 - 1] + errors[rows // 2]) / 2.0
+            return values[rows // 2]
+        return (values[rows // 2 - 1] + values[rows // 2]) / 2.0
 
-    var weighted = List[_WeightedResidual](capacity=rows)
+    var weighted = List[_WeightedValue](capacity=rows)
     for row in range(rows):
-        var truth = _entry(y_true, row, column)
-        var prediction = _entry(y_pred, row, column)
-        _check_finite_pair(truth, prediction)
         weighted.append(
-            _WeightedResidual(abs(truth - prediction), row, _weight_at(weights, row), 0.0)
+            _WeightedValue(
+                _median_value[absolute_residual](y_true, y_pred, row, column),
+                row, _weight_at(weights, row), 0.0,
+            )
         )
     sort(Span(weighted))
     var total: Float64 = 0.0
-    for ref residual in weighted:
-        total += residual.weight
-        residual.cumulative = total
+    for ref entry in weighted:
+        total += entry.weight
+        entry.cumulative = total
 
     # sklearn uses a left search and skips leading zero weights at rank zero.
     var rank = total / 2.0
@@ -128,13 +143,13 @@ def _median_error[actual_dtype: DType, predicted_dtype: DType](
     var index = min(_cdf_search(weighted, rank), rows - 1)
     var cumulative = weighted[index].cumulative
     if cumulative - rank > _EPSILON:
-        return weighted[index].error
+        return weighted[index].value
 
     var next = min(index + 1, rows - 1)
     if weighted[next].weight == 0.0:
         var after = _cdf_search(weighted, cumulative, upper=True)
         next = after if after < rows else index
-    return (weighted[index].error + weighted[next].error) / 2.0
+    return (weighted[index].value + weighted[next].value) / 2.0
 
 
 def _ratio_score(numerator: Float64, denominator: Float64, force_finite: Bool) -> Float64:
@@ -146,6 +161,14 @@ def _ratio_score(numerator: Float64, denominator: Float64, force_finite: Bool) -
     return 1.0 - numerator / denominator
 
 
+def _log1p_target(x: Float64) -> Float64:
+    # x is finite and greater than -1. Correct the rounding in 1 + x.
+    var rounded = 1.0 + x
+    if rounded == 1.0:
+        return x
+    return log(rounded) * (x / (rounded - 1.0))
+
+
 def _column_score[
     actual_dtype: DType, predicted_dtype: DType, //, metric: StaticString,
 ](
@@ -153,7 +176,7 @@ def _column_score[
     weights: _Weights, mass: Float64, force_finite: Bool,
 ) raises -> Tuple[Float64, Float64]:
     comptime if metric == "median":
-        return (_median_error(y_true, y_pred, column, weights), 0.0)
+        return (_median[True](y_true, y_pred, column, weights), 0.0)
 
     var rows = y_true.shape[0]
     var loss: Float64 = 0.0
@@ -169,6 +192,24 @@ def _column_score[
             loss = max(loss, abs(residual))
         elif metric == "mae":
             loss += weight * abs(residual)
+        elif metric == "d2_absolute":
+            loss += weight * (0.5 * abs(residual))
+        elif metric == "mape":
+            loss += weight * (abs(residual) / max(abs(truth), _EPSILON))
+        elif metric == "msle" or metric == "rmsle":
+            if truth <= -1.0 or prediction <= -1.0:
+                raise Error("ValueError: logarithmic error requires targets greater than -1")
+            var log_residual = _log1p_target(truth) - _log1p_target(prediction)
+            loss += weight * (log_residual * log_residual)
+        elif metric == "poisson":
+            if truth < 0.0 or prediction <= 0.0:
+                raise Error("ValueError: Poisson deviance requires nonnegative y_true and positive y_pred")
+            var xlogy = truth * log(truth / prediction) if truth != 0.0 else 0.0
+            loss += weight * (2.0 * (xlogy - truth + prediction))
+        elif metric == "gamma":
+            if truth <= 0.0 or prediction <= 0.0:
+                raise Error("ValueError: Gamma deviance requires positive y_true and y_pred")
+            loss += weight * (2.0 * (log(prediction / truth) + truth / prediction - 1.0))
         elif metric != "explained_variance":
             loss += weight * (residual * residual)
         comptime if metric == "r2" or metric == "explained_variance":
@@ -178,6 +219,13 @@ def _column_score[
 
     comptime if metric == "max":
         return (loss, 0.0)
+    elif metric == "d2_absolute":
+        var baseline = _median[False](y_true, y_pred, column, weights)
+        var baseline_loss: Float64 = 0.0
+        for row in range(rows):
+            var residual = _entry(y_true, row, column) - baseline
+            baseline_loss += _weight_at(weights, row) * (0.5 * abs(residual))
+        return (_ratio_score(loss / mass, baseline_loss / mass, True), 0.0)
     elif metric == "r2" or metric == "explained_variance":
         var truth_mean = truth_sum / mass
         var residual_mean = residual_sum / mass
@@ -194,7 +242,7 @@ def _column_score[
             loss /= mass
             variance /= mass
         return (_ratio_score(loss, variance, force_finite), variance)
-    elif metric == "rmse":
+    elif metric == "rmse" or metric == "rmsle":
         return (sqrt(loss / mass), 0.0)
     else:
         return (loss / mass, 0.0)
@@ -209,6 +257,9 @@ def _regression[
 ) raises -> _RegressionResult:
     var columns = _check_targets(y_true, y_pred)
     var rows = y_true.shape[0]
+    comptime if metric == "poisson" or metric == "gamma":
+        if columns != 1:
+            raise Error("ValueError: deviance requires a single output")
     _validate_weights(sample_weight, rows)
     if output_weight:
         if columns == 1:
@@ -224,12 +275,13 @@ def _regression[
     if multioutput == "variance_weighted" and output_weight:
         raise Error("ValueError: output_weight cannot be combined with variance_weighted")
 
-    comptime if metric == "r2":
+    comptime if metric == "r2" or metric == "d2_absolute":
         if rows < 2:
             for column in range(columns):
                 _check_finite_pair(_entry(y_true, 0, column), _entry(y_pred, 0, column))
+            comptime score = "R^2" if metric == "r2" else "D^2"
             print(
-                "UndefinedMetricWarning: R^2 score is not well-defined with less than two samples.",
+                t"UndefinedMetricWarning: {score} score is not well-defined with less than two samples.",
                 file=stderr,
             )
             comptime if raw:
@@ -426,3 +478,103 @@ def max_error[actual_dtype: DType, predicted_dtype: DType](
     if _check_targets(y_true, y_pred) != 1:
         raise Error("ValueError: max_error requires a single output")
     return _column_score["max"](y_true, y_pred, 0, None, 1.0, True)[0]
+
+
+def d2_absolute_error_score[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+    output_weight: _Weights = None,
+) raises -> Float64:
+    """D² skill score relative to the weighted median baseline."""
+    return _regression["d2_absolute"](
+        y_true, y_pred, sample_weight, output_weight=output_weight,
+    ).average
+
+
+def d2_absolute_error_score_raw[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+) raises -> _Output:
+    """Return one value per output."""
+    var result = _regression["d2_absolute", raw=True](y_true, y_pred, sample_weight)
+    return result.per_output.take()
+
+
+def mean_absolute_percentage_error[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+    output_weight: _Weights = None,
+) raises -> Float64:
+    """Mean absolute relative error with the denominator bounded by Float64 epsilon."""
+    return _regression["mape"](
+        y_true, y_pred, sample_weight, output_weight=output_weight,
+    ).average
+
+
+def mean_absolute_percentage_error_raw[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+) raises -> _Output:
+    """Return one value per output."""
+    var result = _regression["mape", raw=True](y_true, y_pred, sample_weight)
+    return result.per_output.take()
+
+
+def mean_squared_log_error[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+    output_weight: _Weights = None,
+) raises -> Float64:
+    """Mean squared difference between log1p-transformed targets."""
+    return _regression["msle"](
+        y_true, y_pred, sample_weight, output_weight=output_weight,
+    ).average
+
+
+def mean_squared_log_error_raw[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+) raises -> _Output:
+    """Return one value per output."""
+    var result = _regression["msle", raw=True](y_true, y_pred, sample_weight)
+    return result.per_output.take()
+
+
+def root_mean_squared_log_error[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+    output_weight: _Weights = None,
+) raises -> Float64:
+    """Root mean squared logarithmic error, taking the root per output."""
+    return _regression["rmsle"](
+        y_true, y_pred, sample_weight, output_weight=output_weight,
+    ).average
+
+
+def root_mean_squared_log_error_raw[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+) raises -> _Output:
+    """Return one value per output."""
+    var result = _regression["rmsle", raw=True](y_true, y_pred, sample_weight)
+    return result.per_output.take()
+
+
+def mean_poisson_deviance[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+) raises -> Float64:
+    """Mean Poisson deviance for a single output."""
+    return _regression["poisson"](
+        y_true, y_pred, sample_weight,
+    ).average
+
+
+def mean_gamma_deviance[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+) raises -> Float64:
+    """Mean Gamma deviance for a single output."""
+    return _regression["gamma"](
+        y_true, y_pred, sample_weight,
+    ).average

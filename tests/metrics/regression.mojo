@@ -2,12 +2,17 @@
 from std.math import inf, nan
 from std.testing import assert_equal, assert_raises
 
+from moxie.metrics import d2_absolute_error_score, d2_absolute_error_score_raw
 from moxie.metrics import explained_variance_score, explained_variance_score_raw
 from moxie.metrics import max_error, mean_absolute_error, mean_absolute_error_raw
+from moxie.metrics import mean_absolute_percentage_error, mean_absolute_percentage_error_raw
+from moxie.metrics import mean_gamma_deviance, mean_poisson_deviance
 from moxie.metrics import mean_squared_error, mean_squared_error_raw
+from moxie.metrics import mean_squared_log_error, mean_squared_log_error_raw
 from moxie.metrics import median_absolute_error, median_absolute_error_raw
 from moxie.metrics import r2_score, r2_score_raw, root_mean_squared_error
 from moxie.metrics import root_mean_squared_error_raw
+from moxie.metrics import root_mean_squared_log_error, root_mean_squared_log_error_raw
 from numojo import NDArray, Shape
 from numojo.core.layout.ndstrides import NDArrayStrides
 
@@ -122,6 +127,60 @@ def invalid(vec: Dense, matrix: Dense) raises:
         )
 
 
+def additional_losses() raises:
+    var targets = array([-0.5, 2.0, 1.0, 6.0, 3.0, 18.0, 4.0, 10.0], Shape(4, 2))
+    var truth = targets.view_with_layout(Shape(4, 2), NDArrayStrides(-2, -1), 7)
+    var pred = array[DType.float32]([9, 2, 20, 6, 3, 1, 0, -0.25], Shape(4, 2))
+    var weights = array([0.0, 1.0, 0.0, 1.0], Shape(4))
+    var output = array([0.25, 0.75], Shape(2))
+    print(
+        "mixed_loss_aggregate",
+        d2_absolute_error_score(truth, pred, sample_weight=weights.view(), output_weight=output.view()),
+        mean_absolute_percentage_error(truth, pred, sample_weight=weights.view(), output_weight=output.view()),
+        mean_squared_log_error(truth, pred, sample_weight=weights.view(), output_weight=output.view()),
+        root_mean_squared_log_error(truth, pred, sample_weight=weights.view(), output_weight=output.view()),
+    )
+    raw_line("mixed_loss_d2", d2_absolute_error_score_raw(truth, pred, sample_weight=weights.view()), 2)
+    raw_line("mixed_loss_mape", mean_absolute_percentage_error_raw(truth, pred, sample_weight=weights.view()), 2)
+    raw_line("mixed_loss_msle", mean_squared_log_error_raw(truth, pred, sample_weight=weights.view()), 2)
+    raw_line("mixed_loss_rmsle", root_mean_squared_log_error_raw(truth, pred, sample_weight=weights.view()), 2)
+
+    var small = array([1e-20, -1e-20], Shape(2))
+    var zeros = array([0.0, 0.0], Shape(2))
+    print("loss_tiny_msle_scaled", mean_squared_log_error(small, zeros) / 1e-40)
+    var counts = array[DType.int64]([2, 0, 1, 4], Shape(4))
+    var positive = array([2.0, 0.5, 1.0, 4.0], Shape(4))
+    var rates = array([0.5, 0.5, 2.0, 2.0], Shape(4, 1))
+    print("loss_mape_zero", mean_absolute_percentage_error(counts, rates))
+    print("loss_poisson", mean_poisson_deviance(counts, rates))
+    print("loss_gamma", mean_gamma_deviance(positive, rates, sample_weight=weights.view()))
+    print("loss_d2_constant", d2_absolute_error_score(zeros, zeros), d2_absolute_error_score(zeros, small))
+    var singleton = array([1.0, 2.0], Shape(1, 2))
+    print("loss_d2_singleton", d2_absolute_error_score(singleton, singleton))
+    raw_line("loss_d2_singleton_raw", d2_absolute_error_score_raw(singleton, singleton), 2)
+
+    var minus_one = array([-1.0, 0.0], Shape(2))
+    var unit = array([1.0, 1.0], Shape(2))
+    with assert_raises(contains="greater than -1"):
+        _ = mean_squared_log_error(minus_one, zeros)
+    with assert_raises(contains="greater than -1"):
+        _ = root_mean_squared_log_error(zeros, minus_one)
+    with assert_raises(contains="nonnegative y_true"):
+        _ = mean_poisson_deviance(minus_one, unit)
+    with assert_raises(contains="positive y_pred"):
+        _ = mean_poisson_deviance(zeros, zeros)
+    with assert_raises(contains="positive y_true and y_pred"):
+        _ = mean_gamma_deviance(zeros, unit)
+    with assert_raises(contains="positive y_true and y_pred"):
+        _ = mean_gamma_deviance(unit, zeros)
+    with assert_raises(contains="single output"):
+        _ = mean_poisson_deviance(targets, targets)
+    with assert_raises(contains="single output"):
+        _ = mean_gamma_deviance(targets, targets)
+    with assert_raises(contains="ZeroDivisionError"):
+        _ = d2_absolute_error_score(unit, zeros, sample_weight=array([1.0, -1.0], Shape(2)))
+
+
 def main() raises:
     var vector = array([3.0, -0.5, 2.0, 7.0], Shape(4))
     var pred = array([2.5, 0.0, 2.0, 8.0], Shape(4, 1))
@@ -166,3 +225,4 @@ def main() raises:
     print("median_gap", median_absolute_error(zeros, errors, sample_weight=gapped^))
     print("median_leading", median_absolute_error(zeros, errors, sample_weight=leading^))
     invalid(vector, truth)
+    additional_losses()

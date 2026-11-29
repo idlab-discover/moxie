@@ -24,6 +24,7 @@ def exercise[dtype: DType]() raises:
     var model = E(Lasso[dtype](alpha=0.1, fit_intercept=False))
     _ = model.fit(X, y)
     var s = Model(model.copy(), scoring=TestScore[E](1), step=FeatureCount(2))
+    assert_equal(len(s.fit_warnings), 0)
     with assert_raises():
         _ = s.support_()
     with assert_raises():
@@ -158,7 +159,12 @@ def exercise[dtype: DType]() raises:
     _ = s.fit(X, y)
     assert_equal(s.n_features_(), 5)
     assert_equal(s.cv_results_()["n_features"][List[Int]], [5])
+    assert_equal(len(s.fit_warnings), 1)
+    assert_equal(s.fit_warnings[0].category, "UserWarning")
+    assert_equal(len(clone(s).fit_warnings), 0)
     var copy = s.copy()
+    _ = copy.fit_warnings.pop()
+    assert_equal(len(s.fit_warnings), 1)
     copy.min_features_to_select = 1
     _ = copy.fit(X, y)
     assert_equal(s.n_features_(), 5)
@@ -168,6 +174,17 @@ def exercise[dtype: DType]() raises:
     with assert_raises():
         _ = s.fit(bad, y)
     assert_equal(s.n_features_(), 5)
+    s.min_features_to_select = 5
+    s.scoring = TestScore[E](3)
+    with assert_raises():
+        _ = s.fit(X, y)
+    assert_equal(s.n_features_(), 5)
+    assert_equal(len(s.fit_warnings), 1)
+    assert_true("min_features_to_select=99" in s.fit_warnings[0].message)
+    s.scoring = TestScore[E](1)
+    _ = s.fit(X, y)
+    assert_equal(s.n_features_(), 5)
+    assert_equal(len(s.fit_warnings), 0)
     var real = RFECV[DenseSupervisedCV[E, dtype]](E(Lasso[dtype](alpha=0.1, fit_intercept=False)))
     var weights = nm.ones[dtype](nm.Shape(40))
     _ = real.fit(X, y, sample_weight=weights)

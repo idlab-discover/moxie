@@ -61,8 +61,9 @@ def oracle():
             return est.score(x, y)
         cv = list(KFold(3).split(case['x'])) if case['custom'] else None
         selector = module.RFECV(estimator, step=case['step'], min_features_to_select=case['minimum'], cv=cv, scoring=score if mode else None)
-        with warnings.catch_warnings():
+        with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter('ignore')
+            warnings.filterwarnings('always', message=r'^Found min_features_to_select=', category=UserWarning)
             if case['weights'] is None:
                 selector.fit(case['x'], case['y'])
                 final_score = selector.score(case['x'], case['y'])
@@ -72,6 +73,7 @@ def oracle():
                     selector.scoring = get_scorer('r2').set_score_request(sample_weight='test_weights')
                     selector.fit(case['x'], case['y'], sample_weight=case['weights'], test_weights=case['score_weights'])
                     final_score = selector.score(case['x'], case['y'], test_weights=case['score_weights'])
+        case['fit_warnings'] = [f'{w.category.__name__} {w.message}' for w in caught]
         case['support'] = selector.support_.astype(int).tolist()
         case['ranking'] = selector.ranking_.tolist()
         case['cv_results'] = {k: v.tolist() for k, v in selector.cv_results_.items()}
@@ -99,7 +101,7 @@ def compare_cases(cases, dtype):
               'from moxie.feature_selection import RFECV, LassoImportance, ElasticNetImportance, FeatureCount, SequentialCV',
               'from moxie.model_selection._indices import IndexSplit',
               'from rfecv_support import TestCV, TestScore']
-    expected, tolerances, labels = [], [], []
+    expected, tolerances, labels, expected_warnings = [], [], [], []
     for number, case in enumerate(cases):
         dt, model = case['dtype'], case['model']
         source.append(f'@no_inline\ndef case_{number}(jobs: Int) raises:')
@@ -136,7 +138,12 @@ def compare_cases(cases, dtype):
             if case[key] is not None:
                 array(key+'_values', case[key])
                 source.append(f'    {key} = {key}_values^')
+        expected_warnings.append(f'Warnings: {len(case["fit_warnings"])}')
+        expected_warnings.extend(f'Warning: {warning}' for warning in case['fit_warnings'])
         source += ['    selector.fit_named(x, y, List[String](), sample_weight=weights.copy(), score_metadata=score_weights.copy())',
+                   '    print("Warnings:", len(selector.fit_warnings))',
+                   '    for warning in selector.fit_warnings:',
+                   '        print("Warning:", warning.category, warning.message)',
                    '    var support = selector.support_()', '    var ranking = selector.ranking_()',
                    '    for j in range(len(support)):', '        print(Int(support[j]))',
                    '    for j in range(len(ranking)):', '        print(ranking[j])', '    print(selector.n_features_())',
@@ -170,7 +177,9 @@ def compare_cases(cases, dtype):
     (output / 'native.txt').write_text(result.stdout)
     (output / 'parallel.txt').write_text(parallel.stdout)
     assert parallel.stdout == result.stdout, 'Serial and parallel RFECV results differ'
-    actual = [float(v) for v in result.stdout.splitlines()]
+    diagnostic_lines = [line for line in result.stdout.splitlines() if line.startswith(('Warning:', 'Warnings:'))]
+    assert diagnostic_lines == expected_warnings
+    actual = [float(line) for line in result.stdout.splitlines() if not line.startswith(('Warning:', 'Warnings:'))]
     assert len(actual) == len(expected), (len(actual), len(expected))
     for got, want, tol, label in zip(actual, expected, tolerances, labels):
         if tol == 0:
@@ -189,11 +198,12 @@ def main():
     comparisons = 0
     for dtype in ('float32', 'float64'):
         comparisons += compare_cases([case for case in cases if case['dtype'] == dtype], dtype)
-    (OUTPUT / 'report.json').write_text(json.dumps(dict(cases=len(cases), comparisons=comparisons, revision=REVISION, seed=905,
+    warning_count = sum(len(case['fit_warnings']) for case in cases)
+    (OUTPUT / 'report.json').write_text(json.dumps(dict(cases=len(cases), comparisons=comparisons, fit_warnings=warning_count, revision=REVISION, seed=905,
         tolerances={'float32': {'rtol': 5e-5, 'atol': 5e-6}, 'float64': {'rtol': 3e-8, 'atol': 3e-9}},
         score_scope='Default score matches wrapper; custom score uses documented fitted-adapter/selected-input adaptation. Raw wrapper scores retained.',
         command='pixi run python tests/feature_selection/parity_rfecv.py', compiler=check.run('mojo', '--version', capture=True).stdout.strip()), indent=2))
-    print(f'PASS RFECV parity: {len(cases)} real-model cases, {comparisons} comparisons, identical native serial and parallel output')
+    print(f'PASS RFECV parity: {len(cases)} real-model cases, {comparisons} comparisons, {warning_count} fit warnings, identical native serial and parallel output')
 
 
 if __name__ == '__main__':

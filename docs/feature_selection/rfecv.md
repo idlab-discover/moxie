@@ -39,7 +39,11 @@ positional argument supplies a CV adapter instance.
 steps are computed once from the original width, rounded down, with a minimum
 step of one. The last elimination clips the step to visit
 `min_features_to_select` exactly. A minimum above the input width retains all
-features and evaluates one point without emitting a Python warning.
+features and evaluates one point. A successful fit records one reference
+`UserWarning` in `fit_warnings` for that configuration, including when folds
+run in parallel. Successful fits replace the list, failed fits preserve it,
+and unfitted clones start with an empty list. See the
+[shared fit warning contract](../interfaces.md#fit-warnings).
 
 `cv` uses the existing owned `SequentialCV` configuration: `SequentialCV(None)`
 means five folds, an integer specifies the fold count, and `SequentialCV(pairs)`
@@ -87,8 +91,8 @@ and estimators must support concurrent calls on their read-only configuration
 and independently fitted clones when using multiple workers.
 
 Sparse inputs/importances, Python string scorer lookup, attribute-path
-reflection, implicit dtype coercion, container output settings and warning
-transport remain outside this dense implementation.
+reflection, implicit dtype coercion and container output settings remain outside
+this dense implementation.
 
 ## Learned state and result columns
 
@@ -136,7 +140,8 @@ revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b` with real Lasso/ElasticNet.
 Use the [pinned oracle environment](classifier-selection.md) or set
 `MOXIE_REFERENCE_PYTHON` to an interpreter with sklearn 1.9.1 infrastructure.
 The script also compares native runs with one and two workers, requiring identical
-output for all fixtures.
+output for all fixtures. Oversized-count warning categories and messages
+compare exactly with the reference.
 The 68 real-model fixtures cover both dtypes, step/count grids, default and materialized CV,
 negative strides, multi-output targets, distinct fit/scoring weights, custom
 scoring and nonfinite scores. Masks, counts and all per-fold rankings compare

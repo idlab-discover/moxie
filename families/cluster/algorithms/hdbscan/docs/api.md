@@ -52,8 +52,16 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   supplies a default power of 2.
 - `metric="matching"` counts the fraction of unequal feature values. It
   reuses the neighbors Hamming distance for brute linkage and medoid selection.
-  Both `"auto"` and `"brute"` use brute linkage for this alias. In the
-  pinned sklearn and SciPy environment, `"p"` and `"infinity"` are tree
+  Both `"auto"` and `"brute"` use brute linkage for this alias.
+- Weighted Hamming uses `metric_params=Metric[DType.float64]("hamming", w=weights)`
+  with either `metric="hamming", algorithm="brute"` or `metric="matching"`
+  with `"auto"` or `"brute"`. Import `Metric` from `moxie.neighbors._distance`.
+  The Float64 vector has one finite, nonnegative weight per feature and
+  a finite positive sum. Linkage and medoid selection divide the weight
+  of unequal feature values by the total weight. HDBSCAN raises for weights
+  that would make the distance undefined. The reference's BallTree
+  Hamming path, including `"auto"` with `metric="hamming"`, rejects weights.
+- In the pinned sklearn and SciPy environment, `"p"` and `"infinity"` are tree
   aliases for `"minkowski"` and `"chebyshev"`. Use the canonical names
   for brute fits and medoids. `"sokalmichener"` uses BallTree linkage and
   supports centroid storage.
@@ -119,7 +127,10 @@ Callable cases cover both dtypes, signed strides, alpha scaling, nonzero
 diagonals, asymmetric callbacks with upper-triangle mirroring, filtered
 nonfinite rows, both selection methods, and learned centers and cuts.
 Named metric cases check matching on distinct nonzero coordinates and the
-tree, brute and medoid availability of the metric aliases.
+tree, brute and medoid availability of the metric aliases. Weighted Hamming
+and matching cases cover zero feature weights, invalid weight vectors, both
+serial and sliced reference pairwise calls, and weights that change
+membership strengths and medoid selection.
 Cosine cases cover zero and near-zero rows, core distances for `n_jobs=1`
 and `n_jobs=2`, and medoids returned in their original feature units.
 

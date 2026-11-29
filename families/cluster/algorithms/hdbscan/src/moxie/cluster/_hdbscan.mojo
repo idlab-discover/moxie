@@ -6,8 +6,8 @@ from std.math import isinf, isnan, max
 from moxie.cluster._base import Clusterer
 from moxie.cluster._contracts import MergeTree, validate_matrix
 from moxie.cluster._hdbscan_linkage import (
+    BruteFeatureMetric,
     HDBSCANDistance,
-    brute_feature_distance,
     callable_feature_distance,
     dense_brute_hierarchy,
     dense_callable_hierarchy,
@@ -184,12 +184,12 @@ def _weighted_centers[dtype: DType](
         if medoids:
             _validate_pairwise_metric(metric_name)
             var data = _row_subset(X, rows)
-            var prepared = Optional[_Metric]()
+            var prepared = Optional[BruteFeatureMetric]()
             if metric:
                 ref named_metric = metric.value()
                 if named_metric.name == "mahalanobis" and named_metric.V:
                     raise Error("ValueError: Mahalanobis medoids accept VI, not covariance V")
-                prepared = named_metric.self_query_metric(data)
+                prepared = BruteFeatureMetric(data, named_metric)
                 if named_metric.name == "cosine":
                     NormalizedCosine.normalize_rows(data)
             var best = Float64("inf")
@@ -201,7 +201,7 @@ def _weighted_centers[dtype: DType](
                     if metric_function:
                         distance = callable_feature_distance(data, metric_function.value(), i, j)
                     else:
-                        distance = brute_feature_distance(data, prepared.value(), i, j)
+                        distance = prepared.value().distance(data, i, j)
                     total += distance * flat.probabilities.unsafe_get(rows[j])
                 if isnan(total) or total < best:
                     best = total

@@ -7,7 +7,7 @@ from moxie.mixture import BayesianGaussianMixture, GaussianMixture
 from moxie.mixture._bayesian_mixture import mixture_weights
 from moxie.mixture._contracts import check_shape, covariance_shape
 from moxie.mixture._em import CONVERGENCE_WARNING
-from moxie.mixture._gaussian_kernels import dtype_eps
+from moxie.mixture._gaussian_kernels import dtype_eps, rounded
 from moxie.mixture._precision import (
     compute_precision_cholesky,
     precisions_from_cholesky,
@@ -445,6 +445,19 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
         or model.degrees_of_freedom_prior_ <= Float64(features - 1)
     ):
         raise Error("ModelSchemaError: invalid BayesianGaussianMixture resolved scalar priors")
+    # A zero-iteration warm start can resolve a new prior without updating the
+    # posterior. After an EM update, the concentrations use the resolved prior.
+    if model.n_iter_ > 0:
+        var prior = rounded[dtype](model.weight_concentration_prior_)
+        if concentration_count == 2:
+            var terminal = _logical_value(model.weight_concentration_[1], components - 1)
+            if Float64(terminal) != prior:
+                raise Error("ModelSchemaError: Dirichlet-process terminal concentration differs from its prior")
+        else:
+            ref concentrations = model.weight_concentration_[0]
+            for index in range(components):
+                if Float64(_logical_value(concentrations, index)) < prior:
+                    raise Error("ModelSchemaError: Dirichlet concentration is below its prior")
     _check_finite(model.mean_prior_, "mean prior")
     _check_finite(model.means_, "means")
     _check_finite(model.covariances_, "covariances")

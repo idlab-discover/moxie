@@ -419,6 +419,34 @@ def check_mixed_fourier():
     )
 
 
+def check_mixed_additive_chi2():
+    source = "sklearn/kernel_approximation.py"
+    reference = io.verify_reference([source])
+    sampler = io.load_pinned(source).AdditiveChi2Sampler
+    for method in [sampler.fit, sampler.transform, sampler._transform_dense, sampler.get_feature_names_out]:
+        io.pinned_code(method, source)
+    train = pd.DataFrame({
+        "age": [0.0, np.nan, 3.0, 4.0, 2.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue"]),
+        "visits": [2.0, 7.0, 4.0, 6.0, np.nan],
+    })
+    test = pd.DataFrame({
+        "color": pd.Categorical(["green", None, "red"]),
+        "visits": [8.0, np.nan, 0.0],
+        "age": [3.5, np.nan, 1.5],
+    })
+    model = compose.ColumnTransformer([
+        ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"), sampler()),
+         compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
+         compose.make_column_selector(dtype_include="category")),
+    ])
+    check_composition(
+        "mixed_additive_chi2", model, train, test, ("cloned_transform",),
+        numeric_width=6, extra_sources=reference, labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -432,3 +460,4 @@ if __name__ == "__main__":
     check_mixed_cluster_names()
     check_mixed_feature_union()
     check_mixed_fourier()
+    check_mixed_additive_chi2()

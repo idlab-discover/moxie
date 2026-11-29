@@ -34,7 +34,10 @@ Language adaptations (tested in `tests/kernel_approximation/additive_chi2/contra
 - `get_params()` returns a typed `AdditiveChi2SamplerParams` record;
   `set_params(record)` replaces it and `set_params(sample_steps=..., sample_interval=...)`
   updates named fields. Resetting the interval to None needs a full record.
-- `clone(model)` copies configuration into an unfitted estimator.
+- `model.copy()` preserves fitted feature metadata and copies configuration
+  independently, as checked by the
+  [mixed composition contract](../../../tests/compose/columns/mixed_additive_chi2.mojo).
+  `clone(model)` copies configuration into an unfitted estimator.
 - `get_feature_names_out(input_features=None)` requires `fit` (sklearn checks
   `n_features_in_`) and returns a native `List[String]` of
   `additivechi2sampler_<name>_sqrt`, `_cos<j>`, `_sin<j>` in column order;

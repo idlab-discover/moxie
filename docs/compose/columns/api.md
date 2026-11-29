@@ -207,6 +207,12 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   learned from all training rows. The fluent `fit` returns the pipeline,
   running the prefix training transforms before fitting the final step.
   [Mixed-table projection comparison](../../../tests/compose/columns/column_group_projection_pipeline_parity.py)
+
+  When the adapter is the direct prefix and only the prefix supports group
+  routing, `fit` also accepts `metadata` for weights and `copy_metadata`
+  for training copy flags. The numeric branch and a weighted final fit can
+  request distinct weight aliases.
+  [Joint transformer fit comparison](../../../tests/compose/columns/column_group_transformer_fit_parity.py)
 - Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
   `transform_output` to route copy requests to component estimators and
   nested transformer pipelines. For example,

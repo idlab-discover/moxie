@@ -46,6 +46,7 @@ from moxie.calibration_serialization import (
     CalibratedFrozenMultinomialNBFloat32ClassifierCVSchema,
     CalibratedFrozenNumericGaussianNBSchema,
     CalibratedFrozenNumericLinearSVCSchema,
+    CalibratedFrozenNumericSVCSchema,
     CalibratedFrozenQDAClassifierCVSchema,
     CalibratedFrozenSVCClassifierCVSchema,
     CalibratedGaussianNBClassifierCVSchema,
@@ -57,6 +58,7 @@ from moxie.calibration_serialization import (
     CalibratedMultinomialNBFloat32ClassifierCVSchema,
     CalibratedNumericGaussianNBSchema,
     CalibratedNumericLinearSVCSchema,
+    CalibratedNumericSVCSchema,
     CalibratedQDAClassifierCVSchema,
     CalibratedSVCClassifierCVSchema,
 )
@@ -330,7 +332,7 @@ def compare_float32[E: CalibrationEstimator, origin: ImmOrigin](
         raise Error(context + ": incorrect weighted score")
 
 
-def compare_list_linear_svc[
+def compare_list_archive[
     Label: Copyable & Comparable & Deinitable,
     Schema: ModelSchema,
     E: ClassifierClasses & Deinitable,
@@ -395,13 +397,45 @@ def compare_frozen_linear_svc[
     _ = estimator.fit(train_x, labels)
     var frozen = FrozenEstimator(estimator^)
     comptime if native_list:
-        compare_list_linear_svc[Label, CalibratedFrozenNumericLinearSVCSchema[Label], _](
+        compare_list_archive[Label, CalibratedFrozenNumericLinearSVCSchema[Label], _](
             frozen.copy(), x, y, w.copy(), q, expected, fields, context,
         )
     compare_serialized[CalibratedFrozenLinearSVCSchema[Label]](
         adapt_classifier(frozen^),
         x, y, w, q, expected, fields, context,
     )
+
+
+def compare_svc_archives[origin: ImmOrigin](
+    x: Array, y: Array, w: Optional[Array], q: Array, expected: Array,
+    fields: List[StringSpan[origin]], context: String,
+) raises:
+    if fields[0] == "serialized_svc":
+        compare_serialized[CalibratedSVCClassifierCVSchema](
+            adapt_classifier(SVC(tol=1e-8)), x, y, w, q, expected, fields, context,
+        )
+        compare_list_archive[Int64, CalibratedNumericSVCSchema[Int64], _](
+            SVC[Int64](tol=1e-8), x, y, w, q, expected, fields, context,
+        )
+    else:
+        var train_x = array(String(fields[10]))
+        var train_y = array(String(fields[11]))
+        var labels = List[Float64](capacity=train_y.size)
+        var int_labels = List[Int64](capacity=train_y.size)
+        for i in range(train_y.size):
+            labels.append(train_y.item(i))
+            int_labels.append(Int64(train_y.item(i)))
+        var estimator = SVC(tol=1e-8)
+        _ = estimator.fit(train_x, labels)
+        compare_serialized[CalibratedFrozenSVCClassifierCVSchema](
+            adapt_classifier(FrozenEstimator(estimator^)),
+            x, y, w, q, expected, fields, context,
+        )
+        var int_estimator = SVC[Int64](tol=1e-8)
+        _ = int_estimator.fit(train_x, int_labels)
+        compare_list_archive[Int64, CalibratedFrozenNumericSVCSchema[Int64], _](
+            FrozenEstimator(int_estimator^), x, y, w, q, expected, fields, context,
+        )
 
 
 def main() raises:
@@ -597,16 +631,8 @@ def main() raises:
                 cv=3, method=String(fields[6]), ensemble=fields[7] == "true"
             )
             compare_float32(model, x, y, w, q, expected, fields, context)
-        elif kind == "serialized_svc":
-            comptime Schema = CalibratedSVCClassifierCVSchema
-            var model = CalibratedClassifierCV(
-                adapt_classifier(SVC(tol=1e-8)), cv=3,
-                method=String(fields[6]), ensemble=fields[7] == "true",
-            )
-            _ = model.fit(x, y)
-            var restored = Schema.decode(loads(dumps(Schema.encode(model))))
-            compare_estimator_result(restored, q, expected, fields, context)
-            compare(restored.predict_proba(q), model.predict_proba(q), 0, context)
+        elif kind == "serialized_svc" or kind == "production_frozen_svc":
+            compare_svc_archives(x, y, w, q, expected, fields, context)
         elif kind == "float32_gaussian":
             var model = CalibratedClassifierCV(
                 adapt_classifier(GaussianNB()),
@@ -719,7 +745,7 @@ def main() raises:
                 x, y, w, q, expected, fields, context,
             )
         elif kind == "list_int64":
-            compare_list_linear_svc[Int64, CalibratedNumericLinearSVCSchema[Int64], _](
+            compare_list_archive[Int64, CalibratedNumericLinearSVCSchema[Int64], _](
                 LinearSVC[Int64](dual=False, random_state=0, tol=1e-10),
                 x, y, w.copy(), q, expected, fields, context,
             )
@@ -728,7 +754,7 @@ def main() raises:
                 x, y, w, q, expected, fields, context,
             )
         elif kind == "list_float32":
-            compare_list_linear_svc[Float32, CalibratedNumericLinearSVCSchema[Float32], _](
+            compare_list_archive[Float32, CalibratedNumericLinearSVCSchema[Float32], _](
                 LinearSVC[Float32](dual=False, random_state=0, tol=1e-10),
                 x, y, w.copy(), q, expected, fields, context,
             )
@@ -742,18 +768,6 @@ def main() raises:
             compare_frozen_linear_svc[Int64, native_list=True](x, y, w, q, expected, fields, context)
         elif kind == "frozen_list_float32":
             compare_frozen_linear_svc[Float32, native_list=True](x, y, w, q, expected, fields, context)
-        elif kind == "production_frozen_svc":
-            var train_x = array(String(fields[10]))
-            var train_y = array(String(fields[11]))
-            var labels = List[Float64](capacity=train_y.size)
-            for i in range(train_y.size):
-                labels.append(train_y.item(i))
-            var estimator = SVC(tol=1e-8)
-            _ = estimator.fit(train_x, labels)
-            compare_serialized[CalibratedFrozenSVCClassifierCVSchema](
-                adapt_classifier(FrozenEstimator(estimator^)),
-                x, y, w, q, expected, fields, context,
-            )
         elif kind == "production_frozen_logistic":
             var estimator = LogisticRegression(tol=1e-10, max_iter=500)
             var train_x = array(String(fields[10]))

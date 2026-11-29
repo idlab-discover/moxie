@@ -12,6 +12,7 @@ from moxie.calibration_serialization import (
     CalibratedFrozenListGaussianNBSchema,
     CalibratedFrozenListMultinomialNBSchema,
     CalibratedFrozenNumericLinearSVCSchema,
+    CalibratedFrozenNumericSVCSchema,
     CalibratedListBernoulliNBSchema,
     CalibratedListCategoricalNBSchema,
     CalibratedListComplementNBSchema,
@@ -19,11 +20,13 @@ from moxie.calibration_serialization import (
     CalibratedListMultinomialNBSchema,
     CalibratedNumericGaussianNBSchema,
     CalibratedNumericLinearSVCSchema,
+    CalibratedNumericSVCSchema,
+    CalibratedSVCClassifierCVSchema,
 )
 from moxie.frozen import FrozenEstimator
 from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB
 from moxie.serialization import ModelSchema, dumps, load_model, loads, save_model
-from moxie.svm import LinearSVC
+from moxie.svm import LinearSVC, SVC
 
 comptime Array = nm.NDArray[DType.float64]
 comptime Wide = Int64(9007199254740992)
@@ -55,6 +58,63 @@ def check_round_trip[
     assert_equal(dumps(Schema.encode(rebind[Schema.Model](restored))), data)
     _ = restored.fit(x, rebind[type_of(restored).Target](y))
     assert_true(rebind_var[List[Label]](restored.get_classes()) == classes)
+
+
+def check_svc_archives(
+    x: Array, ints: List[Int], int64s: List[Int64],
+    float32s: List[Float32], float64s: List[Float64],
+) raises:
+    check_round_trip[CalibratedNumericSVCSchema[Int], _, _](SVC[Int](), x, ints)
+    check_round_trip[CalibratedNumericSVCSchema[Int64], _, _](SVC[Int64](), x, int64s)
+    check_round_trip[CalibratedNumericSVCSchema[Float32], _, _](SVC[Float32](), x, float32s)
+    check_round_trip[CalibratedNumericSVCSchema[], _, _](SVC(), x, float64s)
+    var base = SVC[Int64](kernel="linear")
+    _ = base.fit(x, int64s)
+    check_round_trip[CalibratedFrozenNumericSVCSchema[Int64], _, _](
+        FrozenEstimator(base.copy()), x, int64s,
+    )
+
+    comptime Schema = CalibratedNumericSVCSchema[Int64]
+    var model = Schema.Model(SVC[Int64](kernel="linear"), cv=2)
+    var archive = Schema.encode(model)
+    var path = String("builds/calibration-list-svc-model.moxie")
+    save_model[Schema](model, path)
+    var restored = load_model[Schema](path)
+    assert_false(restored.__sklearn_is_fitted__())
+    assert_equal(len(restored.classes_), 0)
+    with assert_raises(contains="NotFittedError"):
+        _ = restored.get_classes()
+    with assert_raises(contains="NotFittedError"):
+        _ = restored.predict(x)
+    assert_equal(restored.get_params().estimator.estimator().kernel, "linear")
+    with assert_raises(contains="unsupported estimator type"):
+        _ = CalibratedSVCClassifierCVSchema.decode(archive)
+    with assert_raises(contains="label type"):
+        _ = CalibratedNumericSVCSchema[Int].decode(archive)
+    _ = restored.fit(x, int64s)
+    save_model[Schema](restored, path)
+    var fitted = load_model[Schema](path)
+    assert_true(fitted.get_classes() == [Wide, Wide + 1])
+    assert_true(fitted.predict(x) == int64s)
+
+    comptime FrozenSchema = CalibratedFrozenNumericSVCSchema[Int64]
+    var frozen = FrozenSchema.Model(FrozenEstimator(base^), cv=2)
+    var restored_frozen = FrozenSchema.decode(loads(dumps(FrozenSchema.encode(frozen))))
+    assert_false(restored_frozen.__sklearn_is_fitted__())
+    _ = restored_frozen.fit(x, int64s)
+    assert_true(restored_frozen.get_classes() == [Wide, Wide + 1])
+
+    var three_classes = List[Int64](capacity=x.shape[0])
+    for i in range(x.shape[0]):
+        three_classes.append(Wide + Int64(i % 3))
+    var ovo = SVC[Int64](decision_function_shape="ovo")
+    var bad = CalibratedNumericClassifierCV(ovo.copy(), cv=2)
+    with assert_raises(contains="multiclass SVC calibration requires ovr scores"):
+        _ = bad.fit(x, three_classes)
+    _ = ovo.fit(x, three_classes)
+    var bad_frozen = CalibratedNumericClassifierCV(FrozenEstimator(ovo^), cv=2)
+    with assert_raises(contains="multiclass SVC calibration requires ovr scores"):
+        _ = bad_frozen.fit(x, three_classes)
 
 
 def main() raises:
@@ -141,3 +201,4 @@ def main() raises:
     var svc = LinearSVC[Int64](dual=False)
     _ = svc.fit(x, int64s)
     check_round_trip[CalibratedFrozenNumericLinearSVCSchema[Int64], _, _](FrozenEstimator(svc^), x, int64s)
+    check_svc_archives(x, ints, int64s, float32s, float64s)

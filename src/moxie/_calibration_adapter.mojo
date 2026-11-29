@@ -6,6 +6,7 @@ from ._calibration_estimator import (
     ClassifierCalibrationAdapter,
     MAX_INTEGRAL_LABEL,
     _adapt_linear_svc,
+    _check_svc_response,
     _linear_svc_classes,
     validate_integral_labels,
 )
@@ -306,10 +307,7 @@ def _svc_classes(labels: List[Float64]) raises -> Array:
 
 
 def _svc_feature_classes(model: SVC[]) raises -> Array:
-    if model.kernel == "precomputed" or model.kernel == "callable":
-        raise Error("ValueError: calibration requires SVC feature input")
-    if len(model.classes_) > 2 and model.decision_function_shape == "ovo":
-        raise Error("ValueError: multiclass SVC calibration requires ovr scores")
+    _check_svc_response(model)
     return _svc_classes(model.classes_)
 
 

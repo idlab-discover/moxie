@@ -303,45 +303,66 @@ struct _FrozenLinearSVCCodec[
         return adapter.estimator().estimator().n_features_in_
 
 
-struct _SVCCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[SVC[]]
+struct _SVCCodec[
+    Label: Copyable & Comparable & Deinitable = Float64, native_labels: Bool = False,
+](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[SVC[Self.Label]]
     comptime TypeId: StaticString = "moxie.calibration.CalibratedClassifierCV.SVC"
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
+        var valid_reader = (
+            not adapter._read_classes if Self.native_labels else adapter._builtin_reader
+        )
+        if not valid_reader:
             raise Error(
                 "ModelSchemaError: calibration requires the built-in SVC adapter"
             )
-        return SVCSchema[].encode(adapter.estimator())
+        return SVCSchema[Self.Label].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(SVCSchema[].decode(archive))
+        var estimator = SVCSchema[Self.Label].decode(archive)
+        comptime if Self.native_labels:
+            return Self.Adapter(estimator^, "SVC", _read_classes=None)
+        else:
+            comptime assert Self.Label == Float64
+            return rebind_var[Self.Adapter](adapt_classifier(rebind_var[SVC[]](estimator^)))
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenSVCCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[SVC[]]]
+struct _FrozenSVCCodec[
+    Label: Copyable & Comparable & Deinitable = Float64, native_labels: Bool = False,
+](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[SVC[Self.Label]]]
     comptime TypeId: StaticString = (
         "moxie.calibration.CalibratedClassifierCV.FrozenSVC"
     )
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
+        var valid_reader = (
+            not adapter._read_classes if Self.native_labels else adapter._builtin_reader
+        )
+        if not valid_reader:
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen SVC adapter"
             )
-        return SVCSchema[].encode(adapter.estimator().estimator())
+        return SVCSchema[Self.Label].encode(adapter.estimator().estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        var estimator = SVCSchema[].decode(archive)
-        return adapt_classifier(FrozenEstimator(estimator^))
+        var frozen = FrozenEstimator(SVCSchema[Self.Label].decode(archive))
+        comptime if Self.native_labels:
+            return Self.Adapter(frozen^, "FrozenEstimator", _read_classes=None)
+        else:
+            comptime assert Self.Label == Float64
+            return rebind_var[Self.Adapter](
+                adapt_classifier(rebind_var[FrozenEstimator[SVC[]]](frozen^))
+            )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -1068,8 +1089,8 @@ comptime CalibratedFrozenLinearSVCSchema[Label: Copyable & Comparable & Deinitab
 )
 comptime CalibratedClassifierCVSchema = CalibratedLinearSVCSchema[]
 comptime CalibratedFrozenLinearSVCClassifierCVSchema = CalibratedFrozenLinearSVCSchema[]
-comptime CalibratedSVCClassifierCVSchema = _CalibrationSchema[_SVCCodec]
-comptime CalibratedFrozenSVCClassifierCVSchema = _CalibrationSchema[_FrozenSVCCodec]
+comptime CalibratedSVCClassifierCVSchema = _CalibrationSchema[_SVCCodec[]]
+comptime CalibratedFrozenSVCClassifierCVSchema = _CalibrationSchema[_FrozenSVCCodec[]]
 
 # Naive Bayes child schemas validate the feature dtype and label domain.
 
@@ -1483,6 +1504,22 @@ comptime CalibratedFrozenNumericLinearSVCSchema[
     FrozenEstimator[LinearSVC[Label]],
     NumericListTarget[List[Label]].dtype,
     _FrozenLinearSVCCodec[Label, native_labels=True],
+]
+
+comptime CalibratedNumericSVCSchema[
+    Label: Copyable & Comparable & Deinitable = Float64,
+] = _NumericCalibrationSchema[
+    SVC[Label],
+    NumericListTarget[List[Label]].dtype,
+    _SVCCodec[Label, native_labels=True],
+]
+
+comptime CalibratedFrozenNumericSVCSchema[
+    Label: Copyable & Comparable & Deinitable = Float64,
+] = _NumericCalibrationSchema[
+    FrozenEstimator[SVC[Label]],
+    NumericListTarget[List[Label]].dtype,
+    _FrozenSVCCodec[Label, native_labels=True],
 ]
 
 comptime CalibratedListGaussianNBSchema[dtype: DType = DType.float64] = (

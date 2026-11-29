@@ -71,6 +71,7 @@ def parity(run):
     run(python, TESTS / 'check_permutation_routing.py', ROOT / 'builds/tests/calibration/test_permutation_routing')
     run(python, TESTS / 'check_tags.py', ROOT / 'builds/tests/calibration/test_tags')
     run(python, TESTS / 'check_typed_tables.py', ROOT / 'builds/tests/calibration/test_typed_tables')
+    run(python, TESTS / 'check_string_list_labels.py', ROOT / 'builds/tests/calibration/test_string_list_labels')
     matplotlib_test = TESTS / 'matplotlib/test_matplotlib.mojo'
     binary = ROOT / 'builds/calibration-matplotlib/test_matplotlib'
     binary.parent.mkdir(parents=True, exist_ok=True)

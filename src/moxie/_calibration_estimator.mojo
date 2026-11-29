@@ -175,8 +175,8 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         else _numeric_array_dtype[Self.E.Target]()
     )
     comptime _array_target = nm.NDArray[Self._array_label_dtype]
-    comptime _string_target = Self.E.Target == StringTarget and conforms_to(
-        Self.E, ClassifierClasses
+    comptime _string_target = conforms_to(Self.E, ClassifierClasses) and (
+        Self.E.Target == StringTarget or Self.E.Target == List[String]
     )
 
     var _estimator: ArcPointer[Self.E]
@@ -317,9 +317,15 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
             var codes = y.astype[DType.int64]()
             var encoding = self._require_string_encoding()
             var labels = encoding[].decode(codes)
-            Self._fit_target(
-                estimator, X, rebind[Self.E.Target](labels), sample_weight, metadata,
-            )
+            comptime if Self.E.Target == List[String]:
+                var values = labels.values()
+                Self._fit_target(
+                    estimator, X, rebind[Self.E.Target](values), sample_weight, metadata,
+                )
+            else:
+                Self._fit_target(
+                    estimator, X, rebind[Self.E.Target](labels), sample_weight, metadata,
+                )
         elif Self._domain.supported:
             var labels: List[Self._domain.Label]
             if self._numeric_domain:
@@ -446,7 +452,18 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         if self._read_classes:
             return self._read_classes.value()(self._estimator[])
         comptime if Self._string_target:
-            var labels = rebind_var[StringTarget](self._estimator[].get_classes())
+            comptime if Self.E == SVC[String]:
+                _check_svc_response(rebind[SVC[String]](self._estimator[]))
+            elif Self.E == FrozenEstimator[SVC[String]]:
+                _check_svc_response(
+                    rebind[FrozenEstimator[SVC[String]]](self._estimator[]).estimator()
+                )
+            var labels: StringTarget
+            comptime if Self.E.Target == List[String]:
+                var classes = rebind_var[List[String]](self._estimator[].get_classes())
+                labels = StringTarget(classes)
+            else:
+                labels = rebind_var[StringTarget](self._estimator[].get_classes())
             var encoding = self._require_string_encoding()
             return encoding[].encode(labels).astype[DType.float64]()
         comptime if conforms_to(Self.E, ClassifierClasses):

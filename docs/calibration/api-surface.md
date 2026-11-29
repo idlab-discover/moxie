@@ -6,8 +6,10 @@
 Native estimator and split types are `CalibratedClassifier`,
 `CalibrationEstimator`, `CalibrationFitParams`, `CalibratedClassifierParams`,
 `CalibrationCV` and `CalibrationSplit`. `CalibratedNumericClassifierCV` and
-`CalibratedStringClassifierCV` accept base classifiers directly and preserve
-their native numeric label arrays, numeric lists, or string targets. `adapt_classifier` builds a
+`CalibratedStringClassifierCV` accept base classifiers directly. The numeric
+calibrator preserves native numeric arrays and lists. The string calibrator
+uses `StringTarget` and supports bases that fit on `StringTarget` or
+`List[String]`. `adapt_classifier` builds a
 `ClassifierCalibrationAdapter` for supported production classifiers and frozen dense classifiers that expose
 ordered numeric classes. `FrozenCalibrationEstimator` bridges frozen handles
 whose child already implements `CalibrationEstimator`. Native display types

@@ -1,9 +1,11 @@
 """Stable pipeline capability traits, re-exported by moxie.pipeline."""
 from moxie.base import (
     BaseEstimator, DecisionFunction, InputEstimator, InverseTransformer, LogProbabilityPredictor, Predictor,
-    ProbabilityPredictor, SampleScorer, TransformerMixin,
+    ProbabilityPredictor, SampleScorer, SupervisedScorer, TransformerMixin, UnsupervisedScorer,
+    WeightedUnsupervisedScorer,
 )
 from moxie._feature_metadata import FeatureNamesOut
+from moxie.utils.validation import check_is_fitted
 
 
 trait PipelineEstimator(BaseEstimator):
@@ -235,6 +237,16 @@ struct PipelineSlice[
     comptime Probabilities where conforms_to(Self.Selected, ProbabilityPredictor) = Self.Selected.Probabilities
     comptime Decision where conforms_to(Self.Selected, DecisionFunction) = Self.Selected.Decision
     comptime SampleScores where conforms_to(Self.Selected, SampleScorer) = Self.Selected.SampleScores
+    comptime SupervisedTarget where conforms_to(Self.Selected, SupervisedScorer) = Self.Selected.Target
+    comptime SampleWeight = (
+        Self.Selected.SampleWeight if conforms_to(Self.Selected, SupervisedScorer) else Int
+    )
+    comptime OptionalTarget = (
+        Self.Selected.Target if conforms_to(Self.Selected, UnsupervisedScorer) else Int
+    )
+    comptime ScoreWeight = (
+        Self.Selected.ScoreWeight if conforms_to(Self.Selected, WeightedUnsupervisedScorer) else Int
+    )
 
     var _parent: Pointer[Self.Parent, origin=Self.parent_origin]
 
@@ -311,6 +323,27 @@ struct PipelineSlice[
     ) raises -> Self.SampleScores where Self._size > 0 and conforms_to(Self.Selected, SampleScorer):
         return self.estimator().score_samples(X)
 
+    def score(
+        self, X: Self.Input, y: Self.SupervisedTarget,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64 where Self._size > 0 and conforms_to(Self.Selected, SupervisedScorer):
+        ref weights = rebind[Optional[Self.Selected.SampleWeight]](sample_weight)
+        return self.estimator().score(X, y, sample_weight=weights)
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.OptionalTarget] = None,
+    ) raises -> Float64 where Self._size > 0 and conforms_to(Self.Selected, UnsupervisedScorer):
+        ref target = rebind[Optional[Self.Selected.Target]](y)
+        return self.estimator().score(X, target)
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.OptionalTarget] = None,
+        *, sample_weight: Optional[Self.ScoreWeight],
+    ) raises -> Float64 where Self._size > 0 and conforms_to(Self.Selected, WeightedUnsupervisedScorer):
+        ref target = rebind[Optional[Self.Selected.Target]](y)
+        ref weights = rebind[Optional[Self.Selected.ScoreWeight]](sample_weight)
+        return self.estimator().score(X, target, sample_weight=weights)
+
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None,
     ) raises -> List[String] where Self._size > 0 and conforms_to(Self.Selected, FeatureNamesOut):
@@ -346,6 +379,16 @@ struct FlatPipelineSlice[
     comptime Probabilities where conforms_to(Self._Selected, ProbabilityPredictor) = Self._Selected.Probabilities
     comptime Decision where conforms_to(Self._Selected, DecisionFunction) = Self._Selected.Decision
     comptime SampleScores where conforms_to(Self._Selected, SampleScorer) = Self._Selected.SampleScores
+    comptime SupervisedTarget where conforms_to(Self._Selected, SupervisedScorer) = Self._Selected.Target
+    comptime SampleWeight = (
+        Self._Selected.SampleWeight if conforms_to(Self._Selected, SupervisedScorer) else Int
+    )
+    comptime OptionalTarget = (
+        Self._Selected.Target if conforms_to(Self._Selected, UnsupervisedScorer) else Int
+    )
+    comptime ScoreWeight = (
+        Self._Selected.ScoreWeight if conforms_to(Self._Selected, WeightedUnsupervisedScorer) else Int
+    )
 
     var _parent: Pointer[Self.Parent, origin=Self.origin]
 
@@ -499,6 +542,54 @@ struct FlatPipelineSlice[
                 comptime assert False, "pipeline needs destructible intermediate values"
         else:
             return self._selected().score_samples(rebind[Self._Selected.Input](X))
+
+    def score(
+        self, X: Self.Input, y: Self.SupervisedTarget,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64 where Self._size > 0 and conforms_to(Self._Selected, SupervisedScorer):
+        ref weights = rebind[Optional[Self._Selected.SampleWeight]](sample_weight)
+        comptime if Self._prefix_pair:
+            check_is_fitted(self._selected())
+            comptime if conforms_to(Self.Prefix.Transformed, Deinitable):
+                var transformed = self._prefix().transform(rebind[Self.Prefix.Input](X))
+                return self._selected().score(
+                    rebind[Self._Selected.Input](transformed), y, sample_weight=weights,
+                )
+            else:
+                comptime assert False, "pipeline needs destructible intermediate values"
+        return self._selected().score(rebind[Self._Selected.Input](X), y, sample_weight=weights)
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.OptionalTarget] = None,
+    ) raises -> Float64 where Self._size > 0 and conforms_to(Self._Selected, UnsupervisedScorer):
+        ref target = rebind[Optional[Self._Selected.Target]](y)
+        comptime if Self._prefix_pair:
+            check_is_fitted(self._selected())
+            comptime if conforms_to(Self.Prefix.Transformed, Deinitable):
+                var transformed = self._prefix().transform(rebind[Self.Prefix.Input](X))
+                return self._selected().score(
+                    rebind[Self._Selected.Input](transformed), target,
+                )
+            else:
+                comptime assert False, "pipeline needs destructible intermediate values"
+        return self._selected().score(rebind[Self._Selected.Input](X), target)
+
+    def score(
+        self, X: Self.Input, y: Optional[Self.OptionalTarget] = None,
+        *, sample_weight: Optional[Self.ScoreWeight],
+    ) raises -> Float64 where Self._size > 0 and conforms_to(Self._Selected, WeightedUnsupervisedScorer):
+        ref target = rebind[Optional[Self._Selected.Target]](y)
+        ref weights = rebind[Optional[Self._Selected.ScoreWeight]](sample_weight)
+        comptime if Self._prefix_pair:
+            check_is_fitted(self._selected())
+            comptime if conforms_to(Self.Prefix.Transformed, Deinitable):
+                var transformed = self._prefix().transform(rebind[Self.Prefix.Input](X))
+                return self._selected().score(
+                    rebind[Self._Selected.Input](transformed), target, sample_weight=weights,
+                )
+            else:
+                comptime assert False, "pipeline needs destructible intermediate values"
+        return self._selected().score(rebind[Self._Selected.Input](X), target, sample_weight=weights)
 
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None,

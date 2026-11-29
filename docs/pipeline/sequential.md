@@ -134,6 +134,13 @@ Use `view.inverse_transform(X)` when the selected estimator implements
 `InverseTransformer`. Pass data in the last selected step's output space.
 The slice applies the inverse transforms in reverse order and returns data
 in the first selected step's input space. The slice method takes only `X`.
+Both immediate and flat slices expose `score` when their last selected step
+supports aggregate scoring. A supervised scorer takes `score(X, y)` and an
+optional `sample_weight`. An unsupervised scorer takes `score(X, y=None)`.
+Weighted unsupervised scorers also accept the keyword `sample_weight`.
+The slice transforms through the preceding selected steps and forwards the
+arguments to its scorer. For routed scoring metadata, call the owning
+pipeline's `score` method.
 `view.estimator()` borrows that estimator for other read-only capabilities.
 An empty slice has length zero and reports fitted, with no inference methods.
 The source must outlive use of its slice. The view observes a later fit on the

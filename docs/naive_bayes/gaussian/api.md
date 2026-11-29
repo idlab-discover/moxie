@@ -103,8 +103,9 @@ No performance or exhaustive sklearn compatibility claim is made.
 
 ## Named dense inputs
 
-Pass a `ColumnTable` backed by a single Float32 or Float64 matrix to `fit`,
-`partial_fit`, any prediction method, or `score`.
+Pass a numeric `ColumnTable` to `fit`, `partial_fit`, any prediction method,
+or `score`. Individually added numeric and Boolean columns use the same
+[table dtype and column order](../family.md#named-dense-inputs) as the matrix block.
 
 ```mojo
 from moxie.compose import ColumnTable
@@ -115,7 +116,6 @@ _ = model.fit(ColumnTable(X, ["height", "width"]), y)
 The model stores an ordered list of names in `feature_names_in_`, an
 `Optional[List[String]]`. The first successful `partial_fit` also records names.
 A later named call checks the fitted order and names when they are present.
-Mixed tables raise at the numeric matrix boundary.
 
 An ordinary array or List refit clears the names. Incremental updates preserve
 the names recorded by the first fit or update. Calls mixing named and unnamed

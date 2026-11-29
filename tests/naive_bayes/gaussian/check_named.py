@@ -37,7 +37,7 @@ for line in subprocess.check_output([sys.argv[1]], text=True).splitlines():
             raise ValueError(line)
 
 X = np.array([[1.0, 3.0], [3.0, 2.0], [2.0, 4.0], [4.0, 1.0]])
-table = pd.DataFrame(X, columns=["height", "café"])
+table = pd.DataFrame({"height": X[:, 0].astype(np.int64), "café": X[:, 1]})
 y = [0, 1, 0, 1]
 weights = [1.0, 2.0, 2.0, 1.0]
 model = GaussianNB().fit(table, y, sample_weight=weights)

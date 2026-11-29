@@ -472,9 +472,13 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
 ## Named dense inputs
 
 All five classifiers accept an owned [ColumnTable](../compose/named-columns.md)
-backed by one Float32 or Float64 matrix for `fit`, `partial_fit`, prediction
-and `score`. The probability methods return the same dense arrays as they do
-for NDArray queries.
+for `fit`, `partial_fit`, prediction and `score`. A table can hold a Float32 or
+Float64 matrix and individually added numeric or Boolean columns. When it
+contains individually added columns, the estimator reads them in schema order
+into a dense matrix of the table's dtype. Choose Float64 table storage to avoid
+Float32 rounding of added values. Raw string and categorical columns require
+numeric preprocessing before use. The probability methods return the same
+dense arrays as they do for NDArray queries.
 
 ```mojo
 from moxie.compose import ColumnTable
@@ -493,8 +497,7 @@ check the names and order when the model has learned names. An array or List
 refit clears them. Incremental updates preserve the first batch's naming
 state, and failed calls preserve fitted state. A fitted copy owns its names
 and a clone starts unfitted. When only one side carries names, validation uses
-column positions and emits no Python warning. Tables with individually added
-columns raise at the native numeric-matrix boundary.
+column positions and emits no Python warning.
 
 With the classes request unset, named fitted models use native state version 3
 with sample-weight requests followed by the ordered feature names. Unnamed
@@ -514,9 +517,10 @@ mojo build -O1 --fp-mode=contract=off -I builds/deps \
 python tests/naive_bayes/check_discrete_named.py builds/nb-discrete-named
 ```
 
-The oracle compares feature names and predictions exactly, probability and
-joint log scores within `1e-12 + 1e-12 * abs(expected)` for floating-point
-rounding, and weighted accuracy within `1e-15`. See the
+The oracle uses a pandas DataFrame with Int64 and Float64 columns. It
+compares feature names and predictions exactly, probabilities and log scores
+within `1e-12 + 1e-12 * abs(expected)` for floating-point rounding, and
+weighted accuracy within `1e-15`. See the
 [Gaussian named-input comparison](gaussian/api.md#named-dense-inputs) for its
 focused commands.
 

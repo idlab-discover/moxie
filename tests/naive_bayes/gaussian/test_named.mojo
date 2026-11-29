@@ -1,3 +1,4 @@
+from numojo import Shape, array, zeros
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
 from moxie.compose._table import ColumnTable
@@ -13,12 +14,16 @@ def main() raises:
     var y: List[Int] = [0, 1, 0, 1]
     var weights: List[Float64] = [1.0, 2.0, 2.0, 1.0]
     var names: List[String] = ["height", "café"]
-    var table = ColumnTable(X, names)
+    var height = array[DType.int64]([1, 3, 2, 4], [4])
+    var second_column = array[DType.float64]([3.0, 2.0, 4.0, 1.0], [4, 1])
+    var table = ColumnTable(second_column, ["café"])
+    table.add_numeric("height", height, position=0)
+    var block_table = ColumnTable(X, names)
     var swapped = ColumnTable(X, ["café", "height"])
     var renamed = ColumnTable(X, ["height", "width"])
     var narrow = ColumnTable(dense_from_lists([[1.0], [3.0], [2.0], [4.0]]), ["height"])
-    var mixed = table.copy()
-    mixed.add_strings("label", ["a", "b", "c", "d"])
+    var mixed = ColumnTable(second_column, ["café"])
+    mixed.add_strings("height", ["a", "b", "c", "d"], position=0)
 
     var model = GaussianNB()
     with assert_raises(contains="NotFittedError"):
@@ -49,8 +54,12 @@ def main() raises:
         _ = restored.score(swapped, y)
     with assert_raises(contains="feature names"):
         _ = restored.partial_fit(swapped, y)
-    with assert_raises(contains="mixed ColumnTable"):
+    with assert_raises(contains="requires numeric storage"):
         _ = restored.fit(mixed, y)
+    with assert_raises(contains="requires numeric storage"):
+        _ = restored.partial_fit(mixed, y)
+    with assert_raises(contains="requires numeric storage"):
+        _ = restored.predict(mixed)
     var short_y: List[Int] = [0]
     with assert_raises(contains="ValueError"):
         _ = restored.fit(renamed, short_y)
@@ -77,6 +86,7 @@ def main() raises:
     assert_equal(restored.feature_names_in_.value(), names)
     var predictions = restored.predict(table)
     assert_equal(predictions, restored.predict(X))
+    assert_equal(predictions, restored.predict(block_table))
     var proba = restored.predict_proba(table)
     var log_proba = restored.predict_log_proba(table)
     var joint = restored.predict_joint_log_proba(table)
@@ -100,7 +110,9 @@ def main() raises:
     assert_equal(restored.feature_names_in_.value(), List[String](["height", "width"]))
 
     # Named first updates record names even in a different input arithmetic dtype.
-    var f32_table = ColumnTable(X.astype[DType.float32](), names)
+    var f32_table = ColumnTable(zeros[DType.float32](Shape(4, 0)), [])
+    f32_table.add_numeric("café", array[DType.float64]([3.0, 2.0, 4.0, 1.0], [4]))
+    f32_table.add_numeric("height", height, position=0)
     _ = model.set_fit_request(sample_weight=None)
     var first = clone(model)
     _ = first.partial_fit(f32_table, y, classes=List[Int]([0, 1]))

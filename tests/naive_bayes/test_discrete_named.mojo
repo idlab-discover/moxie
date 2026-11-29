@@ -1,5 +1,5 @@
 from std.testing import assert_equal, assert_false, assert_raises
-from numojo import NDArray
+from numojo import NDArray, Shape, array, zeros
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie._naive_bayes_dense import dense_from_lists
@@ -56,12 +56,18 @@ def main() raises:
     var scoring_y: List[Int] = [0, 0, 0, 1]
     var weights: List[Float64] = [1.0, 2.0, 2.0, 1.0]
     var names: List[String] = ["height", "café"]
-    var table = ColumnTable(X, names)
+    var height = array[DType.int64]([0, 3, 2, 4], [4])
+    var second_column = array[DType.float64]([3.0, 0.0, 4.0, 1.0], [4, 1])
+    var table = ColumnTable(second_column, ["café"])
+    table.add_numeric("height", height, position=0)
+    var block_table = ColumnTable(X, names)
     var reordered = ColumnTable(X, ["café", "height"])
     var renamed = ColumnTable(X, ["height", "width"])
-    var mixed = table.copy()
-    mixed.add_strings("label", ["a", "b", "c", "d"])
-    var first_table = ColumnTable(X.astype[DType.float32](), names)
+    var mixed = ColumnTable(second_column, ["café"])
+    mixed.add_strings("height", ["a", "b", "c", "d"], position=0)
+    var first_table = ColumnTable(zeros[DType.float32](Shape(4, 0)), [])
+    first_table.add_numeric("café", array[DType.float64]([3.0, 0.0, 4.0, 1.0], [4]))
+    first_table.add_numeric("height", height, position=0)
 
     comptime Multinomial = MultinomialNBSchema[]
     var multinomial = Multinomial.Model()
@@ -81,12 +87,13 @@ def main() raises:
         _ = multinomial.partial_fit(reordered, y)
     with assert_raises(contains="feature names"):
         _ = multinomial.predict_proba(renamed)
-    with assert_raises(contains="mixed ColumnTable"):
+    with assert_raises(contains="requires numeric storage"):
         _ = multinomial.fit(mixed, y)
     assert_equal(dumps(Multinomial.encode(multinomial)), before_multinomial)
     _ = multinomial.partial_fit(table, y, sample_weight=2.0)
     _ = multinomial.partial_fit(X, y, sample_weight=weights.copy())
     assert_equal(multinomial.predict(table), multinomial.predict(X))
+    assert_equal(multinomial.predict(block_table), multinomial.predict(X))
     report(
         Multinomial.TypeId, multinomial.feature_names_in_.value(), multinomial.predict(table),
         multinomial.predict_proba(table), multinomial.predict_log_proba(table),
@@ -99,6 +106,8 @@ def main() raises:
     var first_multinomial = Multinomial.Model()
     _ = first_multinomial.partial_fit(first_table, y, classes=y.copy())
     assert_equal(first_multinomial.feature_names_in_.value(), names)
+    assert_equal(first_multinomial.predict_proba(first_table).tolist(),
+                 first_multinomial.predict_proba(block_table).tolist())
 
     comptime Complement = ComplementNBSchema[]
     var complement = Complement.Model()
@@ -118,12 +127,13 @@ def main() raises:
         _ = complement.partial_fit(reordered, y)
     with assert_raises(contains="feature names"):
         _ = complement.predict_proba(renamed)
-    with assert_raises(contains="mixed ColumnTable"):
+    with assert_raises(contains="requires numeric storage"):
         _ = complement.fit(mixed, y)
     assert_equal(dumps(Complement.encode(complement)), before_complement)
     _ = complement.partial_fit(table, y, sample_weight=2.0)
     _ = complement.partial_fit(X, y, sample_weight=weights.copy())
     assert_equal(complement.predict(table), complement.predict(X))
+    assert_equal(complement.predict(block_table), complement.predict(X))
     report(
         Complement.TypeId, complement.feature_names_in_.value(), complement.predict(table),
         complement.predict_proba(table), complement.predict_log_proba(table),
@@ -136,6 +146,8 @@ def main() raises:
     var first_complement = Complement.Model()
     _ = first_complement.partial_fit(first_table, y, classes=y.copy())
     assert_equal(first_complement.feature_names_in_.value(), names)
+    assert_equal(first_complement.predict_proba(first_table).tolist(),
+                 first_complement.predict_proba(block_table).tolist())
 
     comptime Bernoulli = BernoulliNBSchema[]
     var bernoulli = Bernoulli.Model()
@@ -155,12 +167,13 @@ def main() raises:
         _ = bernoulli.partial_fit(reordered, y)
     with assert_raises(contains="feature names"):
         _ = bernoulli.predict_proba(renamed)
-    with assert_raises(contains="mixed ColumnTable"):
+    with assert_raises(contains="requires numeric storage"):
         _ = bernoulli.fit(mixed, y)
     assert_equal(dumps(Bernoulli.encode(bernoulli)), before_bernoulli)
     _ = bernoulli.partial_fit(table, y, sample_weight=2.0)
     _ = bernoulli.partial_fit(X, y, sample_weight=weights.copy())
     assert_equal(bernoulli.predict(table), bernoulli.predict(X))
+    assert_equal(bernoulli.predict(block_table), bernoulli.predict(X))
     report(
         Bernoulli.TypeId, bernoulli.feature_names_in_.value(), bernoulli.predict(table),
         bernoulli.predict_proba(table), bernoulli.predict_log_proba(table),
@@ -173,6 +186,8 @@ def main() raises:
     var first_bernoulli = Bernoulli.Model()
     _ = first_bernoulli.partial_fit(first_table, y, classes=y.copy())
     assert_equal(first_bernoulli.feature_names_in_.value(), names)
+    assert_equal(first_bernoulli.predict_proba(first_table).tolist(),
+                 first_bernoulli.predict_proba(block_table).tolist())
 
     comptime Categorical = CategoricalNBSchema[]
     var categorical = Categorical.Model()
@@ -192,12 +207,13 @@ def main() raises:
         _ = categorical.partial_fit(reordered, y)
     with assert_raises(contains="feature names"):
         _ = categorical.predict_proba(renamed)
-    with assert_raises(contains="mixed ColumnTable"):
+    with assert_raises(contains="requires numeric storage"):
         _ = categorical.fit(mixed, y)
     assert_equal(dumps(Categorical.encode(categorical)), before_categorical)
     _ = categorical.partial_fit(table, y, sample_weight=2.0)
     _ = categorical.partial_fit(X, y, sample_weight=weights.copy())
     assert_equal(categorical.predict(table), categorical.predict(X))
+    assert_equal(categorical.predict(block_table), categorical.predict(X))
     report(
         Categorical.TypeId, categorical.feature_names_in_.value(), categorical.predict(table),
         categorical.predict_proba(table), categorical.predict_log_proba(table),
@@ -210,3 +226,5 @@ def main() raises:
     var first_categorical = Categorical.Model()
     _ = first_categorical.partial_fit(first_table, y, classes=y.copy())
     assert_equal(first_categorical.feature_names_in_.value(), names)
+    assert_equal(first_categorical.predict_proba(first_table).tolist(),
+                 first_categorical.predict_proba(block_table).tolist())

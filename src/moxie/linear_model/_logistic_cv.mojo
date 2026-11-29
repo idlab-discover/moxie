@@ -238,8 +238,10 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
 
     def _fit(mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.Input]) raises:
         ref params = self._params
-        if params.solver != "lbfgs":
-            raise Error("NotImplementedError: LogisticRegressionCV currently supports solver='lbfgs'")
+        if params.solver not in ("lbfgs", "newton-cg", "newton-cholesky"):
+            raise Error(
+                "NotImplementedError: LogisticRegressionCV supports lbfgs, newton-cg, and newton-cholesky"
+            )
         if not (params.tol >= 0 and isfinite(params.tol)) or params.max_iter < 0:
             raise Error("ValueError: LogisticRegressionCV requires finite tol >= 0 and max_iter >= 0")
         var jobs = params.n_jobs.or_else(1)

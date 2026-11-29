@@ -118,6 +118,11 @@ pipeline receives its column as native `List[Float64]` codes while the outer
 targets and predictions remain Int64 indicator matrices. The comparison
 checks decisions, predictions, subset accuracy, and per-label and micro
 precision–recall curves and average precision.
+The [classifier-chain gallery notebook](../../notebooks/multioutput/plot_classifier_chain_yeast.ipynb)
+uses `OneVsRestClassifier(LogisticRegression())` as its dense multilabel
+baseline. With seeded synthetic count data, it compares the ordered label
+indices, indicator predictions, subset accuracy, marginal probabilities and
+samples-averaged Jaccard score against the same composition in scikit-learn.
 The KernelRidge group covers linear and precomputed kernels in OvR and OvO,
 including OvO's retained pairwise training indices.
 The QDA group checks the default SVD solver and the eigen solver with fixed

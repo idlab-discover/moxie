@@ -99,9 +99,12 @@ probability responses use 1e-12 absolute and relative tolerance for arithmetic
 order differences. The fixture covers weighted teacher forcing, reversed link
 order, and integer CV with probability responses.
 Side-by-side notebooks for the gallery examples live in `notebooks/multioutput/`.
-The classifier-chain notebook uses dense logistic regression for independent
-fits and the ten-chain probability ensemble, with seeded synthetic count data
-to make the example runnable offline. Run it with
+The classifier-chain notebook uses dense logistic regression in
+`OneVsRestClassifier` for the independent baseline and in ten
+`ClassifierChain` models for the probability ensemble. It compares OvR class
+order, indicator predictions, subset accuracy and marginal probabilities, plus
+the Jaccard scores for the baseline, each chain and the ensemble. Seeded
+synthetic count data make the example runnable offline. Run it with
 `pixi run -e notebooks notebooks notebooks/multioutput/plot_classifier_chain_yeast.ipynb`.
 
 Toolchain compatibility remains Mojo 1.0.0 and MAX 26.5.0 through Moxie's Pixi

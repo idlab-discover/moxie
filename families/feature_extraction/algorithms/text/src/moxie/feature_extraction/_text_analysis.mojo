@@ -6,6 +6,7 @@ from std.collections import Set
 from std.io import FileHandle
 
 from moxie.feature_extraction._iso8859 import iso8859_extensions
+from moxie.feature_extraction._shift_jis import japanese_byte_tables
 from moxie.feature_extraction._stop_words import ENGLISH_STOP_WORDS
 from moxie.feature_extraction._unicode_data import (
     ACCENT_CHARACTERS,
@@ -27,9 +28,9 @@ comptime TextPreprocessor = def(String) thin raises -> String
 comptime TextTokenizer = def(String) thin raises -> List[String]
 
 
-def _read_codepoint(table: Span[UInt8, _], index: Int) -> Int:
+def _read_codepoint[width: Int = 6](table: Span[UInt8, _], index: Int) -> Int:
     var value = 0
-    for i in range(6 * index, 6 * (index + 1)):
+    for i in range(width * index, width * (index + 1)):
         var digit = Int(table[i])
         value = 16 * value + (digit - 48 if digit <= 57 else digit - 87)
     return value
@@ -1484,12 +1485,53 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
         var extensions = iso8859_extensions(codec)
         if extensions:
             return _decode_single_byte(bytes, encoding, errors, extensions.value())
+        var japanese = japanese_byte_tables(codec)
+        if japanese:
+            var tables = japanese.value()
+            return _decode_japanese(bytes, encoding, errors, tables[0], tables[1])
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
             " UTF-16, UTF-32, ASCII, ISO-8859 parts 1–11 and 13–16,"
-            " and Windows-1250 through Windows-1258"
+            " Windows-1250 through Windows-1258, Shift_JIS and CP932"
         )
     return _decode_utf8(bytes, encoding, errors, ascii_only)
+
+
+def _decode_japanese(
+    bytes: Span[UInt8, _],
+    encoding: String,
+    errors: String,
+    single_bytes: StaticString,
+    byte_pairs: StaticString,
+) raises -> String:
+    var singles = single_bytes.as_bytes()
+    var pairs = byte_pairs.as_bytes()
+    var output = List[UInt8](capacity=len(bytes))
+    var offset = 0
+    while offset < len(bytes):
+        var first = Int(bytes[offset])
+        var codepoint = _read_codepoint[4](singles, first)
+        var width = 1
+        if codepoint == 0xFFFE:
+            codepoint = 0xFFFF
+            if offset + 1 < len(bytes):
+                var trail = Int(bytes[offset + 1])
+                if 0x40 <= trail <= 0xFC:
+                    var row = first - 0x81 if first < 0xE0 else first - 0xE0 + 31
+                    var column = trail - 0x40
+                    codepoint = _read_codepoint[4](pairs, row * 189 + column)
+                    if codepoint != 0xFFFF:
+                        width = 2
+        if codepoint == 0xFFFF:
+            # Recover from an invalid pair by retrying its second byte as a new character.
+            if errors == "strict":
+                raise Error(t"UnicodeDecodeError: invalid {encoding} at byte {offset}")
+            if errors == "replace":
+                _append_codepoint(output, 0xFFFD)
+        else:
+            _append_codepoint(output, codepoint)
+        offset += width
+    return String(from_utf8=Span(output))
 
 
 def _decode_single_byte(

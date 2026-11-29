@@ -67,6 +67,7 @@ def main():
             if child == 'text':
                 run(sys.executable, project / 'tests/windows_parity.py')
                 run(sys.executable, project / 'tests/iso8859_parity.py')
+                run(sys.executable, project / 'tests/shift_jis_parity.py')
                 run(sys.executable, project / 'tests/count_parity.py')
                 run(sys.executable, project / 'tests/vectorizer_parity.py')
     elif action == 'start':

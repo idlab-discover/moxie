@@ -328,6 +328,40 @@ selection retains the wider precision. The default threshold is the mean.
 Pass `l1_default=` with a function from the model to `Bool` to request the
 `1e-5` threshold when its configuration qualifies for the L1 default.
 
+### LassoCV and ElasticNetCV
+
+`LassoCVImportance[dtype](model)` and `ElasticNetCVImportance[dtype](model)`
+use native dense Float32 or Float64 coefficients. Use the same dtype for
+features, the single target and optional sample weights. Each RFE and RFECV
+refit runs the wrapped estimator's inner cross-validation on the current
+feature subset. Import the estimator from `moxie.linear_model` and pass it
+through the typed adapter.
+
+```mojo
+from moxie.feature_selection import ElasticNetCVImportance, SelectFromModel
+from moxie.linear_model import ElasticNetCV
+
+comptime Adapter = ElasticNetCVImportance[DType.float32]
+var selector = SelectFromModel(Adapter(ElasticNetCV[DType.float32](alphas=30, cv=3)))
+_ = selector.fit(X, y.copy(), sample_weight=weights)
+var selected = selector.transform(X)
+```
+
+With the default threshold, LassoCV uses `1e-5`. ElasticNetCV uses
+`1e-5` when its fitted `l1_ratio_` is close to `1`, and the mean absolute
+coefficient otherwise. As in scikit-learn, `threshold_()` uses the configured
+estimator's penalty information and the fitted coefficients. For an initially
+unfitted ElasticNetCV template whose fitted clone chooses `l1_ratio_=1`,
+`threshold_()` therefore reports the mean while the support mask uses `1e-5`.
+
+The focused parity commands are
+`python tests/feature_selection/parity_linear_regression_importance.py --lasso-cv`
+and `python tests/feature_selection/parity_linear_regression_importance.py --elastic-net-cv`.
+They compare masks, rankings, the selected alpha and ratio, coefficients,
+predictions and RFECV results against the pinned reference. Coefficient and
+score comparisons allow coordinate-solver and reduction rounding of
+`3e-4` for Float32 and `1e-7` for Float64.
+
 ### RidgeCV
 
 `RidgeCVImportance[dtype](model)` supplies the coefficient accessor for dense

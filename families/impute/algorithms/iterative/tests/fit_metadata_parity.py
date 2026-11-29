@@ -12,7 +12,10 @@ from sklearn.base import BaseEstimator
 from sklearn.exceptions import ConvergenceWarning, UnsetMetadataPassedError
 from sklearn.utils import _metadata_requests
 
-from parity import REVISION, SOURCE, oracle
+from parity import FAMILY, REVISION, SOURCE, oracle
+
+sys.path.insert(0, str(FAMILY.parents[1] / "tools"))
+from compose_parity_io import load_pinned, pinned_code, verify_reference
 
 
 class RecordingRegressor(BaseEstimator):
@@ -34,6 +37,52 @@ def expect_error(error_type, fit, data, **metadata):
     except error_type:
         return
     raise AssertionError(f"Expected {error_type.__name__} for {tuple(metadata)}")
+
+
+def check_nested(iterative, lines):
+    pipeline_path = "sklearn/pipeline.py"
+    scalers_path = "sklearn/preprocessing/_data.py"
+    verify_reference((pipeline_path, scalers_path))
+    pipeline = load_pinned(pipeline_path)
+    StandardScaler = load_pinned(scalers_path).StandardScaler
+    pinned_code(pipeline.Pipeline.fit, pipeline_path)
+    pinned_code(StandardScaler.fit, scalers_path)
+    make_pipeline = pipeline.make_pipeline
+    X = np.array([[1., 1.], [10., -99.], [3., 1.], [5., 1.]])
+    prefix_weights = np.array([1., 1., 2.])
+    training_weights = np.array([5., 1., 1., 8.])
+    with config_context(enable_metadata_routing=True), warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        scaler = StandardScaler().set_fit_request(sample_weight="scaling_weights")
+        regressor = RecordingRegressor().set_fit_request(sample_weight="training_weights")
+        model = iterative(
+            estimator=make_pipeline(scaler, regressor), max_iter=2, tol=0,
+            skip_complete=True, random_state=0, missing_values=-99,
+        )
+        fitted = model.fit_transform(X, scaling_weights=prefix_weights, training_weights=training_weights)
+        replay = model.transform(X)
+        assert fitted.dtype == replay.dtype == X.dtype
+        assert tuple(map(int, next(lines).split())) == (model.n_iter_, len(model.imputation_sequence_))
+        for step in model.imputation_sequence_:
+            scaler, regressor = step.estimator[0], step.estimator[1]
+            assert tuple(map(int, next(lines).split())) == (
+                step.feat_idx, regressor.seen_rows_, regressor.weight_rows_,
+            )
+            assert float(next(lines)) == scaler.mean_[0]
+        for expected in zip(fitted.flat, replay.flat, strict=True):
+            assert tuple(map(float, next(lines).split())) == expected
+        expect_error(TypeError, model.fit, X, scaling_weights=prefix_weights, extra=training_weights)
+        expect_error(ValueError, model.fit, X, scaling_weights=training_weights)
+        prefix_only = model.fit_transform(X, scaling_weights=prefix_weights)
+        assert prefix_only[1, 1] == -1
+        assert model.imputation_sequence_[0].estimator[0].mean_[0] == 3.5
+        assert model.fit_transform(X)[1, 1] == -1
+        assert model.imputation_sequence_[0].estimator[0].mean_[0] == 3
+        unset = iterative(estimator=make_pipeline(StandardScaler(), regressor))
+        expect_error(
+            UnsetMetadataPassedError, unset.fit, X,
+            sample_weight=training_weights, training_weights=training_weights,
+        )
 
 
 def main(binary):
@@ -94,8 +143,10 @@ def main(binary):
                 assert [next(lines) for _ in labeled.columns] == labeled.columns.tolist()
                 values = [float(next(lines)) for _ in labeled.to_numpy().flat]
                 np.testing.assert_array_equal(values, labeled.to_numpy().ravel())
+    check_nested(iterative, lines)
     assert next(lines, None) is None
     print("PASS: exact routed fit and replay for Float32/Float64 arrays and tables, plus labeled integer fit")
+    print("PASS: exact nested Pipeline routing with two aliases, fitted scaler means, and replay")
 
 
 if __name__ == "__main__":

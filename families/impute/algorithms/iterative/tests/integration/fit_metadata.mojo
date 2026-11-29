@@ -9,6 +9,8 @@ from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
     SampleWeightRequest, SampleWeightUpdate,
 )
+from moxie.pipeline import Pipeline, make_pipeline
+from moxie.preprocessing import StandardScaler
 
 
 struct RecordingRegressor[dtype: DType, with_score_request: Bool](
@@ -185,9 +187,61 @@ def check[dtype: DType, with_score_request: Bool]() raises:
         assert_equal(fresh.fit(integer, metadata=metadata).transform(integer).unsafe_get(4), Scalar[dtype](13))
 
 
+def check_nested() raises:
+    comptime Regressor = RecordingRegressor[DType.float64, False]
+    comptime Nested = Pipeline[StandardScaler[], Regressor]
+    var X = nm.array[DType.float64]([1, 1, 10, -99, 3, 1, 5, 1], [4, 2])
+    var prefix_weights = nm.array[DType.float64]([1, 1, 2], [3])
+    var training_weights = nm.array[DType.float64]([5, 1, 1, 8], [4])
+    var scaler = StandardScaler()
+    _ = scaler.set_fit_request(sample_weight="scaling_weights")
+    var request = SampleWeightRequest()
+    request.set("training_weights")
+    var model = IterativeImputer[DType.float64, Nested](
+        make_pipeline(scaler^, Regressor(request)),
+        max_iter=2, tol=0, skip_complete=True, random_state=0,
+        missing_values=MissingValue[DType.float64](-99),
+    )
+    var requests = model.get_fit_weight_requests()
+    assert_equal(len(requests), 2)
+    assert_equal(requests[0].requested_name().value(), "scaling_weights")
+    assert_equal(requests[1].requested_name().value(), "training_weights")
+    requests[0].set(False)
+    assert_equal(model.get_fit_weight_requests()[0].requested_name().value(), "scaling_weights")
+    var metadata = {"scaling_weights": prefix_weights.view(), "training_weights": training_weights.view()}
+    var fitted = model.fit_transform(X, metadata=metadata)
+    var replay = model.transform(X)
+    print(model.n_iter_, len(model.imputation_sequence_))
+    for step in model.imputation_sequence_:
+        print(step.feat_idx, step.estimator.estimator.seen_rows, step.estimator.estimator.weight_rows)
+        print(step.estimator.transformer.mean_.value().unsafe_get(0))
+    for i in range(fitted.size):
+        print(fitted.unsafe_get(i), replay.unsafe_get(i))
+
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = model.fit(X, metadata={"scaling_weights": prefix_weights.view(), "extra": training_weights.view()})
+    with assert_raises():
+        _ = model.fit(X, metadata={"scaling_weights": training_weights.view()})
+    assert_equal(model.transform(X).unsafe_get(3), 13)
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.fit_transform(X, metadata={"scaling_weights": prefix_weights.view()}).unsafe_get(3), -1)
+    assert_equal(fresh.imputation_sequence_[0].estimator.transformer.mean_.value().unsafe_get(0), 3.5)
+    assert_equal(fresh.fit_transform(X, metadata={}).unsafe_get(3), -1)
+    assert_equal(fresh.imputation_sequence_[0].estimator.transformer.mean_.value().unsafe_get(0), 3)
+
+    var unset = IterativeImputer[DType.float64, Nested](
+        make_pipeline(StandardScaler(), Regressor(request)),
+    )
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset.fit(X, metadata={"sample_weight": training_weights.view(), "training_weights": training_weights.view()})
+    assert_false(unset.__sklearn_is_fitted__())
+
+
 def main() raises:
     check[DType.float32, False]()
     check[DType.float64, True]()
+    check_nested()
     var model = IterativeImputer(max_iter=0)
     assert_false(Bool(model.get_metadata_routing()))
     var X = nm.ones[DType.float64](nm.Shape(2, 2))

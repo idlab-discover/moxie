@@ -4,8 +4,9 @@
 
 import numojo as nm
 from std.atomic import Atomic
-from std.math import abs, inf, isfinite, sqrt
 from std.builtin.sort import sort
+from std.collections import Set
+from std.math import abs, inf, isfinite, sqrt
 from std.memory import ArcPointer, Pointer
 from std.utils import Variant
 from moxie.base import (
@@ -19,6 +20,7 @@ from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
+    FitWeightRouter,
     SampleWeightRequest,
 )
 from moxie._feature_metadata import FeatureNamesOut
@@ -277,9 +279,11 @@ struct IterativeImputer[
     comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Params = IterativeParams[Self.dtype, Self.R]
     comptime Step = ImputationStep[Self.R]
-    comptime _FitWeight = Self.R.SampleWeight if conforms_to(
-        Self.R, WeightedSupervisedEstimator
-    ) else NoneType
+    comptime FitMetadataWeight = (
+        Self.R.FitMetadataWeight if conforms_to(Self.R, FitWeightRouter) else (
+            Self.R.SampleWeight if conforms_to(Self.R, WeightedSupervisedEstimator) else NoneType
+        )
+    )
     comptime _FitRegressor = def(mut Self.R, Self.R.Input, Self.R.Target) raises -> None
 
     var _params: Self.Params
@@ -461,7 +465,7 @@ struct IterativeImputer[
             raise Error("ValueError: a custom regressor type requires an estimator")
 
     def get_metadata_routing(self) -> Optional[SampleWeightRequest]:
-        """Return the configured regressor's fit request."""
+        """Return the configured leaf regressor's fit request."""
         if self._params.estimator:
             ref estimator = self._params.estimator.value()
             comptime if conforms_to(Self.R, WeightedSupervisedEstimator):
@@ -471,10 +475,21 @@ struct IterativeImputer[
                     return estimator.get_metadata_routing()
         return None
 
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        """Return owned requests for all consumers in the configured regressor."""
+        comptime if conforms_to(Self.R, FitWeightRouter):
+            if self._params.estimator:
+                return self._params.estimator.value().get_fit_weight_requests()
+        var requests = List[SampleWeightRequest]()
+        var request = self.get_metadata_routing()
+        if request:
+            requests.append(request.value().copy())
+        return requests^
+
     def _route_fit(
-        self, metadata: Dict[String, Self._FitWeight],
-    ) raises -> Optional[Self._FitWeight] where conforms_to(
-        Self._FitWeight, Copyable & Deinitable
+        self, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Optional[Self.FitMetadataWeight] where conforms_to(
+        Self.FitMetadataWeight, Copyable & Deinitable
     ):
         if len(metadata) == 0:
             return None
@@ -669,8 +684,8 @@ struct IterativeImputer[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> ref[self] Self where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         _ = self.fit_transform(X, y, metadata=metadata)
         return self
 
@@ -684,8 +699,8 @@ struct IterativeImputer[
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.LabeledOutput,
-        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> ref[self] Self where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         _ = self.fit_transform(X, y, metadata=metadata)
         return self
 
@@ -696,8 +711,8 @@ struct IterativeImputer[
 
     def fit_named(
         mut self, X: Self.Input, feature_names: List[String], y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         _ = self._fit_transform_routed(X, Optional(feature_names.copy()), metadata)
 
     def fit_transform(
@@ -707,8 +722,8 @@ struct IterativeImputer[
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> Self.Transformed where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.Transformed where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         return self._fit_transform_routed(X, None, metadata)
 
     def fit_transform(
@@ -721,8 +736,8 @@ struct IterativeImputer[
 
     def fit_transform(
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> Self.Transformed where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.Transformed where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         return self._fit_transform_routed(
             X._numeric_input(), Optional(X.schema().names.copy()), metadata,
         )
@@ -733,16 +748,41 @@ struct IterativeImputer[
 
     def _fit_transform_routed(
         mut self, X: Self.Input, names: Optional[List[String]],
-        metadata: Dict[String, Self._FitWeight],
-    ) raises -> Self.Transformed where conforms_to(Self._FitWeight, Copyable & Deinitable):
-        var weight = self._route_fit(metadata)
-        comptime if conforms_to(Self.R, WeightedSupervisedEstimator):
-            if weight:
-                def fit_weighted(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises {imm weight}:
-                    _ = estimator.fit(X, y, sample_weight=rebind[Self.R.SampleWeight](weight.value()))
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.Transformed where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
+        comptime if conforms_to(Self.R, FitWeightRouter):
+            if len(metadata) == 0:
+                return self._fit_transform(X, names, Self._fit_unweighted)
+            var used = Set[String]()
+            var unset = False
+            for request in self.get_fit_weight_requests():
+                var name = request.requested_name()
+                if "sample_weight" in metadata and request.value().isa[NoneType]():
+                    used.add("sample_weight")
+                    unset = True
+                elif name and name.value() in metadata:
+                    used.add(name.value())
+            if len(used) != len(metadata):
+                raise Error("TypeError: IterativeImputer.fit got unexpected metadata keys")
+            if unset:
+                raise Error("UnsetMetadataPassedError: sample_weight was not requested")
 
-                return self._fit_transform(X, names, fit_weighted)
-        return self._fit_transform(X, names, Self._fit_unweighted)
+            def fit_nested(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises {imm metadata}:
+                estimator.fit_with_routed_weights(
+                    X, y, rebind[Dict[String, Self.R.FitMetadataWeight]](metadata),
+                )
+
+            return self._fit_transform(X, names, fit_nested)
+
+        else:
+            var weight = self._route_fit(metadata)
+            comptime if conforms_to(Self.R, WeightedSupervisedEstimator):
+                if weight:
+                    def fit_weighted(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises {imm weight}:
+                        _ = estimator.fit(X, y, sample_weight=rebind[Self.R.SampleWeight](weight.value()))
+
+                    return self._fit_transform(X, names, fit_weighted)
+            return self._fit_transform(X, names, Self._fit_unweighted)
 
     def _fit_transform[F: Self._FitRegressor](
         mut self, X: Self.Input, names: Optional[List[String]], fit_regressor: F,
@@ -848,9 +888,9 @@ struct IterativeImputer[
 
     def fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: nm.NDArray[input_dtype],
-        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self._FitWeight],
+        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self where (
-        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
         _ = self.fit_transform(X, y, metadata=metadata)
         return self
@@ -863,9 +903,9 @@ struct IterativeImputer[
 
     def fit_named[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], feature_names: List[String],
-        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self._FitWeight],
+        y: Optional[Self.Target] = None, *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises where (
-        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
         self.fit_named(Self._promote_integer_input(X), feature_names, y, metadata=metadata)
 
@@ -876,9 +916,9 @@ struct IterativeImputer[
 
     def fit_transform[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
+        *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> Self.Transformed where (
-        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
         return self.fit_transform(Self._promote_integer_input(X), y, metadata=metadata)
 
@@ -923,17 +963,17 @@ struct IterativeImputer[
 
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> Self.LabeledOutput where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.LabeledOutput where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         """Label the training result after routing regressor fit metadata."""
         var values = self.fit_transform(X, y, metadata=metadata)
         return ColumnTable(values, self.get_feature_names_out())
 
     def fit_transform_table[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
+        *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> Self.LabeledOutput where (
-        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
         return self.fit_transform_table(
             Self._promote_integer_input(X), y, metadata=metadata,
@@ -941,8 +981,8 @@ struct IterativeImputer[
 
     def fit_transform_table(
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> Self.LabeledOutput where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.LabeledOutput where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         """Retain table names when routing regressor fit metadata."""
         var values = self.fit_transform(X, y, metadata=metadata)
         return ColumnTable(values, self.get_feature_names_out())
@@ -988,21 +1028,21 @@ struct IterativeImputer[
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> Self.TransformOutput where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.TransformOutput where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         return self._selected_output(self.fit_transform(X, y, metadata=metadata))
 
     def fit_transform_output(
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
-    ) raises -> Self.TransformOutput where conforms_to(Self._FitWeight, Copyable & Deinitable):
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> Self.TransformOutput where conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
         return self._selected_output(self.fit_transform(X, y, metadata=metadata))
 
     def fit_transform_output[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
-        *, metadata: Dict[String, Self._FitWeight],
+        *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> Self.TransformOutput where (
-        input_dtype.is_integral() and conforms_to(Self._FitWeight, Copyable & Deinitable)
+        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
         return self._selected_output(self.fit_transform(X, y, metadata=metadata))
 

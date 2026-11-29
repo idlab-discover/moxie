@@ -218,19 +218,24 @@ Verbose diagnostics use Mojo console output. Import directly from
 
 ## Regressor fit metadata
 
-Pass `metadata=Dict[String, R.SampleWeight]` to `fit`, `fit_named`, or
-`fit_transform` when the configured regressor implements
-`WeightedSupervisedEstimator` and exposes its fit request through
+Pass a typed `metadata` dictionary to `fit`, `fit_named`, or `fit_transform`.
+Its keys are strings and its values have the imputer's `FitMetadataWeight`
+type. A leaf regressor supplies that type as `R.SampleWeight` when it
+implements `WeightedSupervisedEstimator`. It can expose a fit request through
 `FitMetadataRequestProvider` or `FitScoreMetadataRequestProvider`.
 For example, with a regressor that requests `sample_weight` as
 `training_weights`, call `imputer.fit_transform(X, metadata={"training_weights": weights.view()})`.
 The regressor's weight type must be copyable. An empty dictionary uses the
 ordinary fit path. An unrequested key raises an error before fitting.
 
-`get_metadata_routing()` returns an owned optional snapshot of the configured
-regressor's fit request. A regressor without a request provider, including
-the current BayesianRidge, has no route. Routing is explicit at the imputer
-call and uses the child's configured request and alias.
+A regressor implementing the shared `FitWeightRouter`, such as a supervised
+Pipeline, can consume several keys in the same call. The imputer uses the
+router's `FitMetadataWeight` type and validates keys against the combined requests
+before forwarding the dictionary.
+
+`get_fit_weight_requests()` returns owned snapshots of all configured fit
+requests. `get_metadata_routing()` still returns an owned optional snapshot
+for a leaf request. The current BayesianRidge has no fit request provider.
 
 As in the pinned reference, the full value is forwarded unchanged for every
 feature and round, even when individual regressors train on fewer rows.
@@ -242,7 +247,9 @@ The `tests/integration/fit_metadata.mojo` driver exercises both request
 providers. Run `python tests/fit_metadata_parity.py <driver-binary>` with the locked
 Python environment to compare the fitted sequence and replay against the
 pinned reference. The driver covers dense table training and replay, and
-labeled integer training with aliased sample weights.
+labeled integer training with aliased sample weights. It also checks exact
+training results, replay, and weighted scaler means for a nested
+`StandardScaler` and regressor with separate aliases.
 
 ## Numerical implementation and validation
 

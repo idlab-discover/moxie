@@ -1,0 +1,126 @@
+"""Grouped training on mixed native columns before LDA with string labels."""
+
+from std.testing import assert_equal, assert_false, assert_raises
+from numojo import NDArray, Shape, zeros
+
+from moxie._categorical import categorical_column
+from moxie.base import clone
+from moxie.compose import ColumnEntry, ColumnTable, ColumnTransformer
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.model_selection import GroupKFold, SplitLabels
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler, TargetEncoder
+
+from composition import same
+
+
+comptime Dense = NDArray[DType.float64]
+comptime Table = ColumnTable[DType.float64]
+
+
+def binary_target(y: List[String]) raises -> Dense:
+    var result = zeros[DType.float64](Shape(len(y)))
+    for row in range(len(y)):
+        if y[row] != "no" and y[row] != "yes":
+            raise Error("expected no or yes")
+        result.unsafe_set(row, 1.0 if y[row] == "yes" else 0.0)
+    return result^
+
+
+def table(signal: List[Float64], categories: List[Optional[String]]) raises -> Table:
+    var values = zeros[DType.float64](Shape(len(signal), 1))
+    for row in range(len(signal)):
+        values.unsafe_set(row, signal[row])
+    var result = Table(values^, ["signal"])
+    result.add_categorical("category", categorical_column(categories))
+    return result^
+
+
+def emit(name: String, projection: Dense) raises:
+    assert_equal(projection.shape[1], 1)
+    for row in range(projection.shape[0]):
+        print(name, projection.item(row, 0))
+
+
+def main() raises:
+    var train = table(
+        [1., 4., 2., 3., 9., 4., 2., 5., 3., 7., 4., 2., 6., 3., 9., 2., 4., 3.],
+        ["a", "b", "c", "a", "b", "c", "a", "b", "c",
+         "a", "b", "c", "a", "b", "c", "a", "b", "c"],
+    )
+    var query = table([3., 7., 2.], ["new", "b", "a"])
+    var y: List[String] = [
+        "no", "yes", "no", "no", "yes", "yes", "no", "yes", "yes",
+        "yes", "yes", "no", "no", "no", "yes", "no", "yes", "no",
+    ]
+    var groups = List[String]()
+    for row in range(len(y)):
+        groups.append(String(row // 3))
+    var metadata = {"groups": SplitLabels(groups)}
+    var unexpected = metadata.copy()
+    unexpected["unused"] = metadata["groups"].copy()
+
+    var signal: List[String] = ["signal"]
+    var category: List[String] = ["category"]
+    var columns = ColumnTransformer(
+        ColumnEntry("scaled", StandardScaler(), signal^),
+        ColumnEntry("encoded", TargetEncoder(cv=GroupKFold(3), smooth=1.0), category^),
+        n_jobs=2,
+    )
+    var pipe = make_pipeline(
+        columns.copy().as_table_transformer(encode_target=binary_target),
+        LinearDiscriminantAnalysis[DType.float64, String](n_components=1),
+    )
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit(train, y, groups_metadata=unexpected)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit_transform_output(train, y.copy(), groups_metadata=unexpected)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.__sklearn_is_fitted__())
+
+    var reference = clone(pipe.estimator)
+    var cross_fitted = columns.fit_transform(train, binary_target(y), groups_metadata=metadata)
+    var expected = reference.fit_transform(cross_fitted, y.copy())
+    var expected_query = reference.transform(columns.transform(query))
+
+    _ = pipe.fit(train, y, groups_metadata=metadata)
+    same(pipe.transform(query), expected_query)
+    assert_equal(pipe.estimator.classes_, ["no", "yes"])
+    assert_equal(pipe.n_features_in_(), 2)
+    assert_equal(pipe.transformer.get_feature_names_out(), ["scaled__signal", "encoded__category"])
+    emit("fit_query", pipe.transform(query))
+    var projected = pipe.fit_transform(train, y.copy(), groups_metadata=metadata)
+    same(projected, expected)
+    emit("training", projected)
+    emit("train_inference", pipe.transform(train))
+    emit("query", pipe.transform(query))
+
+    var labeled = pipe.fit_transform_table(train, y.copy(), groups_metadata=metadata)
+    assert_equal(labeled.schema().names, ["lineardiscriminantanalysis0"])
+    assert_equal(labeled.schema().dtypes, ["float64"])
+    same(labeled.values(), expected)
+    emit("labeled", labeled.values())
+    var selected = pipe.fit_transform_output(train, y.copy(), groups_metadata=metadata)
+    same(selected[Dense], expected)
+    emit("selected_dense", selected[Dense])
+    _ = pipe.set_output(transform="table")
+    selected = pipe.fit_transform_output(train, y.copy(), groups_metadata=metadata)
+    assert_equal(selected[Table].schema().names, labeled.schema().names)
+    same(selected[Table].values(), expected)
+    emit("selected_table", selected[Table].values())
+    same(pipe.transform_output(query)[Table].values(), expected_query)
+
+    var fresh = clone(pipe)
+    assert_false(fresh.transformer.__sklearn_is_fitted__())
+    assert_false(fresh.estimator.__sklearn_is_fitted__())
+    with assert_raises(contains="groups are required"):
+        _ = fresh.fit(train, y, groups_metadata=Dict[String, SplitLabels]())
+    assert_false(fresh.estimator.__sklearn_is_fitted__())
+    var bad_labels = y.copy()
+    bad_labels[0] = "bad"
+    with assert_raises(contains="expected no or yes"):
+        _ = pipe.fit(train, bad_labels, groups_metadata=metadata)
+    same(pipe.transform(query), expected_query)
+    var refitted = fresh.fit_transform_output(train, y.copy(), groups_metadata=metadata)
+    same(refitted[Table].values(), expected)
+    print("PASS: grouped mixed ColumnTable training before LDA")

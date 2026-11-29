@@ -371,6 +371,36 @@ to honor the container selected by `set_output`. The outer pipeline checks
 the keys across participating steps before fitting. Later inference uses
 the encoder fitted on all rows and needs no groups.
 
+### Grouped mixed-table training
+
+For a mixed table with a numeric branch and a grouped categorical branch,
+wrap the column transformer with `as_table_transformer(encode_target=...)`.
+The native function converts the class labels to the numeric target required
+by the column branches. The pipeline passes the original labels to LDA.
+
+```mojo
+def binary_target(y: List[String]) raises -> NDArray[DType.float64]:
+    var codes = zeros[DType.float64](Shape(len(y)))
+    for row in range(len(y)):
+        if y[row] != "no" and y[row] != "yes":
+            raise Error("expected no or yes")
+        codes.unsafe_set(row, 1.0 if y[row] == "yes" else 0.0)
+    return codes^
+
+var pipe = make_pipeline(
+    columns^.as_table_transformer(encode_target=binary_target),
+    LinearDiscriminantAnalysis[DType.float64, String](n_components=1),
+)
+var training = pipe.set_output(transform="table").fit_transform_output(
+    X, y, groups_metadata={"groups": SplitLabels(groups)},
+)
+```
+
+The grouped TargetEncoder branch cross-fits before LDA trains with string
+labels. All four supervised training methods accept the same group dictionary.
+Inference uses the fitted column transformer and keeps LDA's selected
+projection container.
+
 ## Native model persistence
 
 Use the experimental [Moxie archive format](../serialization.md) to save fitted

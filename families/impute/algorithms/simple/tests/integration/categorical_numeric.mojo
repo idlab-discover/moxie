@@ -1,4 +1,5 @@
 import numojo as nm
+from std.math import nan
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie import clone
 from moxie._categorical import CategoricalColumn, NumericCategories
@@ -20,7 +21,10 @@ def emit[dtype: DType](X: List[CategoricalColumn[NumericCategories[dtype]]], row
     print(rows, len(X))
     for i in range(rows):
         for column in X:
-            print(column.get(i).value())
+            comptime if dtype == DType.bool:
+                print(Int(column.get(i).value()))
+            else:
+                print(column.get(i).value())
 
 
 def emit_table[dtype: DType, table_dtype: DType](X: ColumnTable[table_dtype]) raises:
@@ -51,11 +55,15 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
     var named_train = ColumnTable(nm.zeros[DType.float32](nm.Shape(4, 0)), [])
     var named_query = ColumnTable(nm.zeros[DType.float64](nm.Shape(2, 0)), [])
     var reordered = ColumnTable(nm.zeros[DType.float64](nm.Shape(2, 0)), [])
+    var wrong_kind = ColumnTable(nm.zeros[DType.float64](nm.Shape(2, 0)), [])
     for index in range(len(names)):
         named_train.add_categorical(names[index], X[index])
         named_query.add_categorical(names[index], Z[index])
     for index in [2, 0, 1]:
         reordered.add_categorical(names[index], Z[index])
+    wrong_kind.add_strings("count", ["one", "two"])
+    wrong_kind.add_categorical("empty", Z[1])
+    wrong_kind.add_categorical("complete", Z[2])
 
     for strategy in ["most_frequent", "constant"]:
         for keep in [False, True]:
@@ -92,8 +100,8 @@ def compare[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype], extra: Scalar[dt
                 _ = named.transform(reordered)
             with assert_raises(contains="input_features differ from fitted names"):
                 _ = named.get_feature_names_out(reordered.schema().names.copy())
-            with assert_raises(contains="category"):
-                _ = named.fit(train)
+            with assert_raises(contains="TypeError"):
+                _ = named.fit(wrong_kind)
             assert_equal(named.feature_names_in_.value(), names)
             assert_false(Bool(clone(named).feature_names_in_))
             _ = named.fit(named_query)
@@ -167,6 +175,41 @@ def check_boolean() raises:
                 print(Int(column.get(i).value()))
 
 
+def check_raw[dtype: DType](lo: Scalar[dtype], hi: Scalar[dtype]) raises:
+    comptime Model = CategoricalNumericImputer[dtype]
+    var train = ColumnTable(nm.zeros[DType.float32](nm.Shape(3, 0)), [])
+    var query = ColumnTable(nm.zeros[DType.float64](nm.Shape(2, 0)), [])
+    var raw = vector[dtype]([hi, lo, hi])
+    comptime if dtype == DType.float32 or dtype == DType.float64:
+        raw.unsafe_set(1, nan[dtype]())
+    comptime if dtype == DType.float32:
+        train = ColumnTable(rebind[nm.NDArray[DType.float32]](raw.reshape(nm.Shape(3, 1))), ["raw"])
+    else:
+        train.add_numeric("raw", raw)
+    var query_raw = vector[dtype]([lo, hi])
+    comptime if dtype == DType.float32 or dtype == DType.float64:
+        query_raw.unsafe_set(1, nan[dtype]())
+    query.add_numeric("raw", query_raw)
+    var domain = Model.Domain(vector[dtype]([lo, hi]))
+    train.add_categorical("tagged", Model.Column(domain, vector[DType.int64]([1, -1, 0])))
+    var query_tagged = Model.Column(domain, vector[DType.int64]([-1, 1]))
+    query.add_categorical("tagged", query_tagged)
+
+    var wrong_dtype = ColumnTable(nm.zeros[DType.float64](nm.Shape(2, 0)), [])
+    comptime if dtype == DType.float64:
+        wrong_dtype.add_numeric("raw", vector[DType.float32]([0.0, 1.0]))
+    else:
+        wrong_dtype.add_numeric("raw", vector[DType.float64]([0.0, 1.0]))
+    wrong_dtype.add_categorical("tagged", query_tagged)
+    for strategy in ["most_frequent", "constant"]:
+        var model = Model(strategy=strategy, fill_value=lo)
+        emit_table[dtype](model.fit_transform_table(train))
+        with assert_raises(contains="TypeError"):
+            _ = model.transform(wrong_dtype)
+        emit_table[dtype](model.transform_table(query))
+        assert_equal(model.feature_names_in_.value(), ["raw", "tagged"])
+
+
 def check_composition() raises:
     comptime Model = CategoricalNumericImputer[DType.int64]
     var domain = Model.Domain(vector[DType.int64]([9007199254740992, 9007199254740993]))
@@ -199,6 +242,10 @@ def main() raises:
     compare[DType.float32](-1.5, 0.5, 9.25)
     compare[DType.float64](-1.5, 0.5, 9.25)
     check_boolean()
+    check_raw[DType.int64](9007199254740992, 9007199254740993)
+    check_raw[DType.float32](-1.5, 0.5)
+    check_raw[DType.float64](-1.5, 0.5)
+    check_raw[DType.bool](False, True)
     var invalid_fill = CategoricalNumericImputer[DType.float64](
         strategy="constant", fill_value=Float64("nan"),
     )

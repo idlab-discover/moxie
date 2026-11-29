@@ -477,9 +477,12 @@ Boolean, Float32 and Float64 are also supported. Select columns with
 the same selection order at transform. A [ColumnTransformer](../../../../../docs/compose/named-columns.md)
 can select the columns by name and pass them to an imputer and encoder pipeline.
 
-For a standalone named fit, pass a `ColumnTable` whose columns are all
-categorical and use the estimator's numeric domain. The table's floating dtype
-is independent of the category dtype. `fit(table)` and `fit_transform(table)`
+For a standalone named fit, pass a `ColumnTable` with categorical columns in
+the estimator's domain, raw numeric columns of the exact estimator dtype,
+or both. Raw columns use the same conversion as a categorical
+`ColumnTransformer` branch. Floating NaNs become missing tags, and raw Int64
+and Boolean values are preserved exactly. The table's floating dtype is
+independent of the category dtype. `fit(table)` and `fit_transform(table)`
 record `feature_names_in_` and later table calls require the same names in the
 same order. `transform(table)` and `fit_transform(table)` return the usual
 list of categorical columns. Use `transform_table(table)` or
@@ -525,7 +528,8 @@ state.
 The [integration parity runner](../tests/integration/categorical_numeric_parity.py)
 compares values, statistics, output shape, names and an ordinal encoder
 composition exactly against the pinned scikit-learn implementations. It also
-compares named training and replay tables with the reference pandas output.
+compares named training and replay tables containing explicit categorical and
+raw numeric storage with the reference pandas output.
 The reference uses object cells to preserve large Int64 categories alongside
 a missing sentinel.
 

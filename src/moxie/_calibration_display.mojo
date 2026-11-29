@@ -283,10 +283,7 @@ struct CalibrationDisplay(Copyable, Movable):
         marker: String = "s",
         linestyle: String = "-",
     ) raises:
-        vector(self.prob_true)
-        vector(self.prob_pred)
-        if self.prob_true.size != self.prob_pred.size:
-            raise Error("ValueError: curve coordinates must have equal lengths")
+        self._validate_curve_coordinates()
         if not isfinite(alpha) or alpha < 0 or alpha > 1:
             raise Error("ValueError: alpha must be in [0, 1]")
         if marker != "s" and marker != "o" and marker != "":
@@ -310,11 +307,7 @@ struct CalibrationDisplay(Copyable, Movable):
             marker.copy(),
             linestyle.copy(),
         )
-        # The reference always inserts a space before the (possibly empty)
-        # positive-class note, so a display without pos_label ends in a space.
-        var suffix = String(" ")
-        if self.pos_label:
-            suffix = " (Positive class: " + self._pos_label_text + ")"
+        var suffix = self._axis_label_suffix()
         var next = ax.copy()
         next.reference_line = next.reference_line or ref_line
         next.xlabel = "Mean predicted probability" + suffix
@@ -324,6 +317,17 @@ struct CalibrationDisplay(Copyable, Movable):
         self.ax_ = next.copy()
         self.figure_ = CalibrationFigure(next.copy())
         ax = next^
+
+    def _validate_curve_coordinates(self) raises:
+        vector(self.prob_true)
+        vector(self.prob_pred)
+        if self.prob_true.size != self.prob_pred.size:
+            raise Error("ValueError: curve coordinates must have equal lengths")
+
+    def _axis_label_suffix(self) -> String:
+        if self.pos_label:
+            return " (Positive class: " + self._pos_label_text + ")"
+        return " "
 
     @staticmethod
     def from_predictions(

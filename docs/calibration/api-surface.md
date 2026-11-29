@@ -14,6 +14,9 @@ whose child already implements `CalibrationEstimator`. Native display types
 are `CalibrationDisplayEstimator`, `CalibrationAxes`, `CalibrationFigure` and
 `CalibrationLine`.
 
+`moxie.calibration_matplotlib.plot_matplotlib` renders a native display on
+Matplotlib axes and accepts a Python dictionary of line properties.
+
 `CalibratedClassifierCV.fit(..., metadata=...)` routes typed sample weights to
 the calibrator and to a requesting base classifier. All three calibrators
 also support `set_fit_request` for the calibration weights in a Pipeline.

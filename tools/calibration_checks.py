@@ -66,6 +66,12 @@ def parity(run):
         run('uv', 'venv', '--python', sys.executable, environment)
     run('uv', 'pip', 'sync', '--python', python, TESTS / 'requirements-parity.txt')
     run(python, TESTS / 'check_parity.py')
+    matplotlib_test = TESTS / 'matplotlib/test_matplotlib.mojo'
+    binary = ROOT / 'builds/calibration-matplotlib/test_matplotlib'
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    run('mojo', 'build', '-O3', '--fp-mode=contract=off', '-I', DEPS,
+        matplotlib_test, '-o', binary)
+    run(python, TESTS / 'matplotlib/check_matplotlib.py', binary)
 
 
 if __name__ == '__main__':

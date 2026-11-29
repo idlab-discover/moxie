@@ -75,14 +75,10 @@ def check_tokenizers(reference):
             f"    with assert_raises(contains={count.literal(message)}):",
             f"        _ = CountVectorizer(token_pattern={count.literal(pattern)}).build_tokenizer()",
         ])
-    errors.extend([
-        '    with assert_raises(contains="NotImplementedError: named backreferences"):',
-        '        _ = CountVectorizer(token_pattern="(?P<word>a)(?P=word)").build_tokenizer()',
-    ])
     forms.append("\n".join(errors))
     validate("named_capture_tokenizer", forms, [*calls, "invalid_names"])
     print(f"PASS: {len(PATTERNS) * len(docs)} tokenizer comparisons and {len(INVALID)} invalid patterns "
-          f"against sklearn {REVISION}, plus the named backreference error", flush=True)
+          f"against sklearn {REVISION}", flush=True)
 
 
 def main():

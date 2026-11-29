@@ -494,6 +494,7 @@ struct _TokenStep(Copyable, Movable):
     comptime NEGATIVE_LOOKAROUND = 13
     comptime ATOMIC_GROUP = 14
     comptime POSSESSIVE_GROUP = 15
+    comptime BACKREFERENCE = 16
 
     var kind: Int
     var characters: _BracketClass
@@ -506,13 +507,14 @@ struct _TokenStep(Copyable, Movable):
     var ascii_only: Bool
     var branch_offsets: List[Int]
     var lookbehind_width: Int
+    var ignore_case: Bool
 
     def __init__(
         out self, kind: Int, var characters: _BracketClass,
         minimum: Int = 1, maximum: Int = 1, lazy: Bool = False,
         var branch_offsets: List[Int] = [], *, ascii_only: Bool = False,
         lookbehind_width: Int = 0, possessive: Bool = False,
-        group_consumes: Bool = False, group_width: Int = -1,
+        group_consumes: Bool = False, group_width: Int = -1, ignore_case: Bool = False,
     ):
         self.kind = kind
         self.characters = characters^
@@ -525,6 +527,7 @@ struct _TokenStep(Copyable, Movable):
         self.ascii_only = ascii_only
         self.branch_offsets = branch_offsets^
         self.lookbehind_width = lookbehind_width
+        self.ignore_case = ignore_case
 
 
 def _pattern_byte(bytes: Span[UInt8, _], i: Int) -> Int:
@@ -891,10 +894,12 @@ def _extend_pattern_width(width: Int, atom_width: Int, minimum: Int, maximum: In
     return width + minimum * atom_width
 
 
-def _take_capture_name(pattern: String, mut i: Int) raises:
+def _take_capture_name(
+    pattern: String, mut i: Int, terminator: Int,
+) raises -> String:
     var bytes = pattern.as_bytes()
     var start = i
-    while i < len(bytes) and Int(bytes[i]) != ord(">"):
+    while i < len(bytes) and Int(bytes[i]) != terminator:
         i += 1
     if i == len(bytes):
         raise Error("ValueError: unterminated group name in token_pattern")
@@ -905,12 +910,64 @@ def _take_capture_name(pattern: String, mut i: Int) raises:
         if not _in_ranges(allowed, Int(scalar)):
             raise Error("ValueError: bad character in group name in token_pattern")
         allowed = IDENTIFIER_CONTINUE_RANGES
+    var name = String(pattern[byte=start:i])
     i += 1
+    return name^
+
+
+struct _TokenCapture(Movable):
+    var name: String
+    var width: Int
+    var declared: Bool
+    var open: Bool
+    var referenced: Bool
+
+    def __init__(out self):
+        self.name = String()
+        self.width = -1
+        self.declared = False
+        self.open = False
+        self.referenced = False
+
+
+def _take_backreference(
+    pattern: String, bytes: Span[UInt8, _], mut i: Int, capture: _TokenCapture, allowed: Bool,
+) raises -> Bool:
+    if _pattern_byte(bytes, i) == ord("\\"):
+        var digit = _pattern_byte(bytes, i + 1)
+        if not (ord("1") <= digit <= ord("9")):
+            return False
+        var next_digit = _pattern_byte(bytes, i + 2)
+        if ord("0") <= next_digit <= ord("9"):
+            if (
+                _is_octal_digit(digit) and _is_octal_digit(next_digit)
+                and _is_octal_digit(_pattern_byte(bytes, i + 3))
+            ):
+                return False
+            raise Error("ValueError: invalid group reference in token_pattern")
+        if digit != ord("1") or not capture.declared:
+            raise Error("ValueError: invalid group reference in token_pattern")
+        i += 2
+    elif (
+        _pattern_byte(bytes, i) == ord("(") and _pattern_byte(bytes, i + 1) == ord("?")
+        and _pattern_byte(bytes, i + 2) == ord("P") and _pattern_byte(bytes, i + 3) == ord("=")
+    ):
+        i += 4
+        var name = _take_capture_name(pattern, i, ord(")"))
+        if name != capture.name:
+            raise Error("ValueError: unknown group name in token_pattern")
+    else:
+        return False
+    if capture.open:
+        raise Error("ValueError: cannot refer to an open group in token_pattern")
+    if not allowed:
+        raise Error("ValueError: cannot refer to a group defined in the same lookbehind in token_pattern")
+    return True
 
 
 def _parse_token_group(
-    pattern: String, mut i: Int, mut steps: List[_TokenStep], mut has_capture: Bool,
-    flags: UInt8, *, require_close: Bool,
+    pattern: String, mut i: Int, mut steps: List[_TokenStep], mut capture_state: _TokenCapture,
+    flags: UInt8, *, require_close: Bool, reference_allowed: Bool = True,
 ) raises -> Tuple[Bool, Int]:
     var bytes = pattern.as_bytes()
     var verbose = (flags & _PATTERN_VERBOSE) != 0
@@ -927,26 +984,40 @@ def _parse_token_group(
             break
         var byte = Int(bytes[i])
         var empty = _BracketClass(False)
+        if byte in (ord("\\"), ord("(")) and _take_backreference(
+            pattern, bytes, i, capture_state, reference_allowed,
+        ):
+            capture_state.referenced = True
+            var minimum, maximum, lazy, possessive = _take_quantifier(bytes, i, verbose)
+            branch_consumes |= minimum > 0 and capture_state.width > 0
+            branch_width = _extend_pattern_width(
+                branch_width, capture_state.width, minimum, maximum,
+            )
+            steps.append(_TokenStep(
+                _TokenStep.BACKREFERENCE, empty^, minimum, maximum, lazy,
+                ascii_only=ascii_only, possessive=possessive,
+                ignore_case=(flags & _PATTERN_IGNORE_CASE) != 0,
+            ))
+            continue
         if byte == ord("("):
             var group_start = len(steps)
             i += 1
             var capture = _pattern_byte(bytes, i) != ord("?")
             if not capture and _pattern_byte(bytes, i + 1) == ord("P"):
                 var extension = _pattern_byte(bytes, i + 2)
-                if extension == ord("="):
-                    raise Error("NotImplementedError: named backreferences in token_pattern")
                 if extension == ord("<"):
                     i += 3
-                    _take_capture_name(pattern, i)
+                    capture_state.name = _take_capture_name(pattern, i, ord(">"))
                     capture = True
             var group_flags = flags
             var lookaround = -1
             var lookbehind = False
             var atomic = False
             if capture:
-                if has_capture:
+                if capture_state.declared:
                     raise Error("ValueError: More than 1 capturing group in token pattern")
-                has_capture = True
+                capture_state.declared = True
+                capture_state.open = True
                 steps.append(_TokenStep(_TokenStep.CAPTURE_START, empty^))
             else:
                 var prefix = _pattern_byte(bytes, i + 1)
@@ -967,10 +1038,13 @@ def _parse_token_group(
                 else:
                     group_flags = _take_scoped_flags(bytes, i, flags)
             var parsed = _parse_token_group(
-                pattern, i, steps, has_capture, group_flags, require_close=True,
+                pattern, i, steps, capture_state, group_flags, require_close=True,
+                reference_allowed=reference_allowed and (not lookbehind or capture_state.declared),
             )
             var group_consumes, group_width = parsed
             if capture:
+                capture_state.open = False
+                capture_state.width = group_width
                 steps.append(_TokenStep(_TokenStep.CAPTURE_END, _BracketClass(False)))
             if lookaround >= 0:
                 if lookbehind and group_width < 0:
@@ -1272,6 +1346,23 @@ def _match_nullable_group(
         suffix = result^
 
 
+def _token_position_matches(
+    step: _TokenStep, i: Int, codepoints: List[Int], boundaries: List[UInt8],
+    end_anchor_start: Int,
+) -> Bool:
+    var end = len(codepoints)
+    var word_mode = _PATTERN_ASCII if step.ascii_only else _PATTERN_UNICODE
+    return not (
+        (step.kind == _TokenStep.BOUNDARY and (boundaries[i] & word_mode) == 0)
+        or (step.kind == _TokenStep.NON_BOUNDARY and (boundaries[i] & word_mode) != 0)
+        or (step.kind == _TokenStep.DOCUMENT_START and i != 0)
+        or (step.kind == _TokenStep.DOCUMENT_END and i != end)
+        or (step.kind == _TokenStep.END_OR_FINAL_NEWLINE and i < end_anchor_start)
+        or (step.kind == _TokenStep.LINE_START and i > 0 and codepoints[i - 1] != ord("\n"))
+        or (step.kind == _TokenStep.LINE_END and i < end and codepoints[i] != ord("\n"))
+    )
+
+
 def _match_token_steps(
     steps: List[_TokenStep], start_step: Int, stop_step: Int,
     codepoints: List[Int], boundaries: List[UInt8],
@@ -1385,7 +1476,6 @@ def _match_token_steps(
         if step.kind == _TokenStep.REPEAT:
             _repeat_matches(step, codepoints, suffix, current, reachable)
         else:
-            var word_mode = _PATTERN_ASCII if step.ascii_only else _PATTERN_UNICODE
             for i in range(end + 1):
                 var choices = suffix[i]
                 if step.kind == _TokenStep.CAPTURE_START:
@@ -1399,22 +1489,280 @@ def _match_token_steps(
                         choices.first.capture_end = i
                     if choices.nonempty.end >= 0 and choices.nonempty.capture_end < 0:
                         choices.nonempty.capture_end = i
-                elif (
-                    (step.kind == _TokenStep.BOUNDARY and (boundaries[i] & word_mode) == 0)
-                    or (step.kind == _TokenStep.NON_BOUNDARY and (boundaries[i] & word_mode) != 0)
-                    or (step.kind == _TokenStep.DOCUMENT_START and i != 0)
-                    or (step.kind == _TokenStep.DOCUMENT_END and i != end)
-                    or (step.kind == _TokenStep.END_OR_FINAL_NEWLINE and i < end_anchor_start)
-                    or (step.kind == _TokenStep.LINE_START and i > 0 and codepoints[i - 1] != ord("\n"))
-                    or (step.kind == _TokenStep.LINE_END and i < end and codepoints[i] != ord("\n"))
-                ):
+                elif not _token_position_matches(step, i, codepoints, boundaries, end_anchor_start):
                     choices = _TokenChoices()
                 current[i] = choices
         swap(suffix, current)
 
 
+# The suffix matcher can combine independently computed captures with a tail.
+# A backreference instead makes the tail depend on the path taken so far.
+# Compile those patterns to forward instructions with explicit choice points.
+struct _TokenInstruction(ImplicitlyCopyable):
+    comptime SPLIT = -1
+    comptime REPEAT = -2
+    comptime ITERATION_END = -3
+    comptime POSSESSIVE = -4
+
+    var kind: Int
+    var next: Int
+    var step_index: Int
+    var body: Int
+
+    def __init__(out self, kind: Int, next: Int, step_index: Int = -1, body: Int = -1):
+        self.kind = kind
+        self.next = next
+        self.step_index = step_index
+        self.body = body
+
+
+def _emit_token_instruction(
+    mut program: List[_TokenInstruction], instruction: _TokenInstruction,
+) -> Int:
+    var index = len(program)
+    program.append(instruction)
+    return index
+
+
+def _compile_forward_tokens(
+    steps: List[_TokenStep], start_step: Int, stop_step: Int, next: Int,
+    mut program: List[_TokenInstruction],
+) -> Int:
+    var entry = next
+    var k = stop_step
+    while k > start_step:
+        k -= 1
+        ref step = steps[k]
+        if step.kind == _TokenStep.ALTERNATIVES:
+            var tail = entry
+            ref offsets = step.branch_offsets
+            var last_branch = len(offsets) - 2
+            entry = _compile_forward_tokens(
+                steps, offsets[last_branch], offsets[last_branch + 1], tail, program,
+            )
+            for i in range(last_branch - 1, -1, -1):
+                var branch = _compile_forward_tokens(steps, offsets[i], offsets[i + 1], tail, program)
+                entry = _emit_token_instruction(
+                    program, _TokenInstruction(_TokenInstruction.SPLIT, branch, body=entry),
+                )
+            k = offsets[0]
+        elif step.kind in (
+            _TokenStep.ATOMIC_GROUP, _TokenStep.POSITIVE_LOOKAROUND, _TokenStep.NEGATIVE_LOOKAROUND,
+        ):
+            var group_start = step.branch_offsets[0]
+            var body = _compile_forward_tokens(steps, group_start, k, -1, program)
+            entry = _emit_token_instruction(program, _TokenInstruction(step.kind, entry, k, body))
+            k = group_start
+        elif step.kind in (
+            _TokenStep.REPEAT, _TokenStep.BACKREFERENCE,
+            _TokenStep.GROUP_REPEAT, _TokenStep.POSSESSIVE_GROUP,
+        ):
+            var group = step.kind in (_TokenStep.GROUP_REPEAT, _TokenStep.POSSESSIVE_GROUP)
+            var possessive = step.possessive or step.kind == _TokenStep.POSSESSIVE_GROUP
+            var group_start = step.branch_offsets[0] if group else k
+            if step.maximum > 0:
+                if step.minimum == 1 and step.maximum == 1 and not possessive:
+                    entry = _emit_token_instruction(program, _TokenInstruction(step.kind, entry, k))
+                else:
+                    var opcode = _TokenInstruction.POSSESSIVE if possessive else _TokenInstruction.REPEAT
+                    var loop = _emit_token_instruction(program, _TokenInstruction(opcode, entry, k))
+                    var body_tail = -1 if possessive else _emit_token_instruction(
+                        program, _TokenInstruction(_TokenInstruction.ITERATION_END, loop),
+                    )
+                    var body = (
+                        _compile_forward_tokens(steps, group_start, k, body_tail, program)
+                        if group else _emit_token_instruction(
+                            program, _TokenInstruction(step.kind, body_tail, k),
+                        )
+                    )
+                    program[loop].body = body
+                    entry = loop
+            k = group_start
+        else:
+            entry = _emit_token_instruction(program, _TokenInstruction(step.kind, entry, k))
+    return entry
+
+
+@fieldwise_init
+struct _TokenRepeatFrame(ImplicitlyCopyable):
+    var parent: Int
+    var count: Int
+    var before: _TokenMatch
+    var choices_before: Int
+
+
+@fieldwise_init
+struct _TokenChoicePoint(ImplicitlyCopyable):
+    var pc: Int
+    var match_result: _TokenMatch
+    var frame: Int
+    var frame_count: Int
+
+
+def _regex_simple_lower(cp: Int, ascii_only: Bool) -> Int:
+    if cp < 128:
+        return cp + 32 if ord("A") <= cp <= ord("Z") else cp
+    if ascii_only:
+        return cp
+    if cp == 0x0130:
+        # This is the only lowercase expansion in the preprocessing table's
+        # Unicode version. Backreferences need its single-code-point mapping.
+        return ord("i")
+    var index = _find_pair(LOWERCASE_PAIRS, cp)
+    var table = LOWERCASE_PAIRS.as_bytes()
+    if index >= 0 and _read_codepoint(table, 2 * index) == cp:
+        return _read_codepoint(table, 2 * index + 1)
+    return cp
+
+
+def _backreference_end(step: _TokenStep, codepoints: List[Int], state: _TokenMatch) -> Int:
+    var width = state.capture_end - state.capture_start
+    if state.capture_start < 0 or width < 0 or width > len(codepoints) - state.end:
+        return -1
+    for i in range(width):
+        var captured = codepoints[state.capture_start + i]
+        var candidate = codepoints[state.end + i]
+        if captured == candidate:
+            continue
+        if not step.ignore_case or (
+            _regex_simple_lower(captured, step.ascii_only)
+            != _regex_simple_lower(candidate, step.ascii_only)
+        ):
+            return -1
+    return state.end + width
+
+
+def _run_forward_tokens(
+    steps: List[_TokenStep], program: List[_TokenInstruction], entry: Int,
+    codepoints: List[Int], boundaries: List[UInt8], initial: _TokenMatch,
+    *, reject_end: Int = -1,
+) -> _TokenMatch:
+    var choices = List[_TokenChoicePoint]()
+    # Choices share immutable parent frames. A saved length lets backtracking
+    # release the frames allocated while exploring a failed choice.
+    var frames = List[_TokenRepeatFrame]()
+    var frame = -1
+    var state = initial
+    var pc = entry
+    var count = 0
+    var stalled = False
+    var end = len(codepoints)
+    var end_anchor_start = end - Int(end > 0 and codepoints[end - 1] == ord("\n"))
+    while True:
+        if pc < 0:
+            if state.end != reject_end:
+                return state
+        else:
+            var instruction = program[pc]
+            var kind = instruction.kind
+            pc = instruction.next
+            if kind == _TokenInstruction.SPLIT:
+                choices.append(_TokenChoicePoint(instruction.body, state, frame, len(frames)))
+                continue
+            if kind == _TokenInstruction.ITERATION_END:
+                var iteration = frames[frame]
+                count = iteration.count + 1
+                var minimum = steps[program[pc].step_index].minimum
+                stalled = iteration.count >= minimum and state.end == iteration.before.end
+                if len(choices) == iteration.choices_before:
+                    # No pending choice can return to this iteration's frames.
+                    while len(frames) > frame:
+                        _ = frames.pop()
+                    if count < minimum and state == iteration.before:
+                        # The remaining required passes will leave the same state.
+                        count = minimum
+                frame = iteration.parent
+                continue
+
+            ref step = steps[instruction.step_index]
+            if kind == _TokenInstruction.REPEAT:
+                if not stalled and count < step.maximum:
+                    var optional = count >= step.minimum
+                    if optional and not step.lazy:
+                        choices.append(_TokenChoicePoint(pc, state, frame, len(frames)))
+                    var body_frame = len(frames)
+                    # A lazy stop choice is attempted before entering the body.
+                    frames.append(_TokenRepeatFrame(
+                        frame, count, state, len(choices),
+                    ))
+                    if optional and step.lazy:
+                        choices.append(_TokenChoicePoint(
+                            instruction.body, state, body_frame, len(frames),
+                        ))
+                    else:
+                        frame = body_frame
+                        pc = instruction.body
+                count = 0
+                stalled = False
+                continue
+            if kind == _TokenInstruction.POSSESSIVE:
+                var repeats = 0
+                while repeats < step.maximum:
+                    var result = _run_forward_tokens(
+                        steps, program, instruction.body, codepoints, boundaries, state,
+                    )
+                    if result.end < 0:
+                        break
+                    var optional = repeats >= step.minimum
+                    repeats += 1
+                    if result == state and not optional:
+                        repeats = step.minimum
+                    var advanced = result.end != state.end
+                    state = result
+                    if optional and not advanced:
+                        break
+                if repeats >= step.minimum:
+                    continue
+            elif kind in (
+                _TokenStep.POSITIVE_LOOKAROUND, _TokenStep.NEGATIVE_LOOKAROUND, _TokenStep.ATOMIC_GROUP,
+            ):
+                var probe = state
+                probe.end -= step.lookbehind_width
+                var result = _TokenMatch()
+                if probe.end >= 0:
+                    result = _run_forward_tokens(
+                        steps, program, instruction.body, codepoints, boundaries, probe,
+                    )
+                if kind == _TokenStep.NEGATIVE_LOOKAROUND:
+                    if result.end < 0:
+                        continue
+                elif result.end >= 0:
+                    if kind == _TokenStep.POSITIVE_LOOKAROUND:
+                        result.end = state.end
+                    state = result
+                    continue
+            elif kind == _TokenStep.CAPTURE_START:
+                state.capture_start = state.end
+                state.capture_end = -1
+                continue
+            elif kind == _TokenStep.CAPTURE_END:
+                state.capture_end = state.end
+                continue
+            elif kind == _TokenStep.BACKREFERENCE:
+                var stop = _backreference_end(step, codepoints, state)
+                if stop >= 0:
+                    state.end = stop
+                    continue
+            elif kind == _TokenStep.REPEAT:
+                if state.end < end and step.characters.contains(codepoints[state.end], step.ascii_only):
+                    state.end += 1
+                    continue
+            elif _token_position_matches(step, state.end, codepoints, boundaries, end_anchor_start):
+                continue
+
+        if not choices:
+            return _TokenMatch()
+        var choice = choices.pop()
+        pc = choice.pc
+        state = choice.match_result
+        frame = choice.frame
+        while len(frames) > choice.frame_count:
+            _ = frames.pop()
+
+
 def _match_token_pattern(
     document: String, steps: List[_TokenStep], has_capture: Bool,
+    forward: List[_TokenInstruction], entry: Int,
 ) -> List[String]:
     var codepoints = List[Int]()
     var offsets: List[Int] = [0]
@@ -1435,17 +1783,26 @@ def _match_token_pattern(
     boundaries.append(previous_word)
 
     var end = len(codepoints)
-    var suffix = _empty_matches(end)
-    var current = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
-    var reachable = List[Int](length=end + 1, fill=-1)
-    _match_token_steps(steps, 0, len(steps), codepoints, boundaries, suffix, current, reachable)
+    var suffix = List[_TokenChoices]()
+    if not forward:
+        suffix = _empty_matches(end)
+        var current = List[_TokenChoices](length=end + 1, fill=_TokenChoices())
+        var reachable = List[Int](length=end + 1, fill=-1)
+        _match_token_steps(steps, 0, len(steps), codepoints, boundaries, suffix, current, reachable)
 
     var tokens = List[String]()
     var start = 0
     var after_empty = False
     while start <= end:
-        var choices = suffix[start]
-        var result = choices.nonempty if after_empty else choices.first
+        var result: _TokenMatch
+        if forward:
+            result = _run_forward_tokens(
+                steps, forward, entry, codepoints, boundaries, _TokenMatch(start),
+                reject_end=start if after_empty else -1,
+            )
+        else:
+            var choices = suffix[start]
+            result = choices.nonempty if after_empty else choices.first
         if result.end < 0:
             start += 1
             after_empty = False
@@ -1465,11 +1822,15 @@ struct DocumentTokenizer(Copyable, Movable):
     var callback: Optional[TextTokenizer]
     var _steps: Optional[List[_TokenStep]]
     var _has_capture: Bool
+    var _forward: List[_TokenInstruction]
+    var _forward_entry: Int
 
     def __init__(out self, callback: Optional[TextTokenizer]):
         self.callback = callback
         self._steps = None
         self._has_capture = False
+        self._forward = []
+        self._forward_entry = -1
 
     def __init__(out self, pattern: String) raises:
         self = Self(None)
@@ -1494,16 +1855,20 @@ struct DocumentTokenizer(Copyable, Movable):
         if (flags & _PATTERN_CHARACTER_MODES) == _PATTERN_CHARACTER_MODES:
             raise Error("ValueError: token_pattern flags 'a' and 'u' are incompatible")
         var steps = List[_TokenStep]()
-        _ = _parse_token_group(
-            pattern, start, steps, self._has_capture, flags, require_close=False,
-        )
+        var capture = _TokenCapture()
+        _ = _parse_token_group(pattern, start, steps, capture, flags, require_close=False)
+        self._has_capture = capture.declared
+        if capture.referenced:
+            self._forward_entry = _compile_forward_tokens(steps, 0, len(steps), -1, self._forward)
         self._steps = steps^
 
     def __call__(self, document: String) raises -> List[String]:
         if self.callback:
             return self.callback.value()(document)
         if self._steps:
-            return _match_token_pattern(document, self._steps.value(), self._has_capture)
+            return _match_token_pattern(
+                document, self._steps.value(), self._has_capture, self._forward, self._forward_entry,
+            )
         return _default_word_tokens(document)
 
 

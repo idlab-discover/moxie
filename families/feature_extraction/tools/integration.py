@@ -72,6 +72,7 @@ def main():
                 run(sys.executable, project / 'tests/count_parity.py')
                 run(sys.executable, project / 'tests/vectorizer_parity.py')
                 run(sys.executable, project / 'tests/named_capture_parity.py')
+                run(sys.executable, project / 'tests/backreference_parity.py')
     elif action == 'start':
         for project, name in [(ROOT, 'plumbing'), (ROOT / 'algorithms/dict_hash', 'cities'),
                               (ROOT / 'algorithms/image', 'patches')]:

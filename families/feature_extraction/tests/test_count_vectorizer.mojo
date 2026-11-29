@@ -161,8 +161,8 @@ def test_accent_preprocessing() raises:
 
 def test_validation_and_decode() raises:
     var docs: List[String] = ["one two", "one three"]
-    var model = CountVectorizer(token_pattern="(a)\\1")
-    with assert_raises(contains="unsupported word token_pattern"):
+    var model = CountVectorizer(token_pattern="(a)\\2")
+    with assert_raises(contains="invalid group reference"):
         _ = model.fit(docs)
     _ = model.set_params(CountVectorizerParams(min_df=2, max_df=Float64(0.5)))
     with assert_raises(contains="max_df corresponds"):
@@ -594,7 +594,7 @@ def test_literal_pattern_escapes() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
     with assert_raises(contains="Unicode escape out of range"):
         _ = CountVectorizer(token_pattern="\\U00110000").build_tokenizer()
-    for pattern in ["a\\", "(a)\\1", "[\\8]"]:
+    for pattern in ["a\\", "[\\8]"]:
         with assert_raises(contains="unsupported word token_pattern escape"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
     var named = CountVectorizer(
@@ -603,6 +603,26 @@ def test_literal_pattern_escapes() raises:
     _ = named.fit(docs)
     assert_equal(named.get_feature_names_out(), ["éé", "êé", "ë"])
     assert_equal(clone(named).build_tokenizer()(docs[0]), ["éé", "ë", "êé"])
+
+
+def test_token_backreference_snapshot_and_refit() raises:
+    var model = CountVectorizer(token_pattern="([a-z]+):\\1")
+    var docs: List[String] = ["tea:tea coffee:COFFEE tea:milk", "cocoa:cocoa"]
+    var tokenizer = model.build_tokenizer()
+    _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["cocoa", "coffee", "tea"])
+    var params = model.get_params()
+    params.token_pattern = String("(?P<word>[a-z]+):(?P=missing)")
+    _ = model.set_params(params)
+    with assert_raises(contains="unknown group name"):
+        _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["cocoa", "coffee", "tea"])
+    assert_equal(tokenizer(docs[0]), ["tea"])
+    params.token_pattern = String("(?P<word>[a-z]+):(?P=word) coffee")
+    _ = model.set_params(params)
+    _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["tea"])
+    assert_equal(clone(model).build_tokenizer()(docs[0]), ["tea"])
 
 
 def test_bracket_class_snapshots_and_validation() raises:
@@ -756,6 +776,7 @@ def main() raises:
     test_wildcard_and_line_modes()
     test_literal_pattern_punctuation()
     test_literal_pattern_escapes()
+    test_token_backreference_snapshot_and_refit()
     test_byte_documents()
     test_utf8_signature()
     test_lexical_ties()

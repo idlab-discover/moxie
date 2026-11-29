@@ -49,6 +49,44 @@ parameters are available as `transformer_name`, `estimator_name`, `transformer`,
 and `estimator`. Assigning a same-type child replaces that instance, preserving
 its state; changing a static type requires constructing a new pipeline.
 
+## Passthrough steps
+
+Use `Passthrough[Input]()` in place of sklearn's `"passthrough"` or `None`.
+Its static type identifies the data representation. For example, a Float64
+pipeline can skip preprocessing or end with a transform-only identity:
+
+```mojo
+from moxie.dummy import DummyRegressor
+from moxie.pipeline import Passthrough, make_pipeline
+from moxie.preprocessing import StandardScaler
+from numojo import NDArray
+
+comptime Identity = Passthrough[NDArray[DType.float64]]
+var predictor = make_pipeline(Identity(), DummyRegressor())
+var transformer = make_pipeline(StandardScaler(), Identity())
+```
+
+The step has no learned state. A terminal passthrough delegates the fitted
+query to the prefix. An all-passthrough pipeline is always fitted. The step
+returns a copy when called with borrowed data, so dense identity outputs can
+be mutated independently of their inputs. When a terminal passthrough receives
+an owned prefix result from `transform` or `fit_transform`, the pipeline
+returns that result directly. The optional target type defaults to the input
+type. Set `Passthrough[Input, Target]()` at the tail to retain a prefix's
+different optional target type.
+
+Passthrough keeps its position in step access and slicing. Feature-name lookup
+forwards names across passthrough steps. A pipeline made entirely of passthrough
+steps needs explicit input names because the typed method returns a
+`List[String]`. sklearn returns `None` if those names are omitted.
+`n_features_in_()` raises if the first step is passthrough, as in sklearn.
+
+The [passthrough parity check](../../tests/pipeline/passthrough_parity.py)
+compares dense Float32 and Float64 predictions, transforms, inverse transforms,
+refits, and feature names exactly against the pinned scikit-learn checkout.
+
+## Step access
+
 `len(pipe)` counts the two immediate steps, including in a nested pipeline.
 Use `pipe.step[0]()` or `pipe.step[-2]()` for the prefix and
 `pipe.step[1]()` or `pipe.step[-1]()` for the final estimator. The index
@@ -101,7 +139,8 @@ uses two typed arguments instead of Python's list of `(name, estimator)` pairs.
 
 Normal fit uses the stored instances directly, corresponding to `memory=None`.
 Repeated and failed fits preserve each child's own reset rules. The pipeline's
-fitted query delegates to its final estimator. A failed prefix refit can therefore
+fitted query delegates to its final estimator, with the passthrough handling
+described above. A failed prefix refit can therefore
 leave that query true while prediction fails in the prefix, as in the reference.
 Clone delegates to each child hook, including any documented frozen-estimator
 exception. The pipeline does not cache a separate fitted flag.
@@ -685,7 +724,6 @@ typed step access, a typed `named_steps()` view, read-only slicing, length,
 cloning and the two factories. The following sklearn Pipeline
 API is **deferred** (absent from the typed API, so use fails at compile time):
 
-- `passthrough`/`None` steps;
 - constructor options `memory`, `verbose` and `transform_input`;
 - arbitrary fit parameters beyond terminal sample weights, metadata routing
   beyond prefix fit weights and terminal score weights, callbacks,

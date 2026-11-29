@@ -11,7 +11,8 @@ from moxie.base import (
 from moxie.model_selection._base import CrossValidator, SearchEstimator
 from moxie.model_selection._evaluation import EstimatorScore, ParameterAdapter, TypedScorer, _NamedScorer
 from moxie.model_selection._validation import (
-    DefaultCVAdapter, DenseUnsupervisedAdapter, RoutedScoringAdapter, _NativePredictionAdapter,
+    DefaultCVAdapter, DenseUnsupervisedAdapter, PredictionAdapter, RoutedScoringAdapter,
+    _NativePredictionAdapter,
     _RoutedMultimetricScoringAdapter, _TargetlessCallableScorer, _TargetlessScorerFunction,
     _collect_splits, _cross_validate, _resolve_cv_scorers, _scatter_prediction,
     _splitter_folds,
@@ -558,6 +559,8 @@ struct SearchParams[A: SearchAdapter, S: Copyable & Deinitable, R: SearchRefitPo
 
 
 struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable](Movable, Copyable where conforms_to(A.Scorer.Estimator, Copyable)):
+    comptime E = Self.A.Scorer.Estimator
+    comptime Prediction where conforms_to(Self.E, Predictor) = Self.E.Prediction
     comptime SplitTarget = Self.CV.Target if conforms_to(Self.CV, CrossValidator) else NoneType
     comptime Groups = Self.CV.Groups if conforms_to(Self.CV, CrossValidator) else NoneType
 
@@ -608,6 +611,22 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
 
     def check_refit(self) raises:
         require_refit(self.options.refit.enabled(), Bool(self.best_estimator))
+
+    def predict(
+        self, X: Self.A.Scorer.Input,
+    ) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
+        self.check_refit()
+        ref estimator = self.best_estimator.value()
+        comptime if Self.A.Scorer.Input != Self.E.Input and conforms_to(Self.A, PredictionAdapter):
+            comptime assert Self.E.Prediction == NDArray[Self.A.PredictionDType], (
+                "adapter prediction must match the estimator's prediction type"
+            )
+            return rebind_var[Self.E.Prediction](self.options.adapter.predict(estimator, X))
+        else:
+            comptime assert Self.A.Scorer.Input == Self.E.Input, (
+                "search prediction requires matching input types or a PredictionAdapter"
+            )
+            return estimator.predict(rebind[Self.E.Input](X))
 
     def check_refit_attribute(self, name: String) raises:
         if not self.best_estimator:
@@ -1226,9 +1245,7 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         raise Error("ValueError: unknown metric name")
 
     def predict(self, X: Self.Input) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
-        self._core.check_refit()
-        comptime assert Self.Input == Self.E.Input
-        return self._core.best_estimator.value().predict(rebind[Self.E.Input](X))
+        return self._core.predict(X)
 
     def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityPredictor):
         return self._core.has_predict_proba()
@@ -1678,9 +1695,7 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         raise Error("ValueError: unknown metric name")
 
     def predict(self, X: Self.Input) raises -> Self.Prediction where conforms_to(Self.E, Predictor):
-        self._core.check_refit()
-        comptime assert Self.Input == Self.E.Input
-        return self._core.best_estimator.value().predict(rebind[Self.E.Input](X))
+        return self._core.predict(X)
 
     def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityPredictor):
         return self._core.has_predict_proba()

@@ -159,6 +159,12 @@ Use `None` or an explicit empty record when unused. The inherited adapter slices
 sample-aligned weights and preserves unsliced options. Pairwise inputs require
 a pairwise-aware adapter. These responsibilities are not inferred dynamically.
 
+After refit, `predict(X)` accepts the search adapter's input type. If it
+matches the estimator's input type, the search calls the estimator directly.
+For a different input type, the adapter can implement `PredictionAdapter`
+from the validation module. Its NDArray result type must match the
+estimator's `Prediction` type, including dtype.
+
 Adapters that also implement `RoutedScoringAdapter` support single-scorer
 `fit(X, y, metadata=...)` on both searches. This typed dictionary serves the
 same role as fit keywords in scikit-learn's metadata routing. The adapter

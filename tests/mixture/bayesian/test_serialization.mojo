@@ -359,7 +359,53 @@ def invalid_stick_breaking_concentrations() raises:
     replace_array(wrong, "weight_concentration_b", [2], [first_b, last_b * 32])
     with assert_raises(contains="second concentrations increase"):
         _ = Schema.decode(loads(dumps(wrong)))
+
+    model = load_model[Schema](path)
+    # Scale the first stick while keeping both concentrations positive and
+    # the second array decreasing. The posterior tail counts now disagree.
+    model.weight_concentration_[0].unsafe_set(0, first_a * 2)
+    model.weight_concentration_[1].unsafe_set(0, first_b * 2)
+    with assert_raises(contains="stick-breaking tail counts disagree"):
+        save_model[Schema](model, path)
+    wrong = original.copy()
+    replace_array(wrong, "weight_concentration_a", [2], [first_a * 2, last_a])
+    replace_array(wrong, "weight_concentration_b", [2], [first_b * 2, last_b])
+    with assert_raises(contains="stick-breaking tail counts disagree"):
+        _ = Schema.decode(loads(dumps(wrong)))
     assert_equal(dumps(Schema.encode(load_model[Schema](path))), dumps(original))
+
+
+def zero_iteration_warm_start_concentrations[dtype: DType]() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[dtype]
+    var x = data[dtype]()
+    var model = BayesianGaussianMixture[dtype](
+        n_components=3, covariance_type="diag", weight_concentration_prior=0.5,
+        max_iter=1, random_state=7, warm_start=True,
+    )
+    _ = model.fit(x)
+    var first = model.weight_concentration_[0].copy()
+    var second = model.weight_concentration_[1].copy()
+    _ = model.set_params(weight_concentration_prior=1e10, max_iter=0)
+    _ = model.fit(x)
+    var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+    assert_equal(restored.n_iter_, 0)
+    assert_equal(restored.weight_concentration_prior_, 1e10)
+    same_array(restored.weight_concentration_[0], first)
+    same_array(restored.weight_concentration_[1], second)
+
+    # Now update the posterior. In Float32, the large prior hides the change
+    # between adjacent second concentrations when they round to storage.
+    _ = model.set_params(max_iter=1)
+    _ = model.fit(x)
+    comptime if dtype == DType.float32:
+        assert_true(model.weight_concentration_[0].unsafe_get(1) > 1)
+        assert_equal(
+            model.weight_concentration_[1].unsafe_get(0),
+            model.weight_concentration_[1].unsafe_get(1),
+        )
+    restored = Schema.decode(loads(dumps(Schema.encode(model))))
+    same_array(restored.weight_concentration_[0], model.weight_concentration_[0])
+    same_array(restored.weight_concentration_[1], model.weight_concentration_[1])
 
 
 def main() raises:
@@ -370,4 +416,6 @@ def main() raises:
     invalid_archives()
     matrix_covariance_priors()
     invalid_stick_breaking_concentrations()
+    zero_iteration_warm_start_concentrations[DType.float32]()
+    zero_iteration_warm_start_concentrations[DType.float64]()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

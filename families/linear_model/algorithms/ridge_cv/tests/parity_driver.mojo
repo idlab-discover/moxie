@@ -2,7 +2,7 @@ from numojo import NDArray, Shape, zeros
 from moxie.linear_model import ClassWeight, LinearCV, RidgeCV, RidgeClassifierCV
 from moxie.linear_model._ridge import ScalarOrVector, alpha_values
 from moxie.model_selection._split import KFold, TimeSeriesSplit
-from callable_scorer import ValidationScorer
+from callable_scorer import ClassifierValidationScorer, ValidationScorer
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
 
@@ -89,10 +89,13 @@ def run_classifier[dtype: DType](case_data: Fixture) raises:
     var scoring = Optional[String](None)
     if case_data.has("scoring"):
         scoring = case_data.text("scoring")
-    var model = RidgeClassifierCV[dtype](
+    var scorer = Optional[ClassifierValidationScorer](None)
+    if case_data.has("callable"):
+        scorer = ClassifierValidationScorer(0.5, False)
+    var model = RidgeClassifierCV[dtype, DType.int64, ClassifierValidationScorer](
         ScalarOrVector(alphas^), fit_intercept=case_data.flag("intercept"),
         class_weight=class_weight^, store_cv_results=case_data.flag("store"),
-        cv=read_cv(case_data, x.shape[0]), scoring=scoring^,
+        cv=read_cv(case_data, x.shape[0]), scoring=scoring^, scorer=scorer^,
     )
     if case_data.has("scalar_weight"):
         _ = model.fit(x, y, sample_weight=case_data.number("scalar_weight"))

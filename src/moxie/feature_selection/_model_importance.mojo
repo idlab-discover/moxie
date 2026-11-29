@@ -5,7 +5,7 @@ from std.iter import downcast
 from std.math import isfinite, isnan, inf, floor, sqrt
 from moxie.base import (
     BaseEstimator, ClassifierClasses, ClassifierMixin, DecisionFunction,
-    FeatureImportancesProvider, LogProbabilityPredictor, Predictor,
+    FeatureImportancesProvider, LogProbabilityPredictor, NumericClassifierClasses, Predictor,
     ProbabilityAvailability, ProbabilityPredictor, RegressorMixin, SupervisedEstimator, SupervisedScorer,
     WeightedSupervisedEstimator,
 )
@@ -61,6 +61,7 @@ struct DenseFeatureImportance[
     Predictor where conforms_to(E, Predictor),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
     ClassifierClasses where conforms_to(E, ClassifierClasses),
+    NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
     SelectionClassLabels where conforms_to(E, ClassifierClasses),
     RegressorMixin where conforms_to(E, RegressorMixin),
     ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
@@ -84,6 +85,9 @@ struct DenseFeatureImportance[
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime Classes where conforms_to(Self.E, ClassifierClasses) = Self.Target
+    comptime ClassLabelDType where conforms_to(
+        Self.E, NumericClassifierClasses
+    ) = Self.E.ClassLabelDType
     comptime _Float64Vector = nm.NDArray[DType.float64]
     comptime selection_importance_dtype = (
         Self.coefficient_dtype if Self.coefficients else _provider_dtype[Self.E, Self.dtype]()

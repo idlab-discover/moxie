@@ -448,6 +448,33 @@ _ = selector.fit(X, y)  # Float32 features and a StringTarget
 var probabilities = selector.predict_proba(X)
 ```
 
+[`AdaBoostClassifier`](../../families/ensemble/docs/adaboost-classifier.md) and
+[`AdaBoostRegressor`](../../families/ensemble/docs/adaboost-regressor.md) use the
+same adapter with their default decision trees or a weak estimator that
+provides Float64 feature importances. The adapter reads the ensemble's
+stage-weighted importances. Keep the default finite-input validation.
+
+```mojo
+from moxie.ensemble import AdaBoostClassifier
+from moxie.feature_selection import DenseFeatureImportance, SelectFromModel
+
+comptime Boosting = AdaBoostClassifier[DType.float32, label_dtype=DType.int64]
+comptime Importance = DenseFeatureImportance[Boosting, DType.float32]
+var selector = SelectFromModel(Importance(Boosting(n_estimators=20, random_state=11)))
+_ = selector.fit(X, y)  # Float32 features and Int64 labels
+var selected = selector.transform(X)
+```
+
+AdaBoost regression uses Float64 targets and predictions. AdaBoost
+classification preserves the configured target type and class order, and
+recursive selectors forward probabilities, log probabilities, and decisions.
+When the wrapped classifier implements `NumericClassifierClasses`,
+`DenseFeatureImportance`, RFE, and RFECV expose its `ClassLabelDType` and
+ordered `get_classes()` through that same trait.
+If Mojo 1.0.0 fails to infer the type in a trait-constrained call, bind
+`RFE[Importance]` to a `comptime` alias, assert its conformance with
+`conforms_to`, and pass the alias as the explicit type argument.
+
 `DecisionTreeClassifierImportance` supports single-output classification.
 Its `feature_importances()` returns the selector's declared dtype.
 `selection_importances()` returns the owned Float64 vector used by
@@ -507,8 +534,8 @@ assembled root, run `python families/ensemble/tools/prepare_oracle.py`, then
 with the locked Mojo on PATH. Compare the outputs with
 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 families/ensemble/builds/oracle-env/bin/python tests/feature_selection/parity_forest_importance.py --compare-only`.
 Pass `--generic-only` to both runs to check `DenseFeatureImportance` with a
-decision-tree regressor, forests, and gradient boosting. Pass
-`--gradient-boosting-only` for the boosting compositions or
+decision-tree regressor, forests, gradient boosting, and AdaBoost. Pass
+`--gradient-boosting-only` for the gradient boosting compositions or
 `--gradient-boosting-classifier-only` for the six classifier compositions.
 They cover both feature dtypes, strided fit and score weights, prefit and
 fitted-copy ownership, and three-fold RFECV with two workers. Classifier
@@ -518,6 +545,11 @@ Boosting comparisons use absolute and relative tolerance `1e-12` for
 Float64 reduction-order rounding. Masks, ranks, shapes, and labels are exact.
 Forest comparisons use relative tolerance `2e-6` and absolute tolerance
 `2e-7` for reductions and the Float32 importance conversion.
+
+Pass `--adaboost-only` to both runs for the three selectors with a Float32
+AdaBoost classifier with Int64 labels and a Float64 AdaBoost regressor. The
+comparisons use the same Float64 tolerances as gradient boosting and check
+supports, learned class order, and RFECV fold outputs.
 
 A data-dependent limit implements `FeatureLimitPolicy.resolve[dtype](X)` and is
 passed as `max_features=YourPolicy()`. It is evaluated during fit and stored as

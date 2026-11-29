@@ -12,6 +12,7 @@ from moxie.base import (
 )
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from moxie.dummy import DummyClassifier
+from moxie.linear_model import LogisticRegression
 from moxie.metadata_routing import PartialFitMetadataRequestProvider
 from moxie.multiclass import BinaryAdapter, OneVsRestClassifier, StringTarget
 from moxie._naive_bayes_dense import ClassDomain
@@ -122,6 +123,41 @@ def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
     with assert_raises(contains="binary codes"):
         _ = model.fit(X, y)
     assert_equal(model.predict(X)[nm.Item(0)], -1)
+
+
+def check_logistic_int32_array() raises:
+    var X = nm.zeros[DType.float64](nm.Shape(4, 1))
+    for i in range(4):
+        X[nm.Item(i, 0)] = Float64(i) - 1.5
+    var storage = nm.full[DType.int64](nm.Shape(8), 99)
+    var y = storage.view_with_layout(nm.Shape(4), nm.NDArrayStrides(-2), 7)
+    y[nm.Item(0)] = 0
+    y[nm.Item(1)] = 0
+    y[nm.Item(2)] = 1
+    y[nm.Item(3)] = 1
+    var model = BinaryAdapter(LogisticRegression[DType.float64, DType.int32]())
+    with assert_raises(contains="NotFittedError"):
+        _ = model.get_classes()
+    var predictions = model.fit(X, y).predict(X)
+    assert_equal(predictions.shape, y.shape)
+    for i in range(y.size):
+        assert_equal(predictions[nm.Item(i)], y[nm.Item(i)])
+    check_class_codes(model, 0)
+    assert_equal(model.score(X, y), 1.0)
+
+    var fitted_copy = model.copy()
+    assert_false(clone(model).__sklearn_is_fitted__())
+    y[nm.Item(0)] = -1
+    with assert_raises(contains="binary codes"):
+        _ = model.fit(X, y)
+    check_class_codes(model, 0)
+    y[nm.Item(1)] = -1
+    assert_equal(model.fit(X, y).predict(X).item(0), -1)
+    var native_classes = model.estimator.get_classes()
+    assert_equal(native_classes.item(0), Int32(-1))
+    assert_equal(native_classes.item(1), Int32(1))
+    check_class_codes(model, -1)
+    check_class_codes(fitted_copy, 0)
 
 
 def check_lda() raises:
@@ -407,6 +443,7 @@ def main() raises:
     check_labels[Int32]()
     check_labels[Int64]()
     check_labels[String]()
+    check_logistic_int32_array()
     check_lda()
     check_qda[DType.float32]()
     check_qda[DType.float64]()

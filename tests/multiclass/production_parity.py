@@ -151,6 +151,8 @@ COMPONENTS = {
                     "RidgeClassifier[{dtype}](0.1, fit_intercept=False)"),
     "logistic": (lambda: LogisticRegression(tol=1e-10, max_iter=500),
                  "LogisticRegression[{dtype}](tol=1e-10, max_iter=500)"),
+    "logistic-int32-labels": (lambda: LogisticRegression(tol=1e-10, max_iter=500),
+                              "BinaryAdapter(LogisticRegression[{dtype}, DType.int32](tol=1e-10, max_iter=500))"),
     "tree": (lambda: DecisionTreeClassifier(random_state=0),
              "DecisionTreeClassifier[DType.int64](random_state=0)"),
     "tree-depth2": (lambda: DecisionTreeClassifier(max_depth=2, random_state=0),
@@ -200,6 +202,7 @@ COMPONENT_TYPE = {
     **GAUSSIAN_NB_TYPE,
     "ridge": "RidgeClassifier[{dtype}]", "ridge-noint": "RidgeClassifier[{dtype}]",
     "logistic": "LogisticRegression[{dtype}]",
+    "logistic-int32-labels": "BinaryAdapter[LogisticRegression[{dtype}, DType.int32]]",
     "tree": "DecisionTreeClassifier[DType.int64]",
     "tree-depth2": "DecisionTreeClassifier[DType.int64]",
     "linear-svc": "BinaryAdapter[LinearSVC[]]",
@@ -229,6 +232,7 @@ PAIRWISE_COMPONENTS = (*OVO_ONLY_COMPONENTS, "kernel-ridge-precomputed")
 OUTPUT_CODE_RESPONSE = {
     **{name: ("predict_proba", "response[Item(i, 1)]") for name in DISCRETE_NB},
     "logistic": ("decision_function", "Float64(response[Item(i)])"),
+    "logistic-int32-labels": ("decision_function", "Float64(response[Item(i)])"),
     "tree": ("predict_proba", "response[0][Item(i, 1)]"),
     "tree-depth2": ("predict_proba", "response[0][Item(i, 1)]"),
     **{name: ("predict_proba", "response[Item(i, 1)]") for name in GAUSSIAN_NB_COMPONENTS},
@@ -561,7 +565,7 @@ def emit(name: String, y: StringTarget) raises:
 
 
 def tolerance(c, key):
-    if c["component"] == "logistic":
+    if c["component"] in ("logistic", "logistic-int32-labels"):
         dtype = "logistic32" if c["dtype"] == "float32" else "logistic64"
         return TOLERANCE[f"{dtype}-proba" if key == "proba" else dtype]
     if c["component"] in KERNEL_RIDGE_COMPONENTS:
@@ -601,6 +605,7 @@ def main():
     groups = {
         "ridge-tree": ("ridge", "ridge-noint", "tree", "tree-depth2"),
         "logistic": ("logistic",),
+        "logistic-int32-labels": ("logistic-int32-labels",),
         "output-code-stream": ("logistic",),
         "tree": ("tree", "tree-depth2"),
         "linear-svc": ("linear-svc",),
@@ -627,11 +632,11 @@ def main():
             assert Path(inspect.getfile(tree_classes)).read_bytes() == (
                 REFERENCE / "sklearn/tree/_classes.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in ("logistic", "output-code-stream"):
+        if group in ("logistic", "logistic-int32-labels", "output-code-stream"):
             assert Path(inspect.getfile(LogisticRegression)).read_bytes() == (
                 REFERENCE / "sklearn/linear_model/_logistic.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"
-        if group in ("linear-svc", "output-code-stream", *GAUSSIAN_NB_COMPONENTS):
+        if group in ("linear-svc", "logistic-int32-labels", "output-code-stream", *GAUSSIAN_NB_COMPONENTS):
             assert Path(inspect.getfile(OutputCodeClassifier)).read_bytes() == (
                 REFERENCE / "sklearn/multiclass.py"
             ).read_bytes(), "install the pinned local scikit-learn checkout"

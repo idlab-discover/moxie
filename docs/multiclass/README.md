@@ -77,7 +77,8 @@ DType.float32](KernelRidge[DType.float32]())` with Float32 features.
 OutputCode requires a decision or probability method, as in sklearn.
 
 `tests/multiclass/production_parity.py` compares these production
-compositions against pinned sklearn. Pass `--group logistic`, `--group tree`,
+compositions against pinned sklearn. Pass `--group logistic`,
+`--group logistic-int32-labels`, `--group tree`,
 `--group svc`, `--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
 `--group gaussian-nb-string`, `--group gaussian-nb-float32-labels`,
 `--group gaussian-nb-float64-labels`,

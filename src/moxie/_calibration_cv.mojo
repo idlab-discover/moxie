@@ -484,6 +484,13 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
         """Route base-fit weights independently of the calibration weights."""
+        var routed = self._resolve_fit_metadata(metadata, y.size)
+        self._fit(X, y, routed[0], routed[1])
+        return self
+
+    def _resolve_fit_metadata(
+        self, metadata: Dict[String, Self.SampleWeight], sample_count: Int,
+    ) raises -> Tuple[Optional[Array], Optional[Array]]:
         var request_snapshot = self.get_estimator_fit_request()
         var estimator_key = String("sample_weight")
         if request_snapshot:
@@ -497,7 +504,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             estimator_weight = request_snapshot.value().route(metadata)
         if estimator_weight:
             ref weight = estimator_weight.value()
-            if weight.ndim != 1 or weight.size != y.size:
+            if weight.ndim != 1 or weight.size != sample_count:
                 raise Error("ValueError: inconsistent classifier sample weights")
             if not weight.is_c_contiguous():
                 estimator_weight = weight.contiguous()
@@ -508,8 +515,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
                 calibration_weight = weight.contiguous()
             else:
                 calibration_weight = weight.copy()
-        self._fit(X, y, calibration_weight, estimator_weight)
-        return self
+        return (calibration_weight^, estimator_weight^)
 
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
@@ -803,7 +809,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
-        self._fit(X, y, None)
+        self._fit(X, y, None, None)
         return self
 
     def fit[
@@ -813,26 +819,42 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
-        self._fit(X, y, sample_weight.contiguous())
+        var weight: Optional[Self.SampleWeight] = sample_weight.contiguous()
+        self._fit(X, y, weight, weight)
         return self
+
+    def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
+        """Return the current base adapter's independent fit request."""
+        return self._model.get_estimator_fit_request()
+
+    def fit(
+        mut self, X: Self.Input, y: Self.Target, *,
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        var routed = self._model._resolve_fit_metadata(metadata, y.rows())
+        self._fit(X, y, routed[0], routed[1])
+        return self
+
+    def fit(
+        mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        return self.fit(_widen_features(X), y, metadata=metadata)
 
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
-        var sample_weight: Optional[Self.SampleWeight],
+        calibration_weight: Optional[Self.SampleWeight],
+        estimator_weight: Optional[Self.SampleWeight],
     ) raises:
         if y.rank() != 1:
             raise Error("ValueError: expected one-dimensional string labels")
-        if sample_weight:
-            ref weight = sample_weight.value()
-            if weight.ndim == 1 and weight.size > 0 and not weight.is_c_contiguous():
-                sample_weight = weight.contiguous()
         var encoding = encode_column(y)
         var codes = encoding.index.inverse.astype[DType.float64]()
         var classes = StringTarget(encoding.classes)
         var candidate = self._model.__sklearn_clone__()
         # Fold clones only need the domain, not the row indices from full y.
         candidate.estimator._string_encoding = ArcPointer(encode_column(classes))
-        _ = candidate.fit(X, codes, sample_weight)
+        candidate._fit(X, codes, calibration_weight, estimator_weight)
         candidate.estimator._string_encoding = None
         self.n_features_in_ = candidate.n_features_in_
         self.classes_ = classes^
@@ -842,7 +864,11 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         mut self, X: nm.NDArray[DType.float32], y: Self.Target,
         var sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> ref[self] Self:
-        self._fit(_widen_features(X), y, sample_weight^)
+        if sample_weight:
+            ref weight = sample_weight.value()
+            if weight.ndim == 1 and weight.size > 0 and not weight.is_c_contiguous():
+                sample_weight = weight.contiguous()
+        self._fit(_widen_features(X), y, sample_weight, sample_weight)
         return self
 
     def get_classes(self) raises -> Self.Target:
@@ -976,7 +1002,7 @@ struct CalibratedNumericClassifierCV[
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self:
-        self._fit(X, y, None)
+        self._fit(X, y, None, None)
         return self
 
     def fit[
@@ -986,11 +1012,32 @@ struct CalibratedNumericClassifierCV[
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[sample_weight_origin] sample_weight: Self.SampleWeight,
     ) raises -> ref[self] Self:
-        self._fit(X, y, sample_weight.contiguous())
+        var weight: Optional[Self.SampleWeight] = sample_weight.contiguous()
+        self._fit(X, y, weight, weight)
         return self
 
+    def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
+        """Return the current base adapter's independent fit request."""
+        return self._model.get_estimator_fit_request()
+
+    def fit(
+        mut self, X: Self.Input, y: Self.Target, *,
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        var routed = self._model._resolve_fit_metadata(metadata, y.size)
+        self._fit(X, y, routed[0], routed[1])
+        return self
+
+    def fit(
+        mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        return self.fit(_widen_features(X), y, metadata=metadata)
+
     def _fit(
-        mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        mut self, X: Self.Input, y: Self.Target,
+        calibration_weight: Optional[Self.SampleWeight],
+        estimator_weight: Optional[Self.SampleWeight],
     ) raises:
         if y.ndim != 1 or y.size == 0:
             raise Error("ValueError: expected nonempty one-dimensional numeric labels")
@@ -1004,7 +1051,7 @@ struct CalibratedNumericClassifierCV[
             var fitted_classes = candidate.estimator.class_labels()
             if fitted_classes.size != encoding.classes.size:
                 raise Error("ValueError: calibration labels must match the frozen classifier's classes")
-        _ = candidate.fit(X, codes, sample_weight)
+        candidate._fit(X, codes, calibration_weight, estimator_weight)
         candidate.estimator._numeric_encoding = None
         self.n_features_in_ = candidate.n_features_in_
         self.classes_ = encoding.classes.copy()
@@ -1016,7 +1063,7 @@ struct CalibratedNumericClassifierCV[
     ) raises -> ref[self] Self:
         if sample_weight:
             sample_weight = sample_weight.value().contiguous()
-        self._fit(_widen_features(X), y, sample_weight)
+        self._fit(_widen_features(X), y, sample_weight, sample_weight)
         return self
 
     def get_classes(self) raises -> Self.Target:

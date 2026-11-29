@@ -128,6 +128,21 @@ mojo build -O1 --fp-mode=contract=off -I builds/deps \
 This runs GaussianNB behind StandardScaler. It checks that the score alias
 survives clone, refit, and fitted and unfitted archives for both label types.
 
+To compare independent base-fit and calibration weights for native labels:
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+  tests/naive_bayes/calibration/test_typed_fit_routing.mojo -o builds/nb-typed-fit-routing
+"${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
+  tests/naive_bayes/calibration/typed_fit_parity.py builds/nb-typed-fit-routing
+```
+
+The oracle checks class order, predictions, and positive-class probabilities
+within `4e-8` absolute error for sigmoid calibration. The contract uses
+adjacent Int64 labels above `2**53` and UTF-8 strings, Float64 and Float32
+features, and a reversed strided calibration-weight vector. It also checks
+that rejected metadata preserves the fitted model.
+
 The pre-migration family baseline failed at compilation against current Moxie
 traits, so no passing native or parity baseline is claimed. The implementations
 now return a mutable reference from `fit`, `partial_fit` and `set_params` and

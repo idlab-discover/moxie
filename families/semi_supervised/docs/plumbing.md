@@ -90,9 +90,11 @@ order. The adapter delegates fit, prediction and scoring to the classifier.
 The function reads the fitted estimator and returns its owned classes in
 target storage and probability-column order. It must be a non-capturing
 function so clones can retain the reader with the estimator configuration.
-The explicit-reader constructor requires the shared supervised-fit and
-probability traits. Scoring and score-weight routing follow the base's
-scoring and metadata request traits.
+The single-reader constructor uses the shared probability trait. The
+two-reader constructor accepts a base with the shared supervised-fit trait
+and a non-capturing reader returning its owned Float64 probability matrix.
+Prediction, scoring, and score-weight routing follow the base's
+prediction, scoring, and metadata request traits.
 The adapter borrows plain list targets directly. It wraps known labels in
 `Optional` for tagged targets and unwraps returned classes, rejecting missing
 labels. It materializes dense Int64 vectors for array targets and rank-one

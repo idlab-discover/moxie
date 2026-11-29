@@ -8,13 +8,17 @@ from moxie.base import (
     DecisionFunction,
     LogProbabilityPredictor,
     NumericClassifierClasses,
+    Predictor,
     ProbabilityPredictor,
     SupervisedEstimator,
     SupervisedScorer,
 )
 from moxie.metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
 from ._contracts import (
-    ScoringEstimatorAdapter, ScoreWeightEstimatorAdapter, score_weight_list,
+    ProbabilisticEstimatorAdapter,
+    ScoringEstimatorAdapter,
+    ScoreWeightEstimatorAdapter,
+    score_weight_list,
 )
 from ._self_training import (
     DecisionEstimatorAdapter,
@@ -40,17 +44,21 @@ def _label_list(values: NDArray[DType.int64]) raises -> List[Int]:
 
 
 comptime _ClassReader[E: SupervisedEstimator] = def(E) thin raises -> E.Target
+comptime _ProbabilityReader[E: SupervisedEstimator] = (
+    def(E, E.Input) thin raises -> NDArray[DType.float64]
+)
 
 
 struct ClassifierAdapter[
-    E: SupervisedEstimator & ProbabilityPredictor & Copyable & Deinitable,
+    E: SupervisedEstimator & Copyable & Deinitable,
     L: Copyable & Equatable & Deinitable = (
         String if E.Target == List[Optional[String]] else (
             String if E.Target == List[String] or E.Target == StringTarget else Int
         )
     ),
 ](
-    PredictingEstimatorAdapter,
+    ProbabilisticEstimatorAdapter,
+    PredictingEstimatorAdapter where conforms_to(E, Predictor),
     ScoringEstimatorAdapter where conforms_to(E, SupervisedScorer),
     ScoreWeightEstimatorAdapter where conforms_to(E, SupervisedScorer & FitScoreMetadataRequestProvider),
     LogProbabilityEstimatorAdapter where conforms_to(E, LogProbabilityPredictor),
@@ -107,14 +115,23 @@ struct ClassifierAdapter[
 
     var estimator: Self.E
     var _read_classes: _ClassReader[Self.E]
+    var _read_probabilities: _ProbabilityReader[Self.E]
 
     def __init__(
         out self, var estimator: Self.E
-    ) where conforms_to(Self.E, ClassifierClasses):
+    ) where conforms_to(Self.E, ClassifierClasses & ProbabilityPredictor):
         self = Self(estimator^, Self._ordered_classes)
 
     def __init__(
         out self, var estimator: Self.E, read_classes: _ClassReader[Self.E]
+    ) where conforms_to(Self.E, ProbabilityPredictor):
+        self = Self(estimator^, read_classes, Self._native_probabilities)
+
+    def __init__(
+        out self,
+        var estimator: Self.E,
+        read_classes: _ClassReader[Self.E],
+        read_probabilities: _ProbabilityReader[Self.E],
     ):
         comptime assert (
             Self.Input == NDArray[DType.float32] or Self.Input == NDArray[DType.float64]
@@ -131,6 +148,7 @@ struct ClassifierAdapter[
             ), "expected dense sample weights or List[Float64]"
         self.estimator = estimator^
         self._read_classes = read_classes
+        self._read_probabilities = read_probabilities
 
     @staticmethod
     def _ordered_classes(
@@ -139,7 +157,11 @@ struct ClassifierAdapter[
         return model.get_classes()
 
     def clone_unfitted(self) raises -> Self:
-        return Self(self.estimator.__sklearn_clone__(), self._read_classes)
+        return Self(
+            self.estimator.__sklearn_clone__(),
+            self._read_classes,
+            self._read_probabilities,
+        )
 
     @staticmethod
     def _converted_target(y: List[Self.Label]) raises -> Self._ConvertedTarget:
@@ -206,7 +228,9 @@ struct ClassifierAdapter[
             raise Error("NotFittedError: fit the base classifier first")
         return Self._labels(self._read_classes(self.estimator))
 
-    def predict(self, X: Self.Input) raises -> List[Self.Label]:
+    def predict(
+        self, X: Self.Input
+    ) raises -> List[Self.Label] where conforms_to(Self.E, Predictor):
         return Self._labels(self.estimator.predict(X))
 
     @staticmethod
@@ -226,7 +250,13 @@ struct ClassifierAdapter[
             return response.astype[DType.float64]()
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
-        return Self._response(self.estimator.predict_proba(X))
+        return self._read_probabilities(self.estimator, X)
+
+    @staticmethod
+    def _native_probabilities(
+        model: Self.E, X: Self.Input
+    ) raises -> NDArray[DType.float64] where conforms_to(Self.E, ProbabilityPredictor):
+        return Self._response(model.predict_proba(X))
 
     def predict_log_proba(
         self, X: Self.Input
@@ -276,7 +306,7 @@ struct ClassifierAdapter[
 
 
 comptime NumericClassifierAdapter[
-    E: SupervisedEstimator & ProbabilityPredictor & Copyable & Deinitable,
+    E: SupervisedEstimator & Copyable & Deinitable,
 ] = ClassifierAdapter[E, Int]
 
 

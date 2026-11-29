@@ -469,6 +469,16 @@ var model = SelfTrainingClassifier[type_of(base)](base^)
 _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
+For a native supervised base with probability inference and no `predict`
+method, pass both a class reader and a probability reader to
+`ClassifierAdapter(estimator, read_classes, read_probabilities)`. Both
+readers are non-capturing functions and survive configuration cloning. The
+second reader accepts the fitted base and a feature matrix and returns an
+owned Float64 probability matrix in the class reader's column order.
+Use `fit`, `get_classes`, and `predict_proba` directly on the self-training
+wrapper. The shared pipeline prediction interface requires the base to
+provide `predict`.
+
 The adapter infers `String` from a `List[String]` or `StringTarget` target. Use
 `List[Optional[String]]` to fit the self-training wrapper. `None` denotes an
 unlabeled row, so the string `"-1"` can be used as a class label.

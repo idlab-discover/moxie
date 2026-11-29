@@ -4,10 +4,65 @@ from moxie.base import clone
 from moxie.decomposition import PCA
 from moxie.decomposition._pca import ComponentCount
 from moxie.linear_model import LinearRegression
-from moxie.pipeline import make_pipeline
+from moxie.model_selection import DenseSupervisedAdapter, ErrorPolicy, GridSearchCV, cross_val_score
+from moxie.pipeline import Pipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, Shape
 from parity_io import Fixture, ResultLine, fixture_lines
+
+
+comptime PCR[dtype: DType] = Pipeline[
+    StandardScaler[dtype], Pipeline[PCA[dtype], LinearRegression[dtype]],
+]
+
+
+def apply_pcr_params[dtype: DType](mut model: PCR[dtype], params: Dict[String, Int]) raises:
+    for name in params.keys():
+        if name != "pca__n_components":
+            raise Error("ValueError: Invalid pipeline parameter " + name)
+        var config = model.get_flat_step_params[PCA[dtype]]("pca")
+        config.n_components = ComponentCount(params[name])
+        _ = model.set_flat_step_params[PCA[dtype]]("pca", config)
+
+
+def check_pcr_search[dtype: DType](
+    X: NDArray[dtype], y: NDArray[dtype], query: NDArray[dtype], mut result: ResultLine,
+) raises:
+    comptime Adapter = DenseSupervisedAdapter[PCR[dtype], NDArray[dtype], dtype, Int]
+    var model = make_pipeline(
+        StandardScaler[dtype](), PCA[dtype](2, svd_solver="full"), LinearRegression[dtype](),
+    )
+    var adapter = Adapter(apply_pcr_params[dtype])
+    var scores = cross_val_score[Adapter](model, X, y, adapter, error_score=ErrorPolicy(True, 0))
+    result.add("pcr_cv", scores)
+    var grid = Dict[String, List[Int]]()
+    grid["pca__n_components"] = [3, 1, 2]
+    var search = GridSearchCV[Adapter](model, grid, adapter, error_score=ErrorPolicy(True, 0))
+    _ = search.fit(X, y)
+    assert_false(model.__sklearn_is_fitted__())
+    assert_equal(model.get_flat_step_params[PCA[dtype]]("pca").n_components[Int], 2)
+
+    var results = search.cv_results_()
+    assert_equal(results.scores.test_scores.shape, Shape(3, 5, 1))
+    var fold_scores = results.scores.test_scores.reshape(Shape(3, 5))
+    for candidate in range(len(results.params)):
+        var count = results.params[candidate]["pca__n_components"]
+        result.integer(String("pcr_candidate_", candidate), count)
+        if count == 2:
+            for fold in range(scores.size):
+                assert_equal(fold_scores.item(candidate, fold), scores.item(fold))
+    result.add("pcr_grid_folds", fold_scores)
+    result.add("pcr_grid_means", results.mean_test_score)
+    result.add("pcr_grid_ranks", results.rank_test_score)
+    result.integer("pcr_grid_best_index", search.best_index_())
+    var rank = search.best_params_()["pca__n_components"]
+    result.integer("pcr_grid_best_rank", rank)
+    ref fitted_pca = search.best_estimator_().flat_steps().named_step[PCA[dtype]]("pca")
+    assert_equal(fitted_pca.n_components_, rank)
+    assert_equal(fitted_pca.n_samples_, X.shape[0])
+    var prediction: NDArray[dtype] = search.predict(query)
+    result.add("pcr_grid_predict", prediction)
+    result.scalar("pcr_grid_refit_score", search.score(X, y))
 
 
 def check[dtype: DType](fixture: Fixture) raises:
@@ -69,6 +124,7 @@ def check[dtype: DType](fixture: Fixture) raises:
 
     var prediction: NDArray[dtype] = pipe.predict(query)
     var result = ResultLine(fixture.id)
+    check_pcr_search(X, y, query, result)
     result.add("predict", prediction)
     result.add("refit_predict", fresh.predict(query))
     result.scalar("score", pipe.score(X, y))

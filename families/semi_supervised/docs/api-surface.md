@@ -322,9 +322,12 @@ Use it for pipelines ending in an integer-label `SelfTrainingClassifier`
 with the locked Mojo compiler, which can leave the generic label default
 unresolved in this composition.
 
-For classifiers with Float32 or Float64 target arrays, explicitly match the
-adapter's label type to the target dtype and pass `integer_sentinel=False`
-to specialize self-training on the locked compiler.
+Use `adapt_floating_classifier` when the classifier declares Float32 or
+Float64 labels through `NumericClassifierClasses`. It selects the label type
+from the classifier and supports plain lists and rank-one arrays as base
+targets. For other classifiers with floating-point targets, supply the label
+type explicitly to `ClassifierAdapter`.
+Pass `integer_sentinel=False` to specialize self-training on the locked compiler.
 Use `List[Optional[Float32]]` or `List[Optional[Float64]]` for fit and
 pipeline score. With `integer_sentinel=False`, only `None` marks an
 unlabeled row, so `-1` is available as a class label. Predictions and
@@ -333,14 +336,14 @@ classifier.
 
 ```mojo
 from moxie.calibration import CalibratedNumericClassifierCV
-from moxie.naive_bayes import GaussianNB, NumericDomain
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
-from moxie.semi_supervised import ClassifierAdapter, SelfTrainingClassifier
+from moxie.semi_supervised import SelfTrainingClassifier, adapt_floating_classifier
+from moxie.svm import SVC
 
-var base = GaussianNB[NumericDomain[DType.float32]]()
+var base = SVC[Float32](gamma=.5, random_state=42, tol=1e-8)
 var calibrated = CalibratedNumericClassifierCV[label_dtype=DType.float32](base^, cv=3)
-var adapter = ClassifierAdapter[type_of(calibrated), Float32](calibrated^)
+var adapter = adapt_floating_classifier(calibrated^)
 var model = SelfTrainingClassifier[type_of(adapter), integer_sentinel=False](adapter^)
 var pipeline = make_pipeline(StandardScaler(), model^)
 # X uses Float64 features and y is a List[Optional[Float32]].
@@ -513,12 +516,14 @@ these fixtures. The oracle executes pinned self-training and calibration
 sources and requires the installed SVC wrapper and packaged LIBSVM sources to
 match the same revision byte for byte.
 
-The multiclass calibrated GaussianNB pipeline checks Float32 and Float64 target
-arrays with Float64 features. Class order, predictions, pseudo-labels,
-iteration counts, termination, and scores match exactly, including explicit
-and aliased scoring with strided weights. The fixture uses
-order-preserving label codes for the reference's `-1` sentinel and checks
-probabilities within 3e-5 absolute to allow for sigmoid optimizer differences.
+The multiclass calibrated GaussianNB pipeline uses target arrays. The
+calibrated SVC pipeline uses target lists. Both check Float32 and Float64
+labels with Float64 features.
+Class order, predictions, pseudo-labels, iteration counts, termination, and
+scores match exactly, including explicit and aliased scoring with strided
+weights. The fixtures use order-preserving label codes for the reference's
+`-1` sentinel. Probabilities agree within 3e-5 absolute, allowing for differences
+in sigmoid optimization and, for SVC, LIBSVM kernel arithmetic.
 
 Direct SVC composition uses that same oracle. Binary and multiclass fixtures
 with Float32 and Float64 features check probabilities, log probabilities, and

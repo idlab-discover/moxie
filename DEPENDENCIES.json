@@ -3217,6 +3217,7 @@
             "GaussianNBAdapter": "moxie.semi_supervised._gaussian_adapter",
             "LogisticRegressionAdapter": "moxie.semi_supervised._logistic_adapter",
             "ClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
+            "adapt_floating_classifier": "moxie.semi_supervised._numeric_adapter",
             "NumericClassifierAdapter": "moxie.semi_supervised._numeric_adapter",
             "CalibratedClassifierAdapter": "moxie.semi_supervised._calibrated_adapter",
             "SVCAdapter": "moxie.semi_supervised._svc_adapter"

@@ -856,7 +856,7 @@ def calibrated_svc_cases(training, calibration, svc):
         yield name, '\n'.join(lines)
 
 
-def calibrated_numeric_pipeline_cases(training, calibration, nb):
+def calibrated_numeric_pipeline_cases(training, calibration, nb, *, svc=None):
     rng = np.random.default_rng(CALIBRATED_NUMERIC_SEED)
     centers = [[-3., -1.], [3., -1.], [0., 4.]]
     X = np.concatenate([rng.normal(center, .7, (10, 2)) for center in centers])
@@ -879,18 +879,24 @@ def calibrated_numeric_pipeline_cases(training, calibration, nb):
                 entries.append(f'Optional({entry})' if tagged else entry)
             return '[' + ', '.join(entries) + ']'
 
-        name = f'calibrated_numeric_pipeline_{dtype}'
-        model = training.SelfTrainingClassifier(
-            calibration.CalibratedClassifierCV(nb.GaussianNB(), cv=3))
+        if svc is None:
+            name = f'calibrated_numeric_pipeline_{dtype}'
+            estimator = nb.GaussianNB()
+            native = f'GaussianNB[NumericDomain[DType.{dtype}]]()'
+        else:
+            name = f'calibrated_numeric_list_pipeline_{dtype}'
+            estimator = svc(gamma=.5, random_state=42, tol=1e-8)
+            native = f'SVC[{scalar}](gamma=.5, random_state=42, tol=1e-8)'
+        model = training.SelfTrainingClassifier(calibration.CalibratedClassifierCV(estimator, cv=3))
         pipeline = make_pipeline(StandardScaler(), model)
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('Q', query)
         lines += array('weight_buffer', np.column_stack((np.full_like(weights, -99), weights)))
         lines += [
             f'    var weights = weight_buffer.view_with_layout(Shape({len(weights)}), NDArrayStrides(2), 1)',
-            f'    var classifier = GaussianNB[NumericDomain[DType.{dtype}]]()',
+            f'    var classifier = {native}',
             f'    var calibrated = CalibratedNumericClassifierCV[label_dtype=DType.{dtype}](classifier^, cv=3)',
             '    _ = calibrated.set_score_request(sample_weight="validation_weights")',
-            f'    var base = ClassifierAdapter[type_of(calibrated), {scalar}](calibrated^)',
+            '    var base = adapt_floating_classifier(calibrated^)',
             '    with assert_raises(contains="NotFittedError"):',
             '        _ = base.classes()',
             '    var model_native = SelfTrainingClassifier[type_of(base), integer_sentinel=False](base^)',
@@ -907,6 +913,7 @@ def calibrated_numeric_pipeline_cases(training, calibration, nb):
                 f'    _ = pipe.estimator.set_params(threshold={threshold})',
                 f'    _ = pipe.fit(X, y_{offset})',
                 f'    assert_equal(pipe.estimator.classes_, List[{scalar}]({labels(model.classes_, offset=offset)}))',
+                f'    assert_equal(pipe.get_classes(), List[Optional[{scalar}]]({labels(model.classes_, tagged=True, offset=offset)}))',
                 f'    assert_equal(pipe.estimator.transduction_, List[Optional[{scalar}]]({labels(model.transduction_, tagged=True, offset=offset)}))',
                 f'    assert_equal(pipe.estimator.labeled_iter_, {ints(model.labeled_iter_)})',
                 f'    assert_equal(pipe.estimator.n_iter_, {model.n_iter_})',
@@ -1187,6 +1194,7 @@ def main(named_inputs=False):
 from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
 from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter, ClassifierAdapter, NumericClassifierAdapter
+from moxie.semi_supervised import adapt_floating_classifier
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.compose import ColumnTable
 from moxie.calibration import CalibratedClassifierCV, adapt_classifier
@@ -1419,10 +1427,15 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['svc'] = len(cases)
-    for name, code in calibrated_numeric_pipeline_cases(training, calibration, nb):
-        source.append(code)
-        cases.append(name)
-    batches['calibrated_numeric_pipeline'] = len(cases)
+    calibrated_numeric_batches = {
+        'calibrated_numeric_pipeline': calibrated_numeric_pipeline_cases(training, calibration, nb),
+        'calibrated_numeric_list_pipeline': calibrated_numeric_pipeline_cases(training, calibration, nb, svc=svc),
+    }
+    for batch, fixtures in calibrated_numeric_batches.items():
+        for name, code in fixtures:
+            source.append(code)
+            cases.append(name)
+        batches[batch] = len(cases)
     name, code = text_self_training_pipeline_case(training, logistic)
     source.append(code)
     cases.append(name)
@@ -1446,16 +1459,18 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             imports = (
                 '\nfrom moxie.pipeline import make_pipeline\n'
                 'from moxie.preprocessing import StandardScaler\n'
-                if name in ('graph_routing', 'pipeline_base', 'graph_pipeline_base',
-                            'nested_self_training', 'self_training_routing',
-                            'dedicated_self_training_routing', 'calibrated_numeric_pipeline') else ''
+                if name in calibrated_numeric_batches or name in (
+                    'graph_routing', 'pipeline_base', 'graph_pipeline_base',
+                    'nested_self_training', 'self_training_routing', 'dedicated_self_training_routing',
+                ) else ''
             )
             if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'
-            if name in ('self_training_routing', 'dedicated_self_training_routing',
-                        'svc', 'calibrated_numeric_pipeline'):
+            if name in calibrated_numeric_batches or name in (
+                'self_training_routing', 'dedicated_self_training_routing', 'svc',
+            ):
                 imports += 'from numojo import NDArrayStrides\n'
-            if name == 'calibrated_numeric_pipeline':
+            if name in calibrated_numeric_batches:
                 imports += (
                     'from moxie.calibration import CalibratedNumericClassifierCV\n'
                     'from moxie.naive_bayes import NumericDomain\n'

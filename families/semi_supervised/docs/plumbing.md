@@ -90,6 +90,8 @@ labels. It materializes dense Int64 vectors for array targets and rank-one
 It infers `Int` or `String` from supported target types. For other list
 element types, specify the label type explicitly.
 `NumericClassifierAdapter` selects `Int` explicitly.
+`adapt_floating_classifier` derives `Float32` or `Float64` from the base's
+`NumericClassifierClasses.ClassLabelDType` and uses its ordered class getter.
 The adapter uses NuMojo coordinate indexing for strided labels. For a
 strided Float32 response, it calls `contiguous()` before `astype()` because
 the dtype cast reads consecutive elements.

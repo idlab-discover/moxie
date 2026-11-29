@@ -147,3 +147,9 @@ of two successive calls, for both dtypes and all three assignment methods.
 Callback-stream checks also compare learned affinities at relative tolerance
 `2e-15` for Float64 arithmetic and decimal output. They exercise a pairwise
 callback sharing the process stream with the estimator across consecutive fits.
+
+The [overlapping circles notebook](../../../../../notebooks/cluster/plot_segmentation_toy.ipynb)
+builds masked pixel affinities in Mojo and checks the two- and four-circle
+segmentations against pinned scikit-learn ARPACK. It uses a 30 × 30 image
+grid to keep the dense eigensolve practical. Run just this notebook with
+`pixi run -e notebooks notebooks notebooks/cluster/plot_segmentation_toy.ipynb`.

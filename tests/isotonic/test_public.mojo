@@ -251,9 +251,28 @@ def exercise_output[dtype: DType]() raises:
     var table = model.transform_table(queries)
     var training = model.fit_transform_table(array(x, [3, 1]), array(y, [3]))
     assert_equal(training.values().tolist(), y)
+    var rows: List[List[Scalar[dtype]]] = [[2], [1], [0]]
+    var empty_query = List[Scalar[dtype]]()
+    var invalid_rows: List[List[Scalar[dtype]]] = [[0, 1]]
+    var empty_row: List[List[Scalar[dtype]]] = [[]]
+    var fresh = clone(model)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.transform_output(rows)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.transform_table(x)
+    with assert_raises(contains="at least one sample"):
+        _ = model.transform_output(empty_query)
+    with assert_raises(contains="1 feature"):
+        _ = model.transform_table(invalid_rows)
+    with assert_raises(contains="1 feature"):
+        _ = model.fit_transform_output(empty_row, y)
+    with assert_raises(contains="inconsistent number of sample weights"):
+        _ = model.fit_transform_table(rows, y, sample_weight=empty_query^)
+    var list_table = model.transform_table(rows)
     _ = model.fit(x, x)
     assert_equal(table.values().tolist(), expected)
     assert_equal(selected[Table].values().tolist(), expected)
+    assert_equal(list_table.values().tolist(), expected)
 
 
 def exercise_interpolator_shape[dtype: DType]() raises:

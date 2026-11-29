@@ -400,11 +400,9 @@ struct IsotonicCVAdapter[
     ) raises -> Self.SelectedTransformResult:
         """Delegate the adapted query and preserve the estimator's output selection."""
         comptime if Self.column_inputs:
-            var values = _column(rebind[Self.Scorer.Column](X))
-            return estimator.transform_output(array(values, [len(values)]))
+            return estimator.transform_output(rebind[Self.Scorer.Column](X))
         elif Self.list_inputs:
-            ref values = rebind[Self._Vector](X)
-            return estimator.transform_output(array(values, [len(values)]))
+            return estimator.transform_output(rebind[Self._Vector](X))
         else:
             return estimator.transform_output(rebind[Self._Dense](X))
 

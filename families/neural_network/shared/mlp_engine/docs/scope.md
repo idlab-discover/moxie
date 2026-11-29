@@ -53,10 +53,12 @@ contiguous reduction boundaries at eight and 128 samples. Eight exact L2
 objectives in both dtypes check weighted and unweighted batches. They place
 small coefficients in one layer or distribute them across layers to expose
 rounding from per-layer grouping and forward layer order.
-Fourteen additional exact Float64 L2 checks isolate the dot product across
-the sixteen-element block boundary and scalar tail on dense and reversed,
-offset coefficient layouts. They use the locked, single-threaded OpenBLAS
-Haswell/Zen reduction as the oracle.
+Fourteen Float64 and 36 Float32 L2 checks isolate the dot product across
+the 16- and 32-element block boundaries and scalar tails on dense and
+reversed, offset coefficient layouts. The checks require exact agreement
+with the locked, single-threaded OpenBLAS Haswell/Zen oracle. Alternate
+BLAS reductions use a relative tolerance based on the number of rounded
+operations.
 Twenty exact weighted-objective probes compare loss, coefficient gradient,
 and bias gradient against pinned sklearn in both dtypes. They use signed
 weights and offset views with unit and reversed strides around the pairwise

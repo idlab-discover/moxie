@@ -39,6 +39,14 @@ values, allowing rounding in the exponential and division.
 On the locked toolchain, 129 Float32 logits from -8 through 8 in increments
 of one eighth compare exactly. The grid includes negative logits that round
 differently when the reciprocal is evaluated using a sign split.
+
+The Float64 tanh activation uses the CPU libm operation exposed by
+[`llvm.tanh`](https://llvm.org/docs/LangRef.html#llvm-tanh-intrinsic).
+The pinned scikit-learn comparison allows two ULPs for differences
+between libm and NumPy's dispatched implementation on 2,001 sampled
+logits. It also checks the signs of both zeros, saturation at infinities,
+and NaN propagation.
+
 Hidden logistic backpropagation multiplies the incoming gradient by the
 activation and then by its complement, rounding each product in the working
 dtype. ReLU propagates NaN in the forward pass and assigns a positive zero

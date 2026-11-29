@@ -932,6 +932,33 @@ def barnes_hut_float32_neighbor_layout_contract() raises:
                 assert_equal(actual[i][0], expected[i][0])
                 assert_equal(actual[i][1], expected[i][1])
                 assert_equal(actual[i][2], expected[i][2])
+        var expected = _neighbor_probabilities(packed, "chebyshev", None, 2)
+        var infinity = TSNEMetricParams[DType.float32](p=Float64("inf"))
+        var actual = _neighbor_probabilities(backwards, "minkowski", infinity^, 2, n_jobs=2)
+        assert_equal(len(actual), len(expected))
+        for i in range(len(expected)):
+            assert_equal(actual[i][0], expected[i][0])
+            assert_equal(actual[i][1], expected[i][1])
+            assert_equal(actual[i][2], expected[i][2])
+
+
+def barnes_hut_chebyshev_order_contract() raises:
+    comptime width = 16
+    var data = zeros[DType.float32](Shape(6, width))
+    data.unsafe_set(0, -1)
+    data.unsafe_set(width, 2.98023223876953125e-8)  # 2**-25
+    data.unsafe_set(3 * width, -0.25)
+    data.unsafe_set(4 * width, -0.28)
+    data.unsafe_set(5 * width, -0.30)
+    var saw_lower_index = False
+    var saw_higher_index = False
+    # The fourth neighbor of row zero is tied after Float32 subtraction.
+    for pair in _neighbor_probabilities(data, "chebyshev", None, 1.3):
+        if pair[0] == 0:
+            saw_lower_index = saw_lower_index or pair[1] == 1
+            saw_higher_index = saw_higher_index or pair[1] == 2
+    assert_true(saw_lower_index)
+    assert_true(not saw_higher_index)
 
 
 def weighted_boolean_contract[dtype: DType]() raises:
@@ -1062,6 +1089,7 @@ def main() raises:
     cosine_contract[DType.float64](1e-16)
     barnes_hut_euclidean_precision_contract()
     barnes_hut_float32_neighbor_layout_contract()
+    barnes_hut_chebyshev_order_contract()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

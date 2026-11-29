@@ -110,6 +110,12 @@ and ranks the distances rounded to Float32. Moxie uses the same rounding on
 strided and packed inputs. Sklearn can fall back to its pairwise kernel
 depending on array layout and runtime configuration.
 
+Float32 `chebyshev` and unweighted Minkowski with `p=inf` use the same
+KDTree and brute-force dispatch. The tree path takes the maximum absolute
+coordinate difference in Float64. The optimized brute-force path takes
+the maximum in Float32 before ranking. Moxie applies the same rounding to
+packed and strided rows.
+
 For Float32 `canberra` and `braycurtis`, Barnes–Hut uses Float64
 distances when sklearn's auto policy selects BallTree. In the optimized
 brute-force case it subtracts coordinates in Float32, computes the ratios
@@ -400,6 +406,8 @@ KDTree and both brute-force triggers (feature count and neighbor count).
 They use the Euclidean-family probability and fit tolerances and check
 one and two workers. The native contract compares negative sample strides
 with packed rows for both dispatch paths.
+Float32 Chebyshev and unweighted Minkowski with `p=inf` use the same
+dispatch fixtures, worker counts, tolerances and negative-stride contract.
 Float32 Canberra and Bray–Curtis comparisons use signed inputs with zero
 coordinates, exercise BallTree and both brute-force triggers, and check
 the same probability, fit, worker and negative-stride contracts.

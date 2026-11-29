@@ -80,6 +80,9 @@ def run___MODEL__[dtype: DType](mut backing: nm.NDArray[dtype], y: nm.NDArray[dt
         selector.fit(X, y, sample_weight=weights)
     else:
         selector.fit(X, y)
+    print("Warnings:", len(selector.fit_warnings))
+    for warning in selector.fit_warnings:
+        print("Warning:", warning.category, warning.message)
     var support = selector.support_()
     var ranks = selector.ranking_()
     for j in range(6):
@@ -99,7 +102,7 @@ def main():
     parser.add_argument('--assembly-root', type=Path, default=ROOT)
     assembly_root = parser.parse_args().assembly_root.resolve()
     fit = oracle()
-    expected, exact, dtypes, bodies = [], [], [], []
+    expected, exact, dtypes, bodies, expected_warnings = [], [], [], [], []
     def emit(value, discrete=False):
         if discrete:
             exact.append(len(expected))
@@ -110,8 +113,8 @@ def main():
         for j, value in enumerate(data.ravel()):
             lines.append(f'    {name}.unsafe_set({j}, SIMD[DType.{dtype}, 1]({literal(value)}))')
     cases = 0
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore')
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', UserWarning)
         for dtype in ('float32', 'float64'):
             for model, ratio in [('Lasso', 1.), ('ElasticNet', .5)]:
                 for outputs in (1, 2):
@@ -133,6 +136,9 @@ def main():
                                                          step=step, verbose=0, importance_getter='auto')
                                 kwargs = dict(sample_weight=weights) if weighted else {}
                                 fit(holder, reference_X, y, **kwargs)
+                                expected_warnings.append(f'Warnings: {len(caught)}')
+                                expected_warnings.extend(f'Warning: {w.category.__name__} {w.message}' for w in caught)
+                                caught.clear()
                                 count_literal = 'None' if count is None else f'FeatureCount({repr(count)})'
                                 lines.append(f'    run_{model}[DType.{dtype}](X, y, weights, {count_literal}, FeatureCount({repr(step)}), {mode == "reverse"}, {weighted})')
                                 for j in range(6):
@@ -161,7 +167,9 @@ def main():
     source.write_text('\n'.join(lines) + '\n')
     check.compile_file(assembly_root, source, 'rfe-parity')
     output = check.run(assembly_root / 'builds/rfe-parity', capture=True).stdout
-    actual = np.array([float(line) for line in output.splitlines()])
+    diagnostic_lines = [line for line in output.splitlines() if line.startswith(('Warning:', 'Warnings:'))]
+    assert diagnostic_lines == expected_warnings
+    actual = np.array([float(line) for line in output.splitlines() if not line.startswith(('Warning:', 'Warnings:'))])
     expected = np.array(expected)
     np.testing.assert_array_equal(actual[exact], expected[exact])
     tolerances = {'float32': (3e-5, 2e-7), 'float64': (3e-8, 2e-12)}
@@ -169,7 +177,8 @@ def main():
         chosen = np.array(dtypes) == dtype
         np.testing.assert_allclose(actual[chosen], expected[chosen], rtol=rtol, atol=atol)
     report = dict(reference=REVISION, real_model_cases=cases, comparisons=len(expected),
-                  exact_comparisons=len(exact), tolerances=tolerances,
+                  exact_comparisons=len(exact), fit_warnings=len(expected_warnings) - cases,
+                  tolerances=tolerances,
                   scope='sklearn RFE._fit body plus analytic orthogonal Lasso/ElasticNet oracle')
     (ROOT / 'builds/rfe-parity.json').write_text(json.dumps(report, indent=2) + '\n')
     print('PASS RFE', json.dumps(report))

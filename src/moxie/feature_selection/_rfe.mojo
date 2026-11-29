@@ -4,6 +4,7 @@ import numojo as nm
 from std.utils import Variant
 from std.math import isfinite
 from moxie.base import InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
+from moxie.warnings import FitWarning
 from ._base import SupervisedSelector
 from ._selection import SelectionState, SupportResult
 from ._selector_mixin import SelectorMixin, validate_selector_input
@@ -31,6 +32,17 @@ def _resolve_count(value: FeatureCount, width: Int, is_step: Bool) raises -> Int
         raise Error("ValueError: feature fraction must be in (0, 1]; step fraction must be in (0, 1)")
     var count = Int(Float64(width) * fraction)
     return max(1, count) if is_step else count
+
+
+def _feature_count_warnings(parameter: StaticString, requested: Int, width: Int) -> List[FitWarning]:
+    if requested <= width:
+        return []
+    return [
+        FitWarning(
+            "UserWarning",
+            String(t"Found {parameter}={requested} > n_features={width}. There will be no feature selection and all features will be kept."),
+        )
+    ]
 
 
 trait _RFEStepObserver(Movable):
@@ -81,6 +93,7 @@ struct RFE[E: SelectionEstimator](
     var step: FeatureCount
     var verbose: Int
     var importance_getter: String
+    var fit_warnings: List[FitWarning]
     var _selection: SelectionState
     var _estimator: Optional[Self.E]
     var _ranking: List[Int]
@@ -95,6 +108,7 @@ struct RFE[E: SelectionEstimator](
         self.step = step
         self.verbose = verbose
         self.importance_getter = importance_getter^
+        self.fit_warnings = []
         self._selection = SelectionState()
         self._estimator = None
         self._ranking = List[Int]()
@@ -191,6 +205,7 @@ struct RFE[E: SelectionEstimator](
         self._estimator = fitted^
         self._ranking = ranking^
         self._names = names.copy()
+        self.fit_warnings = _feature_count_warnings("n_features_to_select", target, width)
 
     def _selection_state(self) raises -> SelectionState:
         self._selection.check()
@@ -363,6 +378,7 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
     var verbose: Int
     var n_jobs: Optional[Int]
     var importance_getter: String
+    var fit_warnings: List[FitWarning]
     var _fitted: Optional[RFE[Self.E]]
     var _results: RFECVResults
 
@@ -382,6 +398,7 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         self.verbose = verbose
         self.n_jobs = n_jobs
         self.importance_getter = importance_getter^
+        self.fit_warnings = []
         self._fitted = None
         self._results = RFECVResults()
 
@@ -549,6 +566,7 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         fitted._estimator = final_estimator^
         self._fitted = fitted^
         self._results = results^
+        self.fit_warnings = _feature_count_warnings("min_features_to_select", self.min_features_to_select, width)
 
     def _check(self) raises:
         if not self._fitted:

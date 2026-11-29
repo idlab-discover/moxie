@@ -117,11 +117,16 @@ capabilities without changing the elimination loop.
 The public [SelectorMixin](selector-mixin.md) supplies mapping methods. Sparse
 input/importances are deferred; no implicit densification occurs. Input matrices
 are borrowed, and selected matrices are new owned arrays, including strided
-inputs. Numeric coercion, object/integer matrices, Python warning transport,
-metadata routing, arbitrary fit/predict keyword dictionaries, pandas output and
-Python callable/attribute-path reflection remain unsupported. Counts above the
-input width retain all features without emitting a Python warning. Custom
-importance getters belong in typed adapters' `importances(getter)` methods.
+inputs. Numeric coercion, object/integer matrices, metadata routing, arbitrary
+fit/predict keyword dictionaries, pandas output and Python callable/attribute-path
+reflection remain unsupported. Custom importance getters belong in typed adapters'
+`importances(getter)` methods.
+
+A requested count above the input width retains all features and records the
+reference `UserWarning` in `fit_warnings`. The record is available after a
+successful fit. A failed fit preserves the previous list, a successful fit
+replaces it, and an unfitted clone starts with an empty list. See the
+[shared fit warning contract](../interfaces.md#fit-warnings).
 Learned accessors and in-place fitting follow [the native interfaces](../interfaces.md).
 
 ## Validation
@@ -136,9 +141,10 @@ scoring and unfitted cloning with real models in both dtypes.
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. The validation-only Python estimator
 uses the exact orthogonal-design Lasso/ElasticNet solution; native fixtures use
 the real Mojo estimators. This isolates elimination parity without substituting
-a native test optimizer. Masks, rankings and transformations compare exactly;
-coefficient/prediction tolerances are Float32 rtol=3e-5, atol=2e-7 and Float64
-rtol=3e-8, atol=2e-12, allowing bounded optimizer and arithmetic rounding.
+a native test optimizer. Masks, rankings, transformations and the oversized-count
+warning category and message compare exactly. Coefficient and prediction
+tolerances are Float32 rtol=3e-5, atol=2e-7 and Float64 rtol=3e-8, atol=2e-12,
+allowing bounded optimizer and arithmetic rounding.
 The harness does not execute sklearn's full validation pipeline or establish
 parity for every estimator or ill-conditioned design. No performance claim is
 made. Reference mathematics: Guyon et al., *Gene Selection for Cancer

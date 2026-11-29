@@ -75,6 +75,7 @@ def exercise[dtype: DType]() raises:
         X.unsafe_set(i * 4 + i % 4, 2)
         y.unsafe_set(i, SIMD[dtype, 1](2 * beta[i % 4]))
     var selector = RFE(LassoImportance(Lasso[dtype](alpha=0.1, fit_intercept=False, tol=1e-7)))
+    assert_equal(len(selector.fit_warnings), 0)
     with assert_raises():
         _ = selector.ranking_()
     with assert_raises():
@@ -139,8 +140,19 @@ def exercise[dtype: DType]() raises:
     _ = selector.fit(X, y)
     assert_equal(selector.n_features_(), 4)
     assert_equal(selector.ranking_()[0], 1)
+    assert_equal(len(selector.fit_warnings), 1)
+    assert_equal(selector.fit_warnings[0].category, "UserWarning")
+    var fitted_copy = selector.copy()
+    _ = fitted_copy.fit_warnings.pop()
+    assert_equal(len(selector.fit_warnings), 1)
+    assert_equal(len(clone(selector).fit_warnings), 0)
     _ = selector.set_params(n_features_to_select=FeatureCount(1.0))
+    with assert_raises():
+        _ = selector.fit(X, nm.zeros[dtype](nm.Shape(3)))
+    assert_equal(len(selector.fit_warnings), 1)
+    assert_true("n_features_to_select=99" in selector.fit_warnings[0].message)
     assert_equal(selector.fit_transform(X, y.copy()).shape[1], 4)
+    assert_equal(len(selector.fit_warnings), 0)
     with assert_raises():
         _ = selector.fit_transform(X)
     _ = selector.set_params(n_features_to_select=FeatureCount(0.01))

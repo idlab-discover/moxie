@@ -554,6 +554,31 @@ struct Pipeline[
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
+    def score(
+        self,
+        X: Self.Input,
+        y: Self.Target,
+        sample_weight: Optional[Self.SampleWeight] = None,
+        *,
+        copy_metadata: Dict[String, Bool],
+    ) raises -> Float64 where conforms_to(
+        Self.P, TransformCopyRequestProvider
+    ) and conforms_to(Self.E, SupervisedScorer):
+        """Route the prefix's transform copy argument before scoring."""
+        if len(copy_metadata) == 0:
+            return self.score(X, y, sample_weight)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self._transform_prefix_with_copy(
+                X, copy_metadata, "score",
+            )
+            return self.estimator.score(
+                rebind[Self.E.Input](transformed),
+                y,
+                rebind[Optional[Self.E.SampleWeight]](sample_weight),
+            )
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
     def _score_weight_request(self) -> SampleWeightRequest where conforms_to(
         Self.E, SupervisedScorer
     ) and (
@@ -573,13 +598,38 @@ struct Pipeline[
         Self.SampleWeight, Copyable & Deinitable,
     ):
         """Route weights to the terminal scorer before transforming X."""
-        if len(metadata) == 0:
-            return self.score(X, y)
         check_is_fitted(self)
+        var weights = self._route_score_weights(metadata)
+        return self.score(X, y, sample_weight=weights^)
+
+    def score(
+        self,
+        X: Self.Input,
+        y: Self.Target,
+        *,
+        copy_metadata: Dict[String, Bool],
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> Float64 where conforms_to(
+        Self.P, TransformCopyRequestProvider
+    ) and conforms_to(Self, _ScoreRoutingPipeline) and conforms_to(
+        Self.SampleWeight, Copyable & Deinitable,
+    ):
+        """Route copy to the prefix and weights to the terminal scorer."""
+        check_is_fitted(self)
+        var weights = self._route_score_weights(metadata)
+        return self.score(X, y, sample_weight=weights^, copy_metadata=copy_metadata)
+
+    def _route_score_weights(
+        self, metadata: Dict[String, Self.SampleWeight],
+    ) raises -> Optional[Self.SampleWeight] where conforms_to(
+        Self, _ScoreRoutingPipeline
+    ) and conforms_to(Self.SampleWeight, Copyable & Deinitable):
+        if len(metadata) == 0:
+            return None
         if len(metadata) == 1:
             var weights = self._score_weight_request().route(metadata)
             if weights:
-                return self.score(X, y, sample_weight=weights^)
+                return weights^
         raise Error("TypeError: Pipeline.score got unexpected metadata keys")
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):

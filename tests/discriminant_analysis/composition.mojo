@@ -460,12 +460,34 @@ def routed_scores[dtype: DType](emit: Bool) raises:
     assert_equal(qda_routed, qda.score(x, y, sample_weight=weights.copy()))
     assert_true(qda_routed != qda.score(x, y))
 
+    _ = pipe.transformer.set_transform_request(copy=String("query_copy"))
+    _ = qda.transformer.set_transform_request(copy=String("query_copy"))
+    var copy_metadata = {"query_copy": False}
+    var query_before = x.copy()
+    var lda_copy = pipe.score(x, y, copy_metadata=copy_metadata)
+    var qda_copy = qda.score(x, y, copy_metadata=copy_metadata)
+    var lda_combined = pipe.score(x, y, copy_metadata=copy_metadata, metadata=aliased)
+    var qda_combined = qda.score(x, y, copy_metadata=copy_metadata, metadata=aliased)
+    assert_equal(lda_copy, plain)
+    assert_equal(qda_copy, qda.score(x, y))
+    assert_equal(lda_combined, routed)
+    assert_equal(qda_combined, qda_routed)
+    assert_equal(pipe.score(x, y, copy_metadata=Dict[String, Bool](), metadata=aliased), routed)
+    assert_equal(pipe.score(x, y, copy_metadata=copy_metadata, metadata=Dict[String, NDArray[dtype]]()), plain)
+    with assert_raises(contains="TypeError: Pipeline.score"):
+        _ = pipe.score(x, y, copy_metadata={"unknown": False}, metadata=aliased)
+    same(x, query_before)
+
     aliased["unexpected"] = weights.copy()
     with assert_raises(contains="unexpected metadata"):
         _ = pipe.score(x, y, metadata=aliased)
+    with assert_raises(contains="TypeError: Pipeline.score"):
+        _ = pipe.score(x, y, copy_metadata=copy_metadata, metadata=aliased)
     if emit:
         print("routed_score", String(dtype), "lda", routed)
         print("routed_score", String(dtype), "qda", qda_routed)
+        print("routed_score_copy", String(dtype), "lda", lda_copy, lda_combined)
+        print("routed_score_copy", String(dtype), "qda", qda_copy, qda_combined)
 
 
 def nested_routed_scores[dtype: DType](emit: Bool) raises:

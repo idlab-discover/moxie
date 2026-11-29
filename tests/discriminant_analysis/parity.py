@@ -343,17 +343,23 @@ def check_pipeline_routed_inference(output):
 
 def check_pipeline_routed_scores(output):
     records = {}
+    copy_records = {}
     for line in output.splitlines():
         if line.startswith('routed_score '):
             _, dtype, kind, score = line.split()
             assert (dtype, kind) not in records
             records[dtype, kind] = float(score)
+        elif line.startswith('routed_score_copy '):
+            _, dtype, kind, unweighted, weighted = line.split()
+            assert (dtype, kind) not in copy_records
+            copy_records[dtype, kind] = (float(unweighted), float(weighted))
     models = {'lda': DA.LinearDiscriminantAnalysis, 'qda': DA.QuadraticDiscriminantAnalysis}
     dtypes = (np.float32, np.float64)
     assert set(records) == {
         (dtype.__name__, prefix + kind)
         for dtype in dtypes for kind in models for prefix in ('', 'nested_')
     }
+    assert set(copy_records) == {(dtype.__name__, kind) for dtype in dtypes for kind in models}
 
     routing = _module('sklearn.utils._da_pipeline_routing', 'sklearn/utils/_metadata_requests.py')
     training_y = np.arange(45) % 3
@@ -376,6 +382,10 @@ def check_pipeline_routed_scores(output):
                     pipe.score(X, score_y, sample_weight=weights)
                 final.set_score_request(sample_weight=True)
                 expected = pipe.score(X, score_y, sample_weight=weights)
+                scaler_name, prefix = pipe.steps[0]
+                prefix.set_transform_request(copy='query_copy')
+                unweighted_copy = pipe.score(X.copy(), score_y, query_copy=False)
+                weighted_copy = pipe.score(X.copy(), score_y, sample_weight=weights, query_copy=False)
                 final.set_score_request(sample_weight='validation_weight')
                 # The pinned Pipeline.score inserts sample_weight=None alongside
                 # the alias. Exercise the pinned router with the supplied key only.
@@ -383,9 +393,18 @@ def check_pipeline_routed_scores(output):
                 alias_score = final.score(pipe.steps[0][1].transform(X), score_y,
                                           **routed[final_name].score)
                 assert alias_score == expected
+                routed = routing.process_routing(
+                    pipe, 'score', query_copy=False, validation_weight=weights
+                )
+                assert routed[scaler_name].transform == {'copy': False}
+                alias_copy = final.score(prefix.transform(X.copy(), **routed[scaler_name].transform),
+                                         score_y, **routed[final_name].score)
+                assert alias_copy == weighted_copy
             # The sklearn metric may round its weighted result in Float32.
-            np.testing.assert_allclose(records[dtype.__name__, kind], expected, rtol=0,
-                                       atol=1e-7 if dtype == np.float32 else 1e-15)
+            atol = 1e-7 if dtype == np.float32 else 1e-15
+            np.testing.assert_allclose(records[dtype.__name__, kind], expected, rtol=0, atol=atol)
+            np.testing.assert_allclose(copy_records[dtype.__name__, kind], (unweighted_copy, alias_copy),
+                                       rtol=0, atol=atol)
 
             final = model()
             inner = make_pipeline(scaler(), final)
@@ -403,7 +422,7 @@ def check_pipeline_routed_scores(output):
                 assert final.score(Xt, score_y, **inner_params[inner_name].score) == expected
             np.testing.assert_allclose(records[dtype.__name__, 'nested_' + kind], expected, rtol=0,
                                        atol=1e-7 if dtype == np.float32 else 1e-15)
-    print('PASS: pinned sklearn Pipeline score routing for LDA and QDA in Float32 and Float64')
+    print('PASS: pinned sklearn LDA/QDA Pipeline score routing, 8 weight and 8 copy comparisons')
 
 
 def check_lda_search(output):

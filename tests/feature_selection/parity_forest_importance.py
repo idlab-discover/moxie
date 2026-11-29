@@ -1,4 +1,4 @@
-"""Check dense tree and forest selectors with the source-built sklearn oracle."""
+"""Check dense tree, forest, and boosting selectors with the source-built sklearn oracle."""
 import argparse
 import json
 from pathlib import Path
@@ -32,12 +32,17 @@ GENERIC_CASES = (
     ("RFECV", "RandomForestClassifier", "float32", "string"),
     ("RFECV", "RandomForestRegressor", "float64", "regression"),
 )
+BOOSTING_CASES = tuple(
+    (selector, "GradientBoostingRegressor", dtype, "regression")
+    for dtype in ("float32", "float64")
+    for selector in ("SelectFromModel", "RFE", "RFECV")
+)
 
 HEADER = """\
 import numojo as nm
 from moxie._labels import StringTarget
-from moxie.base import ClassifierMixin, ProbabilityPredictor, RegressorMixin, clone
-from moxie.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor
+from moxie.base import ClassifierMixin, ProbabilityPredictor, RegressorMixin, WeightedSupervisedEstimator, clone
+from moxie.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor
 from moxie.feature_selection import DenseFeatureImportance, DenseSupervisedCV, FeatureCount, ForestImportance, RFE, RFECV, SelectFromModel, SequentialCV
 from moxie.tree import DecisionTreeRegressor
 from std.math import isnan, nan
@@ -80,6 +85,7 @@ def fixture(dtype, domain):
 
 def source(case, X, y, weights, *, generic=False):
     selector, model, dtype, domain = case
+    boosting = model == "GradientBoostingRegressor"
     if domain == "string":
         model_type = f"{model}[string_labels=True]"
         target = f"StringTarget({json.dumps(y.tolist(), ensure_ascii=False)})"
@@ -87,10 +93,12 @@ def source(case, X, y, weights, *, generic=False):
         model_type = f"{model}[label_dtype=DType.int64]"
         target = f"nm.array[DType.int64]({y.tolist()}, [{len(y)}])"
     else:
-        model_type = f"{model}[DType.float64]" if dtype == "float64" else model
+        model_type = f"{model}[DType.{dtype}]" if boosting or dtype == "float64" else model
         target = f"nm.array[DType.float64]({y.tolist()}, [{len(y)}])"
     options = "max_depth=2, random_state=11"
-    if model != "DecisionTreeRegressor":
+    if boosting:
+        options += ", n_estimators=5"
+    elif model != "DecisionTreeRegressor":
         options += ", max_features=1.0, n_estimators=5, bootstrap=False"
     constructor = f"{model_type}({options})"
     code = [HEADER]
@@ -108,13 +116,16 @@ def source(case, X, y, weights, *, generic=False):
         add(f"var weights = backing.view_with_layout(nm.Shape({len(X)}), nm.NDArrayStrides(-1), {len(X)})")
     if generic:
         add(f"var candidate = {constructor}")
-        add(f"var adapter = DenseFeatureImportance[type_of(candidate), DType.{dtype}, allow_nan=True](candidate^)")
+        allow_nan = "False" if boosting else "True"
+        add(f"var adapter = DenseFeatureImportance[type_of(candidate), DType.{dtype}, allow_nan={allow_nan}](candidate^)")
         trait = "RegressorMixin" if domain == "regression" else "ClassifierMixin"
         add(f"comptime assert conforms_to(type_of(adapter), {trait})")
         if domain == "regression":
             add("comptime assert not conforms_to(type_of(adapter), ProbabilityPredictor)")
         add('with assert_raises(contains="NotFittedError"):')
         add("    _ = adapter.predict(X)")
+        if boosting:
+            add("comptime assert conforms_to(type_of(adapter), WeightedSupervisedEstimator)")
     else:
         add(f"var adapter = ForestImportance({constructor})")
     add('with assert_raises(contains="NotFittedError"):')
@@ -124,7 +135,8 @@ def source(case, X, y, weights, *, generic=False):
     add('with assert_raises(contains="unsupported importance_getter"):')
     add('    _ = adapter.importances("coef_")')
     if selector == "RFECV":
-        add(f"var model = RFECV[DenseSupervisedCV[type_of(adapter), DType.{dtype}]](adapter^, cv=SequentialCV(3))")
+        jobs = ", n_jobs=2" if boosting else ""
+        add(f"var model = RFECV[DenseSupervisedCV[type_of(adapter), DType.{dtype}]](adapter^, cv=SequentialCV(3){jobs})")
         add("_ = model.fit(X, y)")
     elif selector == "RFE":
         add("var model = RFE(adapter^, n_features_to_select=FeatureCount(2))")
@@ -137,7 +149,11 @@ def source(case, X, y, weights, *, generic=False):
     add("dump_list(model.get_support()[List[Bool]])")
     add("dump(model.transform(X))")
     add("var fitted = model.estimator_()")
-    add('dump(fitted.importances("auto"))')
+    if boosting:
+        add('comptime assert type_of(fitted).selection_importance_dtype == DType.float64')
+        add('dump(fitted.selection_importances("feature_importances_"))')
+    else:
+        add('dump(fitted.importances("auto"))')
     add('assert_equal(fitted.importances("auto").size, fitted.n_features())')
     if selector == "SelectFromModel":
         add("print(model.threshold_())")
@@ -148,14 +164,28 @@ def source(case, X, y, weights, *, generic=False):
         add("var missing = X.copy()")
         add(f'for j in range({X.shape[1]}):')
         add(f'    missing[nm.Item(0, j)] = nan[DType.{dtype}]()')
-        add("assert_true(isnan(model.transform(missing)[nm.Item(0, 0)]))")
+        if boosting:
+            add('with assert_raises(contains="ValueError"):')
+            add('    _ = model.transform(missing)')
+        else:
+            add("assert_true(isnan(model.transform(missing)[nm.Item(0, 0)]))")
         add("var prefit = SelectFromModel(fitted.copy(), prefit=True)")
         add("assert_equal(prefit.get_support()[List[Bool]], model.get_support()[List[Bool]])")
         add("_ = prefit.fit(X)")
         add("var snapshot = prefit.estimator_()")
         add("assert_equal(len(snapshot.model), 5)")
-        add("snapshot.model.feature_importances_[nm.Item(0)] = 42")
-        add("_ = snapshot.model.set_params(n_estimators=7, warm_start=True)")
+        if boosting:
+            add('var importance = snapshot.selection_importances("auto")')
+            add("var original = importance.unsafe_get(0)")
+            add("importance.unsafe_set(0, 42)")
+            add('assert_equal(snapshot.selection_importances("auto").unsafe_get(0), original)')
+            add("var changed = snapshot.get_params()")
+            add("changed.n_estimators = 7")
+            add("changed.warm_start = True")
+            add("_ = snapshot.set_params(changed)")
+        else:
+            add("snapshot.model.feature_importances_[nm.Item(0)] = 42")
+            add("_ = snapshot.model.set_params(n_estimators=7, warm_start=True)")
         add("_ = snapshot.fit(X, y)")
         add("assert_equal(len(snapshot.model), 7)")
         add("assert_equal(len(prefit.estimator_().model), 5)")
@@ -196,6 +226,8 @@ def compare(case, X, y, weights, stdout):
     options = dict(max_features=1.0, max_depth=2, random_state=11)
     if forest == "DecisionTreeRegressor":
         model = tree.DecisionTreeRegressor(**options)
+    elif forest == "GradientBoostingRegressor":
+        model = ensemble.GradientBoostingRegressor(n_estimators=5, **options)
     else:
         model = getattr(ensemble, forest)(n_estimators=5, bootstrap=False, **options)
     if selector == "SelectFromModel":
@@ -213,9 +245,10 @@ def compare(case, X, y, weights, stdout):
         values = list(values)
         actual = [read(next(lines)) for _ in values]
         if read is float:
-            # Native forest reductions and the Float32 selector's importance
-            # storage can round. Feature choices, shapes, and labels are exact.
-            np.testing.assert_allclose(actual, values, rtol=2e-6, atol=2e-7)
+            # Boosting exposes Float64 importances even for Float32 features.
+            # The tolerance covers reduction-order rounding.
+            rtol, atol = (1e-12, 1e-12) if forest == "GradientBoostingRegressor" else (2e-6, 2e-7)
+            np.testing.assert_allclose(actual, values, rtol=rtol, atol=atol)
         else:
             assert actual == values, (actual, values)
         count += len(values)
@@ -233,7 +266,9 @@ def compare(case, X, y, weights, stdout):
         return line == "True"
 
     check_list(reference.get_support(), boolean)
-    check_array(reference.transform(X))
+    # Mojo prints Float32 values in their shortest round-trippable form.
+    transformed_dtype = np.dtype(dtype).type if forest == "GradientBoostingRegressor" else float
+    check_array(reference.transform(X), transformed_dtype)
     fitted = reference.estimator_
     check_array(fitted.feature_importances_)
     if selector == "SelectFromModel":
@@ -268,26 +303,32 @@ def main():
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--build-only", action="store_true")
     action.add_argument("--compare-only", action="store_true")
-    parser.add_argument("--generic-only", action="store_true", help="check only the generic adapter")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--generic-only", action="store_true", help="check only the generic adapter")
+    scope.add_argument("--gradient-boosting-only", action="store_true", help="check only gradient boosting")
     args = parser.parse_args()
     assert subprocess.check_output(["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True).strip() == REVISION
     OUTPUT.mkdir(parents=True, exist_ok=True)
     total = 0
-    cases = [(case, True) for case in GENERIC_CASES]
-    if not args.generic_only:
+    generic_cases = BOOSTING_CASES if args.gradient_boosting_only else GENERIC_CASES + BOOSTING_CASES
+    cases = [(case, True) for case in generic_cases]
+    if not (args.generic_only or args.gradient_boosting_only):
         cases = [(case, False) for case in CASES] + cases
     for case, generic in cases:
         selector, forest, dtype, domain = case
         X, y, weights = fixture(dtype, domain)
         prefix = "generic-" if generic else ""
-        binary = OUTPUT / f"{prefix}{selector}-{forest}"
+        suffix = f"-{dtype}" if forest == "GradientBoostingRegressor" else ""
+        binary = OUTPUT / f"{prefix}{selector}-{forest}{suffix}"
         if not args.compare_only:
             driver = binary.with_suffix(".mojo")
             driver.write_text(source(case, X, y, weights, generic=generic))
             with binary.with_suffix(".log").open("w") as log:
                 try:
                     subprocess.run(compiler_command([
-                        "mojo", "build", "-O3", "-I", ROOT / "builds/deps", driver, "-o", binary
+                        "mojo", "build",
+                        *(("-O1", "--fp-mode=contract=off") if suffix else ("-O3",)),
+                        "-I", ROOT / "builds/deps", driver, "-o", binary,
                     ]), check=True, stdout=log, stderr=log)
                 except subprocess.CalledProcessError:
                     print(f"Compiler log in {log.name}", file=sys.stderr)
@@ -298,7 +339,7 @@ def main():
             adapter = "generic" if generic else "dedicated"
             print(f"PASS {adapter}/{selector}/{forest}/{dtype}/{domain} ({count} comparisons)", flush=True)
     if not args.build_only:
-        print(f"PASS forest selector parity ({total} comparisons)")
+        print(f"PASS tree-ensemble selector parity ({total} comparisons)")
 
 
 if __name__ == "__main__":

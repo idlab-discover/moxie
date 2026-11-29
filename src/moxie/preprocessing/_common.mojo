@@ -120,14 +120,6 @@ def check_n_features(name: String, expected: Int, actual: Int) raises:
         raise Error("ValueError: X has " + String(actual) + " features, but " + name + " is expecting " + String(expected) + " features as input.")
 
 
-def check_set_output(transform: Optional[String]) raises:
-    """Only the default NumPy-like container exists natively."""
-    if transform:
-        var value = transform.value()
-        if value != "default":
-            raise Error("ValueError: set_output(transform='" + value + "') is unsupported; only 'default' dense NuMojo output is available")
-
-
 def check_names_length(names: List[String], n_features: Int) raises:
     if len(names) != n_features:
         raise Error("ValueError: feature_names length " + String(len(names)) + " does not match n_features " + String(n_features))

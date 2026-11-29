@@ -106,9 +106,8 @@ Behavior follows sklearn:
   transformer is unfitted and no names are given. An invalid string raises
   sklearn's parameter-validation `ValueError` at `fit`, and the "is invalid"
   `ValueError` from `get_feature_names_out`.
-* `accept_sparse` is stored and has no effect, because sparse input does not
-  exist by type (see [scope](../scope.md)). `set_output` accepts only None and
-  "default".
+* `accept_sparse` is stored for constructor compatibility. See [scope](../scope.md)
+  for dense input support.
 
 ## Labeled output
 
@@ -130,6 +129,27 @@ Float32 and Float64 outputs use the table's dense matrix. Int64 and Bool
 outputs use typed columns in a table with an empty Float64 matrix block,
 preserving their values and dtypes. Pass Int64 and Bool inputs as NDArrays.
 Other callable output dtypes can still use the array-returning methods.
+
+## Runtime output selection
+
+`set_output(transform="table")` selects the native table for
+`fit_transform_output` and `transform_output`. Both methods accept an NDArray
+or a homogeneous floating-point `ColumnTable`. The return value is a typed
+`Variant` of the callable's output NDArray and its native table type. Use
+`"default"` for the array or omit the argument to keep the current setting.
+The selection survives refits and unfitted cloning. The fixed-return methods
+`transform`, `fit_transform`, and `inverse_transform` return arrays.
+
+```mojo
+var transformer = FunctionTransformer(feature_names_out="one-to-one")
+var output = transformer.set_output(transform="table").fit_transform_output(X)
+ref labeled = output[ColumnTable[DType.float64]]
+```
+
+Table selection requires a feature names rule, a rank-2 result, a supported
+table dtype, and one unique name per output column. The native table uses
+positional rows. When selecting arrays, a named fit checks subsequent table
+names in order if `validate=True`.
 
 ## Native adaptations
 
@@ -174,7 +194,7 @@ are read element by element; no backing-buffer copy is made.
 
 ## Parity
 
-`tests/parity/test_function.py`, 159 checks. Each native callable is paired
+`tests/parity/test_function.py`, 172 checks. Each native callable is paired
 with the NumPy callable sklearn receives:
 
 * identity with `validate` False/True on Float64 and Float32, including
@@ -184,7 +204,8 @@ with the NumPy callable sklearn receives:
 * an inverse that corrupts only odd rows, for n = 99…1001 (the subsample)
 * affine `kw_args` with `set_params` update, refit and reset; column
   add/drop; Float64→Float32 cast; Int64 doubling; bool negation
-* feature names (generated, given, callable, unvalidated)
+* feature names (generated, given, callable, unvalidated), runtime-selected
+  tables with the callable's dtype, and resetting to array output
 * 12 error checks: validation, feature-count, parameter, identity
   `kw_args`, bool check_inverse and names errors
 

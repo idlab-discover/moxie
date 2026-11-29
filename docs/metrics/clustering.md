@@ -150,3 +150,38 @@ tolerance `1e-13` for Float64 reduction order. It uses relative tolerance
 Cases cover singleton clusters, coincident centroids, near-zero scatter
 and separation, integer features, string and fractional labels, reversed
 views, and invalid inputs. See the [reference source](https://github.com/scikit-learn/scikit-learn/blob/4358542a1bd39af2e7e1cbace8b9fed067473c5b/sklearn/metrics/cluster/_unsupervised.py).
+
+## Silhouette coefficients
+
+Use `silhouette_samples(X, labels)` for one coefficient per row and
+`silhouette_score(X, labels)` for the mean. Both imports are available from
+`moxie.metrics` and `moxie.metrics.cluster`. The score uses two or more
+clusters, with fewer clusters than evaluated rows. Singleton clusters and
+rows with zero mean distance to both their own and nearest other cluster
+receive zero.
+
+The dense inputs are finite rank-two Float32, Float64, or integer feature
+arrays and the same rank-one label types supported by the other clustering
+metrics. The string `metric` accepts `"euclidean"` (default), `"l2"`,
+`"sqeuclidean"`, `"manhattan"`, `"l1"`, `"cityblock"`, `"cosine"`,
+`"chebyshev"`, and `"minkowski"`. Minkowski accepts a positive keyword-only `p`
+(default 2). For `metric="precomputed"`, provide a square distance matrix
+with nonnegative entries and a zero diagonal. Floating diagonals allow
+100 machine epsilons, as in scikit-learn. Other metric names raise an error.
+
+`silhouette_score` supports optional `sample_size` and `random_state`.
+Sampling selects a seeded permutation prefix and uses the selected rows and
+labels, plus the corresponding columns for precomputed distances. The seed
+can be an integer, a borrowed mutable `moxie._random.RandomState`, or omitted
+to use the shared process stream. The stream advances only when sampling.
+The per-row results use `NDArray[DType.float64]` for all input dtypes so the
+return type stays fixed when the metric is chosen at runtime.
+
+The reducer uses one row of per-cluster sums. Numax and NuMojo expose no
+row-pair metric suitable for this traversal. The implementation borrows the
+neighbor engine's stride-aware `Metric.distance` and avoids the full matrix
+allocated by the Gaussian process distance helpers. The parity runner
+`tests/metrics/silhouette_parity.py` checks seeded subsets, precomputed
+matrices, strided views, and typed cross-validation scoring. It allows
+`2e-6` absolute and relative error where scikit-learn rounds intermediate
+results to Float32 and `1e-13` for the tested Float64 paths.

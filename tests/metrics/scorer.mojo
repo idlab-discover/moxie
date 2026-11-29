@@ -7,6 +7,7 @@ from moxie.metrics import (
     adjusted_rand_score,
     balanced_accuracy_score,
     f1_score,
+    silhouette_score,
 )
 from moxie.model_selection import CVAdapter, ErrorPolicy, IndexArray, IndexSplit
 from moxie.model_selection import KFold, TypedScorer, cross_val_score, select_rows
@@ -31,6 +32,8 @@ struct AgreementScorer(TypedScorer):
         self, estimator: Classifier, X: Dense, y: Labels, metadata: Self.Metadata
     ) raises -> Float64:
         var prediction = estimator.predict(X)
+        if self.metric == "silhouette":
+            return silhouette_score(X, prediction)
         if self.metric == "adjusted_mutual_info":
             return adjusted_mutual_info_score(y, prediction)
         if self.metric == "adjusted_rand":
@@ -120,3 +123,9 @@ def main() raises:
     )
     assert_false(model.__sklearn_is_fitted__())
     print("cv_ami", ami_scores[Item(0)], ami_scores[Item(1)], ami_scores[Item(2)])
+
+    var silhouette = cross_val_score[Adapter](
+        model, X, y, Adapter(), AgreementScorer("silhouette"), splits, None, None,
+    )
+    assert_false(model.__sklearn_is_fitted__())
+    print("cv_silhouette", silhouette[Item(0)], silhouette[Item(1)], silhouette[Item(2)])

@@ -55,9 +55,9 @@ precision, label ranking loss, and discounted and normalized discounted
 cumulative gain. [Dense clustering metrics](metrics/clustering.md) covers
 contingency and pair confusion matrices, Rand and adjusted Rand scores, and
 Fowlkes–Mallows, mutual information and its normalized and adjusted variants,
-homogeneity, completeness, V-measure, Calinski–Harabasz, and Davies–Bouldin.
-Remaining work includes silhouette scores, pairwise kernels and distances,
-scorer factories, and display objects.
+homogeneity, completeness, V-measure, Calinski–Harabasz, Davies–Bouldin,
+and silhouette coefficients. Remaining work includes more silhouette distance
+options, pairwise kernels and distances, scorer factories, and display objects.
 
 ## `sklearn.datasets`
 

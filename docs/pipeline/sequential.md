@@ -293,8 +293,9 @@ Mojo exposes `classes_` as a method. Classifiers that expose only a stored
 `classes_` field still provide it through `pipe.estimator.classes_`.
 The [focused parity check](../../tests/pipeline/classes_parity.py) compares
 class order exactly for direct and nested LogisticRegression and string-label
-SVC pipelines, including clone independence and changed labels on refit.
-It also checks frozen SVC class order and SVC predictions exactly.
+SVC, NuSVC, and LinearSVC pipelines, including clone independence and changed
+labels on refit. It also checks frozen SVC class order and predictions from
+all three SVM classifiers exactly.
 LogisticRegression probability columns use `1e-12` absolute tolerance for
 solver rounding.
 

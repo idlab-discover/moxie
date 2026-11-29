@@ -78,12 +78,13 @@ PY
 python families/svm/tests/linear_composition_parity.py
 ```
 
-## SVC class labels
+## Class labels
 
-`SVC.get_classes()` returns an owned copy of the fitted `classes_` list.
-It raises a NotFittedError-style error before fit. SVC provides
-`ClassifierClasses` for every supported label type, so a pipeline ending
-in `SVC[String]` exposes the ordered strings through `pipe.classes_()`.
+`SVC`, `NuSVC`, and `LinearSVC` provide `ClassifierClasses` for every
+supported label type. Their `get_classes()` method returns an owned copy of
+the fitted `classes_` list and raises a NotFittedError-style error before fit.
+For example, a pipeline ending in `LinearSVC[String]` exposes the ordered
+strings through `pipe.classes_()`.
 
 ## SVC cross-validation and grid search
 

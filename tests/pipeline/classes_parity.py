@@ -10,7 +10,7 @@ from sklearn.frozen import FrozenEstimator
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.svm import SVC
+from sklearn.svm import LinearSVC, NuSVC, SVC
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -23,6 +23,8 @@ def main():
         StandardScaler: "sklearn/preprocessing/_data.py",
         LogisticRegression: "sklearn/linear_model/_logistic.py",
         SVC: "sklearn/svm/_classes.py",
+        NuSVC: "sklearn/svm/_classes.py",
+        LinearSVC: "sklearn/svm/_classes.py",
         FrozenEstimator: "sklearn/frozen/_frozen.py",
     }
     io.verify_reference([*sources.values(), "sklearn/svm/_base.py"])
@@ -63,16 +65,29 @@ def main():
         "svc_frozen": frozen.classes_,
         "svc_refit": clone(svc).fit(X, ["bee"] * 3 + ["yak"] * 3).classes_,
     }
+    for name, classifier in (
+        ("linear_svc", LinearSVC(random_state=0)),
+        ("nu_svc", NuSVC(kernel="linear", random_state=0)),
+    ):
+        pipe = make_pipeline(
+            StandardScaler(), make_pipeline(StandardScaler(), classifier)
+        ).fit(X, ["zebra"] * 3 + ["ant"] * 3)
+        expected[f"{name}_direct"] = pipe[-1].classes_.copy()
+        expected[f"{name}_nested"] = pipe.classes_.copy()
+        expected[f"{name}_predict"] = pipe.predict(X)
+        new_labels = ["bee"] * 3 + ["yak"] * 3
+        expected[f"{name}_clone"] = clone(pipe).fit(X, new_labels).classes_
+        expected[f"{name}_refit"] = pipe.fit(X, new_labels).classes_
     labels = {}
     for line in output.splitlines():
-        if line.startswith("svc_"):
+        if line.startswith(("svc_", "linear_svc_", "nu_svc_")):
             key, *values = line.split()
             labels[key] = values
     assert labels.keys() == expected.keys()
     for key, values in expected.items():
         np.testing.assert_array_equal(labels[key], values, err_msg=key)
-    print("PASS: string class order and predictions match for direct, nested, "
-          "refitted and frozen SVC pipelines.")
+    print("PASS: string class order and predictions match exactly for SVC, NuSVC, "
+          "and LinearSVC pipelines, including frozen SVC labels.")
 
 
 if __name__ == "__main__":

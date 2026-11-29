@@ -362,17 +362,29 @@ so `(?i)(i)\1` matches `iİ` but skips `iı`. The optional capture still
 determines the token text. A reference within a lookbehind must target
 a fixed-width group defined before that lookbehind.
 
-Patterns with backreferences track the capture along each possible match.
-Ordered alternatives, greedy and lazy repeats, and the nonempty retry
-after an empty match can backtrack. Lookarounds, atomic groups, and
+Use `(?(1)yes|no)` or `(?(name)yes|no)` to choose a branch based on whether
+the single group has a capture at that point. An empty capture counts as
+a match. If the group has no capture, the pattern takes the `no` branch,
+which defaults to an empty match when omitted. Only the selected branch is
+tried. For example, `(?:<(?P<word>\w+)|\[)(?(word)>|\w+\])` extracts
+`tea` from `<tea>` and an empty token from `[tea]`. A numeric condition can
+refer to the group before its definition. A named condition requires its
+definition to appear first. Inside a lookbehind, the group must already be
+closed and must have been defined before that lookbehind. A conditional that
+contributes to the lookbehind's width needs two branches of equal fixed width.
+
+Patterns with backreferences or capture conditionals track the capture along
+each possible match. Ordered alternatives, greedy and lazy repeats, and the
+nonempty retry after an empty match can backtrack. Lookarounds, atomic groups, and
 possessive quantifiers commit to their selected matches. Ambiguous
 patterns can revisit many paths, with exponential worst-case match time.
 
-The default tokenizer scans code points directly. Other custom patterns use
-scratch storage proportional to the document's code-point count at each
-level of nesting in alternations, lookarounds, atomic groups, or quantified
-groups. Group repetition reuses that storage for successive passes over the
-body and stops early if another pass would leave all matches unchanged.
+The default tokenizer scans code points directly. The suffix matcher uses
+scratch storage proportional to the document's code-point count at each level
+of nesting in alternations,
+lookarounds, atomic groups, or quantified groups. Group repetition reuses that
+storage for successive passes over the body and stops early if another pass
+would leave all matches unchanged.
 Variable ranges have at most one pass per document code point. Each pass
 evaluates the body over the document, so even a simple group can take quadratic
 time with a long run of repetitions.
@@ -481,6 +493,8 @@ ranges with the locked Python and `algorithms/text/tools/generate_unicode.py`.
 The backreference comparator checks numbered and named references, Unicode
 and scoped case modes, empty and unmatched captures, nested repeats and
 assertions, and both vectorizers with bytes, filenames and open handles.
+It also checks conditional branches, including omitted and empty branches,
+forward numeric references, lookbehind widths, and backtracking across repeats.
 Invalid references raise a Mojo `Error` with a `ValueError` prefix.
 The Windows comparator checks every byte and all three error modes for each
 Windows code page, as well as counts and TF-IDF from bytes, paths and open

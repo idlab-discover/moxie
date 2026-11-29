@@ -495,6 +495,7 @@ struct _TokenStep(Copyable, Movable):
     comptime ATOMIC_GROUP = 14
     comptime POSSESSIVE_GROUP = 15
     comptime BACKREFERENCE = 16
+    comptime CAPTURE_CONDITIONAL = 17
 
     var kind: Int
     var characters: _BracketClass
@@ -965,9 +966,34 @@ def _take_backreference(
     return True
 
 
+def _take_conditional_reference(
+    pattern: String, mut i: Int, capture: _TokenCapture,
+    in_lookbehind: Bool, reference_allowed: Bool,
+) raises:
+    var bytes = pattern.as_bytes()
+    var start = i
+    while _pattern_byte(bytes, i) == ord("0"):
+        i += 1
+    var digit = _pattern_byte(bytes, i)
+    if i != start or ord("1") <= digit <= ord("9"):
+        if digit != ord("1") or _pattern_byte(bytes, i + 1) != ord(")"):
+            raise Error("ValueError: invalid group reference in token_pattern conditional")
+        i += 2
+    else:
+        var name = _take_capture_name(pattern, i, ord(")"))
+        if name != capture.name:
+            raise Error("ValueError: unknown group name in token_pattern")
+    if in_lookbehind:
+        if capture.open or not capture.declared:
+            raise Error("ValueError: cannot refer to an open group in token_pattern lookbehind")
+        if not reference_allowed:
+            raise Error("ValueError: cannot refer to a group defined in the same lookbehind in token_pattern")
+
+
 def _parse_token_group(
     pattern: String, mut i: Int, mut steps: List[_TokenStep], mut capture_state: _TokenCapture,
     flags: UInt8, *, require_close: Bool, reference_allowed: Bool = True,
+    in_lookbehind: Bool = False, conditional: Bool = False,
 ) raises -> Tuple[Bool, Int]:
     var bytes = pattern.as_bytes()
     var verbose = (flags & _PATTERN_VERBOSE) != 0
@@ -1013,6 +1039,7 @@ def _parse_token_group(
             var lookaround = -1
             var lookbehind = False
             var atomic = False
+            var capture_conditional = False
             if capture:
                 if capture_state.declared:
                     raise Error("ValueError: More than 1 capturing group in token pattern")
@@ -1035,11 +1062,20 @@ def _parse_token_group(
                 elif prefix == ord(">"):
                     atomic = True
                     i += 2
+                elif prefix == ord("("):
+                    i += 2
+                    _take_conditional_reference(
+                        pattern, i, capture_state, in_lookbehind, reference_allowed,
+                    )
+                    capture_state.referenced = True
+                    capture_conditional = True
                 else:
                     group_flags = _take_scoped_flags(bytes, i, flags)
             var parsed = _parse_token_group(
                 pattern, i, steps, capture_state, group_flags, require_close=True,
                 reference_allowed=reference_allowed and (not lookbehind or capture_state.declared),
+                in_lookbehind=in_lookbehind or lookbehind,
+                conditional=capture_conditional,
             )
             var group_consumes, group_width = parsed
             if capture:
@@ -1092,6 +1128,8 @@ def _parse_token_group(
                 raise Error("ValueError: unmatched closing parenthesis in token_pattern")
             break
         elif byte == ord("|"):
+            if conditional and len(branch_offsets) == 2:
+                raise Error("ValueError: token_pattern conditional has more than two branches")
             if len(branch_offsets) == 1:
                 first_branch_width = branch_width
             equal_widths &= first_branch_width == branch_width
@@ -1137,6 +1175,11 @@ def _parse_token_group(
         if i == len(bytes):
             raise Error("ValueError: unterminated group in token_pattern")
         i += 1
+    if conditional and len(branch_offsets) == 1:
+        # An omitted no-branch matches the empty string.
+        branch_offsets.append(len(steps))
+        branch_width = 0 if branch_width == 0 else -1
+        all_branches_consume = False
     if len(branch_offsets) > 1:
         if not equal_widths or first_branch_width != branch_width:
             branch_width = -1
@@ -1144,7 +1187,8 @@ def _parse_token_group(
         # before any branch, with the group's continuation already computed.
         branch_offsets.append(len(steps))
         steps.append(_TokenStep(
-            _TokenStep.ALTERNATIVES, _BracketClass(False), branch_offsets=branch_offsets^,
+            _TokenStep.CAPTURE_CONDITIONAL if conditional else _TokenStep.ALTERNATIVES,
+            _BracketClass(False), branch_offsets=branch_offsets^,
         ))
     return (all_branches_consume and branch_consumes, branch_width)
 
@@ -1496,7 +1540,7 @@ def _match_token_steps(
 
 
 # The suffix matcher can combine independently computed captures with a tail.
-# A backreference instead makes the tail depend on the path taken so far.
+# Backreferences and capture conditionals make the tail depend on the path taken so far.
 # Compile those patterns to forward instructions with explicit choice points.
 struct _TokenInstruction(ImplicitlyCopyable):
     comptime SPLIT = -1
@@ -1545,6 +1589,12 @@ def _compile_forward_tokens(
                 entry = _emit_token_instruction(
                     program, _TokenInstruction(_TokenInstruction.SPLIT, branch, body=entry),
                 )
+            k = offsets[0]
+        elif step.kind == _TokenStep.CAPTURE_CONDITIONAL:
+            ref offsets = step.branch_offsets
+            var yes = _compile_forward_tokens(steps, offsets[0], offsets[1], entry, program)
+            var no = _compile_forward_tokens(steps, offsets[1], offsets[2], entry, program)
+            entry = _emit_token_instruction(program, _TokenInstruction(step.kind, yes, body=no))
             k = offsets[0]
         elif step.kind in (
             _TokenStep.ATOMIC_GROUP, _TokenStep.POSITIVE_LOOKAROUND, _TokenStep.NEGATIVE_LOOKAROUND,
@@ -1659,6 +1709,10 @@ def _run_forward_tokens(
             if kind == _TokenInstruction.SPLIT:
                 choices.append(_TokenChoicePoint(instruction.body, state, frame, len(frames)))
                 continue
+            if kind == _TokenStep.CAPTURE_CONDITIONAL:
+                if state.capture_start < 0 or state.capture_end < state.capture_start:
+                    pc = instruction.body
+                continue
             if kind == _TokenInstruction.ITERATION_END:
                 var iteration = frames[frame]
                 count = iteration.count + 1
@@ -1732,8 +1786,9 @@ def _run_forward_tokens(
                     state = result
                     continue
             elif kind == _TokenStep.CAPTURE_START:
+                # A repeated group can reopen at its previous end. The old
+                # end then counts as an empty capture for an inner conditional.
                 state.capture_start = state.end
-                state.capture_end = -1
                 continue
             elif kind == _TokenStep.CAPTURE_END:
                 state.capture_end = state.end
@@ -1859,6 +1914,8 @@ struct DocumentTokenizer(Copyable, Movable):
         _ = _parse_token_group(pattern, start, steps, capture, flags, require_close=False)
         self._has_capture = capture.declared
         if capture.referenced:
+            if not capture.declared:
+                raise Error("ValueError: invalid group reference in token_pattern")
             self._forward_entry = _compile_forward_tokens(steps, 0, len(steps), -1, self._forward)
         self._steps = steps^
 

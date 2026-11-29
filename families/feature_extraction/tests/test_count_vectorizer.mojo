@@ -625,6 +625,25 @@ def test_token_backreference_snapshot_and_refit() raises:
     assert_equal(clone(model).build_tokenizer()(docs[0]), ["tea"])
 
 
+def test_capture_conditional_snapshot_and_refit() raises:
+    var model = CountVectorizer(token_pattern="(?:<(?P<word>\\w+)|\\[)(?(word)>|\\w+\\])")
+    var docs: List[String] = ["<tea> [milk]", "<coffee>"]
+    var tokenizer = model.build_tokenizer()
+    _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["", "coffee", "tea"])
+    var params = model.get_params()
+    params.token_pattern = String("(?(1)tea|milk)")
+    _ = model.set_params(params)
+    with assert_raises(contains="ValueError: invalid group reference"):
+        _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["", "coffee", "tea"])
+    assert_equal(tokenizer(docs[0]), ["tea", ""])
+    params.token_pattern = String("(?(1)<|\\[)(\\w+)\\]")
+    _ = model.set_params(params).fit(docs)
+    assert_equal(model.get_feature_names_out(), ["milk"])
+    assert_equal(clone(model).build_tokenizer()(docs[0]), ["milk"])
+
+
 def test_bracket_class_snapshots_and_validation() raises:
     var model = CountVectorizer(token_pattern="\\b[A-Za-zÉé]+\\b")
     var docs: List[String] = ["ÉLAN abc A12 123"]
@@ -777,6 +796,7 @@ def main() raises:
     test_literal_pattern_punctuation()
     test_literal_pattern_escapes()
     test_token_backreference_snapshot_and_refit()
+    test_capture_conditional_snapshot_and_refit()
     test_byte_documents()
     test_utf8_signature()
     test_lexical_ties()

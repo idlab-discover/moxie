@@ -207,6 +207,12 @@ contract exercises serial and parallel execution and verifies that invalid
 weights leave the previous fit usable. Pinned parity
 uses pandas output on the scikit-learn side. It checks exact names, spans and
 one-hot values and uses a `1e-12` absolute and relative tolerance for scaling.
+The [positional routing contract](../../../tests/compose/columns/column_positional_routing.mojo)
+builds separately. The training-copy and supervised-metadata contracts each
+build one executable per dtype so the compiler handles fewer composition
+specializations per build. The
+[pinned comparison](../../../tests/compose/columns/mixed_parity.py) checks
+the mixed table and each routing dtype against scikit-learn.
 
 `pixi run test` runs `tests/compose/columns/contracts.mojo` (13 groups: composition, remainder
 modes, weights, every key form, scalar/empty/slice selections, drop and empty

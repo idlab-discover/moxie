@@ -151,6 +151,51 @@ def test_standard_scaler_requests[dtype: DType]() raises:
     assert_equal(resolve_partial_fit(model, metadata).value(), 3.0)
 
 
+def test_standard_scaler_copy_requests[dtype: DType]() raises:
+    var model = StandardScaler[dtype]()
+    var metadata: Dict[String, Bool] = {"copy": False, "inverse_copy": True}
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.get_transform_request().route(metadata)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.get_inverse_transform_request().route(metadata)
+
+    _ = model.set_transform_request(copy=True).set_inverse_transform_request(
+        copy="inverse_copy"
+    )
+    _ = model.set_transform_request()
+    _ = model.set_inverse_transform_request()
+    with assert_raises(contains="metadata alias"):
+        _ = model.set_inverse_transform_request(copy="bad alias")
+    var snapshot = model.get_transform_request()
+    snapshot.set(False)
+    var X = zeros[dtype](Shape(2, 1))
+    X.unsafe_set(1, Scalar[dtype](4))
+    _ = model.fit(X)
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    _ = cloned.fit(X)
+    var forward = cloned.get_transform_request().route(metadata)
+    var inverse = cloned.get_inverse_transform_request().route(metadata)
+    assert_false(forward.value())
+    assert_true(inverse.value())
+    var Z = cloned.transform(X, copy=forward)
+    var restored = cloned.inverse_transform(Z, copy=inverse)
+    assert_equal(X.item(1, 0), Scalar[dtype](4))
+    assert_equal(Z.item(1, 0), Scalar[dtype](1))
+    assert_equal(restored.item(1, 0), Scalar[dtype](4))
+    Z.unsafe_set(1, Scalar[dtype](2))
+    assert_equal(X.item(1, 0), Scalar[dtype](4))
+    assert_equal(restored.item(1, 0), Scalar[dtype](4))
+
+    _ = cloned.set_transform_request(copy=False)
+    _ = cloned.set_inverse_transform_request(copy=None)
+    assert_false(cloned.get_transform_request().route(metadata))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = cloned.get_inverse_transform_request().route(metadata)
+    assert_false(model.get_transform_request().route(metadata).value())
+    assert_true(model.get_inverse_transform_request().route(metadata).value())
+
+
 def test_standard_scaler_labeled_output[dtype: DType]() raises:
     def fit_table[P: LabeledTransformer](
         mut model: P, X: P.Input, y: Optional[P.Target],
@@ -278,6 +323,8 @@ def main() raises:
     test_standard_scaler()
     test_standard_scaler_requests[DType.float32]()
     test_standard_scaler_requests[DType.float64]()
+    test_standard_scaler_copy_requests[DType.float32]()
+    test_standard_scaler_copy_requests[DType.float64]()
     test_standard_scaler_labeled_output[DType.float32]()
     test_standard_scaler_labeled_output[DType.float64]()
     test_minmax_and_maxabs()

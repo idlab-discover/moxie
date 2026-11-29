@@ -13,6 +13,8 @@ from moxie.base import LabeledTransformer, WeightedFitTransformer
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
+    MetadataRequest,
+    MetadataRequestUpdate,
     PartialFitMetadataRequestProvider,
     SampleWeightRequest,
     SampleWeightUpdate,
@@ -220,6 +222,8 @@ struct StandardScaler[dtype: DType = DType.float64](
     var feature_names_in_: Optional[List[String]]
     var _fit_request: SampleWeightRequest
     var _partial_fit_request: SampleWeightRequest
+    var _transform_request: MetadataRequest["copy"]
+    var _inverse_transform_request: MetadataRequest["copy"]
     var _state: Optional[MomentsStateV1]
     var _count_only: Bool
     var _weighted: Bool
@@ -239,6 +243,8 @@ struct StandardScaler[dtype: DType = DType.float64](
         self.feature_names_in_ = None
         self._fit_request = SampleWeightRequest()
         self._partial_fit_request = SampleWeightRequest()
+        self._transform_request = MetadataRequest["copy"]()
+        self._inverse_transform_request = MetadataRequest["copy"]()
         self._state = None
         self._count_only = False
         self._weighted = False
@@ -283,6 +289,8 @@ struct StandardScaler[dtype: DType = DType.float64](
         )
         cloned._fit_request = self._fit_request.copy()
         cloned._partial_fit_request = self._partial_fit_request.copy()
+        cloned._transform_request = self._transform_request.copy()
+        cloned._inverse_transform_request = self._inverse_transform_request.copy()
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -314,6 +322,32 @@ struct StandardScaler[dtype: DType = DType.float64](
 
     def get_partial_fit_request(self) -> SampleWeightRequest:
         return self._partial_fit_request.copy()
+
+    def set_transform_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        copy: MetadataRequestUpdate = MetadataRequestUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies copy metadata to transform."""
+        self._transform_request.set(copy)
+        return self
+
+    def set_inverse_transform_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        copy: MetadataRequestUpdate = MetadataRequestUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies copy metadata to inverse_transform."""
+        self._inverse_transform_request.set(copy)
+        return self
+
+    def get_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the transform request."""
+        return self._transform_request.copy()
+
+    def get_inverse_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the inverse_transform request."""
+        return self._inverse_transform_request.copy()
 
     # -- fitting ------------------------------------------------------------
 

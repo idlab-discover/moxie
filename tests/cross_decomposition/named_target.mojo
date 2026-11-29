@@ -1,12 +1,13 @@
 from std.testing import assert_equal, assert_raises, assert_true
 from moxie.compose import ColumnTable
 from moxie.cross_decomposition import CCA, PLSCanonical, PLSParams, PLSRegression, PLSSVD
-from moxie.cross_decomposition._contracts import PairedScores
+from moxie.cross_decomposition._contracts import Matrix, PairedScores
 from moxie.cross_decomposition._pls import _CANONICAL, _CCA, _REGRESSION, _PLS
 from numojo import NDArray, Shape, ones, zeros
-from serialization import encode_values, inputs, same_array, same_scores, targets
+from serialization import encode_values, inputs, same_array, same_scores, split_columns, targets
 
 comptime F64 = DType.float64
+comptime OutputTable = ColumnTable[F64]
 
 
 def mixed_target[dtype: DType](y: NDArray[dtype]) raises -> ColumnTable[dtype]:
@@ -179,6 +180,100 @@ def check_plssvd_inplace[dtype: DType]() raises:
             same_array(model.fit_transform_x_inplace(x_table, y_table), paired.x_scores)
 
 
+@no_inline
+def check_pls_x_only[flavor: Int, dtype: DType]() raises:
+    var model = _PLS[flavor, dtype](params=PLSParams(2, True, "nipals", 500, 1e-6, True))
+    var x = inputs[dtype]()
+    var original_y = targets[dtype](False)
+    var names: List[String] = ["x0", "x1", "x2"]
+    var features = split_columns(x, names)
+    var y = mixed_target(original_y)
+    var target_schema = y.schema()
+
+    for configured_copy in [False, True]:
+        _ = model.set_params(copy=configured_copy)
+        _ = model.set_output(transform="default")
+        var dense = model.fit_transform_x(x, y)
+        assert_equal(dense.shape, Shape(6, 2))
+        assert_true(not model.feature_names_in_)
+        same_array(model.fit_transform_x(features, y), dense)
+        assert_equal(model.feature_names_in_.value(), names)
+
+        var labeled = model.fit_transform_x_table(x, y)
+        var components = labeled.schema().names.copy()
+        assert_equal(labeled.schema().dtypes, ["float64", "float64"])
+        same_array(labeled.values(), dense)
+        var named_labeled = model.fit_transform_x_table(features, y)
+        assert_equal(named_labeled.schema().names, components)
+        same_array(named_labeled.values(), dense)
+
+        var runtime = model.fit_transform_x_output(x, y)
+        assert_true(runtime.isa[Matrix]())
+        same_array(runtime[Matrix], dense)
+        _ = model.set_output(transform="table")
+        var selected = model.fit_transform_x_output(features, y)
+        assert_true(selected.isa[OutputTable]())
+        assert_equal(selected[OutputTable].schema().names, components)
+        same_array(selected[OutputTable].values(), dense)
+        assert_equal(model.feature_names_in_.value(), names)
+
+        var bad = ColumnTable(zeros[dtype](Shape(6, 0)), List[String]())
+        bad.add_strings("label", ["a", "b", "c", "d", "e", "f"])
+        with assert_raises(contains="TypeError"):
+            _ = model.fit_transform_x_output(x, bad)
+        assert_equal(model.feature_names_in_.value(), names)
+        same_array(model.transform(features), dense)
+
+        same_array(x, inputs[dtype]())
+        same_array(features._numeric_input(), x)
+        same_array(y._numeric_input(), original_y)
+        assert_equal(y.schema().names, target_schema.names)
+        assert_equal(y.schema().dtypes, target_schema.dtypes)
+        print(
+            model.name() + "|x_only," + String(dtype) + "," + String(configured_copy)
+            + "|" + ",".join(components) + "|" + encode_values(dense)
+        )
+
+
+@no_inline
+def check_plssvd_x_only[dtype: DType]() raises:
+    var x = inputs[dtype]()
+    var original_y = targets[dtype](False)
+    var names: List[String] = ["x0", "x1", "x2"]
+    var features = ColumnTable(x, names)
+    var y = ColumnTable(original_y, ["zeta", "alpha"])
+    for configured_copy in [False, True]:
+        var model = PLSSVD[dtype](n_components=2, copy=configured_copy)
+        var dense = model.fit_transform_x(x, y)
+        assert_equal(dense.shape, Shape(6, 2))
+        same_array(model.fit_transform_x(features, y), dense)
+        assert_equal(model.feature_names_in_.value(), names)
+
+        var labeled = model.fit_transform_x_table(features, y)
+        var components = labeled.schema().names.copy()
+        assert_equal(labeled.schema().dtypes, ["float64", "float64"])
+        same_array(labeled.values(), dense)
+        same_array(model.fit_transform_x_table(x, y).values(), dense)
+        assert_true(not model.feature_names_in_)
+
+        var runtime = model.fit_transform_x_output(features, y)
+        assert_true(runtime.isa[Matrix]())
+        same_array(runtime[Matrix], dense)
+        _ = model.set_output(transform="table")
+        var selected = model.fit_transform_x_output(x, y)
+        assert_true(selected.isa[OutputTable]())
+        assert_equal(selected[OutputTable].schema().names, components)
+        same_array(selected[OutputTable].values(), dense)
+
+        same_array(x, inputs[dtype]())
+        same_array(features.values(), x)
+        same_array(y.values(), original_y)
+        print(
+            model.name() + "|x_only," + String(dtype) + "," + String(configured_copy)
+            + "|" + ",".join(components) + "|" + encode_values(dense)
+        )
+
+
 def main() raises:
     check_pls(PLSRegression(n_components=2, copy=False))
     check_pls(PLSCanonical(n_components=2, algorithm="svd", copy=False))
@@ -190,6 +285,12 @@ def main() raises:
     check_plssvd_inplace[F64]()
     check_pls_inplace[_REGRESSION, DType.float32]()
     check_plssvd_inplace[DType.float32]()
+    check_pls_x_only[_REGRESSION, F64]()
+    check_pls_x_only[_CANONICAL, F64]()
+    check_pls_x_only[_CCA, F64]()
+    check_plssvd_x_only[F64]()
+    check_pls_x_only[_REGRESSION, DType.float32]()
+    check_plssvd_x_only[DType.float32]()
     var model = PLSRegression[DType.float32](n_components=1)
     var x = inputs[DType.float32]()
     var y = targets[DType.float32](True).reshape(Shape(6, 1))

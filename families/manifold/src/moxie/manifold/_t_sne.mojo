@@ -918,6 +918,36 @@ struct _ManhattanNeighborDistance[input_dtype: DType](DenseMetric):
         return Float64(total.cast[Self.dtype]())
 
 
+@fieldwise_init
+struct _RatioNeighborDistance[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+    var canberra: Bool
+
+    def validate_features(self, n_features: Int) raises:
+        pass
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        var total: Float64 = 0
+        var denominator: Float64 = 0
+        for feature in range(x.shape[1]):
+            var left = at(x, i, feature)
+            var right = at(y, j, feature)
+            # Generic ArgKmin subtracts in the input dtype before widening.
+            var delta = Float64(abs(left.cast[Self.dtype]() - right.cast[Self.dtype]()))
+            var scale = abs(left) + abs(right)
+            if self.canberra:
+                if scale > 0:
+                    total += delta / scale
+            else:
+                total += delta
+                denominator += scale
+        if not self.canberra:
+            total = total / denominator if denominator > 0 else 0
+        return Float64(total.cast[Self.dtype]())
+
+
 def _metric[dtype: DType](
     name: String, options: Optional[TSNEMetricParams[dtype]],
 ) raises -> Metric[dtype]:
@@ -1275,12 +1305,18 @@ def _neighbor_probabilities[dtype: DType](
         )
     comptime if dtype == DType.float32:
         var manhattan = kernel.name == "manhattan"
+        var ratio_metric = name == "canberra" or name == "braycurtis"
         if manhattan and not tree_eligible:
             return _metric_neighbor_probabilities(
                 _ManhattanNeighborDistance[dtype](), X, False, perplexity, verbose, workers,
             )
+        if ratio_metric and not tree_eligible:
+            return _metric_neighbor_probabilities(
+                _RatioNeighborDistance[dtype](name == "canberra"),
+                X, False, perplexity, verbose, workers,
+            )
         # The reference keeps returned neighbor distances in Float64.
-        if use_norms or tree_euclidean or manhattan:
+        if use_norms or tree_euclidean or manhattan or ratio_metric:
             var wide = zeros[DType.float64](X.shape)
             for i in range(X.shape[0]):
                 for j in range(X.shape[1]):

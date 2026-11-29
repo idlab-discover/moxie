@@ -237,11 +237,21 @@ def check_classifier[dtype: DType]() raises:
     _ = model.set_params(model_params).fit(x, y)
     var params = model.get_params()
     params.scoring = String("accuracy")
-    _ = fresh.set_params(params)
-    with assert_raises(contains="leave-one-out scoring overrides"):
+    _ = fresh.set_params(params).fit(x, y)
+    assert_equal(fresh.alpha_, 0.1)
+    assert_equal(fresh.best_score_, 1.0)
+    assert_true(fresh.cv_results_.value().unsafe_get(0) < 0)
+    assert_equal(fresh.score(x, y), 1.0)
+    var scored_clone = clone(fresh)
+    assert_false(scored_clone.__sklearn_is_fitted__())
+    assert_equal(scored_clone.get_params().scoring.value(), "accuracy")
+    _ = fresh.set_params(scoring=String("neg_log_loss"))
+    with assert_raises(contains="requires predict_proba"):
         _ = fresh.fit(x, y)
+    assert_equal(fresh.best_score_, 1.0)
     _ = fresh.set_params(model.get_params()).fit(x, y)
     assert_true(Bool(fresh.cv_results_))
+    assert_true(fresh.cv_results_.value().unsafe_get(0) >= 0)
 
 
 def main() raises:

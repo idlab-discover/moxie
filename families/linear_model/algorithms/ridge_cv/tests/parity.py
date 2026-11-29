@@ -300,6 +300,8 @@ def compare(driver):
 def compare_classifier(driver, ridge, split):
     io.pinned_code(ridge.RidgeClassifierCV.fit, RIDGE)
     io.pinned_code(ridge._RidgeClassifierMixin._prepare_data, RIDGE)
+    io.pinned_code(ridge._RidgeGCV._score, RIDGE)
+    io.pinned_code(ridge._IdentityClassifier.predict, BASE)
     rng = np.random.default_rng(52501)
     cases = []
     grid = (0.01, 0.1, 1.0, 10.0, 100.0)
@@ -332,6 +334,31 @@ def compare_classifier(driver, ridge, split):
     add('nonfinite-features', np.full_like(X, np.inf), binary, reject=True)
     add('weights-shape', X, binary, weights=np.ones((len(binary), 1)), reject=True)
     add('invalid-target-matrix', X, np.column_stack([binary, multiclass]), reject=True)
+
+    named_rng = np.random.default_rng(1381)
+    for n, p in ((32, 4), (16, 23)):
+        features = named_rng.normal(size=(n, p))
+        binary_target = np.where(features[:, 0] > 0, -7, 3)
+        multiclass_target = np.array([42, -7, 3])[np.arange(n) % 3]
+        multilabel_target = (features[:, :3] > 0).astype(int)
+        positive_weights = named_rng.uniform(0.5, 2, n)
+        add(f'loo-{n}-binary-accuracy', features, binary_target, scoring='accuracy')
+        add(f'loo-{n}-binary-auc', features, binary_target[:, None], scoring='roc_auc')
+        add(f'loo-{n}-multiclass-f1', features, multiclass_target, scoring='f1_macro',
+            weights=positive_weights, class_weight={-7: 0.5, 3: 1.7})
+        add(f'loo-{n}-multiclass-top-k', features, multiclass_target, scoring='top_k_accuracy',
+            weights=positive_weights, intercept=False, store=False)
+        add(f'loo-{n}-multiclass-average-precision', features, multiclass_target,
+            scoring='average_precision')
+        add(f'loo-{n}-multilabel-accuracy', features, multilabel_target, scoring='accuracy',
+            weights=positive_weights, class_weight='balanced')
+        zero_weight = positive_weights.copy()
+        zero_weight[0] = 0
+        add(f'loo-{n}-binary-zero-weight', features, binary_target, scoring='accuracy',
+            weights=zero_weight)
+    add('loo-invalid-scorer', X, binary, scoring='invalid', reject=True)
+    add('loo-binary-average-precision', X, binary, scoring='average_precision', reject=True)
+    add('loo-unweighted-metric', X, multiclass, scoring='adjusted_rand_score', reject=True)
 
     X = rng.normal(size=(30, 5))
     binary = np.where(X[:, 0] + X[:, 1] > 0, -7, 3)
@@ -409,8 +436,9 @@ def compare_classifier(driver, ridge, split):
             warnings.filterwarnings('ignore', message='The scoring .* does not support sample_weight.*')
             try:
                 model.fit(X, y, sample_weight=weights)
-            except ValueError:
-                assert reject and 'ValueError' in actual.get('error', ''), (name, actual)
+            except (ValueError, TypeError) as error:
+                prefix = 'ValueError' if isinstance(error, ValueError) else 'TypeError'
+                assert reject and actual.get('error', '').startswith(prefix), (name, actual)
                 continue
         assert not reject and 'error' not in actual, (name, actual)
         assert actual['features'] == model.n_features_in_

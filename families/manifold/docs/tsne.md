@@ -66,8 +66,10 @@ the optimized brute-force path it subtracts in Float32, accumulates in
 Float64, and rounds both the reduced sum and the rooted distance to
 Float32. This precision policy applies to packed and strided rows. Sklearn
 can select its pairwise fallback based on layout or runtime configuration.
-When `V` is omitted, Moxie's dense neighbor engine infers sample variances.
-Sklearn's tree and optimized brute-force backends require an explicit `V`.
+Barnes–Hut requires an explicit `V` on packed and strided inputs, following
+sklearn's tree and optimized brute-force backends. Moxie reports a
+`ValueError` naming `V`. Sklearn can infer variances through its pairwise
+fallback when the optimized backend is unavailable.
 
 With `method="barnes_hut"` and `metric="mahalanobis"`, pass the inverse
 covariance as `TSNEMetricParams[dtype](VI=...)`. Moxie uses Float64
@@ -82,8 +84,9 @@ positive-definite covariance matrix. Moxie uses the shared Cholesky
 solver and rounds the inverse to the metric parameter dtype. Sklearn
 uses NumPy's general inverse, which can give different rounding or
 accept matrices outside that covariance contract. An explicit `VI`
-takes precedence over `V`. Moxie also retains covariance inference
-when both are omitted. Sklearn's BallTree requires one of them.
+takes precedence over `V`. The BallTree selection case requires one
+of these arguments. The brute-force Mahalanobis self-query can infer
+covariance when both are omitted, as in sklearn's pairwise fallback.
 
 Barnes–Hut `metric="haversine"` takes latitude and longitude in radians.
 It ranks candidates by the reduced Haversine distance and converts only

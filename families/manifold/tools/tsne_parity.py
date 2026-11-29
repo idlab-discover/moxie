@@ -999,6 +999,53 @@ def barnes_hut_standardized_euclidean_checks(reference):
     return checks
 
 
+def barnes_hut_required_covariance_checks(reference):
+    source("sklearn/metrics/_dist_metrics.pyx.tp")
+    source("sklearn/metrics/_pairwise_distances_reduction/_dispatcher.py")
+    rng = np.random.RandomState(114)
+    rejected = inferred = 0
+    for dtype, shape, jobs in product(
+        (np.float32, np.float64), ((40, 5), (40, 16), (12, 5)), (1, 2),
+    ):
+        X = rng.normal(size=shape).astype(dtype)
+        init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+        backend = "ball_tree" if shape == (40, 5) else "brute"
+        for metric in ("seuclidean", "mahalanobis"):
+            model = reference.TSNE(
+                method="barnes_hut", metric=metric, n_jobs=jobs, init=init.copy(),
+                perplexity=2, max_iter=275, early_exaggeration=1, learning_rate=0.125,
+                min_grad_norm=0, random_state=0, angle=0,
+            )
+            native_options = dict(
+                method="barnes_hut", metric=metric, n_jobs=jobs, perplexity=2,
+                max_iter=275, lr=0.125, angle=0,
+            )
+            if metric == "mahalanobis" and backend == "brute":
+                expected = model.fit_transform(X)
+                iteration, kl, rate, features, actual = native_fit(X, init, **native_options)
+                assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+                # Inferred covariance uses the native Cholesky inverse. Small
+                # distance differences can accumulate across Barnes–Hut steps.
+                np.testing.assert_allclose(actual, expected, atol=1.5e-4, rtol=0,
+                                           err_msg=f"{dtype}, {shape}, n_jobs={jobs}")
+                inferred += 1
+                continue
+            if metric == "seuclidean":
+                with np.testing.assert_raises(TypeError):
+                    model.fit(X)
+                message = "requires V"
+            else:
+                with np.testing.assert_raises_regex(ValueError, "Must provide either V or VI"):
+                    model.fit(X)
+                message = "Must provide either V or VI"
+            with np.testing.assert_raises(subprocess.CalledProcessError) as failure:
+                native_fit(X, init, **native_options)
+            assert message in failure.exception.output
+            rejected += 1
+    return rejected, inferred
+
+
 def barnes_hut_mahalanobis_checks(reference):
     source("sklearn/metrics/_dist_metrics.pyx.tp")
     source("sklearn/metrics/_pairwise_distances_reduction/_dispatcher.py")
@@ -1944,6 +1991,7 @@ def main():
         minkowski_checks = barnes_hut_finite_minkowski_checks(reference)
         sqeuclidean_weights_checks = barnes_hut_sqeuclidean_weights_checks(reference)
         standardized_neighbor_checks = barnes_hut_standardized_euclidean_checks(reference)
+        missing_covariance, inferred_covariance = barnes_hut_required_covariance_checks(reference)
         mahalanobis_checks = barnes_hut_mahalanobis_checks(reference)
         haversine_checks = barnes_hut_haversine_checks(reference)
         correlation_checks = barnes_hut_correlation_checks(reference)
@@ -1959,6 +2007,8 @@ def main():
     print(f"PASS: {minkowski_checks} Barnes–Hut finite Minkowski probability matrices, fits and warning records")
     print(f"PASS: {sqeuclidean_weights_checks} Barnes–Hut squared Euclidean probability matrices and fits with ignored weights")
     print(f"PASS: {standardized_neighbor_checks} Barnes–Hut standardized Euclidean probability matrices and fits")
+    print(f"PASS: {missing_covariance} Barnes–Hut missing covariance argument rejections and "
+          f"{inferred_covariance} brute Mahalanobis fits with inferred covariance")
     print(f"PASS: {mahalanobis_checks} Barnes–Hut Mahalanobis probability matrices and fits")
     print(f"PASS: {haversine_checks} Barnes–Hut Haversine probability matrices and fits")
     print(f"PASS: {correlation_checks} Barnes–Hut correlation probability matrices and fits")

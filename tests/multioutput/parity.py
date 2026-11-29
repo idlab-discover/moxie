@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
-def oracle(named=False, persistence=False):
+def oracle(named=False, persistence=False, string_labels=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -58,6 +58,35 @@ def oracle(named=False, persistence=False):
     y = np.column_stack([np.arange(4)*10, 3-np.arange(4)]).astype(float)
     labels = np.column_stack([np.arange(4)%2, (np.arange(4)//2)%2])
     query = np.array([[0.4], [1.7], [2.6]])
+    if string_labels:
+        from sklearn.dummy import DummyClassifier
+        from sklearn.naive_bayes import GaussianNB
+        from sklearn.svm import SVC
+
+        X = np.array([0., 1., 2., 8., 9., 10.]).reshape(-1, 1)
+        y = np.array([
+            ['z', 'bleu'], ['a', 'vert'], ['z', 'écru'],
+            ['a', 'bleu'], ['a', 'vert'], ['z', 'écru'],
+        ])
+        model = module.MultiOutputClassifier(DummyClassifier())
+        model.fit(X, y, sample_weight=[1., 1., 1., 2., 2., 1.])
+        first_X = np.array([0., 2., 8., 10.]).reshape(-1, 1)
+        first_y = np.array([['low', 'α'], ['low', 'α'], ['high', 'β'], ['high', 'β']])
+        online = module.MultiOutputClassifier(GaussianNB())
+        online.partial_fit(
+            first_X, first_y, classes=[['low', 'high'], ['β', 'α']], sample_weight=np.ones(4),
+        )
+        online.partial_fit(np.array([[1.], [9.]]), np.array([['low', 'α'], ['high', 'β']]))
+        svm = module.MultiOutputClassifier(SVC(kernel='linear')).fit(first_X, first_y)
+        print(json.dumps({
+            'SVC': svm.predict(X).ravel().tolist(),
+            'LABEL': model.predict(X).ravel().tolist(),
+            'CLASS': [label for column in model.classes_ for label in column.tolist()],
+            'PROBA': [value for column in model.predict_proba(X) for value in column.ravel().tolist()],
+            'SCORE': [model.score(X, y)],
+            'ONLINE': online.predict(X).ravel().tolist(),
+        }))
+        return
     if persistence:
         from sklearn.dummy import DummyClassifier
 
@@ -591,12 +620,29 @@ def classifier_components(module, np, *, named=False):
 
 if __name__ == '__main__':
     if '--oracle' in sys.argv:
-        oracle(named='--named' in sys.argv, persistence='--persistence' in sys.argv)
+        oracle(
+            named='--named' in sys.argv, persistence='--persistence' in sys.argv,
+            string_labels='--string-labels' in sys.argv,
+        )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
+        if '--string-labels' in sys.argv:
+            reference = json.loads(subprocess.check_output(
+                command + ['--string-labels'], env=env, text=True,
+            ))
+            output = subprocess.check_output(
+                [str(ROOT / 'builds/tests/multioutput/test_string_labels')], env=env, text=True,
+            )
+            actual = {}
+            for line in output.splitlines():
+                key, value = line.split(' ', 1)
+                actual.setdefault(key, []).append(float(value) if key in ('PROBA', 'SCORE') else value)
+            assert actual == reference, (actual, reference)
+            print('PASS: string labels, class order, probabilities, subset accuracy and incremental predictions match sklearn exactly')
+            sys.exit(0)
         if '--persistence' in sys.argv:
             reference = json.loads(subprocess.check_output(
                 command + ['--persistence'], env=env, text=True,

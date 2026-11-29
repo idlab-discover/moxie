@@ -3,6 +3,7 @@ from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from std.math import inf, nan, isnan
 from moxie.base import clone
 from moxie.mixture import GaussianMixture
+from moxie.mixture._gaussian_kernels import dtype_eps
 from moxie.mixture_serialization import GaussianMixtureSchema
 from moxie.serialization import dumps, loads, save_model, load_model
 
@@ -238,10 +239,47 @@ def invalid_archives() raises:
         _ = Schema.encode(model)
 
 
+def asymmetric_full_covariance[dtype: DType]() raises:
+    comptime Schema = GaussianMixtureSchema[dtype]
+    var model = GaussianMixture[dtype](2, covariance_type="full", max_iter=1, random_state=7)
+    _ = model.fit(data[dtype]())
+    var path = "builds/mixture-gaussian-full-" + String(dtype) + ".moxie"
+    var archive = Schema.encode(model)
+    save_model[Schema](model, path)
+
+    var lower = model.covariances_.unsafe_get(2)
+    var nearby = lower * (1 + Scalar[dtype](dtype_eps[dtype]()))
+    assert_true(nearby != lower)
+    model.covariances_.unsafe_set(1, nearby)
+    var rounded = Schema.decode(loads(dumps(Schema.encode(model))))
+    assert_equal(rounded.covariances_.unsafe_get(1), nearby)
+
+    # Only the upper triangle changes. The existing lower-triangle Cholesky
+    # check still succeeds, but sampling would use the changed value.
+    model.covariances_.unsafe_set(1, lower + 0.5)
+    with assert_raises(contains="asymmetric GaussianMixture full covariance"):
+        save_model[Schema](model, path)
+    assert_equal(dumps(Schema.encode(load_model[Schema](path))), dumps(archive))
+
+    for index in range(len(archive.payloads)):
+        if archive.payloads[index].name == "covariances_":
+            _ = archive.payloads.pop(index)
+            break
+    var shape: List[Int] = [2, 2, 2]
+    var values = List[Scalar[dtype]]()
+    for index in range(model.covariances_.size):
+        values.append(model.covariances_.unsafe_get(index))
+    archive.add_array[dtype]("covariances_", shape, values)
+    with assert_raises(contains="asymmetric GaussianMixture full covariance"):
+        _ = Schema.decode(loads(dumps(archive)))
+
+
 def main() raises:
     unfitted_configuration()
     fitted_round_trips[DType.float32]()
     fitted_round_trips[DType.float64]()
     pending_layout_changes()
     invalid_archives()
+    asymmetric_full_covariance[DType.float32]()
+    asymmetric_full_covariance[DType.float64]()
     print("PASS: GaussianMixture archive round trips and invalid state")

@@ -61,7 +61,11 @@ Restore the fitted settings to reuse the state, or fit with `warm_start=False`
 to learn a new layout. Caller-owned RNG streams remain with the caller.
 
 Saving and loading check that learned covariances, precisions and precision
-factors agree. They check Bayesian weights against the fitted concentrations.
+factors agree. For Gaussian full covariances, they also compare both triangles
+because sampling uses both. Mirrored entries may differ by up to 32 storage-dtype
+epsilons times the product of the corresponding feature standard deviations.
+The scale is at least the smallest positive normal value of the storage dtype.
+The schemas check Bayesian weights against the fitted concentrations.
 Each stored weight must agree with its reconstructed weight within a relative
 tolerance of 1e-6 for Float32 or 1e-12 for Float64. A reconstructed zero must
 match zero. The sum of the stored weights uses the same tolerance around one.

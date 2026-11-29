@@ -234,6 +234,44 @@ def score_requests() raises:
 
 
 @no_inline
+def copy_requests() raises:
+    comptime Schema = PLSRegressionSchema[]
+    var model = PLSRegression()
+    var metadata: Dict[String, Bool] = {"copy": False, "projection_copy": True}
+    var legacy = Schema.decode(Schema.encode(model))
+    with assert_raises(contains="UnsetMetadataPassedError: copy"):
+        _ = legacy.get_transform_request().route(metadata)
+    with assert_raises(contains="UnsetMetadataPassedError: copy"):
+        _ = legacy.get_predict_request().route(metadata)
+
+    _ = model.set_transform_request(copy=String("projection_copy")).set_transform_request()
+    _ = model.set_predict_request(copy=False)
+    var snapshot = model.get_predict_request()
+    var archive = Schema.encode(model)
+    assert_equal(archive.schema_version, 4)
+    var restored = Schema.decode(loads(dumps(archive)))
+    assert_true(not restored.__sklearn_is_fitted__())
+    same_archive(Schema.encode(restored), archive)
+    assert_true(restored.get_transform_request().route(metadata).value())
+    assert_true(not restored.get_predict_request().route(metadata))
+    _ = archive.manifest.pop()
+    with assert_raises():
+        _ = Schema.decode(archive)
+
+    _ = model.set_predict_request(copy=String("copy"))
+    with assert_raises(contains="metadata alias must be an ASCII identifier"):
+        _ = model.set_predict_request(copy=String("bad alias"))
+    var routed = model.get_predict_request().route(metadata)
+    assert_true(Bool(routed))
+    assert_true(not routed.value())
+    assert_true(not snapshot.route(metadata))
+    _ = model.set_transform_request(copy=None).set_predict_request(copy=None)
+    assert_equal(Schema.encode(model).schema_version, 1)
+    with assert_raises(contains="UnsetMetadataPassedError: copy"):
+        _ = model.get_predict_request().route(metadata)
+
+
+@no_inline
 def invalid_state() raises:
     var model = PLSCanonical(2, algorithm="svd")
     _ = model.fit(inputs[DType.float64](), targets[DType.float64](False))
@@ -391,6 +429,23 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     assert_equal(restored.get_metadata_routing().score.requested_name().or_else(""), "validation_weight")
     same_array(restored.predict(table), model.predict(table))
     assert_true(not clone(restored).feature_names_in_)
+    assert_true(restored.get_transform_request().value().isa[NoneType]())
+    assert_true(restored.get_predict_request().value().isa[NoneType]())
+    _ = model.set_transform_request(copy=String("projection_copy")).set_predict_request(copy=True)
+    archive = Schema.encode(model)
+    assert_equal(archive.schema_version, 4)
+    restored = Schema.decode(loads(dumps(archive)))
+    same_archive(Schema.encode(restored), archive)
+    assert_equal(restored.feature_names_in_.value(), names)
+    assert_equal(restored.get_metadata_routing().score.requested_name().or_else(""), "validation_weight")
+    same_array(restored.predict(table), model.predict(table))
+    var fresh = clone(restored)
+    assert_true(not fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.get_transform_request().requested_name().or_else(""), "projection_copy")
+    assert_equal(fresh.get_predict_request().requested_name().or_else(""), "copy")
+    _ = fresh.fit(table, y)
+    assert_equal(fresh.get_transform_request().requested_name().or_else(""), "projection_copy")
+    assert_equal(fresh.get_predict_request().requested_name().or_else(""), "copy")
     var labeled = restored.transform_table(mixed, y)
     emit_named_case(model.name(), restored.feature_names_in_.value(), labeled)
     check_labeled_inverse(restored, labeled)
@@ -497,6 +552,7 @@ def main() raises:
     strided_state()
     constant_residual()
     score_requests()
+    copy_requests()
     invalid_state()
     named_pls(PLSRegression[DType.float32](2), True)
     named_pls(PLSCanonical(2, algorithm="svd"), False)

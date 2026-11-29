@@ -22,6 +22,8 @@ from moxie._feature_metadata import (
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
+    MetadataRequest,
+    MetadataRequestUpdate,
     SampleWeightRequest,
     SampleWeightUpdate,
 )
@@ -1072,6 +1074,8 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     var _predict_1d: Bool
     var _fitted: Bool
     var _score_request: SampleWeightRequest
+    var _transform_request: MetadataRequest["copy"]
+    var _predict_request: MetadataRequest["copy"]
 
     def __init__(
         out self,
@@ -1135,6 +1139,8 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self._predict_1d = False
         self._fitted = False
         self._score_request = SampleWeightRequest()
+        self._transform_request = MetadataRequest["copy"]()
+        self._predict_request = MetadataRequest["copy"]()
         self._check_algorithm_parameter(params.algorithm)
 
     @staticmethod
@@ -1235,9 +1241,37 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
             fit=SampleWeightRequest(), score=self._score_request.copy()
         )
 
+    def set_transform_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        copy: MetadataRequestUpdate = MetadataRequestUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies copy metadata to transform."""
+        self._transform_request.set(copy)
+        return self
+
+    def set_predict_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        copy: MetadataRequestUpdate = MetadataRequestUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies copy metadata to predict."""
+        self._predict_request.set(copy)
+        return self
+
+    def get_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the transform request."""
+        return self._transform_request.copy()
+
+    def get_predict_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the predict request."""
+        return self._predict_request.copy()
+
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(params=self.get_params())
         cloned._score_request = self._score_request.copy()
+        cloned._transform_request = self._transform_request.copy()
+        cloned._predict_request = self._predict_request.copy()
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:

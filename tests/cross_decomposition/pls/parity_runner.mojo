@@ -86,6 +86,8 @@ def run_case[flavor: Int, dtype: DType](f: List[String]) raises:
     var y = array[dtype](f[10])
     if f[13] != "none":
         _ = estimator.set_score_request(sample_weight=String("weights"))
+    _ = estimator.set_transform_request(copy=String("projection_copy"))
+    _ = estimator.set_predict_request(copy=True)
     try:
         estimator.fit(X, y)
     except e:
@@ -135,12 +137,17 @@ def run_case[flavor: Int, dtype: DType](f: List[String]) raises:
                 joined += ","
             joined += names[i]
         print(case_id + "|names|" + joined)
-        # copy=False inference paths must agree with the copying ones and
-        # leave the normalized inputs behind.
+        # Resolve copy metadata before selecting the mutation path.
         var Xc = Xt.copy()
+        var transform_copy = estimator.get_transform_request().route({"projection_copy": False})
+        if transform_copy.or_else(True):
+            raise Error("Missing copy=False transform metadata")
         emit(case_id, "transform_inplace", estimator.transform_inplace(Xc))
         emit(case_id, "transform_inplace_X", Xc)
         var Xp = Xt.copy()
+        var predict_copy = estimator.get_predict_request().route({"copy": False})
+        if predict_copy.or_else(True):
+            raise Error("Missing copy=False predict metadata")
         emit(case_id, "predict_inplace", estimator.predict_inplace(Xp))
         emit(case_id, "predict_inplace_X", Xp)
     except e:

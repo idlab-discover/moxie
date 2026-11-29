@@ -8,7 +8,7 @@ from moxie.serialization import (
     ModelSchema,
     dtype_code,
 )
-from moxie.metadata_routing import SampleWeightRequest
+from moxie.metadata_routing import MetadataRequest, MetadataRequestValue
 from moxie.warnings import FitWarning
 from ._contracts import Matrix
 from ._pls import (
@@ -30,6 +30,7 @@ from ._plssvd import PLSSVD, PLSSVDParams
 comptime _VERSION = 1
 comptime _PLS_REQUEST_VERSION = 2
 comptime _PLS_NAMED_VERSION = 3
+comptime _PLS_COPY_REQUEST_VERSION = 4
 comptime _PLSSVD_NAMED_VERSION = 2
 comptime _PREFIX = "moxie.cross_decomposition."
 
@@ -139,17 +140,34 @@ def _read_feature_names(mut reader: BinaryReader, width: Int) raises -> List[Str
     return names^
 
 
-def _read_score_request(mut reader: BinaryReader) raises -> SampleWeightRequest:
-    var request = SampleWeightRequest()
+def _write_request(mut writer: BinaryWriter, request: MetadataRequestValue):
+    var is_alias = request.isa[String]()
+    writer.boolean(is_alias)
+    if is_alias:
+        writer.string(request[String])
+    else:
+        writer.boolean(request[Bool])
+
+
+def _write_optional_request(mut writer: BinaryWriter, request: MetadataRequestValue):
+    var has_request = not request.isa[NoneType]()
+    writer.boolean(has_request)
+    if has_request:
+        _write_request(writer, request)
+
+
+def _read_request[key: String](mut reader: BinaryReader) raises -> MetadataRequest[key]:
+    var request = MetadataRequest[key]()
     if reader.boolean():
         var alias_name = reader.string(reader.remaining())
+        var error = "ModelSchemaError: invalid PLS " + key + " alias"
         try:
-            request.set(alias_name.copy())
+            request.set(alias_name^)
         except:
-            raise Error("ModelSchemaError: invalid PLS sample-weight alias")
+            raise Error(error)
         # The setter also accepts the unchanged sentinel and the canonical name.
         if not request.value().isa[String]():
-            raise Error("ModelSchemaError: invalid PLS sample-weight alias")
+            raise Error(error)
     else:
         request.set(reader.boolean())
     return request^
@@ -171,6 +189,24 @@ struct _PLSSchema[flavor: Int, dtype: DType = DType.float64](ModelSchema):
         writer.integer(params.max_iter)
         writer.scalar(params.tol)
         writer.boolean(params.copy_input)
+        var score_request = model._score_request.value()
+        var transform_request = model._transform_request.value()
+        var predict_request = model._predict_request.value()
+        var has_score_request = not score_request.isa[NoneType]()
+        var has_names = Bool(model.feature_names_in_)
+        var has_copy_requests = (
+            not transform_request.isa[NoneType]() or not predict_request.isa[NoneType]()
+        )
+        if has_copy_requests:
+            archive.schema_version = _PLS_COPY_REQUEST_VERSION
+            _write_optional_request(writer, transform_request)
+            _write_optional_request(writer, predict_request)
+            writer.boolean(has_names)
+            writer.boolean(has_score_request)
+        elif has_names:
+            archive.schema_version = _PLS_NAMED_VERSION
+        elif has_score_request:
+            archive.schema_version = _PLS_REQUEST_VERSION
         var fitted = model.__sklearn_is_fitted__()
         writer.boolean(fitted)
         if fitted:
@@ -216,33 +252,26 @@ struct _PLSSchema[flavor: Int, dtype: DType = DType.float64](ModelSchema):
             _write_array(archive, "_y_mean", model._y_mean, q)
             _write_array(archive, "_x_std", model._x_std, p, positive=True)
             _write_array(archive, "_y_std", model._y_std, q, positive=True)
-        var request = model._score_request.value()
-        var has_request = not request.isa[NoneType]()
-        if model.feature_names_in_:
+        if has_names:
             if not fitted:
                 raise Error("ModelSchemaError: unfitted estimator has fitted feature names")
-            archive.schema_version = _PLS_NAMED_VERSION
             _write_feature_names(writer, model.feature_names_in_.value(), model.n_features_in_)
-            writer.boolean(has_request)
-        elif has_request:
-            archive.schema_version = _PLS_REQUEST_VERSION
-        if has_request:
-            var is_alias = request.isa[String]()
-            writer.boolean(is_alias)
-            if is_alias:
-                writer.string(request[String])
-            else:
-                writer.boolean(request[Bool])
+            if not has_copy_requests:
+                writer.boolean(has_score_request)
+        if has_score_request:
+            _write_request(writer, score_request)
         archive.manifest = writer^.finish()
         archive.validate()
         return archive^
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
-        var has_request = archive.schema_version == _PLS_REQUEST_VERSION
-        var has_names = archive.schema_version == _PLS_NAMED_VERSION
-        var version = _PLS_REQUEST_VERSION if has_request else _VERSION
-        archive.expect(_PREFIX + Self.Model.name(), _PLS_NAMED_VERSION if has_names else version)
+        var version = archive.schema_version
+        if version < _VERSION or version > _PLS_COPY_REQUEST_VERSION:
+            archive.expect(_PREFIX + Self.Model.name(), _PLS_COPY_REQUEST_VERSION)
+        archive.expect(_PREFIX + Self.Model.name(), version)
+        var has_score_request = version == _PLS_REQUEST_VERSION
+        var has_names = version == _PLS_NAMED_VERSION
         archive.validate()
         var reader = BinaryReader(Span(archive.manifest))
         _check_input_dtype[Self.dtype](reader)
@@ -251,11 +280,22 @@ struct _PLSSchema[flavor: Int, dtype: DType = DType.float64](ModelSchema):
             reader.integer(), reader.scalar[DType.float64](), reader.boolean(),
         )
         var model = Self.Model(params=params)
+        if version == _PLS_COPY_REQUEST_VERSION:
+            var has_transform_request = reader.boolean()
+            if has_transform_request:
+                model._transform_request = _read_request["copy"](reader)
+            var has_predict_request = reader.boolean()
+            if has_predict_request:
+                model._predict_request = _read_request["copy"](reader)
+            if not (has_transform_request or has_predict_request):
+                raise Error("ModelSchemaError: missing PLS copy requests")
+            has_names = reader.boolean()
+            has_score_request = reader.boolean()
         if not reader.boolean():
             if has_names:
                 raise Error("ModelSchemaError: unfitted estimator has fitted feature names")
-            if has_request:
-                model._score_request = _read_score_request(reader)
+            if has_score_request:
+                model._score_request = _read_request["sample_weight"](reader)
             reader.finish()
             _expect_arrays(archive, 0)
             return model^
@@ -290,9 +330,10 @@ struct _PLSSchema[flavor: Int, dtype: DType = DType.float64](ModelSchema):
             model.diagnostics_.append(diagnostic^)
         if has_names:
             model.feature_names_in_ = _read_feature_names(reader, p)
-            has_request = reader.boolean()
-        if has_request:
-            model._score_request = _read_score_request(reader)
+            if version == _PLS_NAMED_VERSION:
+                has_score_request = reader.boolean()
+        if has_score_request:
+            model._score_request = _read_request["sample_weight"](reader)
         reader.finish()
 
         model.x_weights_ = _read_array(archive, "x_weights_", p, k)

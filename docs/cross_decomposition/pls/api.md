@@ -47,6 +47,8 @@ extraction stops on a constant target residual. Each successful fit replaces
 the list. Failed fits preserve it, and unfitted clones start with an empty list.
 See the shared [fit warning contract](../../interfaces.md#fit-warnings).
 
+## Metadata requests
+
 `set_score_request(sample_weight=...)` configures the request for a parent
 that forwards weights to `score`. It takes `True`, `False`, `None`, or a
 `String` alias. Omitting the keyword retains the request. The setter returns a
@@ -58,9 +60,28 @@ score-only `PLSMetadataRequest` type. The typed API is always available in
 Mojo. The request survives cloning, fitting and native archive round trips.
 Direct calls accept weights through the `score` argument regardless of the request.
 See the [shared sample-weight contract](../../interfaces.md#sample-weight-requests).
-Parent forwarding is owned by each composition. Mojo exposes the mutating
-prediction and transform operations as separate methods, so they take no
-`copy` metadata.
+
+`set_transform_request(copy=...)` and `set_predict_request(copy=...)` use
+the same request values and return a mutable borrow. Their concrete getters
+`get_transform_request()` and `get_predict_request()` return independent
+snapshots. The requests survive cloning, fitting and native archive round trips.
+A parent can validate the keys, call `route(metadata)` with a
+`Dict[String, Bool]`, and use a resolved `False` to select the explicit
+in-place method when it owns mutable inputs. A resolved `True` or an absent
+value selects the borrowing method.
+
+```mojo
+_ = model.set_transform_request(copy=String("projection_copy"))
+var metadata: Dict[String, Bool] = {"projection_copy": False}
+var copy = model.get_transform_request().route(metadata)
+var scores = model.transform(X) if copy.or_else(True) else model.transform_inplace(X)
+```
+
+Direct calls select their mutation behavior through the method name.
+Automatic discovery and forwarding of copy requests belong to composition
+owners. PLSSVD's transform takes no `copy` argument in scikit-learn.
+
+## Numerical and output behavior
 
 Numerical failures that make SciPy raise (NaN reaching an SVD after a zero
 deflation denominator) raise `LinAlgError: ...` here; NaN in inputs is

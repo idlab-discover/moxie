@@ -151,6 +151,7 @@ def check_named_scorer[
     score_weights: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
     name: String, folds: List[Float64], candidates: List[Float64],
     best_index: Int, prediction: List[Scalar[dtype]], train_scores: List[Float64],
+    named_test_scores: List[Float64], named_train_scores: List[Float64],
     context: String,
 ) raises:
     comptime Adapter = IsotonicCVAdapter[dtype, list_inputs]
@@ -180,6 +181,19 @@ def check_named_scorer[
     compare(validated.scores.test_scores.tolist(), folds, context + " test scores", tolerance)
     compare(validated.scores.train_scores.value().tolist(), train_scores,
             context + " train scores", tolerance)
+    var fit_only = Dict[String, Adapter.Scorer.Target]()
+    fit_only["training"] = fit_weights.copy()
+    var named_scores = cross_val_score[Adapter](
+        model, X, y, adapter, scoring=name, metadata=fit_only, cv=KFold(),
+    )
+    compare(named_scores.tolist(), named_test_scores, context + " name-routed folds", tolerance)
+    var named_validation = cross_validate[Adapter](
+        model, X, y, adapter, scoring=name, metadata=fit_only, return_train_score=True,
+    )
+    compare(named_validation.scores.test_scores.tolist(), named_test_scores,
+            context + " name-routed test scores", tolerance)
+    compare(named_validation.scores.train_scores.value().tolist(), named_train_scores,
+            context + " name-routed train scores", tolerance)
     var grid = Dict[String, List[IsotonicSearchValue]]()
     grid["y_max"] = [IsotonicSearchValue(4.0), IsotonicSearchValue(8.0)]
     var named_search = GridSearchCV[Adapter](model, grid, adapter, scoring=name.copy())
@@ -350,13 +364,17 @@ def run_cases[dtype: DType]() raises:
             var best = Int(String(fields[8]))
             var prediction = vector[dtype](String(fields[9]))
             var train_scores = vector[DType.float64](String(fields[10]))
+            var named_test = vector[DType.float64](String(fields[11]))
+            var named_train = vector[DType.float64](String(fields[12]))
             check_named_scorer[dtype, True](
-                x, y, fit, score, name, folds, candidates, best, prediction, train_scores, context,
+                x, y, fit, score, name, folds, candidates, best, prediction, train_scores,
+                named_test, named_train, context,
             )
             check_named_scorer[dtype, False](
                 array(x, [len(x), 1]), array(y, [len(y)]),
                 array(fit, [len(fit)]), array(score, [len(score)]),
-                name, folds, candidates, best, prediction, train_scores, context,
+                name, folds, candidates, best, prediction, train_scores,
+                named_test, named_train, context,
             )
         elif kind == "tags":
             var model = IsotonicRegression[dtype]()

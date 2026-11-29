@@ -453,6 +453,38 @@ def cross_validate[C: CrossValidator, //, A: RoutedScoringAdapter](
     )
 
 
+def cross_validate[A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: String, metadata: Dict[String, A.ScoringMetadataValue],
+    var cv: Optional[List[IndexSplit]] = None, return_train_score: Bool = False,
+    return_estimator: Bool = False, return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer, _NamedScorer):
+    """Resolve a named scorer and route metadata for it before evaluating folds."""
+    return cross_validate[A](
+        estimator, X, y, adapter, scoring=A.Scorer(scoring), metadata=metadata, cv=cv^,
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[C: CrossValidator, //, A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: String, cv: C, metadata: Dict[String, A.ScoringMetadataValue],
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False,
+    return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where conforms_to(A.Scorer, _NamedScorer) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Resolve a named scorer and route metadata with an explicit splitter."""
+    return cross_validate[A](
+        estimator, X, y, adapter, scoring=A.Scorer(scoring), metadata=metadata,
+        cv=cv, split_target=split_target^, groups=groups,
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
 def cross_validate[A: DefaultCVAdapter](
     estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
     adapter: A, *, scoring: String, fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,
@@ -752,6 +784,32 @@ def cross_val_score[C: CrossValidator, //, A: RoutedScoringAdapter](
         estimator, X, y, adapter, cv=cv, split_target=split_target^, groups=groups,
         scoring=scoring^, fit_metadata=routed[0], score_metadata=routed[1],
         error_score=error_score,
+    )
+
+
+def cross_val_score[A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: String, metadata: Dict[String, A.ScoringMetadataValue],
+    cv: Optional[List[IndexSplit]] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> NDArray[DType.float64] where conforms_to(A.Scorer, _NamedScorer):
+    """Resolve a named scorer and route metadata for it before evaluating folds."""
+    return cross_val_score[A](
+        estimator, X, y, adapter, scoring=A.Scorer(scoring), metadata=metadata,
+        cv=cv, error_score=error_score,
+    )
+
+
+def cross_val_score[C: CrossValidator, //, A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, scoring: String, cv: C, metadata: Dict[String, A.ScoringMetadataValue],
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> NDArray[DType.float64] where conforms_to(A.Scorer, _NamedScorer) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Resolve a named scorer and route metadata with an explicit splitter."""
+    return cross_val_score[A](
+        estimator, X, y, adapter, scoring=A.Scorer(scoring), metadata=metadata,
+        cv=cv, split_target=split_target^, groups=groups, error_score=error_score,
     )
 
 

@@ -1,4 +1,4 @@
-"""Contracts and parity driver for the three-argument supervised factory."""
+"""Contracts and parity driver for the three-argument pipeline factories."""
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import clone
 from moxie.decomposition import PCA
@@ -43,13 +43,44 @@ def check[dtype: DType](fixture: Fixture) raises:
     result.add("refit_predict", fresh.predict(query))
     result.scalar("score", pipe.score(X, y))
     result.integer("width", pipe.n_features_in_())
-    result.emit()
 
     var duplicate = make_pipeline(
         StandardScaler[dtype](), StandardScaler[dtype](), LinearRegression[dtype](),
     )
     print("duplicates", fixture.id, duplicate.transformer_name,
           duplicate.estimator.transformer_name, duplicate.estimator.estimator_name)
+
+    var reducer = make_pipeline(
+        StandardScaler[dtype](with_std=False), StandardScaler[dtype](with_mean=False),
+        PCA[dtype](2, svd_solver="full"),
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = reducer.transform(query)
+    var training = reducer.fit_transform(X, None)
+    assert_equal(training.shape, Shape(X.shape[0], 2))
+    var projected = reducer.transform(query)
+    assert_equal(projected.shape, Shape(query.shape[0], 2))
+    print("reducer_names", fixture.id, reducer.transformer_name,
+          reducer.estimator.transformer_name, reducer.estimator.estimator_name)
+    var features = reducer.get_feature_names_out()
+    assert_equal(len(features), 2)
+    print("reducer_features", fixture.id, features[0], features[1])
+
+    var reducer_clone = clone(reducer)
+    assert_false(reducer_clone.transformer.__sklearn_is_fitted__())
+    assert_false(reducer_clone.estimator.transformer.__sklearn_is_fitted__())
+    assert_false(reducer_clone.estimator.estimator.__sklearn_is_fitted__())
+    var reducer_params = reducer_clone.get_params()
+    reducer_params.estimator.estimator.n_components = ComponentCount(1)
+    _ = reducer_clone.set_params(reducer_params).fit(X, None)
+
+    result.add("reducer_training", training)
+    result.add("reducer_transform", projected)
+    result.add("reducer_inverse", reducer.inverse_transform(projected))
+    result.scalar("reducer_score", reducer.score(query, None))
+    result.integer("reducer_width", reducer.n_features_in_())
+    result.add("reducer_refit", reducer_clone.transform(query))
+    result.emit()
 
 
 def main() raises:

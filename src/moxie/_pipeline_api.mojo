@@ -78,6 +78,22 @@ def make_pipeline[
     return Pipeline(first^, tail^, transformer_name=names[0], estimator_name=tail_name)
 
 
+def make_pipeline[
+    A: TransformerMixin & UnsupervisedEstimator & Deinitable,
+    B: TransformerMixin & UnsupervisedEstimator & Deinitable,
+    E: UnsupervisedEstimator & Deinitable,
+](
+    var first: A, var second: B, var estimator: E,
+) raises -> UnsupervisedPipeline[A, UnsupervisedPipeline[B, E]]:
+    """Compose two optional-target transformers and an unsupervised estimator."""
+    var names = _name_estimators([_type_name[A](), _type_name[B](), _type_name[E]()])
+    var tail = UnsupervisedPipeline(
+        second^, estimator^, transformer_name=names[1], estimator_name=names[2],
+    )
+    var tail_name = String("tail-1") if names[0] == "tail" else String("tail")
+    return UnsupervisedPipeline(first^, tail^, transformer_name=names[0], estimator_name=tail_name)
+
+
 def make_union[
     A: TransformerMixin & Deinitable, B: TransformerMixin & Deinitable, //,
     dtype: DType = DType.float64, target_type: Copyable & Deinitable = NDArray[dtype],

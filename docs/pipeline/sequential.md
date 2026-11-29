@@ -538,6 +538,17 @@ The [PCR parity test](../../tests/pipeline/three_step_parity.py) compares held-o
 predictions, training scores, a clone refitted with one component, leaf names
 and input feature counts against pinned scikit-learn in Float32 and Float64.
 
+The three-argument factory also accepts two optional-target transformers and
+an unsupervised final estimator. For example,
+`make_pipeline(StandardScaler(with_std=False), StandardScaler(with_mean=False), PCA())`
+returns an `UnsupervisedPipeline[A, UnsupervisedPipeline[B, E]]`. Pass only
+`X` or pass `None` as the target. In this example the scalers are named
+`standardscaler-1` and `standardscaler-2`, and the PCA step is available
+through `pipe.estimator.named_step[PCA[]]("pca")`. Update its typed configuration
+through `params.estimator.estimator.n_components`. Step access and slices
+follow the nested structure. The same parity test checks training and held-out
+projections, inverse transforms, scores and clone refits.
+
 Mojo uses fixed-arity overloads because each step has its own static type.
 Other sequences can nest typed pipelines explicitly. Pipeline does not implement
 `memory`, `transform_input` or `verbose`.

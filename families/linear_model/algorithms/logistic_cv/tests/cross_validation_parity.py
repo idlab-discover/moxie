@@ -350,7 +350,7 @@ def main(binary):
     sag_folder.mkdir(exist_ok=True)
     estimator, stratified_folds = oracle(sag_folder)
     lines, expected = [], {}
-    solver_options, widened = {}, {}
+    solver_options, widened, legacy_cases = {}, {}, {}
     with warnings.catch_warnings(), patch.object(_liblinear, "train_wrap", load_pinned_liblinear(binary.parent)):
         warnings.simplefilter("ignore")
         for ident, bits, params, X, y, Z, sw in fixtures():
@@ -364,6 +364,14 @@ def main(binary):
                                  count=params["Cs"] if isinstance(params["Cs"], int) else 10)
             add_solver_options(params, native_params)
             solver_options[ident] = params
+            check_legacy = ident.split("-", 2)[2] in {
+                "ordered", "short-budget", "nonrefit", "scoring-accuracy",
+                "newton-cd-gram-penalty-elasticnet-mixed-0",
+                "newton-cd-gram-penalty-l1-omitted-1",
+                "newton-cd-gram-penalty-l1-mixed-1",
+            }
+            if check_legacy:
+                native_params["legacy"] = 1
             if params.get("l1_ratios") is not None:
                 arrays["l1_ratios"] = params["l1_ratios"]
             if not isinstance(params["Cs"], int):
@@ -400,6 +408,9 @@ def main(binary):
                 decision=model.decision_function(Z), predictions=model.predict(Z),
                 probability=model.predict_proba(Z), score=model.score(X, y, sample_weight=sw),
             )
+            if check_legacy:
+                legacy = estimator(**params, use_legacy_attributes=True).fit(X, y, sample_weight=sw)
+                legacy_cases[ident] = legacy_result(legacy)
             if (bits == 32 and params.get("solver") in ("sag", "saga")
                     and ident.endswith("-converged")):
                 wide = estimator(**params, use_legacy_attributes=False).fit(
@@ -426,7 +437,15 @@ def main(binary):
     maximum = {}
     for ident, oracle_result in expected.items():
         result = actual[ident]
-        assert result.keys() == oracle_result.keys(), (ident, result)
+        legacy = legacy_cases.get(ident, {})
+        assert result.keys() == oracle_result.keys() | legacy.keys(), (ident, result.keys())
+        if legacy:
+            _, folds, cs, *ratios = map(int, legacy["legacy_iterations_shape"])
+            iterations = result["iterations"].reshape(folds, ratios[0] if ratios else 1, cs)
+            np.testing.assert_array_equal(
+                result["legacy_iterations"], iterations.transpose(0, 2, 1).ravel(),
+                err_msg=ident,
+            )
         bits = int(ident.split("-")[0])
         params = solver_options[ident]
         solver = params.get("solver", "lbfgs")
@@ -435,16 +454,19 @@ def main(binary):
             atol = 0 if field == "iterations" else 2e-7
             np.testing.assert_allclose(result[field], value, rtol=0, atol=atol,
                                        err_msg=f"{ident} {field} (widened oracle)")
-        for field, value in oracle_result.items():
-            if field == "l1_ratio":
-                np.testing.assert_allclose(result[field], value, rtol=0, atol=1e-15, err_msg=ident)
+        for name, value in (oracle_result | legacy).items():
+            field = name.removeprefix("legacy_")
+            if field.startswith(("path_", "scores_")) and not field.endswith("_shape"):
+                field = field.rsplit("_", 1)[0]
+            if field in ("l1_ratio", "l1_ratios"):
+                np.testing.assert_allclose(result[name], value, rtol=0, atol=1e-15, err_msg=ident)
                 continue
             if ident == "32-2-defaults" and field == "scores":
                 check_boundary_score(result, oracle_result, *boundary)
                 continue
             if field == "iterations" and not ident.endswith(("-short-budget", "-tie")):
-                assert result[field].shape == value.shape, ident
-                assert np.all((result[field] >= 0) & (result[field] <= params["max_iter"])), ident
+                assert result[name].shape == value.shape, ident
+                assert np.all((result[name] >= 0) & (result[name] <= params["max_iter"])), ident
                 if solver not in ("sag", "saga"):
                     continue
                 if bits == 32:
@@ -483,15 +505,33 @@ def main(binary):
                 if bits == 32 and "-scoring-" in ident and field != "path":
                     atol = {"coef": 6e-6, "intercept": 6e-6,
                             "decision": 2e-5, "probability": 3e-6}[field]
-            np.testing.assert_allclose(result[field], value, rtol=1e-12, atol=atol,
-                                       err_msg=f"{ident} {field}")
+            np.testing.assert_allclose(result[name], value, rtol=1e-12, atol=atol,
+                                       err_msg=f"{ident} {name}")
             finite = np.isfinite(value)
             if np.any(finite):
-                difference = np.abs(np.asarray(result[field])[finite] - np.asarray(value)[finite])
+                difference = np.abs(np.asarray(result[name])[finite] - np.asarray(value)[finite])
                 errors[field] = max(errors.get(field, 0), float(difference.max()))
     print(f"PASS: {len(expected)} dense LogisticRegressionCV fits and {len(rejected)} rejections")
+    print(f"PASS: {len(legacy_cases)} legacy fitted snapshots")
     for solver, errors in maximum.items():
         print(f"{solver} maximum absolute errors {errors}")
+
+
+def legacy_result(model):
+    result = {
+        "legacy_C": model.C_,
+        "legacy_l1_ratio": np.asarray(model.l1_ratio_, dtype=np.float64),
+        "legacy_l1_ratios": np.asarray(model.l1_ratios_, dtype=np.float64),
+    }
+    arrays = {"legacy_iterations": model.n_iter_}
+    for label, path in model.coefs_paths_.items():
+        arrays[f"legacy_path_{label}"] = path
+    for label, scores in model.scores_.items():
+        arrays[f"legacy_scores_{label}"] = scores
+    for name, array in arrays.items():
+        result[name] = array.ravel()
+        result[f"{name}_shape"] = np.asarray(array.shape)
+    return result
 
 
 if __name__ == "__main__":

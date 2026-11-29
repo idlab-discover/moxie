@@ -155,6 +155,18 @@ struct LogisticRegressionCVParams(Copyable, Movable):
 
 
 @fieldwise_init
+struct LogisticRegressionCVLegacyAttributes[dtype: DType, label_dtype: DType](Movable):
+    """Owned snapshot of the legacy fitted layout."""
+
+    var C_: NDArray[DType.float64]
+    var l1_ratio_: List[Optional[Float64]]
+    var l1_ratios_: List[Optional[Float64]]
+    var coefs_paths_: Dict[Scalar[Self.label_dtype], NDArray[Self.dtype]]
+    var scores_: Dict[Scalar[Self.label_dtype], NDArray[Self.dtype]]
+    var n_iter_: NDArray[DType.int32]
+
+
+@fieldwise_init
 struct _Fold[dtype: DType](Movable):
     var path: NDArray[Self.dtype]
     var scores: NDArray[Self.dtype]
@@ -276,6 +288,8 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
 
     var _params: Self.Params
     var _encoding: Optional[LabelEncoding[Self.label_dtype]]
+    var _fitted_with_ratio_grid: Bool
+    var _legacy_selected_ratio: Optional[Float64]
     var classes_: Self.Target
     var coef_: Self.Input
     var intercept_: Self.Input
@@ -321,6 +335,8 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         comptime assert Self.label_dtype.is_integral() or Self.label_dtype.is_floating_point()
         self._params = params^
         self._encoding = None
+        self._fitted_with_ratio_grid = False
+        self._legacy_selected_ratio = None
         self.classes_ = zeros[Self.label_dtype](Shape(0))
         self.coef_ = zeros[Self.dtype](Shape(0, 0))
         self.intercept_ = zeros[Self.dtype](Shape(0))
@@ -355,6 +371,60 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
     def get_n_features_in(self) raises -> Int:
         self._check_fitted()
         return self.n_features_in_
+
+    def legacy_attributes(self) raises -> LogisticRegressionCVLegacyAttributes[
+        Self.dtype, Self.label_dtype
+    ]:
+        """Copy fitted CV results into the pinned class-keyed layout."""
+        self._check_fitted()
+        var folds = self.coefs_paths_.shape[0]
+        var ratios = self.coefs_paths_.shape[1]
+        var cs = self.coefs_paths_.shape[2]
+        var outputs = self.coefs_paths_.shape[3]
+        var width = self.coefs_paths_.shape[4]
+        var score_shape = Shape(folds, cs)
+        var path_shape = Shape(folds, cs, width)
+        var iteration_shape = Shape(1, folds, cs)
+        if self._fitted_with_ratio_grid:
+            score_shape = Shape(folds, cs, ratios)
+            path_shape = Shape(folds, cs, ratios, width)
+            iteration_shape = Shape(1, folds, cs, ratios)
+        var scores = zeros[Self.dtype](score_shape)
+        var iterations = zeros[DType.int32](iteration_shape)
+        for fold in range(folds):
+            for c in range(cs):
+                for ratio in range(ratios):
+                    var legacy = (fold * cs + c) * ratios + ratio
+                    scores.unsafe_set(legacy, self.scores_[Item(fold, ratio, c)])
+                    iterations.unsafe_set(legacy, self.n_iter_[Item(fold, ratio, c)])
+
+        var paths_by_class = Dict[Scalar[Self.label_dtype], Self.Input]()
+        var scores_by_class = Dict[Scalar[Self.label_dtype], Self.Input]()
+        for output in range(outputs):
+            var label = self.classes_[Item(1 if outputs == 1 else output)]
+            var path = zeros[Self.dtype](path_shape)
+            for fold in range(folds):
+                for c in range(cs):
+                    for ratio in range(ratios):
+                        var start = ((fold * cs + c) * ratios + ratio) * width
+                        for j in range(width):
+                            path.unsafe_set(
+                                start + j, self.coefs_paths_[Item(fold, ratio, c, output, j)],
+                            )
+            paths_by_class[label] = path^
+            scores_by_class[label] = scores.copy()
+
+        var ratio_grid = List[Optional[Float64]](capacity=ratios)
+        if self._fitted_with_ratio_grid:
+            for ratio in range(ratios):
+                ratio_grid.append(self.l1_ratios_[Item(ratio)])
+        else:
+            ratio_grid.append(None)
+        return LogisticRegressionCVLegacyAttributes[Self.dtype, Self.label_dtype](
+            full[DType.float64](Shape(outputs), self.C_),
+            List[Optional[Float64]](length=outputs, fill=self._legacy_selected_ratio),
+            ratio_grid^, paths_by_class^, scores_by_class^, iterations^,
+        )
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -502,6 +572,13 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         ):
             selected_ratio = 0
         var labels = encoding.classes_array()
+        self._fitted_with_ratio_grid = Bool(params.l1_ratios)
+        if self._fitted_with_ratio_grid:
+            self._legacy_selected_ratio = selected_ratio
+        elif params.refit:
+            self._legacy_selected_ratio = None
+        else:
+            self._legacy_selected_ratio = 0.0
         self._encoding = encoding^
         self.classes_ = labels^
         self.coef_ = coef^

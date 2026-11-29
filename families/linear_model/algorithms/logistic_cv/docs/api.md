@@ -90,7 +90,7 @@ A failed fit preserves the fitted model. Prediction, decision scores,
 probabilities, log probabilities, and learned class/parameter shapes match
 the dense LogisticRegression interface.
 
-Moxie always uses the reference layout selected by
+The estimator fields use the reference layout selected by
 `use_legacy_attributes=False`. `C_` and `l1_ratio_` are Float64 scalars.
 `Cs_`, `scores_`, and `coefs_paths_` use the feature dtype. `n_iter_` uses
 Int32. `coefs_paths_` has shape
@@ -100,8 +100,26 @@ sorted class. `scores_` and `n_iter_` have shape `(folds, ratios, Cs)`.
 The ratio axis uses the numeric Float64 grid in `l1_ratios_`. An omitted grid
 uses `[0.0]` for L2 and `[1.0]` for L1 in place of the reference's `[None]`.
 
+Call `model.legacy_attributes()` after fitting to get an owned
+`LogisticRegressionCVLegacyAttributes[dtype, label_dtype]` snapshot of the
+pinned legacy layout. A method gives both layouts fixed types in Mojo.
+In the snapshot, `coefs_paths_` and `scores_` are dictionaries keyed by the
+original numeric labels. Binary fits use the second sorted label as the only
+key. For each key, paths have shape `(folds, Cs, ratios, parameters)` and
+scores have shape `(folds, Cs, ratios)`. The Int32 iteration array has shape
+`(1, folds, Cs, ratios)`. These shapes include the ratio axis when a grid was
+supplied at fit, even for a single candidate. An omitted grid removes that
+axis. The snapshot allocates its arrays on demand and raises `NotFittedError`
+before the first successful fit.
+
+The legacy `C_` is a Float64 array and `l1_ratio_` is a
+`List[Optional[Float64]]`. Both have one value per coefficient row, with the
+selected value repeated for multiclass fits. An omitted grid gives
+`l1_ratios_` a single empty optional. In that case the snapshot reports a
+selected ratio of `None` after a refit and `0.0` when averaging folds,
+matching the pinned legacy behavior.
+
 The remaining scoring API includes other named scorers and custom scorers.
-Legacy fitted attributes remain open.
 
 ## Validation
 
@@ -119,6 +137,11 @@ binary and multinomial fixtures. It covers ordered grids, a fold that lacks a
 global class, weighted fits, tied scores, one-iteration budgets, and refit
 versus averaging. Legacy penalty cases cover fixed and mixed ratios, omitted
 ratios, solver compatibility, and both refit modes.
+
+Legacy snapshot checks compare the class keys, array shapes, strengths, ratios,
+paths, scores, and one-iteration counts against `use_legacy_attributes=True`.
+They cover binary and multinomial layouts with omitted, singleton, and mixed
+ratio grids. Path and score comparisons share the solver tolerances below.
 
 Scoring comparisons load the pinned classification metrics, scorer, and
 response handling. They cover both scorer names, the legacy default spelling,

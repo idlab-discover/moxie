@@ -1,10 +1,13 @@
-from std.math import inf
+from std.math import inf, nan
 from std.sys import argv
 from std.testing import assert_almost_equal, assert_equal, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
 
 from moxie.base import clone
-from moxie.linear_model import ClassWeight, LinearCV, LogisticRegressionCV, LogisticRegressionCVParams
+from moxie.linear_model import (
+    ClassWeight, LinearCV, LogisticRegressionCV, LogisticRegressionCVLegacyAttributes,
+    LogisticRegressionCVParams,
+)
 from moxie.model_selection._indices import IndexSplit
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
@@ -101,10 +104,20 @@ def penalty_contract[dtype: DType]() raises:
     _ = model.fit(X, y)
     assert_equal(model.l1_ratio_, 1.0)
     assert_equal(model.l1_ratios_.unsafe_get(0), 1.0)
+    var legacy: LogisticRegressionCVLegacyAttributes[dtype, DType.int64] = model.legacy_attributes()
+    assert_equal(legacy.l1_ratio_[0].or_else(-1), 0.0)
+    assert_true(not legacy.l1_ratios_[0])
+    assert_equal(legacy.coefs_paths_[1].shape, Shape(2, 2, 3))
+    assert_equal(legacy.scores_[1].shape, Shape(2, 2))
+    assert_equal(legacy.n_iter_.shape, Shape(1, 2, 2))
+    legacy.coefs_paths_[1].unsafe_set(0, Scalar[dtype](42))
+    assert_true(model.coefs_paths_.unsafe_get(0) != Scalar[dtype](42))
     var unfitted = clone(model)
     var params = unfitted.get_params()
     assert_equal(params.penalty, String("l1"))
     assert_true(not unfitted.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.legacy_attributes()
     params.penalty = "elasticnet"
     _ = model.set_params(params)
     with assert_raises():
@@ -112,8 +125,11 @@ def penalty_contract[dtype: DType]() raises:
     assert_equal(model.l1_ratio_, 1.0)
     var ratios: List[Float64] = [1.0]
     params.l1_ratios = ratios^
+    _ = model.set_params(params)
+    assert_equal(model.legacy_attributes().n_iter_.shape, Shape(1, 2, 2))
     _ = model.set_params(params).fit(X, y)
     assert_equal(model.l1_ratio_, 1.0)
+    assert_equal(model.legacy_attributes().n_iter_.shape, Shape(1, 2, 2, 1))
     params.penalty = "l1"
     _ = model.set_params(params).fit(X, y)
     assert_equal(model.l1_ratio_, 0.0)
@@ -196,6 +212,23 @@ def scoring_contract[dtype: DType]() raises:
     assert_equal(model.score(X, y), 1.0)
 
 
+def add_legacy_array[dtype: DType](
+    mut result: ResultLine, name: String, values: NDArray[dtype],
+) raises:
+    var shape = zeros[DType.int32](Shape(values.ndim))
+    for axis in range(values.ndim):
+        shape.unsafe_set(axis, Int32(values.shape[axis]))
+    result.add(name + "_shape", shape)
+    result.add(name, values.reshape(Shape(values.size)))
+
+
+def add_optional_ratios(mut result: ResultLine, name: String, ratios: List[Optional[Float64]]) raises:
+    var values = zeros[DType.float64](Shape(len(ratios)))
+    for i in range(len(ratios)):
+        values.unsafe_set(i, ratios[i].or_else(nan[DType.float64]()))
+    result.add(name, values)
+
+
 def run[dtype: DType](fx: Fixture) raises:
     var Cs = LogisticRegressionCVParams.CGrid(fx.integer("count"))
     if fx.has("Cs"):
@@ -273,6 +306,16 @@ def run[dtype: DType](fx: Fixture) raises:
     result.add("predictions", model.predict(Z))
     result.add("probability", model.predict_proba(Z))
     result.scalar("score", model.score(X, y, sample_weight=sw))
+    if fx.has("legacy"):
+        var legacy = model.legacy_attributes()
+        result.add("legacy_C", legacy.C_)
+        add_optional_ratios(result, "legacy_l1_ratio", legacy.l1_ratio_)
+        add_optional_ratios(result, "legacy_l1_ratios", legacy.l1_ratios_)
+        add_legacy_array(result, "legacy_iterations", legacy.n_iter_)
+        for label in legacy.coefs_paths_.keys():
+            add_legacy_array(result, String("legacy_path_", label), legacy.coefs_paths_[label])
+        for label in legacy.scores_.keys():
+            add_legacy_array(result, String("legacy_scores_", label), legacy.scores_[label])
     result.emit()
 
 

@@ -21,7 +21,11 @@ from moxie.linear_model._base import OnlineLinearRegressor
 from moxie.linear_model._base import ProbabilisticLinearClassifier
 from moxie.linear_model._logistic import LogisticRegression
 from moxie.linear_model._logistic import LogisticRegressionParams
-from moxie.linear_model._logistic_cv import LogisticRegressionCV, LogisticRegressionCVParams
+from moxie.linear_model._logistic_cv import (
+    LogisticRegressionCV,
+    LogisticRegressionCVLegacyAttributes,
+    LogisticRegressionCVParams,
+)
 from moxie.linear_model._multitask import (
     MultiTaskElasticNet,
     MultiTaskElasticNetParams,

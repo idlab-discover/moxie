@@ -40,9 +40,9 @@ receives Int32 targets and the wrapper returns Int32 predictions.
   remain deferred.
 - Random chain order uses `random_order=True`, with an optional integer
   seed, the shared default stream, or a mutable stream borrowed at fit time.
-- The default `cv=None` uses true preceding targets. Native splitter and
-  class-response diagnostics use Mojo errors for invalid folds and handle
-  undersized classes silently.
+- The default `cv=None` uses true preceding targets. Invalid folds raise Mojo
+  errors. Successful fits record native stratification and class-response
+  warnings in `fit_warnings`.
 - Ordinary fit and both independent wrappers' updates support routing a component's
   sample-weight request from a typed metadata map. Both independent wrappers
   accept direct incremental sample weights with a compatible component.

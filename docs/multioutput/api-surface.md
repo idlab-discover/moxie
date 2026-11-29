@@ -294,7 +294,7 @@ stores that concrete splitter type, so `set_params` can update its
 configuration. Built-in CV options use the default `ChainCV` variant.
 
 The `ChainParams.cv` value is carried by `get_params`,
-`set_params`, and `clone`. Native CV accepts Boolean, Int64, Float32 and
+`set_params`, and `clone`. Native CV accepts Boolean, Int32, Int64, Float32 and
 Float64 targets. For Boolean classification, use `label=DType.bool` with a
 Boolean-target component such as `GaussianNB[NumericDomain[DType.bool]]`.
 Both classifiers preserve the Boolean prediction dtype.
@@ -302,6 +302,15 @@ Scikit-learn's `ClassifierChain.predict` returns Float64.
 Integer CV uses unshuffled KFold, with stratification for a classifier
 component and binary or multiclass targets. A shuffled native splitter
 requires an integer `random_state`.
+
+Read `fit_warnings` on either chain after fit. Built-in stratified CV records
+a `UserWarning` when the least frequent class has fewer members than folds.
+Native CV records a `RuntimeWarning` for each training fold missing a class
+when aligning a probability, log probability or decision response. The list
+uses [Moxie's fit warning contract](../interfaces.md#fit-warnings). It starts
+empty on construction, clone and model-file load. A successful fit replaces
+the list and a failed fit preserves it. Custom response providers can append
+records by implementing `cross_val_response_with_warnings`.
 
 A built-in CV option passed to `fit` overrides the configured value for
 that call. Use `fit(X, Y, cv=None)` for true preceding targets or

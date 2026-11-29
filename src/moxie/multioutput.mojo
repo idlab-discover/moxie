@@ -37,10 +37,11 @@ from moxie._multioutput import (
 from moxie._random import RandomState, check_random_state
 from moxie.model_selection import IndexSplit, KFold, StratifiedKFold
 from moxie.model_selection._indices import IndexArray, SplitCursor
-from moxie.model_selection._split import SplitLabels, check_cv, _rows
+from moxie.model_selection._split import SplitLabels, check_cv, _counts, _rows
 from moxie.model_selection._validation import (
     _align_class_response, _checked_prediction_splits, _scatter_prediction,
 )
+from moxie.warnings import FitWarning
 
 
 @fieldwise_init
@@ -522,12 +523,7 @@ def _all_outputs_have_proba[E: Predictor & Deinitable](
     return True
 
 
-def _supports_chain_method[E: Predictor](estimator: E, method: String) raises -> Bool:
-    comptime if conforms_to(E, ProbabilityAvailability):
-        if method == "predict_proba":
-            return estimator.has_predict_proba()
-        if method == "predict_log_proba":
-            return conforms_to(E, LogProbabilityPredictor) and estimator.has_predict_proba()
+def _supports_chain_method[E: Predictor](method: String) -> Bool:
     return (
         method == "predict"
         or (method == "predict_proba" and conforms_to(E, ProbabilityPredictor))
@@ -536,17 +532,26 @@ def _supports_chain_method[E: Predictor](estimator: E, method: String) raises ->
     )
 
 
+def _chain_method_available[E: Predictor](estimator: E, method: String) raises -> Bool:
+    if not _supports_chain_method[E](method):
+        return False
+    comptime if conforms_to(E, ProbabilityAvailability):
+        if method == "predict_proba" or method == "predict_log_proba":
+            return estimator.has_predict_proba()
+    return True
+
+
 def _select_chain_method[E: Predictor](estimator: E, preference: ChainMethod) raises -> String:
     if preference.isa[String]():
         ref method = preference[String]
-        if _supports_chain_method(estimator, method):
+        if _chain_method_available(estimator, method):
             return method
         raise Error(t"ValueError: unavailable chain_method '{method}'")
     ref methods = preference[List[String]]
     if not len(methods):
         raise Error("ValueError: chain_method preference list must not be empty")
     for method in methods:
-        if _supports_chain_method(estimator, method):
+        if _chain_method_available(estimator, method):
             return method
     raise Error("ValueError: component lacks all requested chain_method responses")
 
@@ -658,21 +663,47 @@ struct _SplitterResponses[
         else:
             return SplitLabels._numeric(y)
 
-    def _splits(self, cv: ChainCV, y: Self.Target) raises -> List[IndexSplit]:
+    def _stratified_splits(
+        self, splitter: StratifiedKFold, labels: SplitLabels,
+        mut warnings: List[FitWarning],
+    ) raises -> List[IndexSplit]:
+        var codes = labels.class_codes()
+        var counts = _counts(codes, Int(nm.max(codes)) + 1)
+        var smallest = Int(nm.min(counts))
+        var n_splits = splitter.n_splits
+        var rows = codes.size
+        var splits = _materialize_chain_folds(splitter.split(rows, codes^))
+        if smallest < n_splits:
+            warnings.append(FitWarning("UserWarning", String(
+                "The least populated class in y has only ", smallest,
+                " members, which is less than n_splits=", n_splits, ".",
+            )))
+        return splits^
+
+    def _splits(
+        self, cv: ChainCV, y: Self.Target, mut warnings: List[FitWarning],
+    ) raises -> List[IndexSplit]:
         if cv.isa[KFold]():
             return _materialize_chain_folds(cv[KFold].split(y.size))
         if cv.isa[StratifiedKFold]():
-            return _materialize_chain_folds(
-                cv[StratifiedKFold].split(y.size, self._split_labels(y)),
-            )
+            return self._stratified_splits(cv[StratifiedKFold], self._split_labels(y), warnings)
         comptime if conforms_to(Self.E, ClassifierMixin):
             var labels = self._split_labels(y)
             var splitter = check_cv(Optional[Int](cv[Int]), labels, classifier=True)
+            if splitter.stratified:
+                return self._stratified_splits(StratifiedKFold(cv[Int]), labels, warnings)
             return _materialize_chain_folds(splitter.split(y.size, labels))
         else:
             return _materialize_chain_folds(KFold(cv[Int]).split(y.size))
 
     def cross_val_response(self, estimator: Self.E, X: Self.Input, y: Self.Target, method: String) raises -> Self.Response:
+        var warnings = List[FitWarning]()
+        return self.cross_val_response_with_warnings(estimator, X, y, method, warnings)
+
+    def cross_val_response_with_warnings(
+        self, estimator: Self.E, X: Self.Input, y: Self.Target, method: String,
+        mut warnings: List[FitWarning],
+    ) raises -> Self.Response:
         comptime if Self.label in (DType.bool, DType.int32, DType.int64, DType.float32, DType.float64):
             comptime if conforms_to(Self.CV, ChainSplitter):
                 comptime assert Self.CV.Input == Self.Input, "splitter input must match chain input"
@@ -680,18 +711,19 @@ struct _SplitterResponses[
                 var splits = _materialize_chain_folds(self.cv.split(
                     rebind[Self.CV.Input](X), rebind[Self.CV.Target](y),
                 ))
-                return self._fit_folds(estimator, X, y, method, splits)
+                return self._fit_folds(estimator, X, y, method, splits, warnings)
             else:
                 ref cv = rebind[ChainCV](self.cv)
                 if cv.isa[ChainFolds]():
-                    return self._fit_folds(estimator, X, y, method, cv[ChainFolds]._splits)
-                return self._fit_folds(estimator, X, y, method, self._splits(cv, y))
+                    return self._fit_folds(estimator, X, y, method, cv[ChainFolds]._splits, warnings)
+                var splits = self._splits(cv, y, warnings)
+                return self._fit_folds(estimator, X, y, method, splits, warnings)
         else:
             raise Error("ValueError: native chain CV targets must use Boolean, Int32, Int64, Float32 or Float64")
 
     def _fit_folds(
         self, estimator: Self.E, X: Self.Input, y: Self.Target, method: String,
-        splits: List[IndexSplit],
+        splits: List[IndexSplit], mut warnings: List[FitWarning],
     ) raises -> Self.Response:
         _checked_prediction_splits(splits, y.size)
         var codes = IndexArray(Shape(0))
@@ -725,6 +757,13 @@ struct _SplitterResponses[
             var predicted = _chain_fold_response[Self.E, Self.dtype, Self.label](
                 model, test_X, method, fold_classes, n_classes,
             )
+            if method != "predict" and fold_classes.size != n_classes:
+                warnings.append(FitWarning("RuntimeWarning", String(
+                    "Number of classes in training fold (", fold_classes.size,
+                    ") does not match total number of classes (", n_classes,
+                    "). Results may not be appropriate for your use case. ",
+                    "To fix this, use a cross-validation technique resulting in properly stratified folds",
+                )))
             _scatter_prediction(output, predicted, split.test, y.size)
         return output.take()
 
@@ -2091,6 +2130,7 @@ struct RegressorChain[
     var order_: List[Int]
     var n_features_in_: Optional[Int]
     var feature_names_in_: Optional[List[String]]
+    var fit_warnings: List[FitWarning]
 
     def __init__(out self, var estimator: Self.E, *, order: Optional[List[Int]] = None, random_state: Optional[Int] = None,
                  random_order: Bool = False, verbose: Bool = False, chain_method: String = "predict",
@@ -2131,6 +2171,7 @@ struct RegressorChain[
         self.order_ = List[Int]()
         self.n_features_in_ = None
         self.feature_names_in_ = None
+        self.fit_warnings = List[FitWarning]()
 
     def get_metadata_routing(self) -> SampleWeightRequest where conforms_to(
         Self.E, WeightedSupervisedEstimator
@@ -2377,6 +2418,7 @@ struct RegressorChain[
         var models = clone_outputs(self.estimator, y.shape[1])
         var classes = List[NDArray[Self.label]]()
         var responses = nm.zeros[Self.feature_dtype](Shape(X.shape[0], y.shape[1]))
+        var warnings = List[FitWarning]()
         for j in range(y.shape[1]):
             var target = target_column(y, order[j])
             var input = augment_features(X, responses, j)
@@ -2389,13 +2431,14 @@ struct RegressorChain[
                 print(_chain_message(j + 1, y.shape[1], order[j], perf_counter_ns() - started))
             if j + 1 < y.shape[1]:
                 if use_cv:
-                    var response = rebind_var[Self._AugmentedInput](cv.cross_val_response(
+                    var response = rebind_var[Self._AugmentedInput](cv.cross_val_response_with_warnings(
                         rebind[CV.Estimator](self.estimator), rebind[CV.Input](input),
-                        rebind[CV.Target](target), self.chain_method,
+                        rebind[CV.Target](target), self.chain_method, warnings,
                     ))
                     _put_column(responses, j, response)
                 else:
                     _put_column(responses, j, target)
+        self.fit_warnings = warnings^
         self.estimators_ = models^
         self.classes_ = classes^
         self.order_ = order^
@@ -2507,6 +2550,7 @@ struct ClassifierChain[
     var order_: List[Int]
     var n_features_in_: Optional[Int]
     var feature_names_in_: Optional[List[String]]
+    var fit_warnings: List[FitWarning]
 
     def __init__(
         out self,
@@ -2566,6 +2610,7 @@ struct ClassifierChain[
         self.order_ = List[Int]()
         self.n_features_in_ = None
         self.feature_names_in_ = None
+        self.fit_warnings = List[FitWarning]()
 
     def get_metadata_routing(self) -> SampleWeightRequest where conforms_to(
         Self.E, WeightedSupervisedEstimator
@@ -2841,6 +2886,7 @@ struct ClassifierChain[
         var models = clone_outputs(self.estimator, outputs)
         var classes = List[Self.ClassVector]()
         var responses = nm.zeros[Self.feature_dtype](Shape(X.shape[0], outputs))
+        var warnings = List[FitWarning]()
         for j in range(outputs):
             var target: Self._EncodedTarget
             var class_domain: Self.ClassVector
@@ -2861,13 +2907,14 @@ struct ClassifierChain[
             classes.append(Self._ordered_classes(models[j], class_domain^))
             if j + 1 < outputs:
                 if use_cv:
-                    var response = rebind_var[Self._AugmentedInput](cv.cross_val_response(
+                    var response = rebind_var[Self._AugmentedInput](cv.cross_val_response_with_warnings(
                         rebind[CV.Estimator](self.estimator), rebind[CV.Input](input),
-                        rebind[CV.Target](target), method,
+                        rebind[CV.Target](target), method, warnings,
                     ))
                     _put_column(responses, j, response)
                 else:
                     _put_column(responses, j, target)
+        self.fit_warnings = warnings^
         self.estimators_ = models^
         self.classes_ = classes^
         self.order_ = order^

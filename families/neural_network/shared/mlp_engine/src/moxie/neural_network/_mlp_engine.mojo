@@ -239,13 +239,11 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
     comptime assert dtype.is_floating_point()
     var width = prediction.shape[1]
     var cross_entropy = loss == "log_loss" or loss == "binary_log_loss"
-    var widened_squared_error = dtype == DType.float32 and loss == "squared_error"
     # For a single output NumPy reduces along the contiguous sample axis.
     var rows = prediction.shape[0]
-    var pairwise = not widened_squared_error and width == 1 and rows >= 8
+    var pairwise = width == 1 and rows >= 8
     var terms: Optional[NDArray[dtype]] = empty[dtype](Shape(rows)) if pairwise else None
     var column_sums = zeros[dtype](Shape(width))
-    var widened_total: Float64 = 0
     # sklearn clips probabilities at machine epsilon in the reported loss.
     comptime epsilon = 1.1920928955078125e-7 if dtype == DType.float32 else 2.220446049250313e-16
     for row in range(rows):
@@ -273,16 +271,11 @@ def _loss_and_delta[dtype: DType, weight_origin: ImmOrigin](
                 contribution = _xlogy(target, p)
                 if loss == "binary_log_loss":
                     contribution += _xlogy(1 - target, 1 - p)
-            if widened_squared_error:
-                widened_total += Float64(weight) * (0.5 * Float64(contribution))
-                continue
             var weighted = weight * contribution
             if terms:
                 terms.value().unsafe_set(row, weighted)
             else:
                 column_sums.unsafe_set(j, column_sums.unsafe_get(j) + weighted)
-    if widened_squared_error:
-        return (widened_total / Float64(width)) / normalizer
     if terms:
         column_sums.unsafe_set(0, Scalar[dtype](0) + _sum_contiguous(terms.value(), 0, rows))
     var divisor = normalizer.cast[dtype]()
@@ -405,17 +398,26 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         units.append(coefs.shape[1])
     var gradients = allocate[dtype](LayerLayout(units))
     var squared_norm: Float64 = 0
+    var layer_norms = List[Scalar[dtype]]()
+    comptime if dtype == DType.float32:
+        layer_norms = List[Scalar[dtype]](capacity=len(params.coefs))
     for layer in range(last, -1, -1):
         ref coefs = params.coefs[layer]
         var input_transposed = transpose(X) if layer == 0 else transpose(activations[layer - 1])
         var grad = input_transposed @ delta
+        var layer_norm: Scalar[dtype] = 0
         for i in range(coefs.shape[0]):
             for j in range(coefs.shape[1]):
                 var value = coefs.unsafe_get(i * Int(coefs.strides[0]) + j * Int(coefs.strides[1]))
-                squared_norm += Float64(value) * Float64(value)
+                comptime if dtype == DType.float32:
+                    layer_norm += value * value
+                else:
+                    squared_norm += Float64(value) * Float64(value)
                 var index = i * coefs.shape[1] + j
                 var numerator = grad.unsafe_get(index) + alpha.cast[dtype]() * value
                 grad.unsafe_set(index, (Float64(numerator) / normalizer).cast[dtype]())
+        comptime if dtype == DType.float32:
+            layer_norms.append(layer_norm)
         gradients.coefs[layer] = grad^
 
         # A single-output Float64 delta is contiguous along the sample axis,
@@ -431,4 +433,13 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         if layer > 0:
             delta = delta @ transpose(coefs)
             _hidden_derivative(delta, activations[layer - 1], hidden_activation)
-    return (objective + 0.5 * alpha * squared_norm / normalizer, gradients^)
+    comptime if dtype == DType.float32:
+        # Backprop visits the layers in reverse. The reference adds the layer
+        # norms in forward order and rounds the penalty and loss in Float32.
+        var total: Scalar[dtype] = 0
+        for layer in range(last, -1, -1):
+            total += layer_norms[layer]
+        var penalty = (0.5 * alpha).cast[dtype]() * total / normalizer.cast[dtype]()
+        return (Float64(objective.cast[dtype]() + penalty), gradients^)
+    else:
+        return (objective + 0.5 * alpha * squared_norm / normalizer, gradients^)

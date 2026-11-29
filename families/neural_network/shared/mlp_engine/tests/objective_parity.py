@@ -95,6 +95,24 @@ def expected_bias_gradients(reference, rows):
     return biases
 
 
+def expected_float32_regularized_loss(reference, weights):
+    X = np.zeros((3, 1), dtype=np.float32)
+    y = np.ones_like(X)
+    model = SimpleNamespace(
+        activation="identity", out_activation_="identity", loss="squared_error",
+        n_layers_=4, alpha=0.03,
+        coefs_=[np.array([[value]], dtype=X.dtype) for value in (4096, 1, 1)],
+        intercepts_=[np.zeros(1, dtype=X.dtype) for _ in range(3)],
+    )
+    for name in ("_forward_pass", "_compute_loss_grad"):
+        setattr(model, name, reference[name].__get__(model))
+    loss, _, _ = reference["_backprop"](
+        model, X, y, weights, [X, None, None, None],
+        [None] * 3, [None] * 3, [None] * 3,
+    )
+    return loss
+
+
 def main():
     actual = np.fromstring(
         subprocess.check_output([str(ROOT / "builds/objective_dump")], text=True), sep="\n"
@@ -215,16 +233,13 @@ def main():
             actual[offset:end], expected, err_msg=f"Float64 bias gradient, {rows=}",
         )
         offset = end
-    for dtype, losses in (
-        (np.float64, ("squared_loss", "poisson_loss")),
-        (np.float32, ("poisson_loss",)),
-    ):
+    for dtype in (np.float64, np.float32):
         for rows, width in ((7, 1), (8, 1), (129, 1), (129, 3), (17, 9)):
             row, col = np.ogrid[:rows, :width]
             estimates = np.where((row + col) % 8 == 0, 94906266, 1 + col % 3).astype(dtype)
             targets = np.zeros_like(estimates)
             weights = (1 + row.ravel() % 2).astype(dtype)
-            for loss in losses:
+            for loss in ("squared_loss", "poisson_loss"):
                 expected = [
                     reference[loss](targets, estimates, sample_weight)
                     for sample_weight in (None, weights)
@@ -233,6 +248,10 @@ def main():
                     actual[offset:offset + 2], expected, err_msg=f"{loss=}, {dtype=}, {rows=}, {width=}",
                 )
                 offset += 2
+    weights = np.array([1, 1.5, 2], dtype=np.float32)
+    expected = [expected_float32_regularized_loss(reference, w) for w in (None, weights)]
+    np.testing.assert_array_equal(actual[offset:offset + 2], expected)
+    offset += 2
     assert offset == len(actual)
     print("PASS 40 dense forward/gradient fixtures, weighted and unweighted, against pinned sklearn")
     print("PASS Float32 and Float64 logistic saturation against pinned sklearn")
@@ -241,7 +260,8 @@ def main():
     print("PASS Float32 and Float64 classifier loss, clipping and residual edges against pinned sklearn")
     print("PASS 24 single-output binary loss reduction cases against pinned sklearn")
     print("PASS 12 single-output Float64 bias gradient reduction cases against pinned sklearn")
-    print("PASS 30 weighted and unweighted Float64 regression and Float32 Poisson loss reductions against pinned sklearn")
+    print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
+    print("PASS 2 Float32 regularized loss reductions against pinned sklearn")
 
 
 if __name__ == "__main__":

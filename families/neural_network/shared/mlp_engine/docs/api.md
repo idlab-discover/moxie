@@ -34,14 +34,12 @@ squared error the pinned implementation averages the reported loss across
 outputs while using the unscaled residual in backpropagation. The engine
 preserves both behaviors. Cross-entropy clips probabilities in the
 loss, propagates NaN, and uses the original activations for the residual.
-Cross-entropy, Poisson and Float64 squared-error objectives average per
-output before reducing the output means. Their single-output losses use
-NumPy's contiguous pairwise order and allocate one scratch value per sample
-for batches of at least eight samples. Multioutput losses use one row-order
-accumulator per output, then reduce the contiguous output means in pairwise
-order. NuMojo's global `sum` folds SIMD blocks in a different order. The
-Float32 squared-error objective uses widened accumulation across samples
-and outputs, which can round differently from NumPy.
+Each objective averages per output before reducing the output means.
+Single-output losses use NumPy's contiguous pairwise order and allocate
+one scratch value per sample for batches of at least eight samples.
+Multioutput losses use one row-order accumulator per output, then reduce
+the contiguous output means in pairwise order. NuMojo's global `sum` folds
+SIMD blocks in a different order.
 
 Forward and backward matrix products use NuMojo rank-two `@`, including its
 vectorized CPU path. Numax's runtime-shape `numax.linalg.matmul` consumes
@@ -49,11 +47,16 @@ vectorized CPU path. Numax's runtime-shape `numax.linalg.matmul` consumes
 to avoid converting these borrowed arrays to a second storage type at each layer.
 NuMojo can materialize transposes and strided operands. Single-output Float64
 bias gradients use the same contiguous reduction as the binary loss. Other
-bias reductions use `moxie._dense.sum_axis2d`. The sample-weight sum and
-regularization sums accumulate in Float64, while activations, residuals and
-gradient tensors retain the input dtype. Float64 logistic activation uses the same reciprocal as SciPy's
-`expit` with `numax.core.libm.exp`. Float32 retains the sign-split reciprocal
-and rounds to zero at the reference's overflow cutoff. Other exponential and
+bias reductions use `moxie._dense.sum_axis2d`. The sample-weight sum
+accumulates in Float64. Float32 regularization accumulates squared
+coefficients by layer, sums the layer totals in forward order, and adds
+the scaled penalty to the data loss in Float32. The per-layer scalar
+accumulation can round differently from the reference BLAS dot product.
+Float64 regularization accumulates coefficients in reverse layer order.
+Activations, residuals and gradient tensors retain the input dtype. Float64
+logistic activation uses the same reciprocal as SciPy's `expit` with
+`numax.core.libm.exp`. Float32 retains the sign-split reciprocal and rounds
+to zero at the reference's overflow cutoff. Other exponential and
 logarithm evaluations use LLVM intrinsics for Float64 accuracy on the locked
 toolchain.
 

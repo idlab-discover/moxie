@@ -4,7 +4,7 @@
 # See LICENSES/scikit-learn.txt for the retained notice.
 """Dense baseline estimators. See docs/dummy/api.md for native type adaptations."""
 from moxie._dummy_contracts import BaselineClassifier, BaselineRegressor
-from moxie.base import WeightedSupervisedEstimator
+from moxie.base import ClassifierClasses, WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie._random import RandomState, check_random_state
 from numojo import NDArray, Shape, Item
@@ -409,7 +409,7 @@ struct DummyClassifierParams(Copyable, Movable):
 
 
 struct DummyClassifier[multioutput: Bool = False, dtype: DType = DType.float64](
-    BaselineClassifier, Copyable, WeightedSupervisedEstimator,
+    BaselineClassifier, ClassifierClasses, Copyable, WeightedSupervisedEstimator,
 ):
     """Statically shaped single-output (default) or multioutput classification."""
     comptime Params = DummyClassifierParams
@@ -505,6 +505,11 @@ struct DummyClassifier[multioutput: Bool = False, dtype: DType = DType.float64](
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.n_outputs_)
+
+    def get_classes(self) raises -> Self.Target:
+        """Return owned class labels in probability-column order."""
+        check_is_fitted(self)
+        return self.classes_.copy()
 
     def fit[
         origin: MutOrigin,

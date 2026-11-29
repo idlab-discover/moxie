@@ -94,6 +94,9 @@ retain an outer output list. Each probability array has shape
 even for a single target column. Selecting the layout at compile time gives
 Mojo a stable result type while preserving the ordinary single-output shapes.
 Cloning preserves the specialization. Both forms implement the family traits.
+Both also implement `ClassifierClasses`. After fit, `get_classes()` returns an
+owned copy of `classes_` in probability-column order, with one list per output
+in the multioutput specialization. Calling it before fit raises `NotFittedError`.
 
 ```mojo
 var single = DummyClassifier(strategy="constant", constant="cat")

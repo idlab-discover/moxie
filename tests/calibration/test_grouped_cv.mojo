@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Grouped calibration and native configuration round trips."""
+import numojo as nm
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
+from moxie._labels import StringTarget
+from moxie.base import clone
+from moxie.calibration import (
+    CalibratedClassifierCV, CalibratedNumericClassifierCV,
+    CalibratedStringClassifierCV, CalibrationCV, adapt_classifier,
+)
+from moxie.calibration_serialization import (
+    CalibratedGaussianNBSchema,
+    CalibratedNumericGaussianNBSchema,
+    CalibratedStringGaussianNBSchema,
+)
+from moxie.compose import ColumnTable
+from moxie.model_selection import GroupKFold, SplitLabels, StratifiedGroupKFold
+from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
+from moxie.serialization import dumps, loads
+
+comptime Array = nm.NDArray[DType.float64]
+comptime IntArray = nm.NDArray[DType.int64]
+comptime Wide = Int64(9007199254740992)
+
+
+def emit(name: String, probabilities: Array) raises:
+    for i in range(probabilities.shape[0]):
+        print(name, probabilities.item(i, 0), probabilities.item(i, 1))
+
+
+def main() raises:
+    var X = Array(nm.Shape(24, 2))
+    var y = Array(nm.Shape(24, 1))
+    var numeric = IntArray(nm.Shape(24, 1))
+    var groups = IntArray(nm.Shape(24))
+    var labels = List[String]()
+    var weight = Array(nm.Shape(24))
+    var train_weight = Array(nm.Shape(24))
+    for i in range(24):
+        var label = i % 2
+        X[nm.Item(i, 0)] = Float64((i * 17) % 29 + 5 * label) / 8
+        X[nm.Item(i, 1)] = Float64((i * 11) % 19 + 3 * label) / 4
+        y[nm.Item(i, 0)] = Float64(label)
+        numeric[nm.Item(i, 0)] = Wide + Int64(label)
+        groups[nm.Item(i)] = Wide + Int64(i // 4)
+        labels.append("ant" if label == 0 else "zebra")
+        weight[nm.Item(i)] = Float64(1 + i % 5)
+        train_weight[nm.Item(i)] = Float64(1 + i % 7)
+
+    comptime Schema = CalibratedGaussianNBSchema[NumericDomain[DType.float64]]
+    var base = GaussianNB[NumericDomain[DType.float64]]()
+    _ = base.set_fit_request(sample_weight=String("training_weight"))
+    var grouped = GroupKFold(3, shuffle=True, random_state=17)
+    var model = CalibratedClassifierCV(adapt_classifier(base^), cv=grouped^, n_jobs=2)
+    _ = model.set_fit_request(sample_weight=String("calibration_weight"))
+    _ = model.set_score_request(sample_weight=True)
+    var archive = Schema.encode(model)
+    assert_equal(archive.schema_version, 5)
+    var unfitted = Schema.decode(loads(dumps(archive)))
+    assert_equal(unfitted.get_metadata_routing().fit.value()[String], "calibration_weight")
+    assert_equal(unfitted.get_metadata_routing().score.value()[Bool], True)
+    archive.schema_version = 4
+    with assert_raises():
+        _ = Schema.decode(archive)
+    assert_false(unfitted.__sklearn_is_fitted__())
+    assert_equal(unfitted.cv[GroupKFold].random_state.or_else(-1), 17)
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(cloned.get_params().cv[GroupKFold].n_splits, 3)
+    var metadata: Dict[String, Array] = {
+        "sample_weight": weight.copy(), "training_weight": train_weight.copy(),
+    }
+    _ = model.fit(X, y, groups=SplitLabels(groups), metadata=metadata)
+    assert_equal(len(model.calibrated_classifiers_), 3)
+    var p = model.predict_proba(X)
+    var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+    assert_equal(restored.cv[GroupKFold].n_splits, 3)
+    var restored_p = restored.predict_proba(X)
+    for i in range(X.shape[0]):
+        assert_equal(restored_p.item(i, 1), p.item(i, 1))
+    emit("float", p)
+    _ = cloned.fit(X, y, groups=SplitLabels(groups), metadata=metadata)
+    assert_equal(cloned.predict_proba(X).tolist(), p.tolist())
+    var regrouped = IntArray(nm.Shape(24))
+    for i in range(24):
+        regrouped[nm.Item(i)] = Int64((i // 2) % 6)
+    _ = cloned.fit(X, y, groups=SplitLabels(regrouped), metadata=metadata)
+    assert_true(cloned.predict_proba(X).tolist() != p.tolist())
+
+    with assert_raises(contains="groups are required"):
+        _ = model.fit(X, y)
+    with assert_raises(contains="matching length"):
+        _ = model.fit(X, y, groups=SplitLabels(["a", "b"]))
+    with assert_raises(contains="groups must be rank one"):
+        _ = model.fit(X, y, groups=SplitLabels(numeric))
+    var single_group = nm.zeros[DType.int64](nm.Shape(24))
+    with assert_raises(contains="exceeds group count"):
+        _ = model.fit(X, y, groups=SplitLabels(single_group))
+    _ = model.set_params(cv=CalibrationCV(3))
+    with assert_raises(contains="unexpected metadata: groups"):
+        _ = model.fit(X, y, groups=SplitLabels(groups))
+    assert_equal(model.predict_proba(X).item(0, 1), p.item(0, 1))
+
+    var stratified = StratifiedGroupKFold(3)
+    var numeric_model = CalibratedNumericClassifierCV(
+        GaussianNB[NumericDomain[DType.int64]](), cv=stratified^,
+        method="isotonic", ensemble=False,
+    )
+    var table = ColumnTable(X.astype[DType.float32](), ["first", "second"])
+    _ = numeric_model.fit(table, numeric, groups=SplitLabels(groups), sample_weight=weight.copy())
+    assert_equal(numeric_model.get_classes().item(1), Wide + 1)
+    comptime NumericSchema = CalibratedNumericGaussianNBSchema[]
+    var numeric_restored = NumericSchema.decode(loads(dumps(NumericSchema.encode(numeric_model))))
+    assert_equal(numeric_restored.get_params().cv[StratifiedGroupKFold].n_splits, 3)
+    assert_equal(numeric_restored.feature_names_in_().value(), ["first", "second"])
+    var numeric_p = numeric_model.predict_proba(table)
+    var numeric_restored_p = numeric_restored.predict_proba(table)
+    for i in range(X.shape[0]):
+        assert_equal(numeric_restored_p.item(i, 1), numeric_p.item(i, 1))
+    emit("numeric", numeric_p)
+
+    var string_groups = List[String]()
+    for i in range(24):
+        string_groups.append(String(i // 4))
+    var string_model = CalibratedStringClassifierCV(
+        GaussianNB[StringDomain](), cv=GroupKFold(3), method="temperature",
+    )
+    var strings = StringTarget(labels, 24, 1)
+    var x32 = X.astype[DType.float32]()
+    _ = string_model.fit(x32, strings, groups=SplitLabels(string_groups), sample_weight=weight.copy())
+    assert_equal(string_model.get_classes().get(0), "ant")
+    comptime StringSchema = CalibratedStringGaussianNBSchema[]
+    var string_restored = StringSchema.decode(loads(dumps(StringSchema.encode(string_model))))
+    assert_equal(string_restored.get_params().cv[GroupKFold].n_splits, 3)
+    emit("string", string_restored.predict_proba(x32))

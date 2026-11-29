@@ -449,6 +449,17 @@ the output width and feature names. Read the fit diagnostic with
 categories. Use `StringSimpleImputer` with `StringMatrix` for separate Boolean
 indicators. The stage appears as `simpleimputer` in `make_pipeline`.
 
+For standalone named input, pass a `ColumnTable` with raw string columns,
+string categorical columns, or both. Table fit records the names, and table
+replay checks their order. Fitting a list of categorical columns clears the
+names. Ordinary `fit_transform` and `transform` return categorical lists that
+can feed an encoder. Use `fit_transform_table` or `transform_table` to keep
+the retained names and categorical types in an owned table. The output
+preserves the input table's backing dtype and its row count, even when it has
+no retained columns. Typed compositions continue to exchange categorical
+lists. The labeled string parity runner compares the adapter's table values
+and feature names against pinned scikit-learn.
+
 `statistics_` is `List[Optional[String]]`, with None for an empty dropped feature;
 `n_features_in_`, `feature_names_in_`, feature naming, optional ignored `y`, cloning,
 repeat fits and parameter resets follow the existing estimators. `indicator_`

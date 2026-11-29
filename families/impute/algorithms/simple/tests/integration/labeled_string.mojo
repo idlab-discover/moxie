@@ -20,7 +20,7 @@ def configured_fit[T: ConfigurableTransformOutput](
     return model.fit_transform_output(X)
 
 
-def emit(table: ColumnTable[DType.float64]) raises:
+def emit[dtype: DType](table: ColumnTable[dtype]) raises:
     var schema = table.schema()
     print(table.rows(), len(schema.names))
     for j in range(len(schema.names)):
@@ -29,6 +29,10 @@ def emit(table: ColumnTable[DType.float64]) raises:
         if schema.dtypes[j] == "string":
             for value in table.string_column(j):
                 print(value)
+        elif schema.dtypes[j] == "category":
+            var columns = table.categorical_columns([j])
+            for i in range(table.rows()):
+                print(columns[0].get(i).value())
         else:
             var values = table._select_numeric([j], False)
             for i in range(values.size):
@@ -190,6 +194,33 @@ def named_table_input() raises:
     emit(sentinel.fit(strings).transform_table(strings))
     with assert_raises(contains="missing tag"):
         _ = sentinel.fit(train)
+
+    var categorical = StringSimpleImputer(strategy="most_frequent").as_categorical()
+    with assert_raises(contains="NotFittedError"):
+        _ = categorical.transform(query)
+    emit(categorical.fit_transform_table(mixed_train))
+    var mixed_query = query.copy()
+    var query_empty: List[Optional[String]] = ["new", None]
+    mixed_query.add_categorical("empty", categorical_column(query_empty))
+    emit(categorical.transform_table(mixed_query))
+    assert_equal(categorical.fit(train).transform(query)[0].get(0).value(), "amber")
+    with assert_raises(contains="differ from fitted names"):
+        _ = categorical.transform(reordered)
+    with assert_raises(contains="TypeError"):
+        _ = categorical.fit(wrong_type)
+    assert_equal(categorical.get_feature_names_out(), ["color", "label"])
+    with assert_raises(contains="NotFittedError"):
+        _ = clone(categorical).transform_table(query)
+    var lists = query._string_categories([0, 1])
+    _ = categorical.fit(lists)
+    assert_equal(categorical.get_feature_names_out(), ["x0", "x1"])
+    assert_equal(categorical.transform_table(query).schema().names, ["color", "label"])
+
+    var empty = Table(zeros[DType.float64](Shape(3, 0)), [])
+    empty.add_categorical("empty", categorical_column(empty_colors))
+    emit(categorical.fit_transform_table(empty))
+    var categorical_constant = sentinel.as_categorical()
+    emit(categorical_constant.fit_transform_table(strings))
 
 
 def main() raises:

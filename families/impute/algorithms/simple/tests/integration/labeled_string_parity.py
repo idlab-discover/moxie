@@ -15,14 +15,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from oracle import SOURCE, load
 
 
-def compare(records, expected):
+def compare(records, expected, *, string_kind="string"):
     rows, columns = map(int, next(records).split())
     assert (rows, columns) == expected.shape
     for name, column in expected.items():
         assert next(records) == name
         values = column.tolist()
         if all(isinstance(value, str) for value in values):
-            assert next(records) == "string"
+            assert next(records) == string_kind
             assert [next(records) for _ in values] == values
         else:
             assert all(isinstance(value, (bool, np.bool_)) for value in values)
@@ -103,6 +103,14 @@ def check_named_table_input(oracle, records):
     sentinel.set_output(transform="pandas")
     compare(records, sentinel.fit_transform(pd.DataFrame({"marker": ["NA", ""]}, dtype=object)))
 
+    categorical = oracle.SimpleImputer(strategy="most_frequent").set_output(transform="pandas")
+    compare(records, categorical.fit_transform(train.assign(empty=np.nan)), string_kind="category")
+    compare(records, categorical.transform(query.assign(empty=["new", np.nan])), string_kind="category")
+    compare(records, categorical.fit_transform(pd.DataFrame({"empty": [np.nan] * 3})),
+            string_kind="category")
+    compare(records, sentinel.fit_transform(pd.DataFrame({"marker": ["NA", ""]}, dtype=object)),
+            string_kind="category")
+
 
 def main(binary):
     oracle = load()
@@ -148,6 +156,7 @@ def main(binary):
     print("PASS: 8 table and 2 default string imputer comparisons with exact values, shapes and table names")
     print("PASS: 6 named and 2 default mixed-string comparisons with exact cell types, values, shapes and names")
     print("PASS: 6 named table input comparisons with exact values, shapes, names and cell types")
+    print("PASS: 4 categorical adapter table comparisons with exact values, shapes and names")
 
 
 if __name__ == "__main__":

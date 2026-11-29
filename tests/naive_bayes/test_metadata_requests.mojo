@@ -1,8 +1,8 @@
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from moxie._naive_bayes_dense import dense_from_lists
-from moxie.base import clone
-from moxie.metadata_routing import FitScoreMetadataRequestProvider, PartialFitClassesRequestProvider
+from moxie.base import WeightedIncrementalClassifier, clone
+from moxie.metadata_routing import FitScoreMetadataRequestProvider
 from moxie.naive_bayes import NaiveBayesMetadataRequestProvider
 from moxie.naive_bayes_serialization import (
     BernoulliNBSchema, CategoricalNBSchema, ComplementNBSchema, GaussianNBSchema, MultinomialNBSchema,
@@ -20,26 +20,21 @@ def check_default[E: FitScoreMetadataRequestProvider](model: E) raises:
         _ = requests.score.route(metadata)
 
 
-def check_partial[E: NaiveBayesMetadataRequestProvider](
-    model: E, weights: Dict[String, List[Float64]],
-) raises -> List[Float64]:
-    var request = model.get_partial_fit_request()
-    assert_equal(request.requested_name().value(), "sample_weight")
-    var resolved = request.route(weights).value().copy()
-    request.set(False)
-    assert_equal(model.get_partial_fit_request().requested_name().value(), "sample_weight")
-    return resolved^
-
-
-def routed_classes[E: PartialFitClassesRequestProvider](
-    model: E, metadata: Dict[String, List[Int]],
-) raises -> List[Int]:
-    var request = model.get_partial_fit_classes_request()
-    assert_equal(request.requested_name().value(), "class_set")
-    var classes = request.route(metadata).value().copy()
-    request.set(False)
+def routed_update[E: NaiveBayesMetadataRequestProvider & WeightedIncrementalClassifier](
+    mut model: E, X: E.Input, y: E.Target,
+    class_metadata: Dict[String, E.Classes], weight_metadata: Dict[String, E.PartialFitWeight],
+) raises where conforms_to(E.Classes, Copyable & Deinitable) and conforms_to(E.PartialFitWeight, Copyable & Deinitable):
+    var class_request = model.get_partial_fit_classes_request()
+    var weight_request = model.get_partial_fit_request()
+    assert_equal(class_request.requested_name().value(), "class_set")
+    assert_equal(weight_request.requested_name().value(), "sample_weight")
+    var classes = class_request.route(class_metadata)
+    var weights = weight_request.route(weight_metadata)
+    class_request.set(False)
+    weight_request.set(False)
     assert_equal(model.get_partial_fit_classes_request().requested_name().value(), "class_set")
-    return classes^
+    assert_equal(model.get_partial_fit_request().requested_name().value(), "sample_weight")
+    _ = model.partial_fit(X, y, classes^, sample_weight=weights.value())
 
 
 def invalid_requests() raises:
@@ -182,13 +177,9 @@ def main() raises:
     var gaussian_direct = fitted_gaussian.score(X, scoring_y, metadata["sample_weight"].copy())
     var gaussian_fit_count = fitted_gaussian.class_count_.item(0)
     var updated_gaussian = clone(fitted_gaussian)
-    _ = updated_gaussian.partial_fit(
-        X, y, routed_classes(updated_gaussian, class_metadata), sample_weight=check_partial(updated_gaussian, metadata),
-    )
+    routed_update(updated_gaussian, X, y, class_metadata, metadata)
     assert_equal(updated_gaussian.classes_, List[Int]([0, 1]))
-    _ = fitted_gaussian.partial_fit(
-        X, y, routed_classes(fitted_gaussian, class_metadata), sample_weight=check_partial(fitted_gaussian, metadata),
-    )
+    routed_update(fitted_gaussian, X, y, class_metadata, metadata)
     print(String(
         "GaussianNB|", gaussian_fit_count, "|", fitted_gaussian.class_count_.item(0),
         "|", gaussian_score, "|", gaussian_direct, "|", updated_gaussian.class_count_.item(0),
@@ -207,13 +198,9 @@ def main() raises:
     var multinomial_direct = fitted_multinomial.score(X, scoring_y, metadata["sample_weight"].copy())
     var multinomial_fit_count = fitted_multinomial.class_count_.item(0)
     var updated_multinomial = clone(fitted_multinomial)
-    _ = updated_multinomial.partial_fit(
-        X, y, routed_classes(updated_multinomial, class_metadata), sample_weight=check_partial(updated_multinomial, metadata),
-    )
+    routed_update(updated_multinomial, X, y, class_metadata, metadata)
     assert_equal(updated_multinomial.classes_, List[Int]([0, 1]))
-    _ = fitted_multinomial.partial_fit(
-        X, y, routed_classes(fitted_multinomial, class_metadata), sample_weight=check_partial(fitted_multinomial, metadata),
-    )
+    routed_update(fitted_multinomial, X, y, class_metadata, metadata)
     print(String(
         "MultinomialNB|", multinomial_fit_count, "|", fitted_multinomial.class_count_.item(0),
         "|", multinomial_score, "|", multinomial_direct, "|", updated_multinomial.class_count_.item(0),
@@ -232,13 +219,9 @@ def main() raises:
     var complement_direct = fitted_complement.score(X, scoring_y, metadata["sample_weight"].copy())
     var complement_fit_count = fitted_complement.class_count_.item(0)
     var updated_complement = clone(fitted_complement)
-    _ = updated_complement.partial_fit(
-        X, y, routed_classes(updated_complement, class_metadata), sample_weight=check_partial(updated_complement, metadata),
-    )
+    routed_update(updated_complement, X, y, class_metadata, metadata)
     assert_equal(updated_complement.classes_, List[Int]([0, 1]))
-    _ = fitted_complement.partial_fit(
-        X, y, routed_classes(fitted_complement, class_metadata), sample_weight=check_partial(fitted_complement, metadata),
-    )
+    routed_update(fitted_complement, X, y, class_metadata, metadata)
     print(String(
         "ComplementNB|", complement_fit_count, "|", fitted_complement.class_count_.item(0),
         "|", complement_score, "|", complement_direct, "|", updated_complement.class_count_.item(0),
@@ -257,13 +240,9 @@ def main() raises:
     var bernoulli_direct = fitted_bernoulli.score(X, scoring_y, metadata["sample_weight"].copy())
     var bernoulli_fit_count = fitted_bernoulli.class_count_.item(0)
     var updated_bernoulli = clone(fitted_bernoulli)
-    _ = updated_bernoulli.partial_fit(
-        X, y, routed_classes(updated_bernoulli, class_metadata), sample_weight=check_partial(updated_bernoulli, metadata),
-    )
+    routed_update(updated_bernoulli, X, y, class_metadata, metadata)
     assert_equal(updated_bernoulli.classes_, List[Int]([0, 1]))
-    _ = fitted_bernoulli.partial_fit(
-        X, y, routed_classes(fitted_bernoulli, class_metadata), sample_weight=check_partial(fitted_bernoulli, metadata),
-    )
+    routed_update(fitted_bernoulli, X, y, class_metadata, metadata)
     print(String(
         "BernoulliNB|", bernoulli_fit_count, "|", fitted_bernoulli.class_count_.item(0),
         "|", bernoulli_score, "|", bernoulli_direct, "|", updated_bernoulli.class_count_.item(0),
@@ -282,13 +261,9 @@ def main() raises:
     var categorical_direct = fitted_categorical.score(X, scoring_y, metadata["sample_weight"].copy())
     var categorical_fit_count = fitted_categorical.class_count_.item(0)
     var updated_categorical = clone(fitted_categorical)
-    _ = updated_categorical.partial_fit(
-        X, y, routed_classes(updated_categorical, class_metadata), sample_weight=check_partial(updated_categorical, metadata),
-    )
+    routed_update(updated_categorical, X, y, class_metadata, metadata)
     assert_equal(updated_categorical.classes_, List[Int]([0, 1]))
-    _ = fitted_categorical.partial_fit(
-        X, y, routed_classes(fitted_categorical, class_metadata), sample_weight=check_partial(fitted_categorical, metadata),
-    )
+    routed_update(fitted_categorical, X, y, class_metadata, metadata)
     print(String(
         "CategoricalNB|", categorical_fit_count, "|", fitted_categorical.class_count_.item(0),
         "|", categorical_score, "|", categorical_direct, "|", updated_categorical.class_count_.item(0),

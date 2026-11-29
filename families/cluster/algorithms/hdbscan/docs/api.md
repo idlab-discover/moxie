@@ -100,6 +100,16 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `DataConversionWarning`. Centroids and medoid rows keep their original
   feature values. Undefined distances fail the fit with a `ValueError`.
   All-zero weights give zero distance for Jaccard and Yule.
+- Unweighted `"dice"` and `"sokalsneath"` with `algorithm="brute"`
+  accept all-zero feature rows when every row still has at least
+  `min_samples` defined distances. An undefined distance between two
+  all-zero rows is skipped when selecting a core distance. Reachability
+  between those rows uses the larger of their two core distances. One
+  effective job supplies a zero diagonal, while sliced pairwise calls
+  evaluate each row against itself. If a core would be undefined, the
+  native fit raises a `ValueError`. Scikit-learn can produce a hierarchy
+  containing NaN in that case. The native metric reads zero and nonzero
+  values directly, so it emits no `DataConversionWarning`.
 - In the pinned sklearn and SciPy environment, `"p"` and `"infinity"` are tree
   aliases for `"minkowski"` and `"chebyshev"`. Use the canonical names
   for brute fits and medoids. `"sokalmichener"` uses BallTree linkage and
@@ -141,9 +151,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   serially. `None` resolves to one job. Negative values resolve to
   `max(1, logical_cores + 1 + n_jobs)` using the logical CPUs visible to the
   Mojo runtime. Python Joblib settings can give the reference a different CPU
-  count. For cosine, weighted correlation, and weighted Boolean brute linkage,
-  an effective count above one uses the computed self-distances from sliced
-  pairwise calls. Otherwise these metrics use a zero diagonal. The estimator
+  count. For cosine, weighted correlation, weighted Boolean metrics, and
+  unweighted Dice and Sokal–Sneath brute linkage, an effective count above
+  one uses the computed self-distances from sliced pairwise calls.
+  Otherwise these metrics use a zero diagonal. The estimator
   raises on zero for feature input.
   This native API uses the shared dense metrics and Mojo estimator traits.
   Python dictionaries, arbitrary Python callables, automatic feature name
@@ -194,6 +205,8 @@ failed refit preserves learned labels.
 Weighted Boolean cases cover signed features, zero and reversed-stride
 weights, medoids, serial and sliced pairwise calls, and invalid weights
 and backend selections.
+Unweighted Dice and Sokal–Sneath cases check zero rows, serial and sliced
+pairwise calls, learned centers, and the rejection of undefined core distances.
 
 The [HDBSCAN notebook](../../../../../notebooks/cluster/plot_hdbscan.ipynb)
 replays the two upstream blob datasets, including rescaling, minimum cluster

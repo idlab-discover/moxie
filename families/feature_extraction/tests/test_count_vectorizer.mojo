@@ -219,7 +219,7 @@ def test_whole_word_pattern_snapshots_and_validation() raises:
         _ = CountVectorizer(token_pattern="\\w{}").build_tokenizer()
     with assert_raises(contains="token_pattern must be a string"):
         _ = CountVectorizer(token_pattern=None).build_tokenizer()
-    with assert_raises(contains="unsupported word token_pattern"):
+    with assert_raises(contains="More than 1 capturing group in token pattern"):
         _ = CountVectorizer(token_pattern="(\\w)(\\w)").build_tokenizer()
     with assert_raises(contains="unsupported word token_pattern"):
         _ = CountVectorizer(token_pattern="\\b").build_tokenizer()
@@ -227,6 +227,27 @@ def test_whole_word_pattern_snapshots_and_validation() raises:
     assert_equal(custom.build_tokenizer()("x,y"), ["x", "y"])
     var characters = CountVectorizer(analyzer=String("char"), token_pattern="[a-z]+|[0-9]+")
     assert_equal(characters.build_analyzer()("A?"), ["a", "?"])
+
+
+def test_token_sequence_validation_and_snapshots() raises:
+    var model = CountVectorizer(token_pattern="[0-9]{1,3}(?:st|nd|rd|th)\\s\\b(\\w{2,})\\b")
+    var tokenize = model.build_tokenizer()
+    var docs: List[String] = ["1st document", "2nd sample 3rd one", "4th document"]
+    var counts = model.fit_transform(docs)
+    assert_equal(counts.shape, Shape(3, 3))
+    assert_equal(model.get_feature_names_out(), ["document", "one", "sample"])
+
+    var params = model.get_params()
+    params.token_pattern = String("([0-9]{1,3}(?:st|nd|rd|th))\\s\\b(\\w{2,})\\b")
+    _ = model.set_params(params)
+    with assert_raises(contains="More than 1 capturing group in token pattern"):
+        _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["document", "one", "sample"])
+    assert_equal(tokenize("1st café 2nd café 3rd x"), ["café", "café"])
+
+    for pattern in ["(?:a|)", "(?:a|b)+", "(?:\\w|a)", "(a", "a)"]:
+        with assert_raises(contains="token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
 def test_bracket_class_snapshots_and_validation() raises:
@@ -360,6 +381,7 @@ def main() raises:
     test_validation_and_decode()
     test_whole_word_pattern_snapshots_and_validation()
     test_bracket_class_snapshots_and_validation()
+    test_token_sequence_validation_and_snapshots()
     test_byte_documents()
     test_utf8_signature()
     test_lexical_ties()

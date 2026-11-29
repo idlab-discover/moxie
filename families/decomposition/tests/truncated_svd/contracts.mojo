@@ -17,6 +17,7 @@ def check[dtype: DType]() raises:
     var x = matrix[dtype](8, 4)
     var model = TruncatedSVD[dtype](2, random_state=0)
     assert_false(model.__sklearn_is_fitted__())
+    assert_false(model.copy().__sklearn_is_fitted__())
     with assert_raises(): _ = model.transform(x)
     with assert_raises(): _ = model.get_feature_names_out()
     var scores = model.fit_transform(x)
@@ -34,6 +35,15 @@ def check[dtype: DType]() raises:
     x.unsafe_set(0, matrix[dtype](8, 4).unsafe_get(0))
     model.fit(x)
     assert_equal(model.singular_values_.value().unsafe_get(0), first)
+    var snapshot = model.copy()
+    assert_true(snapshot.__sklearn_is_fitted__())
+    assert_equal(snapshot.get_feature_names_out(), names)
+    assert_equal(
+        snapshot.transform(x).unsafe_get(0), model.transform(x).unsafe_get(0),
+    )
+    snapshot.components_.value().unsafe_set(0, 1000)
+    assert_equal(snapshot.components_.value().unsafe_get(0), 1000)
+    assert_equal(model.components_.value().unsafe_get(0), before)
     var copy = clone(model)
     assert_false(copy.__sklearn_is_fitted__())
     assert_equal(copy.random_state.value(), 0)

@@ -21,7 +21,6 @@ from ._api import (
     IsolationForest,
     RandomTreesEmbedding,
     StackingClassifier,
-    StackingRegressor,
 )
 
 from ._forest import RandomForestClassifier, RandomForestRegressor, ExtraTreesClassifier, ExtraTreesRegressor
@@ -41,3 +40,4 @@ from ._gb import (
 )
 from ._gb_classifier import GradientBoostingClassifier, GradientBoostingClassifierParams
 from ._voting import VotingClassifier, VotingClassifierParams, VotingRegressor, VotingRegressorParams
+from ._stacking import StackingCV, StackingRegressor, StackingRegressorParams

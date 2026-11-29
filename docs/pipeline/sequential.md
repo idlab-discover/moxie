@@ -253,7 +253,7 @@ validation of keys before any prefix is fitted.
 
 ## Prefix sample-weight routing
 
-A supervised Pipeline with an unweighted final fit can route `fit` metadata
+A supervised Pipeline with an unweighted final fit can route fit metadata
 to a prefix that implements `WeightedFitTransformer` and exposes a fit
 request. For example, StandardScaler can consume weights before fitting LDA
 or QDA on the scaled features.
@@ -263,11 +263,17 @@ _ = pipe.transformer.set_fit_request(sample_weight=String("training_weight"))
 _ = pipe.fit(X, y, metadata={"training_weight": weights.copy()})
 ```
 
+For a pipeline ending in a transformer such as LDA, the same fit request
+applies to `fit_transform(X, y, metadata=...)` and
+`fit_transform_table(X, y, metadata=...)`. Each method uses the weighted
+prefix output to fit the final step and return its training projection.
+
 Use `True` for the standard `sample_weight` key or a string for an alias.
 An unset request raises for the standard key. A declined request or any
-unconsumed key raises before either step is fitted. An empty dictionary uses
-ordinary `fit(X, y)`. The explicit, typed `metadata` argument selects routing
-per call in Mojo. The prefix validates the weight array as part of weighted fit.
+unconsumed key raises before either step is fitted. An empty dictionary
+uses the ordinary method without weights. The explicit, typed `metadata`
+argument selects routing per call in Mojo. The prefix validates the weight
+array as part of weighted fit.
 
 ## Probability prediction
 

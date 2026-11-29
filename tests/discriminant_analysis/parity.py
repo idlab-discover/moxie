@@ -208,15 +208,16 @@ def composition_features(n):
             + (np.sin((i * 31 + j * 17) * 12.9898) + 0.5 * np.cos((i * 7 + j) * 3.1)) * (j + 1))
 
 
-def check_pipeline_projection(output):
+def check_pipeline_projection(output, *, routed=False):
     """Compare labeled projections with pandas output and a fixed sign per axis."""
     columns = {}
     projections = {}
+    prefix = 'routed_projection' if routed else 'projection'
     for line in output.splitlines():
-        if line.startswith('projection_column '):
+        if line.startswith(f'{prefix}_column '):
             _, dtype, split, name = line.split()
             columns.setdefault((dtype, split), []).append(name)
-        elif line.startswith('projection '):
+        elif line.startswith(f'{prefix} '):
             _, dtype, split, *values = line.split()
             projections.setdefault((dtype, split), []).append([float(v) for v in values])
     assert set(projections) == {(dtype, split) for dtype in ('float32', 'float64')
@@ -229,10 +230,17 @@ def check_pipeline_projection(output):
     # sklearn's Float32 scaler and SVD round earlier than the native solver.
     for dtype, tolerance in [(np.float64, 1e-10), (np.float32, 2e-5)]:
         features = X.astype(dtype)
-        pipe = ORACLE['pipeline'].make_pipeline(ORACLE['data'].StandardScaler(),
+        scaler = ORACLE['data'].StandardScaler()
+        pipe = ORACLE['pipeline'].make_pipeline(scaler,
                                                 DA.LinearDiscriminantAnalysis(n_components=2))
         pipe.set_output(transform='pandas')
-        train = pipe.fit_transform(features[:45], y)
+        if routed:
+            weights = (1 + np.arange(45) % 7).astype(dtype)
+            with config_context(enable_metadata_routing=True):
+                scaler.set_fit_request(sample_weight='training_weight')
+                train = pipe.fit_transform(features[:45], y, training_weight=weights)
+        else:
+            train = pipe.fit_transform(features[:45], y)
         query = pipe.transform(features[45:])
         actual_train = np.asarray(projections[dtype.__name__, 'train'])
         signs = np.where(np.sum(actual_train * train.to_numpy(), axis=0) < 0, -1, 1)
@@ -244,7 +252,8 @@ def check_pipeline_projection(output):
             np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance,
                                        err_msg=f'{dtype.__name__} {split} projection')
             errors[f'{dtype.__name__}/{split}'] = float(np.max(np.abs(actual - expected)))
-    print(f'PASS: pinned sklearn scaler → LDA labeled projection, four comparisons (max errors {errors})')
+    mode = 'routed weights' if routed else 'unweighted'
+    print(f'PASS: pinned sklearn scaler → LDA labeled projection ({mode}), four comparisons (max errors {errors})')
 
 
 def check_pipeline_routed_fit(output):
@@ -538,6 +547,7 @@ def main():
     composition = ROOT / 'builds/tests/discriminant_analysis/composition'
     output = subprocess.check_output([str(composition), '--composition-parity'], text=True)
     check_pipeline_projection(output)
+    check_pipeline_projection(output, routed=True)
     check_pipeline_routed_fit(output)
     check_pipeline_routed_scores(output)
     check_lda_search(output)

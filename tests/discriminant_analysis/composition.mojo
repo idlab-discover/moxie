@@ -201,6 +201,72 @@ def score_weights[dtype: DType](n: Int) raises -> NDArray[dtype]:
     return weights^
 
 
+def routed_projection[dtype: DType](emit: Bool) raises:
+    var x = blobs[dtype](45, 4)
+    var query = blobs[dtype](7, 4, offset=45)
+    var y = labels(45)
+    var weights = score_weights[dtype](45)
+    var standard = {"sample_weight": weights.copy()}
+    var aliased = {"training_weight": weights.copy()}
+    var pipe = make_pipeline(
+        StandardScaler[dtype](), LinearDiscriminantAnalysis[dtype](n_components=2),
+    )
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform(x, metadata=standard)
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform_table(x, metadata=standard)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform(x, y.copy(), metadata=standard)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit_transform_table(x, y.copy(), metadata=standard)
+    _ = pipe.transformer.set_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit_transform(x, y.copy(), metadata=standard)
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit_transform_table(x, y.copy(), metadata=standard)
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.__sklearn_is_fitted__())
+
+    var scaler = StandardScaler[dtype]()
+    var scaled = scaler.fit_transform(x, sample_weight=weights)
+    var lda = LinearDiscriminantAnalysis[dtype](n_components=2)
+    var expected = lda.fit_transform(scaled, y.copy())
+    _ = pipe.transformer.set_fit_request(sample_weight=True)
+    same(pipe.fit_transform(x, y.copy(), metadata=standard), expected)
+    same(pipe.transformer.mean_.value(), scaler.mean_.value())
+
+    _ = pipe.transformer.set_fit_request(sample_weight=String("training_weight"))
+    with assert_raises(contains="unexpected metadata"):
+        _ = pipe.fit_transform_table(x, y.copy(), metadata=standard)
+    same(pipe.transform(x), expected)
+    var train = pipe.fit_transform_table(x, y.copy(), metadata=aliased)
+    var validation = pipe.transform_table(query)
+    same(train.values(), expected)
+    same(validation.values(), lda.transform(scaler.transform(query)))
+    same(pipe.transformer.mean_.value(), scaler.mean_.value())
+    var names = pipe.get_feature_names_out()
+    for schema in [train.schema(), validation.schema()]:
+        assert_equal(schema.names, names)
+        assert_equal(schema.dtypes, [String(dtype), String(dtype)])
+
+    var empty = Dict[String, NDArray[dtype]]()
+    var plain = clone(pipe)
+    var unweighted = plain.fit_transform(x, y.copy())
+    same(pipe.fit_transform(x, y.copy(), metadata=empty), unweighted)
+    same(pipe.fit_transform_table(x, y.copy(), metadata=empty).values(), unweighted)
+    if emit:
+        for name in train.schema().names:
+            print("routed_projection_column", String(dtype), "train", name)
+        for name in validation.schema().names:
+            print("routed_projection_column", String(dtype), "query", name)
+        for row in range(train.values().shape[0]):
+            print("routed_projection", String(dtype), "train",
+                train.values().unsafe_get(2 * row), train.values().unsafe_get(2 * row + 1))
+        for row in range(validation.values().shape[0]):
+            print("routed_projection", String(dtype), "query",
+                validation.values().unsafe_get(2 * row), validation.values().unsafe_get(2 * row + 1))
+
+
 def routed_fit_weights[
     dtype: DType, Model: SupervisedEstimator & ProbabilityPredictor & Deinitable,
 ](var model: Model, kind: String, emit: Bool) raises where not conforms_to(
@@ -473,6 +539,8 @@ def main() raises:
     var emit = len(args) == 2 and args[1] == "--composition-parity"
     scaled_lda_projection[DType.float64](emit)
     scaled_lda_projection[DType.float32](emit)
+    routed_projection[DType.float64](emit)
+    routed_projection[DType.float32](emit)
     lda_then_qda[DType.float64]()
     lda_then_qda[DType.float32]()
     routed_fit_weights[DType.float64](LinearDiscriminantAnalysis[](), "lda", emit)

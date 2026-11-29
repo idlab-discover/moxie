@@ -37,7 +37,9 @@
 - LDA and QDA expose typed score-weight requests. The two-stage supervised
   [Pipeline score overload](../pipeline/sequential.md#scoring) routes those weights.
   The [Pipeline fit overload](../pipeline/sequential.md#prefix-sample-weight-routing)
-  routes weights to StandardScaler before fitting either classifier.
+  routes weights to StandardScaler before fitting either classifier. The
+  dense and labeled training projection overloads route the same weights
+  before fitting LDA.
   Broader parent-side routing, pandas integration, pickling and `set_output`
   remain open.
 - Inherited restrictions: mojo-linalg factorizations are scalar Float64 kernels

@@ -37,7 +37,7 @@ input values, matching scikit-learn validation.
 | `n_neighbors` | `5` | Positive integer, capped per feature at eligible donor count |
 | `weights` | `"uniform"` | `"uniform"`, `"distance"`, `"callable"` |
 | `metric` | `"nan_euclidean"` | `"nan_euclidean"`, `"callable"` |
-| `copy` | `True` | Both settings produce owned output and preserve input |
+| `copy` | `True` | Ordinary transforms return owned output with either setting. Use `transform_inplace` for mutation. |
 | `add_indicator` | `False` | Append indicators for columns missing during fit |
 | `keep_empty_features` | `False` | Drop fit-empty columns, or keep and fill with zero |
 
@@ -63,6 +63,16 @@ configuration, whereas copying the fitted struct preserves its learned state.
 Learned public attributes are `n_features_in_`, optional `feature_names_in_`,
 and optional `indicator_`. Training data and missing masks are owned snapshots.
 Unfitted operations and invalid configuration raise clear Mojo `Error`s.
+
+Use `model.transform_inplace(X)` to write imputed values into a writable
+Float32 or Float64 NDArray of the estimator's dtype, including nonoverlapping
+strided views. NuMojo creates shared views as read-only. Enable writes only
+when you control the backing storage and intend to mutate it.
+This explicit operation returns no array. It requires all
+features to be retained and `add_indicator=False`. Kept fit-empty columns
+are set to zero. Distances use a snapshot of the original query, so earlier
+writes cannot affect later neighbor searches. If a metric or weights callback
+raises during imputation, values written so far remain in the input.
 
 ## Labeled output
 

@@ -54,7 +54,9 @@ from std.math import isnan, abs
 @no_inline
 def emit[dtype: DType](name: String, X: nm.NDArray[dtype], names: List[String]) raises:
     print("R", name, X.shape[0], X.shape[1], len(names))
-    for i in range(X.size): print(Float64(X.unsafe_get(i)))
+    for row in range(X.shape[0]):
+        for col in range(X.shape[1]):
+            print(Float64(X.unsafe_get(row * Int(X.strides[0]) + col * Int(X.strides[1]))))
     for feature in names: print(feature)
 
 @no_inline
@@ -357,6 +359,39 @@ with warnings.catch_warnings():
         lines.append(f'    var model = KNNImputer(missing_values=MissingValue[DType.float64]({marker}), n_neighbors=2, add_indicator={indicator})')
         lines.extend(['    _ = model.fit(X)', f'    emit("{name}", model.transform(T), model.get_feature_names_out())'])
         cases += 1
+for dtype in ('float32', 'float64'):
+    for marker, weights in ((np.nan, 'uniform'), (-1., 'distance')):
+        X = np.array([[1, marker, 0, marker], [9, 20, 1, marker],
+                      [1, 30, 2, marker]], dtype=dtype)
+        T = np.array([[marker, marker, marker, marker], [marker, marker, 0, 17],
+                      [8, 7, 6, 18]], dtype=dtype)
+        backing = np.full((3, 8), 99, dtype=dtype)
+        view = backing[::-1, 1::2]
+        view[...] = T
+        model = oracle.KNNImputer(n_neighbors=1, weights=weights, missing_values=marker,
+                                  copy=False, keep_empty_features=True).fit(X.copy())
+        name = f'c{cases}'
+        result = model.transform(view)
+        assert np.shares_memory(result, backing)
+        np.testing.assert_array_equal(result, view)
+        np.testing.assert_array_equal(backing[:, ::2], 99)
+        expected[name] = (view.copy(), list(model.get_feature_names_out()), dtype)
+        lines.extend(['@no_inline', f'def case{cases}() raises:'])
+        array('X', X, dtype)
+        input_backing = np.full_like(backing, 99)
+        input_backing[::-1, 1::2] = T
+        array('backing', input_backing, dtype)
+        lines.extend([
+            '    var T = backing.view_with_layout(nm.Shape(3, 4), nm.Strides(-8, 2), 17)',
+            '    T.flags.WRITEABLE = True',
+            f'    var model = KNNImputer[DType.{dtype}](n_neighbors=1, weights="{weights}", '
+            f'missing_values=MissingValue[DType.{dtype}]({scalar(marker)}.cast[DType.{dtype}]()), '
+            'copy=False, keep_empty_features=True)',
+            '    _ = model.fit(X)',
+            '    model.transform_inplace(T)',
+            f'    emit("{name}", T, model.get_feature_names_out())',
+        ])
+        cases += 1
 lines.append('def main() raises:')
 lines.extend(f'    case{i}()' for i in range(cases))
 source=ROOT/'builds/knn/parity.mojo';source.parent.mkdir(exist_ok=True)
@@ -385,4 +420,4 @@ for line in output:
 assert seen==set(expected)
 evidence=ROOT/'algorithms/knn/docs/private/knn';evidence.mkdir(parents=True,exist_ok=True)
 (evidence/'parity.json').write_text(json.dumps(dict(cases=cases,seed=417,sklearn_revision=REVISION,files={f:hashlib.sha256((SOURCE/f).read_bytes()).hexdigest() for f in files},float32_promoted_tolerance=3e-6,float32_reference_rounding_cases=rounding_cases,float64_tolerance=3e-12),indent=2)+'\n')
-print(f'PASS: {cases} KNNImputer differential cases ({len(seen)} outputs), including labeled tables, feature names and callbacks')
+print(f'PASS: {cases} KNNImputer differential cases ({len(seen)} outputs), including labeled tables, feature names, callbacks and in-place views')

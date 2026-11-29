@@ -248,6 +248,55 @@ def check_labeled[dtype: DType]() raises:
     assert_equal(len(zero_columns.schema().names), 0)
 
 
+def check_inplace[dtype: DType]() raises:
+    var train = nm.array[dtype]([1, -1, 0, 9, 20, 1, 1, 30, 2], [3, 3])
+    var backing = nm.array[dtype](
+        [99, 8, 99, 7, 99, 6, 99, -1, 99, -1, 99, 0], [2, 6],
+    )
+    var view = backing.view_with_layout(nm.Shape(2, 3), nm.Strides(-6, 2), 7)
+    var model = KNNImputer[dtype](n_neighbors=1, missing_values=MissingValue[dtype](-1))
+    with assert_raises(contains="NotFittedError"):
+        model.transform_inplace(view)
+    _ = model.fit(train)
+    var wrong = nm.zeros[dtype](nm.Shape(1, 2))
+    with assert_raises():
+        model.transform_inplace(wrong)
+    with assert_raises(contains="writable array"):
+        model.transform_inplace(view)
+    view.flags.WRITEABLE = True
+    var expected = model.transform(view)
+    assert_equal(backing.unsafe_get(7), -1)
+    assert_equal(backing.unsafe_get(9), -1)
+    model.transform_inplace(view)
+    # Filling the first feature must not affect the distances for the second.
+    assert_equal(backing.unsafe_get(7), 1)
+    assert_equal(backing.unsafe_get(9), 20)
+    for row in range(2):
+        for col in range(3):
+            assert_equal(view.unsafe_get(-6 * row + 2 * col), expected.unsafe_get(3 * row + col))
+    for i in range(0, backing.size, 2):
+        assert_equal(backing.unsafe_get(i), 99)
+
+    var invalid = nm.array[dtype]([-1, 0, 0, 0, Float64("inf").cast[dtype](), 0], [2, 3])
+    with assert_raises():
+        model.transform_inplace(invalid)
+    assert_equal(invalid.unsafe_get(0), -1)
+
+    var fit_empty = nm.array[dtype]([1, -1, 0, 2, -1, 1], [2, 3])
+    var query = nm.array[dtype]([1, 42, 0], [1, 3])
+    _ = model.fit(fit_empty)
+    with assert_raises(contains="all features retained"):
+        model.transform_inplace(query)
+    assert_equal(query.unsafe_get(1), 42)
+    _ = model.set_params(keep_empty_features=True, add_indicator=True).fit(fit_empty)
+    with assert_raises(contains="add_indicator=False"):
+        model.transform_inplace(query)
+    assert_equal(query.unsafe_get(1), 42)
+    _ = model.set_params(add_indicator=False).fit(fit_empty)
+    model.transform_inplace(query)
+    assert_equal(query.unsafe_get(1), 0)
+
+
 def main() raises:
     check_integer_promotion()
     check[DType.float32]()
@@ -256,6 +305,8 @@ def main() raises:
     check_labeled[DType.float64]()
     check_selected_output[DType.float32]()
     check_selected_output[DType.float64]()
+    check_inplace[DType.float32]()
+    check_inplace[DType.float64]()
     var integer = nm.array[DType.int32]([1, -1, 3, 4], [2, 2])
     var labeled_integer = KNNImputer(missing_values=MissingValue[DType.float64](-1))
     var promoted: ColumnTable[DType.float64] = labeled_integer.fit_transform_table(integer)

@@ -12,6 +12,10 @@ whose child already implements `CalibrationEstimator`. Native display types
 are `CalibrationDisplayEstimator`, `CalibrationAxes`, `CalibrationFigure` and
 `CalibrationLine`.
 
+`CalibratedClassifierCV.fit(..., metadata=...)` routes typed sample weights to
+the calibrator and to a requesting base classifier. Use
+`get_estimator_fit_request()` to inspect the base fit request.
+
 See [the family guide](family.md) for supported inputs, examples and explicit
 differences from Python scikit-learn. No public operation uses an opaque
 placeholder result type.

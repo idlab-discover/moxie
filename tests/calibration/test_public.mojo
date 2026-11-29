@@ -14,12 +14,69 @@ from moxie.discriminant_analysis import (
     QuadraticDiscriminantAnalysis,
 )
 from moxie.frozen import FrozenEstimator
+from moxie.naive_bayes import GaussianNB
 from moxie.linear_model import LogisticRegression
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.svm import LinearSVC
 
 comptime Array = nm.NDArray[DType.float64]
+
+
+def test_fit_metadata(X: Array, y: Array) raises:
+    var estimator = GaussianNB()
+    var model = CalibratedClassifierCV(adapt_classifier(estimator.copy()), cv=3)
+    var sample_weight = nm.ones[DType.float64](y.shape)
+    var metadata = Dict[String, Array]()
+    metadata["sample_weight"] = sample_weight.copy()
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = model.fit(X, y, metadata=metadata)
+    assert_false(model.__sklearn_is_fitted__())
+    _ = model.fit(X, y, sample_weight=sample_weight.copy())
+
+    _ = estimator.set_fit_request(sample_weight=String("training_weight"))
+    _ = model.set_params(estimator=adapt_classifier(estimator.copy()))
+    var clone_model = clone(model)
+    assert_false(clone_model.__sklearn_is_fitted__())
+    var snapshot = clone_model.get_estimator_fit_request()
+    var request = snapshot.take()
+    assert_equal(request.requested_name().or_else(""), "training_weight")
+    request.set(False)
+    assert_equal(model.get_estimator_fit_request().value().requested_name().or_else(""), "training_weight")
+
+    var backing = nm.full[DType.float64](nm.Shape(2 * y.size), nan[DType.float64]())
+    var reversed_weights = backing.view_with_layout(
+        y.shape, nm.NDArrayStrides(-2), 2 * (y.size - 1),
+    )
+    for i in range(y.size):
+        reversed_weights[nm.Item(i)] = Float64(i + 1)
+    metadata["training_weight"] = reversed_weights.copy()
+    metadata["sample_weight"] = reversed_weights.copy()
+    var float_features = X.astype[DType.float32]()
+    _ = model.fit(float_features, y, metadata=metadata)
+    _ = clone_model.fit(float_features, y, sample_weight=reversed_weights.contiguous())
+    var expected = clone_model.predict_proba(float_features)
+    var actual = model.predict_proba(float_features)
+    for i in range(actual.size):
+        assert_equal(actual.item(i), expected.item(i))
+
+    metadata["training_weight"] = nm.ones[DType.float64](nm.Shape(y.size, 1))
+    with assert_raises(contains="inconsistent classifier sample weights"):
+        _ = model.fit(float_features, y, metadata=metadata)
+    var unknown = Dict[String, Array]()
+    unknown[""] = sample_weight.copy()
+    with assert_raises(contains="unexpected metadata"):
+        _ = model.fit(float_features, y, metadata=unknown)
+    var after = model.predict_proba(float_features)
+    for i in range(actual.size):
+        assert_equal(after.item(i), actual.item(i))
+
+    var unweighted = CalibratedClassifierCV(adapt_classifier(LinearDiscriminantAnalysis()), cv=3)
+    assert_false(Bool(unweighted.get_estimator_fit_request()))
+    var calibration_only = Dict[String, Array]()
+    calibration_only["sample_weight"] = sample_weight^
+    _ = unweighted.fit(X, y, metadata=calibration_only)
+    assert_true(unweighted.__sklearn_is_fitted__())
 
 
 def generic_fit[E: SupervisedEstimator](mut model: E, X: E.Input, y: E.Target) raises:
@@ -244,6 +301,7 @@ def main() raises:
         X[nm.Item(i, 1)] = Float64(i % 11) / 3
         y[nm.Item(i)] = -3.0 if i % 2 == 0 else 7.0
     test_default_classifier(X, y)
+    test_fit_metadata(X, y)
     test_generic_frozen_classifier(X, y)
     test_frozen_float32_pipeline(X, y)
     test_frozen_qda_pipeline(X, y)
@@ -265,7 +323,9 @@ def main() raises:
     qda_params.tol = 1e-5
     _ = qda_update.set_params(qda_params)
     assert_true(qda.__sklearn_is_fitted__())
-    assert_false(qda_update.__sklearn_is_fitted__())
+    assert_true(qda_update.__sklearn_is_fitted__())
+    assert_false(clone(qda_update).__sklearn_is_fitted__())
+    assert_equal(qda.get_params().tol, 1e-4)
     assert_equal(qda_update.get_params().tol, 1e-5)
 
     var unfitted = FrozenCalibrationEstimator(FrozenEstimator(base.copy()))
@@ -337,4 +397,4 @@ def main() raises:
             p[nm.Item(i)] = probabilities.item(i, 1)
         var curve = calibration_curve(y, p, pos_label=7.0, n_bins="cube_root")
         assert_true(curve[0].size > 0)
-    print("PASS: default LinearSVC, production LDA, fluent contracts, frozen ownership, splits, curves and SVG")
+    print("PASS: default LinearSVC, production LDA, fit metadata, fluent contracts, frozen ownership, splits, curves and SVG")

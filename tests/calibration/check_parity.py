@@ -464,6 +464,44 @@ def main():
                     add(kind, X, y, w, q, model.predict_proba(q),
                         method, ensemble, model.predict(q), model.classes_)
 
+    routing_rng = np.random.default_rng(SEED)
+    cross_val_predict = ref.cross_val_predict
+
+    def predict_with_resolved_metadata(*args, **kwargs):
+        # The pinned calibrator passes already resolved fit params here. Avoid
+        # routing the name again, which would reject `sample_weight` for an alias.
+        with sklearn.config_context(enable_metadata_routing=False):
+            return cross_val_predict(*args, **kwargs)
+
+    for n_classes in (2, 3):
+        y = np.arange(90) % n_classes
+        X = routing_rng.normal(size=(len(y), 3)) + y[:, None] * 0.35
+        q = routing_rng.normal(size=(17, 3))
+        calibration_weight = routing_rng.uniform(0.25, 2, size=len(y))
+        classifier_weight = routing_rng.uniform(0.1, 3, size=len(y))
+        with sklearn.config_context(enable_metadata_routing=True):
+            for method in ('sigmoid', 'isotonic', 'temperature'):
+                for ensemble in (False, True):
+                    for request, w, base_weight in (
+                        (True, calibration_weight, None),
+                        (False, calibration_weight, None),
+                        ('classifier_weight', calibration_weight, classifier_weight),
+                        ('classifier_weight', None, classifier_weight),
+                    ):
+                        estimator = gaussian().set_fit_request(sample_weight=request)
+                        model = ref.CalibratedClassifierCV(
+                            estimator, method=method, cv=3, ensemble=ensemble,
+                        )
+                        metadata = {} if base_weight is None else {request: base_weight}
+                        if base_weight is not None and not ensemble:
+                            with patch.object(ref, 'cross_val_predict', predict_with_resolved_metadata):
+                                model.fit(X, y, sample_weight=w, **metadata)
+                        else:
+                            model.fit(X, y, sample_weight=w, **metadata)
+                        add('routed_gaussian', X, y, w, q, model.predict_proba(q),
+                            method, ensemble, model.predict(q), model.classes_,
+                            str(request), base_weight)
+
     def add_frozen_count_cases(name, estimator, X, y, w, q, method):
         prefit = estimator.fit(X[:45], y[:45])
         for ensemble in ('auto', True):

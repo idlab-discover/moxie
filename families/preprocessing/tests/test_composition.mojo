@@ -1,9 +1,9 @@
 """Preprocessing estimators inside Moxie compositions.
 
 Pipelines, nested pipelines, ColumnTransformer and clone must give exactly
-what the same steps give when called by hand, as in sklearn. cross_val_score
-over a Pipeline is not covered: with Mojo 1.0 the call crashes the compiler
-during parameter inference (a plain Ridge estimator compiles).
+what the same steps give when called by hand, as in sklearn. The dense
+StandardScaler–Ridge cross-validation and search regression is in
+tests/compose/pipeline/scaled_ridge_search.mojo.
 """
 from numojo import NDArray, Shape, Item, zeros
 from std.testing import assert_equal, assert_true, assert_false

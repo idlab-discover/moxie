@@ -1,7 +1,8 @@
 """Lifecycle contracts for StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler."""
 from numojo import NDArray, Shape, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import LabeledTransformer, clone
+from moxie.compose import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     PartialFitMetadataRequestProvider,
@@ -150,6 +151,58 @@ def test_standard_scaler_requests[dtype: DType]() raises:
     assert_equal(resolve_partial_fit(model, metadata).value(), 3.0)
 
 
+def test_standard_scaler_labeled_output[dtype: DType]() raises:
+    def fit_table[P: LabeledTransformer](
+        mut model: P, X: P.Input, y: Optional[P.Target],
+    ) raises -> P.LabeledOutput:
+        return model.fit_transform_table(X, y)
+
+    def transform_table[P: LabeledTransformer](model: P, X: P.Input) raises -> P.LabeledOutput:
+        return model.transform_table(X)
+
+    var model = StandardScaler[dtype]()
+    var X = zeros[dtype](Shape(3, 2))
+    X.unsafe_set(4, Scalar[dtype](6.0))
+    X.unsafe_set(3, Scalar[dtype](3.0))
+    var named = ColumnTable(X, ["mass", "height"])
+    with assert_raises(contains="NotFittedError"):
+        _ = transform_table(model, X)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_table(named)
+
+    var labeled = fit_table(model, X, None)
+    assert_equal(labeled.schema().names[0], "x0")
+    assert_equal(labeled.schema().names[1], "x1")
+    assert_equal(labeled.schema().dtypes[0], String(dtype))
+    assert_equal(labeled.values().item(2, 0), model.transform(X).item(2, 0))
+    assert_equal(model.transform_table(named).schema().names[0], "x0")
+
+    var trained = model.fit_transform_table(named)
+    var inferred = model.transform_table(named)
+    assert_equal(model.feature_names_in_.value()[0], "mass")
+    assert_equal(trained.schema().names[1], "height")
+    assert_equal(inferred.schema().names[0], "mass")
+    assert_equal(inferred.values().item(2, 0), trained.values().item(2, 0))
+    X.unsafe_set(4, Scalar[dtype](9.0))
+    assert_equal(named.values().item(2, 0), Scalar[dtype](6.0))
+    assert_equal(inferred.values().item(2, 0), model.transform(named.values()).item(2, 0))
+
+    var reordered = ColumnTable(X, ["height", "mass"])
+    with assert_raises(contains="feature_names_in_"):
+        _ = model.transform_table(reordered)
+    var mixed = ColumnTable(X, ["mass", "height"])
+    mixed.add_strings("label", ["a", "b", "c"])
+    with assert_raises(contains="mixed ColumnTable"):
+        _ = model.fit_transform_table(mixed)
+    assert_equal(model.get_feature_names_out()[0], "mass")
+
+    var cloned = clone(model)
+    assert_false(cloned.feature_names_in_)
+    with assert_raises(contains="NotFittedError"):
+        _ = transform_table(cloned, X)
+    assert_equal(fit_table(model, X, None).schema().names[0], "x0")
+
+
 def test_minmax_and_maxabs() raises:
     var X = matrix(4, 3)
     var mm = MinMaxScaler((-1.0, 1.0), clip=True)
@@ -225,6 +278,8 @@ def main() raises:
     test_standard_scaler()
     test_standard_scaler_requests[DType.float32]()
     test_standard_scaler_requests[DType.float64]()
+    test_standard_scaler_labeled_output[DType.float32]()
+    test_standard_scaler_labeled_output[DType.float64]()
     test_minmax_and_maxabs()
     test_robust_scaler()
     test_functions()

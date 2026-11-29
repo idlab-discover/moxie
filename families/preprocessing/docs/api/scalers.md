@@ -56,6 +56,28 @@ weights are accepted; all-zero weights raise.
 * The functions accept 1-D vectors (axis 0 only for `scale`) and return the
   input's rank.
 
+## Labeled StandardScaler output
+
+Use `fit_transform_table` and `transform_table` for the typed Mojo counterpart
+of sklearn's `set_output(transform="pandas")`. They return an owned
+`moxie.compose.ColumnTable[dtype]` with the scaled values in input row order.
+`ColumnTable` stores column names and dtypes and has positional rows.
+
+```mojo
+from moxie.compose import ColumnTable
+from moxie.preprocessing import StandardScaler
+
+var scaler = StandardScaler()
+var training = ColumnTable(X_train, ["mass", "height"])
+var scaled_train = scaler.fit_transform_table(training)
+var scaled_test = scaler.transform_table(ColumnTable(X_test, ["mass", "height"]))
+```
+
+An ordinary `fit` also accepts a `ColumnTable` backed by a dense numeric matrix.
+Table inference checks the names and their order when fit recorded names.
+Fitting an unnamed matrix generates `x0`, `x1`, and so on. Dense callers can
+also use `fit_named` to supply their own names. A clone starts unfitted.
+
 ## Sample-weight requests
 
 `StandardScaler.set_fit_request(sample_weight=...)` and

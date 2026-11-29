@@ -61,6 +61,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     query = np.array([[0.4], [1.7], [2.6]])
     if nested_fit_metadata:
         from sklearn.linear_model import Ridge, _ridge
+        from sklearn.naive_bayes import GaussianNB
         from sklearn.preprocessing import StandardScaler, _data
 
         for relative, source in [
@@ -85,13 +86,40 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
                 StandardScaler().set_fit_request(sample_weight='outer'),
                 module.MultiOutputRegressor(component),
             ).fit(X, y, outer=8 - i, **metadata)
-        print(json.dumps({
+        result = {
             'DIRECT': model.predict(X).ravel().tolist(),
             'SCALE': model.estimators_[0][0].scale_.tolist(),
             'CENTER': model.estimators_[1][1].mean_.tolist(),
             'PARENT': parent.predict(X).ravel().tolist(),
             'OUTER': parent[0].mean_.tolist(),
-        }))
+        }
+        i = np.arange(12)
+        X = np.column_stack([i % 4 + i % 2, (i * 7) % 13]).astype(float)
+        y = np.column_stack([np.where(i % 2 == 0, -2, 7), 10 + i % 3])
+        metadata = {'scale': 1 + i % 3, 'train': (1 + i % 5) / 2}
+        with config_context(enable_metadata_routing=True):
+            component = make_pipeline(
+                StandardScaler().set_fit_request(sample_weight='scale'),
+                GaussianNB().set_fit_request(sample_weight='train'),
+            )
+            classifier = module.MultiOutputClassifier(component).fit(X, y, **metadata)
+            parent = make_pipeline(
+                StandardScaler().set_fit_request(sample_weight='outer'),
+                module.MultiOutputClassifier(component),
+            ).fit(X, y, outer=12 - i, **metadata)
+        probabilities = classifier.predict_proba(X)
+        result.update({
+            'CLASS_LABELS': classifier.predict(X).ravel().tolist(),
+            'CLASS_PROBA_0': probabilities[0].ravel().tolist(),
+            'CLASS_PROBA_1': probabilities[1].ravel().tolist(),
+            'CLASS_SCALE': classifier.estimators_[0][0].mean_.tolist(),
+            'CLASS_TRAIN_0': classifier.estimators_[0][1].class_count_.tolist(),
+            'CLASS_TRAIN_1': classifier.estimators_[1][1].class_count_.tolist(),
+            'CLASS_PARENT_LABELS': parent.predict(X).ravel().tolist(),
+            'CLASS_PARENT_PROBA': parent.predict_proba(X)[1].ravel().tolist(),
+            'CLASS_OUTER': parent[0].mean_.tolist(),
+        })
+        print(json.dumps(result))
         return
     if chain_string_labels:
         from sklearn.naive_bayes import GaussianNB
@@ -747,11 +775,16 @@ if __name__ == '__main__':
             assert actual.keys() == reference.keys(), (actual.keys(), reference.keys())
             for key, expected in reference.items():
                 observed = actual[key]
-                # Float64 scaling reductions and Ridge solves differ in operation order.
-                assert len(observed) == len(expected) and all(
-                    math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
-                    for a, b in zip(observed, expected)
-                ), (key, observed, expected)
+                if key.endswith('_LABELS'):
+                    matches = observed == expected
+                else:
+                    # Scaling, Ridge solves, and GaussianNB moments and
+                    # normalization can differ in operation order.
+                    matches = len(observed) == len(expected) and all(
+                        math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+                        for a, b in zip(observed, expected)
+                    )
+                assert matches, (key, observed, expected)
             print(f'PASS: {len(reference)} sklearn comparisons for nested multioutput fit weights')
             sys.exit(0)
         if '--chain-string-labels' in sys.argv:

@@ -1002,6 +1002,7 @@ struct MultiOutputClassifier[
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
+    FitWeightRouter where conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E],
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
     PartialFitClassesRequestProvider where conforms_to(
         E, IncrementalClassifier & PartialFitClassesRequestProvider
@@ -1028,6 +1029,7 @@ struct MultiOutputClassifier[
     comptime Prediction = Self.Target
     comptime Probabilities = List[NDArray[DType.float64]]
     comptime SampleWeight = NDArray[DType.float64]
+    comptime FitMetadataWeight = Self.SampleWeight
     comptime PartialFitWeight = Self.SampleWeight
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
@@ -1081,6 +1083,18 @@ struct MultiOutputClassifier[
     ):
         """Expose the configured component's classes request to a parent."""
         return self.estimator.get_partial_fit_classes_request()
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(
+        Self.E, FitWeightRouter
+    ) and _RoutesNestedFitWeights[Self.E]:
+        """Expose the configured component's fit requests before or after fit."""
+        return self.estimator.get_fit_weight_requests()
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+        """Forward a parent's validated fit metadata to each output component."""
+        self._fit(X, y, None, metadata)
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.estimator.get_params(deep), self.n_jobs)
@@ -1156,8 +1170,13 @@ struct MultiOutputClassifier[
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
-        var weights = _route_fit_weights(self.estimator, metadata)
-        self._fit(X, y, weights^)
+        comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+            if len(metadata):
+                _validate_nested_fit_weights(self.get_fit_weight_requests(), metadata)
+            self.fit_with_routed_weights(X, y, metadata)
+        else:
+            var weights = _route_fit_weights(self.estimator, metadata)
+            self._fit(X, y, weights^)
         return self
 
     def fit[
@@ -1225,7 +1244,10 @@ struct MultiOutputClassifier[
                 _list_target[NativeLabel, Self.label](rebind[NDArray[Self.label]](column)),
             )
 
-    def _fit(mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight]) raises:
+    def _fit(
+        mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
+        metadata: Dict[String, Self.FitMetadataWeight] = {},
+    ) raises:
         _features(X)
         var outputs = Self._output_count(y, X.shape[0])
         var workers = output_workers(self.n_jobs, outputs)
@@ -1233,13 +1255,22 @@ struct MultiOutputClassifier[
         var class_slots = List[Optional[Self.ClassVector]](length=outputs, fill=None)
         var class_ptr = class_slots.unsafe_ptr()
 
-        def fit_one(mut model: Self.E, j: Int) raises {X, y, sample_weight, class_ptr}:
+        def fit_one(mut model: Self.E, j: Int) raises {X, y, sample_weight, metadata, class_ptr}:
             var column = Self._target_column(y, j)
             # Each fit owns the class slot for its target column.
             class_ptr[unsafe_offset=j] = Self._class_values(column)
             var target = Self._component_target(column^)
+            ref input = rebind[Self.E.Input](X)
+            ref native_target = rebind[Self.E.Target](target)
+            comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+                if len(metadata):
+                    model.fit_with_routed_weights(
+                        input, native_target,
+                        rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
+                    )
+                    return
             _fit_native_component(
-                model, rebind[Self.E.Input](X), rebind[Self.E.Target](target), sample_weight, X.shape[0],
+                model, input, native_target, sample_weight, X.shape[0],
             )
 
         fit_outputs(models, fit_one, workers)

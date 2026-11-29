@@ -193,19 +193,42 @@ struct KNNImputer[
         var mask = missing_mask(X, self._params.missing_values)
         var query = self._normalized(X, mask)
         var output = select_features(X, self._layout.retained_features)
+        self._fill_missing(output, query, mask)
+        if self._params.add_indicator: return append_indicator(output, mask, self._layout)
+        return output^
+
+    def transform_inplace(self, mut X: Self.Input) raises:
+        """Impute a writable floating array without changing its shape."""
+        self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        if self._params.add_indicator or len(self._layout.retained_features) != X.shape[1]:
+            raise Error("ValueError: in-place imputation requires all features retained and add_indicator=False")
+        if not X.flags.WRITEABLE:
+            raise Error("ValueError: in-place operation requires a writable array; no fallback copy is made")
+        var mask = missing_mask(X, self._params.missing_values)
+        var query = self._normalized(X, mask)
+        self._fill_missing(X, query, mask)
+
+    def _fill_missing(
+        self, mut output: Self.Transformed, query: Self.Input,
+        mask: nm.NDArray[DType.bool],
+    ) raises:
         ref training = self._fit_X.value()
         ref training_mask = self._mask_fit_X.value()
         var p = self.n_features_in_
+        var row_stride = Int(output.strides[0])
+        var col_stride = Int(output.strides[1])
         for out_col in range(len(self._layout.retained_features)):
             var col = self._layout.retained_features[out_col]
+            var output_col_offset = out_col * col_stride
             var donors = List[Int]()
             for row in range(training.shape[0]):
                 if not training_mask.unsafe_get(row * p + col): donors.append(row)
             if len(donors) == 0:
-                for row in range(X.shape[0]): output.unsafe_set(row * output.shape[1] + out_col, 0)
+                for row in range(query.shape[0]):
+                    output.unsafe_set(row * row_stride + output_col_offset, 0)
                 continue
             var receivers = List[Int]()
-            for row in range(X.shape[0]):
+            for row in range(query.shape[0]):
                 if mask.unsafe_get(row * p + col): receivers.append(row)
             if len(receivers) == 0: continue
             var donor_X = nm.zeros[Self.dtype](nm.Shape(len(donors), p))
@@ -274,9 +297,8 @@ struct KNNImputer[
                             result = _weighted_average(wide_values, wide_weights).cast[Self.dtype]()
                         else:
                             result = _weighted_average(donor_values, native_weights)
-                    output.unsafe_set(receivers[start + i] * output.shape[1] + out_col, result)
-        if self._params.add_indicator: return append_indicator(output, mask, self._layout)
-        return output^
+                    var row = receivers[start + i]
+                    output.unsafe_set(row * row_stride + output_col_offset, result)
 
     def transform(self, X: Self.LabeledOutput) raises -> Self.Transformed:
         """Impute numeric table columns after checking fitted names in order."""

@@ -144,6 +144,21 @@ class order and probabilities. Ranks must agree for candidates whose mean
 scores differ by more than `2e-15`. Within that tolerance, rounding can
 change whether the search assigns a tied rank.
 
+For named probability scoring, enable SVC probabilities and pass
+`["balanced_accuracy", "neg_log_loss", "d2_log_loss_score"]` to
+`check_scoring(pipeline, scoring=...)` from `moxie.metrics`. Use
+`GridSearchCV[NamedScaledSVCSearch]` with the returned `scorers()` and
+`metric_names()`. Set `refit="neg_log_loss"` to select the candidate with
+the lowest mean log loss. To score the refitted search with weights, call
+`search.score(X, y, metadata=Optional[Dense](weights.copy()))`. The named
+probability scorers infer labels from the scored targets, so include every
+fitted class in each scored fold. A pipeline fitted with probability disabled
+raises when a probability scorer calls `predict_proba`.
+
+The RBF notebook compares all three named scores on every weighted test fold
+and checks score summaries, ranks, refit selection, and the weighted score
+after refitting against pinned scikit-learn.
+
 For a precomputed kernel, use `PrecomputedSVCSearch()` from the same example
 module with `SVC(kernel="precomputed")`. Pass the square training Gram matrix
 to CV or search. The adapter selects training columns in fold index order

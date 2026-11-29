@@ -25,8 +25,18 @@ def check[dtype: DType]() raises:
     assert_equal(model.get_feature_names_out()[0], "sparsecoder0")
     d.unsafe_set(0, 99)
     assert_equal(model.dictionary.unsafe_get(0), 1)
+    var fitted_copy = model.copy()
+    assert_true(fitted_copy.__sklearn_is_fitted__())
+    assert_equal(fitted_copy.get_n_features_in(), 3)
+    assert_equal(fitted_copy.get_feature_names_out(), model.get_feature_names_out())
+    assert_equal(fitted_copy.transform(x).unsafe_get(0), 2)
+    fitted_copy.dictionary.unsafe_set(0, 2)
+    assert_equal(fitted_copy.transform(x).unsafe_get(0), 5)
+    assert_equal(model.transform(x).unsafe_get(0), 2)
     var c = clone(model)
     assert_false(c.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = c.get_feature_names_out()
     assert_equal(c.transform(x).unsafe_get(0), 2)
     var params = c.get_params()
     params.transform_alpha = 0.0

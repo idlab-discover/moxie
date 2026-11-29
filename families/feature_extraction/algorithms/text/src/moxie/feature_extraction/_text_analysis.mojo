@@ -365,32 +365,30 @@ def _repetition_bound(digits: Span[UInt8, _]) raises -> Int:
     return count
 
 
-def _pattern_quantifier(suffix: StringSpan) raises -> Tuple[Int, Int, Bool]:
-    var lazy = suffix.byte_length() > 1 and suffix.endswith("?")
-    var quantifier = suffix[byte=0:suffix.byte_length() - (1 if lazy else 0)]
+def _pattern_quantifier(quantifier: StringSpan) raises -> Tuple[Int, Int]:
     if quantifier == "":
-        return (1, 1, False)
+        return (1, 1)
     if quantifier == "+":
-        return (1, Int.MAX, lazy)
+        return (1, Int.MAX)
     if quantifier == "?":
-        return (0, 1, lazy)
+        return (0, 1)
     if quantifier == "*":
-        return (0, Int.MAX, lazy)
+        return (0, Int.MAX)
     if quantifier.startswith("{") and quantifier.endswith("}"):
         var repetition = quantifier[byte=1:quantifier.byte_length() - 1]
         var bounds = repetition.split(",")
         if len(bounds) == 1:
             if bounds[0].byte_length() != 0:
                 var lower = _repetition_bound(bounds[0].as_bytes())
-                return (lower, lower, lazy)
+                return (lower, lower)
         elif len(bounds) == 2:
             var lower = _repetition_bound(bounds[0].as_bytes())
             if bounds[1].byte_length() == 0:
-                return (lower, Int.MAX, lazy)
+                return (lower, Int.MAX)
             var upper = _repetition_bound(bounds[1].as_bytes())
             if upper < lower:
                 raise Error("ValueError: token_pattern repetition bounds are reversed")
-            return (lower, upper, lazy)
+            return (lower, upper)
     raise Error("NotImplementedError: unsupported word token_pattern")
 
 
@@ -458,12 +456,14 @@ struct _TokenStep(Copyable, Movable):
     comptime POSITIVE_LOOKAROUND = 12
     comptime NEGATIVE_LOOKAROUND = 13
     comptime ATOMIC_GROUP = 14
+    comptime POSSESSIVE_GROUP = 15
 
     var kind: Int
     var characters: _BracketClass
     var minimum: Int
     var maximum: Int
     var lazy: Bool
+    var possessive: Bool
     var ascii_only: Bool
     var branch_offsets: List[Int]
     var lookbehind_width: Int
@@ -472,13 +472,14 @@ struct _TokenStep(Copyable, Movable):
         out self, kind: Int, var characters: _BracketClass,
         minimum: Int = 1, maximum: Int = 1, lazy: Bool = False,
         var branch_offsets: List[Int] = [], *, ascii_only: Bool = False,
-        lookbehind_width: Int = 0,
+        lookbehind_width: Int = 0, possessive: Bool = False,
     ):
         self.kind = kind
         self.characters = characters^
         self.minimum = minimum
         self.maximum = maximum
         self.lazy = lazy
+        self.possessive = possessive
         self.ascii_only = ascii_only
         self.branch_offsets = branch_offsets^
         self.lookbehind_width = lookbehind_width
@@ -633,7 +634,9 @@ def _skip_pattern_trivia(bytes: Span[UInt8, _], mut i: Int, verbose: Bool) raise
             raise Error("ValueError: unterminated comment in token_pattern")
 
 
-def _take_quantifier(pattern: String, mut i: Int, verbose: Bool) raises -> Tuple[Int, Int, Bool]:
+def _take_quantifier(
+    pattern: String, mut i: Int, verbose: Bool,
+) raises -> Tuple[Int, Int, Bool, Bool]:
     var bytes = pattern.as_bytes()
     _skip_pattern_trivia(bytes, i, verbose)
     var start = i
@@ -647,9 +650,12 @@ def _take_quantifier(pattern: String, mut i: Int, verbose: Bool) raises -> Tuple
         i += 1
     elif byte in (ord("+"), ord("*"), ord("?")):
         i += 1
-    if i > start and _pattern_byte(bytes, i) == ord("?"):
-        i += 1
-    return _pattern_quantifier(pattern[byte=start:i])
+    var minimum, maximum = _pattern_quantifier(pattern[byte=start:i])
+    var modifier = _pattern_byte(bytes, i) if i > start else -1
+    var lazy = modifier == ord("?")
+    var possessive = modifier == ord("+")
+    i += Int(lazy or possessive)
+    return (minimum, maximum, lazy, possessive)
 
 
 def _pattern_flag(byte: Int) -> UInt8:
@@ -787,10 +793,15 @@ def _parse_token_group(
                     _TokenStep.ATOMIC_GROUP, _BracketClass(False), branch_offsets=[group_start],
                 ))
             var bounds = _take_quantifier(pattern, i, verbose)
-            var minimum, maximum, lazy = bounds
+            var minimum, maximum, lazy, possessive = bounds
             branch_consumes |= minimum > 0 and group_consumes
             branch_width = _extend_pattern_width(branch_width, group_width, minimum, maximum)
-            if maximum > 1:
+            if possessive and maximum > 0:
+                steps.append(_TokenStep(
+                    _TokenStep.POSSESSIVE_GROUP, _BracketClass(False),
+                    minimum, maximum, branch_offsets=[group_start],
+                ))
+            elif maximum > 1:
                 if minimum != maximum and not group_consumes:
                     raise Error("NotImplementedError: unsupported word token_pattern group repetition")
                 steps.append(_TokenStep(
@@ -850,7 +861,7 @@ def _parse_token_group(
             branch_width = _extend_pattern_width(branch_width, 1, bounds[0], bounds[1])
             steps.append(_TokenStep(
                 _TokenStep.REPEAT, characters^, bounds[0], bounds[1], bounds[2],
-                ascii_only=ascii_only,
+                ascii_only=ascii_only, possessive=bounds[3],
             ))
     if require_close:
         if i == len(bytes):
@@ -933,8 +944,9 @@ def _repeat_matches(
             continue
         var lower = i + step.minimum
         var upper = i + min(step.maximum, run_end - i)
-        var position = reachable[lower if step.lazy else upper]
-        if lower <= position <= upper:
+        # A possessive atom consumes its full run up to the upper bound.
+        var position = upper if step.possessive else reachable[lower if step.lazy else upper]
+        if lower <= position <= upper and suffix[position].first.end >= 0:
             var match_result = suffix[position].first
             var nonempty = match_result
             # After an empty match, findall retries at the same position.
@@ -945,6 +957,60 @@ def _repeat_matches(
                     if i < next <= upper:
                         nonempty = suffix[next].first
             current[i] = _TokenChoices(match_result, nonempty)
+
+
+def _finish_committed_match(
+    start: Int, body: _TokenMatch, suffix: List[_TokenChoices],
+) -> _TokenChoices:
+    if body.end < 0:
+        return _TokenChoices()
+    var tail = suffix[body.end]
+    var nonempty = tail.first if body.end > start else tail.nonempty
+    _prepend_capture(body, tail.first)
+    _prepend_capture(body, nonempty)
+    return _TokenChoices(tail.first, nonempty)
+
+
+def _repeat_committed_group(
+    step: _TokenStep, body_matches: List[_TokenChoices],
+) -> List[_TokenMatch]:
+    var end = len(body_matches) - 1
+    var repeated = List[_TokenMatch](capacity=end + 1)
+    for i in range(end + 1):
+        repeated.append(_TokenMatch(i))
+
+    var remaining = step.maximum - step.minimum
+    if remaining > end:
+        # An advancing match points into the completed portion of the table.
+        for i in range(end, -1, -1):
+            var body = body_matches[i].first
+            if body.end >= 0:
+                var tail = repeated[body.end]
+                _prepend_capture(body, tail)
+                repeated[i] = tail
+    else:
+        for _ in range(remaining):
+            # Ascending order reads results from the previous pass.
+            for i in range(end + 1):
+                var body = body_matches[i].first
+                if body.end >= 0:
+                    var tail = repeated[body.end]
+                    _prepend_capture(body, tail)
+                    repeated[i] = tail
+
+    # An empty body match can be repeated until the minimum is met. It is
+    # idempotent because the body cannot read captures or change position.
+    for _ in range(min(step.minimum, end + 1)):
+        var changed = False
+        for i in range(end + 1):
+            var body = body_matches[i].first
+            var tail = repeated[body.end] if body.end >= 0 else _TokenMatch()
+            _prepend_capture(body, tail)
+            changed |= repeated[i] != tail
+            repeated[i] = tail
+        if not changed:
+            break
+    return repeated^
 
 
 def _match_token_steps(
@@ -980,25 +1046,20 @@ def _match_token_steps(
                     _prepend_capture(match_result, suffix[i].nonempty)
             k = group_start
             continue
-        if step.kind == _TokenStep.ATOMIC_GROUP:
+        if step.kind in (_TokenStep.ATOMIC_GROUP, _TokenStep.POSSESSIVE_GROUP):
             var group_start = step.branch_offsets[0]
             var committed = _empty_matches(end)
             _match_token_steps(
                 steps, group_start, k, codepoints, boundaries,
                 committed, current, reachable,
             )
-            # Each start position commits to the body's first match before
-            # considering the outer suffix, even on a same-position retry.
-            for i in range(end + 1):
-                var body = committed[i].first
-                if body.end < 0:
-                    current[i] = _TokenChoices()
-                    continue
-                var tail = suffix[body.end]
-                var nonempty = tail.first if body.end > i else tail.nonempty
-                _prepend_capture(body, tail.first)
-                _prepend_capture(body, nonempty)
-                current[i] = _TokenChoices(tail.first, nonempty)
+            if step.kind == _TokenStep.POSSESSIVE_GROUP:
+                var repeated = _repeat_committed_group(step, committed)
+                for i in range(end + 1):
+                    current[i] = _finish_committed_match(i, repeated[i], suffix)
+            else:
+                for i in range(end + 1):
+                    current[i] = _finish_committed_match(i, committed[i].first, suffix)
             swap(suffix, current)
             k = group_start
             continue

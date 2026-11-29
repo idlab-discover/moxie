@@ -404,6 +404,22 @@ def test_token_pattern_atomic_groups() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
+def test_token_pattern_possessive_quantifiers() raises:
+    var atom = CountVectorizer(token_pattern="a++a|b").build_tokenizer()
+    assert_equal(atom("aaa ab"), ["b"])
+    var required = CountVectorizer(token_pattern="(a|ab){2}+").build_tokenizer()
+    assert_equal(required("aba aa"), ["a"])
+    var optional = CountVectorizer(token_pattern="(ab|a)?+b").build_tokenizer()
+    assert_equal(optional("ab abb b"), ["", "ab", ""])
+    var nullable = CountVectorizer(token_pattern="(a?)*+").build_tokenizer()
+    assert_equal(nullable("aé"), ["", "", ""])
+    var stationary = CountVectorizer(token_pattern="(){4294967294}+").build_tokenizer()
+    assert_equal(stationary("é"), ["", ""])
+    for pattern in ["a*+?", "(a)+++", "(?x)a* +", "(a){3,2}+", "a{2}++"]:
+        with assert_raises(contains="token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_verbose_token_patterns() raises:
     var tokenize = CountVectorizer(
         token_pattern="(?x) # enable ASCII classes\n (?a) ([\\w# ] +?) \\s* :",
@@ -680,6 +696,7 @@ def main() raises:
     test_token_pattern_lookahead()
     test_token_pattern_lookbehind()
     test_token_pattern_atomic_groups()
+    test_token_pattern_possessive_quantifiers()
     test_verbose_token_patterns()
     test_scoped_token_pattern_flags()
     test_position_assertions()

@@ -62,6 +62,9 @@ to learn a new layout. Caller-owned RNG streams remain with the caller.
 
 Saving and loading check that learned covariances, precisions and precision
 factors agree. They check Bayesian weights against the fitted concentrations.
+Each stored weight must agree with its reconstructed weight within a relative
+tolerance of 1e-6 for Float32 or 1e-12 for Float64. A reconstructed zero must
+match zero. The sum of the stored weights uses the same tolerance around one.
 In the Dirichlet-process layout, the first concentration array must contain
 values at least one and the second must be nonincreasing. The decrease between
 adjacent second concentrations must match the later first concentration minus

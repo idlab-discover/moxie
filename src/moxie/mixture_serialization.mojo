@@ -665,7 +665,12 @@ def _check_bayesian_weights[dtype: DType](model: BayesianGaussianMixture[dtype])
     for index in range(expected.size):
         var stored = Float64(_logical_value(model.weights_, index))
         var weight = Float64(expected.unsafe_get(index))
-        if not isfinite(stored) or not isfinite(weight) or stored < 0 or abs(weight - stored) > epsilon:
+        # A small stick-breaking weight can be below the normalization
+        # tolerance. Scale the comparison by the expected component weight.
+        if (
+            not isfinite(stored) or not isfinite(weight) or stored < 0
+            or abs(weight - stored) > epsilon * weight
+        ):
             raise Error("ModelSchemaError: BayesianGaussianMixture weights differ from their concentration")
         total += stored
     if abs(total - 1.0) > epsilon:

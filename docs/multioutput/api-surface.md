@@ -286,10 +286,14 @@ stores that concrete splitter type, so `set_params` can update its
 configuration. Built-in CV options use the default `ChainCV` variant.
 
 The `ChainParams.cv` value is carried by `get_params`,
-`set_params`, and `clone`. Native CV uses the model-selection target dtypes
-Int64, Float32 and Float64. Integer CV uses unshuffled KFold, with stratification
-for a classifier component and binary or multiclass targets. A shuffled native
-splitter requires an integer `random_state`.
+`set_params`, and `clone`. Native CV accepts Boolean, Int64, Float32 and
+Float64 targets. For Boolean classification, use `label=DType.bool` with a
+Boolean-target component such as `GaussianNB[NumericDomain[DType.bool]]`.
+Both classifiers preserve the Boolean prediction dtype.
+Scikit-learn's `ClassifierChain.predict` returns Float64.
+Integer CV uses unshuffled KFold, with stratification for a classifier
+component and binary or multiclass targets. A shuffled native splitter
+requires an integer `random_state`.
 
 A built-in CV option passed to `fit` overrides the configured value for
 that call. Use `fit(X, Y, cv=None)` for true preceding targets or

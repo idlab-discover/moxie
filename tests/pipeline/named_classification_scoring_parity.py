@@ -9,7 +9,7 @@ import numpy as np
 import sklearn
 from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.metrics import get_scorer
-from sklearn.model_selection import GridSearchCV, check_cv, cross_validate
+from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, check_cv, cross_validate
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
@@ -30,6 +30,23 @@ NAMES = ("accuracy", "precision_macro", "recall_macro", "f1_macro")
 
 def output(binary):
     return subprocess.check_output([binary], text=True).splitlines()
+
+
+def search_values(prefix, search, refit_score, names, n_splits):
+    results = search.cv_results_
+    values = {
+        f"{prefix}_C": results["param_svc__C"].astype(float),
+        f"{prefix}_best": [search.best_index_],
+        f"{prefix}_score": [refit_score],
+    }
+    for name in names:
+        values[f"{prefix}_{name}_mean"] = results[f"mean_test_{name}"]
+        values[f"{prefix}_{name}_rank"] = results[f"rank_test_{name}"]
+        for partition in ("train", "test"):
+            values[f"{prefix}_{name}_{partition}"] = np.column_stack(
+                [results[f"split{fold}_{partition}_{name}"] for fold in range(n_splits)]
+            ).ravel()
+    return values
 
 
 def main():
@@ -92,6 +109,19 @@ def main():
         multi = cross_validate(
             model, X, y, scoring=metrics, return_train_score=True, error_score="raise",
         )
+        grid = {"svc__C": [0.1, 1.0, 10.0]}
+        search_names = ["recall_macro", "precision_macro"]
+        scalar_search = GridSearchCV(
+            model, grid, scoring="precision_macro", return_train_score=True,
+        ).fit(X, y)
+        random_single = RandomizedSearchCV(
+            model, grid, scoring="precision_macro", n_iter=2, random_state=7,
+            return_train_score=True,
+        ).fit(X, y)
+        random_multi = RandomizedSearchCV(
+            model, grid, scoring=search_names, refit="precision_macro", cv=cv,
+            n_iter=2, random_state=7, return_train_score=True,
+        ).fit(X, y)
         with sklearn.config_context(enable_metadata_routing=True):
             weighted_model = Pipeline([
                 ("scale", StandardScaler().set_fit_request(sample_weight=False)),
@@ -112,6 +142,15 @@ def main():
                 cv=cv, params={"fit_weights": rows % 4 + 1, "score_weights": sample_weight},
                 return_train_score=True, error_score="raise",
             )
+            weighted_search = GridSearchCV(
+                weighted_model, [grid],
+                scoring={
+                    name: get_scorer(name).set_score_request(sample_weight=True)
+                    for name in search_names
+                },
+                refit="precision_macro", cv=cv, return_train_score=True,
+            ).fit(X, y, fit_weights=rows % 4 + 1, sample_weight=sample_weight)
+            weighted_refit_score = weighted_search.score(X, y, sample_weight=sample_weight)
         expected = {
             "validate_test": validation["test_score"],
             "validate_train": validation["train_score"],
@@ -127,6 +166,13 @@ def main():
             "best_score": [search.best_score_],
             "refit_score": [search.score(X, y)],
         }
+        for prefix, fitted, score, names in (
+            ("grid_string", scalar_search, scalar_search.score(X, y), ["score"]),
+            ("grid_list", weighted_search, weighted_refit_score, search_names),
+            ("random_string", random_single, random_single.score(X, y), ["score"]),
+            ("random_list", random_multi, random_multi.score(X, y), search_names),
+        ):
+            expected.update(search_values(prefix, fitted, score, names, len(cv)))
         for name in metrics:
             for partition in ("test", "train"):
                 expected[f"multi_{partition}_{name}"] = multi[f"{partition}_{name}"]
@@ -137,7 +183,7 @@ def main():
         actual.setdefault(key, []).append(float(value))
     assert actual.keys() == expected.keys()
     for key, values in expected.items():
-        if key == "best_index":
+        if key == "best_index" or key.endswith(("_best", "_rank", "_C")):
             np.testing.assert_array_equal(actual[key], values, err_msg=key)
         else:
             np.testing.assert_allclose(actual[key], values, rtol=0, atol=1e-13, err_msg=key)

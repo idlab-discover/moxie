@@ -175,8 +175,12 @@ and score on held-out data.
 The scaled search also compares candidates by negative BIC using the
 notebook's typed callable adapter. The scorer uses the fitted scaler to
 transform the validation rows and passes those transformed rows to the fitted
-mixture's `bic`. After refitting, `search.score` reports negative BIC on the
-held-out rows in the refitted scaler's feature space.
+mixture's `bic`. Set `return_train_score=True` to inspect negative BIC on
+each training fold as well as on each validation fold. The notebook also
+checks the mean and standard deviation of the training scores. After
+refitting, `search.score` reports negative BIC on the held-out rows in the
+refitted scaler's feature space. `search.score_samples` returns the refitted
+pipeline's per-row log likelihoods.
 
 The same shared adapter tunes `BayesianGaussianMixture` by held-out mean log
 likelihood. A `Variant[Float64, String]` grid carries the concentration and

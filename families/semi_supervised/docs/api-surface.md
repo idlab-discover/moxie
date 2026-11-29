@@ -245,9 +245,10 @@ unlabeled rows, and `List[Optional[Label]]` for other label types, with `None`
 for unlabeled rows. Direct integer fitting also accepts tagged targets. For
 tagged scoring targets, provide a label for every row. Direct scoring also
 accepts ordinary lists of true labels. Self-training delegates scoring to its
-fitted adapter. A `ClassifierAdapter` whose base exposes a typed score-weight
-request supports direct `sample_weight` and routed `metadata`. Configure the
-request on the base classifier before wrapping it.
+fitted adapter. `GaussianNBAdapter`, `GraphClassifierAdapter`, and
+`ClassifierAdapter` with a base that exposes a typed score-weight request
+support direct `sample_weight` and routed `metadata`. Configure the request on
+the base classifier before wrapping it. Cloning preserves the request.
 
 ```mojo
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
@@ -268,7 +269,8 @@ Use the same metadata dictionary with direct `model.score` when the model is
 fitted directly. Routed scoring uses the base's configured name, and
 `sample_weight=` supplies weights directly. The weight array uses the feature
 dtype. For classifiers that take `List[Float64]` weights, the adapter converts
-the vector to that list. Score-only adapters without the weight contract raise
+the rank-one vector to that list in logical row order, including for strided
+inputs. Score-only adapters without the weight contract raise
 on supplied weights.
 
 `SVCAdapter` and `CalibratedClassifierAdapter` use the wrapped classifier's

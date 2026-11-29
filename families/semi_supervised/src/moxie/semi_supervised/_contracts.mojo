@@ -1,8 +1,21 @@
 """Dense family encoding, ownership, and extension contracts."""
-from numojo import NDArray
+from numojo import Item, NDArray
 from moxie.metadata_routing import SampleWeightRequest
 
 comptime UNLABELED = -1
+
+
+def score_weight_list[dtype: DType](weights: NDArray[dtype]) raises -> List[Float64]:
+    """Convert a score-weight vector in logical row order."""
+    if weights.ndim != 1:
+        raise Error("ValueError: sample_weight must be a vector")
+    comptime if dtype == DType.float64:
+        return rebind[NDArray[DType.float64]](weights).tolist()
+    else:
+        var values = List[Float64](capacity=weights.size)
+        for i in range(weights.size):
+            values.append(Float64(weights[Item(i)]))
+        return values^
 
 
 struct ClassEncoding[T: Copyable & Equatable & Deinitable](Copyable, Movable):

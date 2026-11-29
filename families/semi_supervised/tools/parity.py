@@ -892,14 +892,10 @@ def graph_score_routing_cases(graph):
             yield identifier, '\n'.join(lines)
 
 
-def self_training_score_routing_cases(training, nb, lda):
+def self_training_score_routing_cases(training, configurations):
     features = [[0.], [.2], [2.], [2.2], [.1], [2.1]]
     weights = [1., 2., 3., 4., 5., 6.]
-    for dtype, classifier, base, strings in (
-        ('float32', nb.GaussianNB(), 'GaussianNB[StringDomain, DType.float32]()', True),
-        ('float64', nb.GaussianNB(), 'GaussianNB[StringDomain, DType.float64]()', True),
-        ('float64', lda(), 'LinearDiscriminantAnalysis()', False),
-    ):
+    for name, dtype, classifier, base, adapter, strings in configurations:
         X = np.array(features, dtype=dtype)
         if strings:
             y = np.array(['z', 'z', '-1', '-1', -1, -1], dtype=object)
@@ -923,7 +919,7 @@ def self_training_score_routing_cases(training, nb, lda):
             assert cloned[-1].score(transformed, truth, validation_weights=weights) == weighted
             assert unweighted != weighted
 
-        name = f'self_training_score_routing_{"string" if strings else "int"}_{dtype}'
+        name = f'self_training_score_routing_{name}_{dtype}'
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
         lines += array('buffer', [[-99., weight] for weight in weights], dtype)
         lines += [
@@ -931,8 +927,7 @@ def self_training_score_routing_cases(training, nb, lda):
             f'    var classifier = {base}',
             '    _ = classifier.set_fit_request(sample_weight=True)' if strings else
             '    _ = classifier.set_score_request()',
-            '    var model = SelfTrainingClassifier(ClassifierAdapter(classifier^), threshold=.9)' if strings else
-            '    var model = SelfTrainingClassifier(NumericClassifierAdapter(classifier^), threshold=.9)',
+            f'    var model = SelfTrainingClassifier({adapter}(classifier^), threshold=.9)',
             f'    var pipe = make_pipeline(StandardScaler[DType.{dtype}](), model^)',
             f'    var y{targets}',
             f'    var truth{labels}',
@@ -952,6 +947,9 @@ def self_training_score_routing_cases(training, nb, lda):
             f'    assert_equal(pipe.score(X, truth, metadata=metadata), {literal(weighted)})',
             '    with assert_raises(contains="sample_weight"):',
             '        _ = pipe.estimator.score(transformed, truth, sample_weight=buffer.view())',
+            f'    var short_weights = zeros[DType.{dtype}](Shape(1))',
+            '    with assert_raises(contains="sample_weight"):',
+            '        _ = pipe.estimator.score(transformed, truth, sample_weight=short_weights^)',
             '    _ = pipe.estimator.estimator.value().estimator.set_score_request(sample_weight="validation_weights")',
             '    var cloned = pipe.__sklearn_clone__()',
             '    assert_true(not cloned.estimator.__sklearn_is_fitted__())',
@@ -1217,10 +1215,30 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['nested_self_training'] = len(cases)
-    for name, code in self_training_score_routing_cases(training, nb, lda):
+    routing_cases = [
+        ('string', dtype, nb.GaussianNB(), f'GaussianNB[StringDomain, DType.{dtype}]()',
+         'ClassifierAdapter', True)
+        for dtype in ('float32', 'float64')
+    ]
+    routing_cases.append(
+        ('int', 'float64', lda(), 'LinearDiscriminantAnalysis()', 'NumericClassifierAdapter', False)
+    )
+    for name, code in self_training_score_routing_cases(training, routing_cases):
         source.append(code)
         cases.append(name)
     batches['self_training_routing'] = len(cases)
+    dedicated_routing_cases = [
+        (name, dtype, classifier(), f'{native}[{domain}DType.{dtype}]()', adapter, False)
+        for dtype in ('float32', 'float64')
+        for name, classifier, native, domain, adapter in (
+            ('gaussian', nb.GaussianNB, 'GaussianNB', 'IntListDomain, ', 'GaussianNBAdapter'),
+            ('graph', graph.LabelSpreading, 'LabelSpreading', '', 'GraphClassifierAdapter'),
+        )
+    ]
+    for name, code in self_training_score_routing_cases(training, dedicated_routing_cases):
+        source.append(code)
+        cases.append(name)
+    batches['dedicated_self_training_routing'] = len(cases)
     for name, code in (*calibrated_svc_cases(training, calibration, svc), *direct_svc_cases(training, svc)):
         source.append(code)
         cases.append(name)
@@ -1245,11 +1263,12 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
                 '\nfrom moxie.pipeline import make_pipeline\n'
                 'from moxie.preprocessing import StandardScaler\n'
                 if name in ('graph_routing', 'pipeline_base', 'graph_pipeline_base',
-                            'nested_self_training', 'self_training_routing') else ''
+                            'nested_self_training', 'self_training_routing',
+                            'dedicated_self_training_routing') else ''
             )
             if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'
-            if name in ('self_training_routing', 'svc'):
+            if name in ('self_training_routing', 'dedicated_self_training_routing', 'svc'):
                 imports += 'from numojo import NDArrayStrides\n'
             result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)

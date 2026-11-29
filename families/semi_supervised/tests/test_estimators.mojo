@@ -213,7 +213,7 @@ def main() raises:
     assert_equal(model.labeled_iter_, List[Int]([0, 0, 1, 1]))
     assert_equal(model.predict(X), List[Int]([0, 1, 1, 0]))
     assert_equal(model.score(X, [0, 1, 1, 0]), 1.0)
-    with assert_raises(contains="does not route sample_weight"):
+    with assert_raises(contains="sample weights sum to zero"):
         _ = model.score(X, [0, 1, 1, 0], zeros[DType.float64](Shape(4)))
     assert_false(base.estimator.__sklearn_is_fitted__())
     var cloned = model.__sklearn_clone__()

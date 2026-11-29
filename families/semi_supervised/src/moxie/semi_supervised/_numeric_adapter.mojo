@@ -10,7 +10,9 @@ from moxie.base import (
     ProbabilityPredictor,
 )
 from moxie.metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
-from ._contracts import ScoringEstimatorAdapter, ScoreWeightEstimatorAdapter
+from ._contracts import (
+    ScoringEstimatorAdapter, ScoreWeightEstimatorAdapter, score_weight_list,
+)
 from ._self_training import (
     DecisionEstimatorAdapter,
     LogProbabilityEstimatorAdapter,
@@ -202,16 +204,9 @@ struct ClassifierAdapter[
             if not sample_weight:
                 return self.score(X, y)
             ref weights = rebind[NDArray[Self.dtype]](sample_weight.value())
-            if weights.ndim != 1:
-                raise Error("ValueError: sample_weight must be a vector")
-            var values: List[Float64]
-            comptime if Self.dtype == DType.float64:
-                values = rebind_var[List[Float64]](weights.tolist())
-            else:
-                values = List[Float64](capacity=weights.size)
-                for i in range(weights.size):
-                    values.append(Float64(weights[Item(i)]))
-            return self._score(X, y, Optional(rebind_var[Self._Weight](values^)))
+            return self._score(
+                X, y, Optional(rebind_var[Self._Weight](score_weight_list(weights)))
+            )
         else:
             return self._score(X, y, rebind[Optional[Self._Weight]](sample_weight))
 

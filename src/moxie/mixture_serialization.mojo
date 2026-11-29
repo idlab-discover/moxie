@@ -1,6 +1,7 @@
 """Native persistence schemas owned by the dense mixture family."""
-from std.math import abs, isfinite, sqrt
+from std.math import abs, isfinite, max, sqrt
 from std.utils.numerics import inf
+from numax.core.compensated import Compensated
 from numojo import NDArray, Shape, full, zeros
 from moxie._mixture_linalg import cholesky
 from moxie.mixture import BayesianGaussianMixture, GaussianMixture
@@ -374,6 +375,47 @@ def _check_covariance_prior[dtype: DType](
         raise Error("ModelSchemaError: BayesianGaussianMixture covariance prior is not positive semidefinite")
 
 
+def _check_gaussian_posterior_count(
+    mean_precision: Float64, degrees_of_freedom: Float64,
+    mean_precision_prior: Float64, degrees_of_freedom_prior: Float64,
+    tolerance: Float64,
+) raises:
+    var mean_count = mean_precision - mean_precision_prior
+    var dof_count = degrees_of_freedom - degrees_of_freedom_prior
+    var scale = max(
+        max(mean_precision, mean_precision_prior),
+        max(degrees_of_freedom, degrees_of_freedom_prior),
+    )
+    if not isfinite(mean_count) or abs(mean_count - dof_count) > tolerance * scale:
+        raise Error("ModelSchemaError: BayesianGaussianMixture Gaussian posterior counts disagree")
+
+
+def _check_gaussian_posterior_counts[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
+    var components = model.mean_precision_.size
+    # Bound rounding in both stored posteriors and the tied sum and quotient.
+    var tolerance = 4 * dtype_eps[dtype]()
+    if model._fitted_covariance_type == "tied":
+        comptime Sum = Compensated[DType.float64, 1]
+        var average = Sum(0.0, 0.0)
+        for index in range(components):
+            var precision = Float64(_logical_value(model.mean_precision_, index))
+            average = average + Sum(precision / Float64(components), 0.0)
+        # Fitting accumulates component counts sequentially in Float64.
+        tolerance += Float64(components) * dtype_eps[DType.float64]()
+        _check_gaussian_posterior_count(
+            average.value, Float64(_logical_value(model.degrees_of_freedom_, 0)),
+            model.mean_precision_prior_, model.degrees_of_freedom_prior_, tolerance,
+        )
+        return
+
+    for index in range(components):
+        _check_gaussian_posterior_count(
+            Float64(_logical_value(model.mean_precision_, index)),
+            Float64(_logical_value(model.degrees_of_freedom_, index)),
+            model.mean_precision_prior_, model.degrees_of_freedom_prior_, tolerance,
+        )
+
+
 def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
     if not model.__sklearn_is_fitted__():
         if (
@@ -477,6 +519,8 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
         model.degrees_of_freedom_, "degrees of freedom", Float64(features - 1),
         degrees_of_freedom_floor,
     )
+    if model.n_iter_ > 0:
+        _check_gaussian_posterior_counts(model)
 
     if model.n_iter_ != len(model.lower_bounds_):
         raise Error("ModelSchemaError: BayesianGaussianMixture history length differs from n_iter_")

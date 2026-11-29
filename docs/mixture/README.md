@@ -73,8 +73,13 @@ iteration, the final Dirichlet-process second concentration must equal the
 resolved weight concentration prior rounded to the storage dtype. Each
 Dirichlet-distribution concentration must be at least that rounded prior.
 Posterior mean precision and degrees of freedom must also be at least their
-respective rounded priors after an EM iteration. A zero-iteration warm start
-can retain both posterior arrays from an earlier fit with different priors.
+respective rounded priors after an EM iteration. Subtracting the resolved
+priors must recover the same effective sample count for each component. Tied
+covariance uses the average count across components. The comparison allows
+four storage-dtype epsilons scaled by the largest prior or posterior being
+compared, with an additional Float64 summation allowance for tied covariance.
+A zero-iteration warm start can retain both posterior arrays from an earlier
+fit with different priors.
 Fitted full and tied covariance priors must be positive semidefinite within a
 rounding tolerance.
 The check scales the lower triangle by its largest absolute entry and adds

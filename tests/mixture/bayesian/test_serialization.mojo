@@ -477,6 +477,38 @@ def posterior_gaussian_priors[dtype: DType]() raises:
     same_array(restored.degrees_of_freedom_, model.degrees_of_freedom_)
 
 
+def posterior_gaussian_counts[dtype: DType]() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[dtype]
+    var x = data[dtype]()
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    var kinds: List[String] = ["full", "tied", "diag", "spherical"]
+    for kind in kinds:
+        var model = BayesianGaussianMixture[dtype](
+            n_components=3, covariance_type=kind, mean_precision_prior=4.0,
+            degrees_of_freedom_prior=8.0, max_iter=1, random_state=7,
+        )
+        _ = model.fit(x)
+        assert_equal(model.n_iter_, 1)
+        assert_true(model.mean_precision_.unsafe_get(0) != model.mean_precision_.unsafe_get(1))
+        save_model[Schema](model, path)
+        var original = dumps(Schema.encode(model))
+        var dof = model.degrees_of_freedom_.copy()
+        dof.unsafe_set(0, dof.unsafe_get(0) + 1)
+
+        model.degrees_of_freedom_ = dof.copy()
+        with assert_raises(contains="Gaussian posterior counts disagree"):
+            save_model[Schema](model, path)
+        assert_equal(dumps(Schema.encode(load_model[Schema](path))), original)
+
+        var archive = loads(original)
+        var values = List[Scalar[dtype]](capacity=dof.size)
+        for index in range(dof.size):
+            values.append(dof.unsafe_get(index))
+        replace_array[dtype](archive, "degrees_of_freedom_", [dof.size], values)
+        with assert_raises(contains="Gaussian posterior counts disagree"):
+            _ = Schema.decode(loads(dumps(archive)))
+
+
 def zero_iteration_warm_start_concentrations[dtype: DType]() raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]
     var x = data[dtype]()
@@ -522,6 +554,8 @@ def main() raises:
     posterior_weight_priors()
     posterior_gaussian_priors[DType.float32]()
     posterior_gaussian_priors[DType.float64]()
+    posterior_gaussian_counts[DType.float32]()
+    posterior_gaussian_counts[DType.float64]()
     zero_iteration_warm_start_concentrations[DType.float32]()
     zero_iteration_warm_start_concentrations[DType.float64]()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

@@ -69,7 +69,8 @@ contingency and pair confusion matrices, Rand and adjusted Rand scores, and
 Fowlkes–Mallows, mutual information and its normalized and adjusted variants,
 homogeneity, completeness, V-measure, Calinski–Harabasz, Davies–Bouldin,
 and silhouette coefficients. [Dense pairwise distances](metrics/pairwise.md)
-include Euclidean, Manhattan, cosine, haversine and missing-aware Euclidean.
+include Euclidean, Manhattan, cosine, haversine and missing-aware Euclidean,
+plus matching-row Euclidean, Manhattan and cosine distances.
 Remaining work includes additional pairwise distances and silhouette options,
 pairwise kernels, `consensus_score`, and display objects.
 

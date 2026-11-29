@@ -26,11 +26,12 @@ def main() raises:
     var missing = nan[DType.float64]()
     var train = table(
         [10, missing, 30, 40, 20, missing, 65, 52, 79],
+        [-4, 0, 7, 0, 13, 3, -1, 8, 2],
         ["red", "blue", "green", "red", "amber", "blue", "red", "amber", "red"],
     )
-    var test = table([35, missing, 15], ["green", "blue", "new"], color_first=True)
+    var test = table([35, missing, 15], [0, -4, 11], ["green", "blue", "new"], color_first=True)
     var y = vector([2, -1, 5, 7, 0, -2, 12, 8, 14])
-    var numeric: List[String] = ["age"]
+    var numeric: List[String] = ["age", "count"]
     var categorical: List[String] = ["color"]
     var columns = ColumnTransformer(
         ColumnEntry("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), numeric^),
@@ -59,7 +60,7 @@ def main() raises:
     var search = GridSearchCV[Adapter](model, grid, adapter, error_score=ErrorPolicy(True, 0))
     _ = search.fit(train, y)
     assert_false(model.__sklearn_is_fitted__())
-    assert_equal(search.n_features_in_(), 2)
+    assert_equal(search.n_features_in_(), 3)
     var results = search.cv_results_()
     var scores = zeros[DType.float64](Shape(3, 3))
     for candidate in range(3):

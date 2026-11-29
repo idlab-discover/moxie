@@ -13,6 +13,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "columns"))
 from mixed_parity import ROOT, compose, data, encoders, impute, io, pipeline
 
 
+def check_ridge_cv(regressor, ridge, ridge_source, train, test, y):
+    for method in (ridge.RidgeCV.fit, ridge._BaseRidgeCV.fit, ridge._RidgeGCV.fit):
+        io.pinned_code(method, ridge_source)
+    model = clone(regressor).set_params(regressor__ridge=ridge.RidgeCV(store_cv_results=True))
+    model.fit(train, y)
+    estimator = model.regressor_.named_steps["ridge"]
+    prediction = model.predict(test)
+    with np.testing.assert_raises(ValueError):
+        clone(model).fit(train, y[:2])
+    changed = clone(model).set_params(regressor__ridge__alphas=[100.0]).fit(train, y)
+    assert estimator.alpha_ != 100.0
+    expected = {
+        "alpha": estimator.alpha_,
+        "best_score": estimator.best_score_,
+        "cv_results": estimator.cv_results_,
+        "predict": prediction,
+        "score": model.score(test, np.array([16, 4, 9])),
+        # Native fit commits only after the entire pipeline succeeds.
+        "after_failed_refit": prediction,
+        "changed_candidates": changed.predict(test),
+        "refit": model.fit(train, 4 * y).predict(test),
+    }
+    binary = ROOT / "builds/tests/compose/pipeline/mixed_ridge_cv"
+    actual = io.parse_results(io.run(ROOT, binary, capture=True).stdout)["mixed_ridge_cv"]
+    assert set(actual) == set(expected)
+    np.testing.assert_array_equal(actual["alpha"], expected["alpha"])
+    np.testing.assert_array_equal(actual["after_failed_refit"], actual["predict"])
+    # Spectral factorization and inverse target transformation can round differently.
+    errors = {key: io.close(actual[key], value, 1e-12, 1e-12, key) for key, value in expected.items()}
+    print(f"mixed transformed-target RidgeCV: {len(errors)} outputs, "
+          f"alpha exact ({actual['alpha']}), max numeric error {max(errors.values()):.3g}")
+
+
 def main():
     ridge_base = "sklearn/linear_model/_base.py"
     ridge_source = "sklearn/linear_model/_ridge.py"
@@ -117,6 +150,7 @@ def main():
     errors = {key: io.close(actual[key], value, 1e-12, 1e-12, key) for key, value in expected.items()}
     print(f"mixed Ridge pipeline and routed targets: {len(errors)} outputs, "
           f"one-hot values, names and spans exact, max numeric error {max(errors.values()):.3g}")
+    check_ridge_cv(regressor, ridge, ridge_source, train, test, positive_y)
 
 
 if __name__ == "__main__":

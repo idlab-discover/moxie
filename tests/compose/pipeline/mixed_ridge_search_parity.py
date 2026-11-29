@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "columns"))
 from mixed_parity import ROOT, compose, data, encoders, impute, io, pipeline
 
 
-def main():
+def main(*, include_scaled=True):
     ridge_base = "sklearn/linear_model/_base.py"
     ridge_source = "sklearn/linear_model/_ridge.py"
     split_source = "sklearn/model_selection/_split.py"
@@ -66,25 +66,28 @@ def main():
                   for name, value in expected.items()}
         print(f"{case}: best index and alpha exact, max numeric error {max(errors.values()):.3g}")
 
-    scaled_train = np.array([
-        [10, 0], [20, 1], [30, 0], [40, 3], [50, 2], [60, 1], [70, 0], [80, 4], [90, 2],
-    ], dtype=np.float64)
-    scaled_test = np.array([[15, 2], [95, 1]], dtype=np.float64)
-    scaled_y = np.array([1, 5, 4, 12, 11, 9, 10, 20, 17], dtype=np.float64)
-    scaled = pipeline.Pipeline([("scale", data.StandardScaler()), ("ridge", ridge.Ridge())])
-    check("scaled_ridge_search", scaled, scaled_train, scaled_y, scaled_test)
+    if include_scaled:
+        scaled_train = np.array([
+            [10, 0], [20, 1], [30, 0], [40, 3], [50, 2], [60, 1], [70, 0], [80, 4], [90, 2],
+        ], dtype=np.float64)
+        scaled_test = np.array([[15, 2], [95, 1]], dtype=np.float64)
+        scaled_y = np.array([1, 5, 4, 12, 11, 9, 10, 20, 17], dtype=np.float64)
+        scaled = pipeline.Pipeline([("scale", data.StandardScaler()), ("ridge", ridge.Ridge())])
+        check("scaled_ridge_search", scaled, scaled_train, scaled_y, scaled_test)
 
     train = pd.DataFrame({
         "age": [10.0, np.nan, 30.0, 40.0, 20.0, np.nan, 65.0, 52.0, 79.0],
+        "count": np.array([-4, 0, 7, 0, 13, 3, -1, 8, 2], dtype=np.int64),
         "color": ["red", "blue", "green", "red", "amber", "blue", "red", "amber", "red"],
     })
     test = pd.DataFrame({
         "color": ["green", "blue", "new"],
         "age": [35.0, np.nan, 15.0],
+        "count": np.array([0, -4, 11], dtype=np.int64),
     })
     y = np.array([2, -1, 5, 7, 0, -2, 12, 8, 14], dtype=np.float64)
     columns = compose.ColumnTransformer([
-        ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"), data.StandardScaler()), ["age"]),
+        ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"), data.StandardScaler()), ["age", "count"]),
         ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"), ["color"]),
     ])
     model = pipeline.make_pipeline(columns, ridge.Ridge())

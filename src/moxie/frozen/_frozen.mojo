@@ -1,4 +1,5 @@
 """Freeze an owned estimator and share its fitted state across clones."""
+from std.collections import Set
 from std.memory import ArcPointer
 from moxie.base import (
     BaseEstimator,
@@ -36,6 +37,9 @@ from moxie.base import (
     ClusterIdentity,
 )
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie._pipeline import (
+    _LabeledProjectionCopyPipeline, _OutputProjectionCopyPipeline,
+)
 from moxie._pipeline_contracts import PipelineSlice, PipelineSteps, _SliceBound
 from moxie.compose._base import NamedColumnTransformers
 from moxie.metadata_routing import (
@@ -178,6 +182,8 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         and not conforms_to(E, TransformTableCopyRequest)
         and not conforms_to(E, TransformCopyRequestProvider)
     ),
+    _LabeledProjectionCopyPipeline where conforms_to(E, _LabeledProjectionCopyPipeline),
+    _OutputProjectionCopyPipeline where conforms_to(E, _OutputProjectionCopyPipeline),
     NamedColumnTransformers where conforms_to(E, NamedColumnTransformers),
     NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
     OutlierMixin where conforms_to(E, OutlierMixin),
@@ -675,6 +681,62 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     ):
         """Forward the resolved copy argument with a mutable input borrow."""
         return self._estimator[].transform_output(X, copy=copy)
+
+    def transform_table(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, _LabeledProjectionCopyPipeline):
+        return self._estimator[].transform_table(X, metadata=metadata)
+
+    def transform_table_inplace(
+        self, mut X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, _LabeledProjectionCopyPipeline):
+        return self._estimator[].transform_table_inplace(X, metadata=metadata)
+
+    def _resolve_labeled_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self.E, _LabeledProjectionCopyPipeline):
+        return self._estimator[]._resolve_labeled_projection_copy[mutable_input](
+            metadata, accepted, requests,
+        )
+
+    def _project_table_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, _LabeledProjectionCopyPipeline):
+        return self._estimator[]._project_table_with_copy(X, requests, index)
+
+    def _project_mutable_table_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, _LabeledProjectionCopyPipeline):
+        return self._estimator[]._project_mutable_table_with_copy(X, requests, index)
+
+    def transform_output(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, _OutputProjectionCopyPipeline):
+        return self._estimator[].transform_output(X, metadata=metadata)
+
+    def transform_output_inplace(
+        self, mut X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, _OutputProjectionCopyPipeline):
+        return self._estimator[].transform_output_inplace(X, metadata=metadata)
+
+    def _resolve_output_projection_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self.E, _OutputProjectionCopyPipeline):
+        return self._estimator[]._resolve_output_projection_copy[mutable_input](
+            metadata, accepted, requests,
+        )
+
+    def _project_output_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, _OutputProjectionCopyPipeline):
+        return self._estimator[]._project_output_with_copy(X, requests, index)
+
+    def _project_output_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, _OutputProjectionCopyPipeline):
+        return self._estimator[]._project_output_mutable_with_copy(X, requests, index)
 
     def get_inverse_transform_request(self) -> MetadataRequest["copy"] where conforms_to(
         Self.E, InverseTransformCopyRequestProvider

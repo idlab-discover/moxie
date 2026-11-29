@@ -201,6 +201,21 @@ def check_transform_results[dtype: DType]() raises:
     assert_equal(pipe_output[Table].values().tolist(), table.values().tolist())
     with assert_raises(contains="unexpected"):
         _ = pipe.transform_output(query, metadata={"unknown_copy": False})
+    var wrapped = FrozenEstimator(clone(FrozenEstimator(pipe^)))
+    var metadata: Dict[String, Bool] = {"scaler_copy": False}
+    var wrapped_table = wrapped.transform_table(query, metadata=metadata)
+    var wrapped_output = wrapped.transform_output(query, metadata=metadata)
+    assert_equal(wrapped_table.schema().names, names)
+    assert_equal(wrapped_table.values().tolist(), table.values().tolist())
+    assert_equal(wrapped_output[Table].schema().names, names)
+    assert_equal(wrapped_output[Table].values().tolist(), table.values().tolist())
+    var outer = TransformerPipeline(Passthrough[Dense](), clone(wrapped))
+    assert_equal(outer.transform_table(query, metadata=metadata).values().tolist(), table.values().tolist())
+    var outer_output = outer.transform_output(query, metadata=metadata)
+    assert_equal(outer_output[Table].values().tolist(), table.values().tolist())
+    var unfitted_pipe = FrozenEstimator(TransformerPipeline(Passthrough[Dense](), unfitted^))
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted_pipe.transform_table(query, metadata=metadata)
     assert_equal(query.tolist(), [2.0, 6.0])
     var values = table.values().tolist()
     print("frozen_scaler_" + String(dtype) + "_names", names[0])
@@ -247,9 +262,44 @@ def check_mutable_transform_results() raises:
     assert_equal(pipe_table.values().tolist(), values)
     assert_equal(pipe_output[Table].values().tolist(), values)
     assert_equal(pipe_query.tolist(), [2.0, 6.0])
+    var supervised = FrozenEstimator(pipe^)
+    var supervised_table = supervised.transform_table(pipe_query, metadata={"projection_copy": False})
+    var supervised_output = supervised.transform_output(pipe_query, metadata={"projection_copy": False})
+    assert_equal(supervised_table.values().tolist(), values)
+    assert_equal(supervised_output[Table].values().tolist(), values)
+    assert_equal(pipe_query.tolist(), [2.0, 6.0])
     print("frozen_projection_names", names[0])
     print("frozen_projection_output_input", centered[0], centered[1])
     print("frozen_projection_output_scores", values[0], values[1])
+
+    var final_model = PLSRegression(1, scale=False)
+    _ = final_model.set_transform_request(copy="final_copy")
+    _ = final_model.set_output(transform="table")
+    _ = final_model.fit(X, y)
+    var wrapped = FrozenEstimator(Pipeline(clone(frozen), final_model^))
+    var metadata: Dict[String, Bool] = {"projection_copy": False, "final_copy": True}
+    var wrapped_table = wrapped.transform_table(pipe_query, metadata=metadata)
+    var wrapped_output = wrapped.transform_output(pipe_query, metadata=metadata)
+    assert_equal(pipe_query.tolist(), [2.0, 6.0])
+    var mutable_query = pipe_query.copy()
+    with assert_raises(contains="unexpected"):
+        _ = wrapped.transform_output_inplace(
+            mutable_query, metadata={"projection_copy": False, "unknown_copy": False},
+        )
+    assert_equal(mutable_query.tolist(), pipe_query.tolist())
+    var inplace_output = wrapped.transform_output_inplace(mutable_query, metadata=metadata)
+    assert_equal(mutable_query.tolist(), centered)
+    var inplace_table = wrapped.transform_table_inplace(pipe_query, metadata=metadata)
+    assert_equal(pipe_query.tolist(), centered)
+    assert_equal(inplace_table.schema().names, wrapped_table.schema().names)
+    assert_equal(inplace_output[Table].schema().names, wrapped_table.schema().names)
+    assert_equal(wrapped_output[Table].values().tolist(), wrapped_table.values().tolist())
+    assert_equal(inplace_table.values().tolist(), wrapped_table.values().tolist())
+    assert_equal(inplace_output[Table].values().tolist(), wrapped_table.values().tolist())
+    var wrapped_values = wrapped_table.values().tolist()
+    print("frozen_pipeline_output_names", wrapped_table.schema().names[0])
+    print("frozen_pipeline_output_input", centered[0], centered[1])
+    print("frozen_pipeline_output_scores", wrapped_values[0], wrapped_values[1])
 
 
 def check_mutable_transform_request() raises:

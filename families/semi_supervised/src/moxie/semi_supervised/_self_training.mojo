@@ -27,6 +27,7 @@ from ._contracts import (
     ScoreWeightEstimatorAdapter,
     ScoringEstimatorAdapter,
     integer_targets,
+    score_weight_list,
     validate_features,
     validate_probability_shape,
 )
@@ -48,7 +49,7 @@ struct GraphClassifierAdapter[
     dtype: DType = DType.float64,
     L: Copyable & Comparable & Deinitable = Int,
     K: DenseAffinity & Copyable & Deinitable = RBFAffinity[dtype],
-](ScoringEstimatorAdapter, PredictingEstimatorAdapter):
+](ScoreWeightEstimatorAdapter, PredictingEstimatorAdapter):
     """Use a graph classifier as the supervised estimator in self-training."""
     comptime Input = NDArray[Self.dtype]
     comptime Label = Self.L
@@ -68,6 +69,16 @@ struct GraphClassifierAdapter[
         return self.estimator.predict(X)
     def score(self, X: Self.Input, y: List[Self.L]) raises -> Float64:
         return self.estimator.score(X, y)
+
+    def score_weight_request(self) -> SampleWeightRequest:
+        return self.estimator.get_metadata_routing().score.copy()
+
+    def score_with_weights(
+        self, X: Self.Input, y: List[Self.L], sample_weight: Optional[Self.Input],
+    ) raises -> Float64:
+        if sample_weight:
+            return self.estimator.score(X, y, score_weight_list(sample_weight.value()))
+        return self.score(X, y)
 
 @fieldwise_init
 struct MissingEstimator(ProbabilisticEstimatorAdapter):

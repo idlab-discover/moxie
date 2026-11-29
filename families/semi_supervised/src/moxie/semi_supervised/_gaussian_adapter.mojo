@@ -2,10 +2,13 @@
 from numojo import NDArray
 from moxie._nb_gaussian import GaussianNB
 from moxie._naive_bayes_dense import IntListDomain
-from ._contracts import ScoringEstimatorAdapter
+from moxie.metadata_routing import SampleWeightRequest
+from ._contracts import ScoreWeightEstimatorAdapter, score_weight_list
 from ._self_training import PredictingEstimatorAdapter, LogProbabilityEstimatorAdapter
 
-struct GaussianNBAdapter[dtype: DType = DType.float64](ScoringEstimatorAdapter, PredictingEstimatorAdapter, LogProbabilityEstimatorAdapter):
+struct GaussianNBAdapter[dtype: DType = DType.float64](
+    ScoreWeightEstimatorAdapter, PredictingEstimatorAdapter, LogProbabilityEstimatorAdapter,
+):
     comptime Input = NDArray[Self.dtype]
     comptime Label = Int
     comptime Estimator = GaussianNB[IntListDomain, Self.dtype]
@@ -26,3 +29,13 @@ struct GaussianNBAdapter[dtype: DType = DType.float64](ScoringEstimatorAdapter, 
         return self.estimator.predict(X)
     def score(self, X: Self.Input, y: List[Int]) raises -> Float64:
         return self.estimator.score(X, y)
+
+    def score_weight_request(self) -> SampleWeightRequest:
+        return self.estimator.get_metadata_routing().score.copy()
+
+    def score_with_weights(
+        self, X: Self.Input, y: List[Int], sample_weight: Optional[Self.Input],
+    ) raises -> Float64:
+        if sample_weight:
+            return self.estimator.score(X, y, score_weight_list(sample_weight.value()))
+        return self.score(X, y)

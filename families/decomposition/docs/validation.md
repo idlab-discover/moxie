@@ -66,18 +66,16 @@ pixi run -e numax python tools/check_incremental_pca.py test
 MOXIE_IPCA_DRIVER="$PWD/builds/ipca_driver" pixi run -e numax python tests/incremental_pca/parity.py
 ```
 
-PCA and IncrementalPCA contracts and the two IncrementalPCA consumers passed.
-PCA passed 348 differential cases; IncrementalPCA passed 318. The PCA validation
-driver now includes the 5-by-24 wide-matrix specialization needed by the existing
-ARPACK comparisons. After adding that specialization, its exact rebuild was:
+The static PCA commands assemble the family manifest with the current
+feature-metadata and kernel-ridge dependencies. The generated-copy compatibility
+patch adapts NuMojo and the shared RNG to the optional toolchain.
+Static PCA passed the native contracts in both dtypes and 368 differential
+cases against the pinned reference. The runtime driver also verifies a
+serialization round trip before checking inference and passed all 369 cases.
 
-```sh
-pixi run -e numax mojo build -O3 --fp-mode=contract=off -I builds/numax-deps -I ../../../numax -I backends/numax -I tests/pca -I tests/support tests/numax_pca/static_evaluate.mojo -o builds/numax_pca_static_evaluate
-```
-
-The generated-copy compatibility patch now covers the current shared RNG's
-Atomic type argument as well as NuMojo. Shared source checkouts are unchanged.
-The SVD parity tool creates its ignored report directory on a fresh checkout.
+The IncrementalPCA migration passed its contracts, its two isolated
+consumers, and 318 differential cases. The SVD parity tool creates its
+ignored report directory on a fresh checkout.
 
 ## Limits
 

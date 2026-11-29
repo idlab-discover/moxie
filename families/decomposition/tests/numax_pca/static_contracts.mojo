@@ -11,11 +11,14 @@ def static_shape[dtype: DType]() raises:
     var X = zeros[dtype](Shape(6, 3))
     for i in range(6):
         for j in range(3): X.unsafe_set(i * 3 + j, Scalar[dtype]((i + j) * (i + j) + i % (j + 1)))
-    model.fit(X)
+    _ = model.fit(X)
+    assert_equal(model.get_feature_names_out(), [String("pca0"), String("pca1")])
+    assert_equal(model.get_n_features_in(), 3)
     var other_rows = zeros[dtype](Shape(2, 3))
     assert_equal(model.transform(other_rows).shape[0], 2)
     assert_equal(model.score_samples(other_rows).size, 2)
-    with assert_raises(): model.fit(other_rows)
+    with assert_raises(contains="compile-time training shape"):
+        _ = model.fit(other_rows)
     assert_equal(model.n_samples_, 6)
     # Check deep-copy adapters don't retain aliases to the caller's matrix.
     var before = model.singular_values_.value().unsafe_get(0)

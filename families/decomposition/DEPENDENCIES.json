@@ -27,6 +27,9 @@
       },
       "id": "moxie",
       "modules": {
+        "moxie._feature_metadata": {
+          "file": "src/moxie/_feature_metadata.mojo"
+        },
         "moxie.base": {
           "file": "src/moxie/base.mojo"
         },
@@ -377,6 +380,9 @@
       "modules": {
         "moxie._kernel_ridge._kernels": {
           "file": "src/moxie/_kernel_ridge/_kernels.mojo"
+        },
+        "moxie._kernel_ridge._promotion": {
+          "file": "src/moxie/_kernel_ridge/_promotion.mojo"
         },
         "moxie._kernel_ridge._solve": {
           "file": "src/moxie/_kernel_ridge/_solve.mojo"

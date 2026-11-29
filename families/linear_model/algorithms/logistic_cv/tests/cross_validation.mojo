@@ -1,6 +1,6 @@
 from std.math import inf
 from std.sys import argv
-from std.testing import assert_equal, assert_raises, assert_true
+from std.testing import assert_almost_equal, assert_equal, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
 
 from moxie.base import clone
@@ -12,8 +12,8 @@ from parity_io import Fixture, ResultLine, fixture_lines, report_error
 def contract[dtype: DType](solver: String) raises:
     var classes = 2 if solver in ("newton-cd", "liblinear") else 3
     var outputs = 1 if classes == 2 else classes
-    var coordinate = solver in ("newton-cd", "newton-cd-gram")
-    var ratios: List[Float64] = [0.25, 0.0] if coordinate else [0.0]
+    var mixed = solver in ("newton-cd", "newton-cd-gram", "saga")
+    var ratios: List[Float64] = [0.25, 0.0] if mixed else [0.0]
     var data = zeros[dtype](Shape(15, 4))
     var y = zeros[DType.int32](Shape(15, 1))
     for i in range(15):
@@ -80,6 +80,7 @@ def contract[dtype: DType](solver: String) raises:
             _ = model.fit(X, y)
         assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
         opts.Cs = 1
+    if solver in ("liblinear", "sag", "saga"):
         opts.random_state = None
     _ = model.set_params(opts).fit(X, y)
     assert_equal(model.C_, Float64(Scalar[dtype](0.0001)))
@@ -116,6 +117,41 @@ def penalty_contract[dtype: DType]() raises:
     params.penalty = "l1"
     _ = model.set_params(params).fit(X, y)
     assert_equal(model.l1_ratio_, 0.0)
+
+
+def missing_class_contract[dtype: DType](solver: String) raises:
+    var X = zeros[dtype](Shape(12, 2))
+    var y = zeros[DType.int64](Shape(12))
+    var permuted = zeros[DType.int64](Shape(12))
+    var train = zeros[DType.int64](Shape(8))
+    var test = zeros[DType.int64](Shape(4))
+    for i in range(12):
+        var label = i % 3
+        y.unsafe_set(i, Int64(label))
+        permuted.unsafe_set(i, Int64((label + 2) % 3))
+        X.unsafe_set(i * 2, Scalar[dtype](i % 5))
+        X.unsafe_set(i * 2 + 1, Scalar[dtype](label))
+        if label == 0:
+            test.unsafe_set(i // 3, Int64(i))
+        else:
+            train.unsafe_set(i // 3 * 2 + label - 1, Int64(i))
+    var splits = List[IndexSplit]()
+    splits.append(IndexSplit(train^, test^))
+    var model = LogisticRegressionCV[dtype](
+        Cs=[0.1, 0.8], cv=LinearCV(splits^), solver=solver.copy(),
+        refit=False, max_iter=2, tol=0, random_state=937,
+    )
+    var first = model.fit(X, y).predict_proba(X)
+    var last = model.fit(X, permuted).predict_proba(X)
+    assert_equal(last.shape, Shape(12, 3))
+    assert_equal(model.coefs_paths_.shape, Shape(1, 1, 2, 3, 3))
+    for i in range(12):
+        for k in range(3):
+            assert_almost_equal(
+                Float64(first.unsafe_get(i * 3 + k)),
+                Float64(last.unsafe_get(i * 3 + (k + 2) % 3)),
+                atol=1e-7,
+            )
 
 
 def run[dtype: DType](fx: Fixture) raises:
@@ -198,9 +234,12 @@ def run[dtype: DType](fx: Fixture) raises:
 
 def main() raises:
     if len(argv()) == 1:
-        for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear"]:
+        for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear", "sag", "saga"]:
             contract[DType.float32](solver)
             contract[DType.float64](solver)
+        for solver in ["sag", "saga"]:
+            missing_class_contract[DType.float32](solver)
+            missing_class_contract[DType.float64](solver)
         penalty_contract[DType.float32]()
         penalty_contract[DType.float64]()
         print("PASS: LogisticRegressionCV Float32 and Float64 contracts")

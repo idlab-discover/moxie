@@ -16,16 +16,22 @@ sys.path.insert(0, str(FAMILY / "tools"))
 from parity_io import case_line, load_pinned, parse_results, pinned_code, verify_reference
 from pinned_coordinate import load as load_pinned_coordinate
 from pinned_liblinear import SOURCES as LIBLINEAR_SOURCES, SVM_BASE, load as load_pinned_liblinear
+from pinned_sag import SOURCES as SAG_SOURCES, load as load_pinned_sag
 
 LOGISTIC = "sklearn/linear_model/_logistic.py"
 LOSS = "sklearn/linear_model/_linear_loss.py"
 NEWTON = "sklearn/linear_model/_glm/_newton_solver.py"
 OPTIMIZE = "sklearn/utils/optimize.py"
+EXTMATH = "sklearn/utils/extmath.py"
 SPLIT = "sklearn/model_selection/_split.py"
 
 
-def oracle():
-    hashes = verify_reference([LOGISTIC, LOSS, NEWTON, OPTIMIZE, SPLIT, *LIBLINEAR_SOURCES])
+def oracle(sag_folder):
+    hashes = verify_reference([
+        LOGISTIC, LOSS, NEWTON, OPTIMIZE, EXTMATH, SPLIT, *LIBLINEAR_SOURCES, *SAG_SOURCES,
+        "sklearn/linear_model/_base.py", "sklearn/utils/_random.pxd",
+        "sklearn/utils/_typedefs.pxd", "sklearn/_loss/_loss.pxd",
+    ])
     print(f"Pinned scikit-learn source hashes {hashes}")
     print(f"Support wheel {support_version}")
     # The locked support wheel predates these namespace and Cython spellings.
@@ -48,6 +54,9 @@ def oracle():
     split = load_pinned(SPLIT)
     logistic = load_pinned(LOGISTIC)
     logistic.check_cv = split.check_cv
+    logistic.sag_solver = load_pinned_sag(sag_folder)
+    logistic.row_norms = load_pinned(EXTMATH).row_norms
+    pinned_code(logistic.row_norms, EXTMATH)
     logistic._fit_liblinear = load_pinned(SVM_BASE)._fit_liblinear
     pinned_code(logistic._fit_liblinear, SVM_BASE)
     assert logistic.LinearModelLoss is loss.LinearModelLoss
@@ -177,6 +186,45 @@ def fixtures():
                 yield (f"{bits}-liblinear-{mode}-{scenario}", bits,
                        base | options | updates, X, y, Z, weights)
 
+        for classes in (2, 3):
+            rng_sag = np.random.default_rng(316)
+            codes = rng_sag.permutation(np.arange(57) % classes)
+            y = np.array([-3, 8, 12])[codes]
+            X = (rng_sag.normal(size=(len(y), 4)) + .8 * codes[:, None]).astype(dtype)
+            # With stratified CV this row is absent from at least one fold's
+            # training set. All candidates still use its contribution to L.
+            X[0] *= 4
+            Z = rng_sag.normal(size=(17, X.shape[1])).astype(dtype)
+            sw = rng_sag.choice([0., .3, 1., 2.], len(y)).astype(dtype)
+            base = dict(Cs=[.75, .06, 2.5], cv=3, refit=True, fit_intercept=True,
+                        max_iter=2, tol=0, random_state=937)
+            for solver, options in (
+                ("sag", {}),
+                ("saga", {"l1_ratios": np.array([0., .35, 1.])}),
+                ("saga", {"penalty": "l1"}),
+                ("saga", {"penalty": "elasticnet", "l1_ratios": np.array([.35, .85])}),
+            ):
+                mode = options.get("penalty", "default")
+                for scenario, updates in (
+                    ("short-budget", {}),
+                    ("averaged-short-budget", {"refit": False, "fit_intercept": False}),
+                    ("converged", {"max_iter": 1600, "tol": 2e-5}),
+                ):
+                    yield (f"{bits}-{classes}-{solver}-{mode}-{scenario}", bits,
+                           base | options | updates | {"solver": solver}, X, y, Z, sw)
+            yield (f"{bits}-{classes}-sag-unpenalized-short-budget", bits,
+                   base | {"solver": "sag", "Cs": [np.inf, 2.5]}, X, y, Z, None)
+            if classes == 3:
+                # A fold missing a class below the highest encoded label still
+                # uses all three outputs in the pinned solver.
+                splits = [
+                    (np.flatnonzero(codes > 0), np.flatnonzero(codes == 0)),
+                    (np.arange(30), np.arange(30, len(y))),
+                ]
+                yield (f"{bits}-3-saga-missing-first-class-short-budget", bits,
+                       base | {"cv": splits, "solver": "saga", "refit": False},
+                       X, y, Z, sw)
+
 
 def add_solver_options(params, native):
     for key in ("solver", "penalty", "intercept_scaling", "random_state"):
@@ -211,6 +259,9 @@ def rejections(estimator, lines):
         ("liblinear-one-class-fold", {"solver": "liblinear", "cv": [
             (np.flatnonzero(y == 0), np.flatnonzero(y == 1))
         ]}, {}),
+        ("sag-l1", {"solver": "sag", "l1_ratios": [1.]}, {}),
+        ("sag-elasticnet", {"solver": "sag", "penalty": "elasticnet", "l1_ratios": [.5]}, {}),
+        ("saga-dual", {"solver": "saga", "dual": True}, {}),
         ("unknown-penalty", {"penalty": "none"}, {}),
         ("explicit-lbfgs-l1", {"penalty": "l1"}, {}),
         ("explicit-lbfgs-elasticnet", {"penalty": "elasticnet", "l1_ratios": [0.]}, {}),
@@ -263,9 +314,11 @@ def check_boundary_score(actual, reference, X, y, test):
 
 
 def main(binary):
-    estimator, stratified_folds = oracle()
+    sag_folder = binary.parent / "sag_reference"
+    sag_folder.mkdir(exist_ok=True)
+    estimator, stratified_folds = oracle(sag_folder)
     lines, expected = [], {}
-    solver_options = {}
+    solver_options, widened = {}, {}
     with warnings.catch_warnings(), patch.object(_liblinear, "train_wrap", load_pinned_liblinear(binary.parent)):
         warnings.simplefilter("ignore")
         for ident, bits, params, X, y, Z, sw in fixtures():
@@ -315,6 +368,16 @@ def main(binary):
                 decision=model.decision_function(Z), predictions=model.predict(Z),
                 probability=model.predict_proba(Z), score=model.score(X, y, sample_weight=sw),
             )
+            if (bits == 32 and params.get("solver") in ("sag", "saga")
+                    and ident.endswith("-converged")):
+                wide = estimator(**params, use_legacy_attributes=False).fit(
+                    X.astype(np.float64), y, sample_weight=sw.astype(np.float64),
+                )
+                widened[ident] = {
+                    "path": wide.coefs_paths_.ravel(),
+                    "iterations": wide.n_iter_.ravel(),
+                    "probability": wide.predict_proba(Z.astype(np.float64)),
+                }
         rejected = rejections(estimator, lines)
 
     fixtures_file = binary.with_suffix(".txt")
@@ -331,6 +394,10 @@ def main(binary):
         params = solver_options[ident]
         solver = params.get("solver", "lbfgs")
         errors = maximum.setdefault(solver, {})
+        for field, value in widened.get(ident, {}).items():
+            atol = 0 if field == "iterations" else 2e-7
+            np.testing.assert_allclose(result[field], value, rtol=0, atol=atol,
+                                       err_msg=f"{ident} {field} (widened oracle)")
         for field, value in oracle_result.items():
             if field == "l1_ratio":
                 np.testing.assert_allclose(result[field], value, rtol=0, atol=1e-15, err_msg=ident)
@@ -341,12 +408,23 @@ def main(binary):
             if field == "iterations" and not ident.endswith(("-short-budget", "-tie")):
                 assert result[field].shape == value.shape, ident
                 assert np.all((result[field] >= 0) & (result[field] <= params["max_iter"])), ident
-                continue
+                if solver not in ("sag", "saga"):
+                    continue
+                if bits == 32:
+                    atol = 16
+                    np.testing.assert_allclose(result[field], value, rtol=0, atol=atol, err_msg=ident)
+                    errors[field] = max(errors.get(field, 0), int(np.max(np.abs(result[field] - value))))
+                    continue
             atol = 0
             if field in ("Cs", "C", "scores", "score"):
                 atol = 3e-7 if bits == 32 else 3e-12
             if solver == "liblinear" and field in ("coef", "intercept", "path", "decision", "probability"):
                 atol = 5e-6 if field == "decision" else 2e-6
+            elif solver in ("sag", "saga") and field in ("coef", "intercept", "path", "decision", "probability"):
+                atol = 2e-12 if bits == 64 else 3e-6
+                if ident in widened:
+                    atol = {"coef": 2e-4, "intercept": 2e-4, "path": 1.5e-3,
+                            "decision": 5e-4, "probability": 5e-5}[field]
             elif (solver in ("newton-cd", "newton-cd-gram")
                     and field in ("coef", "intercept", "path", "decision", "probability")):
                 atol = {"coef": 2e-6, "intercept": 2e-6, "path": 1e-5,

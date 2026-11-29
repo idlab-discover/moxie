@@ -93,6 +93,25 @@ def lasso_cd[dtype: DType]() raises:
     assert_equal(gram_buffer.unsafe_get(8), 1)
 
     var model = SparseCoder[dtype](dictionary, transform_algorithm="lasso_cd")
+    var cold = sparse_encode(x, dictionary, max_iter=0, algorithm="lasso_cd")
+    assert_equal(cold.shape, Shape(2, 2))
+    for i in range(cold.size):
+        assert_equal(cold.unsafe_get(i), 0)
+    init_buffer.unsafe_set(3, -3)
+    var warm = sparse_encode(
+        reversed, dictionary, gram=gram.view(), init=init.view(),
+        max_iter=0, algorithm="lasso_cd", positive=True,
+    )
+    assert_equal(warm.unsafe_get(0), 2)
+    assert_equal(warm.unsafe_get(1), -3)
+    assert_equal(warm.unsafe_get(2), 0)
+    warm.unsafe_set(0, 10)
+    assert_equal(init_buffer.unsafe_get(2), 2)
+    _ = model.set_params(transform_max_iter=0)
+    var cold_transform = model.transform(x)
+    for i in range(cold_transform.size):
+        assert_equal(cold_transform.unsafe_get(i), 0)
+    _ = model.set_params(transform_max_iter=1000)
     assert_equal(model.transform(x).unsafe_get(1), -1)
     var serial = sparse_encode(x, dictionary, algorithm="lasso_cd", n_jobs=2)
     assert_equal(serial.unsafe_get(1), -1)
@@ -106,15 +125,23 @@ def lasso_cd[dtype: DType]() raises:
     var single_code = sparse_encode(singleton, dictionary, init=vector.view(), algorithm="lasso_cd")
     assert_equal(single_code.shape, Shape(1, 2))
     assert_equal(single_code.unsafe_get(0), 2)
+    vector.unsafe_set(1, 5)
+    var reversed_vector = vector.view_with_layout(Shape(2), NDArrayStrides(-1), 1)
+    var single_warm = sparse_encode(
+        singleton, dictionary, init=reversed_vector^, max_iter=0, algorithm="lasso_cd",
+    )
+    assert_equal(single_warm.shape, Shape(1, 2))
+    assert_equal(single_warm.unsafe_get(0), 5)
+    assert_equal(single_warm.unsafe_get(1), 0)
     with assert_raises(contains="init must have shape"):
         _ = sparse_encode(x, dictionary, init=vector.view(), algorithm="lasso_cd")
     init_buffer.unsafe_set(0, inf[dtype]())
     with assert_raises(contains="init must be finite"):
         _ = sparse_encode(x, dictionary, init=init.view(), algorithm="lasso_cd")
+    with assert_raises(contains="init must be finite"):
+        _ = sparse_encode(x, dictionary, init=init.view(), max_iter=0, algorithm="lasso_cd")
     with assert_raises(contains="gram must have shape"):
-        _ = sparse_encode(x, dictionary, gram=vector.view(), algorithm="lasso_cd")
-    with assert_raises(contains="lasso_cd requires max_iter >= 1"):
-        _ = sparse_encode(x, dictionary, max_iter=0, algorithm="lasso_cd")
+        _ = sparse_encode(x, dictionary, gram=vector.view(), max_iter=0, algorithm="lasso_cd")
     x.unsafe_set(0, inf[dtype]())
     with assert_raises(contains="input must be finite"):
         _ = sparse_encode(x, dictionary, check_input=False, algorithm="lasso_cd")

@@ -169,14 +169,11 @@ def dict_learning[dtype: DType](
     var result = _initialize(X, count, code_init, dict_init)
     var algorithm = "lasso_lars" if method == "lars" else "lasso_cd"
     for iteration in range(max_iter):
-        # Zero CD sweeps preserve the current code while still updating the atoms.
-        if method != "cd" or method_max_iter > 0:
-            var initial: Optional[NDArray[dtype]] = None
-            if method == "cd":
-                ref code = result.code
-                initial = code.view_with_layout(code.shape, code.strides, code.offset)
-            result.code = sparse_encode(X, result.dictionary, algorithm=algorithm, alpha=alpha,
-                init=initial, n_jobs=n_jobs, max_iter=method_max_iter, positive=positive_code)
+        var initial: Optional[NDArray[dtype]] = None
+        if method == "cd":
+            initial = result.code.view()
+        result.code = sparse_encode(X, result.dictionary, algorithm=algorithm, alpha=alpha,
+            init=initial, n_jobs=n_jobs, max_iter=method_max_iter, positive=positive_code)
         _update_dictionary(X, result.dictionary, result.code, rng, positive_dict, verbose)
         var cost = _objective(X, result.code, result.dictionary, alpha)
         result.errors.append(cost)

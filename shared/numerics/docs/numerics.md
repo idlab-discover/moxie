@@ -96,16 +96,10 @@ uses it for Minkowski dissimilarities and verifies distances, eigenvalues and
 coordinates against the same reference.
 
 Run `python tools/check_std_math_precision.py` from the repository root to
-check direct `from std.math import` declarations in production Mojo sources.
-It detects new imports and reports stale baseline entries so they can be
-removed in the same change as the migration. The inventory includes these
-remaining imports from tracking PR #10 part 5:
-
-| Owner | Remaining users |
-| --- | --- |
-| Cluster | K-means++ local-trial count. |
-| Preprocessing | Unused scaler `log` import. |
-| SVM | Unused one-class SVM `log` import. |
+check production Mojo sources for direct `std.math` imports of `exp`, `log`
+and `pow`. K-means++ uses Numax `log` to calculate the default local-trial
+count. Pinned-reference tests check seed indices and RNG state on both sides
+of the trial-count boundaries.
 
 ## Validation
 

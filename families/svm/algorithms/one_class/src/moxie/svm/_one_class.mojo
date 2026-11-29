@@ -2,7 +2,6 @@
 """Dense kernel estimators using the family LIBSVM engine."""
 import numojo as nm
 from moxie.compose._table import ColumnTable
-from std.math import log
 from moxie.base import FitPredictor
 from moxie.svm._contracts import Dense, Indices, KernelModel, KernelSpec, KernelOptions, KernelProvider, TrainingSnapshot, validate_matrix, validate_vector
 from moxie.svm._contracts import (

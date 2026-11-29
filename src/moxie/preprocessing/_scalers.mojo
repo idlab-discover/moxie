@@ -7,7 +7,7 @@ keeps O(features) state and never materializes masks, casts or residual
 tables. Affine application uses `_dense_transforms`. See docs/api/scalers.md.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
-from std.math import sqrt, log, isnan, abs, inf, nan
+from std.math import sqrt, isnan, abs, inf, nan
 from numojo import NDArray, Shape, NDArrayStrides
 from moxie.base import LabeledTransformer, WeightedFitTransformer
 from moxie.compose._table import ColumnTable

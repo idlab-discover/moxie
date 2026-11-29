@@ -2912,7 +2912,8 @@
         }
       },
       "assets": {
-        "licenses/hdbscan-scikit-learn.txt": "LICENSES/scikit-learn.txt"
+        "licenses/hdbscan-scikit-learn.txt": "LICENSES/scikit-learn.txt",
+        "licenses/hdbscan-numpy.txt": "LICENSES/numpy.txt"
       },
       "exports": {
         "schema": 1,

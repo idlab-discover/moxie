@@ -104,12 +104,16 @@ for a declared Minkowski metric because canonicalizing unweighted
 `p=2` to Euclidean still selects the direct-distance SciPy path in sklearn.
 
 Unweighted correlation caches the rounded mean and centered norm of each row.
-It uses the shared Float64 `sum_axis2d` reduction to obtain the means and
-computes centered products on demand. It holds two scalars per row and avoids
-allocating a centered feature matrix for SciPy's centered cosine calculation.
-The shared reduction can round differently from NumPy's pairwise summation
-for wider inputs. If a centered row has zero norm, core selection skips its
-undefined distances under the same rules as for the other brute metrics above.
+The mean follows NumPy's contiguous Float64 reduction order. It accumulates
+blocks of up to 128 features in eight lanes, combines those lanes in a fixed
+tree, and adds the tail in feature order. Larger rows split recursively at a
+multiple of eight. Shared `sum_axis2d` accumulates in feature order, and
+Numax's `sum_axis` reassociates additions on MAX tensors. Those orders can
+change the rounded mean and the resulting distances for large-offset inputs.
+The correlation path loads lanes from the prepared NuMojo rows and computes
+centered products on demand, holding two scalars per row. If a centered row
+has zero norm, core selection skips its undefined distances under the same
+rules as for the other brute metrics above.
 
 Weighted correlation uses Float64 products over contributing coordinates.
 With `correlation_centered=True` it first computes weighted means.

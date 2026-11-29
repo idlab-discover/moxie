@@ -1,0 +1,284 @@
+"""Compare the public native dense estimator with the pinned sklearn class."""
+
+import hashlib
+import itertools
+import json
+import subprocess
+import warnings
+
+import numpy as np
+from scipy.spatial.distance import cdist
+
+from hierarchy_parity import BUILD, REFERENCE, REVISION, SOURCE, pinned_linkage_oracles
+from tree_parity import pinned_tree_oracle
+
+
+DRIVER = BUILD / "hdbscan_estimator_driver"
+
+
+def pinned_estimator():
+    brute, prims, hashes = pinned_linkage_oracles()
+    tree = pinned_tree_oracle()
+    path = REFERENCE / "hdbscan.py"
+    source = (SOURCE / path).read_bytes()
+    assert hashlib.sha256(source).hexdigest() == hashes[str(path)]
+    namespace = {"__name__": "sklearn.cluster._hdbscan.pinned_hdbscan"}
+    exec(compile(source, str(SOURCE / path), "exec"), namespace)
+    namespace.update(
+        _hdbscan_brute=brute,
+        _hdbscan_prims=prims,
+        labelling_at_cut=tree.labelling_at_cut,
+        tree_to_labels=tree.tree_to_labels,
+    )
+    return namespace["HDBSCAN"], hashes
+
+
+def native(X, layout, options, cuts=()):
+    def get(name, default):
+        value = options.get(name, default)
+        return -1 if value is None else value
+
+    params = options.get("metric_params", {})
+    [(parameter, values)] = [
+        (name, np.ravel(params[name])) for name in ("w", "V", "VI") if name in params
+    ] or [("-", ())]
+    args = [
+        DRIVER, X.dtype.itemsize * 8, *X.shape,
+        get("metric", "euclidean"), get("algorithm", "auto"),
+        get("cluster_selection_method", "eom"), options.get("store_centers", "-"),
+        get("min_cluster_size", 5), get("min_samples", -1), get("alpha", 1),
+        get("cluster_selection_epsilon", 0), get("max_cluster_size", -1),
+        int(get("allow_single_cluster", False)), get("leaf_size", 40),
+        params.get("p", 2), layout,
+        str(get("copy", "warn")).lower(), get("n_jobs", 1),
+        parameter, len(values), *values,
+        *X.ravel(), *(v for pair in cuts for v in pair),
+    ]
+    return subprocess.run(list(map(str, args)), capture_output=True, text=True)
+
+
+def _check_centers(lines, expected, field):
+    header, *values = lines.splitlines()
+    if expected is None:
+        assert header == "-1" and not values, (field, lines)
+        return
+    actual_shape = tuple(map(int, header.split()))
+    assert actual_shape == expected.shape, (field, actual_shape, expected.shape)
+    actual = np.array(values, dtype=np.float64).reshape(actual_shape)
+    assert expected.dtype == np.float64
+    if field == "medoids_":
+        np.testing.assert_array_equal(actual, expected)
+    else:
+        # Weighted centroid reductions need not have NumPy's exact order.
+        np.testing.assert_allclose(actual, expected, rtol=2e-12, atol=2e-15)
+
+
+def check_case(oracle, X, layout, options, cuts):
+    result = native(X, layout, options, cuts)
+    assert result.returncode == 0, (layout, options, result.stdout, result.stderr)
+    with warnings.catch_warnings(record=True) as records:
+        warnings.simplefilter("always")
+        model = oracle(**options)
+        # Float64 precomputed copy=False mutates its input in sklearn only.
+        expected = model.fit_predict(X.copy())
+    assert expected.shape == (len(X),)
+    assert expected.dtype in (np.dtype(np.int32), np.dtype(np.intp))
+    assert model.probabilities_.dtype == np.float64
+    points, rest = result.stdout.removeprefix("points\n").split("centroids\n")
+    centroids, rest = rest.split("medoids\n")
+    medoids, rest = rest.split("warnings\n")
+    categories, *cut_blocks = rest.split("cut\n")
+    actual = np.loadtxt(points.splitlines(), ndmin=2)
+    np.testing.assert_array_equal(actual[:, 0], expected)
+    probability_rtol = 1e-10 if options.get("metric") == "cosine" else 2e-12
+    np.testing.assert_allclose(actual[:, 1], model.probabilities_, rtol=probability_rtol)
+    _check_centers(centroids, getattr(model, "centroids_", None), "centroids_")
+    _check_centers(medoids, getattr(model, "medoids_", None), "medoids_")
+    assert categories.splitlines() == [
+        record.category.__name__ for record in records
+        if record.category in (FutureWarning, UserWarning)
+    ]
+    assert len(cut_blocks) == len(cuts)
+    for block, cut in zip(cut_blocks, cuts, strict=True):
+        np.testing.assert_array_equal(
+            np.array(block.splitlines(), dtype=np.int64), model.dbscan_clustering(*cut)
+        )
+
+
+def main():
+    oracle, hashes = pinned_estimator()
+    rng = np.random.default_rng(26)
+    groups = rng.permutation(np.vstack([
+        rng.normal(loc=center, scale=0.18, size=(12, 3))
+        for center in (0, 3, 8)
+    ]))
+    nonfinite = groups.copy()
+    nonfinite[1, 0] = np.inf
+    nonfinite[4, 2] = -np.inf
+    nonfinite[7, :2] = (np.inf, np.nan)
+    nonfinite[11, :2] = (-np.inf, np.inf)
+    nonfinite[19, 0] = np.nan
+    tied = np.array([[0.], [1.], [2.], [10.], [11.], [12.], [20.]])
+    two_finite = np.array([[np.inf], [0.], [1.], [np.nan]])
+    incomplete = np.array([
+        [0, 1, np.inf, np.inf], [1, 0, np.inf, np.inf],
+        [np.inf, np.inf, 0, 2], [np.inf, np.inf, 2, 0],
+    ])
+    float32_and_float64 = (np.float32, np.float64)
+    layouts = ("contiguous", "strided")
+    cuts = (
+        (np.nan, 1), (-np.inf, 0), (0, 1), (0.3, 2), (0.8, 5),
+        (1, 2), (np.nextafter(1., np.inf), 2), (2, 1), (2, 3), (np.inf, 2),
+    )
+    cases = []
+    for method, backend, store in itertools.product(
+        ("eom", "leaf"), ("auto", "brute", "kd_tree", "ball_tree"),
+        (None, "centroid", "medoid", "both"),
+    ):
+        options = {"algorithm": backend, "cluster_selection_method": method, "min_samples": 4}
+        if store:
+            options["store_centers"] = store
+        cases.append(("features", groups, options))
+    cases.extend([
+        ("epsilon", groups, {"cluster_selection_epsilon": 4.0, "max_cluster_size": 14}),
+        ("minkowski", groups, {"metric": "minkowski", "metric_params": {"p": 3.}, "alpha": 1.75}),
+        ("weighted_minkowski_brute", groups, {
+            "metric": "minkowski", "metric_params": {"p": 3., "w": [1., 2., 3.]},
+            "algorithm": "brute", "store_centers": "medoid", "n_jobs": 2,
+        }),
+        ("weighted_minkowski_ball", groups, {
+            "metric": "minkowski", "metric_params": {"p": 3., "w": [1., 2., 3.]},
+            "algorithm": "ball_tree", "store_centers": "both",
+        }),
+        ("mahalanobis", groups, {
+            "metric": "mahalanobis", "metric_params": {"VI": np.diag([1., 2., 3.])},
+            "store_centers": "both",
+        }),
+        ("seuclidean", groups, {"metric": "seuclidean", "metric_params": {"V": [2.] * 3},
+                                "store_centers": "both"}),
+        ("cosine", groups, {"metric": "cosine", "min_samples": 3, "copy": True}),
+        ("nonfinite", nonfinite, {"min_samples": 3, "copy": False}),
+        ("two_finite", two_finite, {"min_cluster_size": 2, "copy": False}),
+        ("nonfinite_leaf", nonfinite, {"cluster_selection_method": "leaf", "min_cluster_size": 4}),
+        ("precomputed", cdist(groups, groups), {"metric": "precomputed", "min_samples": 4}),
+        ("incomplete", incomplete, {"metric": "precomputed", "min_cluster_size": 2, "copy": False}),
+        ("ties", tied, {"metric": "manhattan", "min_cluster_size": 2, "store_centers": "both"}),
+        ("root", np.zeros((7, 2)), {"allow_single_cluster": True, "store_centers": "both"}),
+        ("no_clusters", np.zeros((7, 2)), {"store_centers": "both"}),
+    ])
+
+    precision = np.array([[2., .25, 0.], [.25, 3., -.5], [0., -.5, 1.]])
+    covariance = np.array([[2., .4, 0.], [.4, 3., -.5], [0., -.5, 1.]])
+    for (metric, params), backend in itertools.product(
+        (("mahalanobis", {"VI": precision}), ("seuclidean", {"V": [1., 6., 2.]})),
+        ("auto", "brute", "ball_tree"),
+    ):
+        cases.append((metric, groups, {
+            "metric": metric, "metric_params": params, "algorithm": backend,
+            "store_centers": "both", "alpha": 1.25,
+        }))
+    for backend in ("auto", "ball_tree"):
+        cases.append(("mahalanobis_covariance", groups, {
+            "metric": "mahalanobis", "metric_params": {"V": covariance},
+            "algorithm": backend, "store_centers": "centroid", "alpha": 1.25,
+        }))
+    for metric in ("seuclidean", "mahalanobis"):
+        cases.append((f"inferred_{metric}", groups, {
+            "metric": metric, "algorithm": "brute", "store_centers": "both",
+        }))
+    cases.extend([
+        ("minkowski_alias", groups, {"metric": "p", "metric_params": {"p": 3.}}),
+        ("minkowski_quasimetric", groups, {
+            "metric": "minkowski", "metric_params": {"p": .5}, "algorithm": "brute",
+        }),
+        ("minkowski_weighted_infinity", groups, {
+            "metric": "minkowski", "metric_params": {"p": np.inf, "w": [0., 1., 3.]},
+            "algorithm": "brute",
+        }),
+    ])
+
+    checked = []
+    for (name, data, options), dtype, layout in itertools.product(cases, float32_and_float64, layouts):
+        try:
+            check_case(oracle, data.astype(dtype), layout, options, cuts)
+        except Exception as error:
+            error.add_note(str((name, dtype.__name__, layout, options)))
+            raise
+        checked.append((name, dtype.__name__, layout, options))
+    x = groups[:5]
+    rejected = (
+        (x[:1], "contiguous", {}, "more than one sample"),
+        (x[:0], "contiguous", {}, "nonempty"),
+        (x, "flat", {}, "rank-2"),
+        (x, "contiguous", {"min_samples": 6}, "min_samples"),
+        (x, "contiguous", {"min_samples": 0}, "min_samples"),
+        (x, "contiguous", {"min_cluster_size": 1}, "min_cluster_size"),
+        (x, "contiguous", {"alpha": 0}, "alpha"),
+        (x, "contiguous", {"cluster_selection_epsilon": -1}, "cluster_selection_epsilon"),
+        (x, "contiguous", {"max_cluster_size": 0}, "max_cluster_size"),
+        (x, "contiguous", {"cluster_selection_method": "none"}, "cluster_selection_method"),
+        (x, "contiguous", {"leaf_size": 0}, "leaf_size"),
+        (x, "contiguous", {"algorithm": "unknown"}, "algorithm"),
+        (x, "contiguous", {"n_jobs": 0}, "n_jobs"),
+        (x, "contiguous", {"store_centers": "unknown"}, "store_centers"),
+        (x, "contiguous", {"metric": "unknown"}, "metric"),
+        (x, "contiguous", {
+            "metric": "minkowski", "metric_params": {"p": 3., "w": [1., 2., 3.]},
+        }, "KDTree"),
+        (x, "contiguous", {"metric": "cosine", "algorithm": "kd_tree"}, "KDTree"),
+        (x, "contiguous", {
+            "metric": "minkowski", "metric_params": {"p": 3., "w": [1., 2.]},
+            "algorithm": "brute",
+        }, "weights must match features"),
+        (x, "contiguous", {"metric": "precomputed"}, "square"),
+        (np.eye(5), "contiguous", {"metric": "precomputed", "algorithm": "ball_tree"}, "auto or brute"),
+        (np.eye(5), "contiguous", {"metric": "precomputed", "store_centers": "both"}, "precomputed"),
+        (np.full((5, 5), np.nan), "contiguous", {"metric": "precomputed"}, "NaN"),
+        (np.full((5, 2), np.nan), "contiguous", {}, "nonempty"),
+        (nonfinite, "contiguous", {"store_centers": "both"}, "IndexError"),
+    )
+    for (data, layout, options, error), dtype in itertools.product(rejected, float32_and_float64):
+        arr = data.astype(dtype)
+        reference_input = arr.ravel() if layout == "flat" else arr.copy()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            try:
+                oracle(**options).fit(reference_input)
+            except (ValueError, IndexError):
+                pass
+            else:
+                raise AssertionError(("reference accepted", options, data.shape))
+        result = native(arr, layout, options)
+        assert result.returncode and error in result.stderr + result.stdout, (options, result)
+    metric_errors = (
+        ({"metric": "mahalanobis", "algorithm": "ball_tree"},
+         ValueError, "'VI' parameter is required"),
+        ({"metric": "seuclidean"}, TypeError, "'V' parameter is required"),
+        ({"metric": "mahalanobis", "metric_params": {"V": covariance}, "algorithm": "brute"},
+         TypeError, "brute Mahalanobis accepts VI"),
+        ({"metric": "mahalanobis", "metric_params": {"V": covariance}, "store_centers": "medoid"},
+         TypeError, "Mahalanobis medoids accept VI"),
+    )
+    for (options, reference_error, message), dtype in itertools.product(
+        metric_errors, float32_and_float64
+    ):
+        arr = groups.astype(dtype)
+        with np.testing.assert_raises(reference_error):
+            oracle(**options, copy=True).fit(arr)
+        result = native(arr, "contiguous", {**options, "copy": True})
+        assert result.returncode and message in result.stderr + result.stdout, result
+
+    report = {
+        "reference": REVISION, "source_hashes": hashes, "cases": checked,
+        "cuts_per_case": len(cuts),
+        "rejections": (len(rejected) + len(metric_errors)) * len(float32_and_float64),
+    }
+    (BUILD / "hdbscan-estimator-parity.json").write_text(json.dumps(report, indent=2, default=np.ndarray.tolist) + "\n")
+    print(
+        f"PASS: {len(checked)} pinned sklearn estimator comparisons, "
+        f"{len(checked) * len(cuts)} cuts, {report['rejections']} rejections"
+    )
+
+
+if __name__ == "__main__":
+    main()

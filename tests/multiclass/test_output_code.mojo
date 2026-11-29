@@ -5,7 +5,7 @@ from std.math import nan, inf
 from std.testing import assert_equal, assert_true, assert_false, assert_almost_equal, assert_raises, TestSuite
 from moxie.base import clone
 from moxie.multiclass import OutputCodeClassifier, OutputCodeParams
-from moxie._random import seed_global_random_state, check_random_state
+from moxie._random import RandomState, seed_global_random_state, check_random_state
 from ovr_fixtures import MarginClassifier, MarginProbaClassifier, ProbaClassifier, ShiftParams, DecisionRegressor, _ScoreRegressor
 from test_ovr import X4, labels, matrix, assert_labels
 from test_parallel import FailingClassifier
@@ -139,6 +139,21 @@ def test_parallel_matches_serial() raises:
             assert_equal(result[Item(i)], predicted[Item(i)])
 
 
+def test_borrowed_rng_overrides_seed_for_one_fit() raises:
+    var X = X4()
+    var y = labels([0, 0, 1, 1, 2, 2])
+    var m = OutputCodeClassifier(ProbaClassifier(), random_state=17, n_jobs=2)
+    var seeded = m.fit(X, y).code_book_.copy()
+    var rng = RandomState(0)
+    var borrowed = m.fit(X, y, random_state=rng).code_book_.copy()
+    assert_book(borrowed, matrix([[1, 1, 1, 1], [0, 1, 0, 1], [1, 0, 1, 1]]))
+    assert_equal(m.get_params().random_state.value(), 17)
+    var fresh = clone(m)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_book(seeded, fresh.fit(X, y).code_book_)
+    assert_book(seeded, m.fit(X, y).code_book_)
+
+
 def test_failed_fit_preserves_state() raises:
     var m = OutputCodeClassifier(FailingClassifier(), random_state=0, n_jobs=2)
     var y = labels([0, 0, 1, 1, 2, 2])
@@ -153,6 +168,14 @@ def test_failed_fit_preserves_state() raises:
     var got = m.predict(X4())
     for i in range(got.size):
         assert_equal(got[Item(i)], expected[Item(i)])
+    var stream = RandomState(0)
+    with assert_raises():
+        _ = m.fit(X4(), y, random_state=stream)
+    assert_book(old, m.code_book_)
+    var expected_stream = RandomState(0)
+    for _ in range(old.size):
+        _ = expected_stream.uniform()
+    assert_equal(stream.uniform(), expected_stream.uniform())
 
 
 def test_unfitted_and_invalid_parameters() raises:

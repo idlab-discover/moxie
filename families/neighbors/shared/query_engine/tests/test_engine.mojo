@@ -1,7 +1,7 @@
 from std.math import isnan
 import numojo as nm
 from std.testing import assert_equal, assert_true, assert_raises
-from moxie.neighbors._distance import Metric, at, metric_power
+from moxie.neighbors._distance import Metric, NormalizedCosine, at, metric_power
 from moxie.neighbors._contracts import DenseMetric
 from std.math import abs, sqrt
 from moxie.neighbors._query_engine import BruteForce, distance_weights
@@ -225,7 +225,35 @@ def metric_edges() raises:
         assert_equal(len(engine.radius_neighbors(None,1).indices),0)
 
 
+def normalized_cosine_queries() raises:
+    var storage = nm.full[DType.float64](nm.Shape(6, 3), -7)
+    var x = storage.view_with_layout(nm.Shape(6, 2), nm.Strides(3, 1), 0)
+    var first = [Float64(0), 1e-30, 3, -3, 1e200, 0]
+    var second = [Float64(0), 0, 4, -4, 0, 2]
+    for i in range(6):
+        x[nm.Item(i, 0)] = first[i]
+        x[nm.Item(i, 1)] = second[i]
+    NormalizedCosine.normalize_rows(x)
+    assert_equal(x.item(1, 0), Float64(1e-30))
+    assert_equal(x.item(2, 0), Float64(0.6))
+    assert_equal(x.item(2, 1), Float64(0.8))
+    assert_equal(x.item(4, 0), Float64(0))
+    for i in range(6):
+        assert_equal(storage.item(i, 2), Float64(-7))
+
+    var engine = BruteForce(NormalizedCosine())
+    engine.fit(x)
+    var queries = engine.kneighbors(x, 6)
+    ref distances = queries.distances.value()
+    assert_equal(distances.item(0, 0), Float64(1))
+    assert_equal(distances.item(1, 0), Float64(1))
+    assert_equal(distances.item(2, 0), Float64(0))
+    assert_equal(distances.item(2, 5), Float64(2))
+    assert_equal(distances.item(4, 0), Float64(1))
+
+
 def main() raises:
+    normalized_cosine_queries()
     inferred_seuclidean[DType.float32]()
     inferred_seuclidean[DType.float64]()
     metric_edges()

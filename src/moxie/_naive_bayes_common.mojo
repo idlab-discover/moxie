@@ -19,6 +19,12 @@ trait NaiveBayesClassifier(IncrementalClassifier, LogProbabilityPredictor):
     pass
 
 
+trait _BuiltinNaiveBayesClassifier(NaiveBayesClassifier):
+    """Identify classifiers with dedicated frozen calibration adapters."""
+
+    pass
+
+
 trait NaiveBayesMetadataRequestProvider(
     FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider,
     PartialFitClassesRequestProvider,

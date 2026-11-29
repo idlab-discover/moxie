@@ -2,14 +2,39 @@
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises
 
-from moxie.base import clone
+from moxie.base import NumericClassifierClasses, clone
 from moxie.calibration import CalibratedClassifierCV, CalibrationEstimator, adapt_classifier
-from moxie.naive_bayes import GaussianNB, MultinomialNB, NumericDomain
+from moxie.frozen import FrozenEstimator
+from moxie.naive_bayes import (
+    BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB,
+    NumericDomain, StringDomain,
+)
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import MinMaxScaler, StandardScaler
 from parity_io import encode
 
 comptime Array = nm.NDArray[DType.float64]
+
+
+def check_frozen_pipeline[E: CalibrationEstimator](
+    var estimator: E, name: String, X: Array, y: Array, query: Array, weights: Array,
+) raises:
+    var model = CalibratedClassifierCV(estimator^)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.predict_proba(query)
+    var fresh = clone(model)
+    _ = fresh.fit(X, y, sample_weight=weights.copy())
+    assert_false(model.__sklearn_is_fitted__())
+    assert_equal(len(fresh.calibrated_classifiers_), 1)
+    assert_equal(fresh.classes_.tolist(), [-3.0, 9.0])
+    print(String(
+        "result|", name, "|", encode("classes", fresh.classes_), "|",
+        encode("probabilities", fresh.predict_proba(query)), "|",
+        encode("predictions", fresh.predict(query)),
+    ))
+
+
+comptime label_dtype[E: NumericClassifierClasses] = E.ClassLabelDType
 
 
 def check_model[E: CalibrationEstimator](
@@ -39,6 +64,25 @@ def check_model[E: CalibrationEstimator](
 
 
 def main() raises:
+    comptime assert label_dtype[GaussianNB[]] == DType.int64
+    comptime assert (
+        label_dtype[MultinomialNB[NumericDomain[DType.float32], DType.float64]] == DType.float32
+    )
+    comptime assert (
+        label_dtype[ComplementNB[NumericDomain[DType.float64], DType.float64]] == DType.float64
+    )
+    comptime assert (
+        label_dtype[BernoulliNB[NumericDomain[DType.int64], DType.float64]] == DType.int64
+    )
+    comptime assert (
+        label_dtype[CategoricalNB[NumericDomain[DType.float32], DType.float64]] == DType.float32
+    )
+    comptime assert not conforms_to(GaussianNB[StringDomain, DType.float64], NumericClassifierClasses)
+    comptime assert not conforms_to(MultinomialNB[StringDomain, DType.float64], NumericClassifierClasses)
+    comptime assert not conforms_to(ComplementNB[StringDomain, DType.float64], NumericClassifierClasses)
+    comptime assert not conforms_to(BernoulliNB[StringDomain, DType.float64], NumericClassifierClasses)
+    comptime assert not conforms_to(CategoricalNB[StringDomain, DType.float64], NumericClassifierClasses)
+
     var X = Array(nm.Shape(36, 2))
     var y = Array(nm.Shape(36))
     var weights = Array(nm.Shape(36))
@@ -90,6 +134,37 @@ def main() raises:
 
     check_routed[DType.float64, True](X, y, query, weights)
     check_routed[DType.float32, False](X, y, query, weights)
+
+    var gaussian_base = make_pipeline(StandardScaler(), GaussianNB())
+    var list_y = List[Int](capacity=y.size)
+    for i in range(y.size):
+        list_y.append(Int(y.item(i)))
+    _ = gaussian_base.fit(X, list_y)
+    var list_classes = gaussian_base.get_classes()
+    assert_equal(list_classes, [-3, 9])
+    list_classes[0] = 0
+    assert_equal(gaussian_base.get_classes(), [-3, 9])
+    var frozen_list = FrozenEstimator(gaussian_base^)
+    comptime assert label_dtype[type_of(frozen_list)] == DType.int64
+    check_frozen_pipeline(
+        adapt_classifier(frozen_list^), "frozen_list", X + 0.375, y, query, weights,
+    )
+
+    var count_base = make_pipeline(
+        MinMaxScaler[DType.float32](clip=True),
+        MultinomialNB[NumericDomain[DType.float32], DType.float32](),
+    )
+    comptime assert label_dtype[type_of(count_base)] == DType.float32
+    _ = count_base.fit(X.astype[DType.float32](), y.astype[DType.float32]())
+    var array_classes = count_base.get_classes()
+    assert_equal(array_classes.tolist(), [-3.0, 9.0])
+    array_classes[nm.Item(0)] = 0
+    assert_equal(count_base.get_classes().tolist(), [-3.0, 9.0])
+    var frozen_array = FrozenEstimator(count_base^)
+    comptime assert label_dtype[type_of(frozen_array)] == DType.float32
+    check_frozen_pipeline(
+        adapt_classifier(frozen_array^), "frozen_array", X + 0.375, y, query, weights,
+    )
 
 
 def check_routed[dtype: DType, ensemble: Bool](

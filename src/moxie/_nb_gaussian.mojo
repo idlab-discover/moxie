@@ -9,11 +9,14 @@ from moxie.metadata_routing import (
 )
 from moxie._naive_bayes_common import NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names
 from moxie._naive_bayes_common import _scalar_weights
-from moxie.base import ClassifierClasses, WeightedIncrementalClassifier, WeightedSupervisedEstimator
+from moxie.base import (
+    ClassifierClasses, NumericClassifierClasses, WeightedIncrementalClassifier,
+    WeightedSupervisedEstimator,
+)
 from moxie.utils.validation import check_is_fitted
-from moxie._naive_bayes_common import NaiveBayesClassifier, _Matrix, _check_prior, _log
+from moxie._naive_bayes_common import _BuiltinNaiveBayesClassifier, _Matrix, _check_prior, _log
 from moxie._naive_bayes_dense import (
-    ClassDomain, IntListDomain, DenseMatrix, _prepare, validate_matrix,
+    ClassDomain, IntListDomain, DenseMatrix, _NumericClassDomain, _prepare, validate_matrix,
     dense_from_lists, probability_lists, predict_labels, log_normalize,
     exp_normalize, weighted_accuracy, GaussianStatistics, TypedGaussianStatistics,
     GaussianUpdater, BatchContract,
@@ -107,7 +110,8 @@ struct GaussianNBParams(Copyable, Movable):
 
 struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
-    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
+    _BuiltinNaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
+    NumericClassifierClasses where conforms_to(D, _NumericClassDomain),
 ):
     """Gaussian classifier; the compile-time domain selects the target type."""
     comptime Array = NDArray[Self.dtype]
@@ -115,6 +119,9 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     comptime Params = GaussianNBParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = Self.D.Target
+    comptime ClassLabelDType where conforms_to(
+        Self.D, _NumericClassDomain
+    ) = Self.D.LabelDType
     comptime Prediction = Self.Target
     comptime Classes = Self.Target
     comptime Probabilities = NDArray[Self.dtype]

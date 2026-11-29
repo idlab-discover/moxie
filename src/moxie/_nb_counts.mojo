@@ -1,9 +1,11 @@
 """Native count-model kernels; formulas adapted from sklearn (BSD-3-Clause)."""
 import numojo as nm
 from moxie.compose._table import ColumnTable
-from moxie.base import ClassifierClasses, WeightedIncrementalClassifier
+from moxie.base import (
+    ClassifierClasses, NumericClassifierClasses, WeightedIncrementalClassifier,
+)
 from moxie.warnings import FitWarning
-from moxie._naive_bayes_dense import ClassDomain, _prepare
+from moxie._naive_bayes_dense import ClassDomain, _NumericClassDomain, _prepare
 from moxie._dense import sum_axis2d
 from moxie.metadata_routing import (
     ClassesRequest, ClassesUpdate, FitScoreMetadataRequest,
@@ -91,7 +93,7 @@ from moxie._naive_bayes_common import _scalar_weights
 from moxie.base import WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie._naive_bayes_common import (
-    NaiveBayesClassifier, _Matrix, _check_prior, _log_priors,
+    _BuiltinNaiveBayesClassifier, _Matrix, _check_prior, _log_priors,
 )
 from moxie._naive_bayes_dense import (
     IntListDomain, dense_from_lists, exp_normalize, log_normalize,
@@ -110,13 +112,17 @@ struct MultinomialNBParams(Copyable, Movable):
 
 struct MultinomialNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
-    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
+    _BuiltinNaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
+    NumericClassifierClasses where conforms_to(D, _NumericClassDomain),
 ):
     """Dense MultinomialNB with weighted counts and incremental fitting."""
 
     comptime Params = MultinomialNBParams
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.D.Target
+    comptime ClassLabelDType where conforms_to(
+        Self.D, _NumericClassDomain
+    ) = Self.D.LabelDType
     comptime Prediction = Self.Target
     comptime Probabilities = DenseMatrix
     comptime SampleWeight = List[Float64]
@@ -642,13 +648,17 @@ struct ComplementNBParams(Copyable, Movable):
 
 struct ComplementNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
-    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
+    _BuiltinNaiveBayesClassifier, NaiveBayesMetadataRequestProvider, ClassifierClasses,
+    NumericClassifierClasses where conforms_to(D, _NumericClassDomain),
 ):
     """Dense ComplementNB with weighted counts and incremental fitting."""
 
     comptime Params = ComplementNBParams
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.D.Target
+    comptime ClassLabelDType where conforms_to(
+        Self.D, _NumericClassDomain
+    ) = Self.D.LabelDType
     comptime Prediction = Self.Target
     comptime Probabilities = DenseMatrix
     comptime SampleWeight = List[Float64]

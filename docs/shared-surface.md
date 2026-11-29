@@ -47,7 +47,9 @@ Estimator `score` methods provide accuracy for `ClassifierMixin`, R² for
 [Model selection](../families/model_selection/docs/plumbing.md) uses typed
 scorer structs. `get_scorer` and `get_scorer_names` expose the
 [dense classification label scorer registry](metrics/classification.md#named-classification-scorers),
-whose result implements `TypedScorer`. Families also retain their private metric helpers and
+whose result implements `TypedScorer`.
+[Custom scorers and scoring checks](metrics/classification.md#custom-scorers-and-scoring-checks)
+are available through `make_scorer` and `check_scoring`. Families also retain their private metric helpers and
 `moxie.calibration.calibration_curve` remains in the calibration module.
 
 [Dense log loss](metrics/log_loss.md) and [dense ranking metrics](metrics/ranking.md)

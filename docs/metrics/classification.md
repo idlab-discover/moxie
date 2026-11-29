@@ -221,6 +221,44 @@ Named scorers use the label representations and weight validation of the
 classification metrics. They receive optional fold-local weights through
 `score_metadata`. Supply fit weights independently through `fit_metadata`.
 
+### Custom scorers and scoring checks
+
+`make_scorer[Estimator](score_func)` returns a copyable
+`MetricScorer` that calls the estimator's `predict` method. The metric
+is a thin Mojo function taking `(y_true, response, metadata)` and returning
+`Float64`. Pass metric options in that function and use `metadata` for
+fold-local weights. Set `greater_is_better=False` to negate a loss.
+
+```mojo
+from moxie.linear_model import LogisticRegression
+from moxie.metrics import check_scoring, fbeta_score, make_scorer
+from numojo import NDArray
+
+comptime E = LogisticRegression[]
+comptime Labels = NDArray[DType.int64]
+comptime Weights = Optional[NDArray[DType.float64]]
+
+def f2(y: Labels, predicted: Labels, weights: Weights) raises -> Float64:
+    return fbeta_score(y, predicted, beta=2, sample_weight=weights)
+
+def main() raises:
+    var estimator = E()
+    var scorer = check_scoring(estimator, scoring=make_scorer[E](f2))
+```
+
+For probabilities or decision scores, pass a thin `response_method` function
+that accepts `(estimator, X)` and returns the representation the metric needs.
+The response function selects the estimator method and any class column;
+its return type can differ from the target type. Errors from either callback
+propagate as Mojo errors.
+
+`check_scoring(estimator, scoring="balanced_accuracy")` resolves a registry
+name. Passing a typed scorer checks its estimator type at compile time and
+returns that scorer. Omitting `scoring` or passing `None` delegates to the
+estimator's `score` and requires the `SupervisedScorer` capability.
+For multiple metrics, supply typed scorers through the model-selection
+adapter and validation APIs.
+
 ## Validation
 
 From the repository root, use the locked Mojo 1.0.0 / MAX 26.5.0 environment,
@@ -285,3 +323,14 @@ The registry suite checks the supported name order, weighted binary scores,
 multilabel samples averages, lookup and scoring errors, and three named metrics
 in one weighted logistic-regression CV run. It also checks the existing type
 aliases across nine target representations with strided Float32 score weights.
+
+The scorer factory contract covers custom label metrics, explicit probability
+responses, weighted cross-validation, loss signs, and default, named, and
+custom scoring checks. Label-based scores use an absolute tolerance of
+`1e-14`. Probability scores from independently fitted logistic models use
+`1e-9` to account for solver rounding.
+
+```sh
+mojo build -I builds/deps tests/metrics/scorer_factory.mojo -o builds/metrics/scorer_factory
+"$SKLEARN_PYTHON" tests/metrics/scorer_factory_parity.py builds/metrics/scorer_factory
+```

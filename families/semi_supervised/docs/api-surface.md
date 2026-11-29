@@ -245,6 +245,28 @@ To fit with Float32 features, select
 before calling the provider. Labels and scores follow the same contracts as
 `SVCAdapter`.
 
+Use `adapt_floating_svc(svc^)` for a built-in kernel or
+`adapt_floating_svc(svc^, provider^)` for a callable kernel when SVC has
+Float32 or Float64 class labels. The adapter infers the label dtype and
+selects `List[Optional[Float32]]` or `List[Optional[Float64]]` for fit and
+pipeline scoring. `None` marks unlabeled rows, leaving `-1` available as a
+class label. Predictions and the fitted self-training `classes_` keep the
+input label dtype. Specify `adapt_floating_svc[dtype=DType.float32]` for
+Float32 features. The feature dtype defaults to Float64.
+
+```mojo
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from moxie.semi_supervised import SelfTrainingClassifier, adapt_floating_svc
+from moxie.svm import SVC
+
+var svc = SVC[Float32](probability=True, random_state=42)
+var model = SelfTrainingClassifier(adapt_floating_svc(svc^))
+var pipeline = make_pipeline(StandardScaler(), model^)
+# X has Float64 features and y is a List[Optional[Float32]].
+_ = pipeline.fit(X, y)
+```
+
 `get_params` recursively clones estimator configuration into a typed record;
 modify that record and pass it to `set_params`. Dynamic `estimator__parameter`
 routing is not implemented.
@@ -486,6 +508,11 @@ They check class order, predictions, pseudo-labels, termination, refits,
 provider cloning, and weighted scores. Probabilities, log probabilities,
 and decision values use the direct SVC bound of 3e-5 absolute to allow
 for rounding in the Gram matrix, LIBSVM arithmetic, and probability fitting.
+Tagged Float32 and Float64 SVC pipeline fixtures cover both kernel forms
+and check fitted classes, predictions, pseudo-labels, iteration counts,
+termination, and scoring. The sklearn comparison shifts the real class
+labels together because its unlabeled sentinel reserves `-1`. Probabilities
+use the same 3e-5 absolute bound.
 
 Run `python families/semi_supervised/tools/parity.py --named-inputs` from the
 Moxie root environment to include the pandas-backed named estimator fixtures

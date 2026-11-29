@@ -561,6 +561,28 @@ def test_search_named_metadata() raises:
     assert_false(model.__sklearn_is_fitted__())
 
 
+def test_column_list_validation() raises:
+    comptime Adapter = IsotonicCVAdapter[DType.float64, column_inputs=True]
+    var model = IsotonicRegression(out_of_bounds="clip")
+    var y: List[Float64] = [0, 1, 2]
+    var X: List[List[Float64]] = [[0], [1], [2]]
+    var invalid_rows: List[List[Float64]] = [[], [2, 3]]
+    for bad_row in invalid_rows:
+        var invalid = X.copy()
+        invalid[2] = bad_row.copy()
+        with assert_raises(contains="1 feature"):
+            _ = cross_val_predict[Adapter](model, invalid, y, Adapter(), cv=KFold(3))
+    var short_target: List[Float64] = [0, 1]
+    with assert_raises(contains="same positive sample count"):
+        _ = cross_val_predict[Adapter](model, X, short_target, Adapter(), cv=KFold(3))
+    _ = model.set_fit_request(sample_weight="training")
+    var short_weights: List[Float64] = [1]
+    with assert_raises(contains="one value per sample"):
+        _ = cross_val_predict[Adapter](
+            model, X, y, Adapter(), cv=KFold(3), metadata={"training": short_weights^},
+        )
+
+
 def main() raises:
     var reversed_x: List[Float64] = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
     var backing = array(reversed_x, [10])
@@ -590,4 +612,5 @@ def main() raises:
     test_named_scoring_entry_point()
     test_search_named_metadata()
     test_multimetric_metadata_validation()
+    test_column_list_validation()
     print("PASS: isotonic model selection against pinned sklearn")

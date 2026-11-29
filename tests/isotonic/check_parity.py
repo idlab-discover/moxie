@@ -260,7 +260,7 @@ def main():
                     [refit_score(grid), refit_score(random)])
 
     def model_selection_named_scorers():
-        x = np.arange(10, dtype=dtype)
+        x = np.arange(10, dtype=dtype).reshape(-1, 1)
         y = np.asarray([0, 2, 1, 4, 3, 6, 5, 8, 7, 9], dtype=dtype)
         fit_weights = np.asarray([1, 2, 5, 3, 1, 4, 2, 4, 8, 6], dtype=dtype)
         score_weights = np.asarray([5, 1, 9, 3, 6, 13, 8, 2, 4, 19], dtype=dtype)
@@ -326,7 +326,7 @@ def main():
                 named_grid_train = np.stack(
                     [fold_scores[f"split{i}_train_score"] for i in range(5)], axis=1,
                 )
-            add("model_selection_named", x, y, fit_weights, score_weights, name,
+            add("model_selection_named", x.ravel(), y, fit_weights, score_weights, name,
                 scores, search.cv_results_["mean_test_score"],
                 str(search.best_index_), search.predict(x), validation_scores["train_score"],
                 named_scores["test_score"], named_scores["train_score"],

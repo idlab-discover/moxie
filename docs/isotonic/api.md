@@ -219,11 +219,14 @@ direct-call diagnostics in place of Python warning filters.
 - `clone(model)` and `model.copy()` follow the estimator rules above.
 - `IsotonicCVAdapter[dtype]` and `IsotonicScorer[dtype]` work with
   `moxie.model_selection` `cross_val_score`, `cross_validate` and
-  `GridSearchCV`. They use the estimator's NDArray input shapes. Set the
-  second compile-time parameter `list_inputs=True` on both types for
-  one-dimensional Lists. With Lists, predict or transform through
-  `search.best_estimator_()`. The search object's forwarding methods use
-  the estimator's NDArray trait types.
+  `GridSearchCV` or `RandomizedSearchCV`. They use the estimator's NDArray
+  input shapes by default. Set `list_inputs=True` for flat Lists, or
+  `column_inputs=True` for one-column nested Lists. In both List modes, y
+  and sample weights are flat Lists of the estimator dtype. Use the matching
+  `Adapter.Scorer` type to construct an explicit scorer. With Lists, predict
+  or transform through `search.best_estimator_()`. The search object's
+  prediction and transform forwarding methods use the estimator's NDArray
+  trait types.
 - `cross_val_predict[IsotonicCVAdapter[]](model, X, y, IsotonicCVAdapter())`
   returns one held-out prediction per sample in the original row order.
   It returns a rank-one NDArray of the estimator dtype for both dense

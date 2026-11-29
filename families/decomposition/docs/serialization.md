@@ -17,6 +17,8 @@ compile time. The schema dtype defaults to Float64.
 | MiniBatchNMF | `MiniBatchNMFSchema` |
 | LatentDirichletAllocation | `LatentDirichletAllocationSchema` |
 | SparseCoder | `SparseCoderSchema` |
+| SparsePCA | `SparsePCASchema` |
+| MiniBatchSparsePCA | `MiniBatchSparsePCASchema` |
 
 ```mojo
 from moxie.decomposition import IncrementalPCA
@@ -60,6 +62,12 @@ SparseCoder stores its finite, nonempty dictionary even before fitting because
 it can transform without fitting. The fitted feature and component counts are
 stored independently of the current dictionary. Coding algorithm support and
 the Float64 requirement for `split_sign` follow the estimator contract.
+SparsePCA and MiniBatchSparsePCA preserve the fitted mean, loadings,
+component count, feature count and iteration count, including fits with zero
+iterations. SparsePCA also stores its Float64 objective history and optional
+finite, nonempty rank-2 `U_init` and `V_init` arrays. MiniBatchSparsePCA
+requires `callback = None` when saving. To resume using a callback for a
+future fit, assign the function to the restored model in Mojo.
 
 The schemas support Float32 and Float64 inputs. Loading checks
 the estimator identity, schema version, dtype, array shapes and fitted metadata.
@@ -78,6 +86,8 @@ It checks raw file round trips, resumption, strided learned arrays and invalid
 state. The differential drivers pass restored models through the pinned
 scikit-learn comparisons. The IncrementalPCA, MiniBatchNMF and
 LatentDirichletAllocation drivers also restore state between partial-fit
-batches. Set `MOXIE_ESTIMATORS` to a
+batches. Use `MOXIE_ESTIMATORS=sparse_pca` for the two SparsePCA schemas'
+file contracts and pinned differential checks of restored models.
+Set `MOXIE_ESTIMATORS` to a
 comma-separated list of supported estimator names to select the differential
 runs.

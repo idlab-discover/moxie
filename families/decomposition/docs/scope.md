@@ -49,7 +49,7 @@ building. See the individual guides for added cases, tolerances and coverage
 limits.
 
 Runtime PCA, IncrementalPCA, TruncatedSVD, FactorAnalysis, FastICA, KernelPCA,
-NMF, MiniBatchNMF, LatentDirichletAllocation and SparseCoder support fitted and
-unfitted native model files.
+NMF, MiniBatchNMF, LatentDirichletAllocation, SparseCoder, SparsePCA and
+MiniBatchSparsePCA support fitted and unfitted native model files.
 See [persistence](serialization.md) for the supported dtypes, schema selection,
 and resuming IncrementalPCA, MiniBatchNMF and LatentDirichletAllocation.

@@ -13,6 +13,7 @@ from .decomposition._fastica import (
 from .decomposition._kernel_pca import KernelPCA, KernelPower
 from .decomposition._lda import LatentDirichletAllocation, LatentDirichletAllocationParams
 from .decomposition._sparse_coding import SparseCoder
+from .decomposition._sparse_pca import SparsePCA, MiniBatchSparsePCA
 from .decomposition._nmf import (
     AlphaH, BetaLoss, MiniBatchNMF, MiniBatchNMFParams, NMF, NMFComponents,
     NMFConfig, NMFParams, _gamma, _nmf_convergence_message,
@@ -190,6 +191,15 @@ def _read_array[dtype: DType](
 ) raises -> Optional[NDArray[dtype]]:
     if not fitted:
         return None
+    return _read_dense_array[dtype](archive, name, shape, allow_nan=allow_nan,
+        allow_positive_inf=allow_positive_inf, nonnegative=nonnegative)
+
+
+def _read_dense_array[dtype: DType](
+    archive: ModelArchive, name: String, shape: List[Int],
+    *, allow_nan: Bool = False, allow_positive_inf: Bool = False,
+    nonnegative: Bool = False,
+) raises -> NDArray[dtype]:
     var payload = archive.array(name)
     if payload.shape != shape:
         raise Error("ModelSchemaError: invalid shape for " + name)
@@ -489,6 +499,207 @@ def _read_float64_list(mut reader: BinaryReader) raises -> List[Float64]:
     for _ in range(count):
         values.append(reader.scalar[DType.float64]())
     return values^
+
+
+@fieldwise_init
+struct _SparsePCAState(Movable):
+    var features: Int
+    var rank: Int
+    var iterations: Int
+
+    def validate(self) raises:
+        if (
+            self.features < 0 or self.rank < 0 or self.iterations < 0
+            or (self.features == 0) != (self.rank == 0)
+            or (self.features == 0 and self.iterations != 0)
+        ):
+            raise Error("ModelSchemaError: invalid SparsePCA fitted metadata")
+
+    def write(self, mut writer: BinaryWriter) raises:
+        self.validate()
+        writer.integer(self.features)
+        writer.integer(self.rank)
+        writer.integer(self.iterations)
+
+    @staticmethod
+    def read(mut reader: BinaryReader) raises -> Self:
+        var state = Self(reader.integer(), reader.integer(), reader.integer())
+        state.validate()
+        return state^
+
+    def array_count(self) -> Int:
+        return 2 if self.features > 0 else 0
+
+    def write_arrays[dtype: DType](
+        self, mut archive: ModelArchive, components: NDArray[dtype], mean: NDArray[dtype],
+    ) raises:
+        if self.features == 0:
+            if components.shape != Shape(0, 0) or mean.shape != Shape(0):
+                raise Error("ModelSchemaError: unfitted SparsePCA has learned arrays")
+            return
+        _write_dense_array(archive, "components_", components, [self.rank, self.features])
+        _write_dense_array(archive, "mean_", mean, [self.features])
+
+    def read_arrays[dtype: DType](
+        self, archive: ModelArchive, mut components: NDArray[dtype], mut mean: NDArray[dtype],
+    ) raises:
+        if self.features > 0:
+            components = _read_dense_array[dtype](archive, "components_", [self.rank, self.features])
+            mean = _read_dense_array[dtype](archive, "mean_", [self.features])
+
+
+def _sparse_pca_history(state: _SparsePCAState, history: List[Float64]) raises:
+    if len(history) != state.iterations:
+        raise Error("ModelSchemaError: invalid SparsePCA objective history length")
+    for value in history:
+        _check_value("error_", value, False, False, True, False)
+
+
+def _write_sparse_pca_init[dtype: DType](
+    mut archive: ModelArchive, name: String, initial: NDArray[dtype],
+) raises:
+    if initial.ndim != 2 or initial.shape[0] < 1 or initial.shape[1] < 1:
+        raise Error("ModelSchemaError: invalid shape for " + name)
+    _write_dense_array(archive, name, initial, [initial.shape[0], initial.shape[1]])
+
+
+def _read_sparse_pca_init[dtype: DType](archive: ModelArchive, name: String) raises -> NDArray[dtype]:
+    var payload = archive.array(name)
+    if len(payload.shape) != 2 or payload.shape[0] < 1 or payload.shape[1] < 1:
+        raise Error("ModelSchemaError: invalid shape for " + name)
+    return _decode_dense_array[dtype](payload)
+
+
+struct SparsePCASchema[dtype: DType = DType.float64](ModelSchema):
+    """Version 1 of the dense SparsePCA configuration and learned projection."""
+
+    comptime Model = SparsePCA[Self.dtype]
+    comptime _type_id = "moxie.decomposition.SparsePCA"
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        var archive = ModelArchive(Self._type_id, 1)
+        var writer = BinaryWriter()
+        writer.uint(UInt64(dtype_code[Self.dtype]()))
+        _write_optional_int(writer, model.n_components)
+        writer.scalar(model.alpha)
+        writer.scalar(model.ridge_alpha)
+        writer.integer(model.max_iter)
+        writer.scalar(model.tol)
+        writer.string(model.method)
+        _write_optional_int(writer, model.n_jobs)
+        writer.integer(model.verbose)
+        _write_optional_int(writer, model.random_state)
+        writer.boolean(Bool(model.U_init))
+        writer.boolean(Bool(model.V_init))
+        if model.U_init:
+            _write_sparse_pca_init(archive, "U_init", model.U_init.value())
+        if model.V_init:
+            _write_sparse_pca_init(archive, "V_init", model.V_init.value())
+        var state = _SparsePCAState(model.n_features_in_, model.n_components_, model.n_iter_)
+        state.write(writer)
+        _sparse_pca_history(state, model.error_)
+        _write_float64_list(writer, model.error_)
+        archive.manifest = writer^.finish()
+        state.write_arrays(archive, model.components_, model.mean_)
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.expect(Self._type_id, 1)
+        archive.validate()
+        var reader = BinaryReader(archive.manifest)
+        _check_dtype[Self.dtype](reader)
+        var count = _read_optional_int(reader)
+        var alpha = reader.scalar[DType.float64]()
+        var ridge = reader.scalar[DType.float64]()
+        var max_iter = reader.integer()
+        var tol = reader.scalar[DType.float64]()
+        var method = reader.string()
+        var jobs = _read_optional_int(reader)
+        var verbose = reader.integer()
+        var seed = _read_optional_int(reader)
+        var has_u = reader.boolean()
+        var has_v = reader.boolean()
+        var state = _SparsePCAState.read(reader)
+        var history = _read_float64_list(reader)
+        reader.finish()
+        _check_arrays(archive, True, state.array_count() + Int(has_u) + Int(has_v))
+        _sparse_pca_history(state, history)
+        var model = Self.Model(count, alpha=alpha, ridge_alpha=ridge, max_iter=max_iter,
+            tol=tol, method=method, n_jobs=jobs, verbose=verbose, random_state=seed)
+        if has_u:
+            model.U_init = _read_sparse_pca_init[Self.dtype](archive, "U_init")
+        if has_v:
+            model.V_init = _read_sparse_pca_init[Self.dtype](archive, "V_init")
+        state.read_arrays(archive, model.components_, model.mean_)
+        model.n_features_in_ = state.features
+        model.n_components_ = state.rank
+        model.n_iter_ = state.iterations
+        model.error_ = history^
+        return model^
+
+
+struct MiniBatchSparsePCASchema[dtype: DType = DType.float64](ModelSchema):
+    """Version 1 of the dense MiniBatchSparsePCA configuration and learned projection."""
+
+    comptime Model = MiniBatchSparsePCA[Self.dtype]
+    comptime _type_id = "moxie.decomposition.MiniBatchSparsePCA"
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        if model.callback:
+            raise Error("ModelSchemaError: MiniBatchSparsePCA callback must be cleared before saving")
+        var archive = ModelArchive(Self._type_id, 1)
+        var writer = BinaryWriter()
+        writer.uint(UInt64(dtype_code[Self.dtype]()))
+        _write_optional_int(writer, model.n_components)
+        writer.scalar(model.alpha)
+        writer.scalar(model.ridge_alpha)
+        writer.integer(model.max_iter)
+        writer.integer(model.batch_size)
+        writer.integer(model.verbose)
+        writer.boolean(model.shuffle)
+        _write_optional_int(writer, model.n_jobs)
+        writer.string(model.method)
+        _write_optional_int(writer, model.random_state)
+        writer.scalar(model.tol)
+        _write_optional_int(writer, model.max_no_improvement)
+        var state = _SparsePCAState(model.n_features_in_, model.n_components_, model.n_iter_)
+        state.write(writer)
+        archive.manifest = writer^.finish()
+        state.write_arrays(archive, model.components_, model.mean_)
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.expect(Self._type_id, 1)
+        archive.validate()
+        var reader = BinaryReader(archive.manifest)
+        _check_dtype[Self.dtype](reader)
+        var count = _read_optional_int(reader)
+        var alpha = reader.scalar[DType.float64]()
+        var ridge = reader.scalar[DType.float64]()
+        var max_iter = reader.integer()
+        var batch_size = reader.integer()
+        var verbose = reader.integer()
+        var shuffle = reader.boolean()
+        var jobs = _read_optional_int(reader)
+        var method = reader.string()
+        var seed = _read_optional_int(reader)
+        var tol = reader.scalar[DType.float64]()
+        var patience = _read_optional_int(reader)
+        var state = _SparsePCAState.read(reader)
+        reader.finish()
+        _check_arrays(archive, True, state.array_count())
+        var model = Self.Model(count, alpha=alpha, ridge_alpha=ridge, max_iter=max_iter,
+            batch_size=batch_size, verbose=verbose, shuffle=shuffle, n_jobs=jobs,
+            method=method, random_state=seed, tol=tol, max_no_improvement=patience)
+        state.read_arrays(archive, model.components_, model.mean_)
+        model.n_features_in_ = state.features
+        model.n_components_ = state.rank
+        model.n_iter_ = state.iterations
+        return model^
 
 
 def _check_loglike(fitted: Bool, iterations: Int, history: List[Float64]) raises:

@@ -68,14 +68,18 @@ Python callables for `fun` require bindings. `whiten=False` requires
 
 ## Validation
 
-The FastICA parity suite runs 198 cases against the pinned source across both algorithms,
+The FastICA parity suite runs 204 cases against the pinned source across both algorithms,
 all three nonlinearities, both whitening modes and solvers, `alpha=1.5`,
 truncated/tight `tol`/`max_iter`, custom `w_init`, `fit` versus
 `fit_transform`, the `fastica` function, clipped `n_components` and
 `whiten=False`, with tall and wide matrices in Float64 and Float32. Sources,
 unmixing, mixing, whitening, and training and held-out round trips are compared
-directly (same RNG draws and sign conventions, no
-permutation matching). Tolerances: Float64 1e-6, Float32 2e-2 relative and
+directly (same RNG draws and sign conventions, no permutation matching).
+The native driver checks exact matrix shapes for estimator factors, training
+sources, projections, and reconstructions. Single-row held-out cases exercise
+all three whitening settings, including a one-component projection. The
+native contract also checks that `copy=False` preserves a borrowed strided row
+and its projected sources. Tolerances: Float64 1e-6, Float32 2e-2 relative and
 absolute (scaled by the data magnitude); Float64 iteration counts must match,
 Float32 may differ by two sweeps because its stopping test compares a
 rounding-level change with `tol`. Data use four non-Gaussian sources so the

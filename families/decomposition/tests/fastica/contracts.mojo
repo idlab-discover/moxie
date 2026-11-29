@@ -96,7 +96,19 @@ def check[dtype: DType]() raises:
     var round_trip = full.inverse_transform(full.transform(x))
     for i in range(x.size):
         assert_true(abs(Float64(round_trip.unsafe_get(i) - x.unsafe_get(i))) < 1e-4)
-    _ = model.transform(x, copy=False)
+    # Native copy=False borrows the input in both directions.
+    var held_out = x.view_with_layout(Shape(1, 3), NDArrayStrides(3, -1), 5)
+    var before = held_out.flatten()
+    var held_sources = model.transform(held_out, copy=False)
+    var held_reconstruction = model.inverse_transform(held_sources, copy=False)
+    assert_equal(held_sources.shape, Shape(1, 2))
+    assert_equal(held_reconstruction.shape, Shape(1, 3))
+    var after = held_out.flatten()
+    for i in range(before.size):
+        assert_equal(after.unsafe_get(i), before.unsafe_get(i))
+    var expected_sources = model.transform(held_out)
+    for i in range(held_sources.size):
+        assert_equal(held_sources.unsafe_get(i), expected_sources.unsafe_get(i))
     var copy = clone(model)
     assert_false(copy.__sklearn_is_fitted__())
     copy.set_params(algorithm="deflation", fun="cube", whiten_solver="eigh")

@@ -242,16 +242,18 @@ for dt in (np.float64, np.float32):
 
 # Compare native tables with sklearn's pandas output for dense and named fits.
 for dt in (np.float32, np.float64):
-    tag = f'std_labeled_{dt.__name__}'
     X = np.array([[0, 10], [2, np.nan], [5, 1], [9, -3]], dtype=dt)
     test = np.array([[7, 0], [3, 8]], dtype=dt)
     names = ['mass', 'height']
-    d.case(tag, f'''
+    for scaler in (P.StandardScaler, P.MinMaxScaler, P.MaxAbsScaler, P.RobustScaler):
+        name = scaler.__name__
+        tag = f'{name}_labeled_{dt.__name__}'
+        d.case(tag, f'''
 var X = {d.input(X)}
 var test = {d.input(test)}
 var named = ColumnTable(X, ["mass", "height"])
 var named_test = ColumnTable(test, ["mass", "height"])
-var model = StandardScaler[{MOJO[dt]}]()
+var model = {name}[{MOJO[dt]}]()
 var dense_fit = model.fit_transform_table(X)
 var dense_test = model.transform_table(test)
 var named_fit = model.fit_transform_table(named)
@@ -262,25 +264,41 @@ emit("named_fit", named_fit.values())
 emit("named_test", named_result.values())
 emit_names("dense_names", dense_test.schema().names)
 emit_names("named_names", named_result.schema().names)
+
+try:
+    _ = model.transform_table(ColumnTable(test, ["height", "mass"]))
+except error:
+    emit_error("reordered", error)
+
+var mixed = ColumnTable(X, ["mass", "height"])
+mixed.add_strings("label", ["a", "b", "c", "d"])
+try:
+    _ = model.fit_transform_table(mixed)
+except error:
+    emit_error("mixed", error)
+emit_names("names_after_failed_fit", model.get_feature_names_out())
 ''')
-    ref = P.StandardScaler()
-    if pd is not None:
-        ref.set_output(transform='pandas')
-        dense_fit = ref.fit_transform(X)
-        dense_test = ref.transform(test)
-        named_fit = ref.fit_transform(pd.DataFrame(X, columns=names))
-        named_test = ref.transform(pd.DataFrame(test, columns=names))
-        dense_names, named_names = list(dense_test.columns), list(named_test.columns)
-    else:
-        dense_fit = named_fit = ref.fit_transform(X)
-        dense_test = named_test = ref.transform(test)
-        dense_names = list(ref.get_feature_names_out())
-        named_names = list(ref.get_feature_names_out(names))
-    for key, scaled in [('dense_fit', dense_fit), ('dense_test', dense_test),
-                        ('named_fit', named_fit), ('named_test', named_test)]:
-        expect(tag, key, np.asarray(scaled), dtype=dt)
-    expect(tag, 'dense_names', dense_names, 'names')
-    expect(tag, 'named_names', named_names, 'names')
+        ref = scaler()
+        if pd is not None:
+            ref.set_output(transform='pandas')
+            dense_fit = ref.fit_transform(X)
+            dense_test = ref.transform(test)
+            named_fit = ref.fit_transform(pd.DataFrame(X, columns=names))
+            named_test = ref.transform(pd.DataFrame(test, columns=names))
+            dense_names, named_names = list(dense_test.columns), list(named_test.columns)
+        else:
+            dense_fit = named_fit = ref.fit_transform(X)
+            dense_test = named_test = ref.transform(test)
+            dense_names = list(ref.get_feature_names_out())
+            named_names = list(ref.get_feature_names_out(names))
+        for key, scaled in [('dense_fit', dense_fit), ('dense_test', dense_test),
+                            ('named_fit', named_fit), ('named_test', named_test)]:
+            expect(tag, key, np.asarray(scaled), dtype=dt)
+        expect(tag, 'dense_names', dense_names, 'names')
+        expect(tag, 'named_names', named_names, 'names')
+        expect(tag, 'names_after_failed_fit', named_names, 'names')
+        expect(tag, 'reordered', 'feature names must match', 'error')
+        expect(tag, 'mixed', 'mixed ColumnTable', 'error')
 
 # Resolve independently named weights at the parent boundary, then fit a clone.
 for dt in (np.float32, np.float64):
@@ -403,6 +421,8 @@ for case, name, value, kind, dtype in checks:
         d.equal(label, got.get(name), int(value))
     elif kind == 'names':
         d.equal(label, got.get(name), value)
+    elif kind == 'error':
+        d.raises(label, got.get(name), value)
     elif kind == 'exact':
         d.close(label, got.get(name, 'missing'), value, dtype=dtype, rtol=0, atol=0)
     else:

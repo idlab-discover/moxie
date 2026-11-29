@@ -196,15 +196,17 @@ def test_standard_scaler_copy_requests[dtype: DType]() raises:
     assert_true(model.get_inverse_transform_request().route(metadata).value())
 
 
+def fit_table[P: LabeledTransformer](
+    mut model: P, X: P.Input, y: Optional[P.Target],
+) raises -> P.LabeledOutput:
+    return model.fit_transform_table(X, y)
+
+
+def transform_table[P: LabeledTransformer](model: P, X: P.Input) raises -> P.LabeledOutput:
+    return model.transform_table(X)
+
+
 def test_standard_scaler_labeled_output[dtype: DType]() raises:
-    def fit_table[P: LabeledTransformer](
-        mut model: P, X: P.Input, y: Optional[P.Target],
-    ) raises -> P.LabeledOutput:
-        return model.fit_transform_table(X, y)
-
-    def transform_table[P: LabeledTransformer](model: P, X: P.Input) raises -> P.LabeledOutput:
-        return model.transform_table(X)
-
     var model = StandardScaler[dtype]()
     var X = zeros[dtype](Shape(3, 2))
     X.unsafe_set(4, Scalar[dtype](6.0))
@@ -246,6 +248,45 @@ def test_standard_scaler_labeled_output[dtype: DType]() raises:
     with assert_raises(contains="NotFittedError"):
         _ = transform_table(cloned, X)
     assert_equal(fit_table(model, X, None).schema().names[0], "x0")
+
+
+def test_other_scaler_labeled_output[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(3, 2))
+    X.unsafe_set(5, Scalar[dtype](6))
+    var minmax = MinMaxScaler[dtype]((-1.0, 1.0), clip=True)
+    var maxabs = MaxAbsScaler[dtype](clip=True)
+    var robust = RobustScaler[dtype](with_scaling=False)
+    assert_equal(fit_table(minmax, X, None).schema().names, ["x0", "x1"])
+    assert_equal(fit_table(maxabs, X, None).schema().names, ["x0", "x1"])
+    assert_equal(fit_table(robust, X, None).schema().names, ["x0", "x1"])
+
+    var named = ColumnTable(X, ["mass", "height"])
+    _ = minmax.fit(named)
+    _ = maxabs.fit(named)
+    _ = robust.fit(named)
+    assert_equal(transform_table(minmax, X).schema().names, ["mass", "height"])
+    assert_equal(transform_table(maxabs, X).schema().names, ["mass", "height"])
+    assert_equal(transform_table(robust, X).schema().names, ["mass", "height"])
+
+    X.unsafe_set(5, Scalar[dtype](12))
+    var minmax_out = transform_table(minmax, X)
+    var maxabs_out = transform_table(maxabs, X)
+    var robust_out = transform_table(robust, X)
+    X.unsafe_set(5, Scalar[dtype](24))
+    assert_equal(minmax_out.values().item(2, 1), Scalar[dtype](1))
+    assert_equal(maxabs_out.values().item(2, 1), Scalar[dtype](1))
+    assert_equal(robust_out.values().item(2, 1), Scalar[dtype](12))
+
+    with assert_raises(contains="NotFittedError"):
+        _ = clone(minmax).transform_table(named)
+    with assert_raises(contains="NotFittedError"):
+        _ = clone(maxabs).transform_table(named)
+    with assert_raises(contains="NotFittedError"):
+        _ = clone(robust).transform_table(named)
+
+    assert_equal(fit_table(minmax, X, None).schema().names, ["x0", "x1"])
+    assert_equal(fit_table(maxabs, X, None).schema().names, ["x0", "x1"])
+    assert_equal(fit_table(robust, X, None).schema().names, ["x0", "x1"])
 
 
 def test_minmax_and_maxabs() raises:
@@ -327,6 +368,8 @@ def main() raises:
     test_standard_scaler_copy_requests[DType.float64]()
     test_standard_scaler_labeled_output[DType.float32]()
     test_standard_scaler_labeled_output[DType.float64]()
+    test_other_scaler_labeled_output[DType.float32]()
+    test_other_scaler_labeled_output[DType.float64]()
     test_minmax_and_maxabs()
     test_robust_scaler()
     test_functions()

@@ -157,6 +157,13 @@ def _robust_affine[d: DType](
         divisor.unsafe_set(j, s)
 
 
+def _check_table_names[dtype: DType](
+    X: ColumnTable[dtype], fitted_names: Optional[List[String]],
+) raises:
+    if fitted_names and X.schema().names != fitted_names.value():
+        raise Error("ValueError: feature names must match feature_names_in_ in order")
+
+
 # ---------------------------------------------------------------------------
 # StandardScaler
 
@@ -589,8 +596,7 @@ struct StandardScaler[dtype: DType = DType.float64](
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         """Check fitted feature names before scaling a dense numeric table."""
         check_fitted(self.__sklearn_is_fitted__(), "StandardScaler")
-        if self.feature_names_in_ and X.schema().names != self.feature_names_in_.value():
-            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        _check_table_names(X, self.feature_names_in_)
         return self.transform_table(X.values())
 
     def fit_transform_table(
@@ -644,12 +650,15 @@ struct MinMaxScalerParams(Copyable, Movable):
     var clip: Bool
 
 
-struct MinMaxScaler[dtype: DType = DType.float64](InvertiblePreprocessor, OnlinePreprocessor, NativeFeatureNamesOut, Copyable, InputFeatureCount):
+struct MinMaxScaler[dtype: DType = DType.float64](
+    InvertiblePreprocessor, OnlinePreprocessor, NativeFeatureNamesOut, Copyable, InputFeatureCount, LabeledTransformer,
+):
     """Scale each feature to `feature_range`; learned values keep X's dtype."""
     comptime Params = MinMaxScalerParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     var feature_range: Tuple[Float64, Float64]
     var copy_input: Bool
     var clip: Bool
@@ -779,6 +788,13 @@ struct MinMaxScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Online
         self.feature_names_in_ = feature_names.copy()
         return self
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
     def partial_fit[
         origin: MutOrigin,
         x_origin: ImmOrigin,
@@ -804,6 +820,28 @@ struct MinMaxScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Online
         self._check(X, True)
         var bounds = (Scalar[Self.dtype](self.feature_range[0]), Scalar[Self.dtype](self.feature_range[1]))
         return engine.transform(X, self.min_, self.scale_, operation=2 if self.clip else 1, lower=bounds[0], upper=bounds[1])
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return scaled values with the fitted or generated feature names."""
+        return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        """Check fitted feature names before scaling a dense numeric table."""
+        check_fitted(self.__sklearn_is_fitted__(), "MinMaxScaler")
+        _check_table_names(X, self.feature_names_in_)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
 
     def transform_inplace(self, mut X: Self.Input) raises:
         self._check(X, True)
@@ -841,12 +879,15 @@ struct MaxAbsScalerParams(Copyable, Movable):
     var clip: Bool
 
 
-struct MaxAbsScaler[dtype: DType = DType.float64](InvertiblePreprocessor, OnlinePreprocessor, NativeFeatureNamesOut, Copyable, InputFeatureCount):
+struct MaxAbsScaler[dtype: DType = DType.float64](
+    InvertiblePreprocessor, OnlinePreprocessor, NativeFeatureNamesOut, Copyable, InputFeatureCount, LabeledTransformer,
+):
     """Scale each feature by its maximum absolute value; learned values keep X's dtype."""
     comptime Params = MaxAbsScalerParams
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     var copy_input: Bool
     var clip: Bool
     var scale_: NDArray[Self.dtype]
@@ -952,6 +993,13 @@ struct MaxAbsScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Online
         self.feature_names_in_ = feature_names.copy()
         return self
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
     def partial_fit[
         origin: MutOrigin,
         x_origin: ImmOrigin,
@@ -978,6 +1026,28 @@ struct MaxAbsScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Online
         if self.clip:
             engine.transform_inplace(result, self._zero, self.scale_, operation=4, lower=-1, upper=1)
         return result^
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return scaled values with the fitted or generated feature names."""
+        return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        """Check fitted feature names before scaling a dense numeric table."""
+        check_fitted(self.__sklearn_is_fitted__(), "MaxAbsScaler")
+        _check_table_names(X, self.feature_names_in_)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
 
     def transform_inplace(self, mut X: Self.Input) raises:
         self._check(X)
@@ -1019,7 +1089,9 @@ struct RobustScalerParams(Copyable, Movable):
     var unit_variance: Bool
 
 
-struct RobustScaler[dtype: DType = DType.float64](InvertiblePreprocessor, NativeFeatureNamesOut, Copyable, InputFeatureCount):
+struct RobustScaler[dtype: DType = DType.float64](
+    InvertiblePreprocessor, NativeFeatureNamesOut, Copyable, InputFeatureCount, LabeledTransformer,
+):
     """Center on the median and scale by a quantile range (exact quantiles).
 
     `center_` keeps X's dtype; `scale_` is Float64, matching sklearn.
@@ -1029,6 +1101,7 @@ struct RobustScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Native
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     var with_centering: Bool
     var with_scaling: Bool
     var quantile_range: Tuple[Float64, Float64]
@@ -1154,6 +1227,13 @@ struct RobustScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Native
         self.feature_names_in_ = feature_names.copy()
         return self
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a dense numeric table and record its column names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
@@ -1166,6 +1246,28 @@ struct RobustScaler[dtype: DType = DType.float64](InvertiblePreprocessor, Native
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._check(X)
         return engine.transform(X, self._shift, self._divisor, operation=0)
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return scaled values with the fitted or generated feature names."""
+        return Self.LabeledOutput(self.transform(X), self.get_feature_names_out())
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        """Check fitted feature names before scaling a dense numeric table."""
+        check_fitted(self.__sklearn_is_fitted__(), "RobustScaler")
+        _check_table_names(X, self.feature_names_in_)
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
 
     def transform_inplace(self, mut X: Self.Input) raises:
         self._check(X)

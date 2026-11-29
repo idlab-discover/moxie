@@ -225,6 +225,27 @@ def scoring_contract[dtype: DType]() raises:
     with assert_raises(contains="sample_weight must contain a nonzero value"):
         _ = model.score(X, y, sample_weight=zeros[dtype](Shape(12)))
 
+    params.scoring = "positive_likelihood_ratio"
+    _ = model.set_params(params)
+    assert_almost_equal(model.score(X, y), 1.0)
+    with assert_raises(contains="TypeError: scorer 'positive_likelihood_ratio' does not accept sample_weight"):
+        _ = model.score(X, y, sample_weight=full[dtype](Shape(12), 1))
+    params.scoring = "neg_negative_likelihood_ratio"
+    _ = model.set_params(params)
+    assert_almost_equal(model.score(X, y), -1.0 / 7.0)
+
+    params.scoring = "rand_score"
+    _ = model.set_params(params)
+    assert_almost_equal(model.score(X, y), 5.0 / 6.0)
+    var previous_scores = model.scores_.copy()
+    with assert_raises(contains="TypeError: scorer 'rand_score' does not accept sample_weight"):
+        _ = model.fit(X, y, sample_weight=1.0)
+    assert_equal(model.C_, strength)
+    for i in range(previous_scores.size):
+        assert_equal(model.scores_.unsafe_get(i), previous_scores.unsafe_get(i))
+    with assert_raises(contains="TypeError: scorer 'rand_score' does not accept sample_weight"):
+        _ = model.score(X, y, sample_weight=full[dtype](Shape(12), 1))
+
     # Fit scores encoded binary labels, while score() uses the original
     # labels and the named scorer's positive label 1.
     var binary = clone(model)

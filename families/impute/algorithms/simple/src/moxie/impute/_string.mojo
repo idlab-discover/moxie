@@ -3,11 +3,12 @@ import numojo as nm
 from std.utils import Variant
 from moxie._categorical import CategoricalColumn, StringCategories, categorical_column
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut
-from moxie.base import UnsupervisedEstimator, TransformerMixin, FitTransformer
+from moxie.base import UnsupervisedEstimator, TransformerMixin, FitTransformer, LabeledTransformer
+from moxie.compose._table import ColumnTable
 from moxie.warnings import FitWarning
 from moxie.impute._base import Imputer
 from moxie.impute._plumbing import FeatureLayout
-from moxie.impute._indicator import MissingIndicator
+from moxie.impute._indicator import MissingIndicator, _indicator_table
 from moxie.impute._simple import _dropped_feature_warnings
 
 
@@ -447,11 +448,15 @@ struct StringIndicatorParams(Copyable, Movable):
         self.error_on_new = error_on_new
 
 
-struct StringMissingIndicator(UnsupervisedEstimator, TransformerMixin, FitTransformer, Copyable, Movable):
+struct StringMissingIndicator(
+    UnsupervisedEstimator, TransformerMixin, FitTransformer, FeatureNamesOut,
+    LabeledTransformer, Copyable, Movable,
+):
     comptime Params = StringIndicatorParams
     comptime Input = StringMatrix
     comptime Target = StringMatrix
     comptime Transformed = nm.NDArray[DType.bool]
+    comptime LabeledOutput = ColumnTable[DType.float64]
     var _params: Self.Params
     var _layout: FeatureLayout
     var features_: List[Int]
@@ -554,6 +559,15 @@ struct StringMissingIndicator(UnsupervisedEstimator, TransformerMixin, FitTransf
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return indicators with fitted or generated names."""
+        return _indicator_table(self.transform(X), self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        return _indicator_table(self.fit_transform(X, y), self.get_feature_names_out())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._layout.state.check_features(self.n_features_in_)

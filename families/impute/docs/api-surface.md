@@ -9,8 +9,9 @@ exports resolve to the concrete implementations in
 Mojo adaptations are documented in [the algorithm API](../algorithms/simple/docs/api.md).
 String imputation uses the family-local `StringMatrix` input. The mixed-output
 specialization can return both strings and integer zero alongside the Boolean
-indicators. Standalone string indicators return Boolean NDArrays. The family
-`Imputer` trait remains available.
+indicators. Standalone missing indicators return Boolean NDArrays and expose
+[labeled Boolean tables](../algorithms/simple/docs/api.md#labeled-missing-indicators).
+The family `Imputer` trait remains available.
 
 `KNNImputer` resolves to `algorithms/knn/src/moxie/impute/_knn.mojo`, using
 the integrated neighbors query engine. See its [API](../algorithms/knn/docs/api.md)

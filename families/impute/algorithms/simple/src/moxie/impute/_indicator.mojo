@@ -2,8 +2,9 @@
 import numojo as nm
 from std.utils import Variant
 from moxie._categorical import CategoricalColumn, CategoryDomain
+from moxie.compose._table import ColumnTable
 from moxie._feature_metadata import FeatureNamesOut
-from moxie.base import UnsupervisedEstimator, TransformerMixin, FitTransformer
+from moxie.base import UnsupervisedEstimator, TransformerMixin, FitTransformer, LabeledTransformer
 from moxie.impute._plumbing import MissingValue, missing_mask, FeatureLayout, validate_matrix
 
 
@@ -22,6 +23,23 @@ def _indicator_mask[dtype: DType](X: nm.NDArray[dtype], marker: MissingValue[dty
         return mask^
 
 
+def _indicator_table(
+    mask: nm.NDArray[DType.bool], names: List[String],
+) raises -> ColumnTable[DType.float64]:
+    """Attach names while preserving Boolean column storage."""
+    if len(names) != mask.shape[1]:
+        raise Error("ValueError: indicator names must match the mask width")
+    var rows = mask.shape[0]
+    var table = ColumnTable(nm.zeros[DType.float64](nm.Shape(rows, 0)), [])
+    for j in range(len(names)):
+        var column = mask.view_with_layout(
+            nm.Shape(rows), nm.NDArrayStrides(mask.strides[0]),
+            mask.offset + j * Int(mask.strides[1]),
+        )
+        table.add_numeric(names[j], column)
+    return table^
+
+
 struct IndicatorParams[dtype: DType](Copyable, Movable):
     var missing_values: MissingValue[Self.dtype]
     var features: String
@@ -35,11 +53,16 @@ struct IndicatorParams[dtype: DType](Copyable, Movable):
         self.error_on_new = error_on_new
 
 
-struct MissingIndicator[dtype: DType = DType.float64](UnsupervisedEstimator, TransformerMixin, FitTransformer, FeatureNamesOut, Copyable, Movable):
+struct MissingIndicator[dtype: DType = DType.float64](
+    UnsupervisedEstimator, TransformerMixin, FitTransformer, FeatureNamesOut,
+    LabeledTransformer, Copyable, Movable,
+):
     comptime Params = IndicatorParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = nm.NDArray[Self.dtype]
     comptime Transformed = nm.NDArray[DType.bool]
+    comptime LabeledOutput = ColumnTable[DType.float64]
+    comptime _floating = Self.dtype == DType.float32 or Self.dtype == DType.float64
     var _params: Self.Params
     var _layout: FeatureLayout
     var features_: List[Int]
@@ -136,6 +159,31 @@ struct MissingIndicator[dtype: DType = DType.float64](UnsupervisedEstimator, Tra
         _ = self.fit(X, y)
         return self.transform(X)
 
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return indicators with fitted or generated names."""
+        return _indicator_table(self.transform(X), self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        return _indicator_table(self.fit_transform(X, y), self.get_feature_names_out())
+
+    def transform_table(
+        self, X: ColumnTable[Self.dtype],
+    ) raises -> Self.LabeledOutput where Self._floating:
+        var input_names: Optional[List[String]] = None
+        if self.feature_names_in_:
+            input_names = X.schema().names.copy()
+        var names = self.get_feature_names_out(input_names)
+        return _indicator_table(self.transform(X.values()), names)
+
+    def fit_transform_table(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput where Self._floating:
+        ref values = X.values()
+        self.fit_named(values, X.schema().names, y)
+        return self.transform_table(values)
+
     def _categorical_mask[Domain: CategoryDomain](
         self, X: List[CategoricalColumn[Domain]],
     ) raises -> Self.Transformed:
@@ -180,6 +228,16 @@ struct MissingIndicator[dtype: DType = DType.float64](UnsupervisedEstimator, Tra
         var mask = self._categorical_mask(X)
         self.fit_mask(mask)
         return self._layout.indicator(mask)
+
+    def transform_table[Domain: CategoryDomain](
+        self, X: List[CategoricalColumn[Domain]],
+    ) raises -> Self.LabeledOutput:
+        return _indicator_table(self.transform(X), self.get_feature_names_out())
+
+    def fit_transform_table[Domain: CategoryDomain](
+        mut self, X: List[CategoricalColumn[Domain]],
+    ) raises -> Self.LabeledOutput:
+        return _indicator_table(self.fit_transform(X), self.get_feature_names_out())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         self._layout.state.check_features(self.n_features_in_)

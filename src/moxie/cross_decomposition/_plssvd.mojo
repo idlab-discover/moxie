@@ -307,6 +307,15 @@ struct PLSSVD[dtype: DType = DType.float64](
         return _selected_output(self, self._table_output, self.transform(X, y))
 
     def fit_transform_output(
+        mut self, X: ColumnTable[Self.dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit named features and return only the selected X projection."""
+        if not y:
+            raise Error("ValueError: " + Self.name() + ".fit_transform_output requires y")
+        var values = self._fit_named(X, y.value())
+        return self.transform_output(values)
+
+    def fit_transform_output(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target,
     ) raises -> Self.PairedTransformOutput:
         var scores = self.fit_transform(X, y)

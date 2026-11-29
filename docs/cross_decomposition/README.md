@@ -52,8 +52,9 @@ All four retain feature names from [named dense inputs](#named-dense-inputs).
 Supervised Pipeline and FrozenEstimator can route prediction copy requests.
 Direct calls and supervised Pipelines ending in PLSRegression, PLSCanonical,
 or CCA can [select a native projection container at runtime](#runtime-output-selection).
-Automatic final-transform copy routing in Pipeline and pandas output require
-shared support.
+Pipeline routes terminal transform copy requests for `transform` when the
+prefix supplies the mutable intermediate. Routing that terminal request
+through `transform_output` and selecting pandas output require shared support.
 The native estimators accept dense inputs and use
 the native model container for persistence.
 
@@ -274,10 +275,11 @@ var training = pipe.set_output(transform="table").fit_transform_output(X, y)
 var validation = pipe.transform_output(X_validation)
 ```
 
-For a direct X-only training projection with array input, pass
-`Optional(y.copy())` to `fit_transform_output`. This overload implements
-`ConfigurableTransformOutput` on all four estimators and requires a target.
-Passing `y` directly to the estimator selects the paired overload.
+For a direct X-only training projection, pass `Optional(y.copy())` to
+`fit_transform_output` with either an array or a named `ColumnTable`. A target
+is required. The array overload implements `ConfigurableTransformOutput` on all
+four estimators. The named overload also records `feature_names_in_` for later
+inference. Passing `y` directly to the estimator selects the paired overload.
 Use `transform` and `fit_transform` for statically typed dense results,
 or `transform_table` and `fit_transform_table` for statically typed
 labeled results. This native API accepts `"default"` and `"table"`.
@@ -350,6 +352,14 @@ fit-transform results and post-fit inputs with both copy settings.
 ```sh
 mojo build -O3 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/serialization.mojo -o builds/cross_decomposition_serialization
 python tests/cross_decomposition/named_input_parity.py builds/cross_decomposition_serialization
+```
+
+The named X-only training check compares component names and scores against the
+pinned estimators. It also checks both native output modes and missing targets.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_output.mojo -o builds/cross_decomposition_named_output
+python tests/cross_decomposition/named_output_parity.py builds/cross_decomposition_named_output
 ```
 
 The parity suites cover 133 PLS/CCA and 93 PLSSVD cases against scikit-learn

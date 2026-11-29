@@ -122,6 +122,22 @@ During fit, Moxie raises for nonfinite fold scores to keep candidate
 selection defined. Public multiclass `score` requires the full set of
 classes so the metric can infer the probability column order.
 
+`"average_precision"` uses binary decision margins and macro averaging of
+classwise precision-recall areas for multiclass decision matrices. Binary
+folds treat the second sorted class as positive, including when the validation
+fold contains a single class. Public binary `score` uses original label 1
+and reverses the decision margin when that label is the first sorted class.
+Multiclass average precision requires every fitted class in the scored
+targets to infer the decision columns. The native ranking metric requires
+at least one nonzero weight.
+
+`"top_k_accuracy"` uses the two highest decision values, with ties favoring
+the higher class index. Validation uses the fitted class order, so test
+folds can omit classes. Public `score` infers the order from the targets
+and requires every class to be represented. For binary fits, top-two
+accuracy is always 1 with a nonzero weight total and emits an
+`UndefinedMetricWarning` on stderr. Both ranking scorers accept sample weights.
+
 The default `refit=True` selects the first
 maximum of summed fold scores. Warm-start solvers average that candidate's
 parameters across folds to initialize the full-data refit. Ties follow the
@@ -205,9 +221,13 @@ class. Precision, recall, F1, and Jaccard cases cover label 1, arbitrary
 integer labels, all supported averages, and weighted folds missing fitted
 classes. The binary qualified oracle drops the duplicate `pos_label`
 keyword after checking the pinned failure. Nonbinary averages ignore the
-positive label. Probability-loss cases cover binary and multiclass targets,
-effective fit weights, weighted public scores, refit and fold averaging, and
-validation folds that omit fitted classes. Score comparisons use absolute
+positive label. Average precision and top-two accuracy compare decision-margin
+scores in both dtypes, with weighted folds and public scores. The cases
+exercise binary label 1 in both class positions, single-class binary
+validation, and missing multiclass fold labels. Probability-loss cases cover
+binary and multiclass targets, effective fit weights, weighted public scores,
+refit and fold averaging, and validation folds that omit fitted classes.
+Score comparisons use absolute
 tolerances of 3e-7 for Float32 and 3e-12 for Float64. Probability-loss
 comparisons use 2e-6 for Float32 and 2e-8 for Float64 to account for differences
 in probabilities and loss accumulation. The Float32 scorer fixtures use

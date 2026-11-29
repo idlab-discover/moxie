@@ -340,6 +340,37 @@ def main():
                 str(named_search.best_index_), named_search.predict(x), refit_score,
                 named_refit_score)
 
+    def model_selection_selected_output():
+        x = np.arange(10, dtype=dtype)
+        y = np.asarray([0, 2, 1, 4, 3, 6, 5, 8, 7, 9], dtype=dtype)
+        query = np.asarray([10, 2.5, -1, 1], dtype=dtype)
+        transform = reference_output._wrap_method_output(
+            reference.IsotonicRegression.transform.__wrapped__, "transform"
+        )
+        for output in ("default", "pandas"):
+            model = reference.IsotonicRegression(out_of_bounds="clip")
+            reference_output._SetOutputMixin.set_output(model, transform=output)
+            space = {"y_max": [4.0]}
+            searches = (
+                GridSearchCV(model, space, error_score="raise"),
+                search_module.RandomizedSearchCV(
+                    model, space, n_iter=1, random_state=7, error_score="raise"
+                ),
+            )
+            for name, search in zip(("grid", "random"), searches, strict=True):
+                search.fit(x[:, None], y)
+                with patch.object(reference.IsotonicRegression, "transform", transform):
+                    result = search.transform(query)
+                column = "-"
+                if output == "pandas":
+                    column, = result.columns
+                    assert result.shape == (len(query), 1)
+                    np.testing.assert_array_equal(result.index, np.arange(len(query)))
+                    result = result[column].to_numpy()
+                assert result.shape == query.shape and result.dtype == dtype
+                np.testing.assert_array_equal(result, search.predict(query))
+                add("search_selected_output", x, y, query, name, column, result)
+
     def model_selection_predictions():
         x = np.asarray([9, 1, 2, 7, 4, 5, 6, 3, 8, 0], dtype=dtype)
         y = np.asarray([9, 2, 1, 8, 3, 6, 5, 4, 7, 0], dtype=dtype)
@@ -767,6 +798,7 @@ def main():
     model_selection_named_scorers()
     model_selection_multimetric()
     model_selection_predictions()
+    model_selection_selected_output()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for i in range(240):
@@ -846,6 +878,7 @@ def main():
     model_selection_named_scorers()
     model_selection_multimetric()
     model_selection_predictions()
+    model_selection_selected_output()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for i in range(150):

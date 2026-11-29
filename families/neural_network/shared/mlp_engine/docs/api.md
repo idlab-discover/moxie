@@ -45,12 +45,13 @@ Forward and backward matrix products use NuMojo rank-two `@`, including its
 vectorized CPU path. Numax's runtime-shape `numax.linalg.matmul` consumes
 `TensorLike` and returns `Dynamic` storage. The engine uses NuMojo directly
 to avoid converting these borrowed arrays to a second storage type at each layer.
-NuMojo can materialize transposes and strided operands. Single-output Float64
-bias gradients use the same contiguous reduction as the binary loss. Other
-bias reductions use `moxie._dense.sum_axis2d`. Training reduces sample weights
-in the weight dtype with NumPy's contiguous pairwise order. It compacts
-non-unit-stride weight views for this reduction. A zero or nonfinite total
-in the weight dtype raises a Mojo `Error` with a `ValueError` prefix.
+NuMojo can materialize transposes and strided operands. Single-output bias
+gradients use the same contiguous pairwise reduction as the binary loss in
+both dtypes. Summation and division use the working dtype. Other bias
+reductions use `moxie._dense.sum_axis2d`, which widens Float32 accumulation.
+Training reduces sample weights in the weight dtype with NumPy's contiguous
+pairwise order and compacts non-unit-stride weight views. A zero or nonfinite
+total in the weight dtype raises a Mojo `Error` with a `ValueError` prefix.
 Regularization accumulates squared coefficients by layer, sums the layer
 totals in forward order, and adds the scaled penalty to the data loss in the
 working dtype. Each layer uses a scalar accumulation in logical row-major

@@ -296,9 +296,9 @@ def dump_regression_loss_reductions[dtype: DType](losses: List[String]) raises:
             dump_weighted_loss(prediction, y, weights, Float64(weight_sum), loss, delta)
 
 
-def dump_bias_gradients() raises:
-    comptime dtype = DType.float64
-    var residuals: List[Float64] = [9007199254740992.0, 1, -9007199254740992.0, 1]
+def dump_bias_gradients[dtype: DType]() raises:
+    comptime large = 16777216 if dtype == DType.float32 else 9007199254740992
+    var residuals: List[Scalar[dtype]] = [Scalar[dtype](large), 1, Scalar[dtype](-large), 1]
     var sizes: List[Int] = [7, 8, 127, 128, 129, 173]
     for rows in sizes:
         var X = zeros[dtype](Shape(rows, 1))
@@ -306,7 +306,7 @@ def dump_bias_gradients() raises:
         var y = zeros[dtype](Shape(rows, 1))
         var params = allocate[dtype](LayerLayout([1, 1]))
         for i in range(rows):
-            weights.unsafe_set(i, Float64(1 + i % 2))
+            weights.unsafe_set(i, Scalar[dtype](1 + i % 2))
             y.unsafe_set(i, -residuals[i % 4])
         var result = loss_gradient(X, y, params, "identity", "identity", "squared_error")
         var weighted = loss_gradient(
@@ -383,7 +383,8 @@ def main() raises:
     dump_cross_entropy_edges[DType.float64]()
     dump_binary_loss_reductions[DType.float32]()
     dump_binary_loss_reductions[DType.float64]()
-    dump_bias_gradients()
+    dump_bias_gradients[DType.float64]()
+    dump_bias_gradients[DType.float32]()
     dump_regression_loss_reductions[DType.float64](["squared_error", "poisson"])
     dump_regression_loss_reductions[DType.float32](["squared_error", "poisson"])
     var groupings: List[Bool] = [False, True]

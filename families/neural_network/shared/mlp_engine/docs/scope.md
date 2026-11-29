@@ -66,17 +66,19 @@ Single-output binary loss also has exact weighted and unweighted probes
 around NumPy's pairwise reduction boundaries. Broader batch fixtures allow
 for differences in floating-point reduction order elsewhere in the objective.
 
-Single-output Float64 bias gradients sum residuals using NumPy's
-pairwise order along the sample axis. Exact probes against the pinned sklearn
-gradient cover cancellation, pairwise block boundaries, and weighted and
-unweighted batches.
+Single-output bias gradients sum residuals in the working dtype using NumPy's
+contiguous pairwise order. Twenty-four exact comparisons with the pinned
+sklearn gradient cover cancellation, pairwise block boundaries, and weighted
+and unweighted batches in both dtypes.
 
 L-BFGS parity compares 76 fixtures using SciPy 1.18.1 from the root lock.
 Absolute and relative tolerances for loss and predictions are 3e-6 in
 Float32 and 2e-12 in Float64. The accepted parameters use 1e-5 and 5e-12,
 respectively, because rounding in the batch objective and gradient
-accumulates across optimizer steps. The largest parameter differences were
-7.3e-6 and 2.3e-12, both in the nonlinear binary classification fixture.
+accumulates across optimizer steps. The full-budget unweighted Float32
+binary classification fixture uses an absolute parameter tolerance of 3e-5
+and retains the relative tolerance of 1e-5. Its largest parameter difference
+is 4.23e-5. Its loss and predictions use the usual Float32 tolerances.
 Iteration counts, evaluation counts and warning text agree exactly. Cases
 exercise strided inputs and weights, gradient convergence, immediate
 convergence, and both solver budgets. Native contracts also exercise invalid

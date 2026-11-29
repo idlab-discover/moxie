@@ -68,6 +68,39 @@ with a response callback that calls `decision_function`. Pass the scorer's
 metadata through as `sample_weight` and set `greater_is_better=False` to
 rank lower losses higher.
 
+## Cohen's kappa
+
+`cohen_kappa_score(y1, y2, labels=None, weights=None, sample_weight=None,
+replace_undefined_by=NaN)` returns chance-adjusted agreement as a `Float64`.
+Use the matching single-label representations and Float64 weight vector
+described above. Pass a typed `List` to select labels explicitly. At least one
+selected label must occur in `y1`. Only samples with both labels in the
+selection contribute to the score.
+
+By default every disagreement has the same penalty. Set `weights="linear"`
+or `weights="quadratic"` to penalize disagreements by the distance or squared
+distance between class positions. Positions follow the supplied label order
+or the sorted union of both targets. Zero retained weight or zero expected
+disagreement emits an `UndefinedMetricWarning:` on stderr and returns
+`replace_undefined_by`, which accepts NaN or a value in `[-1, 1]`.
+
+To score held-out classifier predictions, pass a callback like this one to
+`make_scorer[Estimator]`, with `Labels` matching the estimator's targets.
+
+```mojo
+def weighted_kappa(
+    y: Labels, predicted: Labels, weights: Optional[NDArray[DType.float64]]
+) raises -> Float64:
+    return cohen_kappa_score(y, predicted, weights="quadratic", sample_weight=weights)
+```
+
+Kappa reuses the confusion module's label encoding, sample-weight validation
+and observed-cell counts. The expected disagreement traverses the class
+marginals in quadratic time with linear marginal storage. Numax
+`linalg.blas.outer` and `linalg.array.blas.outer` require static dimensions
+and output entire matrices. The Float64 reduction avoids allocating an
+outer product and a penalty matrix.
+
 ## Confusion matrices and balanced accuracy
 
 `confusion_matrix` puts true labels on rows and predicted labels on columns.
@@ -412,6 +445,17 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps tests/metrics/likelihood_ra
 The likelihood-ratio probe compares both ratios, invalid inputs and warning
 categories. Its weighted cases cover signed and strided weights. It uses the
 same confusion accumulation as `confusion_matrix`, with a two-by-two result.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/metrics/cohen_kappa.mojo -o builds/metrics/cohen_kappa
+"$SKLEARN_PYTHON" tests/metrics/cohen_kappa_parity.py builds/metrics/cohen_kappa
+```
+
+The kappa probe checks label order, nominal and ordinal penalties, signed and
+strided weights, undefined cases, and input validation. It uses a Float64
+absolute tolerance of `1e-14` for reduction-order differences and compares
+warning categories. The scorer factory probe also checks direct scoring and
+three cross-validation folds with held-out weights.
 
 The implementation reuses `moxie._labels.type_of_target` for numeric target
 validation. Numax `not_equal` produces a separate mask on its row-major

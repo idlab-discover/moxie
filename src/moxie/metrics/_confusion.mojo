@@ -202,8 +202,11 @@ def _observed_cells(
     for _ in range(pairs.classes):
         cells.append(Dict[Int, Float64]())
     for row in range(len(pairs.truth)):
-        ref counts = cells[pairs.truth[row]]
+        var actual = pairs.truth[row]
         var predicted = pairs.prediction[row]
+        if actual < 0 or predicted < 0:
+            continue
+        ref counts = cells[actual]
         var weight: Float64 = 1
         if sample_weight:
             weight = sample_weight.value()[Item(row)]
@@ -241,6 +244,123 @@ def _sorted_columns(counts: Dict[Int, Float64]) -> List[Int]:
         columns.append(column)
     sort(Span(columns))
     return columns^
+
+
+def _kappa_penalty(
+    actual: Int, predicted: Int, ordinal: Bool, quadratic: Bool
+) -> Float64:
+    if not ordinal:
+        return 0 if actual == predicted else 1
+    var distance = Float64(abs(actual - predicted))
+    return distance * distance if quadratic else distance
+
+
+def _cohen_kappa(
+    pairs: _LabelPairs,
+    weights: Optional[String],
+    sample_weight: _Weights,
+    replace_undefined_by: Float64,
+) raises -> Float64:
+    var ordinal = False
+    var quadratic = False
+    if weights:
+        ordinal = True
+        ref mode = weights.value()
+        quadratic = mode == "quadratic"
+        if mode != "linear" and not quadratic:
+            raise Error("ValueError: weights must be 'linear', 'quadratic', or None")
+    if not isnan(replace_undefined_by) and (
+        replace_undefined_by < -1 or replace_undefined_by > 1
+    ):
+        raise Error("ValueError: replace_undefined_by must be NaN or in [-1, 1]")
+
+    var cells = _observed_cells(pairs, sample_weight)
+    if pairs.classes == 1:
+        print(
+            "UserWarning: a single label was found in y_true and y_pred",
+            file=stderr,
+        )
+    var truth_totals = List[Float64](length=pairs.classes, fill=0)
+    var prediction_totals = List[Float64](length=pairs.classes, fill=0)
+    var observed: Float64 = 0
+    for actual in range(pairs.classes):
+        ref counts = cells[actual]
+        for predicted in _sorted_columns(counts):
+            var count = _finite_or_limit(counts.get(predicted, 0))
+            truth_totals[actual] += count
+            prediction_totals[predicted] += count
+            var penalty = _kappa_penalty(actual, predicted, ordinal, quadratic)
+            observed += penalty * count
+
+    var total: Float64 = 0
+    for count in prediction_totals:
+        total += count
+    if total == 0:
+        print(
+            "UndefinedMetricWarning: Cohen's kappa has zero total weight after label selection.",
+            file=stderr,
+        )
+        return replace_undefined_by
+
+    # Reduce the weighted outer product without allocating class-by-class arrays.
+    var expected: Float64 = 0
+    for predicted in range(pairs.classes):
+        for actual in range(pairs.classes):
+            var count = prediction_totals[predicted] * truth_totals[actual] / total
+            var penalty = _kappa_penalty(actual, predicted, ordinal, quadratic)
+            expected += penalty * count
+    if expected == 0:
+        print(
+            "UndefinedMetricWarning: Cohen's kappa has zero expected disagreement.",
+            file=stderr,
+        )
+        return replace_undefined_by
+    return 1 - observed / expected
+
+
+def cohen_kappa_score[dtype: DType](
+    y1: NDArray[dtype],
+    y2: NDArray[dtype],
+    *,
+    labels: Optional[List[Scalar[dtype]]] = None,
+    weights: Optional[String] = None,
+    sample_weight: _Weights = None,
+    replace_undefined_by: Float64 = nan[DType.float64](),
+) raises -> Float64:
+    """Compute chance-adjusted agreement between two single-label targets."""
+    return _cohen_kappa(
+        _label_pairs(y1, y2, labels), weights, sample_weight, replace_undefined_by,
+    )
+
+
+def cohen_kappa_score(
+    y1: StringTarget,
+    y2: StringTarget,
+    *,
+    labels: Optional[List[String]] = None,
+    weights: Optional[String] = None,
+    sample_weight: _Weights = None,
+    replace_undefined_by: Float64 = nan[DType.float64](),
+) raises -> Float64:
+    """Compute chance-adjusted agreement between two string targets."""
+    return _cohen_kappa(
+        _label_pairs(y1, y2, labels), weights, sample_weight, replace_undefined_by,
+    )
+
+
+def cohen_kappa_score[Label: _Label](
+    y1: List[Label],
+    y2: List[Label],
+    *,
+    labels: Optional[List[Label]] = None,
+    weights: Optional[String] = None,
+    sample_weight: _Weights = None,
+    replace_undefined_by: Float64 = nan[DType.float64](),
+) raises -> Float64:
+    """Compute chance-adjusted agreement between two Int or String lists."""
+    return _cohen_kappa(
+        _label_pairs(y1, y2, labels), weights, sample_weight, replace_undefined_by,
+    )
 
 
 def _matthews_correlation(

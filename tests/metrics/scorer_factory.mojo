@@ -5,6 +5,7 @@ from moxie.linear_model import LogisticRegression
 from moxie.metrics import (
     MetricScorer,
     check_scoring,
+    cohen_kappa_score,
     d2_log_loss_score,
     fbeta_score,
     hinge_loss,
@@ -30,6 +31,12 @@ def weighted_fbeta(
     y: Labels, predicted: Labels, weights: Weights
 ) raises -> Float64:
     return fbeta_score(y, predicted, beta=2, sample_weight=weights)
+
+
+def weighted_kappa(
+    y: Labels, predicted: Labels, weights: Weights
+) raises -> Float64:
+    return cohen_kappa_score(y, predicted, weights="quadratic", sample_weight=weights)
 
 
 def probabilities(estimator: Estimator, X: Dense) raises -> Dense:
@@ -120,6 +127,8 @@ def main() raises:
         folds.append(fold.take())
 
     cv_scores("cv_fbeta", model, X, y, weights, scorer, folds)
+    var kappa = make_scorer[Estimator](weighted_kappa)
+    cv_scores("cv_kappa", model, X, y, weights, kappa, folds)
     cv_scores("cv_hinge", model, X, y, weights, margin_loss, folds)
     cv_scores("cv_log_loss", model, X, y, weights, loss, folds)
     cv_scores(
@@ -138,6 +147,7 @@ def main() raises:
     with assert_raises(contains="unknown scorer"):
         _ = check_scoring(model, scoring="missing")
     _ = model.fit(X, y)
+    print("checked_kappa", kappa.score(model, X, y, weights.view()))
     print("checked_hinge", margin_loss.score(model, X, y, weights.view()))
     print("checked_custom", checked.score(model, X, y, weights.view()))
     print("checked_name", named.score(model, X, y, None))

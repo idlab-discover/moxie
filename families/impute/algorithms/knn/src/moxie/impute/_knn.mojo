@@ -2,6 +2,8 @@
 import numojo as nm
 from std.math import isnan, isfinite
 from moxie._feature_metadata import FeatureNamesOut
+from moxie.base import LabeledTransformer
+from moxie.compose._table import ColumnTable
 from moxie.impute._base import Imputer
 from moxie.impute._indicator import MissingIndicator
 from moxie.impute._plumbing import (
@@ -37,11 +39,16 @@ struct KNNParams[dtype: DType, M: DenseMetric & Deinitable, W: NeighborWeights &
     var weights_callback: Optional[Self.W]
 
 
-struct KNNImputer[dtype: DType = DType.float64, M: DenseMetric & Deinitable = Metric[dtype], W: NeighborWeights & Deinitable = BuiltinWeights](Imputer, FeatureNamesOut, Copyable, Movable):
+struct KNNImputer[
+    dtype: DType = DType.float64,
+    M: DenseMetric & Deinitable = Metric[dtype],
+    W: NeighborWeights & Deinitable = BuiltinWeights,
+](Imputer, FeatureNamesOut, LabeledTransformer, Copyable, Movable):
     comptime Params = KNNParams[Self.dtype, Self.M, Self.W]
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = nm.NDArray[Self.dtype]
     comptime Transformed = nm.NDArray[Self.dtype]
+    comptime LabeledOutput = ColumnTable[Self.dtype]
     var _params: Self.Params
     var _layout: FeatureLayout
     var _fit_X: Optional[Self.Input]
@@ -286,26 +293,78 @@ struct KNNImputer[dtype: DType = DType.float64, M: DenseMetric & Deinitable = Me
     ) raises -> Self.Transformed:
         return self.fit_transform(Self._promote_integer_input(X), y)
 
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Impute an array and label the retained features and indicators."""
+        return self._transform_table(X)
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        """Impute a dense table and check its names against any fitted names."""
+        var input_names: Optional[List[String]] = None
+        if self.feature_names_in_:
+            input_names = X.schema().names.copy()
+        return self._transform_table(X.values(), input_names)
+
+    def transform_table[int_dtype: DType](
+        self,
+        X: nm.NDArray[int_dtype],
+    ) raises -> Self.LabeledOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
+        return self.transform_table(Self._promote_integer_input(X))
+
+    def _transform_table(
+        self, X: Self.Input, input_features: Optional[List[String]] = None,
+    ) raises -> Self.LabeledOutput:
+        var names = self._output_feature_names(input_features, include_kept_empty=True)
+        return ColumnTable(self.transform(X), names)
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        """Fit an array and label the imputed training rows."""
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        """Fit a dense table and retain its feature names."""
+        ref values = X.values()
+        self.fit_named(values, X.schema().names, y)
+        return self.transform_table(values)
+
+    def fit_transform_table[int_dtype: DType](
+        mut self,
+        X: nm.NDArray[int_dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput where Self.dtype == DType.float64 and int_dtype.is_integral():
+        return self.fit_transform_table(Self._promote_integer_input(X), y)
+
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
+        # The pinned reference selects _valid_mask even with keep_empty_features.
+        return self._output_feature_names(input_features, include_kept_empty=False)
+
+    def _output_feature_names(
+        self, input_features: Optional[List[String]], *, include_kept_empty: Bool,
+    ) raises -> List[String]:
         self._layout.state.check_features(self.n_features_in_)
         var names = List[String]()
         if input_features:
-            if len(input_features.value()) != self.n_features_in_:
+            ref supplied = input_features.value()
+            if len(supplied) != self.n_features_in_:
                 raise Error("ValueError: input_features length mismatch")
-            names = input_features.value().copy()
-            if self.feature_names_in_:
-                if names != self.feature_names_in_.value(): raise Error("ValueError: input_features differ from fitted names")
+            if self.feature_names_in_ and supplied != self.feature_names_in_.value():
+                raise Error("ValueError: input_features differ from fitted names")
+            names = supplied.copy()
         elif self.feature_names_in_:
             names = self.feature_names_in_.value().copy()
         else:
-            for j in range(self.n_features_in_): names.append("x" + String(j))
+            for j in range(self.n_features_in_):
+                names.append("x" + String(j))
         var result = List[String]()
-        # The pinned reference selects _valid_mask even with keep_empty_features.
-        for j in range(self.n_features_in_):
-            var empty = False
-            for col in self._layout.empty_features:
-                if col == j: empty = True
-            if not empty: result.append(names[j])
+        var omit_empty = self._params.keep_empty_features and not include_kept_empty
+        for j in self._layout.retained_features:
+            if not omit_empty or j not in self._layout.empty_features:
+                result.append(names[j])
         if self._params.add_indicator:
-            for j in self._layout.indicator_features: result.append("missingindicator_" + names[j])
+            for j in self._layout.indicator_features:
+                result.append("missingindicator_" + names[j])
         return result^

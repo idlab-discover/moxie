@@ -55,6 +55,23 @@ Learned public attributes are `n_features_in_`, optional `feature_names_in_`,
 and optional `indicator_`. Training data and missing masks are owned snapshots.
 Unfitted operations and invalid configuration raise clear Mojo `Error`s.
 
+## Labeled output
+
+Use `fit_transform_table(X)` and `transform_table(X)` to return an owned
+`ColumnTable` with positional rows. These methods accept dense arrays or dense
+tables of the estimator's floating dtype. Integer arrays passed to
+`KNNImputer[DType.float64]` produce Float64 tables. Fitting from a table
+records its column names and replay with another table checks those names in
+order. Fitting from an array uses generated names `x0`, `x1`, and so on.
+Output names must be unique, including any appended `missingindicator_` names.
+Select the labeled result at the call site.
+
+With `keep_empty_features=True`, the table labels every retained zero-filled
+column in input order, then appends indicator columns. The pinned sklearn
+pandas output raises for this case because its feature-name list omits the
+retained empty columns. Native `get_feature_names_out()` preserves that
+reference list, so use the table's schema for its actual column names.
+
 ## Native callback interface
 
 Callbacks use the neighbors project's statically typed traits:

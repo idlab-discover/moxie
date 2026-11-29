@@ -5,13 +5,16 @@ from moxie._labels import StringTarget
 from moxie.feature_selection._univariate_scores import _class_codes
 import numojo as nm
 from max.algorithm import parallelize
-from std.math import sqrt, abs, max, min, floor, isfinite
+from std.math import sqrt, abs, max, min, floor, isfinite, fma
 from std.utils import Variant
 from std.memory import bitcast
 from std.sys import llvm_intrinsic, num_logical_cores
-from moxie._dense import sum_axis2d, row_squared_norms
 from moxie._random import RandomState, check_random_state
+from moxie.neighbors._contracts import DenseMetric, TopKResult
+from moxie.neighbors._distance import at
+from moxie.neighbors._query_engine import BruteForce
 from moxie.neighbors._unsupervised import NearestNeighbors
+from moxie.preprocessing._special_math import pairwise_sum_in
 from moxie.feature_selection._univariate_scores import _validate_x, _validate_y
 
 comptime DiscreteFeatures = Variant[String, Bool, List[Bool], List[Int]]
@@ -92,7 +95,61 @@ def _compute_mi_cc(x: nm.NDArray[DType.float64], y: nm.NDArray[DType.float64], k
     return max(Float64(0), h.unsafe_get(n) + h.unsafe_get(k) - total / Float64(n))
 
 
-def _compute_mi_cd(c: nm.NDArray[DType.float64], d: nm.NDArray[DType.float64], k: Int, h: nm.NDArray[DType.float64]) raises -> Float64:
+@fieldwise_init
+struct _RossBruteMetric(DenseMetric):
+    """One-dimensional squared distance in sklearn ArgKmin's operation order."""
+
+    comptime dtype = DType.float64
+
+    def validate_features(self, n_features: Int) raises:
+        if n_features != 1:
+            raise Error("ValueError: mixed mutual information requires one continuous column")
+
+    def distance(
+        self, x: nm.NDArray[Self.dtype], x_row: Int,
+        y: nm.NDArray[Self.dtype], y_row: Int,
+    ) raises -> Float64:
+        var a = at(x, x_row, 0)
+        var b = at(y, y_row, 0)
+        # Explicit zero addends round each product before the next operation,
+        # including when a consumer compiles with fast contraction.
+        var left_norm = fma(a, a, Float64(0))
+        var middle = fma(-2 * a, b, Float64(0))
+        var right_norm = fma(b, b, Float64(0))
+        return max(Float64(0), (left_norm + middle) + right_norm)
+
+
+def _ross_radii(
+    subset: nm.NDArray[DType.float64], k: Int, float32_column: Bool,
+) raises -> nm.NDArray[DType.float64]:
+    var radii = nm.zeros[DType.float64](nm.Shape(subset.shape[0]))
+    # sklearn switches its Euclidean self-query to the brute-force reduction
+    # at this boundary. Even one ULP of radius changes the marginal count.
+    var brute = k >= subset.shape[0] // 2
+    var nearest: TopKResult[DType.float64]
+    if brute:
+        var nn = BruteForce(_RossBruteMetric())
+        nn.fit(subset)
+        nearest = nn.kneighbors_self(k)
+    else:
+        var nn = NearestNeighbors[DType.float64](k, metric="euclidean")
+        _ = nn.fit(subset)
+        nearest = nn.kneighbors()
+    ref distances = nearest.distances.value()
+    for i in range(subset.shape[0]):
+        var radius = distances.unsafe_get(i * k + k - 1)
+        if brute:
+            # ArgKmin ranks in Float64 before converting each squared
+            # result through the input dtype's distance metric.
+            radius = Float64(sqrt(Float32(radius))) if float32_column else sqrt(radius)
+        radii.unsafe_set(i, _inside_radius(radius))
+    return radii^
+
+
+def _compute_mi_cd(
+    c: nm.NDArray[DType.float64], d: nm.NDArray[DType.float64], k: Int,
+    h: nm.NDArray[DType.float64], float32_column: Bool = False,
+) raises -> Float64:
     var n = c.shape[0]
     var counts = List[Int]()
     var radii = nm.zeros[DType.float64](nm.Shape(n))
@@ -121,11 +178,9 @@ def _compute_mi_cd(c: nm.NDArray[DType.float64], d: nm.NDArray[DType.float64], k
                 members.append(j)
                 visited[j] = True
         var local_k = min(k, counts[i] - 1)
-        var nn = NearestNeighbors[DType.float64](local_k, metric="chebyshev")
-        _ = nn.fit(subset)
-        var nearest = nn.kneighbors()
+        var local_radii = _ross_radii(subset, local_k, float32_column)
         for j in range(len(members)):
-            radii.unsafe_set(members[j], _inside_radius(nearest.distances.value().unsafe_get(j * local_k + local_k - 1)))
+            radii.unsafe_set(members[j], local_radii.unsafe_get(j))
     var valid = nm.zeros[DType.float64](nm.Shape(len(retained), 1))
     for i in range(len(retained)):
         valid.unsafe_set(i, c.unsafe_get(retained[i]))
@@ -159,37 +214,49 @@ def _compute_mi_dd(x: nm.NDArray[DType.float64], y: nm.NDArray[DType.float64]) r
 def _column_mi(
     work: nm.NDArray[DType.float64], target: nm.NDArray[DType.float64],
     h: nm.NDArray[DType.float64], j: Int, discrete_feature: Bool,
-    discrete_target: Bool, n_neighbors: Int,
+    discrete_target: Bool, n_neighbors: Int, float32_target: Bool,
 ) raises -> Float64:
     var feature = _column(work, j)
     if discrete_feature and discrete_target:
         return _compute_mi_dd(feature, target)
     if discrete_feature:
-        return _compute_mi_cd(target, feature, n_neighbors, h)
+        return _compute_mi_cd(target, feature, n_neighbors, h, float32_target)
     if discrete_target:
         return _compute_mi_cd(feature, target, n_neighbors, h)
     return _compute_mi_cc(feature, target, n_neighbors, h)
 
 
-def _scale[dt: DType](mut values: nm.NDArray[dt], scalar_scale: Bool = False) raises:
-    """Population standard deviation without centering the returned data."""
-    var sums = sum_axis2d(values, 0)
-    var means = nm.zeros[dt](nm.Shape(1, values.shape[1]))
-    for j in range(values.shape[1]):
-        means.unsafe_set(j, sums.unsafe_get(j) / SIMD[dt, 1](values.shape[0]))
-    var centered = values - means
-    var transposed = centered.T()
-    var squares = row_squared_norms(transposed)
+def _scale[dt: DType](
+    mut values: nm.NDArray[dt], scalar_scale: Bool = False,
+) raises -> nm.NDArray[dt]:
+    """Scale columns without centering, and return their mean magnitudes."""
+    var rows = values.shape[0]
+    var columns = values.shape[1]
+    var magnitudes = nm.zeros[dt](nm.Shape(columns))
+    var scratch = nm.zeros[dt](nm.Shape(rows))
     var eps = Float64(2.220446049250313e-16)
     comptime if dt == DType.float32:
         eps = 1.1920928955078125e-7
-    for j in range(values.shape[1]):
-        var scale = sqrt(squares.unsafe_get(j) / SIMD[dt, 1](values.shape[0]))
+    # The reference reduces contiguous feature columns and a contiguous
+    # target vector. Reuse one scratch column for all pairwise reductions.
+    for j in range(columns):
+        for i in range(rows):
+            scratch.unsafe_set(i, values.unsafe_get(i * columns + j))
+        var mean = SIMD[dt, 1](Float64(pairwise_sum_in(scratch, 0, rows)) / Float64(rows))
+        for i in range(rows):
+            var delta = scratch.unsafe_get(i) - mean
+            scratch.unsafe_set(i, delta * delta)
+        var variance = SIMD[dt, 1](Float64(pairwise_sum_in(scratch, 0, rows)) / Float64(rows))
+        var scale = sqrt(variance)
         if scale == 0 or (not scalar_scale and Float64(scale) < 10 * eps):
             scale = 1
-        for i in range(values.shape[0]):
-            var offset = i * values.shape[1] + j
-            values.unsafe_set(offset, values.unsafe_get(offset) / scale)
+        for i in range(rows):
+            var offset = i * columns + j
+            var value = values.unsafe_get(offset) / scale
+            values.unsafe_set(offset, value)
+            scratch.unsafe_set(i, abs(value))
+        magnitudes.unsafe_set(j, pairwise_sum_in(scratch, 0, rows) / SIMD[dt, 1](rows))
+    return magnitudes^
 
 
 def _estimate_mi[dt: DType, yt: DType](mut X: nm.NDArray[dt], y: nm.NDArray[yt], mut rng: RandomState, discrete_features: DiscreteFeatures, discrete_target: Bool, n_neighbors: Int, copy: Bool, n_jobs: Optional[Int]) raises -> nm.NDArray[DType.float64]:
@@ -226,14 +293,13 @@ def _estimate_mi[dt: DType, yt: DType](mut X: nm.NDArray[dt], y: nm.NDArray[yt],
         for i in range(n):
             for j in range(len(continuous)):
                 scaled.unsafe_set(i * len(continuous) + j, Float64(X.unsafe_get(i * Int(X.strides[0]) + continuous[j] * Int(X.strides[1]))))
-        _scale(scaled)
-        var magnitudes = nm.zeros[DType.float64](nm.Shape(n, len(continuous)))
-        for i in range(n * len(continuous)):
-            magnitudes.unsafe_set(i, abs(scaled.unsafe_get(i)))
-        var sums = sum_axis2d(magnitudes, 0)
+        var magnitudes = _scale(scaled)
         for i in range(n):
             for j in range(len(continuous)):
-                var noise = 1e-10 * max(Float64(1), sums.unsafe_get(j) / Float64(n)) * rng.standard_normal()
+                var noise = fma(
+                    1e-10 * max(Float64(1), magnitudes.unsafe_get(j)),
+                    rng.standard_normal(), Float64(0),
+                )
                 var value = scaled.unsafe_get(i * len(continuous) + j) + noise
                 if not isfinite(value):
                     raise Error("ValueError: nonfinite scaled feature")
@@ -242,20 +308,19 @@ def _estimate_mi[dt: DType, yt: DType](mut X: nm.NDArray[dt], y: nm.NDArray[yt],
                     if not copy:
                         X.unsafe_set(i * Int(X.strides[0]) + continuous[j] * Int(X.strides[1]), SIMD[dt, 1](value))
     if not discrete_target:
-        _scale(target, scalar_scale=True)
-        var magnitudes = nm.zeros[yt](nm.Shape(n, 1))
+        var magnitudes = _scale(target, scalar_scale=True)
+        var magnitude = max(Float64(1), Float64(magnitudes.unsafe_get(0)))
         for i in range(n):
-            magnitudes.unsafe_set(i, abs(target.unsafe_get(i)))
-        var sums = sum_axis2d(magnitudes, 0)
-        var magnitude = max(Float64(1), Float64(sums.unsafe_get(0) / SIMD[yt, 1](n)))
-        for i in range(n):
-            target.unsafe_set(i, SIMD[yt, 1](Float64(target.unsafe_get(i)) + 1e-10 * magnitude * rng.standard_normal()))
+            var noise = fma(1e-10 * magnitude, rng.standard_normal(), Float64(0))
+            target.unsafe_set(i, SIMD[yt, 1](Float64(target.unsafe_get(i)) + noise))
     var target64 = target.astype[DType.float64]()
     var h = _harmonics(n)
     var scores = nm.zeros[DType.float64](nm.Shape(p))
     if workers == 1:
         for j in range(p):
-            scores.unsafe_set(j, _column_mi(work, target64, h, j, mask[j], discrete_target, n_neighbors))
+            scores.unsafe_set(j, _column_mi(
+                work, target64, h, j, mask[j], discrete_target, n_neighbors, yt == DType.float32,
+            ))
         return scores^
 
     # Jitter and caller-buffer updates have finished. Workers read the prepared
@@ -267,7 +332,7 @@ def _estimate_mi[dt: DType, yt: DType](mut X: nm.NDArray[dt], y: nm.NDArray[yt],
     def score_column(j: Int) {work, target64, h, mask, discrete_target, n_neighbors, value_slots, error_slots}:
         try:
             value_slots[unsafe_offset=j] = _column_mi(
-                work, target64, h, j, mask[j], discrete_target, n_neighbors,
+                work, target64, h, j, mask[j], discrete_target, n_neighbors, yt == DType.float32,
             )
         except error:
             error_slots[unsafe_offset=j] = String(error)

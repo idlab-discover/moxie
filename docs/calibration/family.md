@@ -378,8 +378,29 @@ SVG using Mojo only. Display attributes are owned snapshots of the axes at
 the time of that plot; later changes to another display do not mutate an older
 figure. This ownership model replaces Matplotlib's shared mutable artists.
 `plot` requires finite, nonempty coordinate vectors, mutates in place and
-returns nothing. Matplotlib axes, arbitrary plot
-kwargs, interactive windows and other image formats are not supported.
+returns nothing.
+
+### Matplotlib rendering
+
+With Matplotlib installed in the Python environment used by Mojo, pass an
+existing native display to `plot_matplotlib`. It also accepts displays built
+by `from_predictions` or `from_estimator`.
+
+```mojo
+from std.python import Python
+from moxie.calibration_matplotlib import plot_matplotlib
+
+var plot = plot_matplotlib(display, plot_kwargs=Python.dict(lw=2.5))
+_ = plot_matplotlib(other_display, ax=plot.ax_, name="Second model")
+_ = plot.figure_.savefig("reliability.png")
+```
+
+Pass arbitrary Matplotlib line properties as a Python dictionary in
+`plot_kwargs`. Matplotlib resolves aliases such as `lw` and validates the
+values. The result holds the live `line_`, `ax_` and `figure_` Python handles.
+Omit `ax` to create a figure, or pass an Axes to overlay curves. The default
+reference line appears once per axes. The native display retains its own
+plot records.
 
 ## Fit metadata
 
@@ -664,8 +685,8 @@ limits.
 
 Remaining gaps include sparse estimators, a common typed label-domain
 contract, arbitrary fit metadata, fit metadata in other parent estimators,
-estimator tags, persistence for other base estimators and Matplotlib object
-interoperability. Temperature ensemble folds with missing training classes
+estimator tags, and persistence for other base estimators.
+Temperature ensemble folds with missing training classes
 are rejected explicitly.
 
 From the Moxie root run `pixi run build`, `pixi run test`, and `pixi run parity`.

@@ -344,6 +344,9 @@
         "moxie.calibration": {
           "file": "src/moxie/calibration.mojo"
         },
+        "moxie.calibration_matplotlib": {
+          "file": "src/moxie/calibration_matplotlib.mojo"
+        },
         "moxie.calibration_serialization": {
           "file": "src/moxie/calibration_serialization.mojo"
         },

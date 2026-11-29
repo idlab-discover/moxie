@@ -1,12 +1,15 @@
 """Compare weighted and named production OutputCode fits with pinned scikit-learn."""
 
 import argparse
+from ast import literal_eval
 import inspect
 from pathlib import Path
 import subprocess
 
 import numpy as np
-from sklearn import config_context, multiclass, naive_bayes, svm
+from sklearn import config_context, multiclass, naive_bayes, pipeline, svm
+from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import _data as preprocessing_data
 from sklearn.utils import _metadata_requests
 from sklearn.utils._metadata_requests import UnsetMetadataPassedError
 
@@ -157,15 +160,78 @@ def check_feature_names(binary, mode):
     print(f"PASS: 6 {mode} OutputCode/MultinomialNB checkpoints match pinned sklearn. Max probability error {error:.3g}.")
 
 
+def check_nested_fit(binary):
+    rows = np.arange(9)
+    X = np.column_stack(((rows % 3) * 2 + rows // 3, (rows * 5) % 7)).astype(float)
+    y = -7 + 5 * (rows % 3)
+    scale = 1 + rows % 4
+    train = rows + 1
+    outer = 9 - rows
+    component = pipeline.make_pipeline(
+        StandardScaler().set_fit_request(sample_weight="scale"),
+        naive_bayes.GaussianNB().set_fit_request(sample_weight="train"),
+    )
+    lines = iter(subprocess.check_output([binary], text=True).splitlines())
+    max_error = 0.0
+    constants = 0
+
+    def read():
+        return literal_eval(next(lines))
+
+    def compare(actual, expected):
+        nonlocal max_error
+        # Both implementations compute these Float64 statistics and probabilities.
+        np.testing.assert_allclose(actual, np.ravel(expected), rtol=1e-12, atol=1e-14)
+        max_error = max(max_error, float(np.max(np.abs(actual - np.ravel(expected)))))
+
+    def checkpoint(fitted, features):
+        nonlocal constants
+        np.testing.assert_array_equal(read(), fitted.classes_)
+        np.testing.assert_array_equal(read(), fitted.code_book_.ravel())
+        np.testing.assert_array_equal(read(), fitted.predict(features))
+        for child in fitted.estimators_:
+            if hasattr(child, "y_"):
+                np.testing.assert_array_equal(read(), child.y_)
+                constants += 1
+                continue
+            np.testing.assert_array_equal(read(), child.classes_)
+            compare(read(), child[0].mean_)
+            np.testing.assert_array_equal(read(), child[-1].class_count_)
+            compare(read(), child.predict_proba(features))
+
+    rng = np.random.RandomState(42)
+    model = multiclass.OutputCodeClassifier(component, random_state=rng)
+    np.testing.assert_raises(TypeError, model.fit, X, y, scale=scale, typo=train)
+    model.fit(X, y, scale=scale, train=train)
+    checkpoint(model, X)
+    invalid = multiclass.OutputCodeClassifier(component, random_state=rng)
+    np.testing.assert_raises(ValueError, invalid.fit, X, y, scale=scale, train=X)
+    assert read() == rng.uniform()
+
+    parent = pipeline.make_pipeline(
+        StandardScaler().set_fit_request(sample_weight="outer"),
+        multiclass.OutputCodeClassifier(component, random_state=42),
+    ).fit(X, y, scale=scale, train=train, outer=outer)
+    np.testing.assert_array_equal(read(), parent.predict(X))
+    compare(read(), parent[0].mean_)
+    checkpoint(parent[-1], parent[0].transform(X))
+    assert constants == 2
+    assert next(lines, None) is None
+    print(f"PASS: 2 nested OutputCode/GaussianNB fits match pinned sklearn. Max error {max_error:.3g}.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--feature-names", dest="mode", action="store_const", const="feature-names")
     group.add_argument("--serialized-feature-names", dest="mode", action="store_const", const="serialized-feature-names")
+    group.add_argument("--nested-fit", action="store_true")
     args = parser.parse_args()
     for module, path in (
         (multiclass, "sklearn/multiclass.py"),
+        (pipeline, "sklearn/pipeline.py"),
+        (preprocessing_data, "sklearn/preprocessing/_data.py"),
         (naive_bayes, "sklearn/naive_bayes.py"),
         (svm._classes, "sklearn/svm/_classes.py"),
         (_metadata_requests, "sklearn/utils/_metadata_requests.py"),
@@ -173,6 +239,9 @@ def main():
         source = subprocess.check_output(["git", "-C", str(REFERENCE), "show", f"{REVISION}:{path}"])
         assert Path(inspect.getfile(module)).read_bytes() == source, path
     with config_context(enable_metadata_routing=True):
+        if args.nested_fit:
+            check_nested_fit(args.binary.resolve())
+            return
         if args.mode:
             check_feature_names(args.binary.resolve(), args.mode)
             return

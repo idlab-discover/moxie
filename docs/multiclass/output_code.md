@@ -99,11 +99,10 @@ constructor configuration and returns an unfitted model.
 
 ## Batch fit metadata
 
-Components that implement `WeightedSupervisedEstimator` and
-`FitScoreMetadataRequestProvider` support `fit(X, y, metadata=...)`.
-Use a `Dict[String, E.SampleWeight]` with the component's native weight type.
-For example, `MultinomialNB` accepts `List[Float64]` weights, including through
-this wrapper.
+Use `fit(X, y, metadata=...)` with components that expose a fit-weight route.
+For a component implementing `WeightedSupervisedEstimator` and
+`FitScoreMetadataRequestProvider`, use a `Dict[String, E.SampleWeight]`.
+For example, `MultinomialNB` accepts `List[Float64]` weights.
 
 ```mojo
 from moxie.multiclass import OutputCodeClassifier
@@ -116,6 +115,13 @@ var metadata = Dict[String, List[Float64]]()
 metadata["training"] = weights.copy()
 _ = model.fit(X, y, metadata=metadata)
 ```
+
+A component implementing `FitWeightRouter`, such as a pipeline, can request
+multiple weight aliases with a common `FitMetadataWeight` type. For example,
+`StandardScaler` and `BinaryAdapter(GaussianNB())` can each receive a distinct
+Float64 array. OutputCode also implements `FitWeightRouter` for these
+components, so a parent pipeline can route weights to its own steps and to
+the steps inside each nonconstant code column.
 
 A `True` fit request consumes `"sample_weight"`. An alias consumes its own
 key. Passing `"sample_weight"` to an unset fit request raises

@@ -310,6 +310,18 @@ def main():
             "algorithm": "brute", "n_jobs": jobs,
             "min_samples": samples, "min_cluster_size": 2, "store_centers": "both",
         }))
+    # A rank-one precision discards the large common coordinate. Expanding
+    # the quadratic form before reduction can overflow or erase separations.
+    position = np.array([
+        1539091, 6431772, 5920841, 15951953, 13700753, 4830332,
+        9558392, 12425977, 2911770, 10911925, 957181, 16677013,
+    ])
+    separation = np.array([0, 1, 4, 6, 20, 21, 25, 27, 60, 61, 65, 68])
+    projection = np.array([[1., -1.], [-1., 1.]])
+    projection_cases = (
+        ("mahalanobis_projection_overflow", position, (2. ** 980) * projection),
+        ("mahalanobis_projection_cancellation", position * 10000, projection),
+    )
     constant_feature = np.column_stack((np.zeros(len(tied)), tied[:, 0]))
     mixed_zero_variance = constant_feature.copy()
     # Cross-group pairs have infinite distance and supply defined sliced cores.
@@ -531,6 +543,16 @@ def main():
     checked = []
     for dtype in float32_and_float64:
         offset = 2. ** (19 if dtype == np.float32 else 49)
+        mahalanobis_cases = [
+            (name, np.column_stack((common, common + separation)), {
+                "metric": "mahalanobis", "metric_params": {"VI": matrix},
+                "algorithm": "brute", "n_jobs": jobs, "min_samples": 2,
+                "min_cluster_size": 2, "store_centers": "both", "copy": True,
+            })
+            for (name, common, matrix), jobs in itertools.product(
+                projection_cases[:1] if dtype == np.float32 else projection_cases, (1, 2)
+            )
+        ]
         correlation_cases = [
             ("unweighted_correlation_large_offset", offset + profiles * .25, {
                 "metric": "correlation", "algorithm": algorithm, "n_jobs": jobs,
@@ -555,7 +577,9 @@ def main():
             })
             for (width, rows), jobs in itertools.product(wide_profiles, (1, 2))
         )
-        for (name, data, options), layout in itertools.product(cases + correlation_cases, layouts):
+        for (name, data, options), layout in itertools.product(
+            cases + mahalanobis_cases + correlation_cases, layouts
+        ):
             try:
                 check_case(oracle, data.astype(dtype), layout, options, cuts)
             except Exception as error:

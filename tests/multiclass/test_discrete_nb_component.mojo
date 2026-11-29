@@ -3,8 +3,9 @@
 import numojo as nm
 from numojo import NDArray, Shape, Item
 from moxie.base import DecisionFunction, IncrementalClassifier, ProbabilityPredictor, clone
-from moxie.multiclass import OneVsRestClassifier
+from moxie.multiclass import OneVsRestClassifier, StringLabels, StringTarget
 from moxie.naive_bayes import MultinomialNB, NumericDomain
+from moxie.preprocessing._label import LabelBinarizer, LabelKind
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 
@@ -25,7 +26,13 @@ def check_native_target[dtype: DType]() raises:
     var model = Model(Component(alpha=0.5))
     with assert_raises(contains="NotFittedError"):
         _ = model.predict_proba(X)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.label_binarizer_()
     _ = model.fit(X, y)
+    var binarizer = model.label_binarizer_()
+    assert_equal(binarizer.classes_.item(0), -7)
+    binarizer.classes_[Item(0)] = -99
+    assert_equal(model.label_binarizer_().classes_.item(0), -7)
     assert_equal(model.score(X, y), 1.0)
     assert_equal(model.classes_.item(0), -7)
     assert_equal(model.classes_.item(2), 3)
@@ -39,6 +46,8 @@ def check_native_target[dtype: DType]() raises:
 
     var fresh = clone(model)
     assert_false(fresh.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.label_binarizer_()
     var params = fresh.get_params()
     assert_equal(params.estimator.alpha, 0.5)
     params.estimator.alpha = 2.0
@@ -48,17 +57,41 @@ def check_native_target[dtype: DType]() raises:
 
     var invalid = X.copy()
     invalid[nm.Item(0, 0)] = -1
+    var shifted = y.copy()
+    for i in range(y.size):
+        shifted[Item(i)] = y.item(i) + 20
     with assert_raises(contains="negative"):
-        _ = model.fit(invalid, y)
+        _ = model.fit(invalid, shifted)
     assert_equal(model.score(X, y), 1.0)
+    assert_equal(model.label_binarizer_().classes_.item(0), -7)
 
     var fitted_copy = model.estimators_[0].estimator().copy()
-    for i in range(y.size):
-        y[nm.Item(i)] = y.item(i) + 20
-    _ = model.fit(X, y)
-    assert_equal(model.score(X, y), 1.0)
+    var before_refit = model.label_binarizer_()
+    _ = model.fit(X, shifted)
+    assert_equal(model.score(X, shifted), 1.0)
     assert_equal(model.predict(X).item(0), 13)
+    assert_equal(model.label_binarizer_().classes_.item(0), 13)
+    assert_equal(before_refit.classes_.item(0), -7)
     assert_equal(fitted_copy.predict(X).item(0), 1)
+
+
+def check_string_binarizer() raises:
+    comptime Component = MultinomialNB[NumericDomain[DType.int64]]
+    var model = OneVsRestClassifier[Component, kind=StringLabels](Component())
+    var X = nm.zeros[DType.float64](Shape(3, 3))
+    for i in range(3):
+        X[Item(i, i)] = 3
+    var labels: List[String] = ["pear", "apple", "plum"]
+    _ = model.fit(X, StringTarget(labels))
+    print("string")
+    var binarizer = model.label_binarizer_()
+    for name in binarizer.classes_:
+        print(name, end=" ")
+    print()
+    var encoded = print_binarized(binarizer, labels)
+    for label in binarizer.inverse_transform(encoded):
+        print(label, end=" ")
+    print()
 
 
 def main() raises:
@@ -66,6 +99,7 @@ def main() raises:
     check_native_target[DType.float64]()
     check_metadata[DType.float32]()
     check_metadata[DType.float64]()
+    check_string_binarizer()
 
 
 def check_metadata[dtype: DType]() raises:
@@ -121,12 +155,12 @@ def check_metadata[dtype: DType]() raises:
     assert_equal(fresh.predict_proba(X).item(0, 0), aliased.item(0, 0))
 
     print(dtype, "multiclass")
-    print_result(fresh, X)
+    print_result(fresh, X, y)
     _ = fresh.fit(X, indicators, metadata=aliased_weights)
     assert_true(fresh.multilabel_())
     assert_true(fresh.estimators_[2].is_constant())
     print(dtype, "multilabel")
-    print_result(fresh, X)
+    print_result(fresh, X, indicators)
 
     # Incremental routing uses its own request, independent of ordinary fit.
     var online = clone(fresh)
@@ -152,6 +186,8 @@ def check_metadata[dtype: DType]() raises:
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = online.partial_fit(X_first, y_first, classes.copy(), metadata=first_weights)
     assert_false(online.__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = online.label_binarizer_()
     _ = online.estimator.set_partial_fit_request(sample_weight=False)
     with assert_raises(contains="unexpected metadata"):
         _ = online.partial_fit(X_first, y_first, classes.copy(), metadata=first_weights)
@@ -159,7 +195,7 @@ def check_metadata[dtype: DType]() raises:
     online = clone(online)
     _ = online.partial_fit(X_first, y_first, classes.copy(), metadata=first_weights)
     print(dtype, "incremental-first")
-    print_result(online, X)
+    print_result(online, X, y)
 
     var before = online.predict_proba(X)
     bad = Dict[String, List[Float64]]()
@@ -177,11 +213,11 @@ def check_metadata[dtype: DType]() raises:
         _ = online.partial_fit(X_next, y_next, metadata=first_weights)
     _ = online.partial_fit(X_next, y_next, metadata=next_weights)
     print(dtype, "incremental-next")
-    print_result(online, X)
+    print_result(online, X, y)
 
     _ = online.partial_fit(X_next, y_next, metadata=empty)
     print(dtype, "incremental-unweighted")
-    print_result(online, X)
+    print_result(online, X, y)
 
     for i in range(6):
         indicators[Item(i, 2)] = Int64(i % 3 == 2)
@@ -191,12 +227,25 @@ def check_metadata[dtype: DType]() raises:
     _ = online.partial_fit(X, indicators, metadata=indicator_weights)
     assert_true(online.multilabel_())
     print(dtype, "incremental-multilabel")
-    print_result(online, X)
+    print_result(online, X, indicators)
+
+    var binary = nm.zeros[DType.int64](Shape(6))
+    for i in range(6):
+        binary[Item(i)] = 7 + Int64(i % 2)
+    _ = online.fit(X, binary)
+    print(dtype, "binary")
+    print_result(online, X, binary)
+
+    var single = nm.zeros[DType.int64](Shape(6))
+    _ = online.fit(X, single)
+    print(dtype, "single")
+    print_result(online, X, single)
 
 
 def print_result[dtype: DType](
     model: OneVsRestClassifier[MultinomialNB[NumericDomain[DType.int64], dtype], dtype],
     X: NDArray[dtype],
+    y: NDArray[DType.int64],
 ) raises:
     var predictions = model.predict(X)
     var probas = model.predict_proba(X)
@@ -218,3 +267,31 @@ def print_result[dtype: DType](
             ref component = model.estimators_[k].estimator()
             print(component.class_count_.item(0), component.class_count_.item(1), end=" ")
     print()
+    var binarizer = model.label_binarizer_()
+    assert_false(binarizer.sparse_output)
+    assert_false(binarizer.sparse_input_)
+    for k in range(binarizer.classes_.size):
+        print(binarizer.classes_.item(k), end=" ")
+    print()
+    var encoded = print_binarized(binarizer, y)
+    var decoded = binarizer.inverse_transform(encoded)
+    if decoded.ndim == 1:
+        for i in range(decoded.size):
+            print(decoded.item(i), end=" ")
+    else:
+        for i in range(decoded.shape[0]):
+            for k in range(decoded.shape[1]):
+                print(decoded.item(i, k), end=" ")
+    print()
+
+
+def print_binarized[K: LabelKind](
+    binarizer: LabelBinarizer[K], y: K.Labels,
+) raises -> NDArray[DType.int64]:
+    var encoded = binarizer.transform(y)
+    print(binarizer.y_type_, encoded.shape[0], encoded.shape[1])
+    for i in range(encoded.shape[0]):
+        for k in range(encoded.shape[1]):
+            print(encoded.item(i, k), end=" ")
+    print()
+    return encoded^

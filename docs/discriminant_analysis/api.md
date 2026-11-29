@@ -157,7 +157,9 @@ and pass the metadata dictionary to the outermost pipeline.
 If the prefix is StandardScaler, the Pipeline can also route weights during
 [`fit`](../pipeline/sequential.md#prefix-sample-weight-routing) using the
 scaler's fit request. The scaler uses the weights to learn its statistics.
-LDA or QDA then fits on the scaled features.
+LDA or QDA then fits on the scaled features. With LDA as the final step,
+the same `metadata` dictionary works with `fit_transform` and
+`fit_transform_table` for weighted scaling before a training projection.
 
 ## Native model persistence
 

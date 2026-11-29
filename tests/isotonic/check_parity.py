@@ -21,6 +21,7 @@ import scipy
 from scipy.optimize import isotonic_regression as scipy_isotonic
 import sklearn
 from sklearn.exceptions import UnsetMetadataPassedError
+from sklearn.model_selection import KFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -99,7 +100,7 @@ def load_model_selection(checkout):
         validation = load("model_selection", "_validation")
     with patch.dict(sys.modules, {"sklearn.model_selection._validation": validation}):
         search = load("model_selection", "_search")
-    return validation.cross_val_score, search.GridSearchCV
+    return validation, search.GridSearchCV
 
 
 def main():
@@ -107,7 +108,8 @@ def main():
     parser.add_argument("--sklearn-checkout", type=Path, default=ROOT.parent / "scikit-learn")
     args = parser.parse_args()
     reference = load_reference(args.sklearn_checkout.resolve())
-    cross_val_score, GridSearchCV = load_model_selection(args.sklearn_checkout.resolve())
+    validation, GridSearchCV = load_model_selection(args.sklearn_checkout.resolve())
+    cross_val_score = validation.cross_val_score
     regression_source = args.sklearn_checkout / "sklearn/metrics/_regression.py"
     spec = importlib.util.spec_from_file_location(
         "sklearn.metrics._moxie_reference_regression", regression_source
@@ -200,6 +202,20 @@ def main():
             add("model_selection_named", x, y, fit_weights, score_weights, name,
                 scores, search.cv_results_["mean_test_score"],
                 str(search.best_index_), search.predict(x))
+
+    def model_selection_predictions():
+        x = np.asarray([9, 1, 2, 7, 4, 5, 6, 3, 8, 0], dtype=dtype)
+        y = np.asarray([9, 2, 1, 8, 3, 6, 5, 4, 7, 0], dtype=dtype)
+        # Visiting folds in reverse ensures concatenation cannot pass.
+        folds = list(reversed(list(KFold().split(x))))
+        weights = np.asarray([1, 2, 5, 3, 0, 4, 2, 4, 8, 6], dtype=dtype)
+        for mode in ("clip", "nan"):
+            model = reference.IsotonicRegression(out_of_bounds=mode)
+            for fit_weights in (None, weights):
+                params = None if fit_weights is None else {"sample_weight": fit_weights}
+                predicted = validation.cross_val_predict(model, x, y, cv=folds, params=params)
+                assert predicted.shape == x.shape and predicted.dtype == x.dtype
+                add("model_selection_predict", x, y, fit_weights, mode, predicted)
 
     def routing_requests():
         source = args.sklearn_checkout / "sklearn/utils/_metadata_requests.py"
@@ -601,6 +617,7 @@ def main():
     model_selection_rejects_misaligned_weights()
     model_selection_routes_aliases()
     model_selection_named_scorers()
+    model_selection_predictions()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for i in range(240):
@@ -678,6 +695,7 @@ def main():
     model_selection_rejects_misaligned_weights()
     model_selection_routes_aliases()
     model_selection_named_scorers()
+    model_selection_predictions()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for i in range(150):

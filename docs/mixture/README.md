@@ -63,7 +63,9 @@ to learn a new layout. Caller-owned RNG streams remain with the caller.
 Saving and loading check that learned covariances, precisions and precision
 factors agree. Both also check Bayesian weights against the fitted
 concentrations. A failed consistency check raises before opening the destination
-file for writing.
+file for writing. Unfitted archives omit learned arrays, so saving an unfitted
+model requires those arrays to retain their constructor shape of `(0,)`.
+Empty configuration arrays preserve their supplied shapes.
 
 ## Validation
 

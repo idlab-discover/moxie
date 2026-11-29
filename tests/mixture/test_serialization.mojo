@@ -48,7 +48,7 @@ def unfitted_configuration() raises:
     assert_equal(restored.weights_init.value().unsafe_get(1), 0.75)
     assert_equal(restored.means_init.value().ndim, 0)
     assert_true(isnan(restored.means_init.value().unsafe_get(0)))
-    assert_equal(restored.precisions_init.value().size, 0)
+    assert_equal(restored.precisions_init.value().shape, Shape(1, 0, 2))
     assert_equal(dumps(Schema.encode(restored)), dumps(Schema.encode(model)))
     backing.unsafe_set(3, 99)
     assert_equal(restored.weights_init.value().unsafe_get(0), 0.25)
@@ -57,6 +57,13 @@ def unfitted_configuration() raises:
         _ = restored.predict(x)
     with assert_raises(contains="invalid GaussianMixture parameters"):
         _ = restored.fit(x)
+
+    model.means_ = zeros[DType.float64](Shape(0, 2))
+    with assert_raises(contains="unfitted GaussianMixture has learned state"):
+        save_model[Schema](model, path)
+    assert_equal(
+        dumps(Schema.encode(load_model[Schema](path))), dumps(Schema.encode(restored)),
+    )
 
 
 def fitted_round_trips[dtype: DType]() raises:

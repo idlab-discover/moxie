@@ -2,6 +2,7 @@
 """Public native selector mixin backed by the family's single mapping engine."""
 import numojo as nm
 from moxie._feature_metadata import FeatureNamesOut
+from moxie.compose._table import ColumnTable
 from std.math import isfinite
 from ._selection import SelectionState, SupportResult
 
@@ -26,6 +27,15 @@ trait SelectorMixin(FeatureNamesOut):
         validate_selector_input(X, self._allows_nan())
         return self._selection_state().transform(X)
 
+    def _transform_selector_table(
+        self, X: nm.NDArray[Self.dtype],
+    ) raises -> ColumnTable[Self.dtype]:
+        validate_selector_input(X, self._allows_nan())
+        var selected = self._selection_state()
+        return ColumnTable[Self.dtype](
+            selected.transform(X), selected.get_feature_names_out(),
+        )
+
     def inverse_transform(self, X: nm.NDArray[Self.dtype]) raises -> nm.NDArray[Self.dtype]:
         validate_selector_input(X)
         return self._selection_state().inverse_transform(X)
@@ -47,3 +57,19 @@ def validate_selector_input[dtype: DType](X: nm.NDArray[dtype], allow_nan: Bool 
             for j in range(X.shape[1]):
                 if not isfinite(X.unsafe_get(i * Int(X.strides[0]) + j * Int(X.strides[1]))):
                     raise Error("ValueError: X contains NaN or infinity")
+
+
+def _selector_table_mode(transform: Optional[String], current: Bool) raises -> Bool:
+    if not transform:
+        return current
+    ref mode = transform.value()
+    if mode != "default" and mode != "table":
+        raise Error("ValueError: selector output must be 'default' or 'table'")
+    return mode == "table"
+
+
+def _check_selector_table_names[dtype: DType](
+    X: ColumnTable[dtype], fitted_names: List[String],
+) raises:
+    if len(fitted_names) != 0 and X.schema().names != fitted_names:
+        raise Error("ValueError: feature names must match feature_names_in_ in order")

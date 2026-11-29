@@ -4,11 +4,15 @@ import numojo as nm
 from std.iter import downcast
 from std.utils import Variant
 from std.math import isfinite
-from moxie.base import InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
+from moxie.compose._table import ColumnTable
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, InputEstimator, FitTransformer, Predictor, SupervisedScorer, RegressorMixin, ClassifierMixin, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction
 from moxie.warnings import FitWarning
 from ._base import SupervisedSelector
 from ._selection import SelectionState, SupportResult
-from ._selector_mixin import SelectorMixin, validate_selector_input
+from ._selector_mixin import (
+    SelectorMixin, validate_selector_input, _selector_table_mode,
+    _check_selector_table_names,
+)
 from ._model_importance import SelectionEstimator, SelectionClassLabels, aggregate_importances
 
 comptime FeatureCount = Variant[Int, Float64]
@@ -68,7 +72,7 @@ struct _IgnoreRFESteps[E: SelectionEstimator](_RFEStepObserver):
 
 
 struct RFE[E: SelectionEstimator](
-    SupervisedSelector, FitTransformer, SelectorMixin, Copyable,
+    SupervisedSelector, FitTransformer, SelectorMixin, LabeledTransformer, ConfigurableTransformOutput, Copyable,
     Predictor where conforms_to(E, Predictor),
     RegressorMixin where conforms_to(E, RegressorMixin),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
@@ -81,6 +85,8 @@ struct RFE[E: SelectionEstimator](
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.E.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Input, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime Params = RFEParams[Self.E]
     comptime Classes where conforms_to(Self.E, SelectionClassLabels) = Self.E.Classes
@@ -95,6 +101,7 @@ struct RFE[E: SelectionEstimator](
     var verbose: Int
     var importance_getter: String
     var fit_warnings: List[FitWarning]
+    var _table_output: Bool
     var _selection: SelectionState
     var _estimator: Optional[Self.E]
     var _ranking: List[Int]
@@ -110,6 +117,7 @@ struct RFE[E: SelectionEstimator](
         self.verbose = verbose
         self.importance_getter = importance_getter^
         self.fit_warnings = []
+        self._table_output = False
         self._selection = SelectionState()
         self._estimator = None
         self._ranking = List[Int]()
@@ -215,11 +223,64 @@ struct RFE[E: SelectionEstimator](
     def _allows_nan(self) -> Bool:
         return self.estimator.allows_nan()
 
-    def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
+    def _fit_for_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target], names: List[String],
+    ) raises:
         if not y:
             raise Error("ValueError: RFE requires y")
-        _ = self.fit(X, y.value())
+        self.fit_named(X, y.value(), names)
+
+    def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
+        self._fit_for_transform(X, y, List[String]())
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _selector_table_mode(transform, self._table_output)
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self._transform_selector_table(X)
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        _check_selector_table_names(X, self.feature_names_in_())
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        self._fit_for_transform(X, y, List[String]())
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        ref values = X.values()
+        self._fit_for_transform(values, y, X.schema().names)
+        return self.transform_table(values)
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        _check_selector_table_names(X, self.feature_names_in_())
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        self._fit_for_transform(X, y, List[String]())
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        ref values = X.values()
+        self._fit_for_transform(values, y, X.schema().names)
+        return self.transform_output(values)
 
     def support_(self) raises -> List[Bool]:
         return self.get_support()[List[Bool]].copy()
@@ -286,7 +347,9 @@ struct RFE[E: SelectionEstimator](
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.estimator.__sklearn_clone__(), n_features_to_select=self.n_features_to_select, step=self.step, verbose=self.verbose, importance_getter=self.importance_getter.copy())
+        var cloned = Self(self.estimator.__sklearn_clone__(), n_features_to_select=self.n_features_to_select, step=self.step, verbose=self.verbose, importance_getter=self.importance_getter.copy())
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._selection.is_fitted()
@@ -349,7 +412,7 @@ struct RFECVParams[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estima
 
 
 struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S: TypedScorer & Copyable & Deinitable = A.Scorer](
-    SupervisedSelector, FitTransformer, SelectorMixin, SupervisedScorer, Copyable,
+    SupervisedSelector, FitTransformer, SelectorMixin, LabeledTransformer, ConfigurableTransformOutput, SupervisedScorer, Copyable,
     Predictor where conforms_to(E, Predictor),
     RegressorMixin where conforms_to(E, RegressorMixin),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
@@ -362,6 +425,8 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
     comptime Input = nm.NDArray[Self.dtype]
     comptime Target = Self.E.Target
     comptime Transformed = Self.Input
+    comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Input, Self.LabeledOutput]
     comptime Support = SupportResult
     comptime SampleWeight = Self.Input
     comptime Params = RFECVParams[Self.A, Self.E, Self.S]
@@ -380,6 +445,7 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
     var n_jobs: Optional[Int]
     var importance_getter: String
     var fit_warnings: List[FitWarning]
+    var _table_output: Bool
     var _fitted: Optional[RFE[Self.E]]
     var _results: RFECVResults
 
@@ -400,6 +466,7 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         self.n_jobs = n_jobs
         self.importance_getter = importance_getter^
         self.fit_warnings = []
+        self._table_output = False
         self._fitted = None
         self._results = RFECVResults()
 
@@ -595,11 +662,64 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
     def _allows_nan(self) -> Bool:
         return self.estimator.allows_nan()
 
-    def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
+    def _fit_for_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target], names: List[String],
+    ) raises:
         if not y:
             raise Error("ValueError: RFECV requires y")
-        _ = self.fit(X, y.value())
+        self.fit_named(X, y.value(), names)
+
+    def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
+        self._fit_for_transform(X, y, List[String]())
         return self.transform(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        self._table_output = _selector_table_mode(transform, self._table_output)
+        return self
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return self._transform_selector_table(X)
+
+    def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
+        _check_selector_table_names(X, self.feature_names_in_())
+        return self.transform_table(X.values())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        self._fit_for_transform(X, y, List[String]())
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        ref values = X.values()
+        self._fit_for_transform(values, y, X.schema().names)
+        return self.transform_table(values)
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        _check_selector_table_names(X, self.feature_names_in_())
+        return self.transform_output(X.values())
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        self._fit_for_transform(X, y, List[String]())
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        ref values = X.values()
+        self._fit_for_transform(values, y, X.schema().names)
+        return self.transform_output(values)
 
     def support_(self) raises -> List[Bool]:
         return self._selection_state().get_support()[List[Bool]].copy()
@@ -668,7 +788,9 @@ struct RFECV[A: SequentialAdapter, E: SelectionEstimator = A.Scorer.Estimator, S
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.estimator.__sklearn_clone__(), self.adapter.copy(), step=self.step, min_features_to_select=self.min_features_to_select, cv=self.cv.copy(), scoring=self.scoring.copy(), verbose=self.verbose, n_jobs=self.n_jobs, importance_getter=self.importance_getter.copy())
+        var cloned = Self(self.estimator.__sklearn_clone__(), self.adapter.copy(), step=self.step, min_features_to_select=self.min_features_to_select, cv=self.cv.copy(), scoring=self.scoring.copy(), verbose=self.verbose, n_jobs=self.n_jobs, importance_getter=self.importance_getter.copy())
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._fitted)

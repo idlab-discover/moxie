@@ -121,9 +121,11 @@ order. Verbose messages from workers may interleave. Custom adapters, scorers
 and estimators must support concurrent calls on their read-only configuration
 and independently fitted clones when using multiple workers.
 
-Sparse inputs/importances, Python string scorer lookup, attribute-path
-reflection, implicit dtype coercion and container output settings remain outside
-this dense implementation.
+Sparse inputs/importances, Python attribute-path reflection and implicit dtype
+coercion remain outside this dense implementation.
+
+RFECV supports native configurable and labeled output through the
+[selector output API](rfe.md#configurable-output).
 
 ## Learned state and result columns
 

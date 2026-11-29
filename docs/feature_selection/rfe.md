@@ -129,6 +129,30 @@ replaces it, and an unfitted clone starts with an empty list. See the
 [shared fit warning contract](../interfaces.md#fit-warnings).
 Learned accessors and in-place fitting follow [the native interfaces](../interfaces.md).
 
+## Configurable output
+
+RFE, RFECV and SequentialFeatureSelector accept
+`set_output(transform="table")` for both Float32 and Float64. Call
+`transform_output(X)` or `fit_transform_output(X, y)` to get a typed variant
+containing an owned `ColumnTable[dtype]` in table mode or an owned
+`NDArray[dtype]` in default mode. Calling `set_output()` keeps the selected
+mode, and an unfitted clone inherits it. The existing `transform` and
+`fit_transform` methods return arrays. Use `transform_table` and
+`fit_transform_table` for an explicitly typed table result.
+
+The typed methods accept arrays or numeric `ColumnTable` inputs. Fitting on a
+table stores its names. Table inference checks the fitted names and order when
+fit recorded names. Array fits generate names such as `x0` and `x2` from the
+original feature positions. Output tables keep selected names in input order
+and preserve the row count when no columns survive. A selector at the end of
+a Pipeline can produce table output through the Pipeline's
+`set_output` and typed output methods.
+
+`tests/feature_selection/parity_wrapper_output.py` compares containers, shapes,
+names and exact selected values with the pinned scikit-learn pandas and array
+outputs. It covers both dtypes, cloned configuration, zero-column sequential
+selection and the Pipeline composition for each selector.
+
 ## Validation
 
 Run `pixi run build`, `pixi run test`, and `pixi run parity`. Both isolated

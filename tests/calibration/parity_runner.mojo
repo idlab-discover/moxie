@@ -3,12 +3,13 @@ from std.sys import argv
 from std.utils import Variant
 from std.math import isfinite, nan
 import numojo as nm
-from moxie.base import clone
+from moxie.base import ClassifierClasses, clone
 from moxie._classifier_targets import NumericListTarget
 from moxie.compose._table import ColumnTable
 from moxie.model_selection import KFold, StratifiedKFold
 from moxie.calibration import (
     CalibratedClassifierCV,
+    CalibratedNumericClassifierCV,
     calibration_curve,
     CalibrationCV,
     CalibrationSplit,
@@ -59,9 +60,63 @@ from moxie.frozen import FrozenEstimator
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.linear_model import LogisticRegression
-from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB
+from moxie.naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, GaussianNB, MultinomialNB, NumericDomain
 from moxie.svm import LinearSVC, SVC
 from calibration_centroid import Centroid
+
+
+def compare_typed_labels[dtype: DType, origin: ImmOrigin](
+    x: Array, codes: Array, weight: Array, query: Array, expected: Array,
+    fields: List[StringSpan[origin]], context: String,
+) raises:
+    var class_text = fields[9].split(",")
+    var classes = nm.NDArray[dtype](nm.Shape(len(class_text)))
+    for i in range(classes.size):
+        classes[nm.Item(i)] = Scalar[dtype](Int(String(class_text[i])))
+    var y = nm.NDArray[dtype](codes.shape)
+    for i in range(codes.size):
+        y[nm.Item(i)] = classes[nm.Item(Int(codes.item(i)))]
+    var split = Int(String(fields[11]))
+    var method = String(fields[6])
+    var ensemble = fields[7] == "true"
+    var expected_predictions = array(String(fields[8]))
+    var expected_score = array(String(fields[12])).item(0)
+
+    def check[E: ClassifierClasses & Deinitable](
+        model: CalibratedNumericClassifierCV[E, dtype], X: Array,
+        y: nm.NDArray[dtype], weights: Array,
+    ) raises {imm classes, imm query, imm expected, imm context, imm expected_predictions, imm expected_score}:
+        var actual_classes = model.get_classes()
+        if actual_classes.size != classes.size:
+            raise Error(context + ": unexpected class count")
+        for i in range(classes.size):
+            if actual_classes[nm.Item(i)] != classes[nm.Item(i)]:
+                raise Error(context + ": class order or value changed")
+        compare(model.predict_proba(query), expected, 5e-6, context)
+        var predicted = model.predict(query)
+        for i in range(predicted.size):
+            if predicted[nm.Item(i)] != classes[nm.Item(Int(expected_predictions.item(i)))]:
+                raise Error(context + ": label changed")
+        if abs(model.score(X, y, weights.copy()) - expected_score) > 2e-12:
+            raise Error(context + ": weighted accuracy differs")
+
+    var estimator = GaussianNB[NumericDomain[dtype]]()
+    if split == 0:
+        var model = CalibratedNumericClassifierCV[label_dtype=dtype](
+            estimator^, cv=3, method=method^, ensemble=ensemble,
+        )
+        _ = model.fit(x, y, sample_weight=weight)
+        check(model, x, y, weight)
+    else:
+        _ = estimator.fit(x[:split, :], y[:split])
+        var model = CalibratedNumericClassifierCV[label_dtype=dtype](
+            FrozenEstimator(estimator^), cv=3, method=method^, ensemble=ensemble,
+        )
+        var calibration_x = x[split:, :]
+        var calibration_y = y[split:]
+        var calibration_weight = weight[split:]
+        _ = model.fit(calibration_x, calibration_y, sample_weight=calibration_weight)
+        check(model, calibration_x, calibration_y, calibration_weight)
 
 
 def array(text: String) raises -> Array:
@@ -462,6 +517,13 @@ def main() raises:
                 x, y, w, q, expected, fields, context,
                 n_jobs=Int(String(fields[10])),
             )
+        elif kind == "typed_numeric":
+            if fields[10] == "int64":
+                compare_typed_labels[DType.int64](x, y, w.value(), q, expected, fields, context)
+            elif fields[10] == "float32":
+                compare_typed_labels[DType.float32](x, y, w.value(), q, expected, fields, context)
+            else:
+                compare_typed_labels[DType.float64](x, y, w.value(), q, expected, fields, context)
         elif kind == "routed_gaussian":
             var estimator = GaussianNB()
             var request = String(fields[10])

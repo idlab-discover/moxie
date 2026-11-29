@@ -209,6 +209,36 @@ Float64 features according to its input type. Explicit Float64 sample weights
 work for fit and accuracy scoring. A fitted `FrozenEstimator` can be passed
 directly to the constructor to calibrate on separate data.
 
+Use `CalibratedNumericClassifierCV` for classifiers whose targets and
+`get_classes()` use rank-one Int64, Float32 or Float64 arrays. Pass the
+classifier directly and use `label_dtype=DType.float32` or
+`label_dtype=DType.float64` as a compile-time parameter for floating labels.
+Int64 is the default.
+
+```mojo
+from moxie.calibration import CalibratedNumericClassifierCV
+from moxie.naive_bayes import GaussianNB, NumericDomain
+
+var calibrated = CalibratedNumericClassifierCV(
+    GaussianNB[NumericDomain[DType.int64]](), method="temperature", cv=3,
+)
+_ = calibrated.fit(X, int64_labels)
+```
+
+`classes_`, `get_classes()` and `predict` preserve the label dtype and
+values, including adjacent Int64 classes above `2**53`. Floating labels
+must be finite, integer-valued classification targets in the shared label
+engine's range. The folds fit their classifiers on the original labels.
+Calibration works with consecutive class codes internally and returns
+Float64 probabilities in sorted class order. The typed entry point accepts
+Float32 and Float64 feature arrays, strided targets, explicit Float64 sample
+weights, and fitted `FrozenEstimator` handles. With a frozen classifier,
+the calibration data must cover the same classes as the fitted base.
+Generic callers can use the `NumericClassifierClasses` trait. The pinned reference's
+numeric temperature path requires consecutive IDs, so the temperature parity
+cases encode the reference labels and compare its predictions in the original
+domain. Sigmoid and isotonic pass the original labels to both implementations.
+
 `CalibrationEstimator` extends the shared configuration/clone contract. It
 requires `fit(X, y, sample_weight=None)`, `class_labels()`, `response(X)`, and
 `uses_probabilities()`. Its `is_frozen()` defaults to false.
@@ -500,7 +530,7 @@ limits.
 
 ## Limits and validation
 
-Remaining gaps include sparse estimators, additional typed label domains, arbitrary fit
+Remaining gaps include sparse estimators, a common typed label-domain contract, arbitrary fit
 metadata, routing calibration fit weights through parent estimators,
 estimator tags, persistence for other base estimators and Matplotlib
 object interoperability. Temperature ensemble folds with missing training

@@ -515,6 +515,41 @@ def main():
                         model.predict_proba(q), method, ensemble, model.predict(q),
                         model.classes_, X[:48], labels[:48])
 
+    typed_rng = np.random.default_rng(SEED)
+    for n_classes in (2, 3):
+        codes = np.tile(np.arange(n_classes), 40)
+        X = typed_rng.normal(size=(len(codes), 3)) + codes[:, None] * 0.7
+        q = typed_rng.normal(size=(17, 3))
+        w = typed_rng.uniform(0.25, 2, size=len(codes))
+        midpoint = len(codes) // 2
+        for dtype, values in (
+            (np.int64, [2**53, 2**53 + 1, 2**53 + 2]),
+            (np.float32, [-17, 5, 2**24 + 2]),
+            (np.float64, [-2**53, -2**53 + 1, 3]),
+        ):
+            classes = np.asarray(values[:n_classes], dtype=dtype)
+            # Keep integer class bytes exact in the fixture.
+            class_text = ','.join(str(int(label)) for label in classes)
+            for method in ('sigmoid', 'isotonic', 'temperature'):
+                # Pinned sklearn's numeric temperature path requires consecutive IDs.
+                targets = codes if method == 'temperature' else classes[codes]
+                for frozen in (False, True):
+                    for ensemble in (False, True):
+                        estimator = gaussian()
+                        split = 0
+                        if frozen:
+                            split = midpoint
+                            estimator = FrozenEstimator(estimator.fit(X[:split], targets[:split]))
+                        model = ref.CalibratedClassifierCV(
+                            estimator, method=method, cv=3, ensemble=ensemble,
+                        ).fit(X[split:], targets[split:], sample_weight=w[split:])
+                        expected_classes = np.arange(n_classes) if method == 'temperature' else classes
+                        np.testing.assert_array_equal(model.classes_, expected_classes)
+                        add('typed_numeric', X, codes, w, q, model.predict_proba(q),
+                            method, ensemble, np.searchsorted(expected_classes, model.predict(q)),
+                            class_text, np.dtype(dtype).name, split,
+                            [model.score(X[split:], targets[split:], sample_weight=w[split:])])
+
     routing_rng = np.random.default_rng(SEED)
     cross_val_predict = ref.cross_val_predict
 

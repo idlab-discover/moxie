@@ -6,8 +6,8 @@ from types import ModuleType
 import numpy as np
 import pandas as pd
 from column_group_routing_parity import (
-    ROOT, ColumnTransformer, GroupKFold, OneHotEncoder, SimpleImputer, StandardScaler,
-    TargetEncoder, io, sklearn,
+    ROOT, ColumnTransformer, CopyProbe, GroupKFold, OneHotEncoder, SimpleImputer,
+    StandardScaler, TargetEncoder, io, sklearn,
 )
 
 PIPELINE = "sklearn/pipeline.py"
@@ -39,14 +39,18 @@ def main():
     })
     y = np.array([0., 3., 5., 11., 8., 2.])
     groups = np.repeat(["g0", "g1", "g2"], 2)
-    columns = ColumnTransformer([
-        ("num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), ["count", "age"]),
-        ("onehot", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), ["color"]),
-        ("target", TargetEncoder(target_type="continuous", cv=GroupKFold(3), smooth=1.0), ["color"]),
-    ])
-    model = make_pipeline(columns, Ridge())
-    io.pinned_code(model.fit, PIPELINE)
     with sklearn.config_context(enable_metadata_routing=True):
+        scaler = StandardScaler().set_fit_request(sample_weight="scale_weight")
+        probe = CopyProbe().set_transform_request(copy="branch_copy")
+        # The final passthrough places the fit-only probe on the training transform path.
+        numeric = make_pipeline(SimpleImputer(strategy="median"), scaler, probe, "passthrough")
+        columns = ColumnTransformer([
+            ("num", numeric, ["count", "age"]),
+            ("onehot", OneHotEncoder(sparse_output=False, handle_unknown="ignore"), ["color"]),
+            ("target", TargetEncoder(target_type="continuous", cv=GroupKFold(3), smooth=1.0), ["color"]),
+        ])
+        model = make_pipeline(columns, Ridge())
+        io.pinned_code(model.fit, PIPELINE)
         model.fit(train, y, groups=groups)
         prediction = model.predict(test)
         inference = columns.transform(train)
@@ -59,6 +63,16 @@ def main():
         with np.testing.assert_raises(ValueError):
             model.fit(train, y, groups=groups[:2])
         cloned = sklearn.base.clone(model).fit(train, y, groups=groups)
+        weighted = dict(groups=groups, scale_weight=np.arange(1., 7.))
+        grouped_weighted = model.fit(train, y, **weighted).predict(test)
+        joint_false = model.fit(train, y, branch_copy=False, **weighted).predict(test)
+        joint_true = model.fit(train, y, branch_copy=True, **weighted).predict(test)
+        joint_coefficients = model[-1].coef_.copy()
+        assert not np.allclose(prediction, grouped_weighted)
+        assert not np.allclose(joint_false, joint_true)
+        for invalid in ("unknown_copy", "unknown_weight", "unknown_groups"):
+            with np.testing.assert_raises(TypeError):
+                model.fit(train, y, branch_copy=False, **weighted, **{invalid: True})
         refit = model.fit(train, 2 * y, groups=groups).predict(test)
     expected = {
         "prediction": prediction,
@@ -67,6 +81,12 @@ def main():
         "after_invalid": prediction,
         "clone": cloned.predict(test),
         "refit": refit,
+        "grouped_weighted": grouped_weighted,
+        "empty_copy": grouped_weighted,
+        "joint_false": joint_false,
+        "joint_true": joint_true,
+        "joint_coefficients": joint_coefficients,
+        "joint_after_invalid": joint_true,
     }
 
     binary = ROOT / "builds/tests/compose/columns/column_group_pipeline"
@@ -75,6 +95,8 @@ def main():
     assert actual.keys() == expected.keys()
     np.testing.assert_array_equal(actual["training_inference"][:, 2:5], inference[:, 2:5])
     np.testing.assert_array_equal(actual["after_invalid"], actual["prediction"])
+    np.testing.assert_array_equal(actual["empty_copy"], actual["grouped_weighted"])
+    np.testing.assert_array_equal(actual["joint_after_invalid"], actual["joint_true"])
     names = [line.removeprefix("name|") for line in output.splitlines() if line.startswith("name|")]
     spans = {
         name: slice(int(start), int(stop))

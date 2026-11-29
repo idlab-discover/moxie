@@ -155,13 +155,14 @@ Native Barnes–Hut rejects both weight options. Sklearn's neighbor path
 rejects Chebyshev weights, and its optimized squared Euclidean search
 warns and ignores weights.
 
-Both methods accept `metric="correlation"` with
+Both methods center correlation rows in Float64 relative to the first
+contributing feature. This keeps constant rows at zero variance even when
+averaging their common value would round. Such rows raise `ValueError`.
+The shifted calculation can round differently from SciPy's direct centering.
+Omit weights for uniform weighting or pass
 `TSNEMetricParams[dtype](w=weights)`. Pass one finite, nonnegative weight
 per feature with a finite positive sum. The distance uses weighted row
 means, covariance and norms in Float64. Zero-weight features are ignored.
-Rows that are constant on the contributing features raise `ValueError`
-because their correlation is undefined. Centering relative to a contributing
-feature keeps constant rows detectable despite rounding in the weighted sum.
 The family kernel normalizes the weights once and uses constant scratch
 space per pair. Barnes–Hut rounds selected distances to the input dtype
 before squaring, following the native dense neighbor query contract.
@@ -335,6 +336,11 @@ in KL and `2e-5` in coordinates for optimizer rounding.
 Exact standardized Euclidean checks use both input dtypes and one or two
 workers on a large-offset fixture. They compare the distance matrices bit
 for bit and use the same fit tolerances.
+Unweighted correlation checks cover both dtypes and one or two workers.
+They compare exact distance matrices bit for bit on offset rows and
+compare both methods' fits within `5e-6` for KL and `2e-5` for coordinates.
+Both methods reject constant rows with a native `ValueError`, including
+when the input is a negative-stride view.
 Exact `l2` tests compare squared distance matrices bit for bit for both flag
 values and one or two workers. The cache tests also cover X and Y norms
 independently and exercise asymmetric distances with parallel workers.

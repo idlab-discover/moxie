@@ -523,14 +523,21 @@ def _feature_weights[dtype: DType](weights: NDArray[dtype]) raises -> List[Float
     return values^
 
 
-struct _WeightedCorrelation[input_dtype: DType](DenseMetric):
+struct _CorrelationDistance[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var _weights: List[Float64]
     var _first_weighted_feature: Int
     var _centered: Bool
 
-    def __init__(out self, weights: NDArray[Self.dtype], centered: Bool) raises:
-        var values = _feature_weights(weights)
+    def __init__(
+        out self, n_features: Int, weights: Optional[NDArray[Self.dtype]], centered: Bool,
+    ) raises:
+        if not weights:
+            self._weights = List[Float64](length=n_features, fill=1 / Float64(n_features))
+            self._first_weighted_feature = 0
+            self._centered = True
+            return
+        var values = _feature_weights(weights.value())
         var total: Float64 = 0
         for weight in values:
             total += weight
@@ -580,7 +587,7 @@ struct _WeightedCorrelation[input_dtype: DType](DenseMetric):
                 yy += b * wb
         if xx == 0 or yy == 0:
             if self._centered:
-                raise Error("ValueError: weighted correlation requires nonconstant rows on positively weighted features")
+                raise Error("ValueError: centered correlation requires nonconstant rows on contributing features")
             raise Error("ValueError: uncentered weighted correlation requires nonzero rows on positively weighted features")
         var correlation = xy / (sqrt(xx) * sqrt(yy))
         if not isfinite(correlation):
@@ -588,17 +595,19 @@ struct _WeightedCorrelation[input_dtype: DType](DenseMetric):
         return min(Float64(2), max(Float64(0), 1 - correlation))
 
 
-def _weighted_correlation[dtype: DType](
-    name: String, options: Optional[TSNEMetricParams[dtype]],
-) raises -> Optional[_WeightedCorrelation[dtype]]:
+def _correlation_metric[dtype: DType](
+    name: String, options: Optional[TSNEMetricParams[dtype]], n_features: Int,
+) raises -> Optional[_CorrelationDistance[dtype]]:
     if options:
         ref params = options.value()
         if Bool(params.centered) and (name != "correlation" or not Bool(params.w)):
             raise Error("ValueError: centered requires metric='correlation' and feature weights")
-        if name == "correlation" and params.w:
+        if name == "correlation":
             if params.p or params.V or params.VI or params.missing_values:
                 raise Error("ValueError: metric_params do not match the selected metric")
-            return _WeightedCorrelation(params.w.value(), params.centered.or_else(True))
+            return _CorrelationDistance(n_features, params.w, params.centered.or_else(True))
+    if name == "correlation":
+        return _CorrelationDistance[dtype](n_features, None, True)
     return None
 
 
@@ -878,7 +887,7 @@ def _metric[dtype: DType](
     # sklearn's dense pairwise distances.
     if name not in [
         "euclidean", "l2", "sqeuclidean", "manhattan", "l1", "cityblock",
-        "cosine", "chebyshev", "minkowski", "braycurtis", "canberra", "correlation", "hamming",
+        "cosine", "chebyshev", "minkowski", "braycurtis", "canberra", "hamming",
         "jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule",
         "seuclidean", "mahalanobis", "nan_euclidean", "haversine",
     ]:
@@ -1005,7 +1014,7 @@ def _squared_distances[dtype: DType](
         if jobs > 1:
             return _dense_squared_distances[symmetric=False](kernel, X, name, jobs)
         return _dense_squared_distances(kernel, X, name, jobs)
-    var correlation = _weighted_correlation(name, options)
+    var correlation = _correlation_metric(name, options, X.shape[1])
     if correlation:
         ref kernel = correlation.value()
         kernel.validate_features(X.shape[1])
@@ -1203,7 +1212,7 @@ def _neighbor_probabilities[dtype: DType](
         return _metric_neighbor_probabilities(
             _CallableDistance[dtype](callback.value()), X, False, perplexity, verbose, workers,
         )
-    var correlation = _weighted_correlation(name, options)
+    var correlation = _correlation_metric(name, options, X.shape[1])
     if correlation:
         return _metric_neighbor_probabilities(correlation.value(), X, False, perplexity, verbose, workers)
     var boolean_distance = _weighted_boolean_distance(name, options)

@@ -505,6 +505,29 @@ def weighted_feature_contract[dtype: DType]() raises:
         assert_equal(model.kl_divergence_, fitted_kl)
 
 
+def unweighted_correlation_contract[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(6, 5))
+    for i in range(X.size):
+        X.unsafe_set(i, Scalar[dtype](i % 7))
+    var backwards = X.view_with_layout(Shape(6, 5), NDArrayStrides(5, -1), 4)
+    var expected = _squared_distances(X, "correlation", None)
+    var reversed = _squared_distances(backwards, "correlation", None, n_jobs=2)
+    for i in range(expected.size):
+        assert_true(abs(expected.unsafe_get(i) - reversed.unsafe_get(i)) < 5e-7)
+
+    for j in range(5):
+        X.unsafe_set(j, Scalar[dtype](1.7))
+    for method in ["exact", "barnes_hut"]:
+        for jobs in [1, 2]:
+            var model = TSNE[dtype](
+                method=method, metric="correlation", init="random", perplexity=2,
+                random_state=7, max_iter=250, n_jobs=jobs,
+            )
+            with assert_raises(contains="nonconstant rows"):
+                _ = model.fit(backwards)
+            assert_false(model.__sklearn_is_fitted__())
+
+
 def weighted_correlation_contract[dtype: DType]() raises:
     var X = points[dtype]()
     # On weighted features 0 and 1, rows 0 and 1 descend and row 2 ascends.
@@ -885,6 +908,8 @@ def main() raises:
     weighted_ratio_contract[DType.float64]()
     weighted_feature_contract[DType.float32]()
     weighted_feature_contract[DType.float64]()
+    unweighted_correlation_contract[DType.float32]()
+    unweighted_correlation_contract[DType.float64]()
     weighted_correlation_contract[DType.float32]()
     weighted_correlation_contract[DType.float64]()
     uncentered_correlation_contract[DType.float32]()

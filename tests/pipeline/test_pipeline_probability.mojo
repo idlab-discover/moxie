@@ -198,6 +198,10 @@ def main() raises:
     var nested = Pipeline(Shift(2), Pipeline(Shift(4), ProbabilityProbe()))
     _ = nested.fit(5, 7)
     print("prob_nested", nested.predict_proba(1), nested.predict_log_proba(1))
+    assert_equal(nested.flat_slice[]().predict_proba(1), nested.predict_proba(1))
+    assert_equal(nested.flat_slice[stop=-1]().predict_proba(1), 1007)
+    assert_equal(nested.flat_slice[1]().predict_proba(3), nested.predict_proba(1))
+    assert_equal(nested.flat_slice[-1]().predict_proba(7), nested.predict_proba(1))
     var only = Pipeline(Shift(), ProbabilityProbe[False]())
     _ = only.fit(5, 7)
     assert_equal(only.predict_proba(1), 307)
@@ -210,7 +214,7 @@ def main() raises:
     _ = optional_target.fit(5, 7)
     assert_equal(through_trait(optional_target, 1), 210)
     assert_equal(through_log_trait(optional_target, 1), -30)
-    with assert_raises(contains="log probability probe input"):
+    with assert_raises(contains="negative transform input"):
         _ = optional_target.predict_log_proba(-1)
     dense[DType.float32]()
     dense[DType.float64]()

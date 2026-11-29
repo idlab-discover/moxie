@@ -21,6 +21,9 @@ def check[dtype: DType](fixture: Fixture) raises:
     assert_equal(pipe.estimator_name, "tail")
     with assert_raises(contains="NotFittedError"):
         _ = pipe.predict(query)
+    assert_false(pipe.flat_slice[stop=-1]().__sklearn_is_fitted__())
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.flat_slice[stop=-1]().transform(query)
     _ = pipe.fit(X, y)
     var steps = pipe.flat_steps()
     var names = steps.names()
@@ -43,9 +46,13 @@ def check[dtype: DType](fixture: Fixture) raises:
     assert_false(fresh.transformer.__sklearn_is_fitted__())
     assert_false(fresh.estimator.transformer.__sklearn_is_fitted__())
     assert_false(fresh.estimator.estimator.__sklearn_is_fitted__())
+    var live_prefix = fresh.flat_slice[stop=-1]()
+    assert_false(live_prefix.__sklearn_is_fitted__())
     var params = fresh.get_params()
     params.estimator.transformer.n_components = ComponentCount(1)
     _ = fresh.set_params(params).fit(X, y)
+    assert_true(live_prefix.__sklearn_is_fitted__())
+    assert_equal(live_prefix.transform(query).shape, Shape(query.shape[0], 1))
     assert_equal(fresh.estimator.transformer.components_.value().shape, Shape(1, X.shape[1]))
     assert_equal(fitted_pca.components_.value().shape, Shape(2, X.shape[1]))
 
@@ -55,6 +62,33 @@ def check[dtype: DType](fixture: Fixture) raises:
     result.add("refit_predict", fresh.predict(query))
     result.scalar("score", pipe.score(X, y))
     result.integer("width", pipe.n_features_in_())
+
+    var prefix = pipe.flat_slice[start=-99, stop=-1]()
+    var tail = pipe.flat_slice[1, 99]()
+    var last = pipe.flat_slice[-1]()
+    var empty = pipe.flat_slice[2, 1]()
+    assert_equal(len(prefix), 2)
+    assert_equal(len(tail), 2)
+    assert_equal(len(last), 1)
+    assert_equal(len(empty), 0)
+    assert_equal(len(pipe.flat_slice[]()), 3)
+    assert_true(prefix.__sklearn_is_fitted__())
+    assert_true(empty.__sklearn_is_fitted__())
+    assert_true(Pointer(to=prefix.step[-1]()) == Pointer(to=fitted_pca))
+    assert_true(Pointer(to=tail.named_step[PCA[dtype]]("pca")) == Pointer(to=fitted_pca))
+    with assert_raises(contains="KeyError: no pipeline slice step named 'linearregression'"):
+        _ = prefix.named_step[LinearRegression[dtype]]("linearregression")
+    with assert_raises(contains="TypeError: pipeline step 'pca' has a different type"):
+        _ = prefix.named_step[StandardScaler[dtype]]("pca")
+    var prefix_features = prefix.get_feature_names_out()
+    assert_equal(len(prefix_features), 2)
+    print("prefix_features", fixture.id, prefix_features[0], prefix_features[1])
+    var sliced_prefix: NDArray[dtype] = prefix.transform(query)
+    var sliced_tail: NDArray[dtype] = tail.predict(pipe.flat_slice[stop=1]().transform(query))
+    result.add("pcr_prefix", sliced_prefix)
+    result.add("pcr_tail", sliced_tail)
+    result.add("pcr_last", last.predict(sliced_prefix))
+    result.add("pcr_full", pipe.flat_slice[]().predict(query))
 
     var duplicate = make_pipeline(
         StandardScaler[dtype](), StandardScaler[dtype](), LinearRegression[dtype](),
@@ -100,6 +134,10 @@ def check[dtype: DType](fixture: Fixture) raises:
     result.scalar("reducer_score", reducer.score(query, None))
     result.integer("reducer_width", reducer.n_features_in_())
     result.add("reducer_refit", reducer_clone.transform(query))
+    var reducer_middle: NDArray[dtype] = reducer.flat_slice[1, 2]().transform(query)
+    result.add("reducer_middle", reducer_middle)
+    result.add("reducer_prefix", reducer.flat_slice[stop=-1]().transform(query))
+    result.add("reducer_full", reducer.flat_slice[]().transform(query))
     result.emit()
 
 

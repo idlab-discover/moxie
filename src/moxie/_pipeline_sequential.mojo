@@ -14,7 +14,8 @@ from moxie.base import (
 )
 from moxie._pipeline import validate_names
 from moxie._pipeline_contracts import (
-    FlatPipelineSteps, PipelineEstimator, PipelineSteps, PredictivePipeline, SliceablePipeline, TransformingPipeline,
+    FlatPipelineSlice, FlatPipelineSteps, PipelineEstimator, PipelineSteps,
+    PredictivePipeline, SliceablePipeline, TransformingPipeline, _PassthroughStep,
 )
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
@@ -31,10 +32,6 @@ struct PipelineParams[P: Copyable & Deinitable, E: Copyable & Deinitable](Copyab
     var estimator_name: String
     var transformer: Self.P
     var estimator: Self.E
-
-
-trait _PassthroughStep:
-    pass
 
 
 struct Passthrough[Data: Copyable & Deinitable, Y: Movable & Deinitable = Data](
@@ -469,6 +466,12 @@ struct Pipeline[
             Pointer(to=self._prefix_step()), Pointer(to=self._final_step()),
             Pointer(to=self.transformer_name).unsafe_origin_cast[origin](),
         )
+
+    def flat_slice[origin: ImmOrigin, //, start: Int = 0, stop: Int = 3, stride: Int = 1](
+        ref[origin] self,
+    ) -> FlatPipelineSlice[Self, Self.P, Self.E, origin, start, stop, stride] where conforms_to(Self.E, PipelineSteps):
+        """Borrow a half-open range across the prefix and the two steps of its tail."""
+        return FlatPipelineSlice[Self, Self.P, Self.E, origin, start, stop, stride](Pointer(to=self))
 
     def __init__(
         out self, var transformer: Self.P, var estimator: Self.E,
@@ -1380,6 +1383,12 @@ struct TransformerPipeline[
             Pointer(to=self._prefix_step()), Pointer(to=self._final_step()),
             Pointer(to=self.transformer_name).unsafe_origin_cast[origin](),
         )
+
+    def flat_slice[origin: ImmOrigin, //, start: Int = 0, stop: Int = 3, stride: Int = 1](
+        ref[origin] self,
+    ) -> FlatPipelineSlice[Self, Self.P, Self.E, origin, start, stop, stride] where conforms_to(Self.E, PipelineSteps):
+        """Borrow a half-open range across the prefix and the two steps of its tail."""
+        return FlatPipelineSlice[Self, Self.P, Self.E, origin, start, stop, stride](Pointer(to=self))
 
     def __init__(
         out self, var transformer: Self.P, var estimator: Self.E,

@@ -17,6 +17,10 @@ trait TransformingPipeline(PipelineEstimator, TransformerMixin):
     pass
 
 
+trait _PassthroughStep:
+    pass
+
+
 trait PipelineSteps(BaseEstimator, Sized):
     """Typed read-only access to the two stored steps of a sequential pipeline."""
 
@@ -154,9 +158,11 @@ struct FlatPipelineSteps[Prefix: BaseEstimator, Tail: PipelineSteps, origin: Imm
             raise Error(t"TypeError: pipeline step '{name}' has a different type")
 
 
-comptime _SliceBound[bound: Int] = (
-    2 if bound >= 2 else (1 if bound == -1 else (0 if bound < 0 else bound))
+comptime _SlicePosition[bound: Int, size: Int] = bound + size if bound < 0 else bound
+comptime _ClampSlicePosition[position: Int, size: Int] = (
+    0 if position < 0 else (size if position > size else position)
 )
+comptime _SliceBound[bound: Int, size: Int] = _ClampSlicePosition[_SlicePosition[bound, size], size]
 
 
 trait SliceablePipeline(PipelineSteps):
@@ -164,10 +170,10 @@ trait SliceablePipeline(PipelineSteps):
 
     def slice[origin: ImmOrigin, //, start: Int = 0, stop: Int = 2, stride: Int = 1](
         ref[origin] self,
-    ) -> PipelineSlice[Self, origin, _SliceBound[start], _SliceBound[stop]]:
+    ) -> PipelineSlice[Self, origin, _SliceBound[start, 2], _SliceBound[stop, 2]]:
         """Borrow a read-only half-open range of immediate pipeline steps."""
         comptime assert stride == 1, "pipeline slicing only supports a step of 1"
-        return PipelineSlice[Self, origin, _SliceBound[start], _SliceBound[stop]](
+        return PipelineSlice[Self, origin, _SliceBound[start, 2], _SliceBound[stop, 2]](
             Pointer(to=self)
         )
 
@@ -247,3 +253,144 @@ struct PipelineSlice[
         self, input_features: Optional[List[String]] = None,
     ) raises -> List[String] where Self._size > 0 and conforms_to(Self.Selected, FeatureNamesOut):
         return self.estimator().get_feature_names_out(input_features)
+
+
+struct FlatPipelineSlice[
+    Parent: PipelineSteps,
+    Prefix: TransformerMixin,
+    Tail: PipelineSteps,
+    origin: ImmOrigin,
+    start: Int,
+    stop: Int,
+    stride: Int,
+](Sized):
+    """Read-only slice across the three steps of a right-nested pipeline."""
+
+    comptime _start = _SliceBound[Self.start, 3]
+    comptime _stop = _SliceBound[Self.stop, 3]
+    comptime _size = Self._stop - Self._start if Self._stop > Self._start else 0
+    comptime _prefix_pair = Self._start == 0 and Self._stop == 2
+    comptime _tail_only = Self._start == 1 and Self._stop == 3
+    comptime _full = Self._size == 3
+    comptime _Leaf[index: Int] = Self.Prefix if index == 0 else Self.Tail.StepAt[index - 1]
+    comptime _Selected = Self.Parent if Self._full else (
+        Self.Tail if Self._tail_only else Self._Leaf[1 if Self._prefix_pair else Self._start]
+    )
+    comptime Input where conforms_to(Self._Selected, InputEstimator) = (
+        Self.Prefix.Input if Self._prefix_pair else Self._Selected.Input
+    )
+    comptime Transformed where conforms_to(Self._Selected, TransformerMixin) = Self._Selected.Transformed
+    comptime Prediction where conforms_to(Self._Selected, Predictor) = Self._Selected.Prediction
+    comptime Probabilities where conforms_to(Self._Selected, ProbabilityPredictor) = Self._Selected.Probabilities
+
+    var _parent: Pointer[Self.Parent, origin=Self.origin]
+
+    def __init__(out self, parent: Pointer[Self.Parent, origin=Self.origin]):
+        comptime assert Self.stride == 1, "pipeline slicing only supports a step of 1"
+        comptime assert Self.Parent.Prefix == Self.Prefix, "pipeline slice requires the parent's prefix type"
+        comptime assert Self.Parent.Final == Self.Tail, "pipeline slice requires the parent's tail type"
+        self._parent = parent
+
+    def __len__(self) -> Int:
+        return Self._size
+
+    def _prefix(self) -> ref[Self.origin] Self.Prefix:
+        return rebind[Pointer[Self.Prefix, origin=Self.origin]](Pointer(to=self._parent[]._prefix_step()))[]
+
+    def _tail(self) -> ref[Self.origin] Self.Tail:
+        return rebind[Pointer[Self.Tail, origin=Self.origin]](Pointer(to=self._parent[]._final_step()))[]
+
+    def step[index: Int](self) -> ref[Self.origin] Self._Leaf[Self._start + _SlicePosition[index, Self._size]]:
+        """Borrow a step at a position relative to this slice."""
+        comptime position = _SlicePosition[index, Self._size]
+        comptime assert 0 <= position < Self._size, "pipeline slice step index out of range"
+        comptime absolute = Self._start + position
+        comptime StepPointer = Pointer[Self._Leaf[absolute], origin=Self.origin]
+        comptime if absolute == 0:
+            return rebind[StepPointer](Pointer(to=self._prefix()))[]
+        else:
+            return rebind[StepPointer](Pointer(to=self._tail().step[absolute - 1]()))[]
+
+    def named_step[Step: BaseEstimator](self, name: StringSpan) raises -> ref[Self.origin] Step:
+        """Borrow the last matching step in this slice, checking its concrete type."""
+        comptime for offset in range(Self._size):
+            comptime position = Self._size - 1 - offset
+            comptime absolute = Self._start + position
+            var step_name: String
+            comptime if absolute == 0:
+                step_name = self._parent[]._step_name(0)
+            else:
+                step_name = self._tail()._step_name(absolute - 1)
+            if name == step_name:
+                comptime if type_of(self.step[position]()) == Step:
+                    return rebind[Pointer[Step, origin=Self.origin]](Pointer(to=self.step[position]()))[]
+                else:
+                    raise Error(t"TypeError: pipeline step '{name}' has a different type")
+        raise Error(t"KeyError: no pipeline slice step named '{name}'")
+
+    def _selected(self) -> ref[Self.origin] Self._Selected where Self._size > 0:
+        comptime SelectedPointer = Pointer[Self._Selected, origin=Self.origin]
+        comptime if Self._full:
+            return rebind[SelectedPointer](self._parent)[]
+        elif Self._tail_only:
+            return rebind[SelectedPointer](Pointer(to=self._tail()))[]
+        elif Self._prefix_pair:
+            return rebind[SelectedPointer](Pointer(to=self.step[1]()))[]
+        else:
+            return rebind[SelectedPointer](Pointer(to=self.step[0]()))[]
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        comptime for offset in range(Self._size):
+            comptime position = Self._size - 1 - offset
+            comptime if not conforms_to(Self._Leaf[Self._start + position], _PassthroughStep):
+                return self.step[position]().__sklearn_is_fitted__()
+        return True
+
+    def transform(
+        self, X: Self.Input,
+    ) raises -> Self.Transformed where Self._size > 0 and conforms_to(Self._Selected, TransformerMixin):
+        comptime if Self._prefix_pair:
+            comptime if conforms_to(Self.Prefix.Transformed, Deinitable):
+                var transformed = self._prefix().transform(rebind[Self.Prefix.Input](X))
+                return self._selected().transform(rebind[Self._Selected.Input](transformed))
+            else:
+                comptime assert False, "pipeline needs destructible intermediate values"
+        else:
+            return self._selected().transform(rebind[Self._Selected.Input](X))
+
+    def predict(
+        self, X: Self.Input,
+    ) raises -> Self.Prediction where Self._size > 0 and conforms_to(Self._Selected, Predictor):
+        comptime if Self._prefix_pair:
+            comptime if conforms_to(Self.Prefix.Transformed, Deinitable):
+                var transformed = self._prefix().transform(rebind[Self.Prefix.Input](X))
+                return self._selected().predict(rebind[Self._Selected.Input](transformed))
+            else:
+                comptime assert False, "pipeline needs destructible intermediate values"
+        else:
+            return self._selected().predict(rebind[Self._Selected.Input](X))
+
+    def predict_proba(
+        self, X: Self.Input,
+    ) raises -> Self.Probabilities where Self._size > 0 and conforms_to(Self._Selected, ProbabilityPredictor):
+        comptime if Self._prefix_pair:
+            comptime if conforms_to(Self.Prefix.Transformed, Deinitable):
+                var transformed = self._prefix().transform(rebind[Self.Prefix.Input](X))
+                return self._selected().predict_proba(rebind[Self._Selected.Input](transformed))
+            else:
+                comptime assert False, "pipeline needs destructible intermediate values"
+        else:
+            return self._selected().predict_proba(rebind[Self._Selected.Input](X))
+
+    def get_feature_names_out(
+        self, input_features: Optional[List[String]] = None,
+    ) raises -> List[String] where Self._size > 0 and Self._prefix_pair and conforms_to(Self._Selected, FeatureNamesOut) and conforms_to(
+        Self.Prefix, FeatureNamesOut
+    ):
+        var names = self._prefix().get_feature_names_out(input_features)
+        return self._selected().get_feature_names_out(names^)
+
+    def get_feature_names_out(
+        self, input_features: Optional[List[String]] = None,
+    ) raises -> List[String] where Self._size > 0 and not Self._prefix_pair and conforms_to(Self._Selected, FeatureNamesOut):
+        return self._selected().get_feature_names_out(input_features)

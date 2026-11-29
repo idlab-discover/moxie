@@ -27,6 +27,7 @@ with patch.multiple(_array_api, create=True, _cov=array_api._cov,
     io.load_pinned("sklearn/decomposition/_base.py", register=True)
     pca = io.load_pinned("sklearn/decomposition/_pca.py")
 io.pinned_code(pipeline.make_pipeline, "sklearn/pipeline.py")
+io.pinned_code(pipeline.Pipeline.__getitem__, "sklearn/pipeline.py")
 io.pinned_code(scalers.StandardScaler.fit, "sklearn/preprocessing/_data.py")
 io.pinned_code(pca.PCA.fit_transform, "sklearn/decomposition/_pca.py")
 io.pinned_code(linear.LinearRegression.fit, "sklearn/linear_model/_base.py")
@@ -53,7 +54,7 @@ fixture.write_text("\n".join(
 output = io.run(ROOT, binary, fixture, capture=True).stdout
 actual = io.parse_results(output)
 assert actual.keys() == cases.keys()
-name_lines = ("names ", "duplicates ", "reducer_names ", "reducer_features ")
+name_lines = ("names ", "duplicates ", "reducer_names ", "reducer_features ", "prefix_features ")
 names = {
     (kind, case): step_names
     for kind, case, *step_names in (
@@ -72,6 +73,7 @@ for case, arrays in cases.items():
     assert names["names", case] == list(reference.named_steps)
     assert names["duplicates", case] == list(duplicate.named_steps)
     assert actual[case]["width"] == reference.n_features_in_
+    assert names["prefix_features", case] == list(reference[:-1].get_feature_names_out())
     reducer = pipeline.make_pipeline(
         scalers.StandardScaler(with_std=False), scalers.StandardScaler(with_mean=False),
         pca.PCA(n_components=2, svd_solver="full"),
@@ -88,12 +90,19 @@ for case, arrays in cases.items():
     tol = 3e-4 if X.dtype == np.float32 else 2e-8
     for key, expected in {
         "predict": prediction, "refit_predict": fresh.predict(query), "score": reference.score(X, y),
+        "pcr_prefix": reference[:-1].transform(query),
+        "pcr_tail": reference[1:].predict(reference[:1].transform(query)),
+        "pcr_last": reference[-1:].predict(reference[:-1].transform(query)),
+        "pcr_full": reference[:].predict(query),
         "reducer_training": training,
         "reducer_transform": projected,
         "reducer_inverse": reducer.inverse_transform(projected),
         "reducer_score": reducer.score(query),
         "reducer_refit": reducer_clone.transform(query),
+        "reducer_middle": reducer[1:2].transform(query),
+        "reducer_prefix": reducer[:-1].transform(query),
+        "reducer_full": reducer[:].transform(query),
     }.items():
         io.close(actual[case][key], expected, tol, tol, f"{case} {key}")
 
-print(f"PASS: three-step PCR and transformer pipeline parity in both dtypes against sklearn {io.REVISION}")
+print(f"PASS: three-step PCR and transformer pipelines and slices in both dtypes against sklearn {io.REVISION}")

@@ -361,6 +361,34 @@ trait _PredictCopyRoutingPipeline(Predictor):
         ...
 
 
+def _resolve_prediction_copy[P: TransformerMixin, E: Predictor, //, mutable_input: Bool](
+    prefix: P, final: E, metadata: Dict[String, Bool], mut accepted: Set[String],
+    mut requests: List[Optional[Bool]],
+) raises -> Bool:
+    var unset = _resolve_projection_step[mutable_input](prefix, metadata, accepted, requests)
+    comptime if conforms_to(E, _PredictCopyRoutingPipeline):
+        var final_unset = final._resolve_predict_copy[True](metadata, accepted, requests)
+        return unset or final_unset
+    elif conforms_to(E, PredictCopyRequestProvider):
+        var final_unset = _resolve_copy_request(
+            final.get_predict_request(), metadata, accepted, requests,
+        )
+        return unset or final_unset
+    return unset
+
+
+def _predict_final_with_copy[E: Predictor](
+    final: E, mut X: E.Input, requests: List[Optional[Bool]], step: Int,
+) raises -> E.Prediction:
+    comptime if conforms_to(E, _PredictCopyRoutingPipeline):
+        return final._predict_mutable_with_copy(X, requests, step)
+    elif conforms_to(E, PredictCopyRequestProvider):
+        var copy = requests[step]
+        if copy:
+            return final.predict(X, copy=copy)
+    return final.predict(X)
+
+
 trait _InferenceCopyRoutingPipeline(Predictor):
     def _resolve_inference_copy[mutable_input: Bool = False](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -1366,20 +1394,9 @@ struct Pipeline[
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _PredictCopyRoutingPipeline):
-        var unset = _resolve_projection_step[mutable_input](
-            self.transformer, metadata, accepted, requests,
+        return _resolve_prediction_copy[mutable_input](
+            self.transformer, self.estimator, metadata, accepted, requests,
         )
-        comptime if conforms_to(Self.E, _PredictCopyRoutingPipeline):
-            var final_unset = self.estimator._resolve_predict_copy[True](
-                metadata, accepted, requests,
-            )
-            return unset or final_unset
-        elif conforms_to(Self.E, PredictCopyRequestProvider):
-            var final_unset = _resolve_copy_request(
-                self.estimator.get_predict_request(), metadata, accepted, requests,
-            )
-            return unset or final_unset
-        return unset
 
     def _predict_with_copy(
         self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
@@ -1405,16 +1422,9 @@ struct Pipeline[
         self, var transformed: Self.P.Transformed, requests: List[Optional[Bool]], step: Int,
     ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline)
         and conforms_to(Self.P.Transformed, Deinitable):
-        ref input = rebind[Self.E.Input](transformed)
-        comptime if conforms_to(Self.E, _PredictCopyRoutingPipeline):
-            return self.estimator._predict_mutable_with_copy(
-                input, requests, step,
-            )
-        elif conforms_to(Self.E, PredictCopyRequestProvider):
-            var copy = requests[step]
-            if copy:
-                return self.estimator.predict(input, copy=copy)
-        return self.estimator.predict(input)
+        return _predict_final_with_copy(
+            self.estimator, rebind[Self.E.Input](transformed), requests, step,
+        )
 
     def transform(
         self, X: Self.Input,
@@ -2802,6 +2812,10 @@ struct TransformerPipeline[
     UnionInputFeatures,
     InputFeatureCount,
     Predictor where conforms_to(E, Predictor),
+    _PredictCopyRoutingPipeline where conforms_to(E, Predictor) and (
+        _RoutesPrefixProjectionCopy[P] or conforms_to(E, PredictCopyRequestProvider)
+        or conforms_to(E, _PredictCopyRoutingPipeline)
+    ),
     PredictivePipeline where conforms_to(E, Predictor),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
@@ -3907,6 +3921,55 @@ struct TransformerPipeline[
             return self.estimator.predict(rebind[Self.E.Input](transformed))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
+
+    def predict(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline):
+        """Route copy requests for intermediate transforms and the final prediction."""
+        if len(metadata) == 0:
+            return self.predict(X)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_predict_copy(metadata, accepted, requests)
+        _validate_copy_metadata("predict", len(metadata), len(accepted), unset)
+        return self._predict_with_copy(X, requests, 0)
+
+    def _resolve_predict_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self, _PredictCopyRoutingPipeline):
+        return _resolve_prediction_copy[mutable_input](
+            self.transformer, self.estimator, metadata, accepted, requests,
+        )
+
+    def _predict_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline):
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var index = step
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
+            return self._finish_predict_with_copy(transformed^, requests, index)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _predict_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline):
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var index = step
+            var transformed = _project_mutable_step_with_copy(self.transformer, X, requests, index)
+            return self._finish_predict_with_copy(transformed^, requests, index)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _finish_predict_with_copy(
+        self, var transformed: Self.P.Transformed, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline)
+        and conforms_to(Self.P.Transformed, Deinitable):
+        return _predict_final_with_copy(
+            self.estimator, rebind[Self.E.Input](transformed), requests, step,
+        )
 
     def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
         return self.estimator.has_predict_proba()

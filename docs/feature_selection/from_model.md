@@ -5,9 +5,10 @@ features by their importances. It delegates optimization to the wrapped model.
 The family supplies adapters for the live dense Lasso, ElasticNet, LinearRegression,
 BayesianRidge, Ridge, RidgeClassifier, MultiTaskLasso, MultiTaskElasticNet,
 Lars, LarsCV, LassoLars, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuit,
-OrthogonalMatchingPursuitCV, LinearSVC, LinearSVR, linear-kernel SVC,
-LogisticRegression, LogisticRegressionCV, DecisionTreeClassifier, RandomForest and ExtraTrees classifiers
-and regressors, and IncrementalPCA implementations.
+OrthogonalMatchingPursuitCV, LinearSVC, LinearSVR, LogisticRegression,
+LogisticRegressionCV, DecisionTreeClassifier, RandomForest and ExtraTrees
+classifiers and regressors, and IncrementalPCA implementations. It also
+supplies adapters for the linear-kernel variants of SVC, NuSVC, SVR and NuSVR.
 Both Float32 and Float64 features are supported.
 
 ```mojo
@@ -57,6 +58,38 @@ after assembling `builds/deps`. The check covers exact supports, rankings and
 CV feature counts, and compares coefficients, predictions and scores to the
 pinned scikit-learn reference with absolute and relative tolerances of
 `1e-7` for native and reference solver rounding.
+
+## Linear-kernel SVR and NuSVR
+
+`SVRImportance` and `NuSVRImportance` expose the native regressors' linear
+coefficients to SelectFromModel, RFE and RFECV.
+
+```mojo
+from moxie.feature_selection import DenseSupervisedCV, RFECV, SVRImportance, SequentialCV
+from moxie.svm import SVR
+
+comptime E = SVRImportance[DType.float32]
+var search = RFECV[DenseSupervisedCV[E, E.dtype]](
+    E(SVR(kernel="linear")), cv=SequentialCV(3),
+)
+```
+
+The adapter dtype defaults to Float64 and determines the dtype of features,
+sample weights, and transformed features. With Float32 features the adapter
+widens features and weights for the native solver. Targets are rank-one Float64
+arrays in both cases, and predictions and scores use Float64. Use `"auto"`
+or `"coef_"` as the importance getter. Selection uses the owned Float64
+coefficient matrix returned by `selection_importances()` with shape
+`(1, n_features)`. The public `importances()` and `feature_importances()`
+accessors return that matrix in the adapter dtype. Accessing coefficients for
+a fitted nonlinear kernel raises, so choose `kernel="linear"` when constructing
+the regressor for selection.
+
+After assembling `builds/deps`, run
+`OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -u tests/feature_selection/parity_svr_importance.py`.
+The check compares support, rankings and CV feature counts exactly. It compares
+coefficients, predictions and scores with absolute tolerance `3e-6` and
+relative tolerance `3e-5` for solver and Float32 rounding.
 
 ## Selection and lifecycle
 

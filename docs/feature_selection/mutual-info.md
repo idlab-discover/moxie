@@ -32,7 +32,7 @@ Both functions have these keyword defaults:
 | `n_neighbors` | 3; positive integer, bounded by available samples for continuous/continuous estimation; mixed estimation caps it within each repeated label |
 | `copy` | True; False overwrites continuous Float64 columns with scaled, jittered values; Float32 features are widened into independent Float64 storage |
 | `random_state` | None, the shared process RandomState stream; an integer repeats the legacy NumPy sequence, or pass a mutable shared RandomState to advance it |
-| `n_jobs` | None; nonzero integers accepted, computation currently serial regardless of requested job count |
+| `n_jobs` | None or 1 runs serially. Positive integers cap worker count. Negative integers count back from the logical CPU count, with -1 using all logical CPUs. Workers are bounded by the number of feature columns and at least one is used. Zero raises. |
 
 `MutualInfoScorer` exposes these options except `copy`: it always preserves its
 borrowed input. Its `classification` parameter defaults to True and its
@@ -55,7 +55,11 @@ The implementation follows the reference's contingency formula for two discrete
 variables, Kraskov estimator for continuous pairs, and Ross estimator for mixed
 pairs. Mixed estimation excludes singleton labels; if none remain, it raises.
 Continuous variables are scaled without centering and receive small Gaussian
-noise in the reference's traversal order. Integer digamma terms are evaluated
+noise in the reference's traversal order before feature scores are evaluated.
+Parallel feature evaluation uses native MAX CPU threads. With the same seed and
+input it preserves column order, scores, random-state advancement and
+`copy=False` updates. If several columns fail, the first failing column in
+input order determines the reported error. Integer digamma terms are evaluated
 using harmonic numbers: Euler's constant cancels from the MI formulas. Scaling
 uses the approved shared reductions; Float32 intermediate accumulation is
 widened and may differ in low bits from NumPy. Discontinuous neighbor counts
@@ -66,22 +70,19 @@ Nearest/radius queries consume the neighbors family's live native query engine,
 including its spatial-tree imports. Shared RNG and neighbor modules consume
 the declared mojo-linalg owner through their SVD/covariance support; MI does not call those solvers. There is no tree-search backend or speed
 claim. The algorithm has quadratic sample-count cost; this implementation is
-intended for correctness and moderate data sizes. Parallel feature evaluation
-and tree acceleration remain future work. Sparse inputs remain explicitly
+intended for correctness and moderate data sizes. Sparse inputs remain explicitly
 deferred; `auto` never silently densifies them.
 
-Validation: `pixi run build`, `pixi run test`, `pixi run parity`. Both isolated
-consumer assemblies execute the public scorer. The MI parity harness executes
-unchanged functions from scikit-learn revision
+The MI parity harness checks exact serial and parallel agreement, then compares
+against unchanged estimator functions from scikit-learn revision
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`, supplying independent SciPy distance
-queries and NumPy scaling because compiled sklearn extensions are unavailable.
+queries and NumPy scaling.
 It compares classification/regression, all three estimator paths, neighbor
 counts, Float32/Float64, ties, constants, singleton labels, mixed masks, negative
 strides, independently typed targets and `copy=False` buffers. Bounded-fixture
 tolerance is rtol=1e-11, atol=2e-12; this accommodates summation order, not general
 statistical estimation error. Native contracts separately test validation, RNG
-streams, ownership, repeat fitting, cloning and selector composition. This is
-not a claim of full sklearn estimator-validation or Python API parity.
+streams, ownership, repeat fitting, cloning and selector composition.
 
 References: [Kraskov et al.](https://arxiv.org/abs/cond-mat/0305641),
 [Ross](https://doi.org/10.1371/journal.pone.0087357), and the local

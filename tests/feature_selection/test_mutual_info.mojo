@@ -29,11 +29,12 @@ def contracts[dt: DType]() raises:
         assert_equal(x.unsafe_get(i), saved.unsafe_get(i))
     var auto_scores = mutual_info_classif(x, y, random_state=7)
     equal(auto_scores, mutual_info_classif(x, y, discrete_features=DiscreteFeatures(False), random_state=7, n_jobs=-1))
+    equal(auto_scores, mutual_info_classif(x, y, random_state=7, n_jobs=-1000000))
     var indices: List[Int] = [-3, 2]
     var mask: List[Bool] = [True, False, True]
     equal(mutual_info_classif(x, y, discrete_features=DiscreteFeatures(indices^), random_state=7), mutual_info_classif(x, y, discrete_features=DiscreteFeatures(mask^), random_state=7))
     var state = RandomState(7)
-    equal(auto_scores, mutual_info_classif(x, y, random_state=state))
+    equal(auto_scores, mutual_info_classif(x, y, random_state=state, n_jobs=2))
     var advanced = mutual_info_classif(x, y, random_state=state)
     var replay = RandomState(7)
     _ = mutual_info_classif(x, y, random_state=replay)
@@ -54,7 +55,7 @@ def contracts[dt: DType]() raises:
     var independent = owned_config.clone_config()
     owned_config.discrete_features[List[Bool]][0] = False
     assert_true(independent.discrete_features[List[Bool]][0])
-    var config = MutualInfoScorer[dt](discrete_features=DiscreteFeatures(True), random_state=7)
+    var config = MutualInfoScorer[dt](discrete_features=DiscreteFeatures(True), random_state=7, n_jobs=2)
     var best = SelectKBest(config.copy(), k=1)
     with assert_raises():
         _ = best.scores_()
@@ -130,9 +131,18 @@ def contracts[dt: DType]() raises:
         y.unsafe_set(i, SIMD[dt, 1](i))
     with assert_raises():
         _ = mutual_info_classif(x, y)
+    with assert_raises(contains="no repeated labels"):
+        _ = mutual_info_classif(x, y, n_jobs=2)
     # copy=False changes only Float64 continuous columns; Float32 is upcast.
     var before = x.copy()
-    _ = mutual_info_regression(x, y, random_state=7, copy=False)
+    var serial = x.copy()
+    var serial_state = RandomState(7)
+    var parallel_state = RandomState(7)
+    var serial_scores = mutual_info_regression(serial, y, random_state=serial_state, copy=False)
+    equal(serial_scores, mutual_info_regression(x, y, random_state=parallel_state, copy=False, n_jobs=20))
+    assert_equal(serial_state.next_uint32(), parallel_state.next_uint32())
+    for i in range(48):
+        assert_equal(x.unsafe_get(i), serial.unsafe_get(i))
     comptime if dt == DType.float64:
         assert_true(x.unsafe_get(0) != before.unsafe_get(0))
     else:
@@ -140,7 +150,21 @@ def contracts[dt: DType]() raises:
             assert_equal(x.unsafe_get(i), before.unsafe_get(i))
 
 
+def earliest_column_error() raises:
+    var x = nm.array[DType.float64]([0, 1, 1, 0, 2, 4, 3, 2], [4, 2])
+    var y = nm.array[DType.float64]([3, 1, 4, 2], [4])
+    var mask: List[Bool] = [True, False]
+    var discrete = DiscreteFeatures(mask^)
+    # Column zero has no repeated labels. Column one independently fails
+    # because it has too few neighbors.
+    for jobs in [1, 2]:
+        with assert_raises(contains="no repeated labels"):
+            _ = mutual_info_regression(x, y, discrete_features=discrete, n_neighbors=4,
+                                       random_state=7, n_jobs=jobs)
+
+
 def main() raises:
     contracts[DType.float32]()
     contracts[DType.float64]()
+    earliest_column_error()
     print("PASS mutual information contracts")

@@ -34,7 +34,7 @@ def check_list_pipeline() raises:
     var labels: List[String] = ["z", "a", "z", "a", "z", "a", "z", "a"]
     comptime Scorer = MutualInfoScorer[target_type=List[String]]
     var pipe = Pipeline(
-        SelectKBest(Scorer(discrete_features=DiscreteFeatures(True), random_state=7), k=1),
+        SelectKBest(Scorer(discrete_features=DiscreteFeatures(True), random_state=7, n_jobs=2), k=1),
         LinearSVC[String](),
     )
     with assert_raises():

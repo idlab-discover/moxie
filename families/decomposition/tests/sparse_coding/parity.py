@@ -22,7 +22,7 @@ for dtype in (np.float32,np.float64):
         d=rng.normal(size=(k,p)).astype(dtype)
         for alpha in (None,0.,.2,5.):
             for positive in (False,True):
-                for split in ((False,True) if dtype==np.float64 else (False,)):
+                for split in (False, True):
                     # Perturbed precomputed covariance verifies it is actually consumed.
                     cov=(d@x.T+.125).astype(dtype)
                     for use_cov in (False,True):
@@ -31,6 +31,8 @@ for dtype in (np.float32,np.float64):
                         m=module.SparseCoder(d,transform_algorithm='threshold',transform_alpha=alpha,
                                             positive_code=positive,split_sign=split)
                         z=m.transform(x)
+                        assert expected.dtype == dtype
+                        assert z.dtype == (np.float64 if split else dtype)
                         got=run_native(ROOT/'builds/sparse_coding_driver',dtype,[x,d,cov,d,d],
                                        'threshold', -1 if alpha is None else alpha,
                                        int(positive), int(split), 1000, int(use_cov), 0, 0)
@@ -78,7 +80,7 @@ for dtype in (np.float32, np.float64):
                 use_gram = mode in ('gram', 'warm-one-step', 'warm-zero-steps')
                 # The reference Lasso computes its own correlations for this algorithm.
                 cov = np.full((k, n), 50, dtype=dtype)
-                split = dtype == np.float64 and mode == 'gram' and n > 1
+                split = mode == 'gram'
                 model = module.SparseCoder(dictionary, transform_algorithm='lasso_cd',
                     transform_alpha=alpha, transform_max_iter=max_iter,
                     positive_code=positive, split_sign=split)
@@ -94,8 +96,10 @@ for dtype in (np.float32, np.float64):
                     )
                     z = model.transform(x)
                     fit = model.fit_transform(x)
-                assert expected.dtype == z.dtype == dtype
-                reconstruction = model.inverse_transform(np.atleast_2d(z))
+                assert expected.shape == (n, k)
+                assert expected.dtype == dtype
+                assert z.dtype == (np.float64 if split else dtype)
+                reconstruction = model.inverse_transform(z)
                 got = run_native(
                     ROOT / 'builds/sparse_coding_driver', dtype,
                     [x, dictionary, cov, gram, initial if initial is not None else gram],
@@ -130,7 +134,7 @@ for dtype in (np.float32, np.float64):
             gram = (dictionary @ dictionary.T) * dtype(1.25)
             cov = dictionary @ (x + dtype(.125)).T
             for use_gram, use_cov in ((False, False), (True, False), (False, True), (True, True)):
-                split = dtype == np.float64 and use_gram and use_cov
+                split = use_gram and use_cov
                 model = module.SparseCoder(dictionary, transform_n_nonzero_coefs=atom_count,
                                            split_sign=split)
                 with warnings.catch_warnings():
@@ -142,7 +146,8 @@ for dtype in (np.float32, np.float64):
                     z = model.transform(x)
                     fit = model.fit_transform(x)
                 assert expected.shape == (len(x), k)
-                assert expected.dtype == z.dtype == dtype
+                assert expected.dtype == dtype
+                assert z.dtype == (np.float64 if split else dtype)
                 got = run_native(
                     ROOT / 'builds/sparse_coding_driver', dtype,
                     [x, dictionary, cov, gram, gram],
@@ -208,7 +213,7 @@ for dtype in (np.float32, np.float64):
             for use_gram, use_cov in ((False, False), (True, True)):
                 gram = dictionary @ dictionary.T * dtype(1.25)
                 cov = dictionary @ (x + dtype(.125)).T
-                split = dtype == np.float64 and use_gram
+                split = use_gram
                 model = module.SparseCoder(
                     dictionary, transform_algorithm=algorithm, transform_alpha=alpha,
                     transform_max_iter=max_iter, transform_n_nonzero_coefs=atom_count,
@@ -224,7 +229,8 @@ for dtype in (np.float32, np.float64):
                     z = model.transform(x)
                     fit = model.fit_transform(x)
                 assert expected.shape == (len(x), k)
-                assert expected.dtype == z.dtype == dtype
+                assert expected.dtype == dtype
+                assert z.dtype == (np.float64 if split else dtype)
                 got = run_native(
                     ROOT / 'builds/sparse_coding_driver', dtype, [x, dictionary, cov, gram, x],
                     algorithm, -1 if alpha is None else alpha, int(positive), int(split),

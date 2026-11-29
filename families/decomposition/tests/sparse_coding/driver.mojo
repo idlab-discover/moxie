@@ -40,7 +40,8 @@ def evaluate[dtype: DType]() raises:
         positive_code=positive, split_sign=split, transform_max_iter=max_iter,
         transform_n_nonzero_coefs=count)
     m = Schema.decode(loads(dumps(Schema.encode(m))))
-    var z = m.transform(x)
+    var z: NDArray[dtype] = m.transform(x)
+    assert_equal(z.shape, Shape(x.shape[0], d.shape[0] * (2 if split else 1)))
     emit("code", z)
     emit("inverse", m.inverse_transform(z))
     emit("fit", m.fit_transform(x))

@@ -60,10 +60,21 @@ def check[dtype: DType]() raises:
     with assert_raises(contains="input must be finite"):
         _ = model.transform(x)
     x.unsafe_set(0, 3)
-    comptime if dtype == DType.float32:
-        c.set_params(split_sign=True)
-        with assert_raises(contains="Float32 split_sign requires a Float64 output"):
-            _ = c.transform(x)
+
+    _ = model.set_params(split_sign=True)
+    var split: NDArray[dtype] = clone(model).transform(x)
+    assert_equal(split.shape, Shape(2, 4))
+    assert_equal(split.unsafe_get(0), 2)
+    assert_equal(split.unsafe_get(1), 0)
+    assert_equal(split.unsafe_get(2), 0)
+    assert_equal(split.unsafe_get(3), 1)
+    var refit: NDArray[dtype] = model.fit_transform(x)
+    assert_equal(refit.shape, split.shape)
+    var reconstructed: NDArray[dtype] = model.inverse_transform(refit)
+    assert_equal(reconstructed.shape, x.shape)
+    assert_equal(reconstructed.unsafe_get(0), 2)
+    assert_equal(reconstructed.unsafe_get(1), -1)
+    assert_equal(model.get_feature_names_out(), [String("sparsecoder0"), "sparsecoder1"])
 
 
 def lasso_cd[dtype: DType]() raises:

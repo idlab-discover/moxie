@@ -4,6 +4,7 @@ The following functions are available from `moxie.metrics`.
 
 | Function | Result and options |
 | --- | --- |
+| `confusion_matrix_at_thresholds(y_true, y_score)` | `ThresholdConfusionMatrix` with `tns`, `fps`, `fns`, `tps` and descending `thresholds`. |
 | `roc_curve(y_true, y_score)` | `RocCurve` with `fpr`, `tpr` and descending `thresholds`. The first threshold is positive infinity. `drop_intermediate=True` removes redundant points. |
 | `precision_recall_curve(y_true, y_score)` | `PrecisionRecallCurve` with `precision`, `recall` and ascending `thresholds`. The final precision and recall are 1 and 0, with no corresponding threshold. Set `drop_intermediate=True` to prune redundant points. |
 | `det_curve(y_true, y_score)` | `DetCurve` with `fpr`, `fnr` and ascending `thresholds`. The highest threshold can be positive infinity. Set `drop_intermediate=True` to prune points inside runs of constant true-positive counts. |
@@ -42,6 +43,45 @@ ROC AUC, total support within `1e-8` of zero returns zero. Threshold
 construction requires at least one nonzero sample weight. Tied scores are grouped
 before calculating rates, and the sort preserves input order within ties.
 Inputs are read through their NuMojo strides.
+
+## Confusion counts at thresholds
+
+`confusion_matrix_at_thresholds` returns a named record whose five vectors
+have the same length. Each distinct score at a nonzero-weight row defines a
+threshold. A score equal to or greater than the threshold predicts the positive
+label. Multiclass targets require an explicit `pos_label` and count every
+other label as negative. Empty inputs and all-zero weights raise `ValueError`.
+
+The threshold vector keeps the score dtype. Omitting `sample_weight` also
+keeps the score dtype for counts. Passing the keyword selects the Float64
+count overload, including when the optional weight is empty. Supply weights as
+a rank-one Float64 array or view.
+
+For cross-validation, use `make_scorer` with a decision-function response
+and a callback that reduces the counts to a scalar at a fixed cutoff.
+The [weighted accuracy example](../../tests/metrics/scorer_factory.mojo)
+uses zero as the cutoff and fold-local scorer weights.
+
+The [threshold parity probe](../../tests/metrics/threshold_confusion_parity.py)
+checks result order, counts, ties, signed weights, strided Float32 scores,
+label types, and input validation against the pinned scikit-learn revision.
+The fixtures use exact counts and Float32-to-Float64 conversions, with the
+shared comparison tolerance of `1e-14` absolute.
+
+After [assembling dependencies](#validation), build the threshold and scorer
+probes with the locked toolchain. Run the comparisons with the Python
+environment containing the pinned scikit-learn build.
+
+```bash
+mkdir -p builds/metrics/threshold-confusion
+for probe in threshold_confusion scorer_factory; do
+    mojo build -O3 --fp-mode=contract=off -I builds/deps \
+        "tests/metrics/$probe.mojo" -o "builds/metrics/threshold-confusion/$probe"
+    python "tests/metrics/${probe}_parity.py" "builds/metrics/threshold-confusion/$probe"
+done
+```
+
+## Top-k and area scores
 
 Multiclass top-k takes a score matrix with one column per class in ascending
 label order. Tied scores favor the greater class index. Supply `labels` as a
@@ -149,8 +189,10 @@ NuMojo `argsort` also returns ascending indices. Reversing ascending indices
 would reverse tied samples and change weighted accumulation order. The Mojo
 standard library sort orders a compact list of score/index pairs by decreasing
 score and increasing index. The owner-local scan groups ties and accumulates
-both weighted counts in one pass. A separate Numax `stats.cumsum` for each
-count would materialize both per-row weight sequences and both prefix arrays.
+both weighted counts in one pass. Threshold confusion uses the final
+totals to recover true negatives and false negatives from these counts.
+A separate Numax `stats.cumsum` for each count would materialize both per-row
+weight sequences and both prefix arrays.
 The curve construction and trapezoidal integration use Float64 arithmetic.
 
 DET searches the retained threshold counts directly. Numax

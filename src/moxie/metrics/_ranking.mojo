@@ -41,6 +41,17 @@ struct DetCurve(Movable):
 
 
 @fieldwise_init
+struct ThresholdConfusionMatrix[score_dtype: DType, count_dtype: DType](Movable):
+    """Binary confusion counts for predictions at or above each threshold."""
+
+    var tns: NDArray[Self.count_dtype]
+    var fps: NDArray[Self.count_dtype]
+    var fns: NDArray[Self.count_dtype]
+    var tps: NDArray[Self.count_dtype]
+    var thresholds: NDArray[Self.score_dtype]
+
+
+@fieldwise_init
 struct _RankedSample(Comparable, Copyable, Movable):
     var score: Float64
     var row: Int
@@ -773,6 +784,119 @@ def _int_default[Label: _Label](value: Int) -> Optional[Label]:
     comptime if Label == Int:
         return Optional(rebind[Label](value).copy())
     return None
+
+
+def _confusion_matrix_at_thresholds[
+    count_dtype: DType, Label: _Label, score_dtype: DType,
+](
+    y_true: List[Label], y_score: NDArray[score_dtype],
+    positive: Optional[Label], weights: _Weights,
+) raises -> ThresholdConfusionMatrix[score_dtype, count_dtype]:
+    var ranked = _rank_samples(len(y_true), y_score, weights)
+    var points = _thresholds(ranked, y_true, positive, weights)
+    var shape = Shape(len(points))
+    var tns = NDArray[count_dtype](shape)
+    var fps = NDArray[count_dtype](shape)
+    var fns = NDArray[count_dtype](shape)
+    var tps = NDArray[count_dtype](shape)
+    var thresholds = NDArray[score_dtype](shape)
+    ref total = points[len(points) - 1]
+    # The reference subtracts the final and running counts in the output dtype.
+    var positives = Scalar[count_dtype](total.positives)
+    var negatives = Scalar[count_dtype](total.negatives)
+    for i in range(len(points)):
+        ref point = points[i]
+        var tp = Scalar[count_dtype](point.positives)
+        var fp = Scalar[count_dtype](point.negatives)
+        var index = Item(i)
+        tns[index] = negatives - fp
+        fps[index] = fp
+        fns[index] = positives - tp
+        tps[index] = tp
+        thresholds[index] = Scalar[score_dtype](point.score)
+    return ThresholdConfusionMatrix(tns^, fps^, fns^, tps^, thresholds^)
+
+
+def _numeric_threshold_confusion[
+    count_dtype: DType, target_dtype: DType, score_dtype: DType,
+](
+    y_true: NDArray[target_dtype], y_score: NDArray[score_dtype],
+    pos_label: Optional[Scalar[target_dtype]], sample_weight: _Weights,
+) raises -> ThresholdConfusionMatrix[score_dtype, count_dtype]:
+    var labels = _numeric_labels(y_true)
+    var positive = _curve_positive(
+        labels, pos_label, Optional[Scalar[target_dtype]](0),
+        Optional[Scalar[target_dtype]](1), Optional[Scalar[target_dtype]](-1),
+    )
+    return _confusion_matrix_at_thresholds[count_dtype](
+        labels, y_score, positive, sample_weight,
+    )
+
+
+def confusion_matrix_at_thresholds[target_dtype: DType, score_dtype: DType](
+    y_true: NDArray[target_dtype], y_score: NDArray[score_dtype], *,
+    pos_label: Optional[Scalar[target_dtype]] = None,
+) raises -> ThresholdConfusionMatrix[score_dtype, score_dtype]:
+    """Compute unweighted confusion counts at descending distinct scores."""
+    return _numeric_threshold_confusion[score_dtype](y_true, y_score, pos_label, None)
+
+
+def confusion_matrix_at_thresholds[target_dtype: DType, score_dtype: DType](
+    y_true: NDArray[target_dtype], y_score: NDArray[score_dtype], *,
+    pos_label: Optional[Scalar[target_dtype]] = None, sample_weight: _Weights,
+) raises -> ThresholdConfusionMatrix[score_dtype, DType.float64]:
+    """Compute Float64 confusion counts with optional sample weights."""
+    return _numeric_threshold_confusion[DType.float64](
+        y_true, y_score, pos_label, sample_weight,
+    )
+
+
+def confusion_matrix_at_thresholds[Label: _Label, score_dtype: DType](
+    y_true: List[Label], y_score: NDArray[score_dtype], *,
+    pos_label: Optional[Label] = None,
+) raises -> ThresholdConfusionMatrix[score_dtype, score_dtype]:
+    """Compute unweighted confusion counts at descending distinct scores."""
+    var positive = _curve_positive(
+        y_true, pos_label, _int_default[Label](0), _int_default[Label](1),
+        _int_default[Label](-1),
+    )
+    return _confusion_matrix_at_thresholds[score_dtype](y_true, y_score, positive, None)
+
+
+def confusion_matrix_at_thresholds[Label: _Label, score_dtype: DType](
+    y_true: List[Label], y_score: NDArray[score_dtype], *,
+    pos_label: Optional[Label] = None, sample_weight: _Weights,
+) raises -> ThresholdConfusionMatrix[score_dtype, DType.float64]:
+    """Compute Float64 confusion counts with optional sample weights."""
+    var positive = _curve_positive(
+        y_true, pos_label, _int_default[Label](0), _int_default[Label](1),
+        _int_default[Label](-1),
+    )
+    return _confusion_matrix_at_thresholds[DType.float64](
+        y_true, y_score, positive, sample_weight,
+    )
+
+
+def confusion_matrix_at_thresholds[score_dtype: DType](
+    y_true: StringTarget, y_score: NDArray[score_dtype], *,
+    pos_label: Optional[String] = None,
+) raises -> ThresholdConfusionMatrix[score_dtype, score_dtype]:
+    """Compute unweighted confusion counts at descending distinct scores."""
+    if y_true.columns() != 1:
+        raise Error("ValueError: string targets must have one label per sample")
+    return confusion_matrix_at_thresholds(y_true.values(), y_score, pos_label=pos_label)
+
+
+def confusion_matrix_at_thresholds[score_dtype: DType](
+    y_true: StringTarget, y_score: NDArray[score_dtype], *,
+    pos_label: Optional[String] = None, sample_weight: _Weights,
+) raises -> ThresholdConfusionMatrix[score_dtype, DType.float64]:
+    """Compute Float64 confusion counts with optional sample weights."""
+    if y_true.columns() != 1:
+        raise Error("ValueError: string targets must have one label per sample")
+    return confusion_matrix_at_thresholds(
+        y_true.values(), y_score, pos_label=pos_label, sample_weight=sample_weight,
+    )
 
 
 def _det_endpoint[first: Bool](

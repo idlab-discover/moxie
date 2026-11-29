@@ -100,12 +100,14 @@ Side-by-side notebooks replay `plot_gmm_init`, `plot_concentration_prior` and
 `pixi run -e notebooks notebooks notebooks/mixture/plot_gmm_selection.ipynb`.
 The Gaussian mixture searches use a `Variant[Int, String]` grid and call `fit(X, None)`.
 `DenseUnsupervisedSearchAdapter` supplies five unshuffled folds and uses
-the estimator's mean log-likelihood score. The negative-BIC adapter delegates
-input validation, fold generation, row selection, fitting and parameter
-application to the same shared adapter. It supplies a typed
-`SearchScorer` through `scoring`. The notebook compares fold scores, rankings
-and held-out scores after refitting. To store a splitter, specialize the search
-as `GridSearchCV[Adapter, CV=KFold]` and pass `cv=KFold(...)` to its constructor.
+the estimator's mean log-likelihood score by default. For negative BIC,
+declare `comptime Scorer = Adapter.Scorer`, initialize
+`var scorers: List[Scorer] = [Scorer(gmm_bic_score)]` and pass
+`scoring=scorers^`. The callable takes the fitted estimator and the
+validation rows and returns a Float64 score. The notebook compares fold scores,
+rankings and held-out scores after refitting. To store a splitter, specialize
+the search as `GridSearchCV[Adapter, CV=KFold]` and pass `cv=KFold(...)` to its
+constructor.
 The notebook stores a seeded, shuffled four-fold splitter and overrides it
 for one fit with `search.fit(X, None, cv=KFold(n_splits=5))`. The next plain
 fit uses the stored splitter. An unfitted clone keeps the splitter configuration
@@ -121,9 +123,10 @@ has enough training rows to fit in only one fold. Moxie exposes the failed
 folds through `cv_results_().status` in candidate and fold order.
 If every fit fails, the search raises even with a numeric fallback.
 
-To evaluate mean log likelihood and negative BIC in the same search, pass both
-scorers with their `metric_names`. With `refit="negative_bic"`, `score` returns
-negative BIC on the selected estimator. Use `score_metric("likelihood", ...)`
+To evaluate mean log likelihood and negative BIC in the same search, pass
+the typed list `[Scorer(), Scorer(gmm_bic_score)]` with its `metric_names`.
+With `refit="negative_bic"`, `score` returns negative BIC on the selected
+estimator. Use `score_metric("likelihood", ...)`
 to evaluate that same estimator's mean log likelihood. The notebook uses a
 grid where the two metrics select different candidates to check named refitting.
 
@@ -178,9 +181,9 @@ that the default five Float64 fold scores reproduce the winning candidate's
 scores and compares an explicit seeded, shuffled splitter with scikit-learn.
 
 The scaled search also compares candidates by negative BIC using the
-notebook's typed callable adapter. The scorer uses the fitted scaler to
-transform the validation rows and passes those transformed rows to the fitted
-mixture's `bic`. Set `return_train_score=True` to inspect negative BIC on
+shared dense adapter and its associated scorer type. The scorer transforms
+validation rows with the fitted scaler and calls the fitted mixture's `bic`.
+Set `return_train_score=True` to inspect negative BIC on
 each training fold as well as on each validation fold. The notebook also
 checks the mean and standard deviation of the training scores. After
 refitting, `search.score` reports negative BIC on the held-out rows in the
@@ -194,10 +197,18 @@ Use `cross_val_score(refitted, X, scoring=scaled_bic_score[dtype])` to
 evaluate the selected configuration with fresh fits and no target argument.
 Pass a noncapturing Mojo function that takes the fitted pipeline and validation
 array and returns Float64. The notebook passes the same BIC function used by
-the grid-search wrapper directly to cross-validation. It compares fold scores
+grid search directly to cross-validation. It compares fold scores
 with scikit-learn on Float32 and Float64 inputs for the default and seeded
 shuffled splitters. The default scores exactly reproduce the winning grid-search
 row within each implementation.
+
+Use `cross_validate(refitted, X, scoring=scaled_bic_score[dtype], cv=splitter)`
+to inspect the same target-free evaluation. Set `return_train_score=True`,
+`return_estimator=True` and `return_indices=True` to obtain both scores, the
+fitted pipeline for each fold and its train and test row indices. Moxie's score
+tables have shape `(1, n_splits, 1)` for one configuration and one metric.
+The notebook checks shuffled fold scores and row order against scikit-learn
+and compares the fitted scaler means to verify fold-local preprocessing.
 
 The same shared adapter tunes `BayesianGaussianMixture` by held-out mean log
 likelihood. A `Variant[Float64, String]` grid carries the concentration and

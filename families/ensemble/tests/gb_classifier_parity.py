@@ -10,6 +10,7 @@ from sklearn.ensemble import GradientBoostingClassifier
 from scipy.special import logit
 from scipy.stats import gmean
 from sklearn.exceptions import NotFittedError
+from sklearn.tree import DecisionTreeClassifier
 from threadpoolctl import threadpool_limits
 
 
@@ -29,10 +30,12 @@ class Case:
     features: bool = False
     zero: bool = False
     stop: int = -1
+    custom_init: bool = False
 
     def fixture(self):
         fields = [self.loss, *self.X.shape, self.stages, self.seed, self.mode,
-                  int(self.weight is not None), self.warm, int(self.features), int(self.zero), self.stop]
+                  int(self.weight is not None), self.warm, int(self.features), int(self.zero), self.stop,
+                  int(self.custom_init)]
         for array in (self.X, self.y, self.weight):
             if array is not None:
                 fields.extend(np.asarray(array, dtype=np.float64).ravel().view(np.int64))
@@ -62,6 +65,11 @@ class Case:
             seed = None
         if rng is not None:
             rng.standard_normal()  # Keep a cached Gaussian live during boosting.
+        init = "zero" if self.zero else None
+        if self.custom_init:
+            init = DecisionTreeClassifier(
+                max_depth=1, min_samples_leaf=5, random_state=3,
+            )
         model = GradientBoostingClassifier(
             loss=self.loss, n_estimators=self.warm or self.stages,
             learning_rate=0.25, max_depth=2, random_state=seed,
@@ -71,7 +79,7 @@ class Case:
             max_features="sqrt" if self.features else None,
             max_leaf_nodes=3 if self.features else None,
             min_samples_leaf=0.1 if self.features else 1,
-            init="zero" if self.zero else None,
+            init=init,
         )
         model.fit(
             self.X, self.y, sample_weight=self.weight, monitor=None if self.warm else callback,
@@ -113,6 +121,20 @@ def cases():
             yield Case(loss, X, y, weight, 12, seed, 1, warm=4)
             yield Case(loss, X, y, weight, 12, seed, 2, warm=2)
 
+    rng = np.random.default_rng(93)
+    X = rng.normal(size=(73, 4))
+    signal = X[:, 0] - X[:, 1] + rng.normal(size=len(X))
+    weights = rng.uniform(0.25, 2.0, len(X))
+    for loss, classes in (("log_loss", 2), ("exponential", 2), ("log_loss", 3)):
+        y = 7 + np.digitize(signal, np.linspace(-1, 1, classes + 1)[1:-1]) * 3
+        for mode, warm, weight in ((0, 0, None), (1, 2, weights), (3, 0, weights), (11, 0, None)):
+            yield Case(loss, X, y, weight, 7, 93, mode, warm=warm, custom_init=True)
+
+    X = np.arange(20, dtype=float).reshape(-1, 1)
+    y = 2 + (X[:, 0] >= 10) * 3
+    for loss in ("log_loss", "exponential"):
+        yield Case(loss, X, y, None, 4, 93, 0, custom_init=True)
+
     X = np.repeat([[1.0, 2.0]], 15, axis=0)
     for loss, classes in (("log_loss", 2), ("exponential", 2), ("log_loss", 3)):
         y = 2 + np.arange(len(X)) % classes
@@ -153,7 +175,9 @@ def compare(case, lines):
     classes = model.classes_
     assert_array_equal(floats(lines, len(classes)), classes)
     baseline = np.zeros(trees_per_stage)
-    if not case.zero:
+    if case.custom_init:
+        baseline = model.init_.predict_proba(case.X)
+    elif not case.zero:
         eps = np.finfo(float).eps
         priors = np.clip(model.init_.class_prior_, eps, 1 - eps)
         if len(classes) == 2:
@@ -274,12 +298,14 @@ def main():
             raise AssertionError(
                 f"{case.loss} seed={case.seed} mode={case.mode} weighted={case.weight is not None}"
                 f" warm={case.warm} features={case.features} zero={case.zero} stop={case.stop}"
+                f" custom_init={case.custom_init}"
             ) from exc
         matched += n_matched
         leaves += n_leaves
         values += n_values
         maximum = max(maximum, error)
     assert next(lines, None) is None
+    print(f"PASS {sum(case.custom_init for case in fixtures)} custom initializer cases")
     print(f"PASS {sum(bool(case.mode & 12) for case in fixtures)} shared RNG states")
     print(f"PASS {sum(case.stop >= 0 for case in fixtures)} pinned-reference monitor traces")
     print(f"PASS {len(fixtures)} cases, {matched:,}/{leaves:,} exact leaves and {values:,} floating comparisons"

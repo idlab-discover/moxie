@@ -124,6 +124,8 @@ same steps give by hand.
   Float64 labeled output for cross-fitted training and inference.
   [FunctionTransformer](api/function.md#labeled-output) exposes labeled
   output using its configured names rule and the callable's output dtype.
+* The four scalers select a [native output container at runtime](api/scalers.md#runtime-output-selection)
+  with `set_output(transform="table")`.
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline
@@ -132,9 +134,9 @@ same steps give by hand.
 
 ## Not supported
 
-Python containers, pandas/polars output (`set_output` accepts only `None` or
-`"default"`), general metadata forwarding, sklearn tags, pickling and Python
-bindings are not provided. [StandardScaler](api/scalers.md#sample-weight-requests)
+Python containers, pandas/polars output, general metadata forwarding, sklearn
+tags, pickling and Python bindings are unsupported.
+[StandardScaler](api/scalers.md#sample-weight-requests)
 exposes typed fit and incremental sample-weight requests and [copy requests
 for both transform directions](api/scalers.md#transform-copy-requests). Python callables
 become typed Mojo callables where an estimator needs them. The reference's

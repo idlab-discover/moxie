@@ -7,13 +7,16 @@ rows follow input order.
 Pass `DType.float32` for Float32 inputs. Input arrays must be nonempty rank-two
 NuMojo arrays and can include strided views. The output owns its storage.
 
-The Float64 specialization also accepts signed and unsigned integer NDArrays
-through its concrete `fit`, `fit_named`, `fit_transform` and `transform`
-overloads. Values are promoted in logical row order before missing-value
-masking and initial imputation. Finite markers use Float64 equality after
-rounding, including for integers beyond exact Float64 precision. Results use
-Float64 storage. Trait-based composition uses the Float64 input type, so cast
-integer data before passing it through a generic pipeline.
+The Float64 specialization also accepts signed integer, unsigned integer and
+Boolean NDArrays through its concrete `fit`, `fit_named`, `fit_transform` and
+`transform` overloads. Values are promoted in logical row order before
+missing-value masking and initial imputation. Boolean values become zero
+and one. The default NaN marker treats both as observed. Use a Float64 marker
+of zero or one to treat the corresponding Boolean value as missing. Finite
+markers use Float64 equality after rounding, including for integers beyond
+exact Float64 precision. Results use Float64 storage. Trait-based composition
+uses the Float64 input type, so cast integer or Boolean data before passing it
+through a generic pipeline.
 
 ```mojo
 from moxie.impute import IterativeImputer
@@ -58,11 +61,10 @@ NDArray or a numeric table as described above. Array fits generate
 features and then the fitted missing indicators.
 Native tables use positional rows and require unique output names.
 
-The Float64 specialization also accepts signed and unsigned integer NDArrays
-for both labeled methods. It applies the same promotion as dense imputation,
-including for strided arrays, and returns a Float64 table. An integer array
-fit generates names. Call `fit_named` first to attach your own names for
-labeled replay.
+The Float64 specialization also accepts integer and Boolean NDArrays for both
+labeled methods. It applies the same promotion as dense imputation, including
+for strided arrays, and returns a Float64 table. An array fit generates names.
+Call `fit_named` first to attach your own names for labeled replay.
 
 These methods implement the shared `LabeledTransformer` trait. Select the
 return type at the call site. Ordinary `fit_transform` and `transform`
@@ -96,7 +98,7 @@ Use `fit_transform_output` and `transform_output` to read the result as a
 `Variant[NDArray[dtype], ColumnTable[dtype]]`. The statically typed
 `fit_transform`, `transform`, and `*_table` methods retain their fixed
 return types. The runtime methods accept the same floating arrays, numeric
-tables, Float64 integer-input overloads, and supported fit metadata as
+tables, Float64 integer and Boolean overloads, and supported fit metadata as
 their dense equivalents. Training and replay each run once per call,
 including when sampling from the posterior.
 
@@ -349,6 +351,8 @@ Replay diagnostics are compared by event and round count, including
 summary-only output, early returns and a fitted sequence with zero steps.
 Integer cases compare signed and unsigned input layouts, mixed integer and
 Float64 fit and replay, and missing-mask equality after Float64 rounding.
+Boolean cases compare contiguous and reversed layouts, default and finite
+markers, missing indicators and posterior replay.
 Float64 comparisons use absolute and relative tolerances of `5e-8`. Float32
 uses `3e-4`. The allowances cover the reference's dtype-specific reductions
 and the use of SciPy SVD versus the native BayesianRidge solver across

@@ -53,7 +53,7 @@ for requesting weighted regressors.
 | MissingIndicator, typed categorical columns | `MissingIndicator` | One category domain per call, using the column missing tag |
 | MissingIndicator, string data | `StringMissingIndicator` | Heterogeneous categories; sparse output |
 | KNNImputer, dense floating data | `KNNImputer` using live neighbors query engine | See the KNN API for callback and dtype adaptations |
-| IterativeImputer | Dense deterministic and posterior imputation, native regressors and integer input promotion to Float64 | See the iterative API for uncertainty and RNG contracts |
+| IterativeImputer | Dense deterministic and posterior imputation, native regressors and integer and Boolean input promotion to Float64 | See the iterative API for uncertainty and RNG contracts |
 
 The family validation includes separate pinned parity runners for simple,
 integer, string, KNN and iterative behavior, generic estimator checks, and

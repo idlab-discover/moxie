@@ -214,7 +214,7 @@ def scalar(x):
     return f"Float64({float(x)!r})"
 
 
-def integer_cases():
+def discrete_cases():
     X = [[1, 3, 2], [4, 7, 7], [6, -1, 2], [8, 10, 8], [-1, 18, 9]]
     Z = [[-1, 5, 3], [8, -1, 6], [1, 9, -1]]
     options = dict(missing_values=-1)
@@ -232,23 +232,31 @@ def integer_cases():
     ], "uint64"), np.array([[3, 5, marker + 1], [1, 2, marker]], "uint64"), dict(
         missing_values=float(marker),
     )
+    boolean = np.array([
+        [True, False, True], [True, True, True], [False, True, True],
+        [True, True, False], [True, True, True],
+    ])
+    yield "boolean-default-marker", boolean, boolean, {}
+    yield "boolean-false-marker", boolean, boolean[::-1], dict(missing_values=0)
+    yield "boolean-true-marker", (~boolean)[:, ::-1], ~boolean[:3], dict(
+        missing_values=1, max_iter=2, sample_posterior=True,
+    )
 
 
 def array(name, values):
     dtype = values.dtype.name
     rows, cols = values.shape
-    if values.dtype.kind in "iu":
-        # Recreate each integer layout with its original element strides and
+    if values.dtype.kind in "biu":
+        # Recreate each discrete layout with its original element strides and
         # offset so the native overload sees the same logical matrix.
         owner = values
         while isinstance(owner.base, np.ndarray):
             owner = owner.base
         lines = [f"    var {name}_owner = nm.zeros[DType.{dtype}](nm.Shape({owner.size}))"]
         mojo_type = dtype.capitalize().replace("Uint", "UInt")
-        lines += [
-            f"    {name}_owner.unsafe_set({i}, {mojo_type}({int(x)}))"
-            for i, x in enumerate(owner.flat)
-        ]
+        for i, x in enumerate(owner.flat):
+            literal = str(bool(x)) if dtype == "bool" else f"{mojo_type}({int(x)})"
+            lines.append(f"    {name}_owner.unsafe_set({i}, {literal})")
         strides = ", ".join(str(s // values.itemsize) for s in values.strides)
         offset = (values.ctypes.data - owner.ctypes.data) // values.itemsize
         return lines + [
@@ -310,7 +318,7 @@ def main():
         for dtype in ("float64", "float32")
         for tag, X, Z, overrides in cases()
     ]
-    inputs.extend(("float64", *case) for case in integer_cases())
+    inputs.extend(("float64", *case) for case in discrete_cases())
     with warnings.catch_warnings(), redirect_stdout(StringIO()):
         warnings.simplefilter("ignore")
         for dtype, tag, X, Z, overrides in inputs:

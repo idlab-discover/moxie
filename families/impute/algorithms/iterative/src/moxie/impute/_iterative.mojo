@@ -292,6 +292,9 @@ def _limit(
     return result^
 
 
+comptime _discrete_input_dtype[dtype: DType] = dtype.is_integral() or dtype == DType.bool
+
+
 comptime _RegressorFitWeight[R: IterativeRegressor] = (
     R.FitMetadataWeight if conforms_to(R, FitWeightRouter) else (
         R.SampleWeight if conforms_to(R, WeightedSupervisedEstimator) else NoneType
@@ -948,18 +951,18 @@ struct IterativeImputer[
                 )
 
     @staticmethod
-    def _promote_integer_input[input_dtype: DType](
+    def _promote_discrete_input[input_dtype: DType](
         X: nm.NDArray[input_dtype],
     ) raises -> Self.Input:
         comptime assert Self.dtype == DType.float64, (
-            "integer input requires IterativeImputer[DType.float64]"
+            "integer and Boolean inputs require IterativeImputer[DType.float64]"
         )
         return rebind_var[Self.Input](promote_integer_matrix(X))
 
     def fit[input_dtype: DType, origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: nm.NDArray[input_dtype],
         y: Optional[Self.Target] = None,
-    ) raises -> ref[self] Self where input_dtype.is_integral():
+    ) raises -> ref[self] Self where _discrete_input_dtype[input_dtype]:
         _ = self.fit_transform(X, y)
         return self
 
@@ -967,7 +970,7 @@ struct IterativeImputer[
         ref[origin] self, ref[x_origin] X: nm.NDArray[input_dtype],
         y: Optional[Self.Target] = None, *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self where (
-        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
+        _discrete_input_dtype[input_dtype] and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
         _ = self.fit_transform(X, y, metadata=metadata)
         return self
@@ -975,34 +978,34 @@ struct IterativeImputer[
     def fit_named[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], feature_names: List[String],
         y: Optional[Self.Target] = None,
-    ) raises where input_dtype.is_integral():
-        self.fit_named(Self._promote_integer_input(X), feature_names, y)
+    ) raises where _discrete_input_dtype[input_dtype]:
+        self.fit_named(Self._promote_discrete_input(X), feature_names, y)
 
     def fit_named[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], feature_names: List[String],
         y: Optional[Self.Target] = None, *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises where (
-        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
+        _discrete_input_dtype[input_dtype] and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
-        self.fit_named(Self._promote_integer_input(X), feature_names, y, metadata=metadata)
+        self.fit_named(Self._promote_discrete_input(X), feature_names, y, metadata=metadata)
 
     def fit_transform[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
-    ) raises -> Self.Transformed where input_dtype.is_integral():
-        return self.fit_transform(Self._promote_integer_input(X), y)
+    ) raises -> Self.Transformed where _discrete_input_dtype[input_dtype]:
+        return self.fit_transform(Self._promote_discrete_input(X), y)
 
     def fit_transform[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> Self.Transformed where (
-        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
+        _discrete_input_dtype[input_dtype] and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
-        return self.fit_transform(Self._promote_integer_input(X), y, metadata=metadata)
+        return self.fit_transform(Self._promote_discrete_input(X), y, metadata=metadata)
 
     def transform[input_dtype: DType](
         self, X: nm.NDArray[input_dtype],
-    ) raises -> Self.Transformed where input_dtype.is_integral():
-        return self.transform(Self._promote_integer_input(X))
+    ) raises -> Self.Transformed where _discrete_input_dtype[input_dtype]:
+        return self.transform(Self._promote_discrete_input(X))
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Replay imputation and label the output columns."""
@@ -1011,8 +1014,8 @@ struct IterativeImputer[
 
     def transform_table[input_dtype: DType](
         self, X: nm.NDArray[input_dtype],
-    ) raises -> Self.LabeledOutput where input_dtype.is_integral():
-        return self.transform_table(Self._promote_integer_input(X))
+    ) raises -> Self.LabeledOutput where _discrete_input_dtype[input_dtype]:
+        return self.transform_table(Self._promote_discrete_input(X))
 
     def transform_table(self, X: Self.LabeledOutput) raises -> Self.LabeledOutput:
         """Replay on a dense table, checking any fitted feature names."""
@@ -1028,8 +1031,8 @@ struct IterativeImputer[
 
     def fit_transform_table[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
-    ) raises -> Self.LabeledOutput where input_dtype.is_integral():
-        return self.fit_transform_table(Self._promote_integer_input(X), y)
+    ) raises -> Self.LabeledOutput where _discrete_input_dtype[input_dtype]:
+        return self.fit_transform_table(Self._promote_discrete_input(X), y)
 
     def fit_transform_table(
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
@@ -1050,10 +1053,10 @@ struct IterativeImputer[
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> Self.LabeledOutput where (
-        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
+        _discrete_input_dtype[input_dtype] and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
         return self.fit_transform_table(
-            Self._promote_integer_input(X), y, metadata=metadata,
+            Self._promote_discrete_input(X), y, metadata=metadata,
         )
 
     def fit_transform_table(
@@ -1084,7 +1087,7 @@ struct IterativeImputer[
 
     def transform_output[input_dtype: DType](
         self, X: nm.NDArray[input_dtype],
-    ) raises -> Self.TransformOutput where input_dtype.is_integral():
+    ) raises -> Self.TransformOutput where _discrete_input_dtype[input_dtype]:
         return self._selected_output(self.transform(X))
 
     def fit_transform_output(
@@ -1100,7 +1103,7 @@ struct IterativeImputer[
 
     def fit_transform_output[input_dtype: DType](
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
-    ) raises -> Self.TransformOutput where input_dtype.is_integral():
+    ) raises -> Self.TransformOutput where _discrete_input_dtype[input_dtype]:
         return self._selected_output(self.fit_transform(X, y))
 
     def fit_transform_output(
@@ -1119,7 +1122,7 @@ struct IterativeImputer[
         mut self, X: nm.NDArray[input_dtype], y: Optional[Self.Target] = None,
         *, metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> Self.TransformOutput where (
-        input_dtype.is_integral() and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
+        _discrete_input_dtype[input_dtype] and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable)
     ):
         return self._selected_output(self.fit_transform(X, y, metadata=metadata))
 

@@ -651,6 +651,26 @@ the labeled result. For example, the pipeline above returns an LDA
 `ColumnTable` with component names from these methods. Callers select labeled
 output through the method name so the return type is known at compile time.
 
+When the final estimator implements `moxie.base.ConfigurableTransformOutput`,
+the supervised pipeline also exposes `set_output`, `transform_output` and
+`fit_transform_output`. With LDA, `transform="table"` selects a native
+`ColumnTable` and `transform="default"` selects the dense NDArray. These methods
+return the final estimator's variant. An omitted mode or `None` keeps the
+current selection.
+
+```mojo
+var pipe = make_pipeline(
+    StandardScaler(), StandardScaler(), LinearDiscriminantAnalysis(n_components=2),
+)
+var training = pipe.set_output(transform="table").fit_transform_output(X, y)
+var projected = pipe.transform_output(X_query)
+```
+
+The selection controls the public result at the final step, including in a
+nested supervised pipeline. Intermediate steps exchange their statically
+typed arrays or other configured input types. The final estimator's clone
+preserves the selection, so an unfitted pipeline clone uses it on the next fit.
+
 When a prefix implements `TransformCopyRequestProvider`, the pipeline can route
 its `copy` request through `metadata: Dict[String, Bool]`. With LDA as the final
 estimator, both `transform` and `transform_table` accept this dictionary for
@@ -870,7 +890,7 @@ from the pinned checkout, after building `test_pipeline_cluster.mojo` and
 
 This implementation exposes fit, final-step weighted fit, fit sample-weight
 routing, conditional fit_predict,
-predict, conditional transforms and score, per-sample scores, decision and probability methods,
+predict, conditional transforms, final-step output selection and score, per-sample scores, decision and probability methods,
 ordered class labels, feature names, input feature counts, configuration,
 typed step access, a typed `named_steps()` view, read-only slicing, length,
 cloning and the two factories. The following sklearn Pipeline
@@ -878,8 +898,7 @@ API is **deferred** (absent from the typed API, so use fails at compile time):
 
 - constructor options `memory`, `verbose` and `transform_input`;
 - arbitrary fit parameters beyond terminal sample weights, metadata routing
-  beyond the documented fit, transform, inverse transform, and score requests, callbacks,
-  `set_output` and `feature_names_in_`.
+  beyond the documented requests, callbacks, and `feature_names_in_`.
 
 [Dense FeatureUnion](feature-union.md) is implemented and can be a Pipeline
 prefix. Sparse execution remains deferred. This is not full sklearn parity.

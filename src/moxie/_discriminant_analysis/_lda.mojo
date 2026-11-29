@@ -4,7 +4,10 @@
 from std.utils import Variant
 from std.math import sqrt, abs
 from numojo import NDArray, Shape, zeros
-from moxie.base import ClassifierClasses, LabeledTransformer, NumericClassifierClasses
+from moxie.base import (
+    ClassifierClasses, ConfigurableTransformOutput, LabeledTransformer,
+    NumericClassifierClasses,
+)
 from moxie.utils.validation import FittedState, check_is_fitted
 from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
@@ -344,7 +347,8 @@ struct LinearDiscriminantAnalysis[
     L: ClassLabel = Int,
     C: CovarianceEstimator = NoCovarianceEstimator,
 ](
-    LinearDiscriminantTransformer, LabeledTransformer, FeatureNamesOut, InputFeatureCount, Copyable,
+    LinearDiscriminantTransformer, LabeledTransformer, ConfigurableTransformOutput,
+    FeatureNamesOut, InputFeatureCount, Copyable,
     FitScoreMetadataRequestProvider, ClassifierClasses,
     NumericClassifierClasses where L == Int,
 ):

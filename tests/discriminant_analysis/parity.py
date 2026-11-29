@@ -208,13 +208,15 @@ def composition_features(n):
             + (np.sin((i * 31 + j * 17) * 12.9898) + 0.5 * np.cos((i * 7 + j) * 3.1)) * (j + 1))
 
 
-def check_pipeline_projection(output, *, routed=False, nested=False):
+def check_pipeline_projection(output, *, routed=False, nested=False, runtime_output=False):
     """Compare projection values and component names with pinned pandas output."""
     columns = {}
     projections = {}
     prefix = 'routed_projection' if routed else 'projection'
     if nested:
         prefix = 'nested_copy_projection'
+    if runtime_output:
+        prefix = 'nested_runtime_projection' if nested else 'runtime_projection'
     for line in output.splitlines():
         if line.startswith(f'{prefix}_column '):
             _, dtype, split, name = line.split()
@@ -246,12 +248,12 @@ def check_pipeline_projection(output, *, routed=False, nested=False):
             with config_context(enable_metadata_routing=True):
                 scaler.set_fit_request(sample_weight='training_weight')
                 train = pipe.fit_transform(features[:45], y, training_weight=weights)
-        elif nested:
+        elif nested and not runtime_output:
             pipe.fit(features[:45], y)
             train = pipe.transform(features[:45])
         else:
             train = pipe.fit_transform(features[:45], y)
-        if routed:
+        if routed or runtime_output:
             query = pipe.transform(features[45:])
         elif nested:
             with config_context(enable_metadata_routing=True):
@@ -273,7 +275,8 @@ def check_pipeline_projection(output, *, routed=False, nested=False):
             np.testing.assert_allclose(actual, expected, atol=tolerance, rtol=tolerance,
                                        err_msg=f'{dtype.__name__} {split} projection')
             errors[f'{dtype.__name__}/{split}'] = float(np.max(np.abs(actual - expected)))
-    mode = 'routed fit weights' if routed else 'routed query copy'
+    mode = ('runtime output selection' if runtime_output else
+            'routed fit weights' if routed else 'routed query copy')
     steps = 'scaler → scaler → LDA' if nested else 'scaler → LDA'
     print(f'PASS: pinned sklearn {steps} projection ({mode}), four comparisons (max errors {errors})')
 
@@ -651,6 +654,8 @@ def main():
     check_pipeline_projection(output)
     check_pipeline_projection(output, routed=True)
     check_pipeline_projection(output, nested=True)
+    check_pipeline_projection(output, runtime_output=True)
+    check_pipeline_projection(output, nested=True, runtime_output=True)
     check_pipeline_routed_fit(output)
     check_pipeline_routed_inference(output)
     check_pipeline_routed_inference(output, nested=True)

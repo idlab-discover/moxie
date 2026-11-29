@@ -155,7 +155,9 @@ raise a `ValueError` at configuration time.
 
 `fit_transform_table` and `transform_table` also work on a
 [supervised Pipeline](../pipeline/sequential.md#supervised-predictors-with-transforms)
-with LDA as its final estimator.
+with LDA as its final estimator. The pipeline can also select the final
+container with `set_output` and return it from `transform_output` or
+`fit_transform_output`.
 When StandardScaler is the prefix, both `transform` and `transform_table`
 can route its requested copy option through a typed Boolean metadata dictionary.
 Both methods route through nested supervised pipelines. Set the request on
@@ -430,5 +432,5 @@ QDA: `means_` `(K, p)`, `priors_`, `rotations_` (List of `(p, n_k)`), `scalings_
 - `get_params` returns a typed `LinearDiscriminantAnalysisParams` / `QuadraticDiscriminantAnalysisParams`
   record. `set_params` takes that record, or keyword `Optional` values (a nullable parameter
   such as `n_components` takes `Optional[Optional[Int]]`, e.g. `n_components=Optional[Int](1)`).
-- Python reflection, pickling, pandas input and output, pipeline output
-  configuration, and array-API dispatch remain open.
+- Python reflection, warning emission, pickling, pandas input and output, and
+  array-API dispatch remain open.

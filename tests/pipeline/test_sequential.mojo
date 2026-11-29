@@ -413,11 +413,33 @@ def check_nested_labeled_projection_copy() raises:
     assert_equal(inner_only.transform_table(5, metadata={"copy": False}), 1216)
 
 
+def check_copy_in_transformer_prefix() raises:
+    var prefix = make_pipeline(Unsupervised(), Unsupervised())
+    var pipe = Pipeline(prefix^, Shift())
+    _ = pipe.fit(5, 7)
+    pipe.transformer.transformer.copy_request.set(String("first_copy"))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.predict(-1, metadata={"copy": False})
+    pipe.transformer.estimator.copy_request.set(String("second_copy"))
+    var requests = {"first_copy": False, "second_copy": True}
+    assert_equal(pipe.predict(5, metadata=requests), 522)
+    assert_equal(pipe.predict_proba(5, metadata=requests), 1522)
+    assert_equal(pipe.predict_log_proba(5, metadata=requests), 2522)
+    assert_equal(pipe.decision_function(5, metadata=requests), 3522)
+    assert_equal(pipe.score(5, 7, sample_weight=3, copy_metadata=requests), 543.0)
+    assert_equal(pipe.transform_table(5, metadata=requests), 1522)
+    with assert_raises(contains="Pipeline.score got unexpected metadata keys"):
+        _ = pipe.score(-1, 7, copy_metadata={"first_copy": False, "unknown": True})
+    pipe.transformer.estimator.copy_request.set(String("first_copy"))
+    assert_equal(pipe.predict(5, metadata={"first_copy": False}), 622)
+
+
 def main() raises:
     check_final_transformers()
     check_training_only_final()
     check_nested_score_copy()
     check_nested_inference_copy()
+    check_copy_in_transformer_prefix()
     check_nested_projection_copy()
     check_nested_labeled_projection_copy()
     var routed = Pipeline(Unsupervised(), Shift())

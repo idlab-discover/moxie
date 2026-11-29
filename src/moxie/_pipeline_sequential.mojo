@@ -416,19 +416,22 @@ struct Pipeline[
   ),
   _LabeledProjectionCopyRoutingPipeline where conforms_to(E, LabeledTransformer) and (
       conforms_to(E, _LabeledProjectionCopyRoutingPipeline) or (
-          conforms_to(P, TransformCopyRequestProvider) and
-          not conforms_to(E, TransformCopyRequestProvider)
+          (conforms_to(P, TransformCopyRequestProvider) or conforms_to(P, _ProjectionCopyRoutingPipeline))
+          and not conforms_to(E, TransformCopyRequestProvider)
       )
   ),
   SupervisedScorer where conforms_to(E, SupervisedScorer),
   _PredictCopyRoutingPipeline where conforms_to(P, TransformCopyRequestProvider)
+      or conforms_to(P, _ProjectionCopyRoutingPipeline)
       or conforms_to(E, PredictCopyRequestProvider)
       or conforms_to(E, _PredictCopyRoutingPipeline),
   _ScoreRoutingPipeline where conforms_to(E, SupervisedScorer) and (
       conforms_to(E, FitScoreMetadataRequestProvider) or conforms_to(E, _ScoreRoutingPipeline)
   ),
   _ScoreCopyRoutingPipeline where conforms_to(E, SupervisedScorer) and (
-      conforms_to(P, TransformCopyRequestProvider) or conforms_to(E, _ScoreCopyRoutingPipeline)
+      conforms_to(P, TransformCopyRequestProvider)
+      or conforms_to(P, _ProjectionCopyRoutingPipeline)
+      or conforms_to(E, _ScoreCopyRoutingPipeline)
   ),
   ClassifierMixin where conforms_to(E, ClassifierMixin),
   ClassifierClasses where conforms_to(E, ClassifierClasses),
@@ -479,15 +482,22 @@ struct Pipeline[
   LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
   DecisionFunction where conforms_to(E, DecisionFunction),
   _InferenceCopyRoutingPipeline where conforms_to(P, TransformCopyRequestProvider)
+      or conforms_to(P, _ProjectionCopyRoutingPipeline)
       or conforms_to(E, _InferenceCopyRoutingPipeline),
   _ProbabilityCopyRoutingPipeline where conforms_to(E, ProbabilityPredictor) and (
-      conforms_to(P, TransformCopyRequestProvider) or conforms_to(E, _ProbabilityCopyRoutingPipeline)
+      conforms_to(P, TransformCopyRequestProvider)
+      or conforms_to(P, _ProjectionCopyRoutingPipeline)
+      or conforms_to(E, _ProbabilityCopyRoutingPipeline)
   ),
   _LogProbabilityCopyRoutingPipeline where conforms_to(E, LogProbabilityPredictor) and (
-      conforms_to(P, TransformCopyRequestProvider) or conforms_to(E, _LogProbabilityCopyRoutingPipeline)
+      conforms_to(P, TransformCopyRequestProvider)
+      or conforms_to(P, _ProjectionCopyRoutingPipeline)
+      or conforms_to(E, _LogProbabilityCopyRoutingPipeline)
   ),
   _DecisionCopyRoutingPipeline where conforms_to(E, DecisionFunction) and (
-      conforms_to(P, TransformCopyRequestProvider) or conforms_to(E, _DecisionCopyRoutingPipeline)
+      conforms_to(P, TransformCopyRequestProvider)
+      or conforms_to(P, _ProjectionCopyRoutingPipeline)
+      or conforms_to(E, _DecisionCopyRoutingPipeline)
   ),
   SampleScorer where conforms_to(E, SampleScorer),
 ):
@@ -881,7 +891,7 @@ struct Pipeline[
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _PredictCopyRoutingPipeline):
-        var unset = self._resolve_prefix_copy(metadata, accepted, requests)
+        var unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
         comptime if conforms_to(Self.E, _PredictCopyRoutingPipeline):
             var final_unset = self.estimator._resolve_predict_copy(metadata, accepted, requests)
             return unset or final_unset
@@ -896,13 +906,14 @@ struct Pipeline[
         self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
     ) raises -> Self.Prediction where conforms_to(Self, _PredictCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._apply_prefix_copy(X, requests[step])
+            var index = step
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
             comptime if conforms_to(Self.E, _PredictCopyRoutingPipeline):
                 return self.estimator._predict_with_copy(
-                    rebind[Self.E.Input](transformed), requests, step + 1,
+                    rebind[Self.E.Input](transformed), requests, index,
                 )
             elif conforms_to(Self.E, PredictCopyRequestProvider):
-                var copy = requests[step + 1]
+                var copy = requests[index]
                 if copy:
                     ref input = rebind[Self.E.Input](transformed)
                     return self.estimator.predict(input, copy=copy)
@@ -1171,7 +1182,7 @@ struct Pipeline[
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _LabeledProjectionCopyRoutingPipeline):
-        var unset = self._resolve_prefix_copy(metadata, accepted, requests)
+        var unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
         comptime if conforms_to(Self.E, _LabeledProjectionCopyRoutingPipeline):
             var nested_unset = self.estimator._resolve_labeled_projection_copy(metadata, accepted, requests)
             return unset or nested_unset
@@ -1181,10 +1192,11 @@ struct Pipeline[
         self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
     ) raises -> Self.LabeledOutput where conforms_to(Self, _LabeledProjectionCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._apply_prefix_copy(X, requests[step])
+            var index = step
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
             comptime if conforms_to(Self.E, _LabeledProjectionCopyRoutingPipeline):
                 return self.estimator._project_table_with_copy(
-                    rebind[Self.E.Input](transformed), requests, step + 1,
+                    rebind[Self.E.Input](transformed), requests, index,
                 )
             else:
                 return self.estimator.transform_table(rebind[Self.E.Input](transformed))
@@ -1274,41 +1286,23 @@ struct Pipeline[
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _ScoreCopyRoutingPipeline):
-        var unset = self._resolve_prefix_copy(metadata, accepted, requests)
+        var unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
         comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
             var nested_unset = self.estimator._resolve_score_copy(metadata, accepted, requests)
             return unset or nested_unset
         return unset
-
-    def _resolve_prefix_copy(
-        self, metadata: Dict[String, Bool], mut accepted: Set[String],
-        mut requests: List[Optional[Bool]],
-    ) raises -> Bool:
-        comptime if conforms_to(Self.P, TransformCopyRequestProvider):
-            return _resolve_copy_request(
-                self.transformer.get_transform_request(), metadata, accepted, requests,
-            )
-        requests.append(None)
-        return False
-
-    def _apply_prefix_copy(
-        self, X: Self.Input, copy: Optional[Bool],
-    ) raises -> Self.P.Transformed:
-        comptime if conforms_to(Self.P, TransformCopyRequestProvider):
-            if copy:
-                return self.transformer.transform(X, copy=copy)
-        return self.transformer.transform(X)
 
     def _score_with_copy(
         self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
         requests: List[Optional[Bool]], step: Int,
     ) raises -> Float64 where conforms_to(Self, _ScoreCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._apply_prefix_copy(X, requests[step])
+            var index = step
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
             comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
                 return self.estimator._score_with_copy(
                     rebind[Self.E.Input](transformed), y,
-                    rebind[Optional[Self.E.SampleWeight]](sample_weight), requests, step + 1,
+                    rebind[Optional[Self.E.SampleWeight]](sample_weight), requests, index,
                 )
             else:
                 return self.estimator.score(
@@ -1375,7 +1369,7 @@ struct Pipeline[
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool:
-        var unset = self._resolve_prefix_copy(metadata, accepted, requests)
+        var unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
         comptime if conforms_to(Self.E, _InferenceCopyRoutingPipeline):
             var nested_unset = self.estimator._resolve_inference_copy(metadata, accepted, requests)
             return unset or nested_unset
@@ -1412,11 +1406,12 @@ struct Pipeline[
         self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
     ) raises -> Self.Probabilities where conforms_to(Self, _ProbabilityCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._apply_prefix_copy(X, requests[step])
+            var index = step
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
             ref input = rebind[Self.E.Input](transformed)
             comptime if conforms_to(Self.E, _ProbabilityCopyRoutingPipeline):
                 return rebind_var[Self.Probabilities](
-                    self.estimator._predict_proba_with_copy(input, requests, step + 1)
+                    self.estimator._predict_proba_with_copy(input, requests, index)
                 )
             else:
                 return rebind_var[Self.Probabilities](self.estimator.predict_proba(input))
@@ -1444,11 +1439,12 @@ struct Pipeline[
         self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
     ) raises -> Self.Probabilities where conforms_to(Self, _LogProbabilityCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._apply_prefix_copy(X, requests[step])
+            var index = step
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
             ref input = rebind[Self.E.Input](transformed)
             comptime if conforms_to(Self.E, _LogProbabilityCopyRoutingPipeline):
                 return rebind_var[Self.Probabilities](
-                    self.estimator._predict_log_proba_with_copy(input, requests, step + 1)
+                    self.estimator._predict_log_proba_with_copy(input, requests, index)
                 )
             else:
                 return rebind_var[Self.Probabilities](self.estimator.predict_log_proba(input))
@@ -1476,11 +1472,12 @@ struct Pipeline[
         self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
     ) raises -> Self.Decision where conforms_to(Self, _DecisionCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._apply_prefix_copy(X, requests[step])
+            var index = step
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
             ref input = rebind[Self.E.Input](transformed)
             comptime if conforms_to(Self.E, _DecisionCopyRoutingPipeline):
                 return rebind_var[Self.Decision](
-                    self.estimator._decision_function_with_copy(input, requests, step + 1)
+                    self.estimator._decision_function_with_copy(input, requests, index)
                 )
             else:
                 return rebind_var[Self.Decision](self.estimator.decision_function(input))

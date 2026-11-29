@@ -252,9 +252,9 @@ transforming `X`. The standard key raises `UnsetMetadataPassedError` for an
 unset request. Declined, unknown, or extra keys raise `TypeError`. Pass only
 the supplied key when using an alias, such as `validation_weight` above.
 
-If the prefix implements `TransformCopyRequestProvider`, scoring accepts its
-`copy` request through a separate `copy_metadata: Dict[String, Bool]`. Mojo
-uses typed dictionaries for the two metadata value types.
+Scoring accepts transform copy requests through a separate
+`copy_metadata: Dict[String, Bool]`. Mojo uses typed dictionaries for
+copy flags and sample weights.
 
 ```mojo
 _ = pipe.transformer.set_transform_request(copy=String("scaler_copy"))
@@ -265,11 +265,12 @@ var score = pipe.score(
 )
 ```
 
-For a nested supervised final Pipeline, pass all prefix copy keys to the
-outermost `score` call. Distinct aliases let prefixes receive different
-values, and a shared key supplies the same value to every prefix that
-requests it. Prefixes without a supplied request use their ordinary
-`transform`. Both Boolean values count as supplied metadata. A standard
+Pass all prefix copy keys to the outermost `score` call, including keys
+from nested transformer prefixes and nested supervised final pipelines.
+Distinct aliases let steps receive different values. A shared key supplies
+the same value to every step that requests it. Steps without a supplied
+request use their ordinary `transform`. Both Boolean values count as
+supplied metadata. A standard
 `"copy"` key raises for an unset request, and any unconsumed key raises
 `TypeError` before the pipeline transforms the input.
 
@@ -726,9 +727,16 @@ contract allows `copy=False`.
 
 `predict_proba`, `predict_log_proba` and `decision_function` also take the
 Boolean metadata dictionary when the final estimator supports the method.
-The outermost call validates the dictionary before applying any transform
-and routes each copy request to its prefix, including in nested supervised
-pipelines.
+The outermost call validates the dictionary before applying any transform.
+All four methods route requests through nested transformer prefixes and
+prefixes of nested supervised final pipelines. Labeled projections can also
+route copy requests through nested transformer prefixes. The
+[nested inference parity check](../../tests/pipeline/nested_copy_inference_parity.py)
+compares these methods, labeled projection values and scoring against pinned
+scikit-learn with Float32 and Float64 inputs. Build
+`tests/pipeline/test_pipeline_nested_copy_inference.mojo` into
+`builds/tests/pipeline/test_pipeline_nested_copy_inference` with the pipeline
+and Compose support test include paths before running the script.
 
 A request of `True` uses the standard key `"copy"`. An empty dictionary uses
 the ordinary method. Supplying `"copy"` with an unset request raises

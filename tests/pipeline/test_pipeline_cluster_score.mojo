@@ -1,6 +1,7 @@
 """Aggregate scoring through dense cluster pipelines."""
 from moxie.base import UnsupervisedScorer, WeightedUnsupervisedScorer, clone
 from moxie.cluster import BisectingKMeans, DBSCAN, KMeans, MiniBatchKMeans
+from moxie.metadata_routing import ScoreMetadataRequestProvider
 from moxie.neighbors import KernelDensity
 from moxie.pipeline import UnsupervisedPipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -42,11 +43,18 @@ def check_score[C: WeightedUnsupervisedScorer & Deinitable](
     line.emit()
 
 
+def emit_routed_score(name: String, score: Float64):
+    var line = ResultLine(name)
+    line.scalar("score", score)
+    line.emit()
+
+
 def check_dtype[dtype: DType](suffix: String) raises:
     comptime Dense = NDArray[dtype]
     comptime Scaler = StandardScaler[dtype]
     comptime assert conforms_to(UnsupervisedPipeline[Scaler, KernelDensity[dtype]], UnsupervisedScorer)
     comptime assert not conforms_to(UnsupervisedPipeline[Scaler, KernelDensity[dtype]], WeightedUnsupervisedScorer)
+    comptime assert not conforms_to(UnsupervisedPipeline[Scaler, KernelDensity[dtype]], ScoreMetadataRequestProvider)
     comptime assert not conforms_to(UnsupervisedPipeline[Scaler, DBSCAN[dtype]], UnsupervisedScorer)
 
     var X = zeros[dtype](Shape(8, 2))
@@ -79,6 +87,24 @@ def check_dtype[dtype: DType](suffix: String) raises:
         kmeans.score(query, sample_weight=weights.view()),
         kmeans.score(query, Optional[Dense](zeros[dtype](Shape(3))), sample_weight=weights.view()),
     )
+    var canonical = {"sample_weight": weights.view()}
+    var aliased = {"validation_weight": weights.view()}
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = kmeans.score(query, metadata=canonical)
+    _ = kmeans.estimator.set_fit_request(sample_weight=String("training_weight"))
+    _ = kmeans.estimator.set_score_request(sample_weight=True)
+    var weighted = kmeans.score(query, sample_weight=weights.view())
+    assert_equal(kmeans.score(query, metadata=canonical), weighted)
+    emit_routed_score("kmeans_routed_" + suffix, kmeans.score(query, metadata=canonical))
+    assert_equal(kmeans.estimator.get_metadata_routing().requested_name().value(), "training_weight")
+    with assert_raises(contains="weights must have shape"):
+        _ = kmeans.score(query, metadata={"sample_weight": invalid.value().view()})
+    _ = kmeans.estimator.set_score_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata"):
+        _ = kmeans.score(query, metadata=canonical)
+    assert_equal(kmeans.score(query, sample_weight=weights.view()), weighted)
+    assert_equal(kmeans.score(query, metadata=Dict[String, Dense]()), kmeans.score(query))
+
     var minibatch = make_pipeline(
         Scaler(with_std=False),
         make_pipeline(
@@ -87,12 +113,34 @@ def check_dtype[dtype: DType](suffix: String) raises:
         ),
     )
     check_score(minibatch, X, query, Optional[Dense](weights.view()), invalid, "minibatch_" + suffix)
+    _ = minibatch.estimator.estimator.set_score_request(sample_weight=String("validation_weight"))
+    _ = minibatch.estimator.estimator.set_score_request()
+    assert_equal(minibatch.get_score_request().requested_name().value(), "validation_weight")
+    var minibatch_weighted = minibatch.score(query, sample_weight=weights.view())
+    assert_equal(minibatch.score(query, metadata=aliased), minibatch_weighted)
+    emit_routed_score("minibatch_routed_" + suffix, minibatch.score(query, metadata=aliased))
+    with assert_raises(contains="unexpected metadata"):
+        _ = minibatch.score(query, metadata=canonical)
+    with assert_raises(contains="unexpected metadata"):
+        _ = minibatch.score(query, metadata={"validation_weight": weights.view(), "unknown": weights.view()})
+    var fresh = clone(minibatch)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.score(query, metadata=aliased)
+    _ = fresh.fit(X)
+    assert_equal(fresh.score(query, metadata=aliased), minibatch_weighted)
+    _ = minibatch.estimator.estimator.set_score_request(sample_weight=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = minibatch.score(query, metadata=canonical)
+    assert_equal(fresh.score(query, metadata=aliased), minibatch_weighted)
+
     var bisecting = make_pipeline(
         Scaler(with_std=False),
         Scaler(with_mean=False),
         BisectingKMeans[dtype](2, random_state=42),
     )
     check_score(bisecting, X, query, Optional[Dense](weights.view()), invalid, "bisecting_" + suffix)
+    _ = bisecting.estimator.estimator.set_score_request(sample_weight=String("validation_weight"))
+    emit_routed_score("bisecting_routed_" + suffix, bisecting.score(query, metadata=aliased))
     assert_equal(query.tolist(), snapshot)
     assert_equal(backing.tolist(), weight_snapshot)
 

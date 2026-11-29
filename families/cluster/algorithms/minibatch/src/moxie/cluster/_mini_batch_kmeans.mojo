@@ -6,6 +6,7 @@ from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
 from moxie.metadata_routing import (
     FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+    ScoreMetadataRequestProvider,
 )
 from moxie.utils.validation import FittedState
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer, IncrementalClusterer
@@ -34,7 +35,7 @@ struct MiniBatchKMeansParams[dtype: DType](Copyable, Movable):
 struct MiniBatchKMeans[dtype: DType = DType.float64](
     PredictiveClusterer, ClusterDistanceTransformer, IncrementalClusterer,
     FeatureNamesOut, WeightedUnsupervisedEstimator, FitPredictWeightRequestProvider,
-    WeightedUnsupervisedScorer, Copyable, Movable,
+    WeightedUnsupervisedScorer, ScoreMetadataRequestProvider, Copyable, Movable,
 ):
     comptime Params = MiniBatchKMeansParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
@@ -56,6 +57,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
     var _label_cluster_count: Int
     var _state: FittedState
     var _fit_request: SampleWeightRequest
+    var _score_request: SampleWeightRequest
     var _random_state: Optional[RandomState]
     var _uses_global_rng: Bool
     var _batch_size: Int
@@ -80,6 +82,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
         self.n_features_in_ = 0
         self._state = FittedState()
         self._fit_request = SampleWeightRequest()
+        self._score_request = SampleWeightRequest()
         self._random_state = None
         self._uses_global_rng = False
         self._batch_size = 0
@@ -117,6 +120,7 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
         var result = Self()
         result.params = self.params.copy()
         result._fit_request = self._fit_request.copy()
+        result._score_request = self._score_request.copy()
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -131,6 +135,16 @@ struct MiniBatchKMeans[dtype: DType = DType.float64](
 
     def get_metadata_routing(self) -> SampleWeightRequest:
         return self._fit_request.copy()
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how parents route sample weights during scoring."""
+        self._score_request.set(sample_weight)
+        return self
+
+    def get_score_request(self) -> SampleWeightRequest:
+        return self._score_request.copy()
 
     def _validate_params(mut self, X: Self.Input) raises:
         ref p = self.params

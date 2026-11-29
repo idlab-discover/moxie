@@ -50,6 +50,11 @@ an alias, such as `set_fit_request(sample_weight="cluster_weight")`, and pass
 The dictionary contains same-dtype NuMojo weight vectors. Clones preserve
 the request, and `get_metadata_routing()` returns an owned snapshot.
 
+Use `set_score_request` to configure scoring independently and pass weights
+through the [pipeline's score metadata
+overload](../../../../../docs/pipeline/sequential.md#unsupervised-final-estimators).
+Clones preserve the score request.
+
 Integer seeds reset on each fit. `None` leases the shared process RNG.
 `fit(..., random_state=mutable_rng)` borrows and advances an explicit stream,
 overriding the constructor setting for that call. All splits and restarts

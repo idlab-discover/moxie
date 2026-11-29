@@ -1124,13 +1124,34 @@ BisectingKMeans also implement `WeightedUnsupervisedScorer`, which enables
 Supply a one-dimensional array in the final estimator's dtype with one weight
 per query row. The final estimator validates the weights and computes negative
 weighted inertia. Omit the keyword or pass `None` for uniform scoring. The
-prefixes transform `X_query` using their fitted state. A concrete final-step
-method beyond these traits is accessible on `pipe.estimator`, with input
-already transformed by the caller. Configuration-dependent methods retain
-final-step validation.
+prefixes transform `X_query` using their fitted state.
+
+Use `metadata` to honor the final estimator's score request. Set the request
+on the innermost estimator and pass a typed dictionary to the outermost
+pipeline. For a direct pipeline:
+
+```mojo
+_ = pipe.estimator.set_score_request(sample_weight=String("validation_weight"))
+var score = pipe.score(X_query, metadata={"validation_weight": weights.view()})
+```
+
+`True` requests the `"sample_weight"` key, a string requests an alias, and
+`False` declines weights. A canonical key with an unset request raises
+`UnsetMetadataPassedError`. Unknown keys raise `TypeError`. The explicit
+`sample_weight` overload bypasses request routing. Fit requests and score
+requests are independent, and a clone preserves both requests.
+With an alias, the pinned scikit-learn `Pipeline.score` rejects its own implicit
+`sample_weight=None`. The typed dictionary carries only the supplied key.
+The parity check exercises the pinned metadata router and terminal scorer for
+aliases.
+
+A concrete final-step method beyond these traits is accessible on
+`pipe.estimator`, with input already transformed by the caller.
+Configuration-dependent methods retain final-step validation.
 
 The [native scoring contract](../../tests/pipeline/test_pipeline_cluster_score.mojo)
-covers both dtypes, strided weights, invalid shapes and unfitted estimators.
+covers both dtypes, strided weights, invalid shapes, unfitted estimators,
+request settings and clone behavior.
 After assembling `builds/deps`, run the scoped comparison with locked Mojo
 and Python from a scikit-learn build of the pinned checkout.
 

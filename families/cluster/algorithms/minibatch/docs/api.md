@@ -62,6 +62,11 @@ vectors as `metadata` to the pipeline's `fit`, `fit_predict`, or
 on the final step accepts `pipe.fit_predict(X, metadata={"batch_weight": weights})`.
 Cloning retains the fit request. This request applies to batch training.
 Direct `partial_fit` and `score` accept their existing `sample_weight` arguments.
+Use `set_score_request` to configure scoring independently and pass weights
+through the [pipeline's score metadata
+overload](../../../../../docs/pipeline/sequential.md#unsupervised-final-estimators).
+Clones preserve the score request, and native archives restore the default
+score request.
 
 An integer seed resets each `fit`; repeated `partial_fit` calls retain their
 own stream. Explicit `random_state=mutable_rng` overloads borrow and advance the

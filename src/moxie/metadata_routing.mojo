@@ -142,6 +142,14 @@ trait FitScoreMetadataRequestProvider(BaseEstimator):
         ...
 
 
+trait ScoreMetadataRequestProvider(BaseEstimator):
+    """Expose a score sample-weight request independently of fit metadata."""
+
+    def get_score_request(self) -> SampleWeightRequest:
+        """Return an independently owned snapshot of the score request."""
+        ...
+
+
 trait FitWeightRouter(SupervisedEstimator):
     """Accept separately requested fit weights for an estimator and its children."""
 

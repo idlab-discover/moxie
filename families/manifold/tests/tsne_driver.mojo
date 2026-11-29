@@ -24,7 +24,15 @@ def weighted_distance[dtype: DType](
 def callback_params[dtype: DType](metric: String) -> Optional[TSNEMetricParams[dtype]]:
     if metric == "callable":
         return TSNEMetricParams[dtype](distance=weighted_distance[dtype])
+    if metric == "ordered_callable":
+        return TSNEMetricParams[dtype](distance=ordered_distance[dtype])
     return None
+
+
+def ordered_distance[dtype: DType](
+    X: NDArray[dtype], i: Int, Y: NDArray[dtype], j: Int,
+) raises -> Float64:
+    return weighted_distance(X, i, Y, j) + 1 + at(X, i, 0) * 0.25
 
 
 def weight_params[dtype: DType](
@@ -60,6 +68,8 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
         method = String(args[15])
         angle = Float64(String(args[16]))
     var params = callback_params[input_dtype](metric)
+    if metric == "ordered_callable":
+        metric = "callable"
     if len(args) > 19 and args[19] == "norms":
         params = TSNEMetricParams[input_dtype](
             squared=args[22] == "squared",
@@ -108,6 +118,8 @@ def pairwise[input_dtype: DType]() raises:
     var X = read_matrix[input_dtype](String(args[3]))
     var metric = String(args[4])
     var params = callback_params[input_dtype](metric)
+    if metric == "ordered_callable":
+        metric = "callable"
     var n_jobs: Optional[Int] = None
     if args[1] == "norm_distances":
         n_jobs = Int(String(args[5]))

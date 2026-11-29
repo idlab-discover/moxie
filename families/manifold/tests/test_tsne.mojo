@@ -192,6 +192,45 @@ def invalid_distance(
     return -1
 
 
+def ordered_distance(
+    X: NDArray[DType.float64], i: Int, Y: NDArray[DType.float64], j: Int,
+) raises -> Float64:
+    return first_feature_distance(X, i, Y, j) + Float64(i + 1)
+
+
+def invalid_reverse_distance(
+    X: NDArray[DType.float64], i: Int, Y: NDArray[DType.float64], j: Int,
+) raises -> Float64:
+    return -1 if i > j else 1
+
+
+def ordered_callable_contract() raises:
+    var X = points[DType.float64]()
+    var view = X.view_with_layout(Shape(6, 3), NDArrayStrides(-3, 1), 15)
+    var options = Optional(TSNEMetricParams[DType.float64](distance=ordered_distance))
+    for jobs in [1, 2]:
+        var distances = _squared_distances(view, "callable", options, n_jobs=jobs)
+        for i in range(6):
+            for j in range(6):
+                var left = min(i, j) if jobs == 1 else i
+                var right = max(i, j) if jobs == 1 else j
+                var distance = ordered_distance(view, left, view, right)
+                assert_equal(distances.unsafe_get(i * 6 + j), Float32(distance * distance))
+
+    var model = TSNE(
+        method="exact", metric="callable", metric_params=options, init="random",
+        perplexity=2, random_state=17, max_iter=260, learning_rate=2.0,
+    )
+    var embedding = model.fit_transform(view)
+    var params = model.get_params()
+    params.n_jobs = 2
+    params.metric_params = TSNEMetricParams[DType.float64](distance=invalid_reverse_distance)
+    with assert_raises(contains="metric callback must return"):
+        _ = model.set_params(params).fit(view)
+    for i in range(embedding.size):
+        assert_equal(model.embedding_.value().unsafe_get(i), embedding.unsafe_get(i))
+
+
 def pairwise_worker_contract(method: String) raises:
     var X = points[DType.float64]()
     var view = X.view_with_layout(Shape(6, 3), NDArrayStrides(-3, 1), 15)
@@ -789,6 +828,7 @@ def main() raises:
     weighted_correlation_contract[DType.float64]()
     uncentered_correlation_contract[DType.float32]()
     uncentered_correlation_contract[DType.float64]()
+    ordered_callable_contract()
     l2_norm_cache_contract[DType.float32]()
     l2_norm_cache_contract[DType.float64]()
     squared_l2_contract[DType.float32]()

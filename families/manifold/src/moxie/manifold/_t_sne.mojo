@@ -946,9 +946,11 @@ def _squared_distances[dtype: DType](
             return _dense_squared_distances[symmetric=False](kernel, X, name, jobs)
     var callback = _metric_callback(name, options)
     if callback:
-        return _dense_squared_distances(
-            _CallableDistance[dtype](callback.value()), X, name, jobs,
-        )
+        var kernel = _CallableDistance[dtype](callback.value())
+        # The reference's parallel cross-queries evaluate ordered pairs.
+        if jobs > 1:
+            return _dense_squared_distances[symmetric=False](kernel, X, name, jobs)
+        return _dense_squared_distances(kernel, X, name, jobs)
     var correlation = _weighted_correlation(name, options)
     if correlation:
         ref kernel = correlation.value()
@@ -1031,7 +1033,7 @@ def _squared_distance_rows[M: DenseMetric, symmetric: Bool](
     for i in range(first, n, step):
         var start = (i if include_diagonal else i + 1) if symmetric else 0
         for j in range(start, n):
-            if not symmetric and i == j:
+            if not symmetric and i == j and not include_diagonal:
                 continue
             var distance = kernel.distance(X, i, X, j)
             var value = Float32(distance)

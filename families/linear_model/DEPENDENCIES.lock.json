@@ -46,6 +46,9 @@
             "OMPGramResult": "moxie.linear_model._omp",
             "orthogonal_mp": "moxie.linear_model._omp",
             "orthogonal_mp_gram": "moxie.linear_model._omp",
+            "Lars": "moxie.linear_model._lars_estimator",
+            "LassoLars": "moxie.linear_model._lars_estimator",
+            "LeastAngleParams": "moxie.linear_model._lars_estimator",
             "LeastAnglePathResult": "moxie.linear_model._least_angle",
             "lars_path": "moxie.linear_model._least_angle",
             "lars_path_gram": "moxie.linear_model._least_angle",
@@ -91,6 +94,9 @@
         },
         "moxie.linear_model._least_squares": {
           "file": "src/moxie/linear_model/_least_squares.mojo"
+        },
+        "moxie.linear_model._lars_estimator": {
+          "file": "src/moxie/linear_model/_lars_estimator.mojo"
         },
         "moxie.linear_model._least_angle": {
           "file": "src/moxie/linear_model/_least_angle.mojo"

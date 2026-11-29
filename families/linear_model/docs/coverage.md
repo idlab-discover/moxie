@@ -20,7 +20,7 @@ from the assembled package.
 | RidgeCV, RidgeClassifierCV | Missing estimators and validation integration |
 | ElasticNetCV, LassoCV, MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |
 | lars_path, lars_path_gram | [Dense least-angle and Lasso paths](../algorithms/lars/docs/api.md) |
-| Lars, LassoLars | Missing |
+| Lars, LassoLars | [Dense least-angle estimators](../algorithms/lars/docs/api.md#lars-and-lassolars), with multiple targets, optional Gram input, and full-path or endpoint fitting |
 | LarsCV, LassoLarsCV, LassoLarsIC | Missing |
 | orthogonal_mp, orthogonal_mp_gram | [Dense fixed-count and residual-tolerance OMP](../algorithms/omp/docs/api.md), with per-target paths and diagnostics |
 | OrthogonalMatchingPursuit | [Dense Float32/Float64 regression](../algorithms/omp/docs/api.md), including multioutput and per-target diagnostics |

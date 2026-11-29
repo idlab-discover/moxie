@@ -744,6 +744,7 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
     comptime Model = CalibratedClassifierCV[Self.Codec.Adapter]
     comptime TypeId = Self.Codec.TypeId
     comptime StateVersion = 1
+    comptime _NamedStateVersion = 2
 
     @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
@@ -770,12 +771,19 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             ref pair = model.calibrated_classifiers_[i]
             _check_pair[Self.Codec](pair, model.classes_, model.n_features_in_)
             _write_pair[Self.Codec](writer, archive, pair, "fold/" + String(i) + "/")
+        if model.feature_names_in_:
+            ref names = model.feature_names_in_.value()
+            Self._check_feature_names(names, model.n_features_in_)
+            archive.schema_version = Self._NamedStateVersion
+            for name in names:
+                writer.string(name)
         archive.manifest = writer^.finish()
         return archive^
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
-        archive.expect(Self.TypeId, Self.StateVersion)
+        var named = archive.schema_version == Self._NamedStateVersion
+        archive.expect(Self.TypeId, Self._NamedStateVersion if named else Self.StateVersion)
         archive.validate()
         var array_index = 0
         var classes = _read_classes(archive, "classes_", array_index)
@@ -804,6 +812,15 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             )
             _check_pair[Self.Codec](pair, classes, features)
             model.calibrated_classifiers_.append(pair^)
+        if named:
+            # Each name needs at least its length word.
+            if features < 1 or features > reader.remaining() // 8:
+                raise Error("ModelSchemaError: invalid calibration feature names count")
+            var names = List[String](capacity=features)
+            for _ in range(features):
+                names.append(reader.string(reader.remaining()))
+            Self._check_feature_names(names, features)
+            model.feature_names_in_ = names^
         reader.finish()
         if array_index != len(archive.payloads):
             raise Error("ModelSchemaError: unexpected calibration arrays")
@@ -817,6 +834,16 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             count > 0 and (features < 1 or classes < 2)
         ):
             raise Error("ModelSchemaError: invalid calibration fitted state")
+
+    @staticmethod
+    def _check_feature_names(names: List[String], features: Int) raises:
+        if features < 1 or len(names) != features:
+            raise Error("ModelSchemaError: invalid calibration feature names count")
+        var seen = Dict[String, Bool]()
+        for name in names:
+            if name in seen:
+                raise Error("ModelSchemaError: duplicate calibration feature name")
+            seen[name] = True
 
 
 # Each concrete schema has a distinct archive identifier.

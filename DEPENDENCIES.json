@@ -822,6 +822,7 @@
             "mean_squared_log_error_raw": "moxie.metrics._regression",
             "median_absolute_error": "moxie.metrics._regression",
             "median_absolute_error_raw": "moxie.metrics._regression",
+            "multilabel_confusion_matrix": "moxie.metrics._precision_recall",
             "mutual_info_score": "moxie.metrics._clustering_information",
             "ndcg_score": "moxie.metrics._discounted_gain",
             "normalized_mutual_info_score": "moxie.metrics._clustering_information",

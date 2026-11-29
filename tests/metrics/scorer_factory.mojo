@@ -11,6 +11,7 @@ from moxie.metrics import (
     hinge_loss,
     log_loss,
     make_scorer,
+    multilabel_confusion_matrix,
 )
 from moxie.model_selection import (
     DenseSupervisedAdapter,
@@ -37,6 +38,16 @@ def weighted_kappa(
     y: Labels, predicted: Labels, weights: Weights
 ) raises -> Float64:
     return cohen_kappa_score(y, predicted, weights="quadratic", sample_weight=weights)
+
+
+def false_positive_rate(
+    y: Labels, predicted: Labels, weights: Weights
+) raises -> Float64:
+    var positive: List[Int64] = [1]
+    var cells = multilabel_confusion_matrix(y, predicted, labels=positive^, sample_weight=weights)
+    var false_positives = cells[Item(0, 0, 1)]
+    var negatives = cells[Item(0, 0, 0)] + false_positives
+    return false_positives / negatives if negatives != 0 else 0.0
 
 
 def probabilities(estimator: Estimator, X: Dense) raises -> Dense:
@@ -129,6 +140,8 @@ def main() raises:
     cv_scores("cv_fbeta", model, X, y, weights, scorer, folds)
     var kappa = make_scorer[Estimator](weighted_kappa)
     cv_scores("cv_kappa", model, X, y, weights, kappa, folds)
+    var negative_fpr = make_scorer[Estimator](false_positive_rate, greater_is_better=False)
+    cv_scores("cv_negative_fpr", model, X, y, weights, negative_fpr, folds)
     cv_scores("cv_hinge", model, X, y, weights, margin_loss, folds)
     cv_scores("cv_log_loss", model, X, y, weights, loss, folds)
     cv_scores(
@@ -147,6 +160,7 @@ def main() raises:
     with assert_raises(contains="unknown scorer"):
         _ = check_scoring(model, scoring="missing")
     _ = model.fit(X, y)
+    print("checked_negative_fpr", negative_fpr.score(model, X, y, weights.view()))
     print("checked_kappa", kappa.score(model, X, y, weights.view()))
     print("checked_hinge", margin_loss.score(model, X, y, weights.view()))
     print("checked_custom", checked.score(model, X, y, weights.view()))

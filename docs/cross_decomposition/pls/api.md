@@ -65,7 +65,9 @@ Scoring predicts first, checks sample counts across the target, prediction
 and optional weights, then validates the arrays before comparing output
 counts. Pass weights as a one-dimensional Float64 array. To express a
 constant weight, fill that array with the desired value. Rank-zero array
-errors report the minimum supported rank.
+errors report the minimum supported rank. For a named target, scoring checks
+sample counts before gathering columns in table order. Text and categorical
+columns raise the native table's numeric type error.
 
 Scoring rejects non-finite targets, predictions and weights, as well as
 all-zero weights, including for a single sample. Signed weights are accepted.

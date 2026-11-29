@@ -1,3 +1,4 @@
+from moxie.compose import ColumnTable
 from moxie.cross_decomposition import CCA, PLSCanonical, PLSRegression
 from moxie.cross_decomposition._pls import _PLS
 from numojo import NDArray, Shape
@@ -13,6 +14,18 @@ def emit_score[flavor: Int](
         print(model.name() + "|" + name + "|" + String(score))
     except error:
         print(model.name() + "|" + name + "|" + String(error))
+
+
+def emit_score[flavor: Int](
+    model: _PLS[flavor], name: String,
+    X: ColumnTable[DType.float64], y: ColumnTable[DType.float64],
+    weights: Optional[NDArray[DType.float64]] = None,
+):
+    try:
+        var score = model.score(X, y, sample_weight=weights)
+        print(model.name() + "|" + name + "|" + String(score))
+    except error:
+        print(model.name() + "|" + name + "|" + String(error).replace("\n", "\\n"))
 
 
 def check_score[flavor: Int](var model: _PLS[flavor]) raises:
@@ -101,7 +114,40 @@ def check_score[flavor: Int](var model: _PLS[flavor]) raises:
     emit_score(model, "overflow", query, target)
 
 
+def check_named_score[flavor: Int](var model: _PLS[flavor]) raises:
+    var X = NDArray[DType.float64](Shape(3, 1))
+    var y = NDArray[DType.float64](Shape(3, 1))
+    for row in range(3):
+        X.unsafe_set(row, Float64(row - 1))
+        y.unsafe_set(row, 4.0 * Float64(row - 1))
+    var features = ColumnTable(X, ["x"])
+    var target = ColumnTable(y, ["y"])
+    var text = ColumnTable(NDArray[DType.float64](Shape(3, 0)), List[String]())
+    text.add_strings("y", ["bad", "bad", "bad"])
+    var short_text = ColumnTable(NDArray[DType.float64](Shape(2, 0)), List[String]())
+    short_text.add_strings("y", ["bad", "bad"])
+    try:
+        var score = model.score(X, text)
+        print(model.name() + "|unfitted_named_target|" + String(score))
+    except error:
+        print(model.name() + "|unfitted_named_target|" + String(error))
+    emit_score(model, "unfitted_named_both", features, text)
+    _ = model.fit(features, y)
+    var renamed = ColumnTable(X, ["other"])
+    emit_score(model, "renamed_features_text_target", renamed, text)
+    emit_score(model, "short_text_target", features, short_text)
+    var short_weights = NDArray[DType.float64](Shape(2))
+    short_weights.unsafe_set(0, 1.0)
+    short_weights.unsafe_set(1, 1.0)
+    emit_score(model, "short_weights_text_target", features, text, short_weights^)
+    emit_score(model, "text_target", features, text)
+    emit_score(model, "numeric_named_target", features, target)
+
+
 def main() raises:
     check_score(PLSRegression(n_components=1))
     check_score(PLSCanonical(n_components=1))
     check_score(CCA(n_components=1))
+    check_named_score(PLSRegression(n_components=1))
+    check_named_score(PLSCanonical(n_components=1))
+    check_named_score(CCA(n_components=1))

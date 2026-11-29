@@ -8,6 +8,7 @@ import warnings
 from unittest.mock import patch
 
 import numpy as np
+import pandas as pd
 from sklearn.base import RegressorMixin
 from sklearn.exceptions import NotFittedError, UndefinedMetricWarning
 
@@ -35,7 +36,7 @@ def main(runner):
     for line in subprocess.check_output([runner.resolve()], text=True).splitlines():
         name, case, value = line.split("|", 2)
         assert (name, case) not in records
-        records[name, case] = value
+        records[name, case] = value.replace(r"\n", "\n")
     count = len(records)
 
     X = np.array([[-1.0], [0.0], [1.0]])
@@ -45,6 +46,9 @@ def main(runner):
     invalid_target = np.array([np.nan, 0.0, 4.0])
     short_target = np.array([np.nan, 0.0])
     two_outputs = np.zeros((3, 2))
+    named_x = pd.DataFrame(X, columns=["x"])
+    named_y = pd.DataFrame(y, columns=["y"])
+    text = pd.DataFrame({"y": ["bad"] * 3})
     cases = [
         ("invalid_target", X, invalid_target, None),
         ("short_target", X, short_target, None),
@@ -70,6 +74,13 @@ def main(runner):
         ("single", X[1:2], y[1:2], None),
         ("overflow", np.array([[1e308]]), y[1:2], None),
     ]
+    named_cases = [
+        ("renamed_features_text_target", named_x.rename(columns={"x": "other"}), text, None),
+        ("short_text_target", named_x, text.iloc[:2], None),
+        ("short_weights_text_target", named_x, text, [1.0, 1.0]),
+        ("text_target", named_x, text, None),
+        ("numeric_named_target", named_x, named_y, None),
+    ]
     # RegressorMixin imports the wheel's public metric at call time.
     # Substitute the pinned metric and the validators used for these cases.
     with (
@@ -83,28 +94,40 @@ def main(runner):
         warnings.simplefilter("ignore", UndefinedMetricWarning)
         for name in ("PLSRegression", "PLSCanonical", "CCA"):
             model = getattr(estimators, name)(n_components=1)
-            try:
-                model.score(X, invalid_target)
-            except NotFittedError as error:
-                actual = records.pop((name, "unfitted_invalid_target"))
-                assert actual == f"NotFittedError: {error}", (name, actual)
-            else:
-                raise AssertionError(f"{name}.score unexpectedly succeeded before fit")
-            model.fit(X, y)
-            assert model.score.__func__ is RegressorMixin.score
-            for case, features, target, weights in cases:
+            for case, features, target in [
+                ("unfitted_invalid_target", X, invalid_target),
+                ("unfitted_named_target", X, text),
+                ("unfitted_named_both", named_x, text),
+            ]:
                 actual = records.pop((name, case))
                 try:
-                    expected = model.score(features, target, sample_weight=weights)
-                except (TypeError, ValueError, ZeroDivisionError) as error:
-                    expected_error = f"{type(error).__name__}: {error}"
-                    if case in {"scalar_target", "scalar_weights"}:
-                        prefix, suffix = expected_error.split(", got scalar ", 1)
-                        assert suffix.endswith("instead.")
-                        expected_error = prefix + "."
-                    assert actual == expected_error, (name, case, actual)
+                    model.score(features, target)
+                except NotFittedError as error:
+                    assert actual == f"NotFittedError: {error}", (name, case, actual)
                 else:
-                    np.testing.assert_allclose(float(actual), expected, rtol=1e-12, atol=1e-12)
+                    raise AssertionError(f"{name}.score unexpectedly succeeded before fit")
+            assert model.score.__func__ is RegressorMixin.score
+            for fit_X, fit_y, score_cases in ((X, y, cases), (named_x, named_y, named_cases)):
+                model.fit(fit_X, fit_y)
+                for case, features, target, weights in score_cases:
+                    actual = records.pop((name, case))
+                    try:
+                        expected = model.score(features, target, sample_weight=weights)
+                    except (TypeError, ValueError, ZeroDivisionError) as error:
+                        expected_error = f"{type(error).__name__}: {error}"
+                        if case == "text_target":
+                            assert isinstance(error, ValueError) and "could not convert string" in str(error)
+                            assert actual.startswith("TypeError: column 'y' requires numeric storage"), (
+                                name, case, actual
+                            )
+                            continue
+                        if case in {"scalar_target", "scalar_weights"}:
+                            prefix, suffix = expected_error.split(", got scalar ", 1)
+                            assert suffix.endswith("instead.")
+                            expected_error = prefix + "."
+                        assert actual == expected_error, (name, case, actual)
+                    else:
+                        np.testing.assert_allclose(float(actual), expected, rtol=1e-12, atol=1e-12)
     assert not records, records
     print(f"{count} PLS/CCA score edge cases matched pinned scikit-learn")
 

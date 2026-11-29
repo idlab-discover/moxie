@@ -17,6 +17,7 @@ from ._calibration_estimator import (
     validate_integral_labels,
 )
 from .base import ClassifierMixin, ProbabilityPredictor
+from .metadata_routing import SampleWeightRequest
 from .svm._linear import LinearSVC
 from ._calibration_algorithms import (
     Array,
@@ -397,9 +398,59 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         ref[y_origin] y: Self.Target,
         sample_weight: Optional[Self.SampleWeight],
     ) raises -> ref[self] Self:
+        self._fit(X, y, sample_weight, sample_weight)
+        return self
+
+    def get_estimator_fit_request(self) -> Optional[SampleWeightRequest]:
+        """Return the current base adapter's independent fit request."""
+        return self.estimator.get_fit_request()
+
+    def fit(
+        mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        return self.fit(_widen_features(X), y, metadata=metadata)
+
+    def fit(
+        mut self, X: Self.Input, y: Self.Target, *,
+        metadata: Dict[String, Self.SampleWeight],
+    ) raises -> ref[self] Self:
+        """Route base-fit weights independently of the calibration weights."""
+        var request_snapshot = self.get_estimator_fit_request()
+        var estimator_key = String("sample_weight")
+        if request_snapshot:
+            estimator_key = request_snapshot.value().requested_name().or_else("sample_weight")
+        for key in metadata:
+            if key != "sample_weight" and key != estimator_key:
+                raise Error("TypeError: CalibratedClassifierCV.fit got unexpected metadata: " + key)
+
+        var estimator_weight: Optional[Array] = None
+        if request_snapshot:
+            estimator_weight = request_snapshot.value().route(metadata)
+        if estimator_weight:
+            ref weight = estimator_weight.value()
+            if weight.ndim != 1 or weight.size != y.size:
+                raise Error("ValueError: inconsistent classifier sample weights")
+            if not weight.is_c_contiguous():
+                estimator_weight = weight.contiguous()
+        var calibration_weight: Optional[Array] = None
+        if "sample_weight" in metadata:
+            ref weight = metadata["sample_weight"]
+            if weight.ndim == 1 and not weight.is_c_contiguous():
+                calibration_weight = weight.contiguous()
+            else:
+                calibration_weight = weight.copy()
+        self._fit(X, y, calibration_weight, estimator_weight)
+        return self
+
+    def _fit(
+        mut self, X: Self.Input, y: Self.Target,
+        calibration_weight: Optional[Self.SampleWeight],
+        estimator_weight: Optional[Self.SampleWeight],
+    ) raises:
         # NuMojo's rank-one flat reads assume unit stride.
         if y.ndim == 1 and y.size > 0 and not y.is_c_contiguous():
-            return self.fit(X, y.contiguous(), sample_weight)
+            return self._fit(X, y.contiguous(), calibration_weight, estimator_weight)
         matrix(X)
         vector(y)
         if X.shape[0] != y.size:
@@ -422,7 +473,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             use_ensemble = self.ensemble[Bool]
         elif self.ensemble[String] != "auto":
             raise Error("ValueError: ensemble must be auto or a Boolean")
-        var w = weights(y.size, sample_weight)
+        var w = weights(y.size, calibration_weight)
         var classes = unique(y)
         if classes.size < 2:
             raise Error("ValueError: at least two classes are required")
@@ -444,8 +495,8 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             var train_x = rows(X, train)
             var train_y = rows(y, train)
             var train_w: Optional[Array] = None
-            if sample_weight:
-                train_w = rows(w, train)
+            if estimator_weight:
+                train_w = rows(estimator_weight.value(), train)
             estimator.fit(train_x, train_y, train_w)
             var test_x = rows(X, test)
             var predictions = response(
@@ -465,7 +516,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
                         oof[nm.Item(test[i], j)] = predictions.item(i, j)
         if not use_ensemble:
             var estimator = self.estimator.__sklearn_clone__()
-            estimator.fit(X, y, sample_weight)
+            estimator.fit(X, y, estimator_weight)
             var pair = _CalibratedClassifier[Self.E](
                 estimator^, classes.copy(), self.method.copy()
             )
@@ -474,7 +525,6 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         self.classes_ = classes^
         self.n_features_in_ = X.shape[1]
         self.calibrated_classifiers_ = fitted^
-        return self
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
         self._require_fitted()

@@ -378,6 +378,24 @@ def main() raises:
                 adapt_classifier(GaussianNB()),
                 x, y, w, q, expected, fields, context,
             )
+        elif kind == "routed_gaussian":
+            var estimator = GaussianNB()
+            var request = String(fields[10])
+            if request == "True" or request == "False":
+                _ = estimator.set_fit_request(sample_weight=request == "True")
+            else:
+                _ = estimator.set_fit_request(sample_weight=request)
+            var model = CalibratedClassifierCV(
+                adapt_classifier(estimator^), cv=3, method=String(fields[6]),
+                ensemble=String(fields[7]) == "true",
+            )
+            var metadata = Dict[String, Array]()
+            if w:
+                metadata["sample_weight"] = w.take()
+            if String(fields[11]) != "-":
+                metadata[request] = array(String(fields[11]))
+            _ = model.fit(x, y, metadata=metadata)
+            compare_estimator_result(model, q, expected, fields, context)
         elif kind == "serialized_multinomial":
             compare_serialized[CalibratedMultinomialNBClassifierCVSchema](
                 adapt_classifier(MultinomialNB(alpha=0.25)),

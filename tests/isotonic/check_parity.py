@@ -290,6 +290,9 @@ def main():
                 )
                 search.fit(x, y, **metadata)
                 refit_score = search.score(x, y, scoring=score_weights)
+                grid_projection = search.transform(x)
+                assert grid_projection.shape == (len(x),) and grid_projection.dtype == dtype
+                np.testing.assert_array_equal(grid_projection, search.predict(x))
                 with np.testing.assert_raises_regex(TypeError, "training"):
                     search.score(x, y, training=fit_weights)
             with sklearn.config_context(enable_metadata_routing=True), patch.multiple(
@@ -317,6 +320,9 @@ def main():
                 )
                 named_search.fit(x, y, training=fit_weights)
                 named_refit_score = named_search.score(x, y)
+                random_projection = named_search.transform(x.ravel())
+                assert random_projection.shape == (len(x),) and random_projection.dtype == dtype
+                np.testing.assert_array_equal(random_projection, named_search.predict(x))
                 with np.testing.assert_raises_regex(TypeError, "unused"):
                     named_search.score(x, y, unused=score_weights)
                 fold_scores = named_search.cv_results_

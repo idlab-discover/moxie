@@ -16,6 +16,7 @@ from moxie.model_selection import (
     select_rows,
 )
 from moxie.model_selection._evaluation import _NamedScorer
+from moxie.model_selection._search import _SearchTransformAdapter
 from moxie.model_selection._validation import _RoutedMultimetricScoringAdapter
 from numojo import NDArray, array
 
@@ -135,13 +136,15 @@ struct IsotonicCVAdapter[
     list_inputs: Bool = False,
     column_inputs: Bool = False,
 ](
-    RoutedSearchScoringAdapter, RoutedPredictionAdapter, _RoutedMultimetricScoringAdapter
+    RoutedSearchScoringAdapter, RoutedPredictionAdapter, _RoutedMultimetricScoringAdapter,
+    _SearchTransformAdapter,
 ):
     """Adapt isotonic data for cross-validation and typed parameter search."""
 
     comptime Scorer = IsotonicScorer[Self.dtype, Self.list_inputs, Self.column_inputs]
     comptime Value = IsotonicSearchValue
     comptime PredictionDType = Self.dtype
+    comptime TransformResult = NDArray[Self.dtype]
     comptime FitMetadataValue = Self.Scorer.Target
     comptime ScoringMetadataValue = Self.Scorer.Target
     comptime _Vector = Self.Scorer.Vector
@@ -378,6 +381,18 @@ struct IsotonicCVAdapter[
             return array(predicted, [len(predicted)])
         else:
             return estimator.predict(rebind[Self._Dense](X))
+
+    def transform(
+        self, estimator: Self.Scorer.Estimator, X: Self.Scorer.Input,
+    ) raises -> Self.TransformResult:
+        comptime if Self.column_inputs:
+            var transformed = estimator.transform(rebind[Self.Scorer.Column](X))
+            return array(transformed, [len(transformed)])
+        elif Self.list_inputs:
+            var transformed = estimator.transform(rebind[Self._Vector](X))
+            return array(transformed, [len(transformed)])
+        else:
+            return estimator.transform(rebind[Self._Dense](X))
 
     def configure(
         self, mut estimator: Self.Scorer.Estimator, params: Dict[String, Self.Value]

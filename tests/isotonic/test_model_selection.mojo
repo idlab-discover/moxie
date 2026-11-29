@@ -85,8 +85,7 @@ def test_search[dtype: DType, list_inputs: Bool](
     assert_equal(best["y_max"][Float64], 8.0)
     var expected: List[Scalar[dtype]] = [0, 1.5, 1.5, 3.5, 3.5, 5.5, 5.5, 7.5, 7.5, 8]
     assert_equal(search.predict(X).tolist(), expected)
-    comptime if not list_inputs:
-        assert_equal(search.transform(X).tolist(), expected)
+    assert_equal(search.transform(X).tolist(), expected)
     assert_false(model.__sklearn_is_fitted__())
 
 
@@ -581,7 +580,7 @@ def test_column_list_validation() raises:
         )
 
 
-def test_column_list_search_prediction() raises:
+def test_column_list_search_refit() raises:
     comptime Adapter = IsotonicCVAdapter[DType.float64, column_inputs=True]
     var model = IsotonicRegression(out_of_bounds="clip")
     var X: List[List[Float64]] = [[0], [1], [2], [3], [4], [5], [6], [7], [8], [9]]
@@ -591,15 +590,22 @@ def test_column_list_search_prediction() raises:
     var search = GridSearchCV[Adapter](model, grid, Adapter())
     with assert_raises(contains="NotFittedError"):
         _ = search.predict(X)
+    with assert_raises(contains="NotFittedError"):
+        _ = search.transform(X)
     _ = search.fit(X, y)
     var query: List[List[Float64]] = [[4.5], [-1], [10], [0.5]]
     var expected: List[Float64] = [4.5, 0, 9, 0.5]
     var predicted: NDArray[DType.float64] = search.predict(query)
     assert_equal(predicted.ndim, 1)
     assert_equal(predicted.tolist(), expected)
+    var transformed: NDArray[DType.float64] = search.transform(query)
+    assert_equal(transformed.ndim, 1)
+    assert_equal(transformed.tolist(), expected)
     var invalid: List[List[Float64]] = [[0, 1]]
     with assert_raises(contains="1 feature"):
         _ = search.predict(invalid)
+    with assert_raises(contains="1 feature"):
+        _ = search.transform(invalid)
 
     var no_refit = RandomizedSearchCV[Adapter](
         model, ParameterGrid[IsotonicSearchValue](grid), Adapter(),
@@ -608,6 +614,8 @@ def test_column_list_search_prediction() raises:
     _ = no_refit.fit(X, y)
     with assert_raises(contains="refit=True"):
         _ = no_refit.predict(query)
+    with assert_raises(contains="refit=True"):
+        _ = no_refit.transform(query)
 
 
 def main() raises:
@@ -640,5 +648,5 @@ def main() raises:
     test_search_named_metadata()
     test_multimetric_metadata_validation()
     test_column_list_validation()
-    test_column_list_search_prediction()
+    test_column_list_search_refit()
     print("PASS: isotonic model selection against pinned sklearn")

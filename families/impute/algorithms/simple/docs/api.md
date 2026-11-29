@@ -174,10 +174,29 @@ For runtime selection, use `set_output(transform="table")` with
 `MixedStringSimpleImputer.LabeledOutput` (the `"table"` mode). The
 selection follows the same lifecycle as for `StringSimpleImputer`.
 
+### Named string input
+
+`StringSimpleImputer`, `MixedStringSimpleImputer`, and
+`StringMissingIndicator` accept `ColumnTable[dtype]` directly in `fit`,
+`fit_transform`, `transform`, and their labeled and runtime-selected transform
+methods. Every input column must use raw string storage or the
+`StringCategories` domain. Both storage forms can appear in one table. An
+empty raw string is an observed value. A missing category code maps to
+the native missing tag, which a string-valued sentinel rejects. To use
+such a sentinel, supply it as an ordinary string value.
+
+Table fits record names in schema order. Table replay checks the fitted names
+and order. A subsequent `StringMatrix` fit clears those names. Generic
+estimator traits still use `StringMatrix` as their associated input type.
+Use the categorical adapter for selected columns inside a
+`ColumnTransformer`.
+
 The [labeled string parity runner](../tests/integration/labeled_string_parity.py)
 compares the matching Mojo driver with the pinned scikit-learn default and
 pandas outputs. It checks exact shapes, output names, string values, integer
-zeros and Boolean indicators.
+zeros and Boolean indicators. Named input comparisons include pandas
+categorical and object columns, an all-missing retained column, and a string
+sentinel.
 The [floating output runner](../tests/integration/labeled_output_parity.py)
 compares numeric table fit and replay with pinned scikit-learn on dataframes
 cast to the selected native dtype. It checks exact shapes, dtypes, values

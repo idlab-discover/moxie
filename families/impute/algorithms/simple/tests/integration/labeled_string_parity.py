@@ -77,8 +77,36 @@ def check_mixed(reference, records):
     compare_mixed(records, dropped.fit_transform(np.full((2, 1), np.nan, dtype=object)))
 
 
+def check_named_table_input(oracle, records):
+    train = pd.DataFrame({
+        "color": pd.Categorical(["blue", None, "amber"]),
+        "label": np.array(["x", "y", ""], dtype=object),
+    })
+    query = pd.DataFrame({
+        "color": pd.Categorical([None, "violet"]),
+        "label": np.array(["", "z"], dtype=object),
+    })
+    model = oracle.SimpleImputer(strategy="most_frequent", add_indicator=True)
+    model.set_output(transform="pandas")
+    compare(records, model.fit_transform(train))
+    compare(records, model.transform(query))
+
+    mixed = oracle.SimpleImputer(strategy="most_frequent", keep_empty_features=True)
+    mixed.set_output(transform="pandas")
+    compare_mixed(records, mixed.fit_transform(train.assign(empty=np.nan)))
+
+    indicator = oracle.MissingIndicator().set_output(transform="pandas")
+    compare(records, indicator.fit_transform(train))
+    compare(records, indicator.transform(query))
+
+    sentinel = oracle.SimpleImputer(strategy="constant", missing_values="NA", fill_value="?")
+    sentinel.set_output(transform="pandas")
+    compare(records, sentinel.fit_transform(pd.DataFrame({"marker": ["NA", ""]}, dtype=object)))
+
+
 def main(binary):
-    reference = load().SimpleImputer
+    oracle = load()
+    reference = oracle.SimpleImputer
     wrapper = "sklearn/utils/_set_output.py"
     subprocess.run(["git", "-C", SOURCE, "diff", "HEAD", "--exit-code", "--", wrapper], check=True)
     spec = importlib.util.spec_from_file_location("sklearn.utils._pinned_set_output", SOURCE / wrapper)
@@ -115,9 +143,11 @@ def main(binary):
             empty = reference(strategy="most_frequent", add_indicator=add_indicator)
             compare(records, empty.set_output(transform="pandas").fit_transform(missing))
         check_mixed(reference, records)
+        check_named_table_input(oracle, records)
     assert next(records, None) is None
     print("PASS: 8 table and 2 default string imputer comparisons with exact values, shapes and table names")
     print("PASS: 6 named and 2 default mixed-string comparisons with exact cell types, values, shapes and names")
+    print("PASS: 6 named table input comparisons with exact values, shapes, names and cell types")
 
 
 if __name__ == "__main__":

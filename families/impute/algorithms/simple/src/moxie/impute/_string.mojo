@@ -93,6 +93,33 @@ struct _StringCells[mixed_output: Bool](Copyable, Movable):
 comptime StringMatrix = _StringCells[False]
 
 
+def _string_matrix(columns: List[CategoricalColumn[StringCategories]]) raises -> StringMatrix:
+    var rows = columns[0].rows() if len(columns) != 0 else 0
+    for column in columns:
+        if column.rows() != rows:
+            raise Error("ValueError: categorical columns must have matching row counts")
+    var cells = List[Optional[String]](capacity=rows * len(columns))
+    for row in range(rows):
+        for column in columns:
+            cells.append(column.get(row))
+    return StringMatrix(cells, rows, len(columns))
+
+
+def _string_table_input[dtype: DType](X: ColumnTable[dtype], width: Int) raises -> StringMatrix:
+    var indices = List[Int](capacity=width)
+    for j in range(width):
+        indices.append(j)
+    return _string_matrix(X._string_categories(indices))
+
+
+def _check_string_table_features(
+    layout: FeatureLayout, names: List[String], fitted_names: Optional[List[String]],
+) raises:
+    layout.state.check_features(len(names))
+    if fitted_names and names != fitted_names.value():
+        raise Error("ValueError: input_features differ from fitted names")
+
+
 struct _StringResult[mixed_output: Bool](Copyable, Movable):
     """Retained value columns followed logically by Boolean indicator columns."""
 
@@ -253,6 +280,21 @@ struct _StringSimpleImputer[mixed_output: Bool](
         self._fit(X, y)
         return self
 
+    def fit[dtype: DType, origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self._fit_table_input(X, y)
+        return self
+
+    def _fit_table_input[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Optional[Self.Target],
+    ) raises -> StringMatrix:
+        var names = X.schema().names.copy()
+        var matrix = _string_table_input(X, len(names))
+        self._fit(matrix, y, Optional(names^))
+        return matrix^
+
     def _fit(
         mut self, X: Self.Input, y: Optional[Self.Target],
         names: Optional[List[String]] = None,
@@ -348,6 +390,33 @@ struct _StringSimpleImputer[mixed_output: Bool](
         _ = self.fit(X, y)
         return self.transform(X)
 
+    def transform[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Transformed:
+        var names = X.schema().names.copy()
+        _check_string_table_features(self._layout, names, self.feature_names_in_)
+        return self.transform(_string_table_input(X, len(names)))
+
+    def fit_transform[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        var matrix = self._fit_table_input(X, y)
+        return self.transform(matrix)
+
+    def transform_table[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.LabeledOutput:
+        return self._label_output(self.transform(X))
+
+    def fit_transform_table[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        return self._label_output(self.fit_transform(X, y))
+
+    def transform_output[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def fit_transform_output[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
+
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         """Name retained features followed by Boolean indicator columns."""
         return self._label_output(self.transform(X))
@@ -396,7 +465,9 @@ struct _StringSimpleImputer[mixed_output: Bool](
         return self
 
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
-        var result = self.transform(X)
+        return self._selected_output(self.transform(X))
+
+    def _selected_output(self, var result: Self.Transformed) raises -> Self.TransformOutput:
         if self._table_output:
             return Self.TransformOutput(self._label_output(result^))
         return Self.TransformOutput(result^)
@@ -478,19 +549,6 @@ struct CategoricalStringImputer(Imputer, FeatureNamesOut, EstimatorClassName, Co
         """Return an owned copy of the fitted string imputer's warnings."""
         return self._imputer.fit_warnings.copy()
 
-    @staticmethod
-    def _matrix(X: Self.Input) raises -> StringMatrix:
-        var cols = len(X)
-        var rows = X[0].rows() if cols != 0 else 0
-        for column in X:
-            if column.rows() != rows:
-                raise Error("ValueError: categorical columns must have matching row counts")
-        var cells = List[Optional[String]](capacity=rows * cols)
-        for row in range(rows):
-            for column in X:
-                cells.append(column.get(row))
-        return StringMatrix(cells, rows, cols)
-
     def _fit_matrix(mut self, X: StringMatrix) raises:
         if self._imputer._params.add_indicator:
             raise Error("ValueError: categorical imputer output cannot include Boolean indicators")
@@ -499,7 +557,7 @@ struct CategoricalStringImputer(Imputer, FeatureNamesOut, EstimatorClassName, Co
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        self._fit_matrix(Self._matrix(X))
+        self._fit_matrix(_string_matrix(X))
         return self
 
     def _transform_matrix(self, X: StringMatrix) raises -> Self.Transformed:
@@ -514,10 +572,10 @@ struct CategoricalStringImputer(Imputer, FeatureNamesOut, EstimatorClassName, Co
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._imputer._layout.state.check_features(len(X))
-        return self._transform_matrix(Self._matrix(X))
+        return self._transform_matrix(_string_matrix(X))
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
-        var matrix = Self._matrix(X)
+        var matrix = _string_matrix(X)
         self._fit_matrix(matrix)
         return self._transform_matrix(matrix)
 
@@ -659,6 +717,50 @@ struct StringMissingIndicator(
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def fit[dtype: DType, origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        _ = self._fit_table_mask(X)
+        return self
+
+    def _fit_table_mask[dtype: DType](
+        mut self, X: ColumnTable[dtype],
+    ) raises -> Self.Transformed:
+        var names = X.schema().names.copy()
+        var matrix = _string_table_input(X, len(names))
+        var mask = matrix.missing_mask(self._params.missing_values)
+        self.fit_mask(mask)
+        self.feature_names_in_ = names^
+        return mask^
+
+    def transform[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Transformed:
+        var names = X.schema().names.copy()
+        _check_string_table_features(self._layout, names, self.feature_names_in_)
+        return self.transform(_string_table_input(X, len(names)))
+
+    def fit_transform[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        var mask = self._fit_table_mask(X)
+        return self._layout.indicator(mask)
+
+    def transform_table[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.LabeledOutput:
+        return _indicator_table(self.transform(X), self.get_feature_names_out())
+
+    def fit_transform_table[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        return _indicator_table(self.fit_transform(X, y), self.get_feature_names_out())
+
+    def transform_output[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.TransformOutput:
+        return self._selected_output(self.transform(X))
+
+    def fit_transform_output[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y))
 
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,

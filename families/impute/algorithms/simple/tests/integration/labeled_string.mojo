@@ -1,8 +1,10 @@
+from numojo import Shape, zeros
+from moxie._categorical import categorical_column
 from std.utils import Variant
 from std.testing import assert_equal, assert_raises
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
-from moxie.impute import MixedStringSimpleImputer, StringImputationResult, StringMatrix, StringSimpleImputer
+from moxie.impute import MixedStringSimpleImputer, StringImputationResult, StringMatrix, StringMissingIndicator, StringSimpleImputer
 
 
 def labeled_fit[T: LabeledTransformer](
@@ -122,6 +124,74 @@ def mixed_output() raises:
     emit_mixed(empty[Labeled])
 
 
+def named_table_input() raises:
+    comptime Table = ColumnTable[DType.float64]
+    var train = ColumnTable(zeros[DType.float32](Shape(3, 0)), [])
+    var colors: List[Optional[String]] = ["blue", None, "amber"]
+    train.add_categorical("color", categorical_column(colors))
+    train.add_strings("label", ["x", "y", ""])
+    var query = Table(zeros[DType.float64](Shape(2, 0)), [])
+    var query_colors: List[Optional[String]] = [None, "violet"]
+    query.add_categorical("color", categorical_column(query_colors))
+    query.add_strings("label", ["", "z"])
+
+    var model = StringSimpleImputer(strategy="most_frequent", add_indicator=True)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(query)
+    _ = model.set_output(transform="table")
+    var fit_output = model.fit_transform_output(train)
+    emit(fit_output[Table])
+    emit(model.transform_table(query))
+    var replay = model.transform_output(query)
+    assert_equal(replay[Table].string_column(0)[0], "amber")
+    var dense = model.fit_transform(train)
+    assert_equal(dense.values.get(2, 1).value(), "")
+
+    var reordered = Table(zeros[DType.float64](Shape(2, 0)), [])
+    reordered.add_strings("label", ["", "z"])
+    reordered.add_categorical("color", categorical_column(query_colors))
+    with assert_raises(contains="differ from fitted names"):
+        _ = model.transform(reordered)
+    var wrong_type = Table(zeros[DType.float64](Shape(2, 1)), ["color"])
+    wrong_type.add_strings("label", ["", "z"])
+    with assert_raises(contains="TypeError"):
+        _ = model.fit(wrong_type)
+    assert_equal(model.transform(query).values.get(0, 0).value(), "amber")
+    var cloned = clone(model)
+    assert_equal(Bool(cloned.feature_names_in_), False)
+    _ = model.fit(StringMatrix(["new", "a"], 1, 2))
+    assert_equal(Bool(model.feature_names_in_), False)
+
+    var mixed_train = train.copy()
+    var empty_colors: List[Optional[String]] = [None, None, None]
+    mixed_train.add_categorical("empty", categorical_column(empty_colors))
+    var mixed = MixedStringSimpleImputer(strategy="most_frequent", keep_empty_features=True)
+    emit_mixed(mixed.fit_transform_table(mixed_train))
+
+    var indicator = StringMissingIndicator()
+    with assert_raises(contains="NotFittedError"):
+        _ = indicator.transform(query)
+    emit(indicator.fit_transform_table(train))
+    _ = indicator.set_output(transform="table")
+    var mask_output = indicator.transform_output(query)
+    emit(mask_output[Table])
+    var fitted_mask = indicator.fit_transform_output(train)
+    assert_equal(fitted_mask[Table].schema().names, ["missingindicator_color"])
+    assert_equal(indicator.fit(train).transform_table(query).schema().names, ["missingindicator_color"])
+    with assert_raises(contains="differ from fitted names"):
+        _ = indicator.transform(reordered)
+    assert_equal(indicator.feature_names_in_.value(), ["color", "label"])
+    _ = indicator.fit(StringMatrix(["new", "a"], 1, 2))
+    assert_equal(Bool(indicator.feature_names_in_), False)
+
+    var sentinel = StringSimpleImputer(strategy="constant", missing_values="NA", fill_value="?")
+    var strings = Table(zeros[DType.float64](Shape(2, 0)), [])
+    strings.add_strings("marker", ["NA", ""])
+    emit(sentinel.fit(strings).transform_table(strings))
+    with assert_raises(contains="missing tag"):
+        _ = sentinel.fit(train)
+
+
 def main() raises:
     comptime Table = ColumnTable[DType.float64]
     var X = StringMatrix(["blue", None, "x", None, None, "y", "amber", None, "x"], 3, 3)
@@ -184,3 +254,4 @@ def main() raises:
     assert_equal(model.transform(query).values.columns(), 2)
 
     mixed_output()
+    named_table_input()

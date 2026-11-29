@@ -13,9 +13,9 @@ default 5-fold cross_val_score and GridSearchCV with the estimator's own R^2
 from numojo import Item, NDArray, Shape, zeros
 from std.math import abs, cos, sin
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import LabeledTransformer, clone
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFeatureCount
-from moxie.compose import ColumnEntry, make_column_transformer
+from moxie.compose import ColumnEntry, ColumnTable, make_column_transformer
 from moxie.cross_decomposition import CrossDecompositionTransformer, PLSRegression, PLSCanonical, CCA, PLSSVD, TableProjection
 from moxie.preprocessing import StandardScaler
 from moxie.pipeline import make_pipeline
@@ -74,12 +74,21 @@ def scaled_pls[dtype: DType](q: Int) raises:
     var pipe = make_pipeline(StandardScaler[dtype](), PLSRegression[dtype](n_components=2))
     assert_equal(pipe.transformer_name, "standardscaler")
     assert_equal(pipe.estimator_name, "plsregression")
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_table(x)
+    with assert_raises(contains="requires y"):
+        _ = pipe.estimator.fit_transform_table(x)
     _ = pipe.fit(x, y)
     var scaler = StandardScaler[dtype]()
     var z = scaler.fit_transform(x)
     var pls = PLSRegression[dtype](n_components=2)
     _ = pls.fit(z, y)
     var zt = scaler.transform(x)
+    same(pipe.predict(x), pls.predict(zt))
+    var labeled = pipe.fit_transform_table(x, y.copy())
+    same(labeled.values(), pls.transform(zt))
+    same(labeled.values(), pipe.transform_table(x).values())
+    assert_equal(labeled.schema().names[0], "plsregression0")
     same(pipe.predict(x), pls.predict(zt))
     assert_equal(pipe.predict(x).ndim, 1 if q == 0 else 2)
     assert_equal(pipe.score(x, y), pls.score(zt, y))
@@ -225,6 +234,30 @@ def labeled_pipeline[
         print("projection", name, values.unsafe_get(i))
 
 
+def labeled_step[E: LabeledTransformer & Deinitable](
+    var estimator: E, name: String, outputs: Int,
+) raises:
+    var x = data[DType.float64](53, 4)
+    var y = targets(x, outputs)
+    var scaler = StandardScaler()
+    var scaled = scaler.fit_transform(x)
+    var target = Optional[Dense](y^)
+    var trained = estimator.fit_transform_table(
+        rebind[E.Input](scaled), rebind[Optional[E.Target]](target),
+    )
+    var table = rebind_var[ColumnTable[DType.float64]](trained^)
+    var projected = estimator.transform_table(rebind[E.Input](scaled))
+    var inference = rebind_var[ColumnTable[DType.float64]](projected^)
+    same(table.values(), inference.values())
+    var schema = table.schema()
+    ref names = schema.names
+    assert_equal(names, List[String]([name.lower() + "0", name.lower() + "1"]))
+    assert_equal(inference.schema().names, names)
+    ref values = table.values()
+    for i in range(values.size):
+        print("projection", name + "Direct", values.unsafe_get(i))
+
+
 def forward_labeled_projection() raises:
     var x = data[DType.float64](53, 4)
     var y = targets(x, 0)
@@ -325,6 +358,10 @@ def main() raises:
     labeled_pipeline(PLSCanonical(2, algorithm="svd").as_table_transformer(), "PLSCanonical", 2)
     labeled_pipeline(CCA(2).as_table_transformer(), "CCA", 2)
     labeled_pipeline(PLSSVD(2).as_table_transformer(), "PLSSVD", 2)
+    labeled_step(PLS(2), "PLSRegression", 0)
+    labeled_step(PLSCanonical(2, algorithm="svd"), "PLSCanonical", 2)
+    labeled_step(CCA(2), "CCA", 2)
+    labeled_step(PLSSVD(2), "PLSSVD", 2)
     forward_labeled_projection()
     unfitted_and_plssvd()
     cloned_pipeline()

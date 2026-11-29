@@ -14,6 +14,7 @@ from std.math import sqrt, isfinite, isnan
 import numojo as nm
 from numojo import NDArray, Shape
 from mojo_linalg import svd, SVDFactor
+from moxie.base import LabeledTransformer
 from moxie._feature_metadata import (
     EstimatorClassName,
     FeatureNamesOut,
@@ -1018,6 +1019,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     FeatureNamesOut,
     FitScoreMetadataRequestProvider,
     InputFeatureCount,
+    LabeledTransformer,
     Movable,
     PLSPredictor,
 ):
@@ -1033,6 +1035,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = Matrix
+    comptime LabeledOutput = ColumnTable[DType.float64]
     comptime PairedTransform = PairedScores
     comptime Prediction = Matrix
     comptime SampleWeight = Matrix
@@ -1449,6 +1452,15 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     def fit_transform_table(mut self, X: Self.Input, y: Self.Target) raises -> PairedTableScores:
         """Fit both blocks and return labeled X scores and dense Y scores."""
         return _as_table_scores(self.fit_transform(X, y), self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None
+    ) raises -> Self.LabeledOutput:
+        """Fit with y and return the labeled X projection for a typed parent."""
+        if not y:
+            raise Error("ValueError: " + Self.name() + ".fit_transform_table requires y")
+        _ = self.fit(X, y.value())
+        return self.transform_table(X)
 
     def fit_transform_table(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target

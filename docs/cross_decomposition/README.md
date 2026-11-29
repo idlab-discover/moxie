@@ -165,14 +165,30 @@ return types statically known and allows typed pipelines to use the dense
 positions. The table constructor copies the X score matrix into owned
 storage, and the paired result moves the Y score array.
 
-Use `as_table_transformer()` on any of the four estimators to move it into a
-typed pipeline step whose output is the labeled X projection. For example:
+All four estimators implement the shared `LabeledTransformer` contract for
+NDArray inputs. Its `fit_transform_table(X, Optional(y))` overload requires
+a target and returns just the labeled X scores. Passing y as an NDArray
+selects the paired overload. A supervised pipeline ending in PLSRegression,
+PLSCanonical or CCA can use the labeled methods directly and still predict
+with the fitted estimator.
 
 ```mojo
 from moxie.cross_decomposition import PLSRegression
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 
+var pipeline = make_pipeline(StandardScaler(), PLSRegression(2))
+var training = pipeline.fit_transform_table(X, y.copy())
+var validation = pipeline.transform_table(X_validation)
+var predictions = pipeline.predict(X_validation)
+```
+
+Use `as_table_transformer()` on any of the four estimators to move it into a
+typed pipeline step whose standard transform output is the labeled X
+projection. This also lets an intermediate step feed labeled scores into a
+downstream column selector.
+
+```mojo
 var pipeline = make_pipeline(StandardScaler(), PLSRegression(2).as_table_transformer())
 var training = pipeline.fit_transform(X, y.copy())
 var validation = pipeline.transform(X_validation)

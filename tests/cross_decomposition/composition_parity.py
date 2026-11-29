@@ -62,9 +62,10 @@ def check_labeled_projections(records):
         assert train.columns.tolist() == [f"{name.lower()}{i}" for i in range(2)]
         assert inference.columns.equals(train.columns)
         np.testing.assert_array_equal(train, inference)
-        np.testing.assert_allclose(
-            records[name], train.to_numpy().ravel(), atol=1e-10, rtol=1e-10, err_msg=name
-        )
+        for key in (name, f"{name}Direct"):
+            np.testing.assert_allclose(
+                records[key], train.to_numpy().ravel(), atol=1e-10, rtol=1e-10, err_msg=key
+            )
 
     x, y = fixture(np.float64, 0)
     # sklearn's intermediate fit_transform returns both blocks, so use the X
@@ -73,7 +74,7 @@ def check_labeled_projections(records):
     columns = make_column_transformer((StandardScaler(), ["plsregression1"]))
     expected = columns.fit_transform(scores).ravel()
     np.testing.assert_allclose(records["Forwarded"], expected, atol=1e-10, rtol=1e-10)
-    print(f"PASS pinned labeled projection parity with {REVISION} (four estimators and named column selection)")
+    print(f"PASS pinned labeled projection parity with {REVISION} (eight projections and named column selection)")
 
 
 def main(runner):

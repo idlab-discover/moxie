@@ -10,6 +10,7 @@ rotations or prediction.
 import numojo as nm
 from numojo import NDArray, Shape
 from std.math import isnan
+from moxie.base import LabeledTransformer
 from moxie._feature_metadata import (
     EstimatorClassName,
     FeatureNamesOut,
@@ -69,6 +70,7 @@ struct PLSSVD[dtype: DType = DType.float64](
     EstimatorClassName,
     FeatureNamesOut,
     InputFeatureCount,
+    LabeledTransformer,
     Movable,
 ):
     """Partial Least Square SVD over NuMojo arrays of `dtype`.
@@ -82,6 +84,7 @@ struct PLSSVD[dtype: DType = DType.float64](
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = Matrix
+    comptime LabeledOutput = ColumnTable[DType.float64]
     comptime PairedTransform = PairedScores
 
     var n_components: Int
@@ -255,6 +258,15 @@ struct PLSSVD[dtype: DType = DType.float64](
     def fit_transform_table(mut self, X: Self.Input, y: Self.Target) raises -> PairedTableScores:
         """Fit both blocks and return labeled X scores and dense Y scores."""
         return _as_table_scores(self.fit_transform(X, y), self.get_feature_names_out())
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None
+    ) raises -> Self.LabeledOutput:
+        """Fit with y and return the labeled X projection for a typed parent."""
+        if not y:
+            raise Error("ValueError: " + Self.name() + ".fit_transform_table requires y")
+        _ = self.fit(X, y.value())
+        return self.transform_table(X)
 
     def fit_transform_table(
         mut self, X: ColumnTable[Self.dtype], y: Self.Target

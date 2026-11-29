@@ -53,6 +53,9 @@ def check_nested(X, y, scale_weights, model_weights, Pipeline, StandardScaler, I
     assert labeled.dtypes.iloc[0] == X.dtype
     np.testing.assert_array_equal(labeled.index, np.arange(len(X)))
     expected["nested_separate_labeled_training"] = labeled.to_numpy()
+    expected["nested_separate_selected_training"] = labeled.to_numpy()
+    expected["nested_selected_outer_mean"] = fresh["outer"].mean_.copy()
+    expected["nested_selected_inner_mean"] = fresh["tail"]["inner"].mean_.copy()
     fresh.set_output(transform="default")
     expected["nested_separate_training"] = fresh.fit_transform(X, y, **separate)
     fresh.fit(X, y, **separate)
@@ -140,6 +143,8 @@ def main():
                 pipe.fit_transform(X, y, **separate, typo=scale_weights)
             expected["separate_training"] = pipe.fit_transform(X, y, **separate)
             expected["separate_training_mean"] = scale.mean_.copy()
+            expected["separate_selected_training"] = expected["separate_training"]
+            expected["empty_selected_training"] = pipe.fit_transform(X, y)
             pipe.set_output(transform="pandas")
             labeled = pipe.fit_transform(X, y, **separate)
             assert labeled.shape == (len(X), 1)
@@ -175,9 +180,11 @@ def main():
             expected["terminal_only_training"] = terminal.fit_transform(
                 X, y, sample_weight=model_weights
             )
-            expected.update(check_nested(
-                X, y, scale_weights, model_weights, Pipeline, StandardScaler, IsotonicRegression
-            ))
+            with patch("sklearn.utils._set_output._wrap_data_with_container",
+                       pinned_output._wrap_data_with_container):
+                expected.update(check_nested(
+                    X, y, scale_weights, model_weights, Pipeline, StandardScaler, IsotonicRegression
+                ))
         # The supporting wheel installs the wrappers when the estimators are defined.
         with patch("sklearn.utils._set_output._wrap_data_with_container",
                    pinned_output._wrap_data_with_container):

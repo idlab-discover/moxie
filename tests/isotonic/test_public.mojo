@@ -211,22 +211,49 @@ def exercise_output[dtype: DType]() raises:
     with assert_raises(contains="NotFittedError"):
         _ = model.transform(x)
     assert_equal(model.set_output(transform="default").fit_transform(x, y.copy()), y)
+    _ = model.set_output(transform="table")
     for mode in ["pandas", "polars", "invalid"]:
-        with assert_raises(contains="only 'default' native output is available"):
+        with assert_raises(contains="must be 'default' or 'table'"):
             _ = model.set_output(transform=mode)
     assert_equal(model.set_output(transform=None).transform(x), y)
     assert_equal(model.predict(x), y)
     var backing: List[Scalar[dtype]] = [0, 99, 1, 99, 2]
     var base = array(backing, [len(backing)])
     var queries = base.view_with_layout(Shape(3), NDArrayStrides(-2), 4)
+    comptime Dense = IsotonicRegression[dtype].Transformed
+    comptime Table = IsotonicRegression[dtype].LabeledOutput
+    var cloned = clone(model)
+    var copied = model.copy()
+    with assert_raises(contains="NotFittedError"):
+        _ = cloned.transform_output(queries)
+    with assert_raises(contains="requires y"):
+        _ = cloned.fit_transform_output(queries)
+    var weight_values: List[Scalar[dtype]] = [1, 2, 3]
+    var weights = array(weight_values, [3])
+    var fitted = cloned.fit_transform_output(
+        array(x, [3, 1]), array(y, [3]), sample_weight=weights,
+    )
+    assert_true(fitted.isa[Table]())
+    assert_equal(fitted[Table].values().tolist(), y)
+    assert_equal(weights.tolist(), weight_values)
+    var expected: List[Scalar[dtype]] = [4, 2, 1]
+    var selected = model.set_output(transform=None).transform_output(queries)
+    assert_true(selected.isa[Table]())
+    assert_equal(selected[Table].values().tolist(), expected)
+    assert_equal(model.transform(queries).tolist(), expected)
+    assert_equal(model.predict(queries).tolist(), expected)
+    var positional = model.set_output(transform="default").transform_output(queries)
+    assert_true(positional.isa[Dense]())
+    assert_equal(positional[Dense].tolist(), expected)
+    assert_true(copied.transform_output(queries).isa[Table]())
     with assert_raises(contains="requires y"):
         _ = model.fit_transform_table(queries)
     var table = model.transform_table(queries)
     var training = model.fit_transform_table(array(x, [3, 1]), array(y, [3]))
     assert_equal(training.values().tolist(), y)
     _ = model.fit(x, x)
-    var expected: List[Scalar[dtype]] = [4, 2, 1]
     assert_equal(table.values().tolist(), expected)
+    assert_equal(selected[Table].values().tolist(), expected)
 
 
 def exercise_interpolator_shape[dtype: DType]() raises:

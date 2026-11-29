@@ -455,6 +455,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     comptime Prediction = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime SampleWeight = NDArray[Self.dtype]
     comptime Vector = List[Scalar[Self.dtype]]
 
@@ -469,6 +470,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
     var increasing_: Bool
     var fit_warnings: List[FitWarning]
     var _metadata: FitScoreMetadataRequest
+    var _table_output: Bool
     var _fitted: Bool
     var _bounds_error: Bool
 
@@ -492,6 +494,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         self.increasing_ = True
         self.fit_warnings = []
         self._metadata = FitScoreMetadataRequest(SampleWeightRequest(), SampleWeightRequest())
+        self._table_output = False
         self._fitted = False
         self._bounds_error = False
 
@@ -560,6 +563,7 @@ struct IsotonicRegression[dtype: DType = DType.float64](
             out_of_bounds=self.out_of_bounds.copy(),
         )
         cloned._metadata = self._metadata.copy()
+        cloned._table_output = self._table_output
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
@@ -916,6 +920,46 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         var values = self.predict(_feature(X))
         return Self.LabeledOutput(array(values, [len(values), 1]), names)
 
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        """Transform dense samples using the container selected by set_output."""
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def fit_transform_output(
+        mut self,
+        X: Self.Input,
+        y: Optional[Self.Target] = None,
+        *,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit dense samples and transform them using the selected container."""
+        if not y:
+            raise Error("ValueError: IsotonicRegression requires y")
+        return self.fit_transform_output(X, y.value(), sample_weight=sample_weight)
+
+    def fit_transform_output(
+        mut self,
+        X: Self.Input,
+        y: Self.Target,
+        *,
+        sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit with a borrowed target and return the selected container."""
+        _ = self.fit(X, y, sample_weight=sample_weight)
+        return self.transform_output(X)
+
+    def fit_transform_output(
+        mut self,
+        X: Self.Input,
+        y: Self.Target,
+        *,
+        sample_weight: Self.SampleWeight,
+    ) raises -> Self.TransformOutput:
+        """Fit with borrowed target and weights and return the selected container."""
+        _ = self.fit(X, y, sample_weight=sample_weight)
+        return self.transform_output(X)
+
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
@@ -956,14 +1000,14 @@ struct IsotonicRegression[dtype: DType = DType.float64](
         *,
         transform: Optional[String] = None,
     ) raises -> ref[self] Self:
-        """Select the native container for transform and fit_transform."""
-        if transform and transform.value() != "default":
-            raise Error(
-                String(
-                    "ValueError: set_output(transform='", transform.value(),
-                    "') is unsupported; only 'default' native output is available",
+        """Select the native container returned by the runtime output methods."""
+        if transform:
+            ref mode = transform.value()
+            if mode != "default" and mode != "table":
+                raise Error(
+                    String("ValueError: isotonic output must be 'default' or 'table', got '", mode, "'")
                 )
-            )
+            self._table_output = mode == "table"
         return self
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:

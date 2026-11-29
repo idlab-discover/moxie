@@ -11,7 +11,7 @@ from moxie.serialization import (
     load_model,
     save_model,
 )
-from numojo import array
+from numojo import NDArray, array
 
 
 def round_trips[dtype: DType]() raises:
@@ -24,6 +24,7 @@ def round_trips[dtype: DType]() raises:
         y_min=0.0, increasing="auto", out_of_bounds="raise"
     )
     _ = model.set_fit_request(sample_weight="training_weights").set_score_request(sample_weight=True)
+    _ = model.set_output(transform="table")
     save_model[Schema](model, path)
     var fresh = load_model[Schema](path)
     assert_false(fresh.__sklearn_is_fitted__())
@@ -35,6 +36,10 @@ def round_trips[dtype: DType]() raises:
     assert_equal(fresh.out_of_bounds, "raise")
     with assert_raises(contains="NotFittedError"):
         _ = fresh.predict(x)
+    comptime Table = IsotonicRegression[dtype].LabeledOutput
+    var fresh_output = fresh.fit_transform_output(array(x, [3]), array(y, [3]))
+    assert_true(fresh_output.isa[Table]())
+    assert_equal(fresh_output[Table].values().tolist(), y)
 
     _ = model.fit(x, y)
     var query: List[Scalar[dtype]] = [0.5, 1.5]
@@ -59,6 +64,9 @@ def round_trips[dtype: DType]() raises:
     assert_equal(fitted.y_thresholds_, y)
     assert_equal(fitted.predict(query), expected)
     assert_equal(fitted.transform(array(query, [2, 1])).tolist(), expected)
+    var selected = fitted.transform_output(array(query, [2, 1]))
+    assert_true(selected.isa[Table]())
+    assert_equal(selected[Table].values().tolist(), expected)
     var predictions = fitted.predict(outside)
     assert_true(isnan(predictions[0]) and isnan(predictions[1]))
     assert_equal(dumps(Schema.encode(fitted)), dumps(Schema.encode(model)))
@@ -120,6 +128,8 @@ def version_one[dtype: DType](fitted: Bool) raises -> ModelArchive:
 def legacy_round_trips[dtype: DType]() raises:
     comptime Schema = IsotonicRegressionSchema[dtype]
     for fitted in [False, True]:
+        var x: List[Scalar[dtype]] = [0, 1]
+        var X = array(x, [2])
         var model = Schema.decode(version_one[dtype](fitted))
         assert_equal(model.__sklearn_is_fitted__(), fitted)
         var routing = model.get_metadata_routing()
@@ -129,7 +139,21 @@ def legacy_round_trips[dtype: DType]() raises:
             var query: List[Scalar[dtype]] = [-1, 0.5, 2]
             var expected: List[Scalar[dtype]] = [0, 0.5, 1]
             assert_equal(model.predict(query), expected)
-        assert_equal(Schema.encode(model).schema_version, 2)
+        assert_equal(Schema.encode(model).schema_version, 3)
+        assert_true(model.fit_transform_output(X, X).isa[NDArray[dtype]]())
+
+        var archive = version_one[dtype](fitted)
+        archive.schema_version = 2
+        var requests = BinaryWriter()
+        requests.uint(3)
+        requests.string("training_weights")
+        requests.uint(2)
+        archive.manifest.extend(requests^.finish())
+        var legacy = Schema.decode(archive)
+        assert_equal(legacy.__sklearn_is_fitted__(), fitted)
+        assert_equal(legacy.get_metadata_routing().fit.value()[String], "training_weights")
+        assert_true(legacy.get_metadata_routing().score.value()[Bool])
+        assert_true(legacy.fit_transform_output(X, X).isa[NDArray[dtype]]())
 
 
 def invalid_requests() raises:
@@ -183,6 +207,10 @@ def invalid_archives() raises:
     bad = archive.copy()
     _ = bad.manifest.pop()
     with assert_raises(contains="truncated"):
+        _ = Schema.decode(bad)
+    bad = archive.copy()
+    bad.manifest[len(bad.manifest) - 8] = 2
+    with assert_raises(contains="size limit exceeded"):
         _ = Schema.decode(bad)
     bad = archive.copy()
     bad.payloads[0].name = "unknown"

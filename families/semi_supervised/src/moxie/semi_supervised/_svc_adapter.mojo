@@ -1,9 +1,10 @@
 """Compose native SVC with dense self-training."""
 
 from numojo import NDArray
+from moxie.metadata_routing import SampleWeightRequest
 from moxie.svm._c_svm import SVC
 from moxie.utils.validation import check_is_fitted
-from ._contracts import ScoringEstimatorAdapter
+from ._contracts import ScoreWeightEstimatorAdapter
 from ._self_training import (
     DecisionEstimatorAdapter,
     LogProbabilityEstimatorAdapter,
@@ -17,7 +18,7 @@ struct SVCAdapter[
     DecisionEstimatorAdapter,
     LogProbabilityEstimatorAdapter,
     PredictingEstimatorAdapter,
-    ScoringEstimatorAdapter,
+    ScoreWeightEstimatorAdapter,
 ):
     """Adapt an SVC configured with probability=True and a built-in feature kernel."""
 
@@ -73,7 +74,27 @@ struct SVCAdapter[
             return self.estimator.decision_function(rebind[NDArray[DType.float64]](X))
 
     def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64:
+        return self.score_with_weights(X, y, None)
+
+    def score_weight_request(self) -> SampleWeightRequest:
+        return self.estimator.get_metadata_routing().score.copy()
+
+    def score_with_weights(
+        self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self.Input],
+    ) raises -> Float64:
         comptime if Self.dtype == DType.float32:
-            return self.estimator.score(rebind[NDArray[DType.float32]](X), y)
+            var weights: Optional[NDArray[DType.float64]] = None
+            if sample_weight:
+                ref values = rebind[NDArray[DType.float32]](sample_weight.value())
+                if values.ndim != 1 or values.size == 0:
+                    raise Error("ValueError: expected a nonempty sample_weight vector")
+                if values.is_c_contiguous():
+                    weights = values.astype[DType.float64]()
+                else:
+                    weights = values.contiguous().astype[DType.float64]()
+            return self.estimator.score(rebind[NDArray[DType.float32]](X), y, weights)
         else:
-            return self.estimator.score(rebind[NDArray[DType.float64]](X), y)
+            return self.estimator.score(
+                rebind[NDArray[DType.float64]](X), y,
+                rebind[Optional[NDArray[DType.float64]]](sample_weight),
+            )

@@ -13,7 +13,7 @@ var curve = model.cv_results_()
 For dense binary classification, the tuner fits independent clones on the
 training folds and averages scores from the held-out folds on a shared cutoff
 grid. It selects the first maximum. With the default `refit=True`, it also fits
-a separate classifier on the full data. `refit=False` requires one fold and
+a separate classifier on the full data. Fold-based `refit=False` requires one fold and
 retains a classifier fitted on that fold's training indices.
 `cv=5` is the default. Pass another integer for unshuffled stratified folds
 or pass a `List[IndexSplit]` to use precomputed splits. A `Float64` `cv` in
@@ -22,6 +22,15 @@ Pass `random_state=42` to reproduce the split on every fit, or leave the
 seed unset and pass an application-owned `RandomState` to `fit(X, y, rng)`.
 Each such call consumes one split from the stream and uses that split for
 both tuning and the retained training subset when `refit=False`.
+
+Pass an already fitted classifier with `cv="prefit", refit=False` to tune
+on a separate validation set. Transfer the classifier when constructing the
+tuner, then call `fit(X_validation, y_validation)` to score every validation
+row. The tuner retains a fitted copy with the selected cutoff. Wrap a
+move-only classifier in `FrozenEstimator` to share its fitted state. Provide
+any validation weights as `score_weights`. Cloning the tuner follows the
+wrapped classifier's clone contract, so an ordinary classifier must be
+fitted again before it can serve as a prefit input.
 
 The default objective is balanced accuracy. A custom scoring function is a
 noncapturing Mojo function returning `Float64`. It receives the true labels,
@@ -52,10 +61,9 @@ the feature count when the classifier exposes it.
 Clone copies configuration into an unfitted tuner. A successful fit replaces
 the learned cutoff, classifier and stored curve. A failed fit preserves them.
 
-The implementation runs serially. Prefit CV, direct splitter
-arguments, runtime automatic response availability and Python scorer names
-and metadata routing remain open. Materialize custom
-splitter folds as `List[IndexSplit]` to use them today.
+The implementation runs serially. Direct splitter arguments, runtime
+automatic response availability, named scorers and metadata routing remain
+open. Materialize custom splitter folds as `List[IndexSplit]` to use them today.
 
 From the repository root, after dependency assembly, compile and run the
 focused parity fixture with the locked Mojo toolchain and the pinned sklearn

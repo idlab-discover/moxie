@@ -111,6 +111,46 @@ centroids and distances in Float64. Direct row differences avoid the
 cancellation possible in the reference's Gram-based distances. Each
 centroid pair is visited once, with no cluster-by-cluster distance matrix.
 
+## Bicluster consensus
+
+Import `consensus_score` from `moxie.metrics` or `moxie.metrics.cluster`.
+Each argument is a tuple of two nonempty rank-two NuMojo arrays. Row `i`
+in the first array marks the rows of bicluster `i` and row `i` in the second
+marks its columns. The Boolean output from `SpectralBiclustering.biclusters_()`
+or `SpectralCoclustering.biclusters_()` can be passed directly.
+
+```mojo
+var agreement = consensus_score(first.biclusters_(), second.biclusters_())
+```
+
+The default `similarity="jaccard"` compares the Cartesian products of the
+row and column memberships. The two sets must describe the same grid and
+may have different numbers of biclusters. Membership arrays can use
+different Boolean or real numeric dtypes and can be strided. Numeric
+memberships use the reference's sums and products, accumulated in Float64.
+Matching is one-to-one and maximizes the sum of pair similarities. The
+score divides this sum by the size of the larger set. A zero-union pair
+raises `ValueError:`. The assignment uses a rectangular implementation of
+[the Hungarian method](https://doi.org/10.1002/nav.3800020109).
+
+For custom similarity, pass a Mojo function returning Float64. It receives
+the four borrowed membership matrices in the order `a_rows, a_columns,
+b_rows, b_columns` and the two bicluster indices `i, j`. The caller can read
+rows by logical index, which also supports strided matrices without
+allocating temporary indicator vectors. A callback may compare different
+grid sizes. NaN and positive infinity raise `ValueError:`. Negative infinity
+excludes that pair and raises `ValueError:` if there is no complete matching
+of the smaller set.
+
+To check consensus scores and the fitted coclustering composition, assemble
+the current sources with the locked toolchain and run the pinned oracle.
+
+```bash
+python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
+mojo build -O3 --fp-mode=contract=off -I builds/deps tests/metrics/consensus_score.mojo -o builds/metrics/consensus_score
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tests/metrics/consensus_score_parity.py builds/metrics/consensus_score
+```
+
 ## Validation
 
 Use the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and a Python environment

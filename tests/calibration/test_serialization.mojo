@@ -26,9 +26,11 @@ from moxie.calibration_serialization import (
     CalibratedFrozenLDAClassifierCVSchema,
     CalibratedFrozenLinearSVCClassifierCVSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
+    CalibratedFrozenMultinomialNBFloat32ClassifierCVSchema,
     CalibratedFrozenQDAClassifierCVSchema,
     CalibratedFrozenSVCClassifierCVSchema,
     CalibratedGaussianNBClassifierCVSchema,
+    CalibratedGaussianNBFloat32ClassifierCVSchema,
     CalibratedLDAClassifierCVSchema,
     CalibratedMultinomialNBClassifierCVSchema,
     CalibratedQDAClassifierCVSchema,
@@ -533,6 +535,14 @@ def test_frozen_counts(X: Dense, y: Dense) raises:
         adapt_classifier(FrozenEstimator(multinomial^)),
         X, y, "builds/calibration-frozen-multinomial-model.moxie",
     )
+    comptime Float32Multinomial = MultinomialNB[dtype=DType.float32]
+    var multinomial32 = Float32Multinomial(alpha=0.25)
+    _ = multinomial32.fit(X.astype[DType.float32](), labels)
+    check_frozen_count[CalibratedFrozenMultinomialNBFloat32ClassifierCVSchema](
+        adapt_classifier(FrozenEstimator(Float32Multinomial())),
+        adapt_classifier(FrozenEstimator(multinomial32^)),
+        X, y, "builds/calibration-frozen-multinomial-float32-model.moxie",
+    )
     var complement = ComplementNB(alpha=0.25, norm=True)
     _ = complement.fit(X, labels)
     check_frozen_count[CalibratedFrozenComplementNBClassifierCVSchema](
@@ -567,34 +577,43 @@ def test_frozen_counts(X: Dense, y: Dense) raises:
         _ = CalibratedFrozenMultinomialNBClassifierCVSchema.encode(custom)
 
 
-def test_gaussian(X: Dense, y: Dense) raises:
-    comptime GSchema = CalibratedGaussianNBClassifierCVSchema
-    var file = "builds/calibration-gaussian-model.moxie"
+def test_gaussian[dtype: DType, GSchema: ModelSchema](
+    X: Dense, y: Dense, file: String,
+) raises where GSchema.Model == CalibratedClassifierCV[
+    ClassifierCalibrationAdapter[GaussianNB[dtype=dtype]]
+]:
+    comptime Base = GaussianNB[dtype=dtype]
+    comptime Model = CalibratedClassifierCV[ClassifierCalibrationAdapter[Base]]
     var priors: List[Float64] = [0.2, 0.3, 0.5]
     var model = CalibratedClassifierCV(
-        adapt_classifier(GaussianNB(priors=priors^, var_smoothing=0.1)),
+        adapt_classifier(Base(priors=priors^, var_smoothing=0.1)),
         method="sigmoid", cv=3, ensemble=True,
     )
     check_unfitted[GSchema](model, X)
     _ = model.fit(X, y)
     _ = model.set_params(
-        estimator=adapt_classifier(GaussianNB(var_smoothing=0.01)),
+        estimator=adapt_classifier(Base(var_smoothing=0.01)),
         method="temperature",
     )
-    save_model[GSchema](model, file)
-    var restored = load_model[GSchema](file)
+    save_model[GSchema](rebind[GSchema.Model](model), file)
+    var restored = rebind_var[Model](load_model[GSchema](file))
+    with assert_raises(contains="unsupported estimator type or state schema"):
+        comptime if dtype == DType.float32:
+            _ = load_model[CalibratedGaussianNBClassifierCVSchema](file)
+        else:
+            _ = load_model[CalibratedGaussianNBFloat32ClassifierCVSchema](file)
     assert_equal(restored.estimator.estimator().var_smoothing, 0.01)
     assert_equal(restored.calibrated_classifiers_[0].estimator.estimator().var_smoothing, 0.1)
     assert_equal(restored.calibrated_classifiers_[0].method, "sigmoid")
     assert_equal_predictions(model, restored, X, y)
     assert_false(clone(restored).__sklearn_is_fitted__())
 
-    var malformed = GSchema.encode(restored)
+    var malformed = GSchema.encode(rebind[GSchema.Model](restored))
     for ref payload in malformed.payloads:
         if payload.name == "fold/0/estimator/theta_":
             payload.name = "fold/0/estimator/unknown"
     with assert_raises(contains="theta_"):
-        _ = GSchema.decode(loads(dumps(malformed)))
+        _ = rebind_var[Model](GSchema.decode(loads(dumps(malformed))))
 
     _ = restored.fit(X, y)
     _ = model.fit(X, y)
@@ -602,14 +621,14 @@ def test_gaussian(X: Dense, y: Dense) raises:
     assert_equal(restored.calibrated_classifiers_[0].method, "temperature")
     assert_equal_predictions(model, restored, X, y)
 
-    def read_classes(model: GaussianNB[]) raises -> Dense:
+    def read_classes(model: Base) raises -> Dense:
         return Dense(nm.Shape(0))
 
     var custom = CalibratedClassifierCV(
-        ClassifierCalibrationAdapter(GaussianNB(), read_classes, "GaussianNB")
+        ClassifierCalibrationAdapter(Base(), read_classes, "GaussianNB")
     )
     with assert_raises(contains="requires the built-in GaussianNB adapter"):
-        _ = GSchema.encode(custom)
+        _ = GSchema.encode(rebind[GSchema.Model](custom))
 
 
 def test_lda_fold_fit_warnings(X: Dense, y: Dense) raises:
@@ -897,7 +916,12 @@ def main() raises:
     test_discriminant_configuration(X)
     test_frozen_discriminants(X, y)
     test_lda_fold_fit_warnings(X, y)
-    test_gaussian(X, y)
+    test_gaussian[DType.float64, CalibratedGaussianNBClassifierCVSchema](
+        X, y, "builds/calibration-gaussian-model.moxie",
+    )
+    test_gaussian[DType.float32, CalibratedGaussianNBFloat32ClassifierCVSchema](
+        X, y, "builds/calibration-gaussian-float32-model.moxie",
+    )
     test_frozen_gaussian[DType.float64, CalibratedFrozenGaussianNBClassifierCVSchema](
         X, y, "builds/calibration-frozen-gaussian-model.moxie",
     )

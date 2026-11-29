@@ -179,7 +179,7 @@ The driver checks output dtypes and exercises public `fit` and `fit_transform`,
 anisotropic and rank-deficient MLE, covariance centering with a large mean,
 and the strict fractional variance threshold.
 
-The compile-time Numax backend passed **290 cases**, covering eight training shapes
+The compile-time Numax backend passed **368 cases**, covering nine training shapes
 in both dtypes. Both backends pass the native lifecycle/ownership contracts.
 The extra runtime case selects randomized SVD on `(20, 501)`; the static driver
 does not instantiate that shape. Numax validation includes the singleton-product

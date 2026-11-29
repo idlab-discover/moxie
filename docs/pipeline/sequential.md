@@ -973,6 +973,12 @@ labeled or configured training method. An empty Boolean dictionary uses
 the ordinary training path. For example,
 `pipe.fit_transform_table(X, metadata={"scale_copy": False})` routes the
 frozen scaler's alias and returns the final transformer's labeled data.
+Both methods also accept weights and copy flags together, for example
+`pipe.fit_transform_output(X, metadata=weight_requests, copy_metadata=copy_flags)`.
+The pipeline validates both typed dictionaries before training. Weights reach
+requesting training steps and copy flags reach requesting prefix transforms,
+including inside a nested final pipeline. When either dictionary is empty,
+the pipeline uses the overload for the other dictionary.
 
 The labeled and selected projection methods also accept
 `metadata: Dict[String, Bool]` when the pipeline has a compatible copy

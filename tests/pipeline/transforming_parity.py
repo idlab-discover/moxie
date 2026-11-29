@@ -137,6 +137,40 @@ def weighted_projection_cases(X):
     }
 
 
+def joint_projection_cases(X):
+    weights = np.array([1, 2, 3], dtype=X.dtype)
+    with config_context(enable_metadata_routing=True):
+        scale = scalers.StandardScaler().set_fit_request(sample_weight="scale_weight")
+        fixed = scalers.StandardScaler(with_mean=False).fit(X)
+        fixed.set_transform_request(copy="inner_copy")
+        features = polynomial.PolynomialFeatures()
+        pipe = pipeline.make_pipeline(
+            scale, pipeline.make_pipeline(FrozenEstimator(fixed), features),
+        )
+        joint = pipe.fit_transform(X.copy(), scale_weight=weights, inner_copy=False)
+        selected = pipe.fit_transform(X.copy(), X.copy(), scale_weight=weights, inner_copy=False)
+        weights_only = pipe.fit_transform(X.copy(), scale_weight=weights)
+        copy_only = pipe.fit_transform(X.copy(), inner_copy=False)
+        last = scalers.StandardScaler().set_fit_request(sample_weight="last_weight")
+        nested = pipeline.make_pipeline(
+            pipeline.clone(scale), pipeline.make_pipeline(FrozenEstimator(fixed), last),
+        )
+        weighted_terminal = nested.fit_transform(
+            X.copy(), scale_weight=weights, last_weight=weights[::-1].copy(), inner_copy=False,
+        )
+    assert all(values.dtype == X.dtype for values in (joint, selected, weights_only, copy_only, weighted_terminal))
+    assert list(features.get_feature_names_out()) == ["1", "x0", "x1", "x0^2", "x0 x1", "x1^2"]
+    return {
+        "joint_training_table": joint,
+        "joint_training_dense": joint,
+        "joint_training_selected": selected,
+        "joint_training_weights_only": weights_only,
+        "joint_training_copy_only": copy_only,
+        "joint_training_weighted_terminal": weighted_terminal,
+        "joint_training_input_after": X,
+    }
+
+
 def spline_weight_cases(X):
     weights = np.array([0, 1, 1], dtype=X.dtype)
     with config_context(enable_metadata_routing=True):
@@ -257,6 +291,7 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     expected.update(selected_projection_cases(X))
     expected.update(training_projection_copy_cases(X))
     expected.update(weighted_projection_cases(X))
+    expected.update(joint_projection_cases(X))
     expected.update(spline_weight_cases(X))
     expected.update(discretizer_weight_cases(X))
     expected.update(terminal_projection_copy_cases(X))

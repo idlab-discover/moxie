@@ -103,10 +103,11 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   to `True` and is available in `get_params` and `set_params`. As in the
   pinned pairwise backend, uncentered correlation requires explicit weights.
   The fit raises `ValueError` for zero weighted variance in centered mode
-  or a zero weighted norm in uncentered mode. The native distance evaluates
-  both directions of a pair in the same operand order. SciPy's sliced
-  pairwise calls can round the two directions differently and change the
-  cluster ID order at a DBSCAN* cut when reachability weights tie.
+  or a zero weighted norm in uncentered mode. Linkage with more than one
+  effective job evaluates both pair orientations, matching SciPy's sliced
+  queries. The second operand receives the weights in each orientation,
+  which can change DBSCAN* cluster IDs at reachability ties. Single-job
+  linkage and medoid selection mirror the upper triangle.
 - For weighted `"dice"`, `"jaccard"`, `"rogerstanimoto"`, `"russellrao"`,
   `"sokalsneath"`, and `"yule"`, pass
   `metric_params=Metric[DType.float64](name, w=weights)` with the matching metric
@@ -201,9 +202,9 @@ python -B families/cluster/algorithms/hdbscan/tests/estimator_parity.py
 
 The differential test runs the pinned sklearn HDBSCAN class and Cython
 linkage and tree sources. It checks exact labels, medoid rows, warning
-categories and result shapes. Cut labels are compared exactly, with
-partition membership and negative labels checked for sliced weighted
-correlation. Center and probability comparisons allow 2e-12 relative error
+categories and result shapes. Cut labels are compared exactly, including
+cluster ID order for sliced weighted correlation. Center and probability
+comparisons allow 2e-12 relative error
 for differences in strengths and decimal output. Centroids
 allow 2e-15 absolute error near zero. Cosine and correlation probabilities
 allow 1e-10 relative error because both distances subtract the similarity

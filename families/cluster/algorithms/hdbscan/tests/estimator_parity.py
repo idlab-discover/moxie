@@ -88,15 +88,6 @@ def _check_centers(lines, expected, field):
         np.testing.assert_allclose(actual, expected, rtol=2e-12, atol=2e-15)
 
 
-def _cut_membership(labels):
-    """Identify each cluster by its first sample and preserve negative labels."""
-    first_rows = {}
-    return [
-        first_rows.setdefault(label, row) if label >= 0 else label
-        for row, label in enumerate(labels)
-    ]
-
-
 def _boolean_rows(seed, flip_probability):
     rng = np.random.default_rng(seed)
     masks = (np.array([1] * 4 + [0] * 6), np.array([0] * 4 + [1] * 4 + [0] * 2))
@@ -131,18 +122,9 @@ def check_case(oracle, X, layout, options, cuts):
         if record.category in (FutureWarning, UserWarning)
     ]
     assert len(cut_blocks) == len(cuts)
-    sliced_weighted_correlation = (
-        options.get("metric") == "correlation" and "w" in options.get("metric_params", {})
-        and options.get("n_jobs", 1) > 1
-    )
     for block, cut in zip(cut_blocks, cuts, strict=True):
         actual_cut = np.array(block.splitlines(), dtype=np.int64)
         expected_cut = model.dbscan_clustering(*cut)
-        if sliced_weighted_correlation:
-            # SciPy's two cdist orientations can round differently and
-            # change the union-find root order for the same partition.
-            actual_cut = _cut_membership(actual_cut)
-            expected_cut = _cut_membership(expected_cut)
         np.testing.assert_array_equal(actual_cut, expected_cut, err_msg=f"Cut {cut}")
 
 

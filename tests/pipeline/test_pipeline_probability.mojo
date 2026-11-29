@@ -1,7 +1,7 @@
 """Probability dispatch probes and real dense DummyClassifier integration."""
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import SupervisedEstimator, UnsupervisedEstimator, ProbabilityAvailability, ProbabilityPredictor, LogProbabilityPredictor, TransformerMixin, FitTransformer, ClassifierMixin, clone
-from moxie.pipeline import Pipeline, UnsupervisedPipeline
+from moxie.pipeline import Passthrough, Pipeline, UnsupervisedPipeline
 from moxie.dummy import DummyClassifier, Label
 from numojo import NDArray, Shape, zeros
 from test_sequential import Shift, Recorder, Fused, Unsupervised
@@ -156,6 +156,52 @@ def dense[dtype: DType]() raises:
     assert_equal(Float64(fresh.predict_proba(X).item(0, 1)), 1.0)
 
 
+def check_optional_log_probability_metadata() raises:
+    var direct = UnsupervisedPipeline(Unsupervised(), ProbabilityProbe())
+    direct.transformer.copy_request.set("first_copy")
+    var flags = {"first_copy": False}
+    with assert_raises(contains="NotFittedError"):
+        _ = direct.predict_log_proba(1, metadata=flags)
+    _ = direct.fit(5)
+    assert_equal(direct.predict_log_proba(1, metadata={}), through_log_trait(direct, 1))
+
+    # The outer passthrough has no copy request of its own. Both flags must
+    # reach the nested final pipeline, including its mutable intermediate.
+    var inner = UnsupervisedPipeline(Unsupervised[True](), ProbabilityProbe())
+    inner.transformer.copy_request.set("second_copy")
+    var middle = UnsupervisedPipeline(Unsupervised(), inner^)
+    middle.transformer.copy_request.set("first_copy")
+    var nested = UnsupervisedPipeline(Passthrough[Int](), middle^)
+    _ = nested.fit(5)
+    var query = 1
+    var plain = direct.predict_log_proba(query, metadata={})
+    var direct_false = direct.predict_log_proba(query, metadata=flags)
+    var direct_true = direct.predict_log_proba(query, metadata={"first_copy": True})
+    var nested_both = nested.predict_log_proba(
+        query, metadata={"first_copy": True, "second_copy": False},
+    )
+    var nested_inner_only = nested.predict_log_proba(
+        query, metadata={"second_copy": True},
+    )
+    assert_equal(query, 1)
+
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.predict_log_proba(-1, metadata={"unknown": False})
+    with assert_raises(contains="negative transform input"):
+        _ = nested.predict_log_proba(-1, metadata={"second_copy": False})
+    nested.estimator.transformer.copy_request.set(False)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.predict_log_proba(-1, metadata={"copy": False})
+    nested.estimator.transformer.copy_request.set(None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = nested.predict_log_proba(-1, metadata={"copy": False})
+    print(String(
+        "result|optional_log_probability|plain=", plain, "|direct_false=", direct_false,
+        "|direct_true=", direct_true, "|nested=", nested_both,
+        "|nested_inner_only=", nested_inner_only,
+    ))
+
+
 def main() raises:
     comptime assert not conforms_to(Pipeline[Shift, Recorder], ProbabilityPredictor)
     comptime assert conforms_to(Pipeline[Shift, ProbabilityProbe[False]], ProbabilityPredictor)
@@ -229,5 +275,6 @@ def main() raises:
     assert_equal(through_log_trait(optional_target, 1), -30)
     with assert_raises(contains="negative transform input"):
         _ = optional_target.predict_log_proba(-1)
+    check_optional_log_probability_metadata()
     dense[DType.float32]()
     dense[DType.float64]()

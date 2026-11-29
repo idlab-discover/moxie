@@ -2940,6 +2940,9 @@ struct TransformerPipeline[
     _ProbabilityCopyRoutingPipeline where conforms_to(E, ProbabilityPredictor) and (
         _RoutesPrefixProjectionCopy[P] or conforms_to(E, _ProbabilityCopyRoutingPipeline)
     ),
+    _LogProbabilityCopyRoutingPipeline where conforms_to(E, LogProbabilityPredictor) and (
+        _RoutesPrefixProjectionCopy[P] or conforms_to(E, _LogProbabilityCopyRoutingPipeline)
+    ),
     TransformerMixin where conforms_to(E, TransformerMixin),
     TransformingPipeline where conforms_to(E, TransformerMixin),
     LabeledTransform where conforms_to(E, LabeledTransform),
@@ -4176,6 +4179,40 @@ struct TransformerPipeline[
             return self.estimator.predict_log_proba(rebind[Self.E.Input](transformed))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
+
+    def predict_log_proba(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Probabilities where conforms_to(Self, _LogProbabilityCopyRoutingPipeline):
+        """Route transform copy requests before final log-probability inference."""
+        if len(metadata) == 0:
+            return self.predict_log_proba(X)
+        var requests = self._inference_copy_requests(metadata, "predict_log_proba")
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var index = 0
+            var transformed = _project_step_with_copy(self.transformer, X, requests, index)
+            return self._finish_predict_log_proba_with_copy(transformed^, requests, index)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _predict_log_proba_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities where conforms_to(Self, _LogProbabilityCopyRoutingPipeline):
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var index = step
+            var transformed = _project_mutable_step_with_copy(self.transformer, X, requests, index)
+            return self._finish_predict_log_proba_with_copy(transformed^, requests, index)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def _finish_predict_log_proba_with_copy(
+        self, var transformed: Self.P.Transformed, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities where conforms_to(Self, _LogProbabilityCopyRoutingPipeline)
+        and conforms_to(Self.P.Transformed, Deinitable):
+        ref final_input = rebind[Self.E.Input](transformed)
+        comptime if conforms_to(Self.E, _LogProbabilityCopyRoutingPipeline):
+            return self.estimator._predict_log_proba_mutable_with_copy(final_input, requests, step)
+        else:
+            return self.estimator.predict_log_proba(final_input)
 
     def decision_function(
         self, X: Self.Input,

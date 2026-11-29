@@ -3,6 +3,7 @@
 from std.iter import downcast
 from numojo import Item, NDArray, Shape
 from moxie._labels import StringTarget
+from moxie._multiclass_contracts import pairwise_input
 from moxie.base import (
     ClassifierClasses,
     DecisionFunction,
@@ -189,6 +190,8 @@ struct ClassifierAdapter[
             return rebind_var[Self._ConvertedTarget](values^)
 
     def fit(mut self, X: Self.Input, y: List[Self.Label]) raises:
+        if pairwise_input(self.estimator):
+            raise Error("ValueError: self-training requires feature rows, not precomputed pairwise input")
         comptime if Self.E.Target == List[Self.Label]:
             _ = self.estimator.fit(X, rebind[Self.E.Target](y))
         else:
@@ -261,19 +264,29 @@ struct ClassifierAdapter[
         return Self._response(self._read_probabilities(self.estimator, X))
 
     @staticmethod
+    def _probability_response[T: Movable](var values: T) raises -> NDArray[DType.float64]:
+        comptime if T == List[NDArray[DType.float64]]:
+            var outputs = rebind_var[List[NDArray[DType.float64]]](values^)
+            if len(outputs) != 1:
+                raise Error("ValueError: self-training requires one probability matrix for a single target")
+            return outputs.pop()
+        else:
+            return Self._response(values^)
+
+    @staticmethod
     def _native_probabilities(
         model: Self.E, X: Self.Input
     ) raises -> NDArray[Self.probability_dtype] where (
         Self.probability_dtype == DType.float64 and conforms_to(Self.E, ProbabilityPredictor)
     ):
-        var values = Self._response(model.predict_proba(X))
+        var values = Self._probability_response(model.predict_proba(X))
         # The locked compiler does not refine the return type from the where clause.
         return rebind_var[NDArray[Self.probability_dtype]](values^)
 
     def predict_log_proba(
         self, X: Self.Input
     ) raises -> NDArray[DType.float64] where conforms_to(Self.E, LogProbabilityPredictor):
-        return Self._response(self.estimator.predict_log_proba(X))
+        return Self._probability_response(self.estimator.predict_log_proba(X))
 
     def decision_function(
         self, X: Self.Input

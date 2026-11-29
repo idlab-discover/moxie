@@ -469,6 +469,31 @@ var model = SelfTrainingClassifier[type_of(base)](base^)
 _ = model.fit(X, List[Int]([3, 7, -1, -1]))
 ```
 
+The adapter also accepts a native `predict_proba` that returns a
+`List[NDArray[DType.float64]]` with exactly one matrix. This is the native
+single-output representation of `KNeighborsClassifier`. Supply a class reader
+that selects its sole fitted class vector:
+
+```mojo
+from numojo import NDArray
+from moxie.neighbors import KNeighborsClassifier
+from moxie.semi_supervised import NumericClassifierAdapter, SelfTrainingClassifier
+
+comptime Neighbor = KNeighborsClassifier[Y=NDArray[DType.int64]]
+
+def read_neighbor_classes(model: Neighbor) raises -> Neighbor.Target:
+    if len(model.classes_) != 1:
+        raise Error("ValueError: expected one fitted class vector")
+    return model.classes_[0].copy()
+
+var base = NumericClassifierAdapter[Neighbor](Neighbor(n_neighbors=3), read_neighbor_classes)
+var model = SelfTrainingClassifier(base^)
+```
+
+Self-training needs feature rows for its labeled subsets. The generic adapter
+raises at fit when the base declares precomputed pairwise input, including
+KNN with `metric="precomputed"`.
+
 For a native supervised base with probability inference and no `predict`
 method, pass both a class reader and a probability reader to
 `ClassifierAdapter(estimator, read_classes, read_probabilities)`. Both
@@ -553,6 +578,13 @@ tolerance below. This fixture uses LogisticRegression as its base. The gallery's
 SGD composition still depends on the linear-model owner's native SGDClassifier.
 
 ## Numerical agreement
+
+`python families/semi_supervised/tools/parity.py --neighbors-classifier`
+checks a scaled, distance-weighted multiclass KNN pipeline against pinned
+sklearn. Class order, predictions, score, pseudo-labels, and iteration state
+match exactly. The probability tolerance is 1e-12 absolute for rounding in
+feature scaling and distance weights. The fixture also checks clone and refit,
+malformed probability lists, and rejection of precomputed distances.
 
 `python families/semi_supervised/tools/parity.py --unscored-classifier`
 checks direct and nested self-training pipelines with a base exposing fit,

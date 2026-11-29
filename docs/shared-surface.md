@@ -68,9 +68,10 @@ discounted and normalized discounted cumulative gain.
 contingency and pair confusion matrices, Rand and adjusted Rand scores, and
 Fowlkes–Mallows, mutual information and its normalized and adjusted variants,
 homogeneity, completeness, V-measure, Calinski–Harabasz, Davies–Bouldin,
-and silhouette coefficients. Remaining work includes more silhouette distance
-options, pairwise kernels and distances, and display
-objects.
+and silhouette coefficients. [Dense pairwise distances](metrics/pairwise.md)
+include Euclidean, Manhattan, cosine, haversine and missing-aware Euclidean.
+Remaining work includes additional pairwise distances and silhouette options,
+pairwise kernels, `consensus_score`, and display objects.
 
 ## `sklearn.datasets`
 

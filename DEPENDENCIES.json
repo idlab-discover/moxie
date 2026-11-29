@@ -74,6 +74,9 @@
         "moxie.metrics._silhouette": {
           "file": "src/moxie/metrics/_silhouette.mojo"
         },
+        "moxie.metrics.pairwise": {
+          "file": "src/moxie/metrics/pairwise.mojo"
+        },
         "moxie.utils.validation": {
           "file": "src/moxie/utils/validation.mojo"
         },
@@ -843,6 +846,7 @@
             "ndcg_score": "moxie.metrics._discounted_gain",
             "normalized_mutual_info_score": "moxie.metrics._clustering_information",
             "pair_confusion_matrix": "moxie.metrics._clustering",
+            "pairwise_distances": "moxie.metrics.pairwise",
             "precision_recall_curve": "moxie.metrics._ranking",
             "precision_recall_fscore_support": "moxie.metrics._precision_recall",
             "precision_score": "moxie.metrics._precision_recall",

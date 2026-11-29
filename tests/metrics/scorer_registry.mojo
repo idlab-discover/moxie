@@ -1,7 +1,7 @@
 """Exercise the public scorer registry and its dense cross-validation composition."""
 from named_classification_scoring import FixedPrediction
 
-from std.testing import assert_false, assert_raises
+from std.testing import assert_equal, assert_false, assert_raises
 
 from moxie.base import DecisionFunction, Predictor, ProbabilityPredictor
 from moxie.linear_model import LogisticRegression
@@ -114,7 +114,7 @@ def check_predictions() raises:
             with assert_raises(contains="NotFittedError"):
                 _ = scorer.score(Binary(None), 0, truth, None)
             continue
-        if name in ("neg_log_loss", "d2_log_loss_score") or name.startswith("roc_auc_"):
+        if name in ("neg_log_loss", "d2_log_loss_score", "neg_brier_score", "d2_brier_score") or name.startswith("roc_auc_"):
             with assert_raises(contains="requires predict_proba"):
                 _ = get_scorer[Binary](name)
             continue
@@ -161,6 +161,7 @@ def check_probabilities() raises:
     var binary = Binary(response_backing.view_with_layout(Shape(4, 2), Strides(-2, 1), 6))
     var truth: List[String] = ["ant", "ant", "zebra", "zebra"]
     var names: List[String] = ["neg_log_loss", "d2_log_loss_score"]
+    var brier_names: List[String] = ["neg_brier_score", "d2_brier_score"]
     for name in names:
         var scorer = get_scorer[Binary, DType.float32](name)
         print("probability_binary_" + name, scorer.score(binary, 0, truth, weights.view()))
@@ -170,6 +171,17 @@ def check_probabilities() raises:
             _ = scorer.score(binary.__sklearn_clone__(), 0, truth, None)
         with assert_raises(contains="at least two columns"):
             _ = scorer.score(Binary(NDArray[DType.float32](Shape(4, 1))), 0, truth, None)
+
+    comptime NumericBinary = FixedProbabilities[List[Int], DType.float32]
+    var numeric = NumericBinary(binary.probabilities.value().view())
+    for name in brier_names:
+        var scorer = get_scorer[NumericBinary, DType.float32](name)
+        print("probability_binary_" + name, scorer.score(numeric, 0, [0, 0, 1, 1], weights.view()))
+        with assert_raises(contains="pos_label"):
+            _ = get_scorer[Binary](name).score(binary, 0, truth, None)
+        with assert_raises(contains="NotFittedError"):
+            _ = scorer.score(numeric.__sklearn_clone__(), 0, [0, 0, 1, 1], None)
+        names.append(name.copy())
 
     comptime Multiclass = FixedProbabilities[Labels, DType.float64]
     var multiclass = Multiclass(array[DType.float64](
@@ -348,7 +360,7 @@ def check_cv() raises:
     var names: List[String] = [
         "accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted",
         "matthews_corrcoef", "neg_log_loss", "d2_log_loss_score", "roc_auc_ovo", "roc_auc_ovr_weighted",
-        "average_precision", "roc_auc",
+        "average_precision", "roc_auc", "neg_brier_score", "d2_brier_score",
     ]
     var scorers = List[Scorer]()
     for name in names:
@@ -363,7 +375,7 @@ def check_cv() raises:
             break
         folds.append(fold.take())
     var result = cross_validate[Adapter](
-        estimator, X, y, adapter, scorers, names, folds, None, weights^,
+        estimator, X, y, adapter, scorers, names, folds, None, weights.view(),
         error_score=ErrorPolicy(True, 0.0),
     )
     assert_false(estimator.__sklearn_is_fitted__())
@@ -371,6 +383,14 @@ def check_cv() raises:
         ref scores = result.scores.test_scores
         print("cv_" + names[metric], scores[Item(0, 0, metric)],
               scores[Item(0, 1, metric)], scores[Item(0, 2, metric)])
+        if names[metric] in ("neg_brier_score", "d2_brier_score"):
+            var named = cross_val_score[Adapter](
+                estimator, X, y, adapter, scoring=names[metric], cv=KFold(3),
+                fit_metadata=None, score_metadata=weights.view(),
+                error_score=ErrorPolicy(True, 0.0),
+            )
+            for fold in range(3):
+                assert_equal(named[Item(fold)], scores[Item(0, fold, metric)])
 
 
 def check_likelihood_cv() raises:

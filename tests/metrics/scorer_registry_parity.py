@@ -16,6 +16,7 @@ from sklearn.model_selection import KFold, cross_val_score, cross_validate
 from parity import REVISION, compare, native_output, verify_oracle
 
 PROBABILITY_NAMES = {"neg_log_loss", "d2_log_loss_score"}
+BRIER_NAMES = {"neg_brier_score", "d2_brier_score"}
 DECISION_NAMES = {"average_precision", "roc_auc", "top_k_accuracy"}
 ROC_NAMES = {"roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted"}
 LIKELIHOOD_NAMES = {"positive_likelihood_ratio", "neg_negative_likelihood_ratio"}
@@ -66,7 +67,7 @@ def named_scores(names):
     expected = {"default_accuracy": [get_scorer("accuracy")(binary, None, truth)]}
     for name in names:
         scorer = get_scorer(name)
-        if name in PROBABILITY_NAMES | ROC_NAMES | DECISION_NAMES:
+        if name in PROBABILITY_NAMES | BRIER_NAMES | ROC_NAMES | DECISION_NAMES:
             with np.testing.assert_raises(AttributeError):
                 scorer(binary, None, truth)
             continue
@@ -132,6 +133,20 @@ def probability_scores():
             scorer(binary, None, ["ant"] * 4)
         with np.testing.assert_raises(ValueError):
             scorer(FixedProbabilities(np.ones((4, 1)), ["ant"]), None, ["ant"] * 4)
+    for name in BRIER_NAMES:
+        scorer = get_scorer(name)
+        expected[f"probability_binary_{name}"] = [
+            scorer(FixedProbabilities(binary.prediction, [0, 1]), None, [0, 0, 1, 1],
+                   sample_weight=np.arange(4, 0, -1, dtype=np.float32))
+        ]
+        expected[f"probability_multiclass_{name}"] = [
+            scorer(multiclass, None, [-4, 7, 13, 7])
+        ]
+        expected[f"probability_multilabel_{name}"] = [
+            scorer(multilabel, None, [[1, 0], [0, 1], [1, 1], [0, 1]])
+        ]
+        with np.testing.assert_raises(ValueError):
+            scorer(binary, None, ["ant", "ant", "zebra", "zebra"])
     return expected
 
 
@@ -277,7 +292,7 @@ def cv_scores():
         for name in (
             "accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted",
             "matthews_corrcoef", "neg_log_loss", "d2_log_loss_score", "roc_auc_ovo", "roc_auc_ovr_weighted",
-            "average_precision", "roc_auc",
+            "average_precision", "roc_auc", "neg_brier_score", "d2_brier_score",
         )
     }
     with config_context(enable_metadata_routing=True):
@@ -359,7 +374,7 @@ def main():
     expected_names = [
         name for name in get_scorer_names()
         if name in {"accuracy", "balanced_accuracy", "matthews_corrcoef"}
-        or name in PROBABILITY_NAMES | ROC_NAMES | DECISION_NAMES | LIKELIHOOD_NAMES
+        or name in PROBABILITY_NAMES | BRIER_NAMES | ROC_NAMES | DECISION_NAMES | LIKELIHOOD_NAMES
         or name.split("_")[0] in {"f1", "jaccard", "precision", "recall"}
     ]
     decision_scores, expected_warnings = decision_ranking_scores()
@@ -373,12 +388,12 @@ def main():
     probability_keys = {
         f"{prefix}_{name}"
         for prefix in ("probability_binary", "cv")
-        for name in PROBABILITY_NAMES
+        for name in PROBABILITY_NAMES | BRIER_NAMES
     }
     likelihood_cv = likelihood_cv_scores()
     values = expected | cv | likelihood_cv
     for key in probability_keys:
-        # Float32 logarithm rounding and independently fitted logistic models.
+        # Float32 metric arithmetic and independently fitted logistic models.
         tolerance = 2e-7 if key.startswith("probability_binary") else 1e-9
         np.testing.assert_allclose(scores.pop(key), values.pop(key), atol=tolerance, rtol=0)
     compare(scores, values)
@@ -387,7 +402,7 @@ def main():
         f"Matched {len(expected_names)} registry names, {len(expected)} direct scores, "
         f"{sum(map(len, cv.values()))} weighted CV scores, "
         f"{sum(map(len, likelihood_cv.values()))} unweighted likelihood-ratio CV scores, "
-        "38 shared error cases, "
+        "42 shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

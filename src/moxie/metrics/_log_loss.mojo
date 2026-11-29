@@ -93,10 +93,15 @@ def _loss[
         return total / weight_sum
 
 
-def _single_target_loss[Label: _Label, prob_dtype: DType, //, deviance: Bool = False](
-    y_true: List[Label], y_proba: NDArray[prob_dtype], labels: Optional[List[Label]],
-    normalize: Bool, sample_weight: _Weights,
-) raises -> Float64:
+@fieldwise_init
+struct _ProbabilityClassCodes(Movable):
+    var codes: List[Int]
+    var classes: Int
+
+
+def _probability_class_codes[Label: _Label](
+    y_true: List[Label], labels: Optional[List[Label]], metric: StaticString,
+) raises -> _ProbabilityClassCodes:
     var index = Dict[Label, Int]()
     var classes = List[Label]()
     var source = Span(labels.value()) if labels else Span(y_true)
@@ -105,7 +110,7 @@ def _single_target_loss[Label: _Label, prob_dtype: DType, //, deviance: Bool = F
             index[label.copy()] = 0
             classes.append(label.copy())
     if len(classes) < 2:
-        raise Error("ValueError: log_loss requires at least two class labels")
+        raise Error(t"ValueError: {metric} requires at least two class labels")
     if labels and len(classes) != len(source):
         raise Error("ValueError: labels must be unique")
     sort(Span(classes))
@@ -115,7 +120,7 @@ def _single_target_loss[Label: _Label, prob_dtype: DType, //, deviance: Bool = F
         if labels and source[i] != classes[i]:
             ordered = False
     if not ordered:
-        print("UserWarning: log_loss assumes labels are ordered lexicographically.", file=stderr)
+        print(t"UserWarning: {metric} assumes labels are ordered lexicographically.", file=stderr)
 
     var codes = List[Int](capacity=len(y_true))
     for label in y_true:
@@ -124,12 +129,40 @@ def _single_target_loss[Label: _Label, prob_dtype: DType, //, deviance: Bool = F
             raise Error("ValueError: y_true contains labels absent from labels")
         codes.append(code)
 
-    def target_value(row: Int, column: Int) raises {imm codes} -> Float64:
-        return Float64(codes[row] == column)
+    return _ProbabilityClassCodes(codes^, len(classes))
+
+
+def _single_target_loss[Label: _Label, prob_dtype: DType, //, deviance: Bool = False](
+    y_true: List[Label], y_proba: NDArray[prob_dtype], labels: Optional[List[Label]],
+    normalize: Bool, sample_weight: _Weights,
+) raises -> Float64:
+    var encoding = _probability_class_codes(y_true, labels, "log_loss")
+
+    def target_value(row: Int, column: Int) raises {imm encoding} -> Float64:
+        return Float64(encoding.codes[row] == column)
 
     return _loss[deviance](
-        y_proba, len(y_true), len(classes), target_value, normalize, sample_weight
+        y_proba, len(y_true), encoding.classes, target_value, normalize, sample_weight
     )
+
+
+def _numeric_probability_labels[target_dtype: DType](
+    labels: Optional[List[Scalar[target_dtype]]],
+) raises -> Optional[List[Scalar[target_dtype]]]:
+    var canonical = Optional[List[Scalar[target_dtype]]]()
+    if labels:
+        var order = List[Scalar[target_dtype]](capacity=len(labels.value()))
+        for label in labels.value():
+            comptime if target_dtype.is_floating_point():
+                var value = Float64(label)
+                if (
+                    not isfinite(value) or floor(value) != value
+                    or value < -9223372036854775808.0 or value >= 9223372036854775808.0
+                ):
+                    raise Error("ValueError: class labels must be finite integers")
+            order.append(0 if label == 0 else label)
+        canonical = order^
+    return canonical^
 
 
 def _numeric_target_loss[target_dtype: DType, prob_dtype: DType, //, deviance: Bool = False](
@@ -148,19 +181,7 @@ def _numeric_target_loss[target_dtype: DType, prob_dtype: DType, //, deviance: B
             target_value, normalize, sample_weight,
         )
 
-    var canonical = Optional[List[Scalar[target_dtype]]]()
-    if labels:
-        var order = List[Scalar[target_dtype]](capacity=len(labels.value()))
-        for label in labels.value():
-            comptime if target_dtype.is_floating_point():
-                var value = Float64(label)
-                if (
-                    not isfinite(value) or floor(value) != value
-                    or value < -9223372036854775808.0 or value >= 9223372036854775808.0
-                ):
-                    raise Error("ValueError: class labels must be finite integers")
-            order.append(0 if label == 0 else label)
-        canonical = order^
+    var canonical = _numeric_probability_labels(labels)
     return _single_target_loss[deviance](
         _numeric_labels(y_true), y_proba, canonical, normalize, sample_weight
     )

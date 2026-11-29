@@ -29,6 +29,9 @@
         "moxie.serialization_snappy": {
           "file": "src/moxie/serialization_snappy.mojo"
         },
+        "moxie.metrics._brier": {
+          "file": "src/moxie/metrics/_brier.mojo"
+        },
         "moxie.metrics._classification": {
           "file": "src/moxie/metrics/_classification.mojo"
         },
@@ -757,11 +760,13 @@
             "average_precision_score": "moxie.metrics._ranking",
             "average_precision_score_raw": "moxie.metrics._ranking",
             "balanced_accuracy_score": "moxie.metrics._confusion",
+            "brier_score_loss": "moxie.metrics._brier",
             "calinski_harabasz_score": "moxie.metrics._clustering_centroids",
             "classification_report": "moxie.metrics._report",
             "classification_report_dict": "moxie.metrics._report",
             "completeness_score": "moxie.metrics._clustering_information",
             "confusion_matrix": "moxie.metrics._confusion",
+            "d2_brier_score": "moxie.metrics._brier",
             "d2_log_loss_score": "moxie.metrics._log_loss",
             "davies_bouldin_score": "moxie.metrics._clustering_centroids",
             "coverage_error": "moxie.metrics._multilabel_ranking",

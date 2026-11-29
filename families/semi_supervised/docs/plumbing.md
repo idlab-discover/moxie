@@ -92,7 +92,10 @@ target storage and probability-column order. It must be a non-capturing
 function so clones can retain the reader with the estimator configuration.
 The single-reader constructor uses the shared probability trait. The
 two-reader constructor accepts a base with the shared supervised-fit trait
-and a non-capturing reader returning its owned Float64 probability matrix.
+and a non-capturing reader returning its owned probability matrix. Its
+compile-time `probability_dtype` defaults to Float64 and also accepts
+Float32. Float32 readers use the same stride-aware widening as shared-trait
+probability responses.
 Prediction, scoring, and score-weight routing follow the base's
 prediction, scoring, and metadata request traits.
 The adapter borrows plain list targets directly. It wraps known labels in

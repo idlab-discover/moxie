@@ -44,8 +44,8 @@ def _label_list(values: NDArray[DType.int64]) raises -> List[Int]:
 
 
 comptime _ClassReader[E: SupervisedEstimator] = def(E) thin raises -> E.Target
-comptime _ProbabilityReader[E: SupervisedEstimator] = (
-    def(E, E.Input) thin raises -> NDArray[DType.float64]
+comptime _ProbabilityReader[E: SupervisedEstimator, dtype: DType] = (
+    def(E, E.Input) thin raises -> NDArray[dtype]
 )
 
 
@@ -56,6 +56,7 @@ struct ClassifierAdapter[
             String if E.Target == List[String] or E.Target == StringTarget else Int
         )
     ),
+    probability_dtype: DType = DType.float64,
 ](
     ProbabilisticEstimatorAdapter,
     PredictingEstimatorAdapter where conforms_to(E, Predictor),
@@ -115,24 +116,31 @@ struct ClassifierAdapter[
 
     var estimator: Self.E
     var _read_classes: _ClassReader[Self.E]
-    var _read_probabilities: _ProbabilityReader[Self.E]
+    var _read_probabilities: _ProbabilityReader[Self.E, Self.probability_dtype]
 
     def __init__(
         out self, var estimator: Self.E
-    ) where conforms_to(Self.E, ClassifierClasses & ProbabilityPredictor):
+    ) where Self.probability_dtype == DType.float64 and conforms_to(
+        Self.E, ClassifierClasses & ProbabilityPredictor
+    ):
         self = Self(estimator^, Self._ordered_classes)
 
     def __init__(
         out self, var estimator: Self.E, read_classes: _ClassReader[Self.E]
-    ) where conforms_to(Self.E, ProbabilityPredictor):
+    ) where Self.probability_dtype == DType.float64 and conforms_to(
+        Self.E, ProbabilityPredictor
+    ):
         self = Self(estimator^, read_classes, Self._native_probabilities)
 
     def __init__(
         out self,
         var estimator: Self.E,
         read_classes: _ClassReader[Self.E],
-        read_probabilities: _ProbabilityReader[Self.E],
+        read_probabilities: _ProbabilityReader[Self.E, Self.probability_dtype],
     ):
+        comptime assert (
+            Self.probability_dtype == DType.float32 or Self.probability_dtype == DType.float64
+        ), "expected Float32 or Float64 dense probabilities"
         comptime assert (
             Self.Input == NDArray[DType.float32] or Self.Input == NDArray[DType.float64]
         ), "expected Float32 or Float64 dense features"
@@ -250,13 +258,17 @@ struct ClassifierAdapter[
             return response.astype[DType.float64]()
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
-        return self._read_probabilities(self.estimator, X)
+        return Self._response(self._read_probabilities(self.estimator, X))
 
     @staticmethod
     def _native_probabilities(
         model: Self.E, X: Self.Input
-    ) raises -> NDArray[DType.float64] where conforms_to(Self.E, ProbabilityPredictor):
-        return Self._response(model.predict_proba(X))
+    ) raises -> NDArray[Self.probability_dtype] where (
+        Self.probability_dtype == DType.float64 and conforms_to(Self.E, ProbabilityPredictor)
+    ):
+        var values = Self._response(model.predict_proba(X))
+        # The locked compiler does not refine the return type from the where clause.
+        return rebind_var[NDArray[Self.probability_dtype]](values^)
 
     def predict_log_proba(
         self, X: Self.Input
@@ -307,7 +319,8 @@ struct ClassifierAdapter[
 
 comptime NumericClassifierAdapter[
     E: SupervisedEstimator & Copyable & Deinitable,
-] = ClassifierAdapter[E, Int]
+    probability_dtype: DType = DType.float64,
+] = ClassifierAdapter[E, Int, probability_dtype]
 
 
 def adapt_floating_classifier[

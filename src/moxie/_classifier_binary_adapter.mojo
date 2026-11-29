@@ -71,22 +71,29 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime _uses_dummy_labels = Self.E.Target == List[DummyLabel]
     comptime _uses_string_target = Self.E.Target == StringTarget
     comptime _uses_string_labels = Self._uses_string_target or Self.E.Target == List[String]
+    comptime _uses_float_array = Self.E.Target == nm.NDArray[DType.float32] or Self.E.Target == nm.NDArray[DType.float64]
+    comptime _array_dtype = DType.float32 if Self.E.Target == nm.NDArray[DType.float32] else DType.float64
     comptime _label = (
         DummyLabel if Self._uses_dummy_labels else
         String if Self._uses_string_labels else
         Int32 if Self._uses_int32_labels else Self._domain.Label
     )
 
-    comptime _NativeTarget = StringTarget if Self._uses_string_target else List[Self._label]
+    comptime _NativeTarget = (
+        nm.NDArray[Self._array_dtype] if Self._uses_float_array else
+        StringTarget if Self._uses_string_target else List[Self._label]
+    )
 
     var estimator: Self.E
 
     def __init__(out self, var estimator: Self.E):
         comptime assert (
             Self._domain.supported or Self._uses_int32_labels
-            or Self._uses_dummy_labels or Self._uses_string_labels
+            or Self._uses_dummy_labels or Self._uses_string_labels or Self._uses_float_array
         ), (
-            "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], List[Float64], List[String], List[moxie.dummy.Label], or StringTarget targets"
+            "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], "
+            "List[Float64], List[String], List[moxie.dummy.Label], StringTarget, "
+            "NDArray[DType.float32], or NDArray[DType.float64] targets"
         )
         comptime assert Self.E.Prediction == Self.E.Target, (
             "BinaryAdapter requires prediction and target types to match"
@@ -115,15 +122,33 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     def _native_target(y: Self.Target) raises -> Self._NativeTarget:
         if y.ndim != 1:
             raise Error("ValueError: binary codes must be a rank-one array")
+        comptime if Self._uses_float_array:
+            var labels = nm.NDArray[Self._array_dtype](y.shape)
+            var signed = False
+            var zero = False
+            for i in range(y.size):
+                var code = y[nm.Item(i)]
+                Self._check_input_code(code, signed, zero)
+                labels[nm.Item(i)] = code.cast[Self._array_dtype]()
+            return rebind_var[Self._NativeTarget](labels^)
+        else:
+            return Self._native_list_target(y)
+
+    @staticmethod
+    def _check_input_code(code: Int64, mut signed: Bool, mut zero: Bool) raises:
+        signed = signed or code == -1
+        zero = zero or code == 0
+        if code < -1 or code > 1 or (signed and zero):
+            raise Error("ValueError: expected binary codes 0/1 or -1/+1")
+
+    @staticmethod
+    def _native_list_target(y: Self.Target) raises -> Self._NativeTarget:
         var labels = List[Self._label](capacity=y.size)
         var signed = False
         var zero = False
         for i in range(y.size):
             var code = y[nm.Item(i)]
-            if code < -1 or code > 1:
-                raise Error("ValueError: expected binary codes 0/1 or -1/+1")
-            signed = signed or code == -1
-            zero = zero or code == 0
+            Self._check_input_code(code, signed, zero)
             comptime if Self._uses_dummy_labels:
                 labels.append(rebind_var[Self._label](DummyLabel(Int(code))))
             elif Self._uses_string_labels:
@@ -132,8 +157,6 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                 labels.append(rebind_var[Self._label](code.cast[DType.int32]()))
             else:
                 labels.append(rebind_var[Self._label](Self._domain.from_array_label(code)))
-        if signed and zero:
-            raise Error("ValueError: expected binary codes 0/1 or -1/+1")
         comptime if Self._uses_string_target:
             return rebind_var[Self._NativeTarget](StringTarget(rebind[List[String]](labels)))
         else:
@@ -245,6 +268,14 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
             for i in range(target.rows()):
                 codes[nm.Item(i)] = Self._string_code(target.get(i))
             return codes^
+        elif Self._uses_float_array:
+            ref target = rebind[nm.NDArray[Self._array_dtype]](labels)
+            if target.ndim != 1:
+                raise Error("ValueError: component numeric labels must be rank one")
+            var codes = Self.Target(target.shape)
+            for i in range(target.size):
+                codes[nm.Item(i)] = Self._numeric_code(Float64(target[nm.Item(i)]))
+            return codes^
         else:
             return Self._list_binary_codes(rebind[List[Self._label]](labels))
 
@@ -265,10 +296,14 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                 code = Float64(rebind[Int32](labels[i]))
             else:
                 code = Self._domain.as_float64(rebind[Self._domain.Label](labels[i]))
-            if code != -1 and code != 0 and code != 1:
-                raise Error("ValueError: component returned a value outside the binary codes")
-            result[nm.Item(i)] = code.cast[DType.int64]()
+            result[nm.Item(i)] = Self._numeric_code(code)
         return result^
+
+    @staticmethod
+    def _numeric_code(code: Float64) raises -> Int64:
+        if code != -1 and code != 0 and code != 1:
+            raise Error("ValueError: component returned a value outside the binary codes")
+        return code.cast[DType.int64]()
 
     @staticmethod
     def _string_code(label: String) raises -> Int64:

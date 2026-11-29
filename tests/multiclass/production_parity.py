@@ -13,8 +13,8 @@ wraps real Moxie estimators and their sklearn counterparts:
   `moxie.discriminant_analysis.LinearDiscriminantAnalysis` and
   `QuadraticDiscriminantAnalysis`, and
   `moxie.naive_bayes.GaussianNB` through `BinaryAdapter` for the native List
-  or `StringTarget` targets. GaussianNB also exercises unweighted and weighted incremental OvR
-  and OvO updates.
+  targets, `StringTarget`, or floating-point array targets. GaussianNB also
+  exercises unweighted and weighted incremental OvR and OvO updates.
 - Dense MultinomialNB, ComplementNB, BernoulliNB and CategoricalNB with
   their native Int64 array target domain, including incremental OvR and OvO.
 - `moxie.kernel_ridge.KernelRidge` with native floating targets in OvR and OvO.
@@ -128,6 +128,16 @@ DISCRETE_NB_TYPE = {
     name: model.__name__ + "[NumericDomain[DType.int64], {dtype}]"
     for name, model in DISCRETE_NB.items()
 }
+GAUSSIAN_NB_DOMAIN = {
+    "gaussian-nb": "IntListDomain",
+    "gaussian-nb-string": "StringDomain",
+    "gaussian-nb-float32-labels": "NumericDomain[DType.float32]",
+    "gaussian-nb-float64-labels": "NumericDomain[DType.float64]",
+}
+GAUSSIAN_NB_TYPE = {
+    name: f"BinaryAdapter[GaussianNB[{domain}, {{dtype}}]]"
+    for name, domain in GAUSSIAN_NB_DOMAIN.items()
+}
 
 COMPONENTS = {
     **{name: (model, DISCRETE_NB_TYPE[name] + "()") for name, model in DISCRETE_NB.items()},
@@ -163,10 +173,8 @@ COMPONENTS = {
             "BinaryAdapter(QuadraticDiscriminantAnalysis[{dtype}]())"),
     "qda-eigen": (lambda: QuadraticDiscriminantAnalysis(solver="eigen", shrinkage=0.1),
                   'BinaryAdapter(QuadraticDiscriminantAnalysis[{dtype}](solver="eigen", shrinkage=0.1))'),
-    "gaussian-nb": (GaussianNB,
-                    "BinaryAdapter(GaussianNB[IntListDomain, {dtype}]())"),
-    "gaussian-nb-string": (GaussianNB,
-                           "BinaryAdapter(GaussianNB[StringDomain, {dtype}]())"),
+    **{name: (GaussianNB, f"BinaryAdapter(GaussianNB[{domain}, {{dtype}}]())")
+       for name, domain in GAUSSIAN_NB_DOMAIN.items()},
     "kernel-ridge": (KernelRidge, "KernelRidge[{dtype}]()"),
     "kernel-ridge-precomputed": (
         lambda: KernelRidge(kernel="precomputed"),
@@ -189,6 +197,7 @@ COMPONENTS = {
 }
 COMPONENT_TYPE = {
     **DISCRETE_NB_TYPE,
+    **GAUSSIAN_NB_TYPE,
     "ridge": "RidgeClassifier[{dtype}]", "ridge-noint": "RidgeClassifier[{dtype}]",
     "logistic": "LogisticRegression[{dtype}]",
     "tree": "DecisionTreeClassifier[DType.int64]",
@@ -202,8 +211,6 @@ COMPONENT_TYPE = {
     "lda": "BinaryAdapter[LinearDiscriminantAnalysis[{dtype}]]",
     "qda": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
     "qda-eigen": "BinaryAdapter[QuadraticDiscriminantAnalysis[{dtype}]]",
-    "gaussian-nb": "BinaryAdapter[GaussianNB[IntListDomain, {dtype}]]",
-    "gaussian-nb-string": "BinaryAdapter[GaussianNB[StringDomain, {dtype}]]",
     "kernel-ridge": "KernelRidge[{dtype}]",
     "kernel-ridge-precomputed": "KernelRidge[{dtype}]",
     "dummy": "BinaryAdapter[DummyClassifier[dtype={dtype}]]",
@@ -213,7 +220,7 @@ COMPONENT_TYPE = {
     "knn-precomputed-distance": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
 }
 LINEAR_SVC_VARIANTS = ("linear-svc-int32", "linear-svc-string")
-GAUSSIAN_NB_COMPONENTS = ("gaussian-nb", "gaussian-nb-string")
+GAUSSIAN_NB_COMPONENTS = tuple(GAUSSIAN_NB_DOMAIN)
 SVC_COMPONENTS = ("svc", "svc-probability", "svc-precomputed")
 KNN_PRECOMPUTED = ("knn-precomputed", "knn-precomputed-distance")
 KERNEL_RIDGE_COMPONENTS = ("kernel-ridge", "kernel-ridge-precomputed")

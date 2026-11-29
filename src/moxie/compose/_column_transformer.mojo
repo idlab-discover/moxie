@@ -2872,12 +2872,11 @@ struct TableColumnTransformer[
     ](
         mut self, X: Self.Input, y: Optional[Self.Target],
         groups_metadata: Dict[String, G], metadata: Dict[String, W],
-        copy_requests: List[Optional[Bool]],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises -> Self.Transformed:
         comptime assert W == Self.FitMetadataWeight, "ColumnTransformer requires matching sample-weight types"
         var branches = _CopyRequests()
         if len(copy_requests) > 0:
-            var copy_index = 0
             branches = self.columns._training_copy_branches(copy_requests, copy_index)
         return self._fit_grouped_projection[False](
             X, y, groups_metadata, rebind[Dict[String, Self.FitMetadataWeight]](metadata), branches^,

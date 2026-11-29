@@ -36,7 +36,8 @@
       "StackingClassifier": "moxie.ensemble._api",
       "StackingRegressor": "moxie.ensemble._api",
       "VotingClassifier": "moxie.ensemble._api",
-      "VotingRegressor": "moxie.ensemble._api"
+      "VotingRegressor": "moxie.ensemble._voting",
+      "VotingRegressorParams": "moxie.ensemble._voting"
     },
     "moxie.ensemble._hist_gradient_boosting": {}
   }

@@ -13,8 +13,9 @@ limits. [HistGradientBoostingClassifier](hgb-classifier.md) and
 [HistGradientBoostingRegressor](hgb-regressor.md) support dense numerical inputs.
 [GradientBoostingClassifier](gradient-boosting-classifier.md) and
 [GradientBoostingRegressor](gradient-boosting-regressor.md) support dense CART
-boosting. AdaBoost, bagging,
-voting, stacking, isolation, and random embedding remain declarations that raise.
+boosting. [VotingRegressor](voting-regressor.md) supports dense single-output
+regression. AdaBoost, bagging, VotingClassifier, stacking, isolation, and
+random embedding remain declarations that raise.
 
 Deferred sparse branches: all CSR/CSC/COO inputs, conversions, sparse passthrough,
 and tree/forest decision_path. Reference: sklearn/ensemble/_forest.py decision_path,

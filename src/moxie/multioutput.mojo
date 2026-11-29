@@ -1500,7 +1500,8 @@ struct MultiOutputClassifier[
             var rows = X.shape[0]
             var outputs = len(self.estimators_)
             var columns = List[List[String]](capacity=outputs)
-            for model in self.estimators_:
+            for j in range(outputs):
+                ref model = self.estimators_[j]
                 var column = _string_vector(model.predict(rebind[Self.E.Input](X)))
                 if len(column) != rows:
                     raise Error("ValueError: component prediction sample count differs")
@@ -1512,7 +1513,8 @@ struct MultiOutputClassifier[
             return rebind_var[Self.Prediction](StringTarget(flat, rows, outputs))
         else:
             var columns = List[NDArray[Self.label]]()
-            for model in self.estimators_:
+            for j in range(len(self.estimators_)):
+                ref model = self.estimators_[j]
                 columns.append(_prediction_vector[Self.E.Prediction, Self.label](
                     model.predict(rebind[Self.E.Input](X)),
                 ))

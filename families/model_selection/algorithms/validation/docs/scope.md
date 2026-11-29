@@ -138,9 +138,15 @@ partition all rows exactly once before fitting, and restores predictions to
 original row order. Numeric, String and class-response adapters are described
 below. Fit/prediction errors always propagate.
 
-Execution is serial. The native adapter explicitly supplies fit and score
-metadata. Prediction adapters can opt into named fit metadata as described
-below. Python parallelism and `pre_dispatch` remain unsupported.
+Execution is serial. Adapters can supply fit and score metadata explicitly.
+`cross_val_score` also accepts `metadata=Dict[String, A.ScoringMetadataValue]`
+when the adapter implements `RoutedScoringAdapter`. The adapter resolves fit
+and score requests once against the original estimator and optional typed
+scorer. The existing scoring path validates the resolved values and slices
+them for each fold. The dictionary supports default folds, materialized
+folds, and explicit splitters. Splitter inputs use `groups` and `split_target`.
+Prediction adapters can opt into named fit metadata as described below.
+Python parallelism and `pre_dispatch` remain unsupported.
 Use [named classification scorers](../../../../../docs/metrics/classification.md#named-classification-scorers)
 with the scorer type selected by the adapter. Sparse inputs, slicing and
 predictions remain deferred.

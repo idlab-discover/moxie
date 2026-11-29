@@ -2,6 +2,7 @@
 
 from moxie.isotonic import IsotonicCVAdapter, IsotonicRegression, IsotonicSearchValue
 from moxie.model_selection import (
+    ErrorPolicy,
     GridSearchCV,
     KFold,
     cross_val_predict,
@@ -308,6 +309,48 @@ def test_named_prediction_entry_point() raises:
     assert_equal(model.predict(X).tolist(), y.tolist())
 
 
+def test_named_scoring_entry_point() raises:
+    comptime Adapter = IsotonicCVAdapter[DType.float64, True]
+    var adapter = Adapter()
+    var model = IsotonicRegression(out_of_bounds="clip")
+    var X: List[Float64] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    var y: List[Float64] = [0, 2, 1, 4, 3, 6, 5, 8, 7, 9]
+    var folds = adapter.default_cv(X, y)
+    var metadata = Dict[String, List[Float64]]()
+    var empty = cross_val_score[Adapter](model, X, y, adapter, metadata=metadata)
+    assert_equal(empty.tolist(), cross_val_score[Adapter](model, X, y, adapter).tolist())
+
+    metadata["sample_weight"] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = cross_val_score[Adapter](model, X, y, adapter, metadata=metadata)
+    _ = model.set_fit_request(sample_weight=True).set_score_request(sample_weight=False)
+    var weighted = cross_val_score[Adapter](
+        model, X, y, adapter, cv=folds^, metadata=metadata,
+    )
+    var direct = cross_val_score[Adapter](
+        model, X, y, adapter,
+        fit_metadata=metadata["sample_weight"].copy(), score_metadata=None,
+    )
+    assert_equal(weighted.tolist(), direct.tolist())
+
+    _ = model.set_score_request(sample_weight=True)
+    var scorer = Adapter.Scorer("neg_mean_absolute_error")
+    _ = scorer.set_score_request(sample_weight="scoring")
+    _ = model.set_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata sample_weight"):
+        _ = cross_val_score[Adapter](
+            model, X, y, adapter, scoring=scorer.copy(), metadata=metadata,
+        )
+    metadata = Dict[String, List[Float64]]()
+    metadata["scoring"] = [1]
+    with assert_raises(contains="one value per sample"):
+        _ = cross_val_score[Adapter](
+            model, X, y, adapter, cv=KFold(3), scoring=scorer^, metadata=metadata,
+            error_score=ErrorPolicy(False, -123.0),
+        )
+    assert_false(model.__sklearn_is_fitted__())
+
+
 def main() raises:
     var reversed_x: List[Float64] = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
     var backing = array(reversed_x, [10])
@@ -334,4 +377,5 @@ def main() raises:
     test_explicit_scorer_metadata()
     test_prediction_metadata()
     test_named_prediction_entry_point()
+    test_named_scoring_entry_point()
     print("PASS: isotonic model selection against pinned sklearn")

@@ -169,8 +169,7 @@ def check_named_scorer[
     )
     compare(scores.tolist(), folds, context + " folds", tolerance)
     var routed_scores = cross_val_score[Adapter](
-        model, X, y, adapter, scoring=scorer.copy(),
-        fit_metadata=routed.fit, score_metadata=routed.score,
+        model, X, y, adapter, scoring=scorer.copy(), metadata=metadata, cv=KFold(),
     )
     compare(routed_scores.tolist(), folds, context + " scorer-routed folds", tolerance)
     var grid = Dict[String, List[IsotonicSearchValue]]()
@@ -311,7 +310,7 @@ def run_cases[dtype: DType]() raises:
             var adapter = Adapter()
             var routed = adapter.route_metadata(model, metadata)
             var scores = cross_val_score[Adapter](
-                model, X, target, adapter, fit_metadata=routed.fit, score_metadata=routed.score,
+                model, X, target, adapter, metadata=metadata,
             )
             comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
             compare(scores.tolist(), vector[DType.float64](String(fields[6])),

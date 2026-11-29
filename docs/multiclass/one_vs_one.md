@@ -348,11 +348,20 @@ builds/reference-env/bin/python tests/multiclass/ovo_metadata_parity.py builds/o
   should be fitted with `n_jobs=None`. Negative values count
   `std.sys.num_logical_cores()`, which ignores the CPU-affinity and cgroup
   limits joblib honours, and `joblib.parallel_config` has no equivalent.
-- The column-vector `y` `DataConversionWarning` is not emitted.
+- A single-column `y` records a `DataConversionWarning` in `fit_warnings`
+  after either `fit` or `partial_fit`. Each successful call replaces the
+  previous list. A failed call preserves it. Clones and models restored from
+  native files start with an empty list. Callers read the diagnostics from
+  the estimator.
 - Sparse inputs are deferred. Unsupported targets raise, and unsupported
   input types fail to compile.
 
 ## Validation
+
+`tests/multiclass/test_ovo_target_warnings.mojo` checks warning replacement,
+failed updates and clone behavior with `BinaryAdapter(GaussianNB())`.
+Compare batch and incremental warnings, predictions and component counts
+with pinned scikit-learn using `ovo_metadata_parity.py <binary> --target-warnings`.
 
 `pixi run test` runs `tests/multiclass/test_ovo.mojo`, which covers:
 - shapes, ordering and pair subsets

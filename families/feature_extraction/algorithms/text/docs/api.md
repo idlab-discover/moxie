@@ -121,13 +121,18 @@ UTF-32 (`"utf-32"` or `"utf32"`),
 explicit little-endian UTF-32 (`"utf-32-le"` or `"utf-32le"`),
 explicit big-endian UTF-32 (`"utf-32-be"` or `"utf-32be"`),
 ASCII (`"ascii"` or `"us-ascii"`), ISO-8859 parts 1–11 and 13–16,
-Windows-1250 through Windows-1258, KOI8-R, KOI8-U, CP866, Shift_JIS, CP932,
+Windows-1250 through Windows-1258, KOI8-R, KOI8-U, CP437, CP850, CP852, CP858,
+CP866, Mac Roman, Shift_JIS, CP932,
 EUC-JP, GBK, GB2312, GB18030, Big5, CP950, EUC-KR and CP949.
 ISO-8859 names include `"iso8859-7"`, `"iso-8859-7"` and CPython 3.14.7 aliases
 such as `"greek"`, `"thai"` and `"latin-1"` for ISO-8859-1. Each Windows code page
 accepts three name forms, such as `"cp1250"`, `"windows-1250"` or `"1250"`.
-KOI8-R accepts `"cskoi8r"`. CP866 accepts `"866"`, `"csibm866"` and
-`"ibm866"`. All 256 byte values are defined in KOI8-R, KOI8-U and CP866.
+KOI8-R accepts `"cskoi8r"`. The DOS code pages accept their CPython 3.14.7
+aliases, including `"437"`, `"ibm850"`, `"cspcp852"`, `"cp00858"` and
+`"csibm866"`. CP858 maps byte `0xD5` to the euro sign, where CP850 maps it
+to dotless i. Mac Roman accepts `"mac_roman"`, `"macroman"` and
+`"macintosh"`. All 256 byte values are defined in these DOS, Macintosh and
+KOI8 encodings.
 Shift_JIS accepts CPython aliases such as `"sjis"`. Windows CP932 accepts
 aliases such as `"ms932"` and `"windows-31j"`, and preserves the Windows-specific
 character mappings.
@@ -469,7 +474,7 @@ python families/feature_extraction/algorithms/text/tests/named_capture_parity.py
 python families/feature_extraction/algorithms/text/tests/backreference_parity.py
 python families/feature_extraction/algorithms/text/tests/windows_parity.py
 python families/feature_extraction/algorithms/text/tests/iso8859_parity.py
-python families/feature_extraction/algorithms/text/tests/cyrillic_codecs_parity.py
+python families/feature_extraction/algorithms/text/tests/legacy_codecs_parity.py
 python families/feature_extraction/algorithms/text/tests/shift_jis_parity.py
 python families/feature_extraction/algorithms/text/tests/euc_jp_parity.py
 python families/feature_extraction/algorithms/text/tests/big5_parity.py
@@ -506,11 +511,12 @@ The ISO-8859 comparator checks every byte and all three error modes for
 each part, all supported aliases, and counts and TF-IDF from bytes, paths
 and open handles. Regenerate those tables with the locked Python and
 `algorithms/text/tools/generate_iso8859.py`.
-The Cyrillic codec comparator checks every byte in KOI8-R, KOI8-U and CP866
-across all three error modes and CPython aliases, plus both vectorizers with
-bytes, filenames and open handles.
+The legacy codec comparator checks every byte in KOI8-R, KOI8-U, CP437, CP850,
+CP852, CP858, CP866 and Mac Roman across all three error modes and CPython
+aliases. It also checks both vectorizers with bytes, filenames and open handles.
 Regenerate the tables with the locked Python and
-`algorithms/text/tools/generate_cyrillic_codecs.py`, passing the output path.
+`algorithms/text/tools/generate_legacy_codecs.py`, passing the path to
+`_legacy_codecs.mojo`.
 The Shift_JIS and CP932 comparator checks every single byte and byte pair,
 seeded longer sequences, all three error modes, codec aliases, and both
 vectorizers with bytes, filenames and open handles. Regenerate the tables with

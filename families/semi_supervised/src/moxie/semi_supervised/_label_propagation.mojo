@@ -5,6 +5,12 @@ from std.math import abs, sqrt, isfinite, isnan
 from numojo import NDArray, Shape, zeros
 from moxie._dense import sum_axis2d
 from moxie.compose._table import ColumnTable
+from moxie.metadata_routing import (
+    FitScoreMetadataRequest,
+    FitScoreMetadataRequestProvider,
+    SampleWeightRequest,
+    SampleWeightUpdate,
+)
 from moxie.warnings import FitWarning
 from ._base import SemiSupervisedClassifier
 from ._contracts import DenseAffinity, ClassEncoding, ZeroMassPolicy, integer_targets, validate_features
@@ -22,7 +28,7 @@ struct GraphParams[K: DenseAffinity & Copyable & Deinitable](Copyable, Movable):
     var alpha: Float64
     var affinity: Optional[Self.K]
 
-struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAffinity & Copyable & Deinitable = RBFAffinity[dtype], L: Copyable & Comparable & Deinitable = Int](SemiSupervisedClassifier, Copyable, Movable):
+struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAffinity & Copyable & Deinitable = RBFAffinity[dtype], L: Copyable & Comparable & Deinitable = Int](SemiSupervisedClassifier, FitScoreMetadataRequestProvider, Copyable, Movable):
     comptime Input = NDArray[Self.dtype]
     comptime Label = Self.L
     comptime Target = List[Self.L]
@@ -47,6 +53,7 @@ struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAf
     var n_iter_: Int
     var converged_: Bool
     var fit_warnings: List[FitWarning]
+    var _score_request: SampleWeightRequest
     var _fitted: Bool
 
     def __init__(out self, kernel: String = "rbf", *, gamma: Float64 = 20, n_neighbors: Int = 7, max_iter: Int = 30 if Self.spreading else 1000, tol: Float64 = 0.001, n_jobs: Optional[Int] = None, alpha: Float64 = 0.2, var affinity: Optional[Self.K] = None) raises:
@@ -68,6 +75,7 @@ struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAf
         self.n_iter_ = 0
         self.converged_ = False
         self.fit_warnings = []
+        self._score_request = SampleWeightRequest()
         self._fitted = False
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
@@ -103,8 +111,29 @@ struct GraphClassifier[spreading: Bool, dtype: DType = DType.float64, K: DenseAf
             self.affinity_provider = affinity.value().copy()
         return self
 
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how a parent supplies sample weights to score."""
+        self._score_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest:
+        """Return the unset fit request and an owned copy of the score request."""
+        return FitScoreMetadataRequest(
+            fit=SampleWeightRequest(), score=self._score_request.copy()
+        )
+
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.kernel, gamma=self.gamma, n_neighbors=self.n_neighbors, max_iter=self.max_iter, tol=self.tol, n_jobs=self.n_jobs, alpha=self.alpha, affinity=self.affinity_provider.copy())
+        var cloned = Self(
+            self.kernel, gamma=self.gamma, n_neighbors=self.n_neighbors,
+            max_iter=self.max_iter, tol=self.tol, n_jobs=self.n_jobs,
+            alpha=self.alpha, affinity=self.affinity_provider.copy(),
+        )
+        cloned._score_request = self._score_request.copy()
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted

@@ -57,6 +57,14 @@ use positional arrays.
 
 Weighted `score` requires one finite weight per sample and a nonzero total
 weight. Negative weights are accepted, matching sklearn's accuracy calculation.
+Use `set_score_request(sample_weight=True)` to accept weights from a parent
+or pass an alias such as `"validation_weights"`. A pipeline ending in either
+graph estimator can pass `metadata={"validation_weights": weights.copy()}` to
+`score`, where `weights` is a `List[Float64]`. The typed dictionary enables
+routing for that call. Direct `score(X, y, sample_weight=weights.copy())` works
+independently of the request. `get_metadata_routing()` returns an owned request
+snapshot with an unset fit request. The score request survives configuration
+cloning and refitting.
 
 `converged_` records whether the convergence test succeeded. Reaching the
 iteration limit records a `ConvergenceWarning` in `fit_warnings`. Learned
@@ -311,7 +319,7 @@ classifier types. Other classifiers can implement the
 
 ## Exclusions
 
-Sparse data, KNN graphs, Python callbacks, metadata routing, Python reflection,
+Sparse data, KNN graphs, Python callbacks, Python metadata routing, Python reflection,
 serialization, and Python exception classes are not supported.
 Errors use descriptive Mojo `Error` messages. There are no fallback distributions
 for disconnected samples: fitting preserves zero rows, while prediction divides
@@ -322,6 +330,9 @@ by zero with IEEE NaN results, following the reference.
 Run `python families/semi_supervised/tools/parity.py --named-inputs` from the
 Moxie root environment to include the pandas-backed named estimator fixtures
 for both feature dtypes.
+The graph score-routing fixtures compare exact scores for both dtypes. The
+alias case calls sklearn's metadata router and terminal scorer directly because
+the pinned `Pipeline.score` inserts `sample_weight=None` before routing.
 
 Oracle checks use absolute tolerances of 2e-9 for Float64 graph/GaussianNB
 probabilities, 3e-5 for Float32 graphs, and 5e-5 for Float32 GaussianNB. Float32

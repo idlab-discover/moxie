@@ -115,8 +115,11 @@ accept that adapter and a `scoring=` keyword. The keyword overrides the
 adapter's scorer for the call, and an unknown name raises before fitting.
 Transfer an explicit fold list with `cv=folds^` or pass a splitter.
 
-`cross_validate` returns a typed result. For one scorer, the score arrays
-have shape `(1, n_splits, 1)` and the metric column is named `"score"`.
+`cross_validate` returns a typed result with score arrays of shape
+`(1, n_splits, n_metrics)`. Passing a single name as a string labels the
+metric column `"score"`. Pass `scoring=["balanced_accuracy", "accuracy"]`
+to score each fitted fold with both metrics. The list supplies the labels
+and order of the metric columns.
 With `return_train_score=True`, the training scores use the training rows of
 the score-weight vector. Set `return_estimator=True` and
 `return_indices=True` to retrieve the fitted pipelines and their ordered
@@ -126,9 +129,10 @@ The [RBF parameters notebook](../../../notebooks/svm/plot_rbf_parameters.ipynb)
 compares these compositions with pinned scikit-learn, including the exact
 train and test index order from seeded `StratifiedShuffleSplit`, candidate
 order, per-fold scores, ranks, best parameters, and refit predictions.
-The weighted balanced-accuracy comparison checks the default stratified
-folds, train and test scores, and held-out predictions from the fitted
-pipelines. Grid search uses the same distinct fit and score weights.
+The weighted multi-metric comparison checks the default stratified folds,
+the ordered train and test scores, and held-out predictions from the fitted
+pipelines. Both cross-validation and grid search use separate fit and score
+weights.
 
 For binary ROC AUC, pass `scoring="roc_auc"` to cross-validation or use
 `scaled_svc_search_adapter("roc_auc")` as the grid-search adapter.

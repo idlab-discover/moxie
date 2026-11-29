@@ -419,6 +419,21 @@ def main():
                 len(cases), reference, lazy_docs, word_query, inspect=lazy_docs + word_query,
                 token_pattern=f"{flag}{leading}{body}{trailing}", ngram_range=(1, 2),
             ))
+    class_docs = [
+        "", "ab ABC-123 x_y - abc---ß", "éab 12ab a-b_",
+        "éé 𐐀日😊_ -- ab", "]a^z[\\b-? (a)",
+    ]
+    for pattern in (
+        r"[A-Za-z]+", r"[0-9]", r"(?u)\b([a-z]{1,4})\b", r"(?a)\b([a-z]{1,4})\b",
+        r"\b[a-z-]{1,4}", r"[-a-z]{1,4}?\b", r"\b[^0-9]{1,4}\b",
+        r"(?a)\b([^0-9]{1,4}?)\b", r"[a-z]?", r"[a-z]??",
+        r"[^a-z]*?", r"\b[a-z]{0}\b", r"\b[^a-z]{,3}?\b",
+        r"[]a]", r"[\[\]\\\^\-]+", r"[(?)]", r"[A-Z_0-9]{2,}",
+    ):
+        cases.append(mojo_case(
+            len(cases), reference, class_docs, class_docs[::-1], inspect=class_docs,
+            token_pattern=pattern, lowercase=False, ngram_range=(1, 2),
+        ))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):
@@ -506,25 +521,34 @@ def main():
             for s in tags
         ),
     ]
-    source = BUILD / "count_parity.mojo"
-    output = BUILD / "count_parity"
-    calls = "\n".join(
-        f'    print("count differential case {i}")\n    case_{i}()' for i in range(len(cases))
-    )
-    source.write_text("\n\n".join(
-        [FILE_HELPER, HEADER, ACCENT_CALLBACK, *cases, *extra,
-         f"def main() raises:\n{calls}\n    unicode_edges()\n    accent_stripping()\n"
-         "    latin1_bytes()\n    wide_decoding()\n    cp1252_decoding()\n    tags()\n"]
-    ), encoding="utf-8")
-    subprocess.run(compiler_command([
-        "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
-        source, "-o", output,
-    ]), check=True, cwd=MOXIE)
-    result = subprocess.run([output], capture_output=True, text=True)
-    if result.returncode:
-        print(result.stdout, end="")
-        print(result.stderr, end="")
-        result.check_returncode()
+    # Bound the generated translation units under the Mojo compiler memory cap.
+    batch_size = 64
+    for start in range(0, len(cases), batch_size):
+        end = min(start + batch_size, len(cases))
+        forms = [FILE_HELPER, HEADER, ACCENT_CALLBACK, *cases[start:end]]
+        calls = [
+            f'    print("count differential case {i}")\n    case_{i}()'
+            for i in range(start, end)
+        ]
+        if end == len(cases):
+            forms.extend(extra)
+            calls.extend(f"    {name}()" for name in (
+                "unicode_edges", "accent_stripping", "latin1_bytes",
+                "wide_decoding", "cp1252_decoding", "tags",
+            ))
+        forms.append("def main() raises:\n" + "\n".join(calls) + "\n")
+        source = BUILD / f"count_parity_{start}.mojo"
+        output = source.with_suffix("")
+        source.write_text("\n\n".join(forms), encoding="utf-8")
+        subprocess.run(compiler_command([
+            "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
+            source, "-o", output,
+        ]), check=True, cwd=MOXIE)
+        result = subprocess.run([output], capture_output=True, text=True)
+        if result.returncode:
+            print(result.stdout, end="")
+            print(result.stderr, end="")
+            result.check_returncode()
     print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Latin-1 byte sweep, "
           f"{comparisons[16]} UTF-16, {comparisons[32]} UTF-32 and "
           f"{cp1252_comparisons} Windows-1252 decode comparisons, Unicode/tag fixtures "

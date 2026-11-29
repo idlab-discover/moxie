@@ -1,0 +1,80 @@
+"""Inference capabilities of borrowed immediate and flat Pipeline slices."""
+from moxie.linear_model import LogisticRegression
+from moxie.neighbors import LocalOutlierFactor
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from numojo import NDArray, Shape
+from parity_io import ResultLine
+from std.testing import assert_equal, assert_raises
+from unsupervised_fixtures import query_data, training_data
+
+
+def assert_same_values(
+    actual: NDArray[DType.float64], expected: NDArray[DType.float64],
+) raises:
+    assert_equal(actual.shape, expected.shape)
+    for i in range(actual.size):
+        assert_equal(actual.item(i), expected.item(i))
+
+
+def main() raises:
+    var X = training_data[DType.float64]()
+    var query = query_data[DType.float64]()
+    var y = NDArray[DType.int64](Shape(9))
+    for i in range(9):
+        y.unsafe_set(i, Int64(-2 if i < 4 else 7))
+
+    var classifier = make_pipeline(
+        StandardScaler(), StandardScaler(with_mean=False), LogisticRegression(tol=1e-10),
+    )
+    var full = classifier.flat_slice[]()
+    with assert_raises(contains="NotFittedError"):
+        _ = full.predict_log_proba(query)
+    with assert_raises(contains="NotFittedError"):
+        _ = full.decision_function(query)
+    _ = classifier.fit(X, y)
+
+    var first = classifier.step[0]().transform(query)
+    var last = classifier.flat_slice[-1]()
+    var prepared = classifier.flat_steps().step[1]().transform(first)
+    var log_probabilities = full.predict_log_proba(query)
+    var decisions = full.decision_function(query)
+    comptime assert type_of(log_probabilities) == NDArray[DType.float64]
+    comptime assert type_of(decisions) == NDArray[DType.float64]
+    assert_equal(log_probabilities.ndim, 2)
+    assert_equal(decisions.ndim, 1)
+    assert_same_values(log_probabilities, classifier.predict_log_proba(query))
+    assert_same_values(decisions, classifier.decision_function(query))
+    var line = ResultLine("classifier")
+    line.add("full_log", log_probabilities)
+    line.add("full_decision", decisions)
+    line.add("immediate_log", classifier.slice[]().predict_log_proba(query))
+    line.add("immediate_decision", classifier.slice[-1]().decision_function(first))
+    line.add("flat_tail_log", classifier.flat_slice[1]().predict_log_proba(first))
+    line.add("leaf_decision", last.decision_function(prepared))
+    line.emit()
+
+    var outlier = make_pipeline(
+        StandardScaler(), StandardScaler(with_mean=False),
+        LocalOutlierFactor(n_neighbors=2, novelty=True),
+    )
+    var tail = outlier.flat_slice[1]()
+    with assert_raises(contains="NotFittedError"):
+        _ = tail.score_samples(query)
+    _ = outlier.fit(X)
+    first = outlier.step[0]().transform(query)
+    prepared = outlier.flat_steps().step[1]().transform(first)
+    var samples = outlier.flat_slice[]().score_samples(query)
+    comptime assert type_of(samples) == NDArray[DType.float64]
+    assert_equal(samples.ndim, 1)
+    assert_same_values(samples, outlier.score_samples(query))
+    line = ResultLine("outlier")
+    line.add("full", samples)
+    line.add("tail", tail.score_samples(first))
+    line.add("leaf", outlier.flat_slice[-1]().score_samples(prepared))
+    line.add("immediate", outlier.slice[]().score_samples(query))
+
+    _ = outlier.fit(X + 2.0)
+    first = outlier.step[0]().transform(query)
+    line.add("refitted_tail", tail.score_samples(first))
+    line.emit()

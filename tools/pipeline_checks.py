@@ -80,6 +80,7 @@ def test(run, executable):
         ('pipeline_training_only_transform', "'transform'"),
         ('pipeline_slice_stride', 'pipeline slicing only supports a step of 1'),
         ('pipeline_slice_empty_transform', "'transform'"),
+        ('pipeline_slice_responses', "'decision_function'"),
         ('pipeline_slice_lifetime', "use of uninitialized value 'pipe'"),
         ('pipeline_named_steps_lifetime', "use of uninitialized value 'pipe'"),
         ('pipeline_flat_steps_lifetime', "use of uninitialized value 'pipe'"),
@@ -104,7 +105,8 @@ def test(run, executable):
 
 def parity(run):
     for name in ('parity.py', 'union_parity.py', 'compose_parity.py',
-                 'supervised_training_transform_parity.py', 'steps_parity.py', 'passthrough_parity.py',
+                 'supervised_training_transform_parity.py', 'steps_parity.py',
+                 'slice_responses_parity.py', 'passthrough_parity.py',
                  'transforming_parity.py', 'embedding_parity.py', 'mixture_probability_parity.py',
                  'weighted_fit_parity.py', 'fit_metadata_parity.py', 'naive_bayes_fit_metadata_parity.py',
                  'select_k_best_cv_parity.py', 'kmeans_gaussian_nb_parity.py', 'three_step_parity.py'):

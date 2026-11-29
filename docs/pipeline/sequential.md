@@ -125,8 +125,11 @@ immediate steps, so a nested pipeline remains one step at its parent level.
 
 A slice borrows its source and provides read-only access to the selected fitted
 steps. Its `step` and `named_step` accessors work within the selected range.
-Nonempty slices forward `transform`, `predict`, `predict_proba` and
+Nonempty slices forward `transform`, `predict`, `predict_proba`,
+`predict_log_proba`, `decision_function`, `score_samples` and
 `get_feature_names_out` when the selected estimator supports them.
+The log-probability, decision and per-sample score methods take only `X`
+and return the selected estimator's result with its original type and shape.
 `view.estimator()` borrows that estimator for other read-only capabilities.
 An empty slice has length zero and reports fitted, with no inference methods.
 The source must outlive use of its slice. The view observes a later fit on the
@@ -642,11 +645,17 @@ compile-time bounds are half-open, support negative indexing and are clipped
 to the three-step range. Only stride 1 is supported. The slice borrows the
 original fitted steps and reads through to later fits of the source. Use
 `step[index]()` or `named_step[Estimator](name)` within the selected range.
-Nonempty slices expose `transform`, `predict`, `predict_proba` and
-`get_feature_names_out` when the selected steps support them. For example,
+Nonempty flat slices expose the same inference methods as immediate slices.
+Pass input in the feature space of the first selected step. For example,
 `pcr.flat_slice[stop=-1]().transform(X)` returns the scaled PCA scores. Fitted
 status follows the last selected step other than passthrough. Empty slices
 and slices containing only passthrough steps report fitted status.
+
+The [slice response comparison](../../tests/pipeline/slice_responses_parity.py)
+checks log probabilities and decisions from LogisticRegression and sample
+scores from LocalOutlierFactor against pinned scikit-learn. It uses absolute
+tolerances of `1e-7` for solver rounding and `1e-12` for scaling and
+neighbor-distance rounding.
 
 Use the flat step name to read and update its constructor configuration.
 

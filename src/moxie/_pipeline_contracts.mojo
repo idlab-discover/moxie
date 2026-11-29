@@ -1,6 +1,7 @@
 """Stable pipeline capability traits, re-exported by moxie.pipeline."""
 from moxie.base import (
-    BaseEstimator, InputEstimator, Predictor, ProbabilityPredictor, TransformerMixin,
+    BaseEstimator, DecisionFunction, InputEstimator, LogProbabilityPredictor, Predictor,
+    ProbabilityPredictor, SampleScorer, TransformerMixin,
 )
 from moxie._feature_metadata import FeatureNamesOut
 
@@ -232,6 +233,8 @@ struct PipelineSlice[
     comptime Transformed where conforms_to(Self.Selected, TransformerMixin) = Self.Selected.Transformed
     comptime Prediction where conforms_to(Self.Selected, Predictor) = Self.Selected.Prediction
     comptime Probabilities where conforms_to(Self.Selected, ProbabilityPredictor) = Self.Selected.Probabilities
+    comptime Decision where conforms_to(Self.Selected, DecisionFunction) = Self.Selected.Decision
+    comptime SampleScores where conforms_to(Self.Selected, SampleScorer) = Self.Selected.SampleScores
 
     var _parent: Pointer[Self.Parent, origin=Self.parent_origin]
 
@@ -288,6 +291,20 @@ struct PipelineSlice[
     ) raises -> Self.Probabilities where Self._size > 0 and conforms_to(Self.Selected, ProbabilityPredictor):
         return self.estimator().predict_proba(X)
 
+    def predict_log_proba(
+        self, X: Self.Input,
+    ) raises -> Self.Probabilities where Self._size > 0 and conforms_to(Self.Selected, LogProbabilityPredictor):
+        return self.estimator().predict_log_proba(X)
+
+    def decision_function(
+        self, X: Self.Input,
+    ) raises -> Self.Decision where Self._size > 0 and conforms_to(Self.Selected, DecisionFunction):
+        return self.estimator().decision_function(X)
+
+    def score_samples(
+        self, X: Self.Input,
+    ) raises -> Self.SampleScores where Self._size > 0 and conforms_to(Self.Selected, SampleScorer):
+        return self.estimator().score_samples(X)
 
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None,
@@ -322,6 +339,8 @@ struct FlatPipelineSlice[
     comptime Transformed where conforms_to(Self._Selected, TransformerMixin) = Self._Selected.Transformed
     comptime Prediction where conforms_to(Self._Selected, Predictor) = Self._Selected.Prediction
     comptime Probabilities where conforms_to(Self._Selected, ProbabilityPredictor) = Self._Selected.Probabilities
+    comptime Decision where conforms_to(Self._Selected, DecisionFunction) = Self._Selected.Decision
+    comptime SampleScores where conforms_to(Self._Selected, SampleScorer) = Self._Selected.SampleScores
 
     var _parent: Pointer[Self.Parent, origin=Self.origin]
 
@@ -421,6 +440,42 @@ struct FlatPipelineSlice[
                 comptime assert False, "pipeline needs destructible intermediate values"
         else:
             return self._selected().predict_proba(rebind[Self._Selected.Input](X))
+
+    def predict_log_proba(
+        self, X: Self.Input,
+    ) raises -> Self.Probabilities where Self._size > 0 and conforms_to(Self._Selected, LogProbabilityPredictor):
+        comptime if Self._prefix_pair:
+            comptime if conforms_to(Self.Prefix.Transformed, Deinitable):
+                var transformed = self._prefix().transform(rebind[Self.Prefix.Input](X))
+                return self._selected().predict_log_proba(rebind[Self._Selected.Input](transformed))
+            else:
+                comptime assert False, "pipeline needs destructible intermediate values"
+        else:
+            return self._selected().predict_log_proba(rebind[Self._Selected.Input](X))
+
+    def decision_function(
+        self, X: Self.Input,
+    ) raises -> Self.Decision where Self._size > 0 and conforms_to(Self._Selected, DecisionFunction):
+        comptime if Self._prefix_pair:
+            comptime if conforms_to(Self.Prefix.Transformed, Deinitable):
+                var transformed = self._prefix().transform(rebind[Self.Prefix.Input](X))
+                return self._selected().decision_function(rebind[Self._Selected.Input](transformed))
+            else:
+                comptime assert False, "pipeline needs destructible intermediate values"
+        else:
+            return self._selected().decision_function(rebind[Self._Selected.Input](X))
+
+    def score_samples(
+        self, X: Self.Input,
+    ) raises -> Self.SampleScores where Self._size > 0 and conforms_to(Self._Selected, SampleScorer):
+        comptime if Self._prefix_pair:
+            comptime if conforms_to(Self.Prefix.Transformed, Deinitable):
+                var transformed = self._prefix().transform(rebind[Self.Prefix.Input](X))
+                return self._selected().score_samples(rebind[Self._Selected.Input](transformed))
+            else:
+                comptime assert False, "pipeline needs destructible intermediate values"
+        else:
+            return self._selected().score_samples(rebind[Self._Selected.Input](X))
 
     def get_feature_names_out(
         self, input_features: Optional[List[String]] = None,

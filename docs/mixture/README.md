@@ -127,6 +127,13 @@ through `pipe.get_params()` and `pipe.set_params(params)`. Both mixtures expose
 their training labels through the shared `FitPredictor` trait, so
 `pipe.fit_predict(X)` can fit the updated pipeline and return its labels.
 
+To tune a scaled Gaussian mixture by mean log likelihood, pass the whole
+pipeline to `GridSearchCV` with `DenseUnsupervisedSearchAdapter`. Each fold fits
+the scaler and mixture on its training rows. The grid applier updates the
+pipeline's nested mixture parameters. The notebook compares the fold scores
+and checks the refitted scaler and the search's predictions, probabilities,
+and score on held-out data.
+
 Benchmark tooling remains at `tests/mixture/{gaussian,bayesian}/benchmark.py`;
 run with `pixi run python` after building. It writes under `benchmarks/mixture/`.
 No performance claim follows from the migration checks.

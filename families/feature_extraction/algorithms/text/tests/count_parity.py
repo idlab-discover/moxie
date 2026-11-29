@@ -483,6 +483,20 @@ def main():
             len(cases), reference, sequence_docs, sequence_docs[::-1], inspect=sequence_docs,
             token_pattern=pattern, lowercase=False, ngram_range=(1, 2),
         ))
+    anchor_docs = [
+        "", "\n", "\n\n", "é日", "é日\n", "é日\r\n", "é日\u2028", "a\nb",
+        "aa\n\n", "a ba a", "éabc", "abcé", "xabc", "abcx", "!é!", "^a$", "a$a", "a\n",
+    ]
+    for pattern in (
+        r"^(\w+)", r"\A([a-z]+)", r"^(\w+?)$", r"\A(\w+)\Z", r"\A(\w+)\z",
+        r"\w+$", r"\w+\Z", r"\w+\z", r"(\w*)$", r"^(\w*?)$", r"^a$\s",
+        r"\B(\w*?)", r"(\w*?)\B", r"\Babc", r"(?a)\Babc", r"abc\B", r"(?a)abc\B",
+        r"\^(\w+)\$", r"[$^]",
+    ):
+        cases.append(mojo_case(
+            len(cases), reference, anchor_docs, anchor_docs[::-1], inspect=anchor_docs,
+            token_pattern=pattern, lowercase=False, ngram_range=(1, 2),
+        ))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):

@@ -142,6 +142,13 @@ def main():
             len(cases), reference, ORDINAL_TRAIN, ORDINAL_QUERY,
             token_pattern=ORDINAL_PATTERN, sublinear_tf=True, dtype=dtype,
         ))
+    anchor_train = ["Café\n", "Coffee", "\nTea", "", "Tea\nCoffee", "xTea", "éTea"]
+    anchor_query = ["Café\n\n", "Coffee\n", "Tea", "Tea\r\n", "xCoffee", ""]
+    for pattern in (r"^(\w+)$", r"\A(\w+)\Z", r"\A(\w*)\z", r"\B(\w+)$", r"(?a)\B(\w*)$"):
+        cases.append(mojo_case(
+            len(cases), reference, anchor_train, anchor_query,
+            token_pattern=pattern, dtype=np.float32, sublinear_tf=True,
+        ))
     train_files, query_files = file_fixtures("utf-8")
     cases.append(mojo_case(
         len(cases), reference, train_files, query_files,

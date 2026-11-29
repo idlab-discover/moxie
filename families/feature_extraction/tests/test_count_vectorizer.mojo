@@ -250,6 +250,21 @@ def test_token_sequence_validation_and_snapshots() raises:
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
 
+def test_position_assertions() raises:
+    var tokenize = CountVectorizer(token_pattern="^(\\w+?)$").build_tokenizer()
+    assert_equal(tokenize("é猫\n"), ["é猫"])
+    assert_equal(len(tokenize("é猫\n\n")), 0)
+    assert_equal(len(tokenize("é猫\r\n")), 0)
+    var strict_end = CountVectorizer(token_pattern="\\A(\\w+)\\z").build_tokenizer()
+    assert_equal(strict_end("é猫"), ["é猫"])
+    assert_equal(len(strict_end("é猫\n")), 0)
+    var non_boundary = CountVectorizer(token_pattern="\\B\\w*?").build_tokenizer()
+    assert_equal(non_boundary(""), [""])
+    for pattern in ["^+a", "a$*", "\\A?a", "a\\Z{2}", "\\B+a", "\\A\\z"]:
+        with assert_raises(contains="token_pattern"):
+            _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
 def test_bracket_class_snapshots_and_validation() raises:
     var model = CountVectorizer(token_pattern="\\b[A-Za-zÉé]+\\b")
     var docs: List[String] = ["ÉLAN abc A12 123"]
@@ -382,6 +397,7 @@ def main() raises:
     test_whole_word_pattern_snapshots_and_validation()
     test_bracket_class_snapshots_and_validation()
     test_token_sequence_validation_and_snapshots()
+    test_position_assertions()
     test_byte_documents()
     test_utf8_signature()
     test_lexical_ties()

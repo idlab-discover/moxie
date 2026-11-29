@@ -150,12 +150,21 @@ callable configuration snapshots. `get_stop_words()` returns a set, empty
 by default.
 
 Both vectorizers accept word token patterns formed by concatenating literal
-Unicode characters, character categories, bracket classes, word boundaries
-and groups as described below. Each pattern needs at least one character atom.
+Unicode characters, character categories, bracket classes, word boundaries,
+document anchors, and groups as described below. Each pattern needs at least
+one character atom.
 A leading `(?u)` or no flag uses Unicode word
 characters. `(?a)` uses ASCII alphanumerics and underscore for word characters
 and boundaries. The flag only affects tokenization. Preprocessing still applies
 Unicode lowercasing and any configured accent handling.
+
+Use `^` or `\A` to match the start of a document. Use `\Z` or `\z` to match its
+end. If the document ends in U+000A, `$` also matches immediately before that
+newline.
+`\b` matches a word boundary, and `\B` matches positions without a word boundary,
+including the single position in an empty document. Both follow the pattern's
+word character mode. These assertions consume no characters and cannot be
+quantified. Only the flags described above are accepted.
 
 Quantify a literal, category or bracket class with `+`, `?`, `*`, `{n}`,
 `{n,}`, `{n,m}`, `{,m}` or `{,}`. Bounds are decimal integers from zero

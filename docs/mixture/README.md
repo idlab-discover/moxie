@@ -104,7 +104,9 @@ the estimator's mean log-likelihood score. The negative-BIC adapter delegates
 input validation, fold generation, row selection, fitting and parameter
 application to the same shared adapter. It supplies a typed
 `SearchScorer` through `scoring`. The notebook compares fold scores, rankings
-and held-out scores after refitting.
+and held-out scores after refitting. To use an explicit splitter for one fit,
+pass `cv=KFold(n_splits=4)` to `search.fit(X, None, ...)`. The notebook checks
+that refitting with this splitter replaces the five-fold BIC results.
 
 The notebook compares `make_pipeline(StandardScaler(), mixture)` with the
 equivalent pinned scikit-learn pipelines for both Gaussian and Bayesian

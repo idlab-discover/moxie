@@ -403,6 +403,49 @@ def check_column_training_copy():
         print(f"column_training_copy Float{bits}: {len(actual)} outputs match exactly")
 
 
+def check_supervised_training_metadata():
+    isotonic_source = "sklearn/isotonic.py"
+    io.verify_reference([isotonic_source])
+    isotonic = io.load_pinned(isotonic_source).IsotonicRegression
+    io.pinned_code(isotonic.fit, isotonic_source)
+    io.pinned_code(pipeline.Pipeline.fit, PIPELINE)
+    outputs = io.parse_results(io.run(ROOT, BUILD / "mixed_integer_columns", capture=True).stdout)
+    for dtype in (np.float32, np.float64):
+        X = np.zeros((2, 1), dtype=dtype)
+        named = pd.DataFrame(X, columns=["left"])
+        y = np.array([0, 8], dtype=dtype)
+        weights = np.array([1, 3], dtype=dtype)
+        with config_context(enable_metadata_routing=True):
+            probe = CopyProbe().set_transform_request(copy="train_copy")
+            scaler = data.StandardScaler().set_fit_request(sample_weight="scale_weight")
+            branch = pipeline.make_pipeline(probe, scaler)
+            columns = compose.ColumnTransformer([("left", branch, [0])])
+            model = isotonic().set_fit_request(sample_weight="model_weight")
+            inner = pipeline.make_pipeline(columns, model)
+            outer = pipeline.Pipeline([("identity", "passthrough"), ("tail", inner)])
+            metadata = {"scale_weight": weights, "model_weight": weights}
+            positional = outer.fit(X, y, **metadata, train_copy=False).predict(X)
+            branch_mean = columns.named_transformers_["left"][-1].mean_.copy()
+            named_output = inner.fit(named, y, **metadata, train_copy=True).predict(named)
+            with np.testing.assert_raises(TypeError):
+                inner.fit(named, y, **metadata, train_copy=False, unexpected=weights)
+            with np.testing.assert_raises(TypeError):
+                inner.fit(named, y, **metadata, unexpected=True)
+            expected = {
+                "positional": positional,
+                "branch_mean": branch_mean,
+                "named": named_output,
+                "after_invalid_refits": inner.predict(named),
+                "empty_copy": inner.fit(named, y, **metadata).predict(named),
+                "empty_weights": inner.fit(named, y, train_copy=False).predict(named),
+            }
+        actual = outputs[f"supervised_training_metadata_{np.dtype(dtype).name}"]
+        assert actual.keys() == expected.keys()
+        for key, value in expected.items():
+            np.testing.assert_array_equal(actual[key], value)
+        print(f"supervised_training_metadata {np.dtype(dtype).name}: {len(actual)} outputs match exactly")
+
+
 def check_mixed_boolean_columns():
     train = pd.DataFrame({
         "active": np.array([True, False, True, False, True], dtype=bool),
@@ -1095,6 +1138,7 @@ if __name__ == "__main__":
     check_mixed_float_columns()
     check_mixed_integer_columns()
     check_column_training_copy()
+    check_supervised_training_metadata()
     check_mixed_boolean_columns()
     check_mixed_cluster_names()
     check_mixed_feature_union()

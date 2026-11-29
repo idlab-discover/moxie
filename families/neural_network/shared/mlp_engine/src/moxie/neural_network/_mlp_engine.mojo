@@ -424,9 +424,9 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         layer_norms.append(layer_norm)
         gradients.coefs[layer] = grad^
 
-        # A single-output Float64 delta is contiguous along the sample axis,
-        # where NumPy uses pairwise summation.
-        if dtype == DType.float64 and delta.shape[1] == 1:
+        # For a single output, NumPy sums the contiguous sample axis in
+        # pairwise order in the delta dtype.
+        if delta.shape[1] == 1:
             var total = Scalar[dtype](0) + _sum_contiguous(delta, 0, delta.shape[0])
             gradients.intercepts[layer].unsafe_set(0, total / normalizer.cast[dtype]())
         else:

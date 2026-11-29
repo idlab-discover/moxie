@@ -597,9 +597,8 @@ def barnes_hut_euclidean_precision_checks(reference):
                 matrix("Y", initial), metric, 2, 0, jobs,
             ).splitlines()
             actual = read_barnes_hut_probabilities(lines[1 + initial.size:], len(data))
-            # sklearn's brute Euclidean kernels can round before taking the
-            # square root. The native query takes the root in Float64.
-            atol, rtol = (5e-12, 5e-10) if wide_distances else (5e-8, 2e-5)
+            # The native brute l2 query takes the root before rounding.
+            atol, rtol = (5e-8, 2e-5) if metric == "l2" and backend == "brute" else (5e-12, 5e-10)
             np.testing.assert_allclose(actual, expected, atol=atol, rtol=rtol,
                                        err_msg=f"{metric}, {backend}, n_jobs={jobs}")
             model = reference.TSNE(
@@ -617,6 +616,55 @@ def barnes_hut_euclidean_precision_checks(reference):
             np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
             comparisons += 1
     return comparisons
+
+
+def barnes_hut_brute_euclidean_checks(reference):
+    rng = np.random.RandomState(104)
+    positions = [0, 39, 81, 123, 180, 241, 315, 404]
+    perplexity = 2.4
+    checks = 0
+    for dtype in (np.float32, np.float64):
+        data = np.zeros((len(positions), 16), dtype=dtype)
+        data[:, 0] = 2**30
+        data[:, 1] = positions
+        initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(dtype)
+        for metric in ("euclidean", "sqeuclidean"):
+            for jobs in (1, 2):
+                nearest = reference.NearestNeighbors(
+                    n_neighbors=len(data) - 1, metric=metric, n_jobs=jobs,
+                ).fit(data)
+                assert nearest._fit_method == "brute"
+                distances = nearest.kneighbors_graph(mode="distance")
+                rows = np.repeat(np.arange(len(data)), len(data) - 1)
+                direct = np.abs(data[rows, 1] - data[distances.indices, 1])
+                if metric == "sqeuclidean":
+                    direct **= 2
+                assert np.max(np.abs(distances.data - direct) / direct) > 0.01
+                distances.data **= 2
+                expected = reference._joint_probabilities_nn(distances, perplexity, 0).toarray()
+                lines = native(
+                    "barnes_hut_objective", data.dtype, matrix("X", data),
+                    matrix("Y", initial), metric, perplexity, 0, jobs,
+                ).splitlines()
+                actual = read_barnes_hut_probabilities(lines[1 + initial.size:], len(data))
+                np.testing.assert_allclose(actual, expected, atol=5e-12, rtol=5e-10,
+                                           err_msg=f"{dtype}, {metric}, n_jobs={jobs}")
+                model = reference.TSNE(
+                    method="barnes_hut", metric=metric, n_jobs=jobs,
+                    init=initial.copy(), perplexity=perplexity, max_iter=275,
+                    early_exaggeration=1, learning_rate=0.125, min_grad_norm=0,
+                    random_state=0, angle=0,
+                )
+                coordinates = model.fit_transform(data)
+                iteration, kl, rate, features, actual = native_fit(
+                    data, initial, method="barnes_hut", metric=metric, max_iter=275,
+                    perplexity=perplexity, lr=0.125, angle=0, n_jobs=jobs,
+                )
+                assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+                np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+                checks += 1
+    return checks
 
 
 def barnes_hut_cosine_checks(reference):
@@ -1243,9 +1291,11 @@ def main():
     print(f"PASS: {nan_euclidean_checks} exact nan_euclidean distance matrices and fits, including masked cancellation")
     with pinned_neighbor_queries(reference, pinned_pairwise):
         euclidean_precision_checks = barnes_hut_euclidean_precision_checks(reference)
+        brute_euclidean_checks = barnes_hut_brute_euclidean_checks(reference)
         barnes_hut_cosine_checks(reference)
         masked_barnes_hut_checks = barnes_hut_nan_euclidean_checks(reference)
     print(f"PASS: {euclidean_precision_checks} Barnes–Hut Euclidean-family probability matrices and fits")
+    print(f"PASS: {brute_euclidean_checks} Barnes–Hut brute Euclidean probability matrices and fits with large offsets")
     print("PASS: 8 Barnes–Hut cosine probability matrices and fits")
     print(f"PASS: {masked_barnes_hut_checks} Barnes–Hut nan_euclidean probability matrices and fits")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")

@@ -859,7 +859,7 @@ def _l2_row_norms[dtype: DType](
 
 
 @fieldwise_init
-struct _ExactEuclidean[input_dtype: DType](DenseMetric):
+struct _EuclideanFromNorms[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var left_norms: List[Float64]
     var right_norms: Optional[List[Float64]]
@@ -969,7 +969,7 @@ def _exact_euclidean_distances[dtype: DType](
         left = _l2_row_norms(X, None)
     if jobs == 1:
         right = None
-    var kernel = _ExactEuclidean[dtype](left^, right^, squared)
+    var kernel = _EuclideanFromNorms[dtype](left^, right^, squared)
     # Adding the two norms in opposite orders can round differently.
     return _dense_squared_distances[symmetric=False](kernel, X, name, jobs)
 
@@ -1223,20 +1223,34 @@ def _neighbor_probabilities[dtype: DType](
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)
     var kernel = _metric("euclidean" if precomputed else name, options)
+    var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
+    var tree_euclidean = (
+        name in ["euclidean", "l2"] and X.shape[1] <= 15 and k < X.shape[0] // 2
+    )
+    var squared_euclidean = name == "sqeuclidean"
+    var use_norms = squared_euclidean or (name == "euclidean" and not tree_euclidean)
     comptime if dtype == DType.float32:
-        # sklearn's KDTree widens the input. Its brute squared-Euclidean
-        # reduction also retains Float64 distances until t-SNE squares them.
-        var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
-        var tree_euclidean = (
-            name in ["euclidean", "l2"] and X.shape[1] <= 15 and k < X.shape[0] // 2
-        )
-        if name == "sqeuclidean" or tree_euclidean:
+        # The reference keeps returned neighbor distances in Float64.
+        if use_norms or tree_euclidean:
             var wide = zeros[DType.float64](X.shape)
             for i in range(X.shape[0]):
                 for j in range(X.shape[1]):
                     wide.unsafe_set(i * X.shape[1] + j, at(X, i, j))
+            if use_norms:
+                return _metric_neighbor_probabilities(
+                    _EuclideanFromNorms[DType.float64](_l2_row_norms(wide, None), None, True),
+                    wide, False, perplexity, verbose, workers,
+                    euclidean_from_squared=not squared_euclidean, round_squared_to_float32=True,
+                )
             return _metric_neighbor_probabilities(
                 Metric[DType.float64](name), wide, False, perplexity, verbose, workers,
+            )
+    else:
+        if use_norms:
+            return _metric_neighbor_probabilities(
+                _EuclideanFromNorms[dtype](_l2_row_norms(X, None), None, True),
+                X, False, perplexity, verbose, workers,
+                euclidean_from_squared=not squared_euclidean,
             )
     if name == "cosine":
         var normalized = _cosine_rows(X)
@@ -1254,7 +1268,8 @@ def _neighbor_probabilities[dtype: DType](
 
 def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
     kernel: M, X: NDArray[M.dtype], precomputed: Bool, perplexity: Float64, verbose: Int, workers: Int,
-    *, allow_nan: Bool = False,
+    *, allow_nan: Bool = False, euclidean_from_squared: Bool = False,
+    round_squared_to_float32: Bool = False,
 ) raises -> List[_Pair]:
     var n = X.shape[0]
     var k = min(n - 1, Int(3 * perplexity + 1))
@@ -1287,7 +1302,15 @@ def _metric_neighbor_probabilities[M: DenseMetric & Deinitable](
             if offset == excluded:
                 continue
             var distance = distances.unsafe_get(offset)
-            var value = Float32(distance * distance)
+            var value: Float32
+            if euclidean_from_squared:
+                # Rank in Float64 first, then reproduce the reference conversion.
+                var root = sqrt(Float64(distance))
+                if round_squared_to_float32:
+                    root = Float64(sqrt(Float32(distance)))
+                value = Float32(root * root)
+            else:
+                value = Float32(distance * distance)
             if not isfinite(value):
                 raise Error("ValueError: TSNE requires finite squared neighbor distances")
             row.append((neighborhood.indices[offset], value))

@@ -127,7 +127,7 @@ def _codes[T: Copyable & Comparable & Deinitable](values: List[T], classes: List
 
 
 def _numeric_dtype[dtype: DType]():
-    comptime assert dtype == DType.int64 or dtype == DType.float32 or dtype == DType.float64, "labels support Int64, Float32 and Float64"
+    comptime assert dtype in (DType.bool, DType.int64, DType.float32, DType.float64), "labels support Boolean, Int64, Float32 and Float64"
 
 
 def _columns[dtype: DType](y: NDArray[dtype]) raises -> Int:
@@ -144,7 +144,7 @@ def _numeric_column[dtype: DType](y: NDArray[dtype], column: Int) raises -> List
     var values = List[Scalar[dtype]]()
     for row in range(y.shape[0]):
         var value = y[Item(row)] if y.ndim == 1 else y[Item(row, column)]
-        comptime if dtype != DType.int64:
+        comptime if dtype == DType.float32 or dtype == DType.float64:
             if not isfinite(value):
                 raise Error("ValueError: labels and groups must be finite")
         values.append(value)
@@ -191,7 +191,7 @@ def type_of_target[dtype: DType](y: NDArray[dtype]) raises -> String:
     for col in range(columns):
         var column = _numeric_column(y, col)
         for value in column:
-            comptime if dtype != DType.int64:
+            comptime if dtype == DType.float32 or dtype == DType.float64:
                 # sklearn tests integrality by round-tripping through int64.
                 var x = Float64(value)
                 if x < -9223372036854775808.0 or x >= 9223372036854775808.0 or floor(x) != x:

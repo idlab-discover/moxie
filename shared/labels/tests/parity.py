@@ -57,6 +57,8 @@ def oracle():
 def literal(x, dtype):
     if dtype == 'String':
         return json.dumps(str(x), ensure_ascii=False)
+    if dtype == 'Scalar[DType.bool]':
+        return f'{dtype}({bool(x)})'
     if dtype == 'Int64':
         return f'Int64({int(x)})'
     return f'{dtype}({float(x)!r})'
@@ -112,6 +114,11 @@ def main():
                            [2.0**63], [-2.0**63], [2.0**64]]])
         else:
             cases.append((np.array([-(2**63), 2**63-1, 2**53+1, 2**53, -(2**63)], dtype=dtype), True))
+    for a in ([], [True], [False], [True, False, True], [[True], [False]],
+              [[True, False], [True, True]], [[True, True]], [[False, False]]):
+        cases.append((np.array(a, dtype=bool), True))
+    for shape in ((0, 1), (0, 2), (1, 0)):
+        cases.append((np.empty(shape, dtype=bool), True))
     for a in [[], ['z', 'a', 'z'], ['', ' ', 'a'], ['é', 'é', '😀', 'Ω', 'a', 'é'],
               [['z'], ['a']], [['z', 'one'], ['a', 'two']], [['x', 'x']],
               ['10', '2', '1'], ['a b', 'a', 'b']]:
@@ -123,8 +130,10 @@ def main():
     count = 0
     for case, (y, classification) in enumerate(cases):
         is_string = y.dtype.kind == 'U'
-        dtype = 'String' if is_string else {'i': 'Int64', 'f': 'Float32' if y.dtype.itemsize == 4 else 'Float64'}[y.dtype.kind]
-        mdtype = {'Int64': 'DType.int64', 'Float32': 'DType.float32', 'Float64': 'DType.float64'}.get(dtype)
+        dtype = {'U': 'String', 'b': 'Scalar[DType.bool]', 'i': 'Int64',
+                 'f': 'Float32' if y.dtype.itemsize == 4 else 'Float64'}[y.dtype.kind]
+        mdtype = {'Scalar[DType.bool]': 'DType.bool', 'Int64': 'DType.int64',
+                  'Float32': 'DType.float32', 'Float64': 'DType.float64'}.get(dtype)
         rows, columns = y.shape[0], (-1 if y.ndim == 1 else y.shape[1])
         with warnings.catch_warnings():
             warnings.simplefilter('ignore')

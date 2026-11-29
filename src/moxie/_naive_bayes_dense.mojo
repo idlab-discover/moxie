@@ -104,7 +104,7 @@ def _single_output(rank: Int) raises:
 
 @fieldwise_init
 struct NumericDomain[label: DType](_NumericClassDomain):
-    """Int64, Float32 or Float64 labels in an NDArray target."""
+    """Boolean, Int64, Float32 or Float64 labels in an NDArray target."""
 
     comptime Target = NDArray[Self.label]
     comptime LabelDType = Self.label

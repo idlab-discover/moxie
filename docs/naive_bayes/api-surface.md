@@ -28,9 +28,10 @@ Supported feature dtypes are `bool`, signed/unsigned 8/16/32/64-bit integers,
 `float32` and `float64`. `fit` and `partial_fit` accept Float64 scalar weights
 (broadcast per row) as well as Float64 Lists; `score` weights remain Lists.
 
-Every classifier uses a compile-time label domain; for example, `GaussianNB()` preserves
-List[Int] targets; `GaussianNB[NumericDomain[DType.float64]]()` accepts integral
-Float64 labels, and `GaussianNB[StringDomain]()` accepts StringTarget.
+Every classifier uses a compile-time label domain. For example, `GaussianNB()` takes
+List[Int] targets, `GaussianNB[NumericDomain[DType.bool]]()` takes Boolean arrays,
+`GaussianNB[NumericDomain[DType.float64]]()` takes integral Float64 labels, and
+`GaussianNB[StringDomain]()` takes StringTarget.
 Use `GaussianNB[]` when annotating the default concrete type. Gaussian accepts an explicit
 `dtype=DType.float32` parameter for Float32 arithmetic, learned NDArrays and
 probabilities; its default remains Float64. Other classifiers retain Float64

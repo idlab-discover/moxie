@@ -146,8 +146,8 @@ save_model[Schema](model, "gaussian-nb.moxie")
 var restored = load_model[Schema]("gaussian-nb.moxie")
 ```
 
-The schema supports the built-in List, String and Int64/Float32/Float64 numeric
-label domains and both Gaussian arithmetic dtypes. Fitted archives preserve the
+The schema supports the built-in List, String and Boolean/Int64/Float32/Float64
+array label domains and both Gaussian arithmetic dtypes. Fitted archives preserve the
 learned arrays, class order, feature count and epsilon separately from current
 `priors` and `var_smoothing` settings. Loading rebuilds the internal label
 domain and owns its arrays independently, so the model can predict and resume

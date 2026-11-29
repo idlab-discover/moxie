@@ -1,11 +1,13 @@
 """Batch and incremental sample-weight routing with production OvO components."""
 
 from moxie.base import Predictor, SupervisedEstimator, clone
+from moxie.compose import ColumnTable
 from moxie.isotonic import IsotonicRegression
 from moxie.multiclass import BinaryAdapter, OneVsOneClassifier
 from moxie.naive_bayes import MultinomialNB, NumericDomain
 from moxie.svm import SVC
 from numojo import NDArray, NDArrayStrides, Item, Shape, zeros
+from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises
 
 
@@ -218,7 +220,90 @@ def check_float32_array_weights() raises:
     print_result(model, X)
 
 
+def check_feature_names[dtype: DType]() raises:
+    comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
+    comptime Model = OneVsOneClassifier[Component, dtype]
+    var data = training_data[dtype]()
+    ref X = data[0]
+    ref y = data[1]
+    var names: List[String] = ["tokens", "counts", "flags"]
+    var swapped: List[String] = ["counts", "tokens", "flags"]
+    var table = ColumnTable(X, names)
+    var reordered = ColumnTable(X, swapped)
+    var renamed = ColumnTable(X, ["tokens", "counts", "other"])
+    var model = Model(Component(alpha=0.5), n_jobs=2)
+    assert_false(Bool(model.feature_names_in_))
+    with assert_raises(contains="NotFittedError"):
+        _ = model.decision_function(table)
+
+    _ = model.estimator.set_fit_request(sample_weight=String("training"))
+    var metadata = Dict[String, List[Float64]]()
+    metadata["training"] = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+    var decisions = model.fit(table, y, metadata=metadata).decision_function(table)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.n_features_in_.value(), 3)
+    for component in model.estimators_:
+        assert_false(Bool(component.feature_names_in_))
+    var predicted = model.predict(table)
+    var array_prediction = model.predict(X)
+    var array_decisions = model.decision_function(X)
+    for row in range(X.shape[0]):
+        assert_equal(predicted.item(row), array_prediction.item(row))
+        for column in range(3):
+            assert_equal(decisions.item(row, column), array_decisions.item(row, column))
+    var truth = y.copy()
+    truth[Item(0)] = y.item(1)
+    var weights = NDArray[DType.float64](Shape(X.shape[0]))
+    for row in range(X.shape[0]):
+        weights[Item(row)] = Float64(row + 1)
+    var score = model.score(table, truth, weights.copy())
+    assert_equal(score, model.score(X, truth, weights^))
+
+    with assert_raises(contains="feature names"):
+        _ = model.predict(reordered)
+    with assert_raises(contains="feature names"):
+        _ = model.decision_function(renamed)
+    with assert_raises(contains="feature names"):
+        _ = model.score(renamed, y)
+    var invalid = X.copy()
+    invalid[Item(0, 0)] = -1
+    with assert_raises(contains="negative"):
+        _ = model.fit(ColumnTable(invalid, swapped), y)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.decision_function(table).item(0, 0), decisions.item(0, 0))
+    var fresh = clone(model)
+    assert_false(Bool(fresh.feature_names_in_))
+    for component in model.estimators_:
+        assert_equal(component.classes_.item(0), 0)
+        assert_equal(component.classes_.item(1), 1)
+
+    print(dtype, "named-weighted")
+    print(" ".join(model.feature_names_in_.value()))
+    print_nb_result(model, X)
+    print(score)
+
+    _ = model.fit(reordered, y)
+    assert_equal(model.feature_names_in_.value(), swapped)
+    with assert_raises(contains="feature names"):
+        _ = model.predict(table)
+    print(dtype, "named-refit")
+    print(" ".join(model.feature_names_in_.value()))
+    print_nb_result(model, X)
+
+    _ = model.partial_fit(X, y)
+    assert_equal(model.feature_names_in_.value(), swapped)
+    assert_equal(model.score(reordered, y), model.score(X, y))
+    _ = model.fit(X, y, metadata=metadata)
+    assert_false(Bool(model.feature_names_in_))
+    assert_equal(model.score(renamed, y), model.score(X, y))
+
+
 def main() raises:
+    var args = argv()
+    if len(args) > 1 and String(args[1]) == "feature-names":
+        check_feature_names[DType.float32]()
+        check_feature_names[DType.float64]()
+        return
     check_list_weights[DType.float32]()
     check_list_weights[DType.float64]()
     check_incremental_weights[DType.float32]()

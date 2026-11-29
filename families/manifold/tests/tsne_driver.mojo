@@ -99,6 +99,12 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
         )
     elif len(args) > 17 and args[17] != "-" and metric == "seuclidean":
         params = variance_params[input_dtype](String(args[17]))
+    elif len(args) > 17 and args[17] != "-" and metric == "mahalanobis":
+        var matrix = read_matrix[input_dtype](String(args[17]))
+        if len(args) > 19 and args[19] == "covariance":
+            params = TSNEMetricParams[input_dtype](V=matrix^)
+        else:
+            params = TSNEMetricParams[input_dtype](VI=matrix^)
     elif len(args) > 17 and args[17] != "-":
         var centered: Optional[Bool] = None
         if len(args) > 19:
@@ -200,6 +206,13 @@ def barnes_hut_objective[dtype: DType]() raises:
         elif args[5] == "seuclidean":
             n_jobs = Int(String(args[8]))
             params = variance_params[dtype](String(args[9]))
+        elif args[5] == "mahalanobis":
+            n_jobs = Int(String(args[8]))
+            var matrix = read_matrix[dtype](String(args[9]))
+            if len(args) > 10 and args[10] == "covariance":
+                params = TSNEMetricParams[dtype](V=matrix^)
+            else:
+                params = TSNEMetricParams[dtype](VI=matrix^)
         elif args[5] in ["cosine", "precomputed", "euclidean", "l2", "sqeuclidean",
                          "minkowski", "manhattan", "cityblock", "l1", "canberra", "braycurtis",
                          "chebyshev"]:

@@ -1000,6 +1000,89 @@ def barnes_hut_standardized_euclidean_layout_contract() raises:
             _ = _neighbor_probabilities(packed, "seuclidean", invalid^, 2)
 
 
+def barnes_hut_mahalanobis_layout_contract() raises:
+    comptime rows = 20
+    for width in [5, 16]:
+        var packed = zeros[DType.float32](Shape(rows, width))
+        var sample_backing = zeros[DType.float32](packed.shape)
+        var reversed_rows = sample_backing.view_with_layout(
+            packed.shape, NDArrayStrides(-width, 1), (rows - 1) * width,
+        )
+        var precision = zeros[DType.float32](Shape(width, width))
+        var precision_backing = zeros[DType.float32](precision.shape)
+        var reversed_precision = precision_backing.view_with_layout(
+            precision.shape, NDArrayStrides(-width, -1), width * width - 1,
+        )
+        for j in range(width):
+            var value = Float32(j + 1)
+            precision.unsafe_set(j * width + j, value)
+            reversed_precision.unsafe_set(-j * width - j, value)
+            for i in range(rows):
+                var coordinate = Float32((i * i + 3 * i * j + j) % 31) / 13
+                packed.unsafe_set(i * width + j, coordinate)
+                reversed_rows.unsafe_set(-i * width + j, coordinate)
+        for jobs in [1, 2]:
+            var expected = _neighbor_probabilities(
+                packed, "mahalanobis", TSNEMetricParams[DType.float32](VI=precision.copy()), 2, n_jobs=jobs,
+            )
+            var actual = _neighbor_probabilities(
+                reversed_rows, "mahalanobis",
+                TSNEMetricParams[DType.float32](VI=reversed_precision.copy()), 2, n_jobs=jobs,
+            )
+            assert_equal(len(actual), len(expected))
+            for i in range(len(expected)):
+                assert_equal(actual[i][0], expected[i][0])
+                assert_equal(actual[i][1], expected[i][1])
+                assert_equal(actual[i][2], expected[i][2])
+        var invalid = zeros[DType.float32](Shape(width))
+        with assert_raises(contains="VI must be a feature-square matrix"):
+            _ = _neighbor_probabilities(
+                packed, "mahalanobis", TSNEMetricParams[DType.float32](VI=invalid.copy()), 2,
+            )
+        if width <= 15:
+            with assert_raises(contains="V must be a feature-square matrix"):
+                _ = _neighbor_probabilities(
+                    packed, "mahalanobis", TSNEMetricParams[DType.float32](V=invalid.copy()), 2,
+                )
+            var options = TSNEMetricParams[DType.float32](V=invalid.copy(), VI=precision.copy())
+            var expected = _neighbor_probabilities(
+                packed, "mahalanobis", TSNEMetricParams[DType.float32](VI=precision^), 2,
+            )
+            var actual = _neighbor_probabilities(packed, "mahalanobis", options^, 2)
+            assert_equal(len(actual), len(expected))
+            for i in range(len(expected)):
+                assert_equal(actual[i][0], expected[i][0])
+                assert_equal(actual[i][1], expected[i][1])
+                assert_equal(actual[i][2], expected[i][2])
+        else:
+            with assert_raises(contains="metric_params do not match"):
+                _ = _neighbor_probabilities(
+                    packed, "mahalanobis", TSNEMetricParams[DType.float32](V=precision^), 2,
+                )
+
+
+def barnes_hut_mahalanobis_cutoff_contract() raises:
+    var data = zeros[DType.float32](Shape(6, 1))
+    data.unsafe_set(0, -1)
+    data.unsafe_set(1, 2.98023223876953125e-8)  # 2**-25
+    data.unsafe_set(3, -0.75)
+    data.unsafe_set(4, -0.72)
+    data.unsafe_set(5, -0.70)
+    var precision = zeros[DType.float32](Shape(1, 1))
+    precision.unsafe_set(0, 1)
+    var options = TSNEMetricParams[DType.float32](VI=precision^)
+    for jobs in [1, 2]:
+        var chose_farther = False
+        var chose_nearer = False
+        for pair in _neighbor_probabilities(data, "mahalanobis", options.copy(), 1.3, n_jobs=jobs):
+            if pair[0] == 0:
+                chose_farther = chose_farther or pair[1] == 1
+                chose_nearer = chose_nearer or pair[1] == 2
+        # Parallel Float32 distances tie here, so the lower sample index wins.
+        assert_equal(chose_farther, jobs == 2)
+        assert_equal(chose_nearer, jobs == 1)
+
+
 def barnes_hut_chebyshev_order_contract() raises:
     comptime width = 16
     var data = zeros[DType.float32](Shape(6, width))
@@ -1169,6 +1252,8 @@ def main() raises:
     barnes_hut_euclidean_precision_contract()
     barnes_hut_float32_neighbor_layout_contract()
     barnes_hut_standardized_euclidean_layout_contract()
+    barnes_hut_mahalanobis_layout_contract()
+    barnes_hut_mahalanobis_cutoff_contract()
     barnes_hut_chebyshev_order_contract()
     barnes_hut_minkowski_order_contract()
     weighted_boolean_contract[DType.float32]()

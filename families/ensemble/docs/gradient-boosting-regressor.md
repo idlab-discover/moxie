@@ -45,11 +45,41 @@ subsampling history have empty OOB vectors and `oob_score_ = None`.
 An explicit `criterion` alias and a column-shaped target record the
 reference warnings in `fit_warnings`. `verbose` reports the stage and training loss in native
 text. The current constructor supports the built-in initializer and
-`"zero"`. Custom initial estimators and a mutable object-style random
-state remain open. Sparse inputs follow
+`"zero"`. Custom initial estimators remain open. Sparse inputs follow
 the existing ensemble sparsity deferral. If a pathological weighted fit
 produces a nonfinite stage gradient, fit raises a Mojo error and preserves
 the previous model.
+
+## Random streams
+
+Both boosters accept an integer seed at construction. The validation split
+starts at that seed on every fit. Boosting stages start at the seed on fresh
+fits and retain their own stream position on warm starts. With
+`random_state=None`, holdout and stage draws use the process-wide stream.
+Use `seed_global_random_state` from `moxie._random` to reproduce that stream.
+
+To share a caller-owned stream, pass it to the array or table `fit` overload.
+This keyword overrides any constructor seed for the call and combines with
+`sample_weight` and `monitor`.
+
+```mojo
+from moxie._random import RandomState
+from moxie.ensemble import GradientBoostingRegressor
+
+var rng = RandomState(42)
+var model = GradientBoostingRegressor(warm_start=True, n_estimators=10, subsample=0.8)
+_ = model.fit(X, y, random_state=rng)
+_ = model.set_params(n_estimators=20)
+_ = model.fit(X, y, random_state=rng)
+```
+
+Mojo scopes the mutable borrow to each fit. Pass the same stream again to
+continue its sequence, including any draws made between fits. Switching between
+borrowed and constructor-configured streams requires a fresh fit. Estimator
+copies and clones carry no reference to a caller-owned stream. Failed fits
+preserve fitted model state. Draws already made from caller-owned or global
+streams remain consumed. The shared default stream holds an exclusive lease
+during the fit, so a monitor that needs randomness can use its own stream.
 
 ## Named feature tables
 
@@ -101,7 +131,8 @@ The callback runs after the entire stage and its losses are computed, before
 holdout early stopping. Returning `True` keeps the current stage and ends
 the fit. The zero-based iteration continues from the fitted stage count on
 warm starts. The callback belongs to this fit call. If it raises, the
-estimator keeps its previous fitted state, including its boosting RNG.
+estimator keeps its previous fitted state, including any owned seeded
+stream snapshot.
 
 The public `GradientBoostingMonitor` function type describes the callback
 signature. The callback receives a typed stage record and borrows the

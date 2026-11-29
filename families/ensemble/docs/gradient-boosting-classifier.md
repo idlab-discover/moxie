@@ -34,8 +34,9 @@ for binary classification or one tree per class for multiclass classification.
   order. Unfitted staged calls raise `NotFittedError`, including
   `staged_predict`, which can raise an attribute error in the reference.
   `predict_log_proba` returns natural log probabilities.
-- Optional integer seeds reproduce the reference sampling and splitter seed
-  order. A warm start retains the splitter RNG and requires the same ordered
+- The [random stream API](gradient-boosting-regressor.md#random-streams)
+  supports integer seeds, the shared default stream and caller-owned streams.
+  A warm start requires the same ordered
   classes and feature count and a nondecreasing stage count. Validation uses
   a stratified holdout when `n_iter_no_change` is set. Failed fits preserve
   the previous fitted state.
@@ -50,8 +51,7 @@ inspect a completed stage and stop training from a typed callback.
 
 Use [named feature tables](gradient-boosting-regressor.md#named-feature-tables)
 for ordered feature names in classification and regression. Part 2 still
-tracks custom initial estimators, the public mutable RNG API and the gallery
-notebook.
+tracks custom initial estimators and the gallery notebook.
 
 ## Scoped validation
 

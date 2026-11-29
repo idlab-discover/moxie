@@ -52,9 +52,19 @@ class Case:
             return iteration == self.stop
 
         callback = monitor if self.stop >= 0 else None
+        rng = None
+        seed = self.seed
+        if self.mode & 4:
+            rng = seed = np.random.RandomState(self.seed)
+        elif self.mode & 8:
+            np.random.seed(self.seed)
+            rng = np.random
+            seed = None
+        if rng is not None:
+            rng.standard_normal()  # Keep a cached Gaussian live during boosting.
         model = GradientBoostingClassifier(
             loss=self.loss, n_estimators=self.warm or self.stages,
-            learning_rate=0.25, max_depth=2, random_state=self.seed,
+            learning_rate=0.25, max_depth=2, random_state=seed,
             subsample=0.65 if self.mode & 1 else 1.0,
             n_iter_no_change=3 if self.mode & 2 else None,
             validation_fraction=0.25, tol=0.5, warm_start=bool(self.warm),
@@ -67,10 +77,12 @@ class Case:
             self.X, self.y, sample_weight=self.weight, monitor=None if self.warm else callback,
         )
         if self.warm:
+            if rng is not None:
+                rng.randint(2**31)
             model.set_params(n_estimators=self.stages).fit(
                 self.X, self.y, sample_weight=self.weight, monitor=callback,
             )
-        return model, calls
+        return model, calls, None if rng is None else rng.get_state()
 
 
 def cases():
@@ -82,6 +94,10 @@ def cases():
         y = np.digitize(signal, np.linspace(-1.5, 1.5, n_classes + 1)[1:-1])
         for mode, warm, stop in ((0, 0, 0), (1, 0, 2), (1, 2, 4), (2, 0, 99), (3, 0, 1)):
             yield Case("log_loss", X, y, weight, 8, 50, mode, warm=warm, stop=stop)
+
+        for mode in (4, 5, 6, 7, 8, 11):
+            yield Case("log_loss", X, y, weight, 8, 50, mode, stop=99)
+            yield Case("log_loss", X, y, None, 8, 50, mode, warm=2, stop=4)
 
     for seed in (4, 29, 71):
         rng = np.random.default_rng(seed)
@@ -109,7 +125,7 @@ def floats(lines, count):
 
 
 def compare(case, lines):
-    model, calls = case.reference()
+    model, calls, state = case.reference()
     for iteration, train_score, oob_score, improvement, raw, mask in calls:
         stage, train_bits, has_oob, score_bits, has_improvement, improvement_bits, size, rows = map(
             int, next(lines).split()
@@ -121,6 +137,13 @@ def compare(case, lines):
         assert_allclose(stats, [train_score, oob_score or 0.0, improvement or 0.0], rtol=1e-12, atol=1e-12)
         assert_allclose(floats(lines, size), raw.ravel(), rtol=1e-12, atol=1e-12)
         assert_array_equal(np.fromiter((int(next(lines)) for _ in range(rows)), dtype=bool), mask)
+    if state is not None:
+        _, words, position, cached, gaussian = state
+        actual_position, actual_cached, bits = map(int, next(lines).split())
+        assert (actual_position, actual_cached) == (position, cached)
+        actual_gaussian = np.int64(bits).view(np.float64)
+        assert_allclose(actual_gaussian, gaussian, rtol=2e-14, atol=2e-14)
+        assert_array_equal(np.fromiter((int(next(lines)) for _ in words), dtype=np.uint32), words)
     n, p = case.X.shape
     oob = getattr(model, "oob_scores_", np.empty(0))
     stages, n_features, max_features, trees_per_stage, n_oob = map(int, next(lines).split())
@@ -257,6 +280,7 @@ def main():
         values += n_values
         maximum = max(maximum, error)
     assert next(lines, None) is None
+    print(f"PASS {sum(bool(case.mode & 12) for case in fixtures)} shared RNG states")
     print(f"PASS {sum(case.stop >= 0 for case in fixtures)} pinned-reference monitor traces")
     print(f"PASS {len(fixtures)} cases, {matched:,}/{leaves:,} exact leaves and {values:,} floating comparisons"
           f" (maximum absolute difference {maximum:.3g})")

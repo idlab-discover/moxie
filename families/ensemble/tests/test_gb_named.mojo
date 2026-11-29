@@ -2,6 +2,7 @@ from std.memory import bitcast
 from std.sys import argv
 from std.testing import TestSuite, assert_equal, assert_false, assert_raises, assert_true
 
+from moxie._random import RandomState
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.ensemble import GradientBoostingClassifier, GradientBoostingRegressor, GradientBoostingStage
@@ -100,6 +101,36 @@ def test_named_classifier_validation_and_monitor() raises:
     _ = model.fit(matrix, y)
     assert_false(Bool(model.feature_names_in_))
     assert_equal(model.score(renamed, y), model.score(matrix, y))
+
+
+def test_named_fit_with_borrowed_random_state() raises:
+    var data = _fixture[DType.float64](44)
+    ref table = data[0]
+    ref targets = data[1]
+    ref labels = data[2]
+    ref weights = data[3]
+    var rng = RandomState(7)
+    var regressor = GradientBoostingRegressor(n_estimators=2, subsample=0.75, warm_start=True)
+    _ = regressor.fit(table, targets, sample_weight=weights, random_state=rng)
+    var names: List[String] = ["count", "signal"]
+    assert_equal(regressor.feature_names_in_.value(), names)
+    assert_false(Bool(clone(regressor).feature_names_in_))
+    _ = regressor.set_params(n_estimators=3)
+    with assert_raises(contains="borrowed random_state"):
+        _ = regressor.fit(table, targets)
+    var position = rng.state_position()
+    with assert_raises(contains="monitor failed"):
+        _ = regressor.fit(table, targets, random_state=rng, monitor=_fail)
+    assert_true(rng.state_position() != position)
+    assert_equal(regressor.n_estimators_, 2)
+    assert_equal(regressor.feature_names_in_.value(), names)
+
+    var classifier = GradientBoostingClassifier(n_estimators=5, subsample=0.75)
+    _ = classifier.fit(table, labels, random_state=rng)
+    assert_equal(classifier.feature_names_in_.value(), names)
+    _ = classifier.fit(table, labels, sample_weight=weights, random_state=rng, monitor=_stop)
+    assert_equal(classifier.n_estimators_, 3)
+    assert_equal(classifier.feature_names_in_.value(), names)
 
 
 def _emit(values: Values):

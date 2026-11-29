@@ -1,6 +1,7 @@
 from std.memory import bitcast
 from std.sys import argv
 
+from moxie._random import RandomState, check_random_state, seed_global_random_state
 from moxie.ensemble import GradientBoostingClassifier, GradientBoostingStage
 from numojo import NDArray, Shape
 
@@ -12,6 +13,12 @@ comptime Values = NDArray[DType.float64]
 def _emit(values: Values):
     for i in range(values.size):
         print(bitcast[DType.int64](values.unsafe_get(i)))
+
+
+def _emit_rng(rng: RandomState) raises:
+    print(rng.state_position(), Int(rng.has_gauss()), bitcast[DType.int64](rng.cached_gauss()))
+    for index in range(624):
+        print(rng.state_word(index))
 
 
 def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
@@ -43,7 +50,7 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         n_estimators=warm if warm > 0 else stages,
         learning_rate=0.25,
         max_depth=2,
-        random_state=seed,
+        random_state=None if mode & 8 else Optional[Int](seed),
         subsample=0.65 if mode & 1 else 1.0,
         n_iter_no_change=Optional[Int](3) if mode & 2 else None,
         validation_fraction=0.25,
@@ -70,16 +77,36 @@ def _run_case[origin: ImmOrigin](fields: List[StringSpan[origin]]) raises:
         return stage.iteration == stop
 
     _ = model.set_params(params)
-    if stop >= 0 and not warm:
-        _ = model.fit(X, y, weights.copy(), monitor=monitor)
+    if mode & 4:
+        var rng = RandomState(seed)
+        _ = rng.standard_normal()
+        if warm:
+            _ = model.fit(X, y, weights.copy(), random_state=rng)
+            _ = rng.randint(2147483648)
+            _ = model.set_params(n_estimators=stages)
+        _ = model.fit(X, y, weights.copy(), random_state=rng, monitor=monitor)
+        _emit_rng(rng)
     else:
-        _ = model.fit(X, y, weights.copy())
-    if warm:
-        _ = model.set_params(n_estimators=stages)
-        if stop >= 0:
+        if mode & 8:
+            seed_global_random_state(seed)
+            with check_random_state() as rng:
+                _ = rng[].standard_normal()
+        if stop >= 0 and not warm:
             _ = model.fit(X, y, weights.copy(), monitor=monitor)
         else:
             _ = model.fit(X, y, weights.copy())
+        if warm:
+            if mode & 8:
+                with check_random_state() as rng:
+                    _ = rng[].randint(2147483648)
+            _ = model.set_params(n_estimators=stages)
+            if stop >= 0:
+                _ = model.fit(X, y, weights.copy(), monitor=monitor)
+            else:
+                _ = model.fit(X, y, weights.copy())
+        if mode & 8:
+            with check_random_state() as rng:
+                _emit_rng(rng[])
 
     print(
         model.n_estimators_,

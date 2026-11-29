@@ -265,3 +265,25 @@ def check_supervised_training_metadata[dtype: DType]() raises:
     result.add("empty_weights", named.fit(table, y, metadata={}, copy_metadata=flags).predict(table))
     assert_equal(X.item(1), Scalar[dtype](0))
     result.emit()
+
+    var target = Optional[Dense](y^)
+    var projection = ResultLine("supervised_training_projection_" + String(dtype))
+    projection.add(
+        "positional", positional.fit_transform(X, target, metadata=metadata, copy_metadata=flags),
+    )
+    fitted_branch = positional.estimator.transformer.named_transformers_[type_of(branch)]("left")
+    projection.add("branch_mean", fitted_branch.estimator.mean_.value())
+    flags["train_copy"] = True
+    projection.add("named", named.fit_transform(table, target, metadata=metadata, copy_metadata=flags))
+    flags["train_copy"] = False
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = named.fit_transform(table, target, metadata=invalid, copy_metadata=flags)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = named.fit_transform(table, target, metadata=metadata, copy_metadata={"unexpected": True})
+    with assert_raises(contains="requires y"):
+        _ = named.fit_transform(table, metadata=metadata, copy_metadata=flags)
+    projection.add("after_invalid_refits", named.predict(table))
+    projection.add("empty_copy", named.fit_transform(table, target, metadata=metadata, copy_metadata={}))
+    projection.add("empty_weights", named.fit_transform(table, target, metadata={}, copy_metadata=flags))
+    assert_equal(X.item(1), Scalar[dtype](0))
+    projection.emit()

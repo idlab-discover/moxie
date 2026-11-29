@@ -440,11 +440,30 @@ def check_supervised_training_metadata():
                 "empty_copy": inner.fit(named, y, **metadata).predict(named),
                 "empty_weights": inner.fit(named, y, train_copy=False).predict(named),
             }
-        actual = outputs[f"supervised_training_metadata_{np.dtype(dtype).name}"]
-        assert actual.keys() == expected.keys()
-        for key, value in expected.items():
-            np.testing.assert_array_equal(actual[key], value)
-        print(f"supervised_training_metadata {np.dtype(dtype).name}: {len(actual)} outputs match exactly")
+            positional = outer.fit_transform(X, y, **metadata, train_copy=False)
+            branch_mean = columns.named_transformers_["left"][-1].mean_.copy()
+            named_output = inner.fit_transform(named, y, **metadata, train_copy=True)
+            with np.testing.assert_raises(TypeError):
+                inner.fit_transform(named, y, **metadata, train_copy=False, unexpected=weights)
+            with np.testing.assert_raises(TypeError):
+                inner.fit_transform(named, y, **metadata, unexpected=True)
+            expected_projection = {
+                "positional": positional,
+                "branch_mean": branch_mean,
+                "named": named_output,
+                "after_invalid_refits": inner.predict(named),
+                "empty_copy": inner.fit_transform(named, y, **metadata),
+                "empty_weights": inner.fit_transform(named, y, train_copy=False),
+            }
+        for case, values in (
+            ("supervised_training_metadata", expected),
+            ("supervised_training_projection", expected_projection),
+        ):
+            actual = outputs[f"{case}_{np.dtype(dtype).name}"]
+            assert actual.keys() == values.keys()
+            for key, value in values.items():
+                np.testing.assert_array_equal(actual[key], value, err_msg=key)
+            print(f"{case} {np.dtype(dtype).name}: {len(actual)} outputs match exactly")
 
 
 def check_mixed_boolean_columns():

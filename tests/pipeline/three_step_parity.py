@@ -1,10 +1,11 @@
-"""Compare three-argument supervised and unsupervised pipelines to pinned scikit-learn."""
+"""Compare three-step pipeline composition and PCR search to pinned scikit-learn."""
+import ast
 from pathlib import Path
 import sys
 from unittest.mock import patch
 
 import numpy as np
-from sklearn.utils import _array_api
+from sklearn.utils import _array_api, _metadata_requests, metadata_routing
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -17,6 +18,10 @@ io.verify_reference((
     "sklearn/utils/_array_api.py",
     "sklearn/decomposition/_base.py",
     "sklearn/decomposition/_pca.py",
+    "sklearn/model_selection/_search.py",
+    "sklearn/model_selection/_split.py",
+    "sklearn/model_selection/_validation.py",
+    "sklearn/utils/_metadata_requests.py",
 ))
 pipeline = io.load_pinned("sklearn/pipeline.py")
 scalers = io.load_pinned("sklearn/preprocessing/_data.py")
@@ -31,6 +36,30 @@ io.pinned_code(pipeline.Pipeline.__getitem__, "sklearn/pipeline.py")
 io.pinned_code(scalers.StandardScaler.fit, "sklearn/preprocessing/_data.py")
 io.pinned_code(pca.PCA.fit_transform, "sklearn/decomposition/_pca.py")
 io.pinned_code(linear.LinearRegression.fit, "sklearn/linear_model/_base.py")
+
+# Supply the pinned routing helper to the NumPy-only support wheel.
+routing_source = io.REFERENCE / "sklearn/utils/_metadata_requests.py"
+routing_function = next(
+    node for node in ast.parse(routing_source.read_text()).body
+    if isinstance(node, ast.FunctionDef) and node.name == "_manual_routing"
+)
+routing = vars(_metadata_requests).copy()
+exec(compile(ast.Module(body=[routing_function], type_ignores=[]), str(routing_source), "exec"), routing)
+with (
+    patch.multiple(metadata_routing, create=True, _manual_routing=routing["_manual_routing"]),
+    patch.multiple(_array_api, create=True, array_device=lambda x: None,
+                   move_to=lambda x, **kwargs: np.asarray(x)),
+):
+    validation = io.load_pinned("sklearn/model_selection/_validation.py")
+    split = io.load_pinned("sklearn/model_selection/_split.py")
+    with patch.dict(sys.modules, {
+        "sklearn.model_selection._split": split,
+        "sklearn.model_selection._validation": validation,
+    }):
+        search = io.load_pinned("sklearn/model_selection/_search.py")
+validation.check_cv = split.check_cv
+io.pinned_code(validation.cross_val_score, "sklearn/model_selection/_validation.py")
+io.pinned_code(search.GridSearchCV.fit, "sklearn/model_selection/_search.py")
 
 binary = (
     Path(sys.argv[1]).resolve() if len(sys.argv) > 1
@@ -88,12 +117,26 @@ for case, arrays in cases.items():
     assert prediction.dtype == X.dtype
     # PCA and least squares use different factorization kernels.
     tol = 3e-4 if X.dtype == np.float32 else 2e-8
+    rank_key = "pca__n_components"
+    cv_scores = validation.cross_val_score(reference, X, y, error_score="raise")
+    grid = search.GridSearchCV(reference, {rank_key: [3, 1, 2]}, error_score="raise").fit(X, y)
+    grid_results = grid.cv_results_
+    for i, params in enumerate(grid_results["params"]):
+        assert actual[case][f"pcr_candidate_{i}"] == params[rank_key]
+    np.testing.assert_array_equal(actual[case]["pcr_grid_ranks"][:, 0], grid_results["rank_test_score"])
+    assert actual[case]["pcr_grid_best_index"] == grid.best_index_
+    assert actual[case]["pcr_grid_best_rank"] == grid.best_params_[rank_key]
     for key, expected in {
         "predict": prediction, "refit_predict": fresh.predict(query), "score": reference.score(X, y),
         "pcr_prefix": reference[:-1].transform(query),
         "pcr_tail": reference[1:].predict(reference[:1].transform(query)),
         "pcr_last": reference[-1:].predict(reference[:-1].transform(query)),
         "pcr_full": reference[:].predict(query),
+        "pcr_cv": cv_scores,
+        "pcr_grid_folds": np.column_stack([grid_results[f"split{i}_test_score"] for i in range(5)]),
+        "pcr_grid_means": grid_results["mean_test_score"][:, None],
+        "pcr_grid_predict": grid.predict(query),
+        "pcr_grid_refit_score": grid.score(X, y),
         "reducer_training": training,
         "reducer_transform": projected,
         "reducer_inverse": reducer.inverse_transform(projected),
@@ -105,4 +148,4 @@ for case, arrays in cases.items():
     }.items():
         io.close(actual[case][key], expected, tol, tol, f"{case} {key}")
 
-print(f"PASS: three-step PCR and transformer pipelines and slices in both dtypes against sklearn {io.REVISION}")
+print(f"PASS: three-step pipelines, slices, PCR CV and PCR grid search in both dtypes against sklearn {io.REVISION}")

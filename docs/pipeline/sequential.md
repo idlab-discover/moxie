@@ -603,10 +603,15 @@ raise `KeyError` and a mismatched estimator type raises `TypeError`. If direct
 field edits introduce a duplicate name, both methods resolve the last matching
 step in execution order.
 
-The [PCR parity test](../../tests/pipeline/three_step_parity.py) compares held-out
-predictions, training scores, a clone refitted with one component, slice
-outputs, leaf names and input feature counts against pinned scikit-learn in
-Float32 and Float64.
+For PCR cross-validation, use `DenseSupervisedAdapter` with the pipeline type
+and its dense target dtype. To search over component counts, give the adapter
+a typed parameter function that maps `pca__n_components` to the `pca` step
+using the record update above. The
+[PCR search example](../../tests/pipeline/three_step_parity_driver.mojo) passes
+that adapter to both `cross_val_score` and `GridSearchCV`. Its
+[parity test](../../tests/pipeline/three_step_parity.py) checks fold scores,
+candidate ranks, the selected component count and held-out predictions from the
+refitted pipeline against pinned scikit-learn in Float32 and Float64.
 
 The three-argument factory also accepts two optional-target transformers and
 an unsupervised final estimator. For example,

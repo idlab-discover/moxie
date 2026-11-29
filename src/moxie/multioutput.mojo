@@ -12,7 +12,7 @@ from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, Probabili
 from moxie._labels import encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
-from moxie.metadata_routing import FitScoreMetadataRequestProvider
+from moxie.metadata_routing import FitScoreMetadataRequestProvider, PartialFitMetadataRequestProvider
 from moxie._multioutput_contracts import MultiOutputClassifierAPI, MultiOutputRegressorAPI, MultiOutputProbability
 from moxie._multioutput import (
     validate_targets, clone_outputs, target_column, stack_predictions,
@@ -1038,6 +1038,23 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         self.n_features_in_ = X.shape[1]
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, metadata: Dict[String, Self.PartialFitWeight],
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider,
+    ):
+        """Route one requested weight vector to every incremental component."""
+        if len(metadata) == 0:
+            return self.partial_fit(X, y, classes)
+        if len(metadata) != 1:
+            raise Error("TypeError: MultiOutputClassifier.partial_fit got unexpected metadata keys")
+        var weights = self.estimator.get_partial_fit_request().route(metadata)
+        if weights:
+            return self.partial_fit(X, y, classes, sample_weight=weights.value())
+        raise Error("TypeError: MultiOutputClassifier.partial_fit got unexpected metadata keys")
+
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
         ref[x_origin] X: ColumnTable[Self.dtype],
         ref[y_origin] y: Self.Target, classes: Optional[Self.Classes] = None,
@@ -1061,6 +1078,21 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         var first_fit = not self.__sklearn_is_fitted__()
         var names = X.schema().names.copy() if first_fit else List[String]()
         _ = self.partial_fit(X._numeric_input(), y, classes, sample_weight=sample_weight)
+        if first_fit:
+            self.feature_names_in_ = names^
+        return self
+
+    def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, metadata: Dict[String, Self.PartialFitWeight],
+    ) raises -> ref[self] Self where conforms_to(
+        Self.E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider,
+    ):
+        _check_column_names(X, self.feature_names_in_)
+        var first_fit = not self.__sklearn_is_fitted__()
+        var names = X.schema().names.copy() if first_fit else List[String]()
+        _ = self.partial_fit(X._numeric_input(), y, classes, metadata=metadata)
         if first_fit:
             self.feature_names_in_ = names^
         return self

@@ -382,6 +382,18 @@ def classifier_components(module, np, *, named=False):
         assert weighted.feature_names_in_.tolist() == ['time']
     weighted.partial_fit(weighted_X[6:], integer_targets[6:], sample_weight=[3, 0, 2, 2, 1, 1])
     weighted_probabilities = weighted.predict_proba(weighted_X)
+    with config_context(enable_metadata_routing=True):
+        routed_update = module.MultiOutputClassifier(
+            GaussianNB().set_partial_fit_request(sample_weight=True), n_jobs=2,
+        )
+        routed_update.partial_fit(
+            weighted_X[:6], integer_targets[:6], classes=list_bayes.classes_, sample_weight=weights[:6],
+        )
+        if named:
+            assert routed_update.feature_names_in_.tolist() == ['time']
+        routed_update.estimator.set_partial_fit_request(sample_weight='batch_weights')
+        routed_update.partial_fit(weighted_X[6:], integer_targets[6:], batch_weights=[3, 0, 2, -1, 2, 2])
+    routed_update_probabilities = routed_update.predict_proba(weighted_X)
     list_chain = module.ClassifierChain(GaussianNB(), chain_method='predict_proba', cv=3).fit(
         X, binary.astype(np.int64)
     )
@@ -420,6 +432,9 @@ def classifier_components(module, np, *, named=False):
         'ComponentsGaussianNBWeightedIncrementalLabels': weighted.predict(weighted_X).ravel().tolist(),
         'ComponentsGaussianNBWeightedIncrementalFirstProba': weighted_probabilities[0].ravel().tolist(),
         'ComponentsGaussianNBWeightedIncrementalSecondProba': weighted_probabilities[1].ravel().tolist(),
+        'ComponentsGaussianNBRoutedIncrementalLabels': routed_update.predict(weighted_X).ravel().tolist(),
+        'ComponentsGaussianNBRoutedIncrementalFirstProba': routed_update_probabilities[0].ravel().tolist(),
+        'ComponentsGaussianNBRoutedIncrementalSecondProba': routed_update_probabilities[1].ravel().tolist(),
         'ComponentsGaussianNBListChainCVLabels': list_chain.predict(X).ravel().tolist(),
         'ComponentsGaussianNBListChainCVProba': list_chain.predict_proba(X).ravel().tolist(),
         'ComponentsLDAListLabels': lda.predict(X).ravel().tolist(),

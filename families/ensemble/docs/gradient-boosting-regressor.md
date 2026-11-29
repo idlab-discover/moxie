@@ -183,6 +183,10 @@ training split and its order.
 
 ## Scoped validation
 
+The [diabetes gallery notebook](../../../notebooks/ensemble/plot_gradient_boosting_regression.ipynb)
+compares test predictions, the 500-stage MSE curves, and both impurity and
+held-out permutation importances against the pinned reference.
+
 Run `python families/ensemble/tools/check.py gb-regressor` from the root
 with the locked toolchain on `PATH` and its `share/max` as `MODULAR_HOME`.
 The check compiles the public estimator and the directly affected pipeline

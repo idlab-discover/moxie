@@ -443,11 +443,15 @@ var y: List[Optional[String]] = [String("z"), String("z"), String("-1"), String(
 _ = model.fit(X, y)
 ```
 
-For a classifier that implements `ClassifierMixin` and `ProbabilityPredictor`
-and exposes its classes directly, pass a non-capturing class reader. The reader
+For a classifier that implements `SupervisedEstimator` and
+`ProbabilityPredictor`, you can pass a non-capturing class reader. The reader
 returns an owned value in the classifier's target representation and preserves
 the fitted probability column order. Self-training retains the reader when it
-clones the base.
+clones the base. The adapter exposes `score` when the base implements
+`SupervisedScorer`. An adapter for a base without scoring can still end a
+pipeline and support `predict` and `predict_proba`. Use
+`NumericClassifierAdapter` to select `Int` labels in these pipelines with
+the locked Mojo compiler.
 
 ```mojo
 from moxie.naive_bayes import BernoulliNB
@@ -527,6 +531,12 @@ tolerance below. This fixture uses LogisticRegression as its base. The gallery's
 SGD composition still depends on the linear-model owner's native SGDClassifier.
 
 ## Numerical agreement
+
+`python families/semi_supervised/tools/parity.py --unscored-classifier`
+checks a self-training pipeline with a base exposing fit, prediction and
+probabilities. It compares ordered classes, predictions, iteration state and
+refits against pinned sklearn. Probabilities agree within 2e-9 absolute,
+allowing for rounding in the scaler and the graph affinity calculation.
 
 `python families/semi_supervised/tools/parity.py --integral-labels` checks
 multiclass logistic self-training pipelines with Int, Int32, Int64, and UInt64

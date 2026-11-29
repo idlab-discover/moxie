@@ -377,11 +377,13 @@ kwargs, interactive windows and other image formats are not supported.
 ## Fit metadata
 
 Pass `metadata=Dict[String, NDArray[DType.float64]]` to `fit` to enable typed
-sample-weight routing for that call. The `sample_weight` key weights the
-calibrator. The base classifier's fit request controls whether the same
-vector, a named alias, or no weights reach its fit. Each fold receives the
-corresponding rows of each vector, and a pooled classifier's final refit
-receives its full vector.
+sample-weight routing for that call. The overload is available on
+`CalibratedClassifierCV`, `CalibratedNumericClassifierCV`, and
+`CalibratedStringClassifierCV` for Float32 and Float64 feature arrays. The
+`sample_weight` key weights the calibrator. The base classifier's fit request
+controls whether the same vector, a named alias, or no weights reach its fit.
+Each fold receives the corresponding rows of each vector, and a pooled
+classifier's final refit receives its full vector.
 
 ```mojo
 var base = GaussianNB()

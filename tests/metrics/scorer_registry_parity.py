@@ -14,6 +14,8 @@ from sklearn.model_selection import KFold, cross_validate
 
 from parity import REVISION, compare, native_output, verify_oracle
 
+PROBABILITY_NAMES = {"neg_log_loss", "d2_log_loss_score"}
+
 
 class FixedPrediction(ClassifierMixin, BaseEstimator):
     def __init__(self, prediction):
@@ -21,6 +23,15 @@ class FixedPrediction(ClassifierMixin, BaseEstimator):
         self.classes_ = np.unique(prediction)
 
     def predict(self, X):
+        return self.prediction
+
+
+class FixedProbabilities(ClassifierMixin, BaseEstimator):
+    def __init__(self, prediction, classes):
+        self.prediction = prediction
+        self.classes_ = np.asarray(classes)
+
+    def predict_proba(self, X):
         return self.prediction
 
 
@@ -33,6 +44,10 @@ def named_scores(names):
     expected = {"default_accuracy": [get_scorer("accuracy")(binary, None, truth)]}
     for name in names:
         scorer = get_scorer(name)
+        if name in PROBABILITY_NAMES:
+            with np.testing.assert_raises(AttributeError):
+                scorer(binary, None, truth)
+            continue
         if name.endswith("_samples"):
             with np.testing.assert_raises(ValueError):
                 scorer(binary, None, truth)
@@ -55,6 +70,41 @@ def named_scores(names):
     return expected
 
 
+def probability_scores():
+    binary = FixedProbabilities(
+        np.array([[0.875, 0.125], [0.25, 0.75], [0.1875, 0.8125], [0.625, 0.375]],
+                 dtype=np.float32),
+        ["ant", "zebra"],
+    )
+    multiclass = FixedProbabilities(
+        np.array([[0.75, 0.125, 0.125], [0.25, 0.25, 0.5],
+                  [0.125, 0.125, 0.75], [0.25, 0.5, 0.25]]),
+        [-4, 7, 13],
+    )
+    multilabel = FixedProbabilities(
+        np.array([[0.8, 0.2], [0.7, 0.3], [0.4, 0.6], [0.2, 0.8]]),
+        [[0, 1], [0, 1]],
+    )
+    expected = {}
+    for name in PROBABILITY_NAMES:
+        scorer = get_scorer(name)
+        expected[f"probability_binary_{name}"] = [
+            scorer(binary, None, ["ant", "ant", "zebra", "zebra"],
+                   sample_weight=np.arange(4, 0, -1, dtype=np.float32))
+        ]
+        expected[f"probability_multiclass_{name}"] = [
+            scorer(multiclass, None, [-4, 7, 13, 7])
+        ]
+        expected[f"probability_multilabel_{name}"] = [
+            scorer(multilabel, None, [[1, 0], [0, 1], [1, 1], [0, 1]])
+        ]
+        with np.testing.assert_raises(ValueError):
+            scorer(binary, None, ["ant"] * 4)
+        with np.testing.assert_raises(ValueError):
+            scorer(FixedProbabilities(np.ones((4, 1)), ["ant"]), None, ["ant"] * 4)
+    return expected
+
+
 def cv_scores():
     X = np.array([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5])[:, None]
     y = np.array([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1])
@@ -62,7 +112,7 @@ def cv_scores():
         name: get_scorer(name)
         for name in (
             "accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted",
-            "matthews_corrcoef",
+            "matthews_corrcoef", "neg_log_loss", "d2_log_loss_score",
         )
     }
     with config_context(enable_metadata_routing=True):
@@ -114,24 +164,35 @@ def main():
     parser.add_argument("registry", type=Path)
     parser.add_argument("aliases", type=Path)
     args = parser.parse_args()
-    verify_oracle(scoring=True)
+    verify_oracle(scoring=True, log_loss=True)
 
     expected_names = [
         name for name in get_scorer_names()
         if name in {"accuracy", "balanced_accuracy", "matthews_corrcoef"}
+        or name in PROBABILITY_NAMES
         or name.split("_")[0] in {"f1", "jaccard", "precision", "recall"}
     ]
     actual = native_output(args.registry, expected_warnings=[])
     actual_names = [key.removeprefix("name_") for key in actual if key.startswith("name_")]
     np.testing.assert_equal(actual_names, expected_names)
     scores = {key: value for key, value in actual.items() if not key.startswith("name_")}
-    expected = named_scores(expected_names)
+    expected = named_scores(expected_names) | probability_scores()
     cv = cv_scores()
-    compare(scores, expected | cv)
+    probability_keys = {
+        f"{prefix}_{name}"
+        for prefix in ("probability_binary", "cv")
+        for name in PROBABILITY_NAMES
+    }
+    values = expected | cv
+    for key in probability_keys:
+        # Float32 logarithm rounding and independently fitted logistic models.
+        tolerance = 2e-7 if key.startswith("probability_binary") else 1e-9
+        np.testing.assert_allclose(scores.pop(key), values.pop(key), atol=tolerance, rtol=0)
+    compare(scores, values)
     aliases = check_existing_aliases(args.aliases)
     print(
         f"Matched {len(expected_names)} registry names, {len(expected)} direct scores, "
-        f"{sum(map(len, cv.values()))} weighted CV scores, 11 shared error cases, "
+        f"{sum(map(len, cv.values()))} weighted CV scores, 17 shared error cases, "
         f"and {aliases} existing alias scores against sklearn {REVISION}. "
         "Native unfitted and alias validation assertions also passed."
     )

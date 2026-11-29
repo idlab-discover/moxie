@@ -691,6 +691,47 @@ struct NuSVC[Label: Copyable & Comparable & Deinitable = Float64](
         _ = self.fit(_kernel_float64(X), y, sample_weight)
         return self
 
+    def fit_with_kernel[
+        Provider: KernelProvider, dtype: DType, target_dtype: DType,
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: nm.NDArray[dtype],
+        ref[y_origin] y: nm.NDArray[target_dtype], provider: Provider,
+        sample_weight: Optional[Dense] = None,
+    ) raises -> ref[self] Self:
+        comptime assert Self.Label == Float64, "Numeric arrays require Float64 labels"
+        if X.ndim != 2:
+            raise Error("ValueError: expected dense rank-2 input")
+        var labels = _classifier_array_labels(y, X.shape[0])
+        comptime if dtype == DType.float64:
+            return self.fit_with_kernel(
+                rebind[Dense](X), rebind[Self.Target](labels), provider, sample_weight,
+            )
+        else:
+            comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
+            return self.fit_with_kernel(
+                _kernel_float64(X), rebind[Self.Target](labels), provider, sample_weight,
+            )
+
+    def score[Provider: KernelProvider, dtype: DType, target_dtype: DType](
+        self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
+        provider: Provider, sample_weight: Optional[Dense] = None,
+    ) raises -> Float64:
+        comptime assert Self.Label == Float64, "Numeric arrays require Float64 labels"
+        check_is_fitted(self)
+        if X.ndim != 2:
+            raise Error("ValueError: expected dense rank-2 input")
+        var labels = _classifier_array_labels(y, X.shape[0])
+        comptime if dtype == DType.float64:
+            return self.score(
+                rebind[Dense](X), rebind[Self.Target](labels), provider, sample_weight,
+            )
+        else:
+            comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
+            return self.score(
+                _kernel_float64(X), rebind[Self.Target](labels), provider, sample_weight,
+            )
+
     def fit_with_kernel[Provider: KernelProvider, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32], ref[y_origin] y: Self.Target, provider: Provider, sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
         _ = self.fit_with_kernel(_kernel_float64(X), y, provider, sample_weight)
         return self
@@ -1193,6 +1234,38 @@ struct NuSVR(
         ref[y_origin] y: nm.NDArray[dtype], sample_weight: Optional[Dense] = None,
     ) raises -> ref[self] Self:
         return self.fit(_kernel_float64(X), y, sample_weight)
+
+    def fit_with_kernel[
+        Provider: KernelProvider, dtype: DType, target_dtype: DType,
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: nm.NDArray[dtype],
+        ref[y_origin] y: nm.NDArray[target_dtype], provider: Provider,
+        sample_weight: Optional[Dense] = None,
+    ) raises -> ref[self] Self where target_dtype != DType.float64:
+        comptime if dtype == DType.float64:
+            return self.fit_with_kernel(
+                rebind[Dense](X), _kernel_float64(y), provider, sample_weight,
+            )
+        else:
+            comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
+            return self.fit_with_kernel(
+                _kernel_float64(X), _kernel_float64(y), provider, sample_weight,
+            )
+
+    def score[Provider: KernelProvider, dtype: DType, target_dtype: DType](
+        self, X: nm.NDArray[dtype], y: nm.NDArray[target_dtype],
+        provider: Provider, sample_weight: Optional[Dense] = None,
+    ) raises -> Float64 where target_dtype != DType.float64:
+        comptime if dtype == DType.float64:
+            return self.score(
+                rebind[Dense](X), _kernel_float64(y), provider, sample_weight,
+            )
+        else:
+            comptime assert dtype == DType.float32, "SVM requires Float32 or Float64 features"
+            return self.score(
+                _kernel_float64(X), _kernel_float64(y), provider, sample_weight,
+            )
 
     def fit_with_kernel[Provider: KernelProvider, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: nm.NDArray[DType.float32], ref[y_origin] y: Self.Target, provider: Provider, sample_weight: Optional[Dense] = None) raises -> ref[self] Self:
         _ = self.fit_with_kernel(_kernel_float64(X), y, provider, sample_weight)

@@ -11,7 +11,8 @@ weighted accuracy, typed score-weight requests, configuration cloning, repeated
 fits, and strided inputs.
 Self-training supports strict threshold and k-best selection, finite/zero/None
 iteration limits, final supervised refitting, owned transduction state, and
-capability-specific delegation. GaussianNB, LogisticRegression,
+capability-specific delegation, and typed score-weight routing through compatible
+classifier adapters. GaussianNB, LogisticRegression,
 CalibratedClassifierCV, and SVC are consumed from their owners in Moxie.
 
 Deferred branches are sparse feature/target arrays, sparse callable affinities,

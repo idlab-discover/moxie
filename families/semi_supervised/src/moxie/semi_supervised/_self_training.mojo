@@ -12,11 +12,23 @@ from moxie.base import (
     SupervisedEstimator,
     SupervisedScorer,
 )
+from moxie.metadata_routing import (
+    FitScoreMetadataRequest, FitScoreMetadataRequestProvider, SampleWeightRequest,
+)
 from moxie.warnings import FitWarning
 from moxie.compose._table import ColumnTable
 from ._label_propagation import GraphClassifier
 from ._affinity import RBFAffinity
-from ._contracts import DenseAffinity, ProbabilisticEstimatorAdapter, ScoringEstimatorAdapter, ClassEncoding, integer_targets, validate_features, validate_probability_shape
+from ._contracts import (
+    ClassEncoding,
+    DenseAffinity,
+    ProbabilisticEstimatorAdapter,
+    ScoreWeightEstimatorAdapter,
+    ScoringEstimatorAdapter,
+    integer_targets,
+    validate_features,
+    validate_probability_shape,
+)
 
 trait PredictingEstimatorAdapter(ProbabilisticEstimatorAdapter):
     def predict(self, X: Self.Input) raises -> List[Self.Label]:
@@ -87,6 +99,7 @@ struct SelfTrainingClassifier[
     Copyable, Movable, SupervisedEstimator,
     Predictor where conforms_to(E, PredictingEstimatorAdapter),
     SupervisedScorer where conforms_to(E, ScoringEstimatorAdapter),
+    FitScoreMetadataRequestProvider where conforms_to(E, ScoreWeightEstimatorAdapter),
     ClassifierMixin where conforms_to(E, PredictingEstimatorAdapter & ScoringEstimatorAdapter),
     ProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter),
     LogProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter & LogProbabilityEstimatorAdapter),
@@ -344,28 +357,68 @@ struct SelfTrainingClassifier[
         self._check(X)
         return self.estimator_.value().predict(X)
 
-    def _score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
-        self._check(X)
-        return self.estimator_.value().score(X, y)
+    def get_metadata_routing(self) -> FitScoreMetadataRequest where conforms_to(
+        Self.E, ScoreWeightEstimatorAdapter
+    ):
+        var request = (
+            self.estimator.value().score_weight_request()
+            if self.estimator else SampleWeightRequest()
+        )
+        return FitScoreMetadataRequest(fit=SampleWeightRequest(), score=request^)
+
+    def _score(
+        self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self._DenseInput],
+    ) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
+        ref fitted = self.estimator_.value()
+        comptime if conforms_to(Self.E, ScoreWeightEstimatorAdapter):
+            return fitted.score_with_weights(
+                X, y, rebind[Optional[Self.Input]](sample_weight)
+            )
+        else:
+            if sample_weight:
+                raise Error("ValueError: self-training score does not route sample_weight")
+            return fitted.score(X, y)
 
     def score(
         self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,
     ) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
+        return self._score_target(
+            X, y, rebind[Optional[Self._DenseInput]](sample_weight)
+        )
+
+    def _score_target(
+        self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self._DenseInput],
+    ) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
         self._check(X)
-        if sample_weight:
-            raise Error("ValueError: self-training score does not route sample_weight")
         comptime if Self.Label == Int:
-            return self.estimator_.value().score(X, rebind[List[Self.Label]](y))
+            return self._score(X, rebind[List[Self.Label]](y), sample_weight)
         else:
             var labels = List[Self.Label](capacity=len(y))
             for label in rebind[List[Optional[Self.Label]]](y):
                 if not label:
                     raise Error("ValueError: self-training score requires a label for every row")
                 labels.append(label.value().copy())
-            return self.estimator_.value().score(X, labels)
+            return self._score(X, labels, sample_weight)
 
-    def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64 where Self.Label != Int and conforms_to(Self.E, ScoringEstimatorAdapter):
-        return self._score(X, y)
+    def score(
+        self, X: Self.Input, y: Self.Target, *, metadata: Dict[String, Self.SampleWeight],
+    ) raises -> Float64 where conforms_to(Self.E, ScoreWeightEstimatorAdapter):
+        if len(metadata) == 0:
+            return self._score_target(X, y, None)
+        self._require_fitted()
+        if len(metadata) == 1:
+            var weights = self.get_metadata_routing().score.route(
+                rebind[Dict[String, Self._DenseInput]](metadata)
+            )
+            if weights:
+                return self._score_target(X, y, weights)
+        raise Error("TypeError: SelfTrainingClassifier.score got unexpected metadata keys")
+
+    def score(
+        self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64 where Self.Label != Int and conforms_to(Self.E, ScoringEstimatorAdapter):
+        self._check(X)
+        return self._score(X, y, rebind[Optional[Self._DenseInput]](sample_weight))
 
     def predict_log_proba(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, LogProbabilityEstimatorAdapter):
         self._check(X)
@@ -393,8 +446,15 @@ struct SelfTrainingClassifier[
     ) raises -> Float64 where conforms_to(Self.E, ScoringEstimatorAdapter):
         return self.score(rebind[Self.Input](self._named_input(X)), y, sample_weight)
 
-    def score[input_dtype: DType](self, X: ColumnTable[input_dtype], y: List[Self.Label]) raises -> Float64 where Self.Label != Int and conforms_to(Self.E, ScoringEstimatorAdapter):
-        return self._score(rebind[Self.Input](self._named_input(X)), y)
+    def score[input_dtype: DType](
+        self, X: ColumnTable[input_dtype], y: Self.Target, *, metadata: Dict[String, Self.SampleWeight],
+    ) raises -> Float64 where conforms_to(Self.E, ScoreWeightEstimatorAdapter):
+        return self.score(rebind[Self.Input](self._named_input(X)), y, metadata=metadata)
+
+    def score[input_dtype: DType](
+        self, X: ColumnTable[input_dtype], y: List[Self.Label], sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> Float64 where Self.Label != Int and conforms_to(Self.E, ScoringEstimatorAdapter):
+        return self.score(rebind[Self.Input](self._named_input(X)), y, sample_weight)
 
     def predict_log_proba[input_dtype: DType](self, X: ColumnTable[input_dtype]) raises -> Self.Probabilities where conforms_to(Self.E, LogProbabilityEstimatorAdapter):
         return self.predict_log_proba(rebind[Self.Input](self._named_input(X)))

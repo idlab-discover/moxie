@@ -781,6 +781,91 @@ def graph_score_routing_cases(graph):
             yield identifier, '\n'.join(lines)
 
 
+def self_training_score_routing_cases(training, nb, lda):
+    features = [[0.], [.2], [2.], [2.2], [.1], [2.1]]
+    weights = [1., 2., 3., 4., 5., 6.]
+    for dtype, classifier, base, strings in (
+        ('float32', nb.GaussianNB(), 'GaussianNB[StringDomain, DType.float32]()', True),
+        ('float64', nb.GaussianNB(), 'GaussianNB[StringDomain, DType.float64]()', True),
+        ('float64', lda(), 'LinearDiscriminantAnalysis()', False),
+    ):
+        X = np.array(features, dtype=dtype)
+        if strings:
+            y = np.array(['z', 'z', '-1', '-1', -1, -1], dtype=object)
+            truth = ['z', '-1', '-1', '-1', 'z', '-1']
+            targets = ': List[Optional[String]] = [String("z"), String("z"), String("-1"), String("-1"), None, None]'
+            labels = ': List[Optional[String]] = [String("z"), String("-1"), String("-1"), String("-1"), String("z"), String("-1")]'
+        else:
+            y = [7, 7, 3, 3, -1, -1]
+            truth = [7, 3, 3, 3, 7, 3]
+            targets, labels = f": List[Int] = {y}", f": List[Int] = {truth}"
+
+        with sklearn.config_context(enable_metadata_routing=True):
+            model = training.SelfTrainingClassifier(classifier, threshold=.9)
+            pipeline = make_pipeline(StandardScaler(), model).fit(X, y)
+            transformed = pipeline[0].transform(X)
+            unweighted = model.score(transformed, truth)
+            classifier.set_score_request(sample_weight=True)
+            weighted = model.score(transformed, truth, sample_weight=weights)
+            classifier.set_score_request(sample_weight='validation_weights')
+            cloned = sklearn.base.clone(pipeline).fit(X, y)
+            assert cloned[-1].score(transformed, truth, validation_weights=weights) == weighted
+            assert unweighted != weighted
+
+        name = f'self_training_score_routing_{"string" if strings else "int"}_{dtype}'
+        lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
+        lines += array('buffer', [[-99., weight] for weight in weights], dtype)
+        lines += [
+            '    var weights = buffer.view_with_layout(Shape(6), NDArrayStrides(2), 1)',
+            f'    var classifier = {base}',
+            '    _ = classifier.set_fit_request(sample_weight=True)' if strings else
+            '    _ = classifier.set_score_request()',
+            '    var model = SelfTrainingClassifier(ClassifierAdapter(classifier^), threshold=.9)' if strings else
+            '    var model = SelfTrainingClassifier(NumericClassifierAdapter(classifier^), threshold=.9)',
+            f'    var pipe = make_pipeline(StandardScaler[DType.{dtype}](), model^)',
+            f'    var y{targets}',
+            f'    var truth{labels}',
+            '    var metadata = {"sample_weight": weights.view()}',
+            '    var aliased = {"validation_weights": weights.view()}',
+            '    assert_true(not pipe.estimator.get_metadata_routing().fit.requested_name())',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = pipe.estimator.score(X, truth, metadata=metadata)',
+            '    _ = pipe.fit(X, y)',
+            '    var transformed = pipe.transformer.transform(X)',
+            f'    assert_equal(pipe.score(X, truth), {literal(unweighted)})',
+            '    with assert_raises(contains="UnsetMetadataPassedError"):',
+            '        _ = pipe.estimator.score(transformed, truth, metadata=metadata)',
+            '    with assert_raises(contains="UnsetMetadataPassedError"):',
+            '        _ = pipe.score(X, truth, metadata=metadata)',
+            '    _ = pipe.estimator.estimator.value().estimator.set_score_request(sample_weight=True)',
+            f'    assert_equal(pipe.score(X, truth, metadata=metadata), {literal(weighted)})',
+            '    with assert_raises(contains="sample_weight"):',
+            '        _ = pipe.estimator.score(transformed, truth, sample_weight=buffer.view())',
+            '    _ = pipe.estimator.estimator.value().estimator.set_score_request(sample_weight="validation_weights")',
+            '    var cloned = pipe.__sklearn_clone__()',
+            '    assert_true(not cloned.estimator.__sklearn_is_fitted__())',
+            '    _ = pipe.estimator.estimator.value().estimator.set_score_request(sample_weight=False)',
+            '    with assert_raises(contains="unexpected metadata keys"):',
+            '        _ = pipe.score(X, truth, metadata=aliased)',
+            f'    assert_equal(pipe.score(X, truth, sample_weight=weights.view()), {literal(weighted)})',
+            '    _ = cloned.fit(X, y)',
+            f'    assert_equal(cloned.score(X, truth, metadata=aliased), {literal(weighted)})',
+            '    var table = ColumnTable(transformed, ["distance"])',
+            '    _ = cloned.estimator.fit(table, y)',
+            f'    assert_equal(cloned.estimator.score(table, truth, metadata=aliased), {literal(weighted)})',
+        ]
+        if strings:
+            lines += [
+                '    var missing = truth.copy()',
+                '    missing[0] = None',
+                '    with assert_raises(contains="requires a label for every row"):',
+                '        _ = cloned.estimator.score(table, missing, metadata=aliased)',
+                '    var raw: List[String] = ["z", "-1", "-1", "-1", "z", "-1"]',
+                f'    assert_equal(cloned.estimator.score(table, raw, sample_weight=weights.view()), {literal(weighted)})',
+            ]
+        yield name, '\n'.join(lines)
+
+
 def run_batch(name, preamble, cases, fixtures):
     entry = 'def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases)
     path = OUT / f'oracle_cases_{name}.mojo'
@@ -997,6 +1082,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         source.append(code)
         cases.append(name)
     batches['pipeline_base'] = len(cases)
+    for name, code in self_training_score_routing_cases(training, nb, lda):
+        source.append(code)
+        cases.append(name)
+    batches['self_training_routing'] = len(cases)
     for name, code in (*calibrated_svc_cases(training, calibration, svc), *direct_svc_cases(training, svc)):
         source.append(code)
         cases.append(name)
@@ -1020,10 +1109,12 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             imports = (
                 '\nfrom moxie.pipeline import make_pipeline\n'
                 'from moxie.preprocessing import StandardScaler\n'
-                if name in ('graph_routing', 'pipeline_base') else ''
+                if name in ('graph_routing', 'pipeline_base', 'self_training_routing') else ''
             )
-            if name == 'pipeline_base':
+            if name in ('pipeline_base', 'self_training_routing'):
                 imports += 'from moxie.naive_bayes import StringDomain\n'
+            if name == 'self_training_routing':
+                imports += 'from numojo import NDArrayStrides\n'
             result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)
             if result.returncode:

@@ -190,20 +190,25 @@ or R², validation, and configuration-dependent errors. Pipeline conforms to
 `ClassifierMixin` when its final estimator does, including through nesting.
 This lets classifier adapters consume the entire pipeline.
 
-For a final scorer that implements `FitScoreMetadataRequestProvider` and has
-a copyable weight type, use the explicit routing overload:
+For a terminal scorer that implements `FitScoreMetadataRequestProvider` and
+has a copyable weight type, use the explicit routing overload:
 
 ```mojo
 _ = pipe.estimator.set_score_request(sample_weight=String("validation_weight"))
 var score = pipe.score(X_test, y_test, metadata={"validation_weight": weights.copy()})
 ```
 
+When the final estimator is another supervised Pipeline, set the request on
+the innermost scorer and supply the dictionary to the outermost Pipeline.
+For one level of nesting, set the request on `pipe.estimator.estimator`.
+The outer Pipeline resolves the terminal scorer's current request before
+transforming `X`, then forwards the resolved weights through its final steps.
+
 The dictionary uses the final scorer's weight type. An empty dictionary uses
 ordinary unweighted scoring. The pipeline validates supplied keys before
 transforming `X`. The standard key raises `UnsetMetadataPassedError` for an
-unset request. Declined, unknown, or extra keys raise `TypeError`. The explicit
-dictionary carries only supplied keys, so an alias works without an implicit
-`sample_weight=None` argument. Routing covers the final supervised scorer.
+unset request. Declined, unknown, or extra keys raise `TypeError`. Pass only
+the supplied key when using an alias, such as `validation_weight` above.
 
 Unsupported final estimators fail at compile time; ordinary fit/predict remains
 available. The foundation scoring trait includes optional weights, so a native

@@ -256,17 +256,22 @@ def check_pipeline_routed_scores(output):
             records[dtype, kind] = float(score)
     models = {'lda': DA.LinearDiscriminantAnalysis, 'qda': DA.QuadraticDiscriminantAnalysis}
     dtypes = (np.float32, np.float64)
-    assert set(records) == {(dtype.__name__, kind) for dtype in dtypes for kind in models}
+    assert set(records) == {
+        (dtype.__name__, prefix + kind)
+        for dtype in dtypes for kind in models for prefix in ('', 'nested_')
+    }
 
     routing = _module('sklearn.utils._da_pipeline_routing', 'sklearn/utils/_metadata_requests.py')
     training_y = np.arange(45) % 3
     score_y = training_y.copy()
     score_y[0] = 1
+    make_pipeline = ORACLE['pipeline'].make_pipeline
+    scaler = ORACLE['data'].StandardScaler
     for dtype in dtypes:
         X = composition_features(45).astype(dtype)
         weights = (1 + np.arange(45) % 7).astype(dtype)
         for kind, model in models.items():
-            pipe = ORACLE['pipeline'].make_pipeline(ORACLE['data'].StandardScaler(), model())
+            pipe = make_pipeline(scaler(), model())
             pipe.fit(X, training_y)
             final_name, final = pipe.steps[-1]
             with config_context(enable_metadata_routing=True):
@@ -286,6 +291,23 @@ def check_pipeline_routed_scores(output):
                 assert alias_score == expected
             # The sklearn metric may round its weighted result in Float32.
             np.testing.assert_allclose(records[dtype.__name__, kind], expected, rtol=0,
+                                       atol=1e-7 if dtype == np.float32 else 1e-15)
+
+            final = model()
+            inner = make_pipeline(scaler(), final)
+            outer = make_pipeline(scaler(), inner)
+            outer.fit(X, training_y)
+            outer_name = outer.steps[-1][0]
+            inner_name = inner.steps[-1][0]
+            with config_context(enable_metadata_routing=True):
+                final.set_score_request(sample_weight=True)
+                expected = outer.score(X, score_y, sample_weight=weights)
+                final.set_score_request(sample_weight='validation_weight')
+                outer_params = routing.process_routing(outer, 'score', validation_weight=weights)
+                inner_params = routing.process_routing(inner, 'score', **outer_params[outer_name].score)
+                Xt = inner.steps[0][1].transform(outer.steps[0][1].transform(X))
+                assert final.score(Xt, score_y, **inner_params[inner_name].score) == expected
+            np.testing.assert_allclose(records[dtype.__name__, 'nested_' + kind], expected, rtol=0,
                                        atol=1e-7 if dtype == np.float32 else 1e-15)
     print('PASS: pinned sklearn Pipeline score routing for LDA and QDA in Float32 and Float64')
 

@@ -33,7 +33,7 @@ indicate better fits.
 
 ```mojo
 from moxie.decomposition import LatentDirichletAllocation
-from moxie.model_selection import cross_val_score
+from moxie.model_selection import cross_val_score, cross_validate
 from numojo import NDArray
 
 def negative_perplexity(
@@ -43,7 +43,15 @@ def negative_perplexity(
 
 var model = LatentDirichletAllocation(random_state=0)
 var scores = cross_val_score(model, counts, cv=3, scoring=negative_perplexity)
+var diagnostics = cross_validate(
+    model, counts, cv=3, scoring=negative_perplexity,
+    return_train_score=True, return_estimator=True, return_indices=True,
+)
 ```
+
+Read held-out scores from `diagnostics.scores.test_scores` and training scores
+from `diagnostics.scores.train_scores.value()` at `(0, fold, 0)`. The optional
+`estimators` and `indices` lists follow the same fold order.
 
 Mojo adaptations: fit/partial_fit/set_params mutate and return a mutable reference to self;
 get_params returns a typed record and clone is unfitted. `model.copy()`

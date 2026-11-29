@@ -109,6 +109,11 @@ for dtype in (np.float32, np.float64):
     for name, estimator, cv in cases:
         expected = validation.cross_val_score(estimator, x, cv=cv, error_score="raise")
         assert_close(got[name], expected, tol, f"{dtype} {name}")
+    explicit_validation = validation.cross_validate(
+        pca.PCA(2, svd_solver="full"), x, cv=[folds[3], folds[0]], error_score="raise",
+    )
+    assert_close(got["pca_validate_explicit"], explicit_validation["test_score"], tol,
+                 f"{dtype} reordered PCA validation")
     grouped_scores = validation.cross_val_score(
         fa.FactorAnalysis(2, svd_method="lapack"), x, cv=split.GroupKFold(3),
         groups=groups, error_score="raise",
@@ -124,6 +129,19 @@ for dtype in (np.float32, np.float64):
             x, cv=cv, scoring=negative_perplexity, error_score="raise",
         )
         assert_close(got[name], expected, tol, f"{dtype} {name}")
+    perplexity = validation.cross_validate(
+        lda.LatentDirichletAllocation(n_components=2, random_state=0, max_iter=3),
+        x, cv=split.GroupKFold(3), groups=groups, scoring=negative_perplexity,
+        return_train_score=True, return_estimator=True, return_indices=True,
+        error_score="raise",
+    )
+    assert_close(got["lda_validate_train"], perplexity["train_score"], tol, f"{dtype} train perplexity")
+    assert_close(got["lda_validate_test"], perplexity["test_score"], tol, f"{dtype} test perplexity")
+    assert_close(got["lda_validate_components"], [model.components_ for model in perplexity["estimator"]],
+                 tol, f"{dtype} returned LDA fold components")
+    for side in ("train", "test"):
+        for fold, indices in enumerate(perplexity["indices"][side]):
+            np.testing.assert_array_equal(got[f"lda_validate_{side}_{fold}"], indices)
     compare_grid(x, got, tol, pca.PCA(svd_solver="full"), "n_components", [2, 1, 3], "grid_")
     compare_grid(x, got, tol, reducer, "pca__n_components", [3, 1, 2], "pipeline_grid_")
-print(f"PASS: 26 targetless CV cases and 4 PCA and pipeline grid searches against sklearn {REVISION}")
+print(f"PASS: 26 targetless score cases, 4 detailed validations, and 4 grid searches against sklearn {REVISION}")

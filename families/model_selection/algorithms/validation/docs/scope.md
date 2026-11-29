@@ -122,8 +122,14 @@ of type `def(Estimator, NDArray[dtype]) thin raises -> Float64`. It receives
 the fitted fold clone and the held-out feature rows. Return a higher-is-better
 value, for example negative perplexity. Scoring errors follow the typed
 `error_score` policy.
-The same `DenseUnsupervisedAdapter[Estimator, dtype]` works with the explicit
-`cross_validate` API using `None` for the target and both metadata values.
+Call `cross_validate(estimator, X)` for the typed `CVResult[Estimator]`.
+It accepts the same three fold forms, scorer and error policy. The Float64
+score table uses the existing `(candidate, fold, metric)` layout with one
+candidate and the metric name `"score"`. Use `return_train_score=True` to
+score the training rows with the same scorer. Use `return_estimator=True`
+and `return_indices=True` to keep the fitted clones and original row indices
+in fold order. Each fold also reports fit/score timing and error status.
+The explicit adapter API remains available for multiple typed scorers.
 These calls select ordinary sample rows. Use an explicit pairwise adapter
 when the estimator's input represents sample-by-sample values.
 

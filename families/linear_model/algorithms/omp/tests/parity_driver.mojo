@@ -1,4 +1,4 @@
-from moxie.linear_model import orthogonal_mp_gram
+from moxie.linear_model import OMPGramResult, orthogonal_mp, orthogonal_mp_gram
 from numojo import NDArray
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
@@ -13,11 +13,23 @@ def run[dtype: DType](fx: Fixture) raises:
         tol = fx.number("tol")
     if fx.has("norms"):
         norms = fx.array[dtype]("norms")
-    var result = orthogonal_mp_gram(
-        fx.array[dtype]("gram"), fx.array[dtype]("cov"),
-        n_nonzero_coefs=count, tol=tol, norms_squared=norms^,
-        return_path=fx.flag("path"),
-    )
+    var result: OMPGramResult[dtype]
+    if fx.has("design"):
+        var mode = fx.integer("precompute")
+        var precompute = Optional[Bool](None)
+        if mode >= 0:
+            precompute = mode == 1
+        result = orthogonal_mp(
+            fx.array[dtype]("design"), fx.array[dtype]("target"),
+            n_nonzero_coefs=count, tol=tol, precompute=precompute,
+            return_path=fx.flag("path"),
+        )
+    else:
+        result = orthogonal_mp_gram(
+            fx.array[dtype]("gram"), fx.array[dtype]("cov"),
+            n_nonzero_coefs=count, tol=tol, norms_squared=norms^,
+            return_path=fx.flag("path"),
+        )
     var output = ResultLine(fx.id)
     output.add("coef", result.coef)
     for target in range(len(result.n_iters)):

@@ -1,4 +1,4 @@
-"""Gram OMP against the pinned sklearn public function."""
+"""Dense OMP against the pinned sklearn public functions."""
 from pathlib import Path
 import subprocess
 import sys
@@ -14,9 +14,119 @@ SOURCE = "sklearn/linear_model/_omp.py"
 OUTPUT = FAMILY / "builds/omp"
 
 
+def direct_cases(fixtures, rejected, reference):
+    """Collect per-target reference paths, including paths of unequal lengths."""
+    direct = reference.orthogonal_mp
+    gram = reference.orthogonal_mp_gram
+    pinned_code(direct, SOURCE)
+    rng = np.random.default_rng(818)
+    expected = {}
+
+    for dtype in (np.float32, np.float64):
+        bits = np.dtype(dtype).itemsize * 8
+        identity = np.eye(3, dtype=dtype)
+        cases = [
+            (identity, np.array([1, -1, 2], dtype=dtype), 3, None),
+            (identity, np.array([[2, 3], [0, -2], [0, 1]], dtype=dtype), 3, None),
+            (identity, np.zeros(3, dtype=dtype), 3, None),
+            (identity, np.array([0, 3, 0], dtype=dtype), None, 0),
+            (np.array([[1, 0], [1, 1]], dtype=dtype), np.array([1, 0], dtype=dtype), 2, None),
+            (np.ones((1, 1), dtype=dtype), np.array([-5], dtype=dtype), None, None),
+            (np.eye(16, dtype=dtype), np.arange(1, 17, dtype=dtype), 16, None),
+            (np.ones((3, 1), dtype=dtype), np.array([1, 2, 1], dtype=dtype), None, 0),
+        ]
+        for rows, columns, targets in ((30, 13, 1), (8, 15, 3), (8, 8, 2)):
+            design = rng.normal(size=(rows, columns)).astype(dtype)
+            y = rng.normal(size=(rows, targets)).astype(dtype)
+            cases.extend([
+                (design, y[:, 0], None, None),
+                (design, y, 3, None),
+                (design, y, 1, 0.7 * float(np.sum(y[:, 0] ** 2))),
+            ])
+
+        for X, y, count, tol in cases:
+            for mode in (False, True, "auto"):
+                params = {"precompute": -1 if mode == "auto" else int(mode)}
+                if count is not None:
+                    params["count"] = count
+                if tol is not None:
+                    params["tol"] = tol
+                via_gram = X.shape[0] > X.shape[1] if mode == "auto" else mode
+                use_count = max(X.shape[1] // 10, 1) if count is None and tol is None else count
+                targets = y[:, None] if y.ndim == 1 else y
+                paths, steps, stops, coefficients = [], [], [], []
+                for column in targets.T:
+                    args = dict(n_nonzero_coefs=count, tol=tol, precompute=mode)
+                    with warnings.catch_warnings(record=True) as diagnostics:
+                        warnings.simplefilter("always")
+                        if via_gram:
+                            # sklearn's precompute branch drops return_n_iter.
+                            coef = direct(X, column, **args)
+                            _, n_iter = gram(
+                                X.T @ X, X.T @ column, n_nonzero_coefs=use_count, tol=tol,
+                                norms_squared=np.asarray(np.sum(column**2)), return_n_iter=True,
+                            )
+                        else:
+                            coef, n_iter = direct(X, column, **args, return_n_iter=True)
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", RuntimeWarning)
+                        path = direct(X, column, **args, return_path=True)
+                    paths.append(np.asarray(path).reshape(X.shape[1], n_iter))
+                    steps.append(n_iter)
+                    stops.append(any("ended prematurely" in str(w.message) for w in diagnostics))
+                    coefficients.append(np.asarray(coef).reshape(X.shape[1]))
+                coefs = coefficients[0] if len(coefficients) == 1 else np.column_stack(coefficients)
+                for return_path in (False, True):
+                    label = f"direct-{len(expected)}"
+                    fixtures.append(case_line(
+                        label, bits, dict(params, path=int(return_path)), dict(design=X, target=y)
+                    ))
+                    expected[label] = (bits, coefs, steps, stops, paths if return_path else [])
+
+        for params, design, y in (
+            ({"count": 4}, identity, identity[:, 0]),
+            ({"count": 0}, identity, identity[:, 0]),
+            ({"tol": -1}, identity, identity[:, 0]),
+            ({}, identity, identity[:2, 0]),
+            ({}, identity[:, 0], identity[:, 0]),
+            ({}, identity * dtype(np.nan), identity[:, 0]),
+            ({}, identity, np.full(3, np.inf, dtype=dtype)),
+        ):
+            for mode in (0, 1):
+                label = f"reject-{len(rejected)}"
+                rejected.append(label)
+                fixtures.append(case_line(
+                    label, bits, dict(params, precompute=mode, path=0), dict(design=design, target=y)
+                ))
+
+    return expected
+
+
+def compare_direct(expected, got):
+    worst = {32: 0.0, 64: 0.0}
+    for label, (bits, coefs, steps, stops, paths) in expected.items():
+        tolerance = 2e-5 if bits == 32 else 2e-12
+        actual = got[label]
+        assert "error" not in actual, (label, actual)
+        worst[bits] = max(worst[bits], close(actual["coef"], coefs, tolerance, tolerance, label))
+        for target, (step, stop) in enumerate(zip(steps, stops)):
+            assert actual[f"steps{target}"] == step, (label, target, actual, step)
+            assert actual[f"premature{target}"] == stop, (label, target, actual, stop)
+            if paths:
+                assert actual[f"path_steps{target}"] == step
+                if step:
+                    error = close(actual[f"path{target}"], paths[target], tolerance, tolerance, label)
+                    worst[bits] = max(worst[bits], error)
+            else:
+                assert f"path_steps{target}" not in actual
+    print(f"PASS: {len(expected)} design-matrix OMP cases against {REVISION}")
+    print(f"Maximum absolute design-matrix OMP coefficient or path error by dtype: {worst}")
+
+
 def compare():
     print("scikit-learn source SHA256", verify_reference([SOURCE]))
-    oracle = load_pinned(SOURCE).orthogonal_mp_gram
+    reference = load_pinned(SOURCE)
+    oracle = reference.orthogonal_mp_gram
     pinned_code(oracle, SOURCE)
     rng = np.random.default_rng(108)
     fixtures = []
@@ -87,10 +197,11 @@ def compare():
             rejected.append(label)
             fixtures.append(case_line(label, bits, dict(params, path=0), arrays))
 
+    direct_expected = direct_cases(fixtures, rejected, reference)
     data = OUTPUT / "fixtures.txt"
     data.write_text("\n".join(fixtures) + "\n")
     got = parse_results(subprocess.check_output([OUTPUT / "parity_driver", data], text=True))
-    assert set(got) == set(expected) | set(rejected)
+    assert set(got) == set(expected) | set(direct_expected) | set(rejected)
     worst = {32: 0.0, 64: 0.0}
     for label, (bits, arrays, count, tol, path) in expected.items():
         gram, cov = arrays["gram"], arrays["cov"]
@@ -134,9 +245,10 @@ def compare():
                     worst[bits] = max(worst[bits], err)
             else:
                 assert f"path_steps{target}" not in actual
+    compare_direct(direct_expected, got)
     for label in rejected:
         assert got[label].get("error", "").startswith("ValueError:"), (label, got[label])
-    print(f"PASS: {len(expected)} Gram OMP cases against {REVISION} and {len(rejected)} native input rejections")
+    print(f"PASS: {len(expected)} Gram OMP cases against {REVISION} and {len(rejected)} total native input rejections")
     print(f"Maximum absolute coefficient or path error by dtype: {worst}")
 
 

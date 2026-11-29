@@ -1438,11 +1438,9 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         return compact_float64(xr) @ self.x_rotations_
 
     def transform(self, X: Self.Input, y: Self.Target) raises -> Self.PairedTransform:
-        """Paired scores `(x_scores, y_scores)`; y may be (n,) or (n,q)."""
+        """Project each block independently, preserving its row count."""
         var x_scores = self.transform(X)
         var yr = self._normalized_y(y)
-        if yr.shape[0] != X.shape[0]:
-            check_consistent_length(X.shape[0], yr.shape[0])
         return PairedScores(x_scores^, compact_float64(yr) @ self.y_rotations_)
 
     def transform_inplace(mut self, mut X: Self.Input) raises -> Self.Transformed:

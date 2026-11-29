@@ -125,6 +125,9 @@ The single-block call returns an owned Float64 `ColumnTable`. The paired
 calls return `PairedTableScores` with a Float64 `ColumnTable` in `x_scores`
 and a Float64 NDArray in `y_scores`. The X columns use the fitted component
 names from `get_feature_names_out()` and keep the input row order.
+During inference, `transform(X, y)` and `transform_table(X, y)` preserve the
+row count of each block independently. Fit and fit-transform require the
+same number of X and y rows.
 
 ```mojo
 var model = PLSRegression(n_components=2)

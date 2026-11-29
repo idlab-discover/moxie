@@ -6,9 +6,9 @@ satisfying `RegressorMixin` with `NDArray[dtype]` targets and predictions;
 any `InverseTransformer & UnsupervisedEstimator` target transformer on
 `NDArray[dtype]`.
 
-Not provided: sparse `X` (owned by the regressor), sparse `y` (rejected by
-the reference too), metadata routing objects and
-`**fit_params`/`**predict_params` beyond `sample_weight`, HTML display.
+Fit accepts [typed sample-weight requests](api.md#fit-sample-weight-requests).
+Remaining gaps include sparse `X`, arbitrary fit and predict metadata,
+and HTML display. Both implementations reject sparse `y`.
 
 Dependencies: local compose helpers and the live LinearRegression dependency
 from moxie-linear_model, declared with its numerical closure in Moxie’s

@@ -3,6 +3,7 @@
 # validate=True); authors: scikit-learn developers. SPDX-License-Identifier: BSD-3-Clause
 """Regression on a transformed target (`TransformedTargetRegressor`)."""
 from numojo import NDArray, Shape, zeros
+from std.collections import Set
 from std.math import isnan, isinf, nan
 from std.sys import stderr
 from moxie.base import (
@@ -15,6 +16,13 @@ from moxie.base import (
 )
 from moxie.utils.validation import check_is_fitted
 from moxie._feature_metadata import InputFeatureCount
+from moxie._pipeline_sequential import _resolve_fit_weight
+from moxie.metadata_routing import (
+    FitMetadataRequestProvider,
+    FitScoreMetadataRequestProvider,
+    FitWeightRouter,
+    SampleWeightRequest,
+)
 from moxie.compose._base import TransformedTargetRegressorAPI
 from moxie.compose._table import ColumnTable
 from moxie.linear_model import LinearRegression
@@ -28,6 +36,15 @@ comptime TargetRegressor = RegressorMixin & Copyable & Deinitable
 
 comptime TargetTransformer = InverseTransformer & UnsupervisedEstimator & Copyable & Deinitable
 """Target transformers (Input/Transformed NDArray[dtype], fit on a 2-D target)."""
+
+comptime _RoutesTargetFitWeight[R: TargetRegressor, dtype: DType] = (
+    conforms_to(R, FitWeightRouter)
+    or (
+        conforms_to(R, WeightedSupervisedEstimator)
+        and R.SampleWeight == NDArray[dtype]
+        and (conforms_to(R, FitMetadataRequestProvider) or conforms_to(R, FitScoreMetadataRequestProvider))
+    )
+)
 
 
 # ---------------------------------------------------------------------------
@@ -466,6 +483,7 @@ struct TransformedTargetRegressor[
     TransformedTargetRegressorAPI,
     InputFeatureCount where R.Input == NDArray[dtype],
     WeightedSupervisedEstimator where conforms_to(R, WeightedSupervisedEstimator),
+    FitWeightRouter where _RoutesTargetFitWeight[R, dtype],
 ):
     """Meta-estimator to regress on a transformed target.
 
@@ -492,6 +510,7 @@ struct TransformedTargetRegressor[
     comptime Target = NDArray[Self.dtype]
     comptime Prediction = NDArray[Self.dtype]
     comptime SampleWeight = NDArray[Self.dtype]
+    comptime FitMetadataWeight = Self.R.FitMetadataWeight if conforms_to(Self.R, FitWeightRouter) else Self.SampleWeight
     comptime Params = TransformedTargetRegressorParams[Self.dtype, Self.R, Self.T]
 
     var regressor: Optional[Self.R]
@@ -753,6 +772,67 @@ struct TransformedTargetRegressor[
     ) raises -> ref[self] Self where Self.Input == NDArray[Self.dtype] and conforms_to(Self.R, WeightedSupervisedEstimator):
         var names = X.schema().names.copy()
         _ = self.fit(rebind[Self.Input](X.values()), y, sample_weight=sample_weight)
+        self.feature_names_in_ = names^
+        return self
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where _RoutesTargetFitWeight[Self.R, Self.dtype]:
+        var requests = List[SampleWeightRequest]()
+        if self.regressor:
+            ref regressor = self.regressor.value()
+            comptime if conforms_to(Self.R, FitWeightRouter):
+                return regressor.get_fit_weight_requests()
+            elif conforms_to(Self.R, FitScoreMetadataRequestProvider):
+                requests.append(regressor.get_metadata_routing().fit.copy())
+            elif conforms_to(Self.R, FitMetadataRequestProvider):
+                requests.append(regressor.get_metadata_routing())
+        return requests^
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where _RoutesTargetFitWeight[Self.R, Self.dtype]:
+        """Fit with aliases declared by the regressor and its children."""
+        if len(metadata) == 0:
+            return self.fit(X, y)
+        var used = Set[String]()
+        var keys = List[Optional[String]]()
+        var unset = False
+        for request in self.get_fit_weight_requests():
+            if _resolve_fit_weight(request, metadata, used, keys):
+                unset = True
+        if len(used) != len(metadata):
+            raise Error("TypeError: TransformedTargetRegressor.fit got unexpected metadata keys")
+        if unset:
+            raise Error("UnsetMetadataPassedError: sample_weight was not requested")
+        self.fit_with_routed_weights(X, y, metadata)
+        return self
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where _RoutesTargetFitWeight[Self.R, Self.dtype]:
+        comptime if conforms_to(Self.R, FitWeightRouter):
+            var log = List[String]()
+            var prepared = self._transform_target(y, log)
+            var regressor = self._new_regressor()
+            regressor.fit_with_routed_weights(
+                X, rebind[Self.R.Target](prepared[1]),
+                rebind[Dict[String, Self.R.FitMetadataWeight]](metadata),
+            )
+            self._commit(prepared[0].copy(), regressor^, X, y, log^)
+        elif conforms_to(Self.R, WeightedSupervisedEstimator):
+            for request in self.get_fit_weight_requests():
+                var key = request.requested_name()
+                if key and key.value() in metadata:
+                    _ = self.fit(X, y, sample_weight=rebind[Self.SampleWeight](metadata[key.value()]))
+                    return
+            _ = self.fit(X, y)
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises -> ref[self] Self where Self.Input == NDArray[Self.dtype] and _RoutesTargetFitWeight[Self.R, Self.dtype]:
+        var names = X.schema().names.copy()
+        _ = self.fit(rebind[Self.Input](X.values()), y, metadata=metadata)
         self.feature_names_in_ = names^
         return self
 

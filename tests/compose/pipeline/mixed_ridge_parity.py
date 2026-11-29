@@ -4,7 +4,10 @@ import sys
 
 import numpy as np
 import pandas as pd
+import sklearn.preprocessing
+from sklearn import config_context
 from sklearn.base import clone
+from sklearn.exceptions import UnsetMetadataPassedError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "columns"))
 from mixed_parity import ROOT, compose, data, encoders, impute, io, pipeline
@@ -13,26 +16,41 @@ from mixed_parity import ROOT, compose, data, encoders, impute, io, pipeline
 def main():
     ridge_base = "sklearn/linear_model/_base.py"
     ridge_source = "sklearn/linear_model/_ridge.py"
-    io.verify_reference([ridge_base, ridge_source])
+    target_source = "sklearn/compose/_target.py"
+    function_source = "sklearn/preprocessing/_function_transformer.py"
+    isotonic_source = "sklearn/isotonic.py"
+    io.verify_reference([ridge_base, ridge_source, target_source, function_source, isotonic_source])
     io.load_pinned(ridge_base, register=True)
     ridge = io.load_pinned(ridge_source)
+    function = io.load_pinned(function_source)
+    sklearn.preprocessing.FunctionTransformer = function.FunctionTransformer
+    target = io.load_pinned(target_source)
+    isotonic = io.load_pinned(isotonic_source)
     io.pinned_code(ridge.Ridge.fit, ridge_source)
+    io.pinned_code(target.TransformedTargetRegressor.fit, target_source)
+    io.pinned_code(target.TransformedTargetRegressor.predict, target_source)
+    io.pinned_code(target.FunctionTransformer.fit, function_source)
+    io.pinned_code(isotonic.IsotonicRegression.fit, isotonic_source)
 
     train = pd.DataFrame({
         "age": [10.0, np.nan, 30.0, 40.0, 20.0],
-        "color": ["red", "blue", "red", "amber", "blue"],
+        "count": np.array([-4, 0, 7, 0, 13], dtype=np.int64),
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue"]),
     })
     test = pd.DataFrame({
-        "color": ["green", "blue", "red"],
+        "color": pd.Categorical(["green", "blue", "red"]),
         "age": [35.0, np.nan, 15.0],
+        "count": np.array([0, -4, 11], dtype=np.int64),
     })
     y = np.array([2, -1, 5, 7, 0], dtype=np.float64)
+    with config_context(enable_metadata_routing=True):
+        scaler = data.StandardScaler().set_fit_request(sample_weight="scale_weight")
     columns = compose.ColumnTransformer([
-        ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"), data.StandardScaler()), ["age"]),
+        ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"), scaler), ["age", "count"]),
         ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"), ["color"]),
     ])
     model = pipeline.make_pipeline(columns, ridge.Ridge()).fit(train, y)
-    assert model.n_features_in_ == 2
+    assert model.n_features_in_ == 3
     prediction = model.predict(test)
     transformed = columns.transform(test)
     expected = {
@@ -49,12 +67,43 @@ def main():
         "adapted_transform": transformed,
         "adapted_fit": transformed,
     }
+    regressor = target.TransformedTargetRegressor(
+        regressor=model, func=np.sqrt, inverse_func=np.square,
+    )
+    positive_y = np.array([4, 1, 16, 25, 9], dtype=np.float64)
+    weights = np.array([1, 4, 2, 5, 1], dtype=np.float64)
+    direct = target.TransformedTargetRegressor(
+        regressor=isotonic.IsotonicRegression(), func=np.sqrt, inverse_func=np.square,
+    )
+    distance = pd.DataFrame({"distance": [0.0, 1.0, 2.0, 3.0]})
+    direct_y = np.array([1, 9, 4, 16], dtype=np.float64)
+    direct_weights = np.array([1, 4, 1, 1], dtype=np.float64)
+    with config_context(enable_metadata_routing=True):
+        with np.testing.assert_raises(TypeError):
+            clone(regressor).fit(train, positive_y, other=weights)
+        with np.testing.assert_raises(ValueError):
+            clone(regressor).fit(train, positive_y, scale_weight=weights[:2])
+        weighted = regressor.fit(train, positive_y, scale_weight=weights).predict(test)
+        unweighted = regressor.fit(train, positive_y).predict(test)
+        assert not np.allclose(weighted, unweighted)
+        with np.testing.assert_raises(UnsetMetadataPassedError):
+            clone(direct).fit(distance, direct_y, sample_weight=direct_weights)
+        direct.regressor.set_fit_request(sample_weight="isotonic_weight")
+        direct_weighted = direct.fit(distance, direct_y, isotonic_weight=direct_weights).predict(distance)
+    expected.update({
+        "target_routed": weighted,
+        "target_after_failed_refit": weighted,
+        "target_from_parent": weighted,
+        "target_empty_metadata": unweighted,
+        "target_direct_weight": direct_weighted,
+        "target_explicit_weight": direct.fit(distance, direct_y, sample_weight=direct_weights).predict(distance),
+    })
     binary = ROOT / "builds/tests/compose/pipeline/mixed_ridge"
     output = io.run(ROOT, binary, capture=True).stdout
     actual = io.parse_results(output)["mixed_ridge"]
     assert set(actual) == set(expected)
     for key in ("transform", "adapted_transform", "adapted_fit"):
-        np.testing.assert_array_equal(actual[key][:, 1:], transformed[:, 1:])
+        np.testing.assert_array_equal(actual[key][:, 2:], transformed[:, 2:])
     names = [line.split("|")[1] for line in output.splitlines() if line.startswith("name|")]
     spans = {
         name: slice(int(start), int(stop))
@@ -66,7 +115,8 @@ def main():
     assert spans == columns.output_indices_
     # Float64 reductions and the Cholesky solve can round differently.
     errors = {key: io.close(actual[key], value, 1e-12, 1e-12, key) for key, value in expected.items()}
-    print(f"mixed Ridge pipeline: one-hot values, names and spans exact, max numeric error {max(errors.values()):.3g}")
+    print(f"mixed Ridge pipeline and routed targets: {len(errors)} outputs, "
+          f"one-hot values, names and spans exact, max numeric error {max(errors.values()):.3g}")
 
 
 if __name__ == "__main__":

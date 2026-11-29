@@ -326,6 +326,10 @@ validation of keys before any prefix is fitted.
 
 ## Fit sample-weight requests
 
+A supervised Pipeline with a regression terminal implements `RegressorMixin`,
+so a copyable pipeline can serve as the regressor of
+[TransformedTargetRegressor](../compose/target/api.md#fit-sample-weight-requests).
+
 `Pipeline.fit(X, y, metadata=...)` routes sample weights requested by the
 prefix, the final estimator, or both. A prefix with a single request needs
 `FitMetadataRequestProvider` and either `WeightedFitTransformer` or

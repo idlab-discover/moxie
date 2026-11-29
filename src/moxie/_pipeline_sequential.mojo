@@ -8,7 +8,7 @@ from moxie.frozen._base import FrozenEstimatorAPI
 from moxie.base import (
     BaseEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
     TransformerMixin, FitTransformer, LabeledTransformer, ConfigurableTransformOutput,
-    InverseTransformer, SupervisedScorer, ClassifierMixin, clone,
+    InverseTransformer, SupervisedScorer, ClassifierMixin, RegressorMixin, clone,
     ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
     ClassifierClasses, NumericClassifierClasses, WeightedFitTransformer,
     WeightedSupervisedEstimator, WeightedUnsupervisedEstimator,
@@ -593,6 +593,7 @@ struct Pipeline[
       or conforms_to(E, _ScoreCopyRoutingPipeline)
   ),
   ClassifierMixin where conforms_to(E, ClassifierMixin),
+  RegressorMixin where conforms_to(E, RegressorMixin),
   ClassifierClasses where conforms_to(E, ClassifierClasses),
   NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
   _NamedWeightedPipeline where conforms_to(E, WeightedSupervisedEstimator),

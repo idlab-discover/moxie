@@ -34,8 +34,8 @@ var ridge_like = TransformedTargetRegressor(MyRegressor(...), transformer=MyScal
 
 Learned: `regressor_`, `transformer_` (`Optional`, set together by a successful
 fit), `n_features_in_`, optional `feature_names_in_`, `warnings_`. Methods: `fit(X, y)`, `fit(X, y, sample_weight=...)`
-(only when `R` is a `WeightedSupervisedEstimator`; weights reach the regressor,
-not the transformer, as in sklearn), `predict(X)`, `score(X, y, sample_weight=None)`,
+(only when `R` is a `WeightedSupervisedEstimator`; weights reach the regressor),
+`fit(X, y, metadata=...)` for routing-capable regressors, `predict(X)`, `score(X, y, sample_weight=None)`,
 `get_params`, `set_params`, `__sklearn_clone__`.
 
 ## Mojo differences
@@ -68,11 +68,31 @@ not the transformer, as in sklearn), `predict(X)`, `score(X, y, sample_weight=No
   These overloads retain `feature_names_in_` and require matching names/order
   at prediction. An array refit clears names. The shared `get_n_features_in()`
   capability lets dense meta-estimators such as `GridSearchCV` expose the
-  fitted width. The Mojo getter raises `NotFittedError` before fit. Metadata
-  routing and sparse `X` remain unavailable; pandas/polars integration is excluded.
+  fitted width. The Mojo getter raises `NotFittedError` before fit. Pandas
+  and Polars integration is excluded. Sparse `X` remains unavailable.
 - `score` accumulates R² in Float64 (sklearn uses the input floating dtype).
 - A failed fit leaves the previous learned state untouched (sklearn may leave
   a new `transformer_` behind).
+
+## Fit sample-weight requests
+
+The explicit `metadata` dictionary opts into fit routing for that call. It
+uses the configured regressor's request aliases. Use `"sample_weight"` when
+the request is `True`. Unknown keys and unset requests raise, and the target
+transformer receives only `y`. A direct weighted regressor can participate
+through the shared fit-only or fit/score request provider and an
+`NDArray[dtype]` weight type. A regressor implementing `FitWeightRouter`
+supplies its own metadata weight type and can route to several children.
+The wrapper exposes the same router to enclosing estimators.
+
+For example, configure a scaler with
+`set_fit_request(sample_weight="scale_weight")` in a ColumnTransformer's
+numeric branch. Use the mixed-table adapter as the prefix of a pipeline
+ending in Ridge, then construct
+`TransformedTargetRegressor[DType.float64, type_of(pipe)](pipe, func=..., inverse_func=...)`.
+Call `model.fit(table, y, metadata={"scale_weight": weights})` to weight the
+scaler in the regressor pipeline. See the
+[mixed-table contract](../../../tests/compose/pipeline/mixed_ridge.mojo).
 
 ## Cross-validation and search
 

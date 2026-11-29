@@ -9,6 +9,7 @@ from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.dummy import DummyClassifier, Label
 from moxie.naive_bayes import GaussianNB, NumericDomain
 from moxie.neighbors import KNeighborsClassifier
+from moxie.neural_network import MLPClassifier
 from moxie.svm import SVC
 from moxie.tree import DecisionTreeClassifier
 from moxie.multioutput import ClassifierChain, MultiOutputClassifier
@@ -59,7 +60,26 @@ def weighted_update[E: WeightedIncrementalClassifier](
     _ = model.partial_fit(X, y, classes, sample_weight=weights)
 
 
+def check_incremental_fitted_classes() raises:
+    var x = nm.array[DType.float64]([0.0, 1.0, 2.0], [3, 1])
+    var y = nm.array[DType.int64]([-3, 22, 11, 22, -3, 20], [3, 2])
+    var classes = List[NDArray[DType.int64]]()
+    classes.append(nm.array[DType.int64]([11, -3], [2]))
+    # Label 21 is absent from this batch but has its own probability column.
+    classes.append(nm.array[DType.int64]([22, 20, 21], [3]))
+    var model = MultiOutputClassifier(MLPClassifier([2], random_state=17))
+    _ = model.partial_fit(x, y, classes^)
+    var probabilities = model.predict_proba(x)
+    assert_equal(probabilities[1].shape, Shape(3, 3))
+    assert_equal(model.classes_[0].tolist(), [-3, 11])
+    assert_equal(model.classes_[1].tolist(), [20, 21, 22])
+    _ = model.partial_fit(x, y)
+    for j in range(2):
+        assert_equal(model.classes_[j].tolist(), model.estimators_[j].get_classes().tolist())
+
+
 def main() raises:
+    check_incremental_fitted_classes()
     var X = features()
     var table = ColumnTable(X, List[String](["time"]))
     var multiclass = targets(False)

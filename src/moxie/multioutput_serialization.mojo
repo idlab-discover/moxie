@@ -5,7 +5,7 @@ import numojo as nm
 from numojo import NDArray, Shape
 from std.math import floor, isfinite
 
-from .base import Predictor, SupervisedEstimator
+from .base import ClassifierClasses, Predictor, SupervisedEstimator
 from ._multioutput import ChainOrder
 from .model_selection import IndexSplit, KFold, StratifiedKFold
 from .model_selection._indices import IndexArray
@@ -142,7 +142,7 @@ def _finish_components(
         raise Error("ModelSchemaError: unexpected multioutput arrays")
 
 
-def _validate_classes[label: DType](classes: NDArray[label]) raises:
+def _validate_classes[label: DType, *, sorted_required: Bool = True](classes: NDArray[label]) raises:
     if classes.ndim != 1 or classes.shape[0] == 0:
         raise Error("ModelSchemaError: classes must be a nonempty vector")
     for i in range(classes.shape[0]):
@@ -151,14 +151,15 @@ def _validate_classes[label: DType](classes: NDArray[label]) raises:
             var widened = Float64(value)
             if not isfinite(widened) or widened != floor(widened):
                 raise Error("ModelSchemaError: classes must be finite and discrete")
-        if i > 0 and not classes.item(i - 1) < value:
-            raise Error("ModelSchemaError: classes must be sorted and unique")
+        comptime if sorted_required:
+            if i > 0 and not classes.item(i - 1) < value:
+                raise Error("ModelSchemaError: classes must be sorted and unique")
 
 
-def _write_classes[label: DType](
+def _write_classes[label: DType, *, sorted_required: Bool = True](
     mut writer: BinaryWriter, classes: NDArray[label],
 ) raises:
-    _validate_classes(classes)
+    _validate_classes[sorted_required=sorted_required](classes)
     writer.uint(UInt64(classes.shape[0]))
     for i in range(classes.shape[0]):
         var value = classes.item(i)
@@ -170,7 +171,7 @@ def _write_classes[label: DType](
             writer.integer(Int(value))
 
 
-def _read_classes[label: DType](
+def _read_classes[label: DType, *, sorted_required: Bool = True](
     mut reader: BinaryReader[_],
 ) raises -> NDArray[label]:
     var count = reader.count(reader.remaining() // 8)
@@ -190,31 +191,32 @@ def _read_classes[label: DType](
             if Int(value) != stored:
                 raise Error("ModelSchemaError: class is not representable in label dtype")
             classes.unsafe_set(i, value)
-    _validate_classes(classes)
+    _validate_classes[sorted_required=sorted_required](classes)
     return classes^
 
 
-def _validate_classes(classes: List[String]) raises:
+def _validate_classes[sorted_required: Bool = True](classes: List[String]) raises:
     if not classes:
         raise Error("ModelSchemaError: classes must be a nonempty vector")
-    for i in range(1, len(classes)):
-        if not classes[i - 1] < classes[i]:
-            raise Error("ModelSchemaError: classes must be sorted and unique")
+    comptime if sorted_required:
+        for i in range(1, len(classes)):
+            if not classes[i - 1] < classes[i]:
+                raise Error("ModelSchemaError: classes must be sorted and unique")
 
 
-def _write_classes(mut writer: BinaryWriter, classes: List[String]) raises:
-    _validate_classes(classes)
+def _write_classes[sorted_required: Bool = True](mut writer: BinaryWriter, classes: List[String]) raises:
+    _validate_classes[sorted_required=sorted_required](classes)
     writer.uint(UInt64(len(classes)))
     for value in classes:
         writer.string(value)
 
 
-def _read_string_classes(mut reader: BinaryReader[_]) raises -> List[String]:
+def _read_string_classes[sorted_required: Bool = True](mut reader: BinaryReader[_]) raises -> List[String]:
     var count = reader.count(reader.remaining() // 8)
     var classes = List[String](capacity=count)
     for _ in range(count):
         classes.append(reader.string(reader.remaining()))
-    _validate_classes(classes)
+    _validate_classes[sorted_required=sorted_required](classes)
     return classes^
 
 
@@ -471,6 +473,22 @@ struct MultiOutputClassifierSchema[
     ]
     comptime _type_id = "moxie.multioutput.MultiOutputClassifier"
 
+    comptime _SortedClasses = not conforms_to(Self.E, ClassifierClasses)
+
+    @staticmethod
+    def _check_class_order(component: Self.E, classes: Self.Model.ClassVector) raises:
+        comptime if conforms_to(Self.E, ClassifierClasses):
+            var fitted = Self.Model._fitted_classes(component)
+            var matches: Bool
+            comptime if Self.string_labels:
+                matches = rebind[List[String]](classes) == rebind[List[String]](fitted)
+            else:
+                matches = rebind[NDArray[Self.label]](classes).tolist() == (
+                    rebind[NDArray[Self.label]](fitted).tolist()
+                )
+            if not matches:
+                raise Error("ModelSchemaError: classes must match the component's fitted class order")
+
     @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
         var outputs = len(model.estimators_)
@@ -489,9 +507,10 @@ struct MultiOutputClassifierSchema[
             if not component.__sklearn_is_fitted__():
                 raise Error("ModelSchemaError: unfitted multioutput component")
             comptime if Self.string_labels:
-                _write_classes(writer, rebind[List[String]](model.classes_[i]))
+                _write_classes[sorted_required=Self._SortedClasses](writer, rebind[List[String]](model.classes_[i]))
             else:
-                _write_classes(writer, rebind[NDArray[Self.label]](model.classes_[i]))
+                _write_classes[sorted_required=Self._SortedClasses](writer, rebind[NDArray[Self.label]](model.classes_[i]))
+            Self._check_class_order(component, model.classes_[i])
             _write_component(
                 writer, archive, i + 1, Self.Component.encode(rebind[Self.Component.Model](component)),
             )
@@ -511,13 +530,14 @@ struct MultiOutputClassifierSchema[
         for i in range(layout.outputs):
             var classes: Self.Model.ClassVector
             comptime if Self.string_labels:
-                classes = rebind_var[Self.Model.ClassVector](_read_string_classes(reader))
+                classes = rebind_var[Self.Model.ClassVector](_read_string_classes[Self._SortedClasses](reader))
             else:
-                classes = rebind_var[Self.Model.ClassVector](_read_classes[Self.label](reader))
+                classes = rebind_var[Self.Model.ClassVector](_read_classes[Self.label, sorted_required=Self._SortedClasses](reader))
             var state = _read_component(reader, archive, i + 1, array_index)
             var component = rebind_var[Self.E](Self.Component.decode(state))
             if not component.__sklearn_is_fitted__():
                 raise Error("ModelSchemaError: unfitted multioutput component")
+            Self._check_class_order(component, classes)
             model.classes_.append(classes^)
             model.estimators_.append(component^)
         _finish_components(reader, archive, array_index)

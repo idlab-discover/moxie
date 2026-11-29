@@ -27,7 +27,7 @@ classification targets default to Int64.
 
 Use `MultiOutputClassifier[Component, string_labels=True]` with native string
 labels. Fit and score take a rank-two `StringTarget` with row-major values.
-Prediction returns the same container, and `classes_` holds one sorted
+Prediction returns the same container, and `classes_` holds one
 `List[String]` per output. Components take a rank-one `StringTarget`,
 `List[String]`, or Dummy's tagged `List[Label]`. For incremental components,
 pass the complete class lists as `List[List[String]]` on the first update.
@@ -346,8 +346,12 @@ floating-point targets. `SVC[Int]()` works with the default Int64 wrapper
 labels and Float64 features.
 
 Independent wrappers fit and expose their components in target-column order.
-`MultiOutputClassifier.partial_fit` with `classes` also records `classes_`,
-which scikit-learn sets only in `fit`.
+When a component implements `ClassifierClasses`, `MultiOutputClassifier`
+uses its fitted class vector in probability-column order. This also preserves
+classes declared by the component that were absent from the training targets.
+For other components, the wrapper derives sorted classes from the targets
+or the complete vectors passed to the first `partial_fit`.
+Moxie also records `classes_` after the first `partial_fit`.
 
 Wrappers are `Copyable` when their component is `Copyable`. A fitted copy owns
 separate component state under that component's copy contract; cloning remains

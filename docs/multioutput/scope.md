@@ -81,10 +81,10 @@ original sample order.
   Wrapper sample weights are Float64 and are narrowed for Float32-weight
   components. Classifier wrappers also accept components with List[Float64]
   weights, validating the wrapper weights as a vector before conversion.
-  Class ordering follows sorted observed labels, or the complete class vectors
-  passed to first `partial_fit`.
-  Components retaining additional classes or a different probability-column
-  order are unsupported because the wrappers derive class order from the targets.
+  Independent classifiers honor the fitted probability-column order of
+  components implementing `ClassifierClasses`. Other components must use sorted
+  observed labels or the complete class vectors passed to first `partial_fit`.
+  Chains derive classes from the targets and expect sorted component classes.
 
 These limits mean this is not full scikit-learn parity. See
 [API usage](api-surface.md) for native calls and [plumbing](plumbing.md) for the

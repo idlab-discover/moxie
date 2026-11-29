@@ -11,6 +11,10 @@ import subprocess
 import warnings
 import numpy as np
 import sklearn
+from sklearn.exceptions import UnsetMetadataPassedError
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.utils.metadata_routing import process_routing
 from check import ROOT, assemble, compile_file, run
 
 REFERENCE = ROOT.parents[2] / 'scikit-learn'
@@ -31,6 +35,10 @@ CALIBRATED_SVC_TOLERANCE = 3e-5
 DIRECT_SVC_SEED = 2803
 DIRECT_SVC_TOLERANCE = 3e-5
 BERNOULLI_PROBABILITY_TOLERANCE = 2e-9
+GRAPH_ROUTING_SOURCES = (
+    'sklearn/base.py', 'sklearn/pipeline.py', 'sklearn/preprocessing/_data.py',
+    'sklearn/utils/_metadata_requests.py', 'sklearn/utils/metadata_routing.py',
+)
 
 
 def pinned_source(relative):
@@ -717,6 +725,64 @@ def direct_svc_cases(training, svc):
             yield name, '\n'.join(lines)
 
 
+def graph_score_routing_cases(graph):
+    y = [7, 3, -1, -1]
+    truth = [7, 3, 3, 3]
+    weights = [1., 2., 3., 4.]
+    for name in ('LabelPropagation', 'LabelSpreading'):
+        for dtype in ('float64', 'float32'):
+            X = np.array([[0.], [1.], [.9], [.1]], dtype=dtype)
+            with sklearn.config_context(enable_metadata_routing=True):
+                estimator = getattr(graph, name)(gamma=2)
+                pipe = make_pipeline(StandardScaler(), estimator).fit(X, y)
+                try:
+                    pipe.score(X, truth, sample_weight=weights)
+                except UnsetMetadataPassedError:
+                    pass
+                else:
+                    raise AssertionError('sklearn accepted weights on an unset request')
+                unweighted = pipe.score(X, truth)
+                estimator.set_score_request(sample_weight=True)
+                weighted = pipe.score(X, truth, sample_weight=weights)
+                estimator.set_score_request(sample_weight='validation_weights')
+                cloned = sklearn.base.clone(pipe).fit(X, y)
+                estimator.set_score_request(sample_weight=False)
+                # Pipeline.score injects its default sample_weight=None on this revision.
+                routed = process_routing(cloned, 'score', validation_weights=weights)
+                transformed = cloned['standardscaler'].transform(X)
+                assert cloned[-1].score(transformed, truth, **routed[name.lower()].score) == weighted
+                assert unweighted != weighted
+            identifier = f'{name.lower()}_score_routing_{dtype}'
+            lines = [f'@no_inline\ndef {identifier}() raises:'] + array('X', X, dtype)
+            lines += [
+                f'    var graph = {name}[DType.{dtype}](gamma=2)',
+                '    assert_true(not graph.get_metadata_routing().fit.requested_name())',
+                f'    var pipe = make_pipeline(StandardScaler[DType.{dtype}](), graph^)',
+                f'    var y = {ints(y)}',
+                f'    var truth = {ints(truth)}',
+                '    var weights: List[Float64] = [1., 2., 3., 4.]',
+                '    var metadata = {"sample_weight": weights.copy()}',
+                '    var aliased = {"validation_weights": weights.copy()}',
+                '    _ = pipe.fit(X, y)',
+                f'    assert_equal(pipe.score(X, truth), {literal(unweighted)})',
+                '    with assert_raises(contains="UnsetMetadataPassedError"):',
+                '        _ = pipe.score(X, truth, metadata=metadata)',
+                '    _ = pipe.estimator.set_score_request(sample_weight=True)',
+                f'    assert_equal(pipe.score(X, truth, metadata=metadata), {literal(weighted)})',
+                '    _ = pipe.estimator.set_score_request(sample_weight="validation_weights")',
+                '    _ = pipe.estimator.set_score_request()',
+                '    var cloned = pipe.__sklearn_clone__()',
+                '    assert_true(not cloned.estimator.__sklearn_is_fitted__())',
+                '    _ = pipe.estimator.set_score_request(sample_weight=False)',
+                '    with assert_raises(contains="unexpected metadata keys"):',
+                '        _ = pipe.score(X, truth, metadata=aliased)',
+                f'    assert_equal(pipe.score(X, truth, sample_weight=weights^), {literal(weighted)})',
+                '    _ = cloned.fit(X, y)',
+                f'    assert_equal(cloned.score(X, truth, metadata=aliased), {literal(weighted)})',
+            ]
+            yield identifier, '\n'.join(lines)
+
+
 def run_batch(name, preamble, cases, fixtures):
     entry = 'def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases)
     path = OUT / f'oracle_cases_{name}.mojo'
@@ -730,6 +796,13 @@ def main(named_inputs=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
     graph = reference('reference_graph', 'sklearn/semi_supervised/_label_propagation.py')
+    routing_hashes = {}
+    for relative in GRAPH_ROUTING_SOURCES:
+        expected = pinned_source(relative).read_bytes()
+        installed = Path(sklearn.__file__).parent.parent / relative
+        if installed.read_bytes() != expected:
+            raise RuntimeError(f'support wheel source drift: {relative}')
+        routing_hashes[relative] = hashlib.sha256(expected).hexdigest()
     training = reference('reference_training', 'sklearn/semi_supervised/_self_training.py')
     nb = reference('reference_nb', 'sklearn/naive_bayes.py')
     metrics = reference('reference_metrics', 'sklearn/metrics/_classification.py')
@@ -863,6 +936,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
             lines += ['    var probabilities = model.predict_proba(X)'] + check_array('probabilities', estimator.predict_proba(X), '2e-9')
             source.append('\n'.join(lines)); cases.append(identifier)
     batches['graph'] = len(cases)
+    for name, code in graph_score_routing_cases(graph):
+        source.append(code)
+        cases.append(name)
+    batches['graph_routing'] = len(cases)
     for dtype in ('float64', 'float32'):
         X = np.concatenate([rng.normal(-1, .8, (12, 2)), rng.normal(1, .8, (12, 2))]).astype(dtype)
         y = np.array([0]*4+[-1]*8+[1]*4+[-1]*8)
@@ -923,7 +1000,12 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     start = 0
     with (OUT / 'native.log').open('w') as log:
         for name, stop in batches.items():
-            result = run_batch(name, preamble, cases[start:stop], source[start:stop])
+            imports = (
+                '\nfrom moxie.pipeline import make_pipeline\n'
+                'from moxie.preprocessing import StandardScaler\n'
+                if name == 'graph_routing' else ''
+            )
+            result = run_batch(name, preamble + imports, cases[start:stop], source[start:stop])
             log.write(result.stdout + result.stderr)
             if result.returncode:
                 print(result.stdout[-3000:], result.stderr[-4000:])
@@ -937,6 +1019,7 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     manifest['source_hashes'][calibration_path] = hashlib.sha256(
         (REFERENCE / calibration_path).read_bytes()).hexdigest()
     manifest['source_hashes'].update(svc_hashes)
+    manifest['source_hashes'].update(routing_hashes)
     manifest['source_hashes'].update(lda_oracle['hashes'])
     manifest['tolerances']['numeric_adapter_lda_probability'] = LDA_PROBABILITY_TOLERANCE
     manifest['tolerances']['numeric_adapter_bernoulli_probability'] = BERNOULLI_PROBABILITY_TOLERANCE

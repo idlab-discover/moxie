@@ -313,7 +313,7 @@ def run_case(tag, kind, y, kw, *, column_y=False, global_seed=None, test=True, g
     d.case(tag, '\n'.join(body))
 
 
-def labeled_case(tag, y, *, named, groups=None, selected=False):
+def labeled_case(tag, y, *, named, groups=None, selected=False, raw_first=False):
     Xtr, Xte = DATA['s']
     Xtr = Xtr[:len(y)]
     names = ['color', 'size', 'pattern']
@@ -331,7 +331,10 @@ def labeled_case(tag, y, *, named, groups=None, selected=False):
         for source, array in [('Xtr', Xtr), ('Xte', Xte)]:
             body.append(f'var {source}_table = ColumnTable(nm.zeros[DType.float32](Shape({len(array)}, 0)), [])')
             for j, name in enumerate(names):
-                body.append(f'{source}_table.add_categorical("{name}", {source}[{j}])')
+                if raw_first and j == 0:
+                    body.append(f'{source}_table.add_strings("{name}", {d.strings(array[:, j])})')
+                else:
+                    body.append(f'{source}_table.add_categorical("{name}", {source}[{j}])')
         train_input, test_input = 'Xtr_table', 'Xte_table'
         Xtr = pd.DataFrame(Xtr, columns=names, dtype=object)
         Xte = pd.DataFrame(Xte, columns=names, dtype=object)
@@ -386,6 +389,7 @@ labeled_case('labeled_grouped', y_cont, named=True, groups=groups_for_labels)
 labeled_case('labeled_grouped_positional', y_cont, named=False, groups=groups_for_labels)
 labeled_case('selected_multiclass', y_multi_s, named=True, selected=True)
 labeled_case('selected_grouped', y_cont, named=True, groups=groups_for_labels, selected=True)
+labeled_case('selected_grouped_raw', y_cont, named=True, groups=groups_for_labels, selected=True, raw_first=True)
 labeled_case('selected_grouped_positional', y_cont, named=False, groups=groups_for_labels, selected=True)
 
 

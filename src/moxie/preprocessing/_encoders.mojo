@@ -12,7 +12,9 @@ from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isfinite, nan
 from std.utils import Variant
 from numojo import NDArray, Shape, Item
-from moxie._categorical import CategoricalColumn, CategoryDomain
+from moxie._categorical import (
+    CategoricalColumn, CategoryDomain, NumericCategories, StringCategories,
+)
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import InvertiblePreprocessor
@@ -36,6 +38,16 @@ def _table_columns[Domain: CategoryDomain, dtype: DType](
     var indices = List[Int](capacity=width)
     for i in range(width):
         indices.append(i)
+    # Apply the same raw-to-categorical conversion as ColumnTransformer.
+    comptime if Domain == StringCategories:
+        return rebind_var[List[CategoricalColumn[Domain]]](X._string_categories(indices))
+    comptime numeric_dtypes = (DType.bool, DType.int64, DType.float32, DType.float64)
+    comptime for i in range(len(numeric_dtypes)):
+        comptime column_dtype = numeric_dtypes[i]
+        comptime if Domain == NumericCategories[column_dtype]:
+            return rebind_var[List[CategoricalColumn[Domain]]](
+                X._numeric_categories[column_dtype](indices)
+            )
     return X.categorical_columns[Domain](indices)
 
 

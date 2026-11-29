@@ -33,6 +33,16 @@ one encoder share a kind. A
 string columns to an encoder and its floating-point columns to separate
 numeric transformers.
 
+Direct table inputs accept raw and explicitly categorical columns of the
+encoder's domain in the same call. String encoders accept `add_strings`
+columns and treat empty strings as ordinary values. Numeric encoders accept
+raw columns with exactly the configured dtype, including matrix-backed
+Float32 and Float64 columns. Floating-point NaN represents a missing value.
+Use `add_categorical` to supply a dictionary or represent missing string,
+integer, or Boolean cells. Each call converts raw values to categorical
+columns and matches them to the fitted vocabulary by value. Use separate
+ColumnTransformer entries to encode columns of different domains.
+
 ```mojo
 from moxie._categorical import categorical_column, CategoricalColumn, StringCategories
 from moxie.preprocessing import OneHotEncoder, OrdinalEncoder
@@ -78,9 +88,8 @@ Use the same categorical column domain as with list inputs.
 
 OneHotEncoder and OrdinalEncoder return an owned `ColumnTable` from
 `fit_transform_table(X)` and `transform_table(X)`. Both accept the usual list
-of typed categorical columns or a `ColumnTable` containing explicitly stored
-categorical columns of the encoder's domain. Use `add_categorical` to build the
-input table. A table fit records column names, and subsequent table transforms
+of typed categorical columns or a `ColumnTable` of the encoder's domain.
+A table fit records column names, and subsequent table transforms
 require those names in the same order. A positional fit generates `x0`, `x1`,
 and so on. To attach names to a positional list, use `fit_named` followed by
 `transform_table`.
@@ -287,8 +296,7 @@ accepts `groups=SplitLabels(...)` for grouped splitters.
 `fit_transform_table(X, y)` returns the cross-fitted training values in an
 owned Float64 `ColumnTable`. `transform_table(X)` returns the full-data
 encodings. Both accept a positional list of categorical columns or a
-`ColumnTable` of explicitly stored categorical columns of the encoder's domain.
-Use `add_categorical` to build a table input. Both training forms accept
+`ColumnTable` of the encoder's domain. Both training forms accept
 `groups=SplitLabels(...)` with a grouped splitter.
 
 A table fit through any training entry point records the input names and
@@ -365,9 +373,9 @@ the full-data encodings.
   to `fit_transform` or `fit_transform_named`. Use rank-one Int64, Float32 or
   Float64 arrays or a list of strings with one label per input row. Supplying
   groups to any other CV configuration raises `ValueError`. Plain `fit` learns
-  from all rows without group labels. To use grouped splits
-  through `ColumnTransformer`, configure `cv` with a `TargetEncoderSplits`
-  snapshot for the exact row order of the input passed to the composition.
+  from all rows without group labels. For a grouped encoder in a named
+  `ColumnTransformer`, pass `groups_metadata={"groups": SplitLabels(group_ids)}`
+  to the parent's training method.
 * Typed parents can discover group consumption through
   `get_fit_transform_groups_request()`. The request uses the standard
   `groups` key for the five grouped splitters above and declines it for

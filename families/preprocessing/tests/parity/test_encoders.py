@@ -448,6 +448,63 @@ emit("restored_inference", model.transform_output(x_test)[Array])
         expect(tag, name + '_dtypes', frame.dtypes.astype(str).tolist(), 'names')
 
 
+# Direct named inputs use the same raw storage as ColumnTransformer branches.
+raw_train = pd.DataFrame({'color': ['', 'café', 'café', 'blue'], 'group': ['A', None, 'B', 'A']}, dtype=object)
+raw_test = pd.DataFrame({'color': ['green', ''], 'group': ['B', None]}, dtype=object)
+raw_onehot = P.OneHotEncoder(sparse_output=False, handle_unknown='ignore')
+d.case('raw_strings', f"""
+var train = ColumnTable(zeros[DType.float64](Shape(4, 0)), [])
+train.add_strings("color", {d.strings(raw_train.color)})
+train.add_categorical("group", categorical_column({d.optional_strings(raw_train.group)}))
+var test = ColumnTable(zeros[DType.float64](Shape(2, 0)), [])
+test.add_categorical("color", categorical_column({d.optional_strings(raw_test.color)}))
+test.add_categorical("group", categorical_column({d.optional_strings(raw_test.group)}))
+var model = OneHotEncoder(sparse_output=False, handle_unknown="ignore")
+emit("fit", model.fit_transform(train))
+emit("inference", model.transform(test))
+emit_names("names", model.get_feature_names_out())
+""")
+expect('raw_strings', 'fit', raw_onehot.fit_transform(raw_train), 'array')
+expect('raw_strings', 'inference', raw_onehot.transform(raw_test), 'array')
+expect('raw_strings', 'names', raw_onehot.get_feature_names_out().tolist(), 'names')
+
+for dtype in (np.bool_, np.int64, np.float32, np.float64):
+    kind = np.dtype(dtype).name
+    if dtype == np.bool_:
+        values, held_out = [True, False, True, False], [False, True]
+    elif dtype == np.int64:
+        values, held_out = [2**53 + 1, 2**53, 2**53 + 1, 2**53 + 2], [2**53, 2**53 + 3]
+    else:
+        values, held_out = [2.5, np.nan, -1.0, 2.5], [-1.0, 7.0]
+    train = np.array(values, dtype=dtype)
+    test = np.array(held_out, dtype=dtype)
+    train_frame = pd.DataFrame({'value': train})
+    test_frame = pd.DataFrame({'value': test})
+    ref = P.OrdinalEncoder(handle_unknown='use_encoded_value', unknown_value=-1)
+    tag = f'raw_{kind}'
+    if dtype in (np.float32, np.float64):
+        train_code = f'var train = ColumnTable({d.input(train.reshape(-1, 1))}, ["value"])'
+    else:
+        train_code = (
+            'var train = ColumnTable(zeros[DType.float64](Shape(4, 0)), [])\n'
+            f'train.add_numeric("value", {d.input(train)})'
+        )
+    d.case(tag, f"""
+{train_code}
+var test = ColumnTable(zeros[DType.float64](Shape(2, 0)), [])
+test.add_numeric("value", {d.input(test)})
+var model = OrdinalEncoder[NumericKind[DType.{kind}]](
+    handle_unknown="use_encoded_value", unknown_value=-1.0,
+)
+emit("fit", model.fit_transform(train))
+emit("inference", model.transform(test))
+emit_names("names", model.get_feature_names_out())
+""")
+    expect(tag, 'fit', ref.fit_transform(train_frame), 'array')
+    expect(tag, 'inference', ref.transform(test_frame), 'array')
+    expect(tag, 'names', ref.get_feature_names_out().tolist(), 'names')
+
+
 warning_train = np.array([['a', 'x'], ['a', 'x'], ['b', 'x'], ['b', 'y']], dtype=object)
 for tag, options, test in (
     ('warn_mixed', dict(handle_unknown='warn', min_frequency=2), [[None, 'z'], ['a', 'z']]),

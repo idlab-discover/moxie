@@ -140,7 +140,10 @@ def test_labeled_output() raises:
     var X = table()
     var y = target()
     var named = ColumnTable(zeros[DType.float32](Shape(10, 0)), [])
-    named.add_categorical("color", X[0])
+    var colors = List[String](capacity=10)
+    for row in range(10):
+        colors.append(X[0].get(row).value())
+    named.add_strings("color", colors)
     named.add_categorical("size", X[1])
     var swapped = ColumnTable(zeros[DType.float32](Shape(10, 0)), [])
     swapped.add_categorical("size", X[1])
@@ -171,7 +174,7 @@ def test_labeled_output() raises:
         _ = clone(model).transform_table(X)
 
     var numeric = ColumnTable(zeros[DType.float32](Shape(10, 2)), ["color", "size"])
-    with assert_raises(contains="category"):
+    with assert_raises(contains="requires string storage"):
         _ = model.transform_table(numeric)
     var refit = model.fit_transform_table(X, y)
     assert_equal(refit.schema().names[0], "x0")

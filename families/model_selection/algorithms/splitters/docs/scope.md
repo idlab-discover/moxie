@@ -99,6 +99,12 @@ three arrays share one split. Pass `stratify=SplitLabels(labels)` to stratify
 the split, or pass a mutable `RandomState` as the fourth positional argument
 to advance an explicit stream.
 
+For four arrays, call `train_test_split(X, y, weights, metadata, random_state=42)`.
+The return value is a typed tuple of eight owned arrays in interleaved train/test
+order. Each pair retains its input dtype and shape apart from the row count.
+The four arrays share one split, including when using `stratify=SplitLabels(labels)`
+or passing a mutable `RandomState` after the fourth array.
+
 For a collection of any size with a common dtype, call
 `train_test_split(arrays, random_state=42)` with a `List[NDArray[dtype]]`.
 This overload returns a list in sklearn's interleaved train/test order. Every
@@ -152,5 +158,5 @@ The required-export acceptance gate remains enabled. No performance claim is mad
 After building the splitter tests, run the focused collection comparison with
 `pixi run python tests/train_test_split_collection_parity.py builds/train_test_split_collection`.
 It checks exact values, dtypes and shapes for ordered, shuffled and stratified
-splits of both same-dtype collections and mixed-dtype triples, including
+splits of same-dtype collections and mixed-dtype triples and quadruples, including
 consecutive splits from one random stream.

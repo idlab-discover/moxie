@@ -123,6 +123,62 @@ def check_mixed() raises:
     emit_mixed("mixed_stream_second", train_test_split(first[0], second[1], third[2], rng))
 
 
+def emit_four(name: String, parts: Tuple[
+    NDArray[DType.float32], NDArray[DType.float32],
+    NDArray[DType.int64], NDArray[DType.int64],
+    NDArray[DType.float64], NDArray[DType.float64],
+    NDArray[DType.int32], NDArray[DType.int32],
+]) raises:
+    emit_part(name, 0, parts[0])
+    emit_part(name, 1, parts[1])
+    emit_part(name, 2, parts[2])
+    emit_part(name, 3, parts[3])
+    emit_part(name, 4, parts[4])
+    emit_part(name, 5, parts[5])
+    emit_part(name, 6, parts[6])
+    emit_part(name, 7, parts[7])
+
+
+def check_four() raises:
+    var X = dataset[DType.float32]()
+    var y = dataset[DType.int64]()
+    var weights = dataset[DType.float64]()
+    var metadata = dataset[DType.int32]()
+    var reversed_columns = metadata[3].view_with_layout(
+        Shape(12, 4), NDArrayStrides(4, -1), 3,
+    )
+    var labels: List[String] = ["z", "h", "z", "q", "h", "q", "h", "z", "q", "h", "q", "z"]
+    var rng = RandomState(13)
+    var control = RandomState(13)
+    with assert_raises(contains="inconsistent sample counts"):
+        _ = train_test_split(X[0], y[1], weights[2], NDArray[DType.int32](Shape(11)), rng)
+    with assert_raises(contains="rank-one or rank-two"):
+        _ = train_test_split(X[0], y[1], weights[2], NDArray[DType.int32](Shape(12, 2, 2)), rng)
+    var short_labels: List[String] = ["a", "b"]
+    with assert_raises(contains="one entry per sample"):
+        _ = train_test_split(X[0], y[1], weights[2], reversed_columns, rng, stratify=SplitLabels(short_labels))
+    assert_equal(rng.next_uint32(), control.next_uint32())
+
+    var parts = train_test_split(
+        X[0], y[1], weights[2], reversed_columns, shuffle=False,
+        train_size=SplitSize(7), test_size=SplitSize(3),
+    )
+    emit_four("four_ordered", parts)
+    reversed_columns[Item(0, 0)] = -1
+    assert_equal(parts[6][Item(0, 0)], 303)
+    reversed_columns[Item(0, 0)] = 303
+    parts[7][Item(0, 0)] = -1
+    assert_equal(reversed_columns[Item(7, 0)], 373)
+
+    emit_four("four_stratified", train_test_split(
+        X[0], y[1], weights[2], reversed_columns, random_state=42,
+        test_size=SplitSize(0.4), stratify=SplitLabels(labels),
+    ))
+    var stream = RandomState(13)
+    emit_four("four_stream_first", train_test_split(X[0], y[1], weights[2], reversed_columns, stream))
+    emit_four("four_stream_second", train_test_split(X[0], y[1], weights[2], reversed_columns, stream))
+
+
 def main() raises:
     check_errors()
     var single = dataset[DType.float32]()
@@ -136,3 +192,4 @@ def main() raises:
     emit("stream_first", train_test_split(indices, rng))
     emit("stream_second", train_test_split(indices, rng))
     check_mixed()
+    check_four()

@@ -1445,6 +1445,48 @@ def train_test_split[dx: DType, dy: DType, dz: DType](
     )
 
 
+def train_test_split[dx: DType, dy: DType, dz: DType, dw: DType](
+    X: NDArray[dx], y: NDArray[dy], z: NDArray[dz], w: NDArray[dw],
+    mut rng: RandomState, *,
+    test_size: Optional[SplitSize] = None, train_size: Optional[SplitSize] = None,
+    shuffle: Bool = True, stratify: Optional[SplitLabels] = None,
+) raises -> Tuple[
+    NDArray[dx], NDArray[dx], NDArray[dy], NDArray[dy],
+    NDArray[dz], NDArray[dz], NDArray[dw], NDArray[dw],
+]:
+    """Use one split to return owned train/test pairs for four dense arrays."""
+    var n_samples = _split_sample_count(X)
+    var y_samples = _split_sample_count(y)
+    var z_samples = _split_sample_count(z)
+    var w_samples = _split_sample_count(w)
+    if y_samples != n_samples or z_samples != n_samples or w_samples != n_samples:
+        raise Error("ValueError: inconsistent sample counts")
+    var pair = _split_labeled_indices(n_samples, rng, test_size, train_size, shuffle, stratify)
+    return (
+        _rows(X, pair.train), _rows(X, pair.test),
+        _rows(y, pair.train), _rows(y, pair.test),
+        _rows(z, pair.train), _rows(z, pair.test),
+        _rows(w, pair.train), _rows(w, pair.test),
+    )
+
+
+def train_test_split[dx: DType, dy: DType, dz: DType, dw: DType](
+    X: NDArray[dx], y: NDArray[dy], z: NDArray[dz], w: NDArray[dw], *,
+    test_size: Optional[SplitSize] = None, train_size: Optional[SplitSize] = None,
+    random_state: Optional[Int] = None, shuffle: Bool = True,
+    stratify: Optional[SplitLabels] = None,
+) raises -> Tuple[
+    NDArray[dx], NDArray[dx], NDArray[dy], NDArray[dy],
+    NDArray[dz], NDArray[dz], NDArray[dw], NDArray[dw],
+]:
+    """Return the four train/test pairs in input order, preserving each dtype."""
+    var rng = _seed(random_state, shuffle)
+    return train_test_split(
+        X, y, z, w, rng, test_size=test_size, train_size=train_size,
+        shuffle=shuffle, stratify=stratify,
+    )
+
+
 def _collection_size[dtype: DType](arrays: List[NDArray[dtype]]) raises -> Int:
     if len(arrays) == 0:
         raise Error("ValueError: train_test_split requires at least one array")

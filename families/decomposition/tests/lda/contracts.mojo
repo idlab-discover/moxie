@@ -54,6 +54,19 @@ def check[dtype: DType]() raises:
     online.partial_fit(x)
     online.partial_fit(x)
     assert_equal(online.n_batch_iter_, 3)
+    var snapshot = online.copy()
+    var before_update = online.transform(x)
+    _ = snapshot.partial_fit(x)
+    assert_equal(snapshot.n_batch_iter_, 4)
+    assert_equal(online.n_batch_iter_, 3)
+    var unchanged = online.transform(x)
+    for index in range(before_update.shape[0] * before_update.shape[1]):
+        assert_equal(unchanged.unsafe_get(index), before_update.unsafe_get(index))
+    _ = online.partial_fit(x)
+    ref expected = online.components_.value()
+    ref resumed = snapshot.components_.value()
+    for index in range(expected.shape[0] * expected.shape[1]):
+        assert_equal(resumed.unsafe_get(index), expected.unsafe_get(index))
     with assert_raises(contains="trained with feature size 8"):
         online.partial_fit(zeros[dtype](Shape(2, 5)))
     with assert_raises(contains="LatentDirichletAllocation is expecting 8"):

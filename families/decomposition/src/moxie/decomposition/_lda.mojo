@@ -138,7 +138,13 @@ struct LatentDirichletAllocationParams(Copyable, Movable):
     var random_state: Optional[Int]
 
 
-struct LatentDirichletAllocation[dtype: DType = DType.float64](DecompositionTransformer, UnsupervisedScorer, FeatureNamesOut, InputFeatureCount):
+struct LatentDirichletAllocation[dtype: DType = DType.float64](
+    Copyable,
+    DecompositionTransformer,
+    UnsupervisedScorer,
+    FeatureNamesOut,
+    InputFeatureCount,
+):
     """Topic model on dense non-negative document-term counts (n_samples, n_features).
 
     `components_` holds topic-word variational parameters (not normalized

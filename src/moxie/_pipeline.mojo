@@ -6,7 +6,8 @@ from std.collections import Set
 from std.iter import downcast
 from moxie.base import BaseEstimator, FitTransformer, TransformerMixin, clone
 from moxie.metadata_routing import (
-    MetadataRequest, MutableTransformCopyRequestProvider, TransformCopyRequestProvider,
+    FitTransformWeightRouter, MetadataRequest, MutableTransformCopyRequestProvider,
+    SampleWeightRequest, TransformCopyRequestProvider,
 )
 from moxie.utils.validation import check_is_fitted
 
@@ -172,6 +173,14 @@ trait _TrainingCopyRouter(FitTransformer):
     ) raises -> Self.Transformed: ...
 
 
+trait _TrainingCopyWeightRouter(_TrainingCopyRouter, FitTransformWeightRouter):
+    def _fit_transform_with_copy_and_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        metadata: Dict[String, W],
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.Transformed: ...
+
+
 def _fit_transform_with_training_copy[
     E: _TrainingCopyRouter, T: Copyable & Deinitable,
 ](
@@ -187,6 +196,37 @@ def _fit_transform_with_training_copy[
         return estimator._fit_transform_with_copy(
             X, rebind[Optional[E.Target]](none), requests, index,
         )
+
+
+def _fit_transform_weight_router[E: FitTransformWeightRouter, W: Copyable & Deinitable](
+    mut step: E, X: E.Input, y: Optional[E.Target], metadata: Dict[String, W],
+    copy_requests: List[Optional[Bool]], mut copy_index: Int,
+) raises -> E.Transformed:
+    comptime if conforms_to(E, _TrainingCopyWeightRouter):
+        if len(copy_requests) > 0:
+            return step._fit_transform_with_copy_and_weights(X, y, metadata, copy_requests, copy_index)
+    elif conforms_to(E, _TrainingCopyRouter):
+        if len(copy_requests) > 0:
+            raise Error("TypeError: pipeline step must support joint training copy and sample-weight routing")
+    return step.fit_transform_with_routed_weights(X, y, metadata)
+
+
+def _resolve_fit_weight[W: Copyable & Deinitable](
+    request: SampleWeightRequest, metadata: Dict[String, W], mut used: Set[String],
+    mut keys: List[Optional[String]],
+) -> Bool:
+    if "sample_weight" in metadata and request.value().isa[NoneType]():
+        # Count the key as recognized so unexpected keys take precedence.
+        used.add("sample_weight")
+        keys.append(None)
+        return True
+    var key = request.requested_name()
+    if key and key.value() in metadata:
+        used.add(key.value())
+        keys.append(key^)
+        return False
+    keys.append(None)
+    return False
 
 
 def _validate_copy_metadata(

@@ -41,9 +41,11 @@
   The [Pipeline fit overload](../pipeline/sequential.md#prefix-sample-weight-routing)
   routes weights to StandardScaler before fitting either classifier. The
   dense and labeled training projection overloads route the same weights
-  before fitting LDA. Held-out dense and labeled projections route the
-  StandardScaler prefix's transform copy request, including through nested
-  supervised pipelines. Pipelines ending in LDA or QDA route the prefixes'
+  before fitting LDA. A FeatureUnion prefix can route fit weights to its
+  branches alongside Boolean copy flags during training. Held-out dense and
+  labeled projections route the StandardScaler prefix's transform copy
+  request, including through nested supervised pipelines. Pipelines ending
+  in LDA or QDA route the prefixes'
   requests on prediction, probability, log-probability and decision methods.
   Broader parent-side routing, pandas integration and Python pickle integration
   remain open.

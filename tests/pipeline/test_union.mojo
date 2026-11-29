@@ -4,6 +4,7 @@ from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone, TransformerMixin, FitTransformer
 from moxie._pipeline import StepMode
 from moxie.frozen import FrozenEstimator
+from moxie.preprocessing import StandardScaler
 from moxie.pipeline import FeatureUnion, UnionPair, UnionSentinel, union_step, make_union, Pipeline
 from moxie.dummy import DummyRegressor
 from moxie.feature_selection import BuiltinScorer, SelectKBest, SelectionParameter
@@ -306,6 +307,39 @@ def check_training_copy[dtype: DType]() raises:
     print("FeatureUnion training copy routing passed for", dtype)
 
 
+def check_weighted_training_copy[dtype: DType]() raises:
+    var X = array[dtype]([2, 6], [2, 1])
+    var sample_weight = array[dtype]([1, 3], [2])
+    var scaler = StandardScaler[dtype](with_std=False)
+    _ = scaler.set_fit_request(sample_weight="branch_weight")
+    var probe = TestTransformer[dtype, routed_copy=True]()
+    probe.copy_request.set("branch_copy")
+    var union = FeatureUnion(UnionPair(
+        union_step[dtype]("scaled", scaler^), union_step[dtype]("copy", probe^),
+    ))
+    var metadata = {"branch_weight": sample_weight.copy()}
+    with assert_raises(contains="TypeError: FeatureUnion.fit_transform"):
+        _ = union.fit_transform(X, metadata=metadata, copy_metadata={"unknown": False})
+    with assert_raises(contains="TypeError: FeatureUnion.fit_transform"):
+        _ = union.fit_transform(X, metadata={"unknown": sample_weight.copy()})
+    assert_false(union.transformer_list.first.estimator.__sklearn_is_fitted__())
+    assert_equal(union.transformer_list.second.estimator.fit_calls, 0)
+    assert_equal(union.fit_transform(X, metadata=metadata).tolist(), [-3, 2, 1, 6])
+    assert_equal(
+        union.fit_transform(X, metadata=metadata, copy_metadata={"branch_copy": False}).tolist(),
+        [-3, 102, 1, 6],
+    )
+    assert_equal(
+        union.fit_transform(X, metadata=metadata, copy_metadata={"branch_copy": True}).tolist(),
+        [-3, 12, 1, 16],
+    )
+    assert_equal(X.tolist(), [2, 6])
+    _ = union.transformer_list.first.estimator.set_fit_request(sample_weight=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = union.fit_transform(X, metadata={"sample_weight": sample_weight.copy()})
+    print("FeatureUnion joint fit-weight and copy routing passed for", dtype)
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
@@ -314,4 +348,6 @@ def main() raises:
     check_transform_copy[DType.float64]()
     check_training_copy[DType.float32]()
     check_training_copy[DType.float64]()
+    check_weighted_training_copy[DType.float32]()
+    check_weighted_training_copy[DType.float64]()
     print("FeatureUnion list-target contracts passed")

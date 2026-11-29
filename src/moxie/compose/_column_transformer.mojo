@@ -18,7 +18,7 @@ from max.algorithm import parallelize
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
 from moxie._pipeline import (
     _ProjectionCopyRoutingPipeline,
-    _TrainingCopyRouter,
+    _TrainingCopyRouter, _TrainingCopyWeightRouter,
     _project_step_with_copy,
     _resolve_projection_step,
     _validate_copy_metadata,
@@ -27,7 +27,6 @@ from moxie._pipeline_sequential import (
     _LabeledProjectionCopyRoutingPipeline,
     _OutputProjectionCopyRoutingPipeline,
     _OptionalStepFitWeight,
-    _TrainingCopyWeightRouter,
     _append_optional_step_weight_requests,
     _RoutesOptionalFitWeight,
     _fit_optional_routed_step,

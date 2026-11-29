@@ -341,6 +341,14 @@ The inner pipeline projects the training rows with the same labels before
 the outer LDA fits. If the inner pipeline also requests copy flags for its
 training transforms, pass them in the outer call's `copy_metadata`.
 
+A FeatureUnion prefix with weighted branches also accepts both dictionaries
+on `fit`, `fit_transform`, `fit_transform_table`, and `fit_transform_output`.
+For example, route separately aliased fit weights to two StandardScaler
+branches and a Boolean copy flag to a frozen branch, including across
+nested unions. Each branch sees the original training features. The final LDA
+still determines the component names and output container. See
+[FeatureUnion training weights](../pipeline/feature-union.md#route-sample-weights-during-training-projections).
+
 ## Native model persistence
 
 Use the experimental [Moxie archive format](../serialization.md) to save fitted

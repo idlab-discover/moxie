@@ -80,13 +80,20 @@ the input. The dot-product formula can round differently from sklearn's BLAS
 calculation. Barnes–Hut and MDS reject these options.
 
 Exact `metric="nan_euclidean"` interprets a finite `missing_values` marker
-in the input dtype. It rescales the squared distance over each pair's common
-features in that dtype. By default it takes the square root before t-SNE's
-outer square. With `squared=True` it skips the square root. Each pair must
-share a present feature. The native implementation borrows the input and
-sums squared differences over present features directly, which can round
-differently from sklearn's masked matrix-product calculation. Barnes–Hut
-and MDS raise if the `squared` flag is supplied.
+in the input dtype. It computes squared distances as if missing entries were
+zero, then subtracts the two missing-feature corrections in the input dtype.
+It clamps negative roundoff to zero and rescales by the ratio of total
+features to common features. The two corrections can round differently in
+opposite directions, so the perplexity search uses both triangles. By default
+the metric takes the square root before t-SNE's outer square. With
+`squared=True` it skips the square root. Each pair must share a present
+feature. The input is borrowed, and the calculation uses one Float64 norm
+per row plus constant scratch space per pair. Numax's `linalg.blas.dot`
+requires a static feature length. Its `linalg.blas.matmul` would require
+packing the zero-filled values and masks and allocating pairwise products.
+The fused pair reduction works with strided input and can round differently
+from sklearn's NumPy and BLAS reductions. Barnes–Hut and MDS raise if the
+`squared` flag is supplied.
 
 Exact t-SNE also accepts `metric="matching"`, SciPy's alias for numeric
 Hamming distance. This metric compares feature values for equality, including
@@ -323,6 +330,8 @@ independently and exercise asymmetric distances with parallel workers.
 Exact `nan_euclidean` tests compare distance matrices bit for bit for both
 squaring options and input dtypes, with and without a finite missing-value
 marker. The unsquared case includes a marker that rounds in Float32.
+The cancellation fixture produces different distances in opposite directions
+and checks both triangles with one or two workers.
 The corresponding fits allow absolute errors of
 `1e-6` in KL and `2e-5` in coordinates for optimizer rounding.
 The native contracts exercise strided inputs and failed worker calls.

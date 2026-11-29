@@ -456,16 +456,30 @@ def l2_norm_cache_checks(reference):
 def nan_euclidean_option_checks(reference):
     rng = np.random.RandomState(174)
     X = rng.randint(-12, 13, size=(17, 4)) / 8
-    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    init_fixture = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    count = 0
     for dtype in (np.float32, np.float64):
+        cases = []
         for squared, marker in ((True, None), (True, -8.125), (False, None), (False, -8.1)):
             data = X.astype(dtype)
-            params = {"squared": squared}
-            marker_args = []
             if marker is not None:
                 # Missing coordinates vary by row so pairs have two to four common features.
                 rows = np.arange(len(X) - 1)
                 data[rows, rows % X.shape[1]] = marker
+            cases.append((data, squared, marker))
+        # Separate rounding of the two missing-feature corrections makes the
+        # first pair asymmetric in the oracle for both input dtypes.
+        scale = 4096 if dtype == np.float32 else 2**27
+        cancellation = np.array(
+            [[1, scale, 0], [3, 0, 1], [5, 0, 2], [7, 0, -2], [9, 0, 4], [13, 0, -4]],
+            dtype=dtype,
+        )
+        cases.extend((cancellation, squared, 0) for squared in (True, False))
+        for data, squared, marker in cases:
+            init = init_fixture[: len(data)]
+            params = {"squared": squared}
+            marker_args = []
+            if marker is not None:
                 params["missing_values"] = marker
                 marker_args.append(marker)
             for jobs in (1, 2):
@@ -473,6 +487,8 @@ def nan_euclidean_option_checks(reference):
                     data, metric="nan_euclidean", n_jobs=jobs, **params,
                 )
                 expected = (distances ** 2).astype(np.float32)
+                if data is cancellation and squared:
+                    assert (expected[0, 1], expected[1, 0]) == (81, 144)
                 got = np.fromstring(native(
                     "squared_distances", data.dtype, matrix("X", data), "nan_euclidean",
                     jobs, "squared" if squared else "unsquared", *marker_args,
@@ -491,6 +507,8 @@ def nan_euclidean_option_checks(reference):
                 assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
                 np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
                 np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
+                count += 1
+    return count
 
 
 def fit_checks(reference):
@@ -899,14 +917,14 @@ def main():
         euclidean_checks = exact_euclidean_checks(reference)
         squared_l2_checks(reference)
         norm_checks = l2_norm_cache_checks(reference)
-        nan_euclidean_option_checks(reference)
+        nan_euclidean_checks = nan_euclidean_option_checks(reference)
     print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
     print("PASS: 4 exact ordered callable distance matrices and 4 fits")
     print("PASS: 4 exact cosine distance matrices and 4 fits with tiny and zero rows")
     print(f"PASS: {euclidean_checks} exact Euclidean and l2 distance matrices and fits with large shared coordinates")
     print("PASS: 8 exact l2 squared-option distance matrices and 8 fits")
     print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")
-    print("PASS: 16 exact nan_euclidean distance matrices and 16 fits, with and without squared distances")
+    print(f"PASS: {nan_euclidean_checks} exact nan_euclidean distance matrices and fits, including masked cancellation")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)
     print(f"PASS: {callable_count} exact and Barnes–Hut callable metric fits")

@@ -108,6 +108,14 @@ and held-out scores after refitting. To use an explicit splitter for one fit,
 pass `cv=KFold(n_splits=4)` to `search.fit(X, None, ...)`. The notebook checks
 that refitting with this splitter replaces the five-fold BIC results.
 
+Use `ErrorPolicy(True, 0)` to raise on a failed fold or
+`ErrorPolicy(False, fallback)` to record a score for failed folds.
+With `return_train_score=True`, the fallback fills both the train and test
+scores for a failed fit. The notebook checks an uneven split where a mixture
+has enough training rows to fit in only one fold. Moxie exposes the failed
+folds through `cv_results_().status` in candidate and fold order.
+If every fit fails, the search raises even with a numeric fallback.
+
 To evaluate mean log likelihood and negative BIC in the same search, pass both
 scorers with their `metric_names`. With `refit="negative_bic"`, `score` returns
 negative BIC on the selected estimator. Use `score_metric("likelihood", ...)`

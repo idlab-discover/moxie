@@ -99,6 +99,11 @@ element types, specify the label type explicitly.
 `NumericClassifierClasses.ClassLabelDType` and uses its ordered class getter.
 The adapter uses the declared floating-point dtype to select tagged
 self-training targets at compile time.
+`adapt_integral_classifier` selects the base's declared integral label
+dtype and tagged targets. Array conversions copy scalar values at their
+declared dtype, preserving class identities and probability-column order.
+The ordinary `NumericClassifierAdapter` continues to use `List[Int]` and
+the integer sentinel.
 The adapter uses NuMojo coordinate indexing for strided labels. For a
 strided Float32 response, it calls `contiguous()` before `astype()` because
 the dtype cast reads consecutive elements.

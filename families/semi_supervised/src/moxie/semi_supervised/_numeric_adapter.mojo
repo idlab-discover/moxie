@@ -62,22 +62,32 @@ struct ClassifierAdapter[
     )
     comptime Input = Self.E.Input
     comptime Label = Self.L
-    comptime _floating_labels = (
-        downcast[Self.E, NumericClassifierClasses].ClassLabelDType.is_floating_point()
-        if conforms_to(Self.E, NumericClassifierClasses) else False
+    comptime _declared_label_dtype = (
+        downcast[Self.E, NumericClassifierClasses].ClassLabelDType
+        if conforms_to(Self.E, NumericClassifierClasses) else DType.bool
     )
-    comptime uses_integer_sentinel = False if Self._floating_labels else Self.Label == Int
+    comptime _typed_integral_labels = (
+        Self._declared_label_dtype.is_integral()
+        and Self.Label == Scalar[Self._declared_label_dtype]
+    )
+    comptime uses_integer_sentinel = (
+        False if Self._declared_label_dtype.is_floating_point()
+        or Self._typed_integral_labels else Self.Label == Int
+    )
     comptime _Weight = (
         List[Float64] if Self.E.SampleWeight == List[Float64] else NDArray[Self.dtype]
     )
     comptime _LabelDType = (
-        DType.float32 if Self.Label == Float32 else (
-            DType.float64 if Self.Label == Float64 else DType.int64
+        Self._declared_label_dtype if Self._typed_integral_labels else (
+            DType.float32 if Self.Label == Float32 else (
+                DType.float64 if Self.Label == Float64 else DType.int64
+            )
         )
     )
     comptime _ArrayTarget = NDArray[Self._LabelDType]
     comptime _ArrayLabel = (
         Self.Label == Int or Self.Label == Float32 or Self.Label == Float64
+        or Self._typed_integral_labels
     )
     comptime _ConvertedTarget = (
         StringTarget if Self.E.Target == StringTarget else (
@@ -105,7 +115,7 @@ struct ClassifierAdapter[
             or Self.E.Target == List[Optional[Self.Label]]
             or (Self._ArrayLabel and Self.E.Target == Self._ArrayTarget)
             or (Self.Label == String and Self.E.Target == StringTarget)
-        ), "expected a label list, a tagged label list, an Int64 or floating-point label array, or a StringTarget"
+        ), "expected a label list, a tagged label list, a supported numeric label array, or a StringTarget"
         comptime assert (
             Self.E.SampleWeight == Self._Weight
         ), "expected dense sample weights or List[Float64]"
@@ -152,7 +162,7 @@ struct ClassifierAdapter[
             or T == List[Optional[Self.Label]]
             or (Self._ArrayLabel and T == Self._ArrayTarget)
             or (Self.Label == String and T == StringTarget)
-        ), "expected a label list, a tagged label list, an Int64 or floating-point label array, or a StringTarget"
+        ), "expected a label list, a tagged label list, a supported numeric label array, or a StringTarget"
         comptime if T == List[Self.Label]:
             return rebind_var[List[Self.Label]](values^)
         elif T == List[Optional[Self.Label]]:
@@ -178,7 +188,7 @@ struct ClassifierAdapter[
             var labels = List[Self.Label](capacity=array.size)
             for i in range(array.size):
                 var label = array[Item(i)]
-                labels.append(rebind_var[Self.Label](label^))
+                labels.append(rebind_var[Self.Label](label))
             return labels^
 
     def classes(self) raises -> List[Self.Label]:
@@ -262,5 +272,15 @@ def adapt_floating_classifier[
     """Adapt a classifier using the Float32 or Float64 label dtype it declares."""
     comptime assert E.ClassLabelDType in (DType.float32, DType.float64), (
         "expected a classifier with Float32 or Float64 class labels"
+    )
+    return ClassifierAdapter[E, Scalar[E.ClassLabelDType]](estimator^)
+
+
+def adapt_integral_classifier[
+    E: NumericClassifierClasses & ProbabilityPredictor & Copyable & Deinitable,
+](var estimator: E) -> ClassifierAdapter[E, Scalar[E.ClassLabelDType]]:
+    """Adapt a classifier without converting its integral label dtype to Int."""
+    comptime assert E.ClassLabelDType.is_integral(), (
+        "expected a classifier with a declared integral class label dtype"
     )
     return ClassifierAdapter[E, Scalar[E.ClassLabelDType]](estimator^)

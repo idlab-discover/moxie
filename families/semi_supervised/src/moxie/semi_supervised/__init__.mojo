@@ -10,4 +10,5 @@ from ._numeric_adapter import (
     ClassifierAdapter,
     NumericClassifierAdapter,
     adapt_floating_classifier,
+    adapt_integral_classifier,
 )

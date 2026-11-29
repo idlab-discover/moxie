@@ -7,7 +7,8 @@ from moxie.frozen import FrozenEstimator
 from moxie.impute import SimpleImputer
 from moxie.metadata_routing import (
     InverseTransformCopyRequestProvider, MetadataRequest,
-    MutableTransformCopyRequestProvider, TransformCopyRequestProvider,
+    MutableTransformCopyRequestProvider, MutableTransformOutputCopyRequestProvider,
+    MutableTransformTableCopyRequestProvider, TransformCopyRequestProvider,
 )
 from moxie.pipeline import Passthrough, TransformerPipeline, make_pipeline
 from moxie.preprocessing import MinMaxScaler, PolynomialFeatures, StandardScaler
@@ -25,10 +26,14 @@ struct CopyProbe[mutable_copy: Bool = False](
     UnsupervisedEstimator, InverseTransformCopyRequestProvider,
     TransformCopyRequestProvider where not mutable_copy,
     MutableTransformCopyRequestProvider where mutable_copy,
+    MutableTransformTableCopyRequestProvider where mutable_copy,
+    MutableTransformOutputCopyRequestProvider where mutable_copy,
 ):
     comptime Input = Int
     comptime Target = Int
     comptime Transformed = Int
+    comptime LabeledOutput = Int
+    comptime TransformOutput = Int
     comptime Params = MetadataRequest["copy"]
 
     var request: Self.Params
@@ -69,6 +74,29 @@ struct CopyProbe[mutable_copy: Bool = False](
             return X * 10 + 2
         X = X * 10 + 3
         return X
+
+    def transform_table(self, X: Int) raises -> Int:
+        return self.transform(X) + 1000
+
+    def transform_table(self, mut X: Int, *, copy: Optional[Bool]) raises -> Int where Self.mutable_copy:
+        return self.transform(X, copy=copy) + 1000
+
+    def fit_transform_table(mut self, X: Int, y: Optional[Int] = None) raises -> Int:
+        return self.transform_table(X)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        return self
+
+    def transform_output(self, X: Int) raises -> Int:
+        return self.transform(X) + 2000
+
+    def transform_output(self, mut X: Int, *, copy: Optional[Bool]) raises -> Int where Self.mutable_copy:
+        return self.transform(X, copy=copy) + 2000
+
+    def fit_transform_output(mut self, X: Int, y: Optional[Int] = None) raises -> Int:
+        return self.transform_output(X)
 
     def get_inverse_transform_request(self) -> Self.Params:
         return self.request.copy()
@@ -132,6 +160,45 @@ def check_forward_copy_arguments() raises:
         Passthrough[Int](), FrozenEstimator(CopyProbe[True](inner^)), Passthrough[Int](),
     )
     assert_equal(middle_only.transform(x, metadata={"inner_copy": False}), 43)
+    assert_equal(x, 4)
+
+
+def check_labeled_copy_arguments() raises:
+    var outer = MetadataRequest["copy"]()
+    outer.set("outer_copy")
+    var inner = MetadataRequest["copy"]()
+    inner.set("inner_copy")
+    var tail = make_pipeline(CopyProbe[True](outer^), CopyProbe[True](inner^))
+    var pipe = make_pipeline(Passthrough[Int](), tail^)
+    var x = 4
+    var aliases = {"outer_copy": False, "inner_copy": True}
+    assert_equal(pipe.transform_table(x, metadata=aliases), 1432)
+    assert_equal(pipe.transform_output(x, metadata=aliases), 2432)
+    assert_equal(pipe.transform_table(x, metadata={"inner_copy": False}), 1413)
+    assert_equal(pipe.transform_output(x, metadata={}), 2411)
+    assert_equal(x, 4)
+
+    ref nested = pipe.estimator
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.transform_table(x, metadata=aliases)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.transform_output(x, metadata=aliases)
+    var table_x = x
+    var selected_x = x
+    assert_equal(nested.transform_table_inplace(table_x, metadata=aliases), 1432)
+    assert_equal(nested.transform_output_inplace(selected_x, metadata=aliases), 2432)
+    assert_equal(table_x, 43)
+    assert_equal(selected_x, 43)
+    var copy_first = {"outer_copy": True}
+    assert_equal(nested.transform_table_inplace(x, metadata=copy_first), 1421)
+    assert_equal(nested.transform_output_inplace(x, metadata=copy_first), 2421)
+    assert_equal(x, 4)
+
+    var invalid = {"outer_copy": False, "extra": True}
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.transform_table_inplace(x, metadata=invalid)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = nested.transform_output_inplace(x, metadata=invalid)
     assert_equal(x, 4)
 
 
@@ -215,6 +282,10 @@ def add_selected_projection_cases[dtype: DType](
         _ = pipe.transform_table(query)
     with assert_raises(contains="NotFittedError"):
         _ = pipe.transform_output(query)
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_table(query, metadata={"scale_copy": False})
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_output(query, metadata={"scale_copy": False})
     with assert_raises(contains="PolynomialFeatures output must be"):
         _ = pipe.set_output(transform="invalid")
 
@@ -242,6 +313,20 @@ def add_selected_projection_cases[dtype: DType](
     assert_equal(selected[Table].schema().names, names)
     line.add("selected_table_query", selected[Table].values())
     line.add("ordinary_transform", pipe.transform(query))
+
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform_table(query, metadata={"copy": False})
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform_output(query, metadata={"copy": False})
+    _ = pipe.transformer.set_transform_request(copy="scale_copy")
+    var metadata = {"scale_copy": False}
+    var routed_table = pipe.transform_table(query, metadata=metadata)
+    var routed_output = pipe.transform_output(query, metadata=metadata)
+    assert_equal(routed_table.schema().names, names)
+    assert_equal(routed_output[Table].schema().names, names)
+    line.add("routed_table_query", routed_table.values())
+    line.add("routed_selected_query", routed_output[Table].values())
+    line.add("routed_input_after", query)
 
     var reset = pipe.set_output(transform="default").transform_output(query)
     assert_true(reset.isa[Dense]())
@@ -308,5 +393,6 @@ def main() raises:
     )
     check_inverse_copy_arguments()
     check_forward_copy_arguments()
+    check_labeled_copy_arguments()
     check_scalers[DType.float32]()
     check_scalers[DType.float64]()

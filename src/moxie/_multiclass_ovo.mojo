@@ -5,7 +5,9 @@ from numojo import NDArray, Shape, Item
 import numojo as nm
 from std.collections import Set
 from std.iter import downcast
-from moxie._multiclass_labels import MulticlassLabels, NumericLabels, _shape_repr
+from moxie._multiclass_labels import (
+    MulticlassLabels, NumericLabels, _column_target_warnings, _shape_repr,
+)
 from std.math import isnan
 from moxie.base import (
     ClassifierMixin,
@@ -273,18 +275,6 @@ struct OneVsOneClassifier[
     def _flat_target(self, y: Self.Target) raises -> Self.Target:
         return Self.kind.flat(y, 1)
 
-    @staticmethod
-    def _target_warnings(y: Self.Target) raises -> List[FitWarning]:
-        var warnings = List[FitWarning]()
-        if Self.kind.rank(y) == 2:
-            warnings.append(FitWarning(
-                "DataConversionWarning",
-                "A column-vector y was passed when a 1d array was"
-                " expected. Please change the shape of y to "
-                "(n_samples, ), for example using ravel().",
-            ))
-        return warnings^
-
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self:
         """Fit one binary component per pair of classes."""
         def fit_component(
@@ -405,7 +395,7 @@ struct OneVsOneClassifier[
     ) raises:
         _check_X(X)
         var target = self._flat_target(y)
-        var warnings = Self._target_warnings(y)
+        var warnings = _column_target_warnings(Self.kind.rank(y))
         var n_samples = X.shape[0]
         if Self.kind.size(target) != n_samples:
             raise Error(
@@ -600,7 +590,7 @@ struct OneVsOneClassifier[
         else:
             self._check_input(X)
         var target = self._flat_target(y)
-        var warnings = Self._target_warnings(y)
+        var warnings = _column_target_warnings(Self.kind.rank(y))
         if Self.kind.size(target) != X.shape[0]:
             raise Error("ValueError: Found input variables with inconsistent numbers of samples")
         # Validate discrete targets even if the declaration was valid.

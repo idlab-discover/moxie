@@ -33,7 +33,8 @@ def test_file_round_trip() raises:
     with assert_raises(contains="NotFittedError"):
         _ = restored.predict(X)
 
-    _ = restored.fit(table, y)
+    _ = restored.fit(table, y.reshape(Shape(y.size, 1)))
+    assert_equal(len(restored.fit_warnings), 1)
     var predicted = restored.predict(table)
     var component_count = len(restored.estimators_)
     var params = restored.get_params()
@@ -45,6 +46,7 @@ def test_file_round_trip() raises:
     _ = restored.set_params(params)
     save_model[Schema](restored, path)
     var loaded = load_model[Schema](path)
+    assert_equal(len(loaded.fit_warnings), 0)
     assert_true(loaded.__sklearn_is_fitted__())
     assert_equal(loaded.n_features_in_.value(), 3)
     assert_equal(loaded.feature_names_in_.value(), ["a", "b", "c"])
@@ -86,11 +88,15 @@ def test_label_domains() raises:
     ref X = data[0]
     comptime Strings = OutputCodeClassifierSchema[Child.Model, Child, kind=StringLabels]
     var strings = Strings.Model(Child.Model(), random_state=42)
-    var y = StringTarget(["éd", "猫", "a", "éd", "猫", "a"])
+    var string_labels: List[String] = ["éd", "猫", "a", "éd", "猫", "a"]
+    var y = StringTarget(string_labels, 6, 1)
     _ = strings.fit(X, y)
+    assert_equal(len(strings.fit_warnings), 1)
+    assert_equal(strings.fit_warnings[0].category, "DataConversionWarning")
     var bytes = dumps(Strings.encode(strings))
     var archive = loads(Span(bytes))
     var restored = Strings.decode(archive)
+    assert_equal(len(restored.fit_warnings), 0)
     assert_equal(restored.classes_, ["a", "éd", "猫"])
     assert_equal(restored.predict(X).values(), strings.predict(X).values())
     with assert_raises(contains="label domain mismatch"):

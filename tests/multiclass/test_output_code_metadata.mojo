@@ -156,6 +156,39 @@ def restore_nb[dtype: DType](
     return Schema.decode(loads(Span(bytes)))
 
 
+def check_target_warnings[dtype: DType]() raises:
+    comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
+    var data = training_data[dtype]()
+    ref X = data[0]
+    ref y = data[1]
+    var column = y.reshape(Shape(y.size, 1))
+    var child = Component(alpha=0.5)
+    _ = child.set_fit_request(sample_weight=True)
+    var model = OutputCodeClassifier[Component, dtype](child^, random_state=42, n_jobs=2)
+    assert_equal(len(model.fit_warnings), 0)
+    _ = model.fit(X, column)
+    var predicted = model.predict(X).tolist()
+    var fresh = clone(model)
+    assert_equal(len(fresh.fit_warnings), 0)
+    assert_false(fresh.__sklearn_is_fitted__())
+
+    var invalid = Dict[String, List[Float64]]()
+    invalid["sample_weight"] = [1.0]
+    with assert_raises(contains="sample_weight"):
+        _ = model.fit(X, y, metadata=invalid)
+    assert_equal(model.predict(X).tolist(), predicted)
+    assert_equal(len(model.fit_warnings), 1)
+    print(len(model.fit_warnings))
+    print(model.fit_warnings[0].category)
+    print(model.fit_warnings[0].message)
+    print_nb_checkpoint(model, X)
+
+    _ = model.fit(X, y)
+    assert_equal(len(model.fit_warnings), 0)
+    print(len(model.fit_warnings))
+    print_nb_checkpoint(model, X)
+
+
 def check_feature_names[dtype: DType](serialized: Bool = False) raises:
     comptime Component = MultinomialNB[NumericDomain[DType.int64], dtype]
     comptime Model = OutputCodeClassifier[Component, dtype]
@@ -251,6 +284,10 @@ def main() raises:
             var serialized = mode == "serialized-feature-names"
             check_feature_names[DType.float32](serialized)
             check_feature_names[DType.float64](serialized)
+            return
+        if mode == "target-warnings":
+            check_target_warnings[DType.float32]()
+            check_target_warnings[DType.float64]()
             return
     check_list_weights[DType.float32]()
     check_list_weights[DType.float64]()

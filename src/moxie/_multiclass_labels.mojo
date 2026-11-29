@@ -6,6 +6,19 @@ from std.math import isfinite, isnan, isinf
 from moxie._labels import StringTarget, StringEncoding, NumericEncoding, encode_column, type_of_target, check_classification_targets
 from moxie.preprocessing._label import label_binarize
 from moxie._multiclass_binary import mean_accuracy
+from moxie.warnings import FitWarning
+
+
+def _column_target_warnings(rank: Int) -> List[FitWarning]:
+    var warnings = List[FitWarning]()
+    if rank == 2:
+        warnings.append(FitWarning(
+            "DataConversionWarning",
+            "A column-vector y was passed when a 1d array was"
+            " expected. Please change the shape of y to "
+            "(n_samples, ), for example using ravel().",
+        ))
+    return warnings^
 
 
 def _shape_repr[dtype: DType](a: NDArray[dtype]) raises -> String:

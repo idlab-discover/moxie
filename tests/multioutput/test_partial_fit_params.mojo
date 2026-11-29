@@ -4,9 +4,10 @@ from std.testing import assert_equal, assert_false, assert_raises
 
 from moxie.base import ClassifierClasses, clone
 from moxie.compose import ColumnTable
+from moxie.metadata_routing import MetadataRequest
 from moxie.multioutput import (
-    MultiOutputClassifier, MultiOutputClassifierPartialFitParameters,
-    MultiOutputRegressor, MultiOutputRegressorPartialFitParameters,
+    MultiOutputClassifier, MultiOutputClassifierPartialFitMetadata,
+    MultiOutputRegressor, MultiOutputRegressorPartialFitMetadata,
 )
 
 
@@ -16,10 +17,16 @@ struct BatchOptions(Movable):
     var last: Bool
 
 
+@fieldwise_init
+struct BatchMetadata(Movable):
+    var rows: Dict[String, List[Int]]
+    var flags: Dict[String, Bool]
+
+
 struct BatchRecorder[label: DType](
     Copyable,
-    MultiOutputRegressorPartialFitParameters,
-    MultiOutputClassifierPartialFitParameters,
+    MultiOutputRegressorPartialFitMetadata,
+    MultiOutputClassifierPartialFitMetadata,
     ClassifierClasses,
 ):
     comptime Input = NDArray[DType.float64]
@@ -29,15 +36,27 @@ struct BatchRecorder[label: DType](
     comptime SampleWeight = Self.Input
     comptime Params = NoneType
     comptime PartialFitParams = BatchOptions
+    comptime PartialFitMetadata = BatchMetadata
 
     var selected: Optional[Scalar[Self.label]]
     var classes: Self.Classes
     var updates: Int
+    var rows_request: MetadataRequest["rows"]
+    var last_request: MetadataRequest["last"]
 
     def __init__(out self) raises:
         self.selected = None
         self.classes = Self.Classes(Shape(0))
         self.updates = 0
+        self.rows_request = MetadataRequest["rows"]()
+        self.last_request = MetadataRequest["last"]()
+
+    def route_partial_fit_metadata(self, metadata: Self.PartialFitMetadata) raises -> Self.PartialFitParams:
+        var rows = self.rows_request.route(metadata.rows)
+        var last = self.last_request.route(metadata.flags)
+        if len(metadata.rows) != Int(Bool(rows)) or len(metadata.flags) != Int(Bool(last)):
+            raise Error("TypeError: unexpected incremental metadata")
+        return BatchOptions(rows^.or_else([0]), last.or_else(False))
 
     def get_params(self, deep: Bool = True) -> Self.Params:
         return None
@@ -48,7 +67,10 @@ struct BatchRecorder[label: DType](
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self()
+        var result = Self()
+        result.rows_request = self.rows_request.copy()
+        result.last_request = self.last_request.copy()
+        return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self.selected)
@@ -169,3 +191,54 @@ def main() raises:
     assert_false(classifier.estimator.__sklearn_is_fitted__())
     assert_false(clone(classifier).__sklearn_is_fitted__())
     assert_equal(options.rows, [1, 2])
+
+    var routed_regressor = clone(regressor)
+    with assert_raises(contains="UnsetMetadataPassedError: rows"):
+        _ = routed_regressor.partial_fit(table, y, partial_fit_metadata=BatchMetadata({"rows": [2]}, {}))
+    assert_false(routed_regressor.__sklearn_is_fitted__())
+    assert_false(Bool(routed_regressor.feature_names_in_))
+    routed_regressor.estimator.rows_request.set("batch_rows")
+    routed_regressor.estimator.last_request.set(True)
+    var routed_first = BatchMetadata({"batch_rows": [1, 2]}, {"last": True})
+    var routed_next = BatchMetadata({"batch_rows": [1, 2]}, {"last": False})
+    emit("routed_reg_first", routed_regressor.partial_fit(
+        table, y, partial_fit_metadata=routed_first,
+    ).predict(table))
+    with assert_raises(contains="unexpected incremental metadata"):
+        _ = routed_regressor.partial_fit(
+            X, y, partial_fit_metadata=BatchMetadata({"batch_rows": [0], "extra": [2]}, {}),
+        )
+    for model in routed_regressor.estimators_:
+        assert_equal(model.updates, 1)
+    assert_equal(routed_regressor.feature_names_in_.value(), ["time"])
+    emit("routed_reg_after_rejection", routed_regressor.predict(table))
+    emit("routed_reg_next", routed_regressor.partial_fit(
+        X, y, partial_fit_metadata=routed_next,
+    ).predict(X))
+    emit("routed_reg_defaults", routed_regressor.partial_fit(
+        X, y, partial_fit_metadata=BatchMetadata({}, {}),
+    ).predict(X))
+
+    classifier.estimator.rows_request.set("batch_rows")
+    classifier.estimator.last_request.set(True)
+    var routed_classifier = clone(classifier)
+    assert_false(routed_classifier.__sklearn_is_fitted__())
+    var dense_prediction = routed_classifier.partial_fit(
+        X, labels, classes.copy(), partial_fit_metadata=routed_first,
+    ).predict(X)
+    emit("routed_clf_first", dense_prediction)
+    var named_classifier = clone(classifier)
+    var named_prediction = named_classifier.partial_fit(
+        table, labels, classes.copy(), partial_fit_metadata=routed_first,
+    ).predict(table)
+    assert_equal(named_prediction.tolist(), dense_prediction.tolist())
+    assert_equal(named_classifier.feature_names_in_.value(), ["time"])
+    with assert_raises():
+        _ = named_classifier.partial_fit(wrong_names, labels, partial_fit_metadata=routed_next)
+    for model in named_classifier.estimators_:
+        assert_equal(model.updates, 1)
+    emit("routed_clf_next", named_classifier.partial_fit(
+        table, labels, partial_fit_metadata=routed_next,
+    ).predict(table))
+    emit("routed_clf_classes_0", named_classifier.classes_[0])
+    emit("routed_clf_classes_1", named_classifier.classes_[1])

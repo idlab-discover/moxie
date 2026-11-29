@@ -407,7 +407,8 @@ Both independent wrappers also accept
 `ColumnTable` inputs. Components opt in with
 `MultiOutputRegressorPartialFitParameters` or
 `MultiOutputClassifierPartialFitParameters` from `moxie.multioutput`.
-Each component defines a movable `PartialFitParams` record and implements
+Each component defines a movable `PartialFitParams` record that supports
+automatic destruction and implements
 `partial_fit_with_params(mut self, X, y, partial_fit_params)`. Classifier
 components take an additional `classes: Optional[Self.Classes]` argument
 before the record. Pass `classes=` to the wrapper on its first classifier
@@ -419,3 +420,24 @@ keyword is the Mojo adaptation of sklearn's incremental keyword arguments.
 It selects direct forwarding without request lookup. To use weights in this
 overload, include them in the component's record and validate them in the
 component. The standalone weight and metadata overloads remain available.
+
+### Component-specific incremental metadata
+
+Both independent wrappers accept
+`partial_fit(X, Y, partial_fit_metadata=metadata)` for dense matrices and
+`ColumnTable` inputs. A component implements
+`MultiOutputRegressorPartialFitMetadata` or
+`MultiOutputClassifierPartialFitMetadata` from `moxie.multioutput`.
+It defines a movable `PartialFitMetadata` record and implements
+`route_partial_fit_metadata(self, metadata) -> Self.PartialFitParams`.
+The resolved parameters can be move-only and must support automatic
+destruction.
+
+This API adapts scikit-learn's routed incremental keywords to a typed Mojo
+record. The resolver runs once on the configured component and validates
+caller keys before any output updates. It can use `MetadataRequest[key].route`
+with typed dictionaries to resolve aliases and handle absent values.
+Each update borrows the resolved parameters and receives its own target
+column. For classifier updates, supply class vectors with `classes=`.
+To route weights with other metadata, include the weight in the component's
+record and validate it in the resolver.

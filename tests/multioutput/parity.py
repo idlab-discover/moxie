@@ -61,6 +61,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     query = np.array([[0.4], [1.7], [2.6]])
     if partial_fit_params:
         from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
+        from sklearn.exceptions import UnsetMetadataPassedError
 
         class BatchRecorder(BaseEstimator):
             def fit(self, X, y):
@@ -108,6 +109,31 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             result['clf_next'] = classifier.predict(X).ravel().tolist()
             result['clf_classes_0'] = classifier.estimators_[0].classes_.tolist()
             result['clf_classes_1'] = classifier.estimators_[1].classes_.tolist()
+
+            with np.testing.assert_raises(UnsetMetadataPassedError):
+                module.MultiOutputRegressor(Regressor()).partial_fit(X, y, rows=[2])
+            regressor = module.MultiOutputRegressor(
+                Regressor().set_partial_fit_request(rows='batch_rows', last=True),
+            )
+            regressor.partial_fit(X, y, batch_rows=[1, 2], last=True)
+            result['routed_reg_first'] = regressor.predict(X).ravel().tolist()
+            with np.testing.assert_raises(TypeError):
+                regressor.partial_fit(X, y, batch_rows=[0], extra=[2])
+            result['routed_reg_after_rejection'] = regressor.predict(X).ravel().tolist()
+            regressor.partial_fit(X, y, batch_rows=[1, 2], last=False)
+            result['routed_reg_next'] = regressor.predict(X).ravel().tolist()
+            regressor.partial_fit(X, y)
+            result['routed_reg_defaults'] = regressor.predict(X).ravel().tolist()
+
+            classifier = module.MultiOutputClassifier(
+                Classifier().set_partial_fit_request(rows='batch_rows', last=True),
+            )
+            classifier.partial_fit(X, labels, classes=classes, batch_rows=[1, 2], last=True)
+            result['routed_clf_first'] = classifier.predict(X).ravel().tolist()
+            classifier.partial_fit(X, labels, batch_rows=[1, 2], last=False)
+            result['routed_clf_next'] = classifier.predict(X).ravel().tolist()
+            result['routed_clf_classes_0'] = classifier.estimators_[0].classes_.tolist()
+            result['routed_clf_classes_1'] = classifier.estimators_[1].classes_.tolist()
         print(json.dumps(result))
         return
     if fit_params:

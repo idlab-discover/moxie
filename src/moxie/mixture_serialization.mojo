@@ -389,6 +389,28 @@ def _check_posterior_count(
         raise Error(message)
 
 
+def _check_posterior_count_differences[dtype: DType](
+    first: NDArray[dtype], second: NDArray[dtype], message: StaticString,
+) raises:
+    # A zero-iteration warm start may have replaced the priors. Component
+    # differences cancel the old priors. Use the smallest comparison scale
+    # so a large component cannot mask discrepancies between small ones.
+    var first_base = Float64(_logical_value(first, 0))
+    var second_base = Float64(_logical_value(second, 0))
+    for index in range(1, first.size):
+        var first_value = Float64(_logical_value(first, index))
+        var second_value = Float64(_logical_value(second, index))
+        if max(first_value, second_value) < max(first_base, second_base):
+            first_base = first_value
+            second_base = second_value
+    var tolerance = 4 * dtype_eps[dtype]()
+    for index in range(first.size):
+        _check_posterior_count(
+            Float64(_logical_value(first, index)), Float64(_logical_value(second, index)),
+            first_base, second_base, tolerance, message,
+        )
+
+
 def _check_gaussian_posterior_counts[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
     var components = model.mean_precision_.size
     comptime MESSAGE = "ModelSchemaError: BayesianGaussianMixture Gaussian posterior counts disagree"
@@ -411,44 +433,35 @@ def _check_gaussian_posterior_counts[dtype: DType](model: BayesianGaussianMixtur
         )
         return
 
-    var precision_base = model.mean_precision_prior_
-    var dof_base = model.degrees_of_freedom_prior_
-    var start = 0
     if model.n_iter_ == 0:
-        # The fitted priors can have changed since these posteriors were
-        # computed. Differences from the first component cancel the old priors.
-        precision_base = Float64(_logical_value(model.mean_precision_, 0))
-        dof_base = Float64(_logical_value(model.degrees_of_freedom_, 0))
-        start = 1
-    for index in range(start, components):
+        _check_posterior_count_differences(model.mean_precision_, model.degrees_of_freedom_, MESSAGE)
+        return
+    for index in range(components):
         _check_posterior_count(
             Float64(_logical_value(model.mean_precision_, index)),
             Float64(_logical_value(model.degrees_of_freedom_, index)),
-            precision_base, dof_base, tolerance, MESSAGE,
+            model.mean_precision_prior_, model.degrees_of_freedom_prior_, tolerance, MESSAGE,
         )
 
 
 def _check_weight_posterior_counts[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
     # The fitted layout is encoded by the concentration arrays.
     ref concentration = model.weight_concentration_[0]
+    comptime MESSAGE = (
+        "ModelSchemaError: BayesianGaussianMixture weight and Gaussian posterior counts disagree"
+    )
+    if model.n_iter_ == 0:
+        _check_posterior_count_differences(model.mean_precision_, concentration, MESSAGE)
+        return
     var concentration_base = (
         1.0 if len(model.weight_concentration_) == 2 else model.weight_concentration_prior_
     )
-    var precision_base = model.mean_precision_prior_
-    var start = 0
-    if model.n_iter_ == 0:
-        # A warm start may have resolved new priors without updating either
-        # posterior. Subtracting the first component cancels the unknown priors.
-        concentration_base = Float64(_logical_value(concentration, 0))
-        precision_base = Float64(_logical_value(model.mean_precision_, 0))
-        start = 1
     var tolerance = 4 * dtype_eps[dtype]()
-    for index in range(start, concentration.size):
+    for index in range(concentration.size):
         _check_posterior_count(
             Float64(_logical_value(model.mean_precision_, index)),
             Float64(_logical_value(concentration, index)),
-            precision_base, concentration_base, tolerance,
-            "ModelSchemaError: BayesianGaussianMixture weight and Gaussian posterior counts disagree",
+            model.mean_precision_prior_, concentration_base, tolerance, MESSAGE,
         )
 
 

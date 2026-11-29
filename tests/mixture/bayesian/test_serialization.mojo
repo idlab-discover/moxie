@@ -3,6 +3,7 @@ from std.math import inf, nan
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie.base import clone
 from moxie.mixture import BayesianGaussianMixture
+from moxie.mixture._gaussian_kernels import dtype_eps
 from moxie.mixture_serialization import BayesianGaussianMixtureSchema, GaussianMixtureSchema
 from moxie.serialization import ModelArchive, dumps, load_model, loads, save_model
 
@@ -553,6 +554,60 @@ def posterior_gaussian_counts[dtype: DType](zero_iteration: Bool = False) raises
             _ = Schema.decode(loads(dumps(archive)))
 
 
+def zero_iteration_small_posterior_counts[dtype: DType]() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[dtype]
+    var x = zeros[dtype](Shape(64, 2))
+    x.unsafe_set(124, -100)
+    x.unsafe_set(126, 100)
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    var model = BayesianGaussianMixture[dtype](
+        n_components=3, covariance_type="diag",
+        weight_concentration_prior_type="dirichlet_distribution",
+        max_iter=1, random_state=7, warm_start=True,
+    )
+    _ = model.fit(x)
+    var fitted_precision = model.mean_precision_.copy()
+    var fitted_dof = model.degrees_of_freedom_.copy()
+    _ = model.set_params(mean_precision_prior=10.0, degrees_of_freedom_prior=32.0, max_iter=0)
+    _ = model.fit(x)
+    assert_equal(model.n_iter_, 0)
+    save_model[Schema](model, path)
+    var original = dumps(Schema.encode(model))
+    var restored = load_model[Schema](path)
+    same_array(restored.mean_precision_, fitted_precision)
+    same_array(restored.degrees_of_freedom_, fitted_dof)
+    assert_true(fitted_precision.unsafe_get(0) > 60)
+    assert_true(fitted_precision.unsafe_get(1) < 3 and fitted_precision.unsafe_get(2) < 3)
+
+    var adjustment = Scalar[dtype](32 * dtype_eps[dtype]())
+    var dof: List[Scalar[dtype]] = [
+        fitted_dof.unsafe_get(0), fitted_dof.unsafe_get(1),
+        fitted_dof.unsafe_get(2) + adjustment,
+    ]
+    model.degrees_of_freedom_.unsafe_set(2, dof[2])
+    with assert_raises(contains="Gaussian posterior counts disagree"):
+        save_model[Schema](model, path)
+    assert_equal(dumps(Schema.encode(load_model[Schema](path))), original)
+    var archive = loads(original)
+    replace_array[dtype](archive, "degrees_of_freedom_", [3], dof)
+    with assert_raises(contains="Gaussian posterior counts disagree"):
+        _ = Schema.decode(loads(dumps(archive)))
+
+    # Apply the same change to both Gaussian posteriors. They agree with
+    # each other again, but the weight concentration still gives the old count.
+    var precision: List[Scalar[dtype]] = [
+        fitted_precision.unsafe_get(0), fitted_precision.unsafe_get(1),
+        fitted_precision.unsafe_get(2) + adjustment,
+    ]
+    model.mean_precision_.unsafe_set(2, precision[2])
+    with assert_raises(contains="weight and Gaussian posterior counts disagree"):
+        save_model[Schema](model, path)
+    assert_equal(dumps(Schema.encode(load_model[Schema](path))), original)
+    replace_array[dtype](archive, "mean_precision_", [3], precision)
+    with assert_raises(contains="weight and Gaussian posterior counts disagree"):
+        _ = Schema.decode(loads(dumps(archive)))
+
+
 def posterior_weight_counts[dtype: DType]() raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]
     var x = data[dtype]()
@@ -785,6 +840,8 @@ def main() raises:
     posterior_gaussian_counts[DType.float64]()
     posterior_gaussian_counts[DType.float32](zero_iteration=True)
     posterior_gaussian_counts[DType.float64](zero_iteration=True)
+    zero_iteration_small_posterior_counts[DType.float32]()
+    zero_iteration_small_posterior_counts[DType.float64]()
     posterior_weight_counts[DType.float32]()
     posterior_weight_counts[DType.float64]()
     zero_iteration_stick_breaking_gaussian_floors[DType.float32]()

@@ -85,13 +85,15 @@ The comparison allows four storage-dtype epsilons scaled by the largest prior
 or posterior being compared, with an additional Float64 summation allowance
 for tied degrees of freedom.
 A zero-iteration warm start can retain posterior arrays from an earlier
-fit with different priors. For a zero-iteration fit, archives compare the
-difference from the first component in both the mean precision and first weight
-concentration arrays, and also in the degrees-of-freedom array for full,
-diagonal, and spherical covariances. These differences cancel the prior in
-each array. Each comparison allows four storage-dtype epsilons scaled by the
-largest of the four stored values being compared. Tied covariances store a
-single degrees-of-freedom value, so there is no component difference to check.
+fit with different priors. For a zero-iteration fit, archives compare component
+differences in mean precision with differences in the first weight concentration
+array and, for full, diagonal, and spherical covariances, in degrees of freedom.
+These differences cancel the prior in each array. For each pair of arrays,
+the component whose larger stored value is smallest serves as the reference.
+This keeps a large component from setting the tolerance for comparisons
+between smaller components. Each comparison allows four storage-dtype
+epsilons scaled by the largest of the four stored values being compared.
+Tied covariances store a single degrees-of-freedom value.
 For a zero-iteration Dirichlet-process fit, the first concentration minus one
 also gives an absolute count. The mean precision must be at least this count,
 and the degrees of freedom must be at least the count plus the number of

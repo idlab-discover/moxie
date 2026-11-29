@@ -155,6 +155,20 @@ def _numeric_label_dtype[D: ClassDomain]() -> DType:
         return DType.int64
     elif D == NumericDomain[DType.float32]:
         return DType.float32
+    elif D == NumericDomain[DType.int8]:
+        return DType.int8
+    elif D == NumericDomain[DType.int16]:
+        return DType.int16
+    elif D == NumericDomain[DType.int32]:
+        return DType.int32
+    elif D == NumericDomain[DType.uint8]:
+        return DType.uint8
+    elif D == NumericDomain[DType.uint16]:
+        return DType.uint16
+    elif D == NumericDomain[DType.uint32]:
+        return DType.uint32
+    elif D == NumericDomain[DType.uint64]:
+        return DType.uint64
     else:
         comptime assert D == NumericDomain[DType.float64], "Unsupported Naive Bayes archive label domain"
         return DType.float64
@@ -169,7 +183,25 @@ def _domain_tag[D: ClassDomain]() -> UInt64:
         return 3
     else:
         comptime label = _numeric_label_dtype[D]()
-        return 10 + UInt64(dtype_code[label]())
+        comptime if label == DType.int8:
+            return 20
+        elif label == DType.int16:
+            return 21
+        elif label == DType.uint8:
+            return 22
+        elif label == DType.uint16:
+            return 23
+        else:
+            return 10 + UInt64(dtype_code[label]())
+
+
+def _class_wire_dtype[label: DType]() -> DType:
+    comptime if label in (DType.int8, DType.int16):
+        return DType.int32
+    elif label in (DType.uint8, DType.uint16):
+        return DType.uint32
+    else:
+        return label
 
 
 def _write_classes[D: ClassDomain](
@@ -189,9 +221,10 @@ def _write_classes[D: ClassDomain](
             writer.boolean(Bool(target[Item(i)]))
     else:
         comptime label = _numeric_label_dtype[D]()
+        comptime wire = _class_wire_dtype[label]()
         ref target = rebind[NDArray[label]](classes)
         for i in range(count):
-            writer.scalar(target[Item(i)])
+            writer.scalar(target[Item(i)].cast[wire]())
 
 
 def _read_classes[D: ClassDomain](mut reader: BinaryReader[_]) raises -> D.Target:
@@ -215,10 +248,16 @@ def _read_classes[D: ClassDomain](mut reader: BinaryReader[_]) raises -> D.Targe
         return rebind_var[D.Target](array(labels, [count]))
     else:
         comptime label = _numeric_label_dtype[D]()
-        var count = reader.count(reader.remaining() // size_of[Scalar[label]]())
+        comptime wire = _class_wire_dtype[label]()
+        var count = reader.count(reader.remaining() // size_of[Scalar[wire]]())
         var labels = List[Scalar[label]](capacity=count)
         for _ in range(count):
-            labels.append(reader.scalar[label]())
+            var value = reader.scalar[wire]()
+            var narrowed = value.cast[label]()
+            comptime if wire != label:
+                if narrowed.cast[wire]() != value:
+                    raise Error("ModelSchemaError: class label out of range")
+            labels.append(narrowed)
         return rebind_var[D.Target](array(labels, [count]))
 
 

@@ -151,14 +151,14 @@ owned Float64 array per feature. `n_categories_` is an Int64 NDArray of shape
 outputs are Float64 NDArrays `(n_samples, n_classes)`; List features produce List
 probabilities. Construction can raise on allocation.
 
-All five classifiers accept an optional compile-time class domain, using the
-same shared Moxie label implementation:
+All five classifiers accept an optional compile-time class domain and reuse
+Moxie's shared label encoders:
 
 | Domain | `y`, `classes`, `classes_`, and `predict` result |
 | --- | --- |
 | Default (`IntListDomain`) | `List[Int]` |
 | `NumericDomain[DType.bool]` | Boolean NDArray, with false before true in fitted classes |
-| `NumericDomain[DType.int64]` | Int64 NDArray, preserving large integer identity |
+| `NumericDomain[dtype]` with a signed or unsigned 8-, 16-, 32- or 64-bit integer dtype | NDArray of that dtype, preserving integer identity and ordering, including UInt64 values above the Int64 range |
 | `NumericDomain[DType.float32]` or `NumericDomain[DType.float64]` | NDArray of the selected dtype, with finite integral labels |
 | `StringDomain` | `moxie._labels.StringTarget` |
 
@@ -216,6 +216,18 @@ relative tolerances of `1e-12` for probability rounding.
 mojo build -O1 --fp-mode=contract=off -I builds/deps \
   tests/naive_bayes/test_column_targets.mojo -o builds/nb-column-targets
 python tests/naive_bayes/check_column_targets.py builds/nb-column-targets
+```
+
+The integer comparison covers every added integer dtype, all five classifiers
+with adjacent UInt64 labels near the maximum value, and a UInt64 Pipeline.
+Use the same `NumericDomain[dtype]` in native archive schemas. Archives
+preserve the class dtype and values. The smaller integer types use range-checked
+32-bit scalar fields in the archive manifest.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+  tests/naive_bayes/test_integer_labels.mojo -o builds/nb-integer-labels
+python tests/naive_bayes/check_integer_labels.py builds/nb-integer-labels
 ```
 
 Feature codes for CategoricalNB are already encoded nonnegative indices, not
@@ -357,9 +369,10 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   with `adapt_classifier(FrozenEstimator(pipeline^))` through its forwarded
   class metadata.
   See [the calibration contract](../calibration/family.md#classifier-adapter).
-- Pass a numeric Naive Bayes classifier or a Pipeline ending in one to
-  `moxie.calibration.make_numeric_calibrator` to keep its native label
-  container and dtype. For example, a Pipeline ending in
+- For Boolean, Int64, Float32 and Float64 label domains, pass a Naive Bayes
+  classifier or a Pipeline ending in one to
+  `moxie.calibration.make_numeric_calibrator` to keep its native label container
+  and dtype. For example, a Pipeline ending in
   `MultinomialNB[NumericDomain[DType.float32], DType.float32]()` accepts
   Float32 label arrays and returns Float32 classes and predictions. Its
   calibrator returns Float64 probabilities. With `NumericDomain[DType.bool]`,

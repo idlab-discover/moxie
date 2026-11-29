@@ -30,6 +30,8 @@ Supported feature dtypes are `bool`, signed/unsigned 8/16/32/64-bit integers,
 
 Every classifier uses a compile-time label domain. For example, `GaussianNB()` takes
 List[Int] targets, `GaussianNB[NumericDomain[DType.bool]]()` takes Boolean arrays,
+`GaussianNB[NumericDomain[DType.int32]]()` takes Int32 labels, with the other
+signed and unsigned 8-, 16-, 32- and 64-bit integer dtypes also supported,
 `GaussianNB[NumericDomain[DType.float64]]()` takes integral Float64 labels, and
 `GaussianNB[StringDomain]()` takes StringTarget.
 Use `GaussianNB[]` when annotating the default concrete type. Gaussian accepts an explicit

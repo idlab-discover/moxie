@@ -4,7 +4,8 @@ from numojo import NDArray, Shape, Item
 from std.math import isfinite, isnan, min
 from moxie._labels import (
     NumericEncoding, StringEncoding, StringTarget, check_classification_targets,
-    encode_column, _find, _numeric_column, _string_column,
+    encode_column, _array, _codes, _find, _index, _numeric_column, _string_column,
+    _unique,
 )
 from moxie._naive_bayes_common import _alpha_fit_warnings, _exp, _log, _weights
 from moxie.warnings import FitWarning
@@ -103,9 +104,27 @@ def _single_output(rank: Int, columns: Int) raises:
         raise Error("ValueError: labels must be a vector or a single-column matrix")
 
 
+def _additional_integer_labels[label: DType]() -> Bool:
+    return label in (
+        DType.int8, DType.int16, DType.int32, DType.uint8,
+        DType.uint16, DType.uint32, DType.uint64,
+    )
+
+
+def _label_values[label: DType](y: NDArray[label]) raises -> List[Scalar[label]]:
+    comptime if _additional_integer_labels[label]():
+        _single_output(y.ndim, y.shape[1] if y.ndim == 2 else 1)
+        var values = List[Scalar[label]](capacity=y.shape[0])
+        for i in range(y.shape[0]):
+            values.append(y[Item(i)] if y.ndim == 1 else y[Item(i, 0)])
+        return values^
+    else:
+        return _numeric_column(y, 0)
+
+
 @fieldwise_init
 struct NumericDomain[label: DType](_NumericClassDomain):
-    """Boolean, Int64, Float32 or Float64 labels in an NDArray target."""
+    """Boolean, 8–64-bit integer, Float32 or Float64 labels in an NDArray target."""
 
     comptime Target = NDArray[Self.label]
     comptime LabelDType = Self.label
@@ -121,12 +140,20 @@ struct NumericDomain[label: DType](_NumericClassDomain):
     @staticmethod
     def from_classes(classes: NDArray[Self.label]) raises -> Self:
         _single_output(classes.ndim, classes.shape[1] if classes.ndim == 2 else 1)
-        return Self(encode_column(classes))
+        comptime if _additional_integer_labels[Self.label]():
+            var values = _label_values(classes)
+            var ordered = _unique(values)
+            return Self(NumericEncoding[Self.label](
+                _array[Self.label](ordered), _index(values, ordered),
+            ))
+        else:
+            return Self(encode_column(classes))
 
     @staticmethod
     def check_target(y: NDArray[Self.label]) raises -> Int:
         _single_output(y.ndim, y.shape[1] if y.ndim == 2 else 1)
-        check_classification_targets(y)
+        comptime if not _additional_integer_labels[Self.label]():
+            check_classification_targets(y)
         return y.shape[0]
 
     @staticmethod
@@ -153,11 +180,14 @@ struct NumericDomain[label: DType](_NumericClassDomain):
         return True
 
     def encode(self, y: NDArray[Self.label]) raises -> NDArray[DType.int64]:
-        return self.encoding.encode(y)
+        comptime if _additional_integer_labels[Self.label]():
+            return _codes(_label_values(y), _label_values(self.encoding.classes))
+        else:
+            return self.encoding.encode(y)
 
     def encode_with_unknowns(self, y: Self.Target) raises -> NDArray[DType.int64]:
         return _codes_with_unknowns(
-            _numeric_column(y, 0), _numeric_column(self.encoding.classes, 0)
+            _label_values(y), _label_values(self.encoding.classes)
         )
 
     def decode(self, codes: NDArray[DType.int64]) raises -> NDArray[Self.label]:

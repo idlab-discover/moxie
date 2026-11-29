@@ -9,7 +9,7 @@ from sklearn.metrics import make_scorer, r2_score
 from sklearn.model_selection import KFold
 
 
-def check_learning(ns, dummy, root):
+def check_learning(ns, dummy, root, split):
     X = np.zeros((8, 2))
     y = np.arange(8, dtype=float) ** 2
     weights = np.arange(1, 9, dtype=float)
@@ -44,6 +44,12 @@ def check_learning(ns, dummy, root):
         'scoring_failed': dict(train_sizes=sizes, scoring=fail_score, error_score=-123),
         'uneven': dict(train_sizes=sizes, cv=uneven),
         'strided': dict(train_sizes=np.array([1., .5, .01])[::-1]),
+        # The native split_target is separate from the regression target.
+        'stratified': dict(cv=split.StratifiedKFold(4, shuffle=True, random_state=13)
+                           .split(X, np.arange(8) % 2),
+                           train_sizes=sizes, shuffle=True, random_state=42, return_times=True),
+        'weighted_splitter': dict(cv=split.KFold(4), train_sizes=sizes,
+                                  params={'sample_weight': weights}),
     }
     expected = {}
     model = dummy.DummyRegressor().fit(X, y)

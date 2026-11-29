@@ -51,6 +51,14 @@ if '--predictions-only' in sys.argv:
 
     check_predictions(prediction_ns, dummy, split, Path(sys.argv[sys.argv.index('--predictions-only') + 1]).resolve())
     raise SystemExit()
+if '--curves-only' in sys.argv:
+    from curve_parity import check_curves
+    from learning_parity import check_learning
+
+    root = Path(sys.argv[sys.argv.index('--curves-only') + 1]).resolve()
+    check_curves(prediction_ns, dummy, root, split)
+    check_learning(prediction_ns, dummy, root, split)
+    raise SystemExit()
 X=np.zeros((8,2));y=np.arange(8,dtype=float)
 from sklearn.model_selection import KFold
 cv=list(KFold(4).split(X))
@@ -67,9 +75,9 @@ for line in subprocess.check_output([str(ROOT/'builds/evaluation')],text=True).s
 np.testing.assert_allclose(actual_scores,expected_scores,rtol=1e-13,atol=1e-13)
 np.testing.assert_allclose(actual_prediction,expected_prediction,rtol=1e-13,atol=1e-13)
 from curve_parity import check_curves
-curve_report=check_curves(ns,dummy,ROOT)
+curve_report=check_curves(prediction_ns,dummy,ROOT,split)
 from learning_parity import check_learning
-learning_report=check_learning(ns,dummy,ROOT)
+learning_report=check_learning(prediction_ns,dummy,ROOT,split)
 from permutation_parity import check_permutations
 permutation_report=check_permutations(ns,dummy,ROOT)
 from prediction_parity import check_predictions

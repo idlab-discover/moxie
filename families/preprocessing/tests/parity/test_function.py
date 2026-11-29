@@ -407,16 +407,21 @@ var names: List[String] = ["a", "b", "c"]
 var named = ColumnTable(X, names)
 var incoming = ColumnTable(X_new, names)
 var expand = FunctionTransformer(ArrayFn[add_ones](), validate=True, feature_names_out=NamesFn[suffix_out]())
-var training = expand.fit_transform_table(named)
-var inference = expand.transform_table(incoming)
-emit("training", training.values())
-emit("inference", inference.values())
-emit_names("training_names", training.schema().names)
-emit_names("inference_names", inference.schema().names)
+comptime Table = ColumnTable[DType.float64]
+var training = expand.set_output(transform="table").fit_transform_output(named)
+var inference = expand.transform_output(incoming)
+emit("training", training[Table].values())
+emit("inference", inference[Table].values())
+emit_names("training_names", training[Table].schema().names)
+emit_names("inference_names", inference[Table].schema().names)
 var cast = FunctionTransformer(Elementwise[to_f32](), feature_names_out="one-to-one")
-var positional = cast.fit_transform_table(X)
-emit("positional", positional.values())
-emit_names("positional_names", positional.schema().names)''')
+comptime FloatTable = ColumnTable[DType.float32]
+comptime FloatArray = NDArray[DType.float32]
+var positional = cast.set_output(transform="table").fit_transform_output(X)
+emit("positional", positional[FloatTable].values())
+emit_names("positional_names", positional[FloatTable].schema().names)
+var plain = cast.set_output(transform="default").transform_output(X)
+emit("plain", plain[FloatArray])''')
 expand = P.FunctionTransformer(
     lambda X: np.column_stack((X, np.ones(len(X)))),
     validate=True,
@@ -432,19 +437,21 @@ for name, frame in [
 ]:
     expect('labeled', name, frame.to_numpy())
     expect('labeled', f'{name}_names', list(frame.columns), 'names')
+expect('labeled', 'plain', cast.set_output(transform='default').transform(X))
 
 d.case('typed_labeled', f'''var Xi = {d.input(Xi)}
 var Xb = {d.input(Xb)}
 var integer = FunctionTransformer(Elementwise[double_int](), feature_names_out="one-to-one")
 var boolean = FunctionTransformer(Elementwise[negate_bool](), feature_names_out="one-to-one")
-var integers = integer.fit_transform_table(Xi)
-var booleans = boolean.fit_transform_table(Xb)
-emit_names("integer_names", integers.schema().names)
-emit_names("integer_dtypes", integers.schema().dtypes)
-emit_names("boolean_names", booleans.schema().names)
-emit_names("boolean_dtypes", booleans.schema().dtypes)
-emit_int("integer_value", Int(integers._numeric_categories[DType.int64]([1])[0].get(2).value()))
-emit_int("boolean_value", Int(booleans._numeric_categories[DType.bool]([1])[0].get(2).value()))''')
+comptime Table = ColumnTable[DType.float64]
+var integers = integer.set_output(transform="table").fit_transform_output(Xi)
+var booleans = boolean.set_output(transform="table").fit_transform_output(Xb)
+emit_names("integer_names", integers[Table].schema().names)
+emit_names("integer_dtypes", integers[Table].schema().dtypes)
+emit_names("boolean_names", booleans[Table].schema().names)
+emit_names("boolean_dtypes", booleans[Table].schema().dtypes)
+emit_int("integer_value", Int(integers[Table]._numeric_categories[DType.int64]([1])[0].get(2).value()))
+emit_int("boolean_value", Int(booleans[Table]._numeric_categories[DType.bool]([1])[0].get(2).value()))''')
 for name, func, data in [('integer', lambda X: 2 * X, Xi), ('boolean', np.logical_not, Xb)]:
     frame = P.FunctionTransformer(func, feature_names_out='one-to-one').set_output(
         transform='pandas'

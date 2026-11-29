@@ -2,7 +2,7 @@
 from std.math import log1p, expm1, sqrt, round
 from numojo import NDArray, Shape, NDArrayStrides, zeros, full
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
 from moxie.preprocessing import Preprocessor, InvertiblePreprocessor, FunctionTransformer
 from moxie.preprocessing._function_transformer import (
@@ -375,12 +375,47 @@ def test_feature_names() raises:
         _ = invalid.get_feature_names_out()
 
 
+def fit_selected[E: ConfigurableTransformOutput](
+    mut model: E, X: E.Input,
+) raises -> E.TransformOutput where conforms_to(E.Target, Deinitable):
+    return model.fit_transform_output(X)
+
+
 def test_set_output() raises:
-    var model = FunctionTransformer()
-    model.set_output(transform=String("default"))
-    model.set_output()
-    with assert_raises(contains="only 'default'"):
-        model.set_output(transform=String("pandas"))
+    comptime Dense = NDArray[DType.float64]
+    comptime Table = ColumnTable[DType.float64]
+    var X = matrix(4, 3)
+    var named = ColumnTable(X, names("a", "b", "c"))
+    var swapped = ColumnTable(X, names("b", "a", "c"))
+    var model = FunctionTransformer(validate=True, feature_names_out="one-to-one")
+    var plain = model.fit_transform_output(named)
+    assert_equal(plain[Dense].item(3, 1), X.item(3, 1))
+    with assert_raises(contains="feature_names_in_"):
+        _ = model.transform_output(swapped)
+
+    var training = model.set_output(transform="table").fit_transform_output(named)
+    assert_equal(training[Table].schema().names, named.schema().names)
+    assert_equal(training[Table].values().item(3, 1), X.item(3, 1))
+    with assert_raises(contains="feature_names_in_"):
+        _ = model.transform_output(swapped)
+    with assert_raises(contains="output must be 'default' or 'table'"):
+        _ = model.set_output(transform="pandas")
+    var inference = model.set_output().transform_output(named)
+    assert_equal(inference[Table].schema().names, named.schema().names)
+
+    var fresh = clone(model)
+    assert_false(Bool(fresh.n_features_in_))
+    assert_false(Bool(fresh.feature_names_in_))
+    assert_true(fresh.transform_output(named).isa[Table]())
+    var positional = fit_selected(fresh, X)
+    assert_equal(positional[Table].schema().names, names("x0", "x1", "x2"))
+    assert_true(fresh.set_output(transform="default").transform_output(X).isa[Dense]())
+    assert_true(model.transform_output(named).isa[Table]())
+
+    var unnamed = FunctionTransformer()
+    assert_true(unnamed.transform_output(X).isa[Dense]())
+    with assert_raises(contains="has no attribute 'get_feature_names_out'"):
+        _ = unnamed.set_output(transform="table").fit_transform_output(X)
 
 
 def fit_labeled[E: LabeledTransformer](

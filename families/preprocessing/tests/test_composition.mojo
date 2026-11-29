@@ -11,7 +11,7 @@ from moxie.base import clone
 from moxie._feature_metadata import InputFeatureCount
 from moxie.compose import ColumnTransformer, ColumnEntry, ColumnTable
 from moxie.linear_model import Ridge
-from moxie.pipeline import Pipeline
+from moxie.pipeline import Pipeline, make_pipeline
 from moxie.preprocessing import (
     StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler, PolynomialFeatures, FunctionTransformer,
     QuantileTransformer, PowerTransformer, SplineTransformer, KBinsDiscretizer,
@@ -234,6 +234,22 @@ def test_column_transformer() raises:
     assert_true(StandardScaler(copy=False).get_params().copy_input == False)
 
 
+def test_function_output_pipeline() raises:
+    comptime Table = ColumnTable[DType.float64]
+    var X = data(4, 2)
+    var query = data(2, 2, shift=1.0)
+    var pipe = make_pipeline(
+        StandardScaler(), FunctionTransformer(feature_names_out="one-to-one"),
+    )
+    var training = pipe.set_output(transform="table").fit_transform_output(X)
+    assert_equal(training[Table].schema().names, ["x0", "x1"])
+    assert_same(training[Table].values(), pipe.transform(X), "Pipeline training table")
+    var inference = pipe.transform_output(query)
+    assert_same(inference[Table].values(), pipe.transform(query), "Pipeline inference table")
+    var plain = pipe.set_output(transform="default").transform_output(query)
+    assert_same(plain[Dense], inference[Table].values(), "Pipeline default output")
+
+
 def _columns(X: Dense, columns: List[Int]) raises -> Dense:
     var out = zeros[DType.float64](Shape(X.shape[0], len(columns)))
     for i in range(X.shape[0]):
@@ -247,4 +263,5 @@ def main() raises:
     test_n_features_in()
     test_nested_pipelines()
     test_column_transformer()
+    test_function_output_pipeline()
     print("PASS preprocessing composition: pipelines, nested pipelines, ColumnTransformer, clone")

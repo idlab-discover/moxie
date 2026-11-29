@@ -9,6 +9,7 @@ from moxie.base import (
     DecisionFunction,
     LogProbabilityPredictor,
     Predictor,
+    ProbabilityAvailability,
     ProbabilityPredictor,
     SupervisedEstimator,
     SupervisedScorer,
@@ -117,6 +118,7 @@ struct SelfTrainingClassifier[
     ClassifierMixin where conforms_to(E, PredictingEstimatorAdapter & ScoringEstimatorAdapter),
     ClassifierClasses where conforms_to(E, PredictingEstimatorAdapter & ScoringEstimatorAdapter),
     ProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter),
+    ProbabilityAvailability where conforms_to(E, PredictingEstimatorAdapter),
     LogProbabilityPredictor where conforms_to(E, PredictingEstimatorAdapter & LogProbabilityEstimatorAdapter),
     DecisionFunction where conforms_to(E, DecisionEstimatorAdapter),
 ):
@@ -375,6 +377,14 @@ struct SelfTrainingClassifier[
         validate_features(features, features.shape[0] if features.ndim == 2 else 0)
         if features.shape[1] != self.n_features_in_:
             raise Error("ValueError: feature count differs from fit")
+
+    def has_predict_proba(self) raises -> Bool:
+        """Use the fitted adapter's capabilities once fitted."""
+        if self._fitted:
+            return self.estimator_.value().has_predict_proba()
+        if self.estimator:
+            return self.estimator.value().has_predict_proba()
+        return False
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         self._check(X)

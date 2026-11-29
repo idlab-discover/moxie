@@ -54,6 +54,8 @@ NuMojo matrix multiplication. RBF uses shared squared norms and matrix products.
 - `fit(mut self, X, y: List[Label]) raises`, replacing learned state.
 - `classes() raises -> List[Label]`, returning an owned ordered vocabulary.
 - `predict_proba(X) raises -> NDArray[float64]`, returning owned probabilities.
+- `has_predict_proba() raises -> Bool`, defaulting to true. Adapters with
+  configuration-dependent probability methods delegate the query to their base.
 
 The associated `uses_integer_sentinel` value defaults to whether `Label` is
 `Int`. Self-training uses it as the default for its `integer_sentinel`

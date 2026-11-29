@@ -132,6 +132,10 @@ trait ProbabilisticEstimatorAdapter(Copyable, Movable):
     def classes(self) raises -> List[Self.Label]:
         ...
 
+    def has_predict_proba(self) raises -> Bool:
+        """Report probability support for this adapter's current configuration."""
+        return True
+
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         ...
 

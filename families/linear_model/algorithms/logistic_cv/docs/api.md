@@ -59,10 +59,16 @@ ratio axis and the ratio reported after refit. Explicit `"elasticnet"`
 requires a nonempty grid of ratios in [0, 1]. Moxie accepts these string
 options without Python deprecation warnings.
 
-Set `scoring="accuracy"` for weighted accuracy or `scoring="neg_log_loss"`
-for the negative weighted mean log loss. Omitting `scoring`, passing `None`,
-or using the pinned reference's `"warn"` spelling selects accuracy. Moxie
-accepts `"warn"` without a Python deprecation warning.
+The supported named scorers are `"accuracy"`, `"balanced_accuracy"`,
+`"matthews_corrcoef"`, and `"neg_log_loss"`. Balanced accuracy averages
+class recall over classes with validation support. Matthews correlation uses
+the classification confusion counts for binary and multinomial targets.
+All four accept sample weights. The confusion-based scorers reject an
+all-zero weight vector under the native metrics contract. Balanced accuracy
+uses the supported class recalls without a warning for predicted-only classes.
+Omitting `scoring`, passing `None`, or using the pinned reference's `"warn"`
+spelling selects accuracy. Moxie accepts `"warn"` without a Python
+deprecation warning.
 Fit computes class weights once over the full training data and uses the
 resulting sample weights for both fold training and validation. Log-loss
 validation uses the full fitted class order even if a test fold omits a
@@ -119,7 +125,7 @@ selected value repeated for multiclass fits. An omitted grid gives
 selected ratio of `None` after a refit and `0.0` when averaging folds,
 matching the pinned legacy behavior.
 
-The remaining scoring API includes other named scorers and custom scorers.
+Other named scorers and custom scorers remain open.
 
 ## Validation
 
@@ -135,7 +141,9 @@ from scikit-learn revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. It
 compares paths, selected strength, held-out scores and final predictions on
 binary and multinomial fixtures. It covers ordered grids, a fold that lacks a
 global class, weighted fits, tied scores, one-iteration budgets, and refit
-versus averaging. Legacy penalty cases cover fixed and mixed ratios, omitted
+versus averaging. Confusion-based scorer cases cover weighted and unweighted
+folds, including a test fold with one class, and weighted public scores.
+Legacy penalty cases cover fixed and mixed ratios, omitted
 ratios, solver compatibility, and both refit modes.
 
 Legacy snapshot checks compare the class keys, array shapes, strengths, ratios,
@@ -144,7 +152,7 @@ They cover binary and multinomial layouts with omitted, singleton, and mixed
 ratio grids. Path and score comparisons share the solver tolerances below.
 
 Scoring comparisons load the pinned classification metrics, scorer, and
-response handling. They cover both scorer names, the legacy default spelling,
+response handling. They cover all four scorer names, the legacy default spelling,
 weighted single-class validation folds, and cases where the chosen scorer
 changes the selected C. Negative log-loss comparisons use absolute tolerances
 of 2e-6 for Float32 and 2e-8 for Float64 to allow for differences in the

@@ -60,12 +60,17 @@ def oracle(sag_folder):
     metrics = load_pinned(CLASSIFICATION)
     scorer = load_pinned(SCORER)
     scorer._get_response_values = load_pinned(RESPONSE)._get_response_values
-    for name, metric in (("accuracy", metrics.accuracy_score), ("neg_log_loss", metrics.log_loss)):
+    for name, metric in (
+        ("accuracy", metrics.accuracy_score),
+        ("balanced_accuracy", metrics.balanced_accuracy_score),
+        ("matthews_corrcoef", metrics.matthews_corrcoef),
+        ("neg_log_loss", metrics.log_loss),
+    ):
         scorer._SCORERS[name]._score_func = metric
+        pinned_code(metric, CLASSIFICATION)
     logistic.get_scorer = scorer.get_scorer
     logistic.make_scorer = scorer.make_scorer
     pinned_code(logistic.get_scorer, SCORER)
-    pinned_code(scorer._SCORERS["neg_log_loss"]._score_func, CLASSIFICATION)
     logistic.check_cv = split.check_cv
     logistic.sag_solver = load_pinned_sag(sag_folder)
     logistic.row_norms = load_pinned(EXTMATH).row_norms
@@ -105,7 +110,7 @@ def fixtures():
                 Cs=[.1, 1., 10.], cv=3, refit=True, fit_intercept=True,
                 max_iter=120, tol=1e-5 if bits == 32 else 1e-8, solver="newton-cholesky",
             )
-            for scoring in ("accuracy", "neg_log_loss", "warn"):
+            for scoring in ("accuracy", "neg_log_loss", "warn", "balanced_accuracy", "matthews_corrcoef"):
                 yield (f"{bits}-{classes}-scoring-{scoring}", bits,
                        scoring_grid | {"scoring": scoring}, X, y, Z, None)
             # One test fold contains a single class. Negative log loss must
@@ -119,6 +124,10 @@ def fixtures():
                    scoring_grid | {"scoring": "neg_log_loss", "refit": False, "cv": splits,
                                    "class_weight": {-3: 1.7}, "fit_intercept": False},
                    X, y[:, None], Z, sw)
+            for scoring in ("balanced_accuracy", "matthews_corrcoef"):
+                yield (f"{bits}-{classes}-scoring-weighted-{scoring}", bits,
+                       scoring_grid | {"scoring": scoring, "refit": False, "cv": splits},
+                       X, y[:, None], Z, sw)
             for scenario in (
                 "defaults", "ordered", "nonrefit", "weighted", "balanced", "explicit",
                 "unpenalized", "no-intercept", "short-budget", "tie", "explicit-splits",
@@ -432,6 +441,11 @@ def main(binary):
     assert any(
         actual[f"{bits}-{classes}-scoring-accuracy"]["C"]
         != actual[f"{bits}-{classes}-scoring-neg_log_loss"]["C"]
+        for bits in (32, 64) for classes in (2, 3, 5)
+    )
+    assert any(
+        actual[f"{bits}-{classes}-scoring-accuracy"]["C"]
+        != actual[f"{bits}-{classes}-scoring-balanced_accuracy"]["C"]
         for bits in (32, 64) for classes in (2, 3, 5)
     )
     maximum = {}

@@ -1,8 +1,10 @@
 """Group-aware target encoding alongside numeric preprocessing and one-hot encoding."""
+from column_copy_probe import CopyProbe
 from mixed_integer_columns import table
 from moxie.base import clone
 from moxie.compose import ColumnEntry, ColumnKey, ColumnTable, ColumnTransformer, Columns, make_column_selector
 from moxie.impute import SimpleImputer
+from moxie.metadata_routing import MetadataRequest
 from moxie.model_selection import GroupKFold, SplitLabels
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import OneHotEncoder, StandardScaler, TargetEncoder
@@ -35,9 +37,19 @@ def main() raises:
     var numeric: List[String] = ["number"]
     var categorical: List[String] = ["category"]
     var color: List[String] = ["color"]
+    var scaler = StandardScaler[DType.float64]()
+    _ = scaler.set_fit_request(sample_weight="scale_weight")
+    var copy_request = MetadataRequest["copy"]()
+    copy_request.set("branch_copy")
+    var probe = CopyProbe[DType.float64](copy_request^)
+    var weights = zeros[DType.float64](Shape(6))
+    for row in range(6):
+        weights.unsafe_set(row, Float64(row + 1))
+    var unknown_weight = {"unknown_weight": weights.copy()}
+    var weight_metadata = {"scale_weight": weights^}
     var columns = ColumnTransformer(
         ColumnEntry(
-            "num", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()),
+            "num", make_pipeline(SimpleImputer(strategy="median"), scaler^, probe^),
             make_column_selector(dtype_include=numeric^),
         ),
         ColumnEntry(
@@ -86,4 +98,35 @@ def main() raises:
     result.add("configured", configured[Table].values())
     _ = adapter.fit(train, target, groups_metadata=metadata)
     result.add("after_fit", adapter.transform(test))
+    var joint_dense = columns.fit_transform(
+        train, target, groups_metadata=metadata, metadata=weight_metadata, copy_metadata={"branch_copy": False},
+    )
+    result.add("joint_parallel_false", joint_dense)
+    var joint_table = adapter.fit_transform_table(
+        train, target, groups_metadata=metadata, metadata=weight_metadata, copy_metadata={"branch_copy": True},
+    )
+    assert_equal(joint_table.schema().names, labeled.schema().names)
+    assert_equal(joint_table.rows(), train.rows())
+    result.add("joint_serial_true", joint_table.values())
+    var joint_output = adapter.fit_transform_output(
+        train, target, groups_metadata=metadata, metadata=weight_metadata, copy_metadata={"branch_copy": False},
+    )
+    assert_equal(joint_output[Table].schema().names, labeled.schema().names)
+    result.add("joint_configured_false", joint_output[Table].values())
+    _ = adapter.fit(train, target, groups_metadata=metadata, metadata=weight_metadata, copy_metadata={"branch_copy": True})
+    result.add("joint_inference", adapter.transform(test))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = adapter.fit_transform_table(
+            train, target, groups_metadata=unexpected, metadata=weight_metadata, copy_metadata={"branch_copy": False},
+        )
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = adapter.fit(
+            train, target, groups_metadata=metadata, metadata=unknown_weight,
+            copy_metadata={"branch_copy": False},
+        )
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = adapter.fit_transform_output(
+            train, target, groups_metadata=metadata, metadata=weight_metadata, copy_metadata={"unknown_copy": False},
+        )
+    result.add("joint_after_invalid", adapter.transform(test))
     result.emit()

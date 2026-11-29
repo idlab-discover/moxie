@@ -20,7 +20,7 @@ from moxie._linear_linalg.symmetric import symmetric_eigh
 
 from ._base import LinearClassifier, LinearRegressor
 from ._contracts import PreparedData, validate_weights, validate_xy
-from ._linear_cv import LinearCV
+from ._linear_cv import LinearCV, _is_unweighted_scorer
 from ._linear_base import (
     canonical_coef,
     check_finite,
@@ -576,6 +576,24 @@ def _configure_classifier_alpha[dtype: DType](
 
 
 @fieldwise_init
+struct _RidgeClassifierFoldScorer[dtype: DType](Copyable, TypedScorer):
+    comptime Estimator = RidgeClassifier[Self.dtype]
+    comptime Input = Self.Estimator.Input
+    comptime Target = Self.Estimator.Target
+    comptime Metadata = Optional[Self.Estimator.SampleWeight]
+
+    var named: Optional[NamedScorer[Self.Estimator, Self.dtype]]
+
+    def score(
+        self, estimator: Self.Estimator, X: Self.Input, y: Self.Target,
+        metadata: Self.Metadata,
+    ) raises -> Float64:
+        if self.named:
+            return self.named.value().score(estimator, X, y, metadata)
+        return estimator.score(X, y, metadata)
+
+
+@fieldwise_init
 struct RidgeClassifierCVParams(Copyable, Movable):
     var alphas: ScalarOrVector
     var fit_intercept: Bool
@@ -777,8 +795,11 @@ struct RidgeClassifierCV[
     ) raises:
         if self.store_cv_results:
             raise Error("ValueError: RidgeClassifierCV explicit folds require store_cv_results=False")
-        if self.scoring and self.scoring.value() != "accuracy":
-            raise Error("NotImplementedError: RidgeClassifierCV explicit-fold scoring supports accuracy")
+        comptime Model = RidgeClassifier[Self.dtype]
+        var scoring = self.scoring.or_else(String("accuracy"))
+        var named: Optional[NamedScorer[Model, Self.dtype]] = None
+        if scoring != "accuracy":
+            named = get_scorer[Model, Self.dtype](scoring)
         var candidates = alpha_values(self.alphas)
         if len(candidates) == 0:
             raise Error("ValueError: RidgeClassifierCV requires at least one alpha")
@@ -802,13 +823,14 @@ struct RidgeClassifierCV[
         var fit_weights = Optional(weights.astype[Self.dtype]())
         var grid = Dict[String, List[Float64]]()
         grid["alpha"] = candidates^
-        comptime Model = RidgeClassifier[Self.dtype]
-        comptime Adapter = DenseSupervisedAdapter[Model, Model.Target, Self.dtype]
+        comptime Scorer = _RidgeClassifierFoldScorer[Self.dtype]
+        comptime Adapter = DenseSupervisedAdapter[Model, Model.Target, Self.dtype, S=Scorer]
         var search = GridSearchCV[Adapter](
             Model(fit_intercept=self.fit_intercept), grid,
-            Adapter(_configure_classifier_alpha[Self.dtype]), cv=Optional(splits^),
+            Adapter(_configure_classifier_alpha[Self.dtype], scoring=Scorer(named^)), cv=Optional(splits^),
         )
-        _ = search.fit(X, labels, fit_weights, fit_weights)
+        var score_weights = None if _is_unweighted_scorer(scoring) else fit_weights.copy()
+        _ = search.fit(X, labels, fit_weights, score_weights)
         ref best = search.best_estimator_()
         var classes = encoding.classes_array()
         var score = search.best_score_()

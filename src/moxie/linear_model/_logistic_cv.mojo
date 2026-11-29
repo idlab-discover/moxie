@@ -35,7 +35,7 @@ from ._base import ProbabilisticLinearClassifier
 from ._linear_base import (
     check_finite, check_predict_input, compact_vector, linear_decision, public_prediction,
 )
-from ._linear_cv import LinearCV
+from ._linear_cv import LinearCV, _is_unweighted_scorer
 from ._logistic import (
     LogisticRegression, _FittedCoefficients, _check_numeric_labels, _fit_weights,
     _log_probabilities, _probabilities,
@@ -939,16 +939,6 @@ def _ranking_score[dtype: DType](
     return roc_auc_score(
         y, probabilities, sample_weight=weights, multi_class=multi_class,
         average=average, labels=labels,
-    )
-
-
-def _is_unweighted_scorer(scoring: String) -> Bool:
-    return scoring in (
-        "positive_likelihood_ratio", "neg_negative_likelihood_ratio",
-        "adjusted_rand_score", "rand_score", "fowlkes_mallows_score",
-        "homogeneity_score", "completeness_score", "v_measure_score",
-        "mutual_info_score", "adjusted_mutual_info_score", "normalized_mutual_info_score",
-        "neg_max_error",
     )
 
 

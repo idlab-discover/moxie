@@ -71,4 +71,5 @@ thread, Ryzen 9 5950X: 200x10 fits take ~0.1 ms for cholesky/lsqr/sparse_cg
 
 Scalar `sample_weight` expands to the input dtype. Column-vector class
 labels have the same classes and vector predictions as rank-one labels.
+`get_classes()` returns an owned copy of the fitted `classes_` array.
 `score` validates weight shapes/finiteness before accessing their entries.

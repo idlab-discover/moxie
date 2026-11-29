@@ -143,14 +143,25 @@ and ordinary KFold with multilabel indicators. Use `cv=LinearCV(KFold(...))`,
 record holds `Optional[LinearCV]`. Keyword updates also accept an integer count.
 
 Explicit folds accept finite nonnegative alphas. They select the first alpha
-with the highest mean validation accuracy and refit a dense RidgeClassifier
-on all samples. The default and `scoring="accuracy"` use subset accuracy for
-multilabel indicators. Fit combines sample and class weights on the full
-target, then slices the combined weights for fold fitting and validation
-scoring. The shared search adapter gathers labels as Int64 and slices weights
-in the feature dtype. The public class and prediction dtype remains
-`label_dtype`. Leave-one-out scoring overrides, other named fold scorers and
-callable classifier scoring remain open.
+with the highest mean validation score and refit a dense RidgeClassifier on
+all samples. The default and `scoring="accuracy"` use subset accuracy for
+multilabel indicators. Other names use the shared
+`moxie.metrics.get_scorer` registry, subject to the scorer's target
+and response requirements. For example, use `scoring="balanced_accuracy"`
+or `"f1_macro"` for class predictions and `"roc_auc"` for binary decision
+scores. The unsuffixed binary precision, recall, F1, Jaccard and average
+precision scorers use positive label 1. Fit raises when the name is unknown
+or requires probabilities, such as `"neg_log_loss"`.
+Binary average precision uses the fitted fold estimator's class order to
+orient its decision scores, including when the validation fold has one class.
+
+Fit combines sample and class weights on the full target, then slices the
+combined weights for fold fitting and for scorers that accept weights.
+Scorers such as `"adjusted_rand_score"` evaluate without validation weights
+while fitting still uses them. The shared search adapter gathers labels as
+Int64 and slices weights in the feature dtype. Public classes and predictions
+retain `label_dtype`, and public `score()` continues to return accuracy.
+Leave-one-out scoring overrides and callable classifier scoring remain open.
 
 `alpha_` and `best_score_` are Float64 scalars. `coef_` has shape
 `(n_features,)` for binary classification and `(n_targets, n_features)` for
@@ -191,6 +202,7 @@ use the same Float64 and Float32 spectral tolerances.
 
 Explicit-fold classifier parity adds stratified counts, a shuffled KFold,
 materialized time-series splits, a multilabel count using ordinary KFold,
-weighted accuracy, zero alpha, tied scores and invalid fold
-configurations. Fold coefficient and intercept comparisons use the same
+weighted accuracy, binary ranking, multiclass and multilabel metrics,
+weighted fitting with an unweighted scorer, zero alpha, tied scores and
+invalid fold configurations. Fold coefficient and intercept comparisons use the same
 dtype-dependent tolerances to cover the dense Ridge refit's rounding.

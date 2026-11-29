@@ -15,7 +15,10 @@ import numpy as np
 from harness import Driver, oracle
 
 oracle()
+from sklearn import config_context
+from sklearn.base import clone
 from sklearn import preprocessing as P
+from sklearn.utils.metadata_routing import MetadataRouter, MethodMapping, process_routing
 
 rng = np.random.RandomState(42)
 d = Driver('scalers')
@@ -232,6 +235,48 @@ for dt in (np.float64, np.float32):
         expect(tag, 'vsc', P.scale(np.ascontiguousarray(X[:, 0])), dtype=dt)
         d.case(tag, '\n'.join(body))
 
+# Resolve independently named weights at the parent boundary, then fit a clone.
+for dt in (np.float32, np.float64):
+    tag = f'std_routed_weights_{dt.__name__}'
+    X = np.array([[0, 10], [2, 6], [5, 1], [9, -3]], dtype=dt)
+    w = np.array([1, 3], dtype=dt)
+    batch_weight = np.array([2, 4], dtype=dt)
+    d.case(tag, f'''
+var first = {d.input(X[:2])}
+var second = {d.input(X[2:])}
+var weights = {d.input(w)}
+var batch_weights = {d.input(batch_weight)}
+var configured = StandardScaler[{MOJO[dt]}]()
+_ = configured.set_fit_request(sample_weight=True)
+_ = configured.set_partial_fit_request(sample_weight="batch_weight")
+var model = clone(configured)
+var fit_weights = model.get_metadata_routing().route({{"sample_weight": weights^}})
+var partial_weights = model.get_partial_fit_request().route({{"batch_weight": batch_weights^}})
+_ = model.fit(first, sample_weight=fit_weights.value())
+emit_optional("fit_mean", model.mean_)
+_ = model.partial_fit(second, sample_weight=partial_weights.value())
+emit_optional("partial_mean", model.mean_)
+emit_optional("partial_var", model.var_)
+emit_count("partial_count", model.n_samples_seen_)
+emit("transformed", model.transform({d.input(X)}))
+''')
+    with config_context(enable_metadata_routing=True):
+        configured = P.StandardScaler().set_fit_request(sample_weight=True)
+        configured.set_partial_fit_request(sample_weight='batch_weight')
+        ref = clone(configured)
+        methods = MethodMapping().add(caller='fit', callee='fit')
+        methods.add(caller='partial_fit', callee='partial_fit')
+        router = MetadataRouter(owner='scaler parity').add(method_mapping=methods, scaler=ref)
+        ref.fit(X[:2], **process_routing(router, 'fit', sample_weight=w).scaler.fit)
+        expect(tag, 'fit_mean', ref.mean_, 'optional')
+        ref.partial_fit(
+            X[2:], **process_routing(router, 'partial_fit', batch_weight=batch_weight).scaler.partial_fit
+        )
+    expect(tag, 'partial_mean', ref.mean_, 'optional')
+    expect(tag, 'partial_var', ref.var_, 'optional')
+    expect(tag, 'partial_count', ref.n_samples_seen_, 'count', dtype=X.shape[1])
+    expect(tag, 'transformed', ref.transform(X), dtype=dt)
+
 # Errors and lifecycle edge cases.
 err = {
     'inf': ('var s = StandardScaler()\ns.fit({inf})', ValueError),
@@ -247,7 +292,10 @@ inputs = dict(inf=d.input(np.array([[1.0, np.inf]])), ok=d.input(np.ones((3, 2))
 for name, (code, _) in err.items():
     d.case(f'err_{name}', code.format(**inputs))
 
-out = d.run(imports='from moxie.preprocessing import StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler, scale, minmax_scale, maxabs_scale, robust_scale')
+out = d.run(imports='''
+from moxie.base import clone
+from moxie.preprocessing import StandardScaler, MinMaxScaler, MaxAbsScaler, RobustScaler, scale, minmax_scale, maxabs_scale, robust_scale
+''')
 
 for case, name, value, kind, dtype in checks:
     got = out.get(case, {})

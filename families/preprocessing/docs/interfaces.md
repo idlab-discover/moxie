@@ -80,9 +80,10 @@ through their own `__sklearn_clone__` implementation.
 - The weighted-fit trait requires an explicit `sample_weight` value on its
   overload. Score accepts optional weights. Incremental weight support and
   estimator-specific extra fit arguments are added by the concrete algorithm.
-- Python reflection, serialization, rich repr, pandas output, metadata routing,
-  full sklearn tags, and Python bindings are outside this scaffold. They must
-  be designed and tested before claiming compatibility with those facilities.
+- StandardScaler implements the shared fit and incremental
+  [sample-weight request traits](api/scalers.md#sample-weight-requests).
+- Python reflection, serialization, rich repr, pandas output, general metadata
+  forwarding, full sklearn tags and Python bindings are outside this scaffold.
 
 Implementation signatures follow the [shared fluent convention](../../../docs/interfaces.md#fluent-implementation-convention), including named immutable input origins.
 

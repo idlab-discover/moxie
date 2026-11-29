@@ -13,7 +13,9 @@ from moxie.base import (
     UnsupervisedScorer,
 )
 from moxie._pipeline import validate_names
-from moxie._pipeline_contracts import PipelineEstimator, PredictivePipeline, SliceablePipeline, TransformingPipeline
+from moxie._pipeline_contracts import (
+    FlatPipelineSteps, PipelineEstimator, PipelineSteps, PredictivePipeline, SliceablePipeline, TransformingPipeline,
+)
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider, MetadataRequest,
@@ -375,6 +377,15 @@ struct Pipeline[
         ref[origin] self,
     ) -> ref[origin] Self.Final:
         return Pointer(to=self.estimator).unsafe_origin_cast[origin]()[]
+
+    def flat_steps[origin: ImmOrigin](
+        ref[origin] self,
+    ) -> FlatPipelineSteps[Self.P, Self.E, origin] where conforms_to(Self.E, PipelineSteps):
+        """Borrow the prefix and the two immediate steps of a sequential tail."""
+        return FlatPipelineSteps[Self.P, Self.E, origin](
+            Pointer(to=self._prefix_step()), Pointer(to=self._final_step()),
+            Pointer(to=self.transformer_name).unsafe_origin_cast[origin](),
+        )
 
     def __init__(
         out self, var transformer: Self.P, var estimator: Self.E,
@@ -1241,6 +1252,15 @@ struct TransformerPipeline[
         ref[origin] self,
     ) -> ref[origin] Self.Final:
         return Pointer(to=self.estimator).unsafe_origin_cast[origin]()[]
+
+    def flat_steps[origin: ImmOrigin](
+        ref[origin] self,
+    ) -> FlatPipelineSteps[Self.P, Self.E, origin] where conforms_to(Self.E, PipelineSteps):
+        """Borrow the prefix and the two immediate steps of a sequential tail."""
+        return FlatPipelineSteps[Self.P, Self.E, origin](
+            Pointer(to=self._prefix_step()), Pointer(to=self._final_step()),
+            Pointer(to=self.transformer_name).unsafe_origin_cast[origin](),
+        )
 
     def __init__(
         out self, var transformer: Self.P, var estimator: Self.E,

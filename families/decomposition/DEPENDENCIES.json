@@ -216,7 +216,9 @@
             "KernelPCAParams": "moxie.decomposition._kernel_pca",
             "LatentDirichletAllocation": "moxie.decomposition._lda",
             "LatentDirichletAllocationParams": "moxie.decomposition._lda",
-            "MiniBatchDictionaryLearning": "moxie.decomposition._api",
+            "MiniBatchDictionaryLearning": "moxie.decomposition._online_dictionary",
+            "MiniBatchDictionaryLearningParams": "moxie.decomposition._online_dictionary",
+            "OnlineDictionaryLearningResult": "moxie.decomposition._online_dictionary",
             "MiniBatchNMF": "moxie.decomposition._nmf",
             "MiniBatchNMFParams": "moxie.decomposition._nmf",
             "MiniBatchSparsePCA": "moxie.decomposition._api",
@@ -229,7 +231,7 @@
             "TruncatedSVD": "moxie.decomposition._truncated_svd",
             "TruncatedSVDParams": "moxie.decomposition._truncated_svd",
             "dict_learning": "moxie.decomposition._dictionary",
-            "dict_learning_online": "moxie.decomposition._api",
+            "dict_learning_online": "moxie.decomposition._online_dictionary",
             "fastica": "moxie.decomposition._fastica",
             "non_negative_factorization": "moxie.decomposition._nmf"
           }
@@ -249,6 +251,9 @@
         },
         "moxie.decomposition._contracts": {
           "file": "src/moxie/decomposition/_contracts.mojo"
+        },
+        "moxie.decomposition._online_dictionary": {
+          "file": "src/moxie/decomposition/_online_dictionary.mojo"
         },
         "moxie.decomposition._dictionary": {
           "file": "src/moxie/decomposition/_dictionary.mojo"

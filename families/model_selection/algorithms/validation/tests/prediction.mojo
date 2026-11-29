@@ -1,7 +1,7 @@
 """Actual DummyClassifier predictions and class responses, including String labels."""
 from moxie.dummy import DummyClassifier as _DummyClassifier, Label
 from moxie._labels import StringTarget
-from moxie.model_selection import TypedScorer, DefaultCVAdapter, StringPredictionAdapter, ClassPredictionAdapter, ClassResponse, CVClassPrediction, cross_val_predict, encode_prediction_target, KFold, IndexArray, IndexSplit, SplitLabels, check_cv
+from moxie.model_selection import TypedScorer, DefaultCVAdapter, StringPredictionAdapter, ClassPredictionAdapter, ClassResponse, CVClassPrediction, cross_val_predict, encode_prediction_target, KFold, GroupKFold, StratifiedKFold, IndexArray, IndexSplit, SplitLabels, check_cv
 from moxie.model_selection._split import _rows
 from numojo import NDArray, Shape, Item, zeros
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
@@ -175,6 +175,33 @@ def main() raises:
     assert_equal(predicted.rank(), 1)
     assert_equal(predicted.rows(), 8)
     for i in range(8): print("string", "single", i, 0, predicted.get(i))
+    var split_labels = IndexArray(Shape(8))
+    for row in range(8):
+        split_labels[Item(row)] = Int64(row % 2)
+    var stratified = StratifiedKFold(4, shuffle=True, random_state=42)
+    var stratified_strings = cross_val_predict[StringAdapter](
+        model, X, y, StringAdapter(False), cv=stratified,
+        split_target=split_labels.copy(),
+    )
+    var same = cross_val_predict[StringAdapter](
+        model, X, y, StringAdapter(False), cv=stratified,
+        split_target=split_labels^, fit_metadata=None,
+    )
+    for i in range(8):
+        assert_equal(same.get(i), stratified_strings.get(i))
+        print("string", "split_target", i, 0, stratified_strings.get(i))
+    var groups = IndexArray(Shape(8))
+    for row in range(8):
+        groups[Item(row)] = Int64(row % 4)
+    var grouped = GroupKFold(4)
+    emit("grouped", cross_val_predict[ResponseAdapter](
+        model, X, y, ResponseAdapter(), cv=grouped,
+        groups=groups.copy(), method="predict_log_proba",
+    ))
+    emit("grouped_weighted", cross_val_predict[ResponseAdapter](
+        model, X, y, ResponseAdapter(), cv=grouped, groups=groups^,
+        fit_metadata=weights.copy(), method="predict_proba",
+    ))
     for method in List[String](["predict_proba", "predict_log_proba"]):
         var result = cross_val_predict[ResponseAdapter](model, X, y, ResponseAdapter(), splits, None, method=method)
         emit(method, result)

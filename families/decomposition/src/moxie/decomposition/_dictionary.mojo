@@ -91,6 +91,14 @@ def _update_dictionary[dtype: DType](
     var transposed = code.T()
     var gram = transposed @ code
     var cross = transposed @ X
+    _update_atoms(X, dictionary, code, gram, cross, rng, positive, verbose)
+
+
+def _update_atoms[dtype: DType](
+    X: NDArray[dtype], mut dictionary: NDArray[dtype], mut code: NDArray[dtype],
+    gram: NDArray[dtype], cross: NDArray[dtype], mut rng: RandomState,
+    positive: Bool, verbose: Int,
+) raises:
     var n_unused = 0
     for k in range(dictionary.shape[0]):
         var weight = get2(gram, k, k)

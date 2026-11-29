@@ -1,7 +1,7 @@
 import numojo as nm
 from std.math import abs, isnan
 from std.sys import argv
-from std.testing import assert_equal, assert_false, assert_true
+from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from moxie import clone
 from moxie.cluster import Clusterer, HDBSCAN
 from moxie.cluster._hdbscan import HDBSCANCopy, HDBSCANDistance
@@ -24,6 +24,12 @@ def _failing_distance(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Fl
 
 def _undefined_distance(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Float64:
     return Float64("nan")
+
+
+def _upper_triangle_distance(X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Float64:
+    if i > j:
+        raise Error("callback received a lower-triangle pair")
+    return _distance(X, i, j)
 
 
 def _fit_labels[C: Clusterer](mut model: C, X: C.Input, y: Optional[C.Target]) raises -> C.Labels:
@@ -99,6 +105,13 @@ def _contract[dtype: DType]() raises:
         raise Error("unexpected successful fit")
     except error:
         assert_true(String(error).startswith("ValueError: HDBSCAN metric produced"))
+    assert_equal(fresh_custom.labels_.item(5), 1)
+    _ = fresh_custom.set_params(
+        metric_function=Optional[HDBSCANDistance](_upper_triangle_distance),
+    ).fit(x)
+    _ = fresh_custom.set_params(n_jobs=Optional[Int](2))
+    with assert_raises(contains="callback received a lower-triangle pair"):
+        _ = fresh_custom.fit(x)
     assert_equal(fresh_custom.labels_.item(5), 1)
     _ = fresh_custom.set_params(metric="euclidean", metric_function=Optional[HDBSCANDistance]())
     _ = fresh_custom.fit(x)

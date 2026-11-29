@@ -116,7 +116,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   `metric_function=Optional[HDBSCANDistance]()` to `set_params`. The callable
   type is available from `moxie.cluster._hdbscan`.
 - Callable distances use `auto` or `brute`. The estimator evaluates the
-  diagonal and passes the lower row index first for off-diagonal pairs.
+  diagonal. For linkage with explicit `n_jobs > 1`, it evaluates each ordered
+  pair, matching scikit-learn's sliced pairwise inputs. Other settings mirror
+  the upper triangle. Medoid selection always mirrors the upper triangle,
+  as the reference's center calculation uses a separate pairwise call.
   Return a deterministic nonnegative distance. Positive infinity represents
   a missing edge. A NaN, a negative distance, or an error raised by the
   callback fails the fit and preserves previously learned state. The
@@ -138,8 +141,10 @@ var cut_labels = model.dbscan_clustering(0.5, min_cluster_size=5)
   kernels run serially. For cosine, weighted correlation, and weighted
   Boolean brute linkage, explicit values greater than one use the computed
   self-distances that sklearn gets from sliced pairwise calls. The other
-  accepted settings use a zero diagonal for these metrics. The estimator
-  raises on zero for feature input.
+  accepted settings use a zero diagonal for these metrics. Callable linkage
+  uses the same explicit threshold to choose pair orientation. Negative
+  job counts use serial pairwise semantics. The estimator raises on zero
+  for feature input.
   This native API uses the shared dense metrics and Mojo estimator traits.
   Python dictionaries, arbitrary Python callables, automatic feature name
   extraction and metadata routing are outside the native interface.
@@ -167,8 +172,9 @@ allow 1e-10 relative error because both distances subtract the similarity
 from one. See [tree extraction](tree.md) for the oracle's NumPy compatibility
 adjustments.
 Callable cases cover both dtypes, signed strides, alpha scaling, nonzero
-diagonals, asymmetric callbacks with upper-triangle mirroring, filtered
-nonfinite rows, both selection methods, and learned centers and cuts.
+diagonals, asymmetric callbacks with upper-triangle mirroring and ordered
+pairs, filtered nonfinite rows, both selection methods, and learned centers
+and cuts.
 Named metric cases check matching on distinct nonzero coordinates and the
 tree, brute and medoid availability of the metric aliases. Weighted Hamming
 and matching cases cover zero feature weights, invalid weight vectors, both

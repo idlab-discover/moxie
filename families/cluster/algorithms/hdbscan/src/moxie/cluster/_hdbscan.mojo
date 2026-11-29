@@ -403,7 +403,7 @@ struct HDBSCAN[dtype: DType = DType.float64](Clusterer, Copyable, Movable):
             if config.metric_function:
                 tree = dense_callable_hierarchy(
                     _row_subset(X, finite_rows), min_samples, config.alpha,
-                    config.metric_function.value(),
+                    config.metric_function.value(), n_jobs=n_jobs,
                 )
             elif len(outliers) == 0:
                 tree = dense_feature_hierarchy(

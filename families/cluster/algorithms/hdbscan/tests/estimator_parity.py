@@ -235,13 +235,16 @@ def main():
         "allow_single_cluster": True, "cluster_selection_epsilon": 1.1,
         "store_centers": "both",
     }))
-    for backend, method, sample_count in itertools.product(
-        ("auto", "brute"), ("eom", "leaf"), (1, 4)
+    for backend, method, sample_count, jobs in itertools.product(
+        ("auto", "brute"), ("eom", "leaf"), (1, 4), (1, 2)
     ):
         cases.append(("callable", groups, {
             "metric": _distance, "algorithm": backend, "cluster_selection_method": method,
-            "min_samples": sample_count, "store_centers": "both", "alpha": 1.25,
+            "min_samples": sample_count, "store_centers": "both", "alpha": 1.25, "n_jobs": jobs,
         }))
+    cases.append(("sliced_callable_nonfinite", nonfinite, {
+        "metric": _distance, "min_samples": 3, "copy": True, "n_jobs": 2,
+    }))
 
     precision = np.array([[2., .25, 0.], [.25, 3., -.5], [0., -.5, 1.]])
     covariance = np.array([[2., .4, 0.], [.4, 3., -.5], [0., -.5, 1.]])

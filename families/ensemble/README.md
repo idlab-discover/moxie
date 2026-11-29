@@ -8,7 +8,9 @@ Implemented: RandomForestClassifier, RandomForestRegressor,
 ExtraTreesClassifier, ExtraTreesRegressor, BaseEnsemble, the shared dense
 forest/sampling engine, dense histogram gradient boosting
 [classification](docs/hgb-classifier.md) and [regression](docs/hgb-regressor.md),
-and dense [CART gradient boosting regression](docs/gradient-boosting-regressor.md).
+and dense CART gradient boosting for
+[classification](docs/gradient-boosting-classifier.md) and
+[regression](docs/gradient-boosting-regressor.md).
 Other estimator declarations raise explicitly.
 See [forests](docs/forests.md), [scope](docs/scope.md), and
 [API status](docs/api-surface.md) for supported inputs and limitations. The private

@@ -13,8 +13,9 @@ limits. [HistGradientBoostingClassifier](hgb-classifier.md) and
 [HistGradientBoostingRegressor](hgb-regressor.md) support dense numerical inputs.
 [GradientBoostingClassifier](gradient-boosting-classifier.md) and
 [GradientBoostingRegressor](gradient-boosting-regressor.md) support dense CART
-boosting. [VotingRegressor](voting-regressor.md) supports dense single-output
-regression. AdaBoost, bagging, VotingClassifier, stacking, isolation, and
+boosting. [VotingClassifier](voting-classifier.md) and
+[VotingRegressor](voting-regressor.md) support dense single-output targets.
+AdaBoost, bagging, stacking, isolation, and
 random embedding remain declarations that raise.
 
 Deferred sparse branches: all CSR/CSC/COO inputs, conversions, sparse passthrough,

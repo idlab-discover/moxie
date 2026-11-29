@@ -6,8 +6,9 @@ implemented in `_forest`; see [forests.md](forests.md).
 [HistGradientBoostingRegressor](hgb-regressor.md) support dense arrays and
 [named tables with categorical columns](hgb-categorical.md).
 [GradientBoostingClassifier](gradient-boosting-classifier.md) and
-[GradientBoostingRegressor](gradient-boosting-regressor.md) implement dense CART boosting. [VotingRegressor](voting-regressor.md) fits
-heterogeneous native regressors over dense arrays. The remaining
+[GradientBoostingRegressor](gradient-boosting-regressor.md) implement dense CART boosting.
+[VotingClassifier](voting-classifier.md) and [VotingRegressor](voting-regressor.md)
+fit heterogeneous native estimators over dense arrays. The remaining
 public names and callable parameter names/defaults follow the local scikit-learn
 checkout as declarations. Their constructors and operations raise `NotImplementedError`
 through Mojo `Error`; they do not perform numerical work. Existing implementations

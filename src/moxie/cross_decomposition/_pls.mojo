@@ -1619,19 +1619,32 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         check_matrix(X, "X", Self.name(), 1)
         check_n_features(X.shape[1], self.n_features_in_, Self.name())
 
-    def _normalized_y(self, y: Self.Target) raises -> NDArray[Self.dtype]:
+    def _normalized_y[broadcast_single_target: Bool = False](
+        self, y: Self.Target,
+    ) raises -> NDArray[Self.dtype]:
         check_target(y, Self.name())
         var y2 = y.reshape(Shape(y.shape[0], 1)) if y.ndim == 1 else y.copy()
-        if y2.shape[1] != self._y_mean.shape[0]:
+        comptime if broadcast_single_target:
+            if self._y_mean.shape[0] == 1 and y2.shape[1] > 1:
+                # NumPy can normalize a wider writable y with singleton
+                # statistics even though the subsequent dot product fails.
+                var width = Shape(y2.shape[1])
+                var mean = nm.broadcast_to(self._y_mean, width)
+                var std = nm.broadcast_to(self._y_std, width)
+                return normalized(y2, mean, std, True)
+        self._check_transform_target_width(y2.shape[1])
+        return normalized(y2, self._y_mean, self._y_std, True)
+
+    def _check_transform_target_width(self, width: Int) raises:
+        if width != self._y_mean.shape[0]:
             raise Error(
                 "ValueError: y has "
-                + String(y2.shape[1])
+                + String(width)
                 + " targets, but "
                 + Self.name()
                 + " was fitted with "
                 + String(self._y_mean.shape[0])
             )
-        return normalized(y2, self._y_mean, self._y_std, True)
 
     def _check_named_input(self, X: ColumnTable[Self.dtype]) raises:
         _ = self.get_n_features_in()
@@ -1989,8 +2002,9 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         return PairedScores(x_scores^, self._transform_target_inplace(y))
 
     def _transform_target_inplace(self, mut y: Self.Target) raises -> Matrix:
-        var yr = self._normalized_y(y)
+        var yr = self._normalized_y[broadcast_single_target=True](y)
         write_back(y, yr)
+        self._check_transform_target_width(yr.shape[1])
         return compact_float64(yr) @ self.y_rotations_
 
     def transform(

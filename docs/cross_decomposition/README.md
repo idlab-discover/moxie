@@ -188,6 +188,10 @@ preserves both inputs. PLSSVD borrows both inputs for paired inference.
 Paired inference checks and projects X before reading the target columns.
 For PLSRegression, PLSCanonical and CCA, `copy=False` can therefore leave a
 writable X normalized even if target validation fails.
+If the model was fitted with one target and inference supplies several target
+columns, `copy=False` also normalizes writable Y with the single fitted
+mean and scale before reporting a target-width error. This applies to arrays
+and writable matrix-backed native tables.
 
 `fit_inplace(X, y)` and the paired in-place training projections accept a
 mutable target table with either feature input. Use `fit_transform_inplace`
@@ -515,6 +519,14 @@ to account for normalization in the input dtype.
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_target.mojo -o builds/cross_decomposition_named_target
 python tests/cross_decomposition/named_target_parity.py builds/cross_decomposition_named_target
+```
+
+The paired-width check compares the input values after rejected paired
+transforms for Float32 and Float64.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/pls/paired_width.mojo -o builds/paired_width
+python tests/cross_decomposition/pls/paired_width_parity.py builds/paired_width
 ```
 
 The X-only training check compares component names and scores against the

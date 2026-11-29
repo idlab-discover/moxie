@@ -463,6 +463,8 @@ struct _TokenStep(Copyable, Movable):
     comptime DOCUMENT_START = 6
     comptime DOCUMENT_END = 7
     comptime END_OR_FINAL_NEWLINE = 8
+    comptime LINE_START = 9
+    comptime LINE_END = 10
 
     var kind: Int
     var characters: _BracketClass
@@ -488,14 +490,16 @@ def _pattern_byte(bytes: Span[UInt8, _], i: Int) -> Int:
     return Int(bytes[i]) if i < len(bytes) else -1
 
 
-def _take_position_assertion(bytes: Span[UInt8, _], mut i: Int) -> Optional[Int]:
+def _take_position_assertion(
+    bytes: Span[UInt8, _], mut i: Int, multiline: Bool,
+) -> Optional[Int]:
     var byte = Int(bytes[i])
     if byte == ord("^"):
         i += 1
-        return _TokenStep.DOCUMENT_START
+        return _TokenStep.LINE_START if multiline else _TokenStep.DOCUMENT_START
     if byte == ord("$"):
         i += 1
-        return _TokenStep.END_OR_FINAL_NEWLINE
+        return _TokenStep.LINE_END if multiline else _TokenStep.END_OR_FINAL_NEWLINE
     if byte != ord("\\"):
         return None
     var escape = _pattern_byte(bytes, i + 1)
@@ -566,7 +570,9 @@ def _take_quantifier(pattern: String, mut i: Int) raises -> Tuple[Int, Int, Bool
     return _pattern_quantifier(pattern[byte=start:i])
 
 
-def _parse_token_steps(pattern: String, start: Int, mut steps: List[_TokenStep]) raises -> Bool:
+def _parse_token_steps(
+    pattern: String, start: Int, mut steps: List[_TokenStep], dotall: Bool, multiline: Bool,
+) raises -> Bool:
     var bytes = pattern.as_bytes()
     var i = start
     var has_atom = False
@@ -596,7 +602,7 @@ def _parse_token_steps(pattern: String, start: Int, mut steps: List[_TokenStep])
             steps.append(_TokenStep(_TokenStep.CAPTURE_END, empty^))
             i += 1
         else:
-            var assertion = _take_position_assertion(bytes, i).or_else(-1)
+            var assertion = _take_position_assertion(bytes, i, multiline).or_else(-1)
             if assertion >= 0:
                 steps.append(_TokenStep(assertion, empty^))
                 continue
@@ -604,6 +610,11 @@ def _parse_token_steps(pattern: String, start: Int, mut steps: List[_TokenStep])
             var category = _category_escape(bytes, i)
             if byte == ord("["):
                 characters = _parse_bracket_class(pattern, i)
+            elif byte == ord("."):
+                characters = _BracketClass(True)
+                if not dotall:
+                    characters.add_range(ord("\n"), ord("\n"))
+                i += 1
             elif category:
                 empty.categories.add(category.value())
                 characters = empty^
@@ -744,6 +755,8 @@ def _token_sequence(
                     or (step.kind == _TokenStep.DOCUMENT_START and i != 0)
                     or (step.kind == _TokenStep.DOCUMENT_END and i != end)
                     or (step.kind == _TokenStep.END_OR_FINAL_NEWLINE and i < end_anchor_start)
+                    or (step.kind == _TokenStep.LINE_START and i > 0 and codepoints[i - 1] != ord("\n"))
+                    or (step.kind == _TokenStep.LINE_END and i < end and codepoints[i] != ord("\n"))
                 ):
                     choices = _TokenChoices()
                 current[i] = choices
@@ -783,9 +796,29 @@ struct DocumentTokenizer(Copyable, Movable):
         self = Self(None)
         if pattern == DEFAULT_TOKEN_PATTERN:
             return
-        self._ascii_only = pattern.startswith("(?a)")
-        var start = 4 if self._ascii_only or pattern.startswith("(?u)") else 0
-        self._has_capture = _parse_token_steps(pattern, start, self._steps)
+        var bytes = pattern.as_bytes()
+        var start = 0
+        var unicode_mode = False
+        var dotall = False
+        var multiline = False
+        while _pattern_byte(bytes, start) == ord("(") and _pattern_byte(bytes, start + 1) == ord("?"):
+            var i = start + 2
+            var flag = _pattern_byte(bytes, i)
+            while flag in (ord("a"), ord("u"), ord("s"), ord("m")):
+                self._ascii_only |= flag == ord("a")
+                unicode_mode |= flag == ord("u")
+                dotall |= flag == ord("s")
+                multiline |= flag == ord("m")
+                i += 1
+                flag = _pattern_byte(bytes, i)
+            if i == start + 2:
+                break
+            if flag != ord(")"):
+                raise Error("NotImplementedError: unsupported word token_pattern flags")
+            start = i + 1
+        if self._ascii_only and unicode_mode:
+            raise Error("ValueError: token_pattern flags 'a' and 'u' are incompatible")
+        self._has_capture = _parse_token_steps(pattern, start, self._steps, dotall, multiline)
 
     def __call__(self, document: String) raises -> List[String]:
         if self.callback:

@@ -3,7 +3,8 @@ import numojo as nm
 from numojo import NDArray, Shape
 from std.math import nan
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import WeightedIncrementalRegressor, clone
+from moxie.metadata_routing import PartialFitMetadataRequestProvider
 from moxie.compose import ColumnTable
 from moxie.ensemble import RandomForestClassifier
 from moxie.linear_model import LogisticRegression, Ridge, RidgeClassifier
@@ -304,6 +305,14 @@ def chain_cv() raises:
     assert_equal(len(regressor.estimators_), 1)
 
 
+def update_weights_from_parent[
+    E: WeightedIncrementalRegressor & PartialFitMetadataRequestProvider
+](estimator: E, metadata: Dict[String, NDArray[DType.float64]]) raises -> NDArray[DType.float64]:
+    var weights = estimator.get_partial_fit_request().route(metadata)
+    assert_true(Bool(weights))
+    return weights.take()
+
+
 def weighted_regressor_updates[dtype: DType]() raises:
     comptime Estimator = MLPRegressor[dtype]
     var estimator = Estimator(
@@ -379,7 +388,8 @@ def weighted_regressor_updates[dtype: DType]() raises:
     assert_same(second, model.predict(table))
     var cloned = clone(model)
     assert_false(cloned.__sklearn_is_fitted__())
-    _ = cloned.partial_fit(X, changed, metadata=aliased_metadata)
+    var parent_weights = update_weights_from_parent(cloned, aliased_metadata)
+    _ = cloned.partial_fit(X, changed, sample_weight=parent_weights)
     assert_false(Bool(cloned.feature_names_in_))
     var third = model.partial_fit(table, changed, metadata=aliased_metadata).predict(table)
     assert_same(third, dense.partial_fit(X, changed, sample_weight=next_weights).predict(X))

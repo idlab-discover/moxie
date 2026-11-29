@@ -18,6 +18,7 @@ def oracle(named=False):
     from sklearn.linear_model import _logistic
     from sklearn.model_selection import _split, _validation
     from sklearn.model_selection import KFold
+    from sklearn.pipeline import make_pipeline, __file__ as pipeline_source
     from sklearn.naive_bayes import __file__ as naive_bayes_source
     from sklearn.neural_network import _multilayer_perceptron
     from sklearn.neighbors import _classification
@@ -31,6 +32,7 @@ def oracle(named=False):
     path = REFERENCE / 'sklearn/multioutput.py'
     for relative, source in [
         ('sklearn/multioutput.py', path),
+        ('sklearn/pipeline.py', Path(pipeline_source)),
         ('sklearn/linear_model/_logistic.py', Path(_logistic.__file__)),
         ('sklearn/model_selection/_split.py', Path(_split.__file__)),
         ('sklearn/model_selection/_validation.py', Path(_validation.__file__)),
@@ -141,6 +143,13 @@ def oracle(named=False):
         ]:
             model.fit(X, y, sample_weight=np.arange(1, 5))
             expected[name + 'RoutedFit'] = model.predict(query).ravel().tolist()
+        aliased = DummyRegressor().set_fit_request(sample_weight='training_weights')
+        for name, model in [
+            ('MultiOutputRegressor', module.MultiOutputRegressor(aliased)),
+            ('RegressorChain', module.RegressorChain(aliased, cv=2)),
+        ]:
+            parent = make_pipeline('passthrough', model).fit(X, y, training_weights=np.arange(1, 5))
+            expected[name + 'ParentFit'] = parent.predict(query).ravel().tolist()
     expected.update(chain_streams(module, np, X, train_features))
     expected.update(components(module, np))
     expected.update(weighted_regressor_updates(module, np, named=named))
@@ -356,6 +365,8 @@ def classifier_components(module, np, *, named=False):
     """Single-target probability, weight and List-label interoperability."""
     import warnings
 
+    from sklearn.pipeline import make_pipeline
+
     from sklearn import config_context
     from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
     from sklearn.dummy import DummyClassifier
@@ -397,6 +408,12 @@ def classifier_components(module, np, *, named=False):
         )
         routed_chain = module.ClassifierChain(
             requested, chain_method='predict_proba', cv=3,
+        ).fit(X, binary.astype(np.int64), row_weights=weights)
+        nested_classifier = make_pipeline(
+            'passthrough', module.MultiOutputClassifier(requested, n_jobs=2),
+        ).fit(X, integer_targets, row_weights=weights)
+        nested_chain = make_pipeline(
+            'passthrough', module.ClassifierChain(requested, chain_method='predict_proba', cv=3),
         ).fit(X, binary.astype(np.int64), row_weights=weights)
     incremental = module.MultiOutputClassifier(GaussianNB(), n_jobs=2)
     incremental.partial_fit(X[:6], integer_targets[:6], classes=list_bayes.classes_)
@@ -458,6 +475,8 @@ def classifier_components(module, np, *, named=False):
         'ComponentsGaussianNBRoutedLabels': routed.predict(X).ravel().tolist(),
         'ComponentsGaussianNBRoutedProba': routed.predict_proba(X)[1].ravel().tolist(),
         'ComponentsGaussianNBChainRoutedCVProba': routed_chain.predict_proba(X).ravel().tolist(),
+        'ComponentsGaussianNBParentProba': nested_classifier.predict_proba(X)[1].ravel().tolist(),
+        'ComponentsGaussianNBChainParentProba': nested_chain.predict_proba(X).ravel().tolist(),
         'ComponentsGaussianNBListIncrementalLabels': incremental.predict(X).ravel().tolist(),
         'ComponentsGaussianNBListIncrementalProba': incremental.predict_proba(X)[1].ravel().tolist(),
         'ComponentsGaussianNBWeightedIncrementalLabels': weighted.predict(weighted_X).ravel().tolist(),

@@ -25,6 +25,7 @@ from moxie.metadata_routing import (
     FitScoreMetadataRequestProvider,
     MetadataRequest,
     MetadataRequestUpdate,
+    PredictCopyRequestProvider,
     SampleWeightRequest,
     SampleWeightUpdate,
 )
@@ -1022,6 +1023,7 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     LabeledTransformer,
     Movable,
     PLSPredictor,
+    PredictCopyRequestProvider,
 ):
     """Shared implementation of scikit-learn's private `_PLS` base class.
 

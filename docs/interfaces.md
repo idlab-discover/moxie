@@ -166,6 +166,16 @@ result as `Optional[Bool]`. Both Boolean values are present metadata. The
 child's transform contract determines how it handles copying and ownership.
 StandardScaler implements this capability.
 
+## Predict copy requests
+
+`PredictCopyRequestProvider` extends `Predictor` with
+`get_predict_request()` and `predict(X, copy=...)`. The getter returns an
+owned request snapshot. Resolve its key with `route(metadata)` on a
+`Dict[String, Bool]` and pass the resulting `Optional[Bool]` to the keyword
+overload. That overload takes mutable input because the child can modify it
+when the flag is `False`. The ordinary `predict(X)` borrows its input
+immutably. PLSRegression, PLSCanonical and CCA implement the provider.
+
 ## Estimator tags
 
 Estimators can opt into `EstimatorTagsProvider` from `moxie.base`. Call

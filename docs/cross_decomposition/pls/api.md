@@ -62,12 +62,14 @@ Direct calls accept weights through the `score` argument regardless of the reque
 See the [shared sample-weight contract](../../interfaces.md#sample-weight-requests).
 
 `set_transform_request(copy=...)` and `set_predict_request(copy=...)` use
-the same request values and return a mutable borrow. Their concrete getters
+the same request values and return a mutable borrow. Their getters
 `get_transform_request()` and `get_predict_request()` return independent
 snapshots. The requests survive cloning, fitting and native archive round trips.
 A parent can validate the keys, call `route(metadata)` with a
 `Dict[String, Bool]`, and pass the resulting `Optional[Bool]` directly to
 `transform`, `transform_table` for X-only labeled scores, or `predict`.
+The estimators implement [`PredictCopyRequestProvider`](../../interfaces.md#predict-copy-requests),
+which gives typed callers the same prediction capability through `FrozenEstimator`.
 
 ```mojo
 _ = model.set_transform_request(copy=String("projection_copy"))

@@ -78,6 +78,7 @@ also rejected. This is deliberately stricter than Python's mutable
 | `FitScoreMetadataRequestProvider` | `get_metadata_routing()` returns the child's fit and score sample-weight requests |
 | `PartialFitMetadataRequestProvider`, `PartialFitClassesRequestProvider` | `get_partial_fit_request()` and `get_partial_fit_classes_request()` return the child's incremental requests |
 | `TransformCopyRequestProvider` | `get_transform_request()` and `transform(X, copy=...)` forward the child's copy request and transform overload |
+| `PredictCopyRequestProvider` | `get_predict_request()` and `predict(X, copy=...)` forward the child's copy request and prediction overload |
 
 Wrapped `Pipeline` and `FeatureUnion` instances expose the first child's input
 width through `get_n_features_in()`. The query uses the child's learned state.
@@ -198,6 +199,23 @@ A supervised pipeline can then route the Boolean alias through
 [supported inference methods](../pipeline/sequential.md). The request
 is also available through clones and nested frozen wrappers. The scaler
 retains its borrowed-input contract and leaves the input unchanged.
+
+For a fitted `PLSRegression`, `PLSCanonical` or `CCA`, configure the
+prediction request on the child before freezing. Resolve the alias from a
+typed dictionary and pass the result to the keyword overload:
+
+```mojo
+_ = model.set_predict_request(copy="predict_copy")
+var frozen = FrozenEstimator(model^)
+var metadata: Dict[String, Bool] = {"predict_copy": False}
+var copy = frozen.get_predict_request().route(metadata)
+var predictions = frozen.predict(X, copy=copy)
+```
+
+The keyword overload takes mutable `X`. `False` centers it in place, and
+`True` or an absent key preserves it. The snapshot and overload are available
+through clones and nested wrappers. Call `predict(X)` for immutable inputs.
+
 Broader automatic routing and arbitrary per-method metadata remain open
 in the shared routing and composition contracts.
 
@@ -349,7 +367,10 @@ pixi run python tests/frozen/compare_metadata_routing.py --sklearn-root ../sciki
 The metadata comparison checks both weight aliases, a frozen prediction after
 weighted fit, the score using the resolved score weight, and the transform
 alias and predictions of a pipeline with a frozen scaler prefix. The fixtures use
-exactly representable values. The incremental comparison checks both aliases,
+exactly representable values. The frozen PLS checks compare the predict alias,
+input centering with `copy=False`, input preservation with `copy=True`, and
+predictions. The prediction tolerance is `rtol=atol=1e-12` for multiplication
+rounding. The incremental comparison checks both aliases,
 class ordering, class counts after two weighted updates, and predictions from
 the shared frozen GaussianNB. Moxie's parity task includes these comparisons.
 
@@ -362,7 +383,7 @@ the shared frozen GaussianNB. Moxie's parity task includes these comparisons.
 | `test_clone_frozen`, `test_check_is_fitted` | `test_frozen.mojo` covers shared allocation, clone lifetime, unfitted errors and repeated no-op fit |
 | `test_frozen_params` | Typed parameter records, restoration, same-type replacement, and compile-time rejection of nested updates |
 | `test_frozen_tags` | Native input tags and wrapper-only `_skip_test` in `test_frozen_updates.mojo`, plus trait identity in capability and cluster probes |
-| `test_frozen_metadata_routing` | `test_frozen_metadata.mojo` and `compare_metadata_routing.py` cover fit and score sample-weight discovery, alias resolution, no-op fit and weighted score over a production IsotonicRegression. Arbitrary prediction metadata remains open |
+| `test_frozen_metadata_routing` | `test_frozen_metadata.mojo` and `compare_metadata_routing.py` cover fit and score weights, incremental weights and classes, transform copy through a pipeline, and predict copy with frozen PLSRegression |
 
 `test_frozen_composition.mojo` wraps production estimators: a fitted
 `LinearDiscriminantAnalysis` (no-op fit on different data, delegated

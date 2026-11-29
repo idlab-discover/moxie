@@ -549,19 +549,27 @@ struct CategoricalStringImputer(Imputer, FeatureNamesOut, EstimatorClassName, Co
         """Return an owned copy of the fitted string imputer's warnings."""
         return self._imputer.fit_warnings.copy()
 
-    def _fit_matrix(mut self, X: StringMatrix) raises:
+    def _check_output(self) raises:
         if self._imputer._params.add_indicator:
             raise Error("ValueError: categorical imputer output cannot include Boolean indicators")
-        _ = self._imputer.fit(X)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> ref[self] Self:
-        self._fit_matrix(_string_matrix(X))
+        self._check_output()
+        _ = self._imputer.fit(_string_matrix(X))
         return self
 
-    def _transform_matrix(self, X: StringMatrix) raises -> Self.Transformed:
-        var result = self._imputer.transform(X)
+    def fit[dtype: DType, origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: ColumnTable[dtype],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        self._check_output()
+        _ = self._imputer.fit(X)
+        return self
+
+    @staticmethod
+    def _categorical_result(result: StringImputationResult) raises -> Self.Transformed:
         var columns = Self.Transformed(capacity=result.values.columns())
         for column in range(result.values.columns()):
             var cells = List[Optional[String]](capacity=result.values.rows())
@@ -572,12 +580,40 @@ struct CategoricalStringImputer(Imputer, FeatureNamesOut, EstimatorClassName, Co
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._imputer._layout.state.check_features(len(X))
-        return self._transform_matrix(_string_matrix(X))
+        return Self._categorical_result(self._imputer.transform(_string_matrix(X)))
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
-        var matrix = _string_matrix(X)
-        self._fit_matrix(matrix)
-        return self._transform_matrix(matrix)
+        self._check_output()
+        return Self._categorical_result(self._imputer.fit_transform(_string_matrix(X)))
+
+    def transform[dtype: DType](self, X: ColumnTable[dtype]) raises -> Self.Transformed:
+        return Self._categorical_result(self._imputer.transform(X))
+
+    def fit_transform[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.Transformed:
+        self._check_output()
+        return Self._categorical_result(self._imputer.fit_transform(X))
+
+    @staticmethod
+    def _labeled_result[dtype: DType](
+        columns: Self.Transformed, names: List[String], rows: Int,
+    ) raises -> ColumnTable[dtype]:
+        var table = ColumnTable[dtype](nm.zeros[dtype](nm.Shape(rows, 0)), [])
+        for j in range(len(columns)):
+            table.add_categorical(names[j], columns[j])
+        return table^
+
+    def transform_table[dtype: DType](self, X: ColumnTable[dtype]) raises -> ColumnTable[dtype]:
+        var columns = self.transform(X)
+        var names = self.get_feature_names_out(X.schema().names.copy())
+        return Self._labeled_result[dtype](columns, names, X.rows())
+
+    def fit_transform_table[dtype: DType](
+        mut self, X: ColumnTable[dtype], y: Optional[Self.Target] = None,
+    ) raises -> ColumnTable[dtype]:
+        var columns = self.fit_transform(X, y)
+        return Self._labeled_result[dtype](columns, self.get_feature_names_out(), X.rows())
 
     def get_feature_names_out(self, input_features: Optional[List[String]] = None) raises -> List[String]:
         return self._imputer.get_feature_names_out(input_features)

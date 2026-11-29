@@ -251,6 +251,42 @@ def main():
         np.testing.assert_array_equal(training, reference)
         # Each native branch receives the original input values during training.
         projection_copy_observations["feature_union_training_float64_scores"] = training.ravel()
+        training_pipe = reference_pipeline.make_pipeline(
+            training_union, PLSRegression(n_components=1, scale=False),
+        )
+        training_pipe.fit(features, targets, projection_copy=True, scale_copy=True)
+        projection_copy_observations["pipeline_union_training_copy_predictions"] = (
+            training_pipe.predict(view)
+        )
+
+        fit_queries = np.array([[3.5], [4.5]])
+        fit_pipeline = reference_pipeline.make_pipeline(
+            FitOnlyScaler(with_std=False).set_transform_request(copy="fused_copy"),
+            reference_pipeline.make_pipeline(
+                clone(nested_projection), PLSRegression(n_components=1, scale=False),
+            ),
+        )
+        try:
+            fit_pipeline.fit(features, targets, projection_copy=False, fused_copy=False)
+        except TypeError as error:
+            # The inherited fit_transform forwards copy to StandardScaler.fit.
+            assert "copy" in str(error)
+        else:
+            raise AssertionError("Pipeline.fit accepted an inference-only copy request")
+        fit_input = np.array([[99, 7], [99, 5], [99, 3], [99, 1]], dtype=float)[::-1, 1:]
+        fit_pipeline.fit(fit_input, targets, projection_copy=False)
+        fit_predictions = fit_pipeline.predict(fit_queries)
+        fit_pipeline.fit(fit_input, targets, projection_copy=True)
+        np.testing.assert_array_equal(fit_pipeline.predict(fit_queries), fit_predictions)
+        projection_copy_observations["nested_pipeline_training_copy_predictions"] = fit_predictions
+        direct_fit_input = fit_input.copy()
+        direct = fit_pipeline[-1].fit(direct_fit_input, targets, projection_copy=False)
+        np.testing.assert_array_equal(direct_fit_input.ravel(), [-3, -1, 1, 3])
+        projection_copy_observations["first_pipeline_training_copy_predictions"] = (
+            direct.predict(fit_queries)
+        )
+        # The native first step works on an independent workspace.
+        projection_copy_observations["first_pipeline_training_copy_input"] = fit_input[[0, -1], 0]
 
         classifier = reference_pipeline.make_pipeline(
             FitOnlyScaler(with_std=False),

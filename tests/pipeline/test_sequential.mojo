@@ -320,6 +320,25 @@ def check_training_only_final() raises:
     print("training_only", fitted, predicted, refitted, nested_fitted, nested.predict(1))
 
 
+def check_nested_training_copy() raises:
+    var first = Unsupervised()
+    first.copy_request.set("first_copy")
+    var second = Unsupervised()
+    second.copy_request.set("second_copy")
+    var pipe = Pipeline(first^, Pipeline(second^, Recorder()))
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit(3, 9, metadata={"first_copy": True, "unknown": False})
+    assert_equal(pipe.transformer.seen_y, 0)
+    assert_false(pipe.__sklearn_is_fitted__())
+
+    _ = pipe.fit(3, 9, metadata={"first_copy": False, "second_copy": True})
+    assert_equal(pipe.transformer.seen_y, 9)
+    assert_equal(pipe.estimator.transformer.seen_y, 9)
+    assert_equal(pipe.estimator.estimator.seen, 512)
+    _ = pipe.fit(3, 9, metadata={"second_copy": False})
+    assert_equal(pipe.estimator.estimator.seen, 212)
+
+
 def check_nested_score_copy() raises:
     var pipe = Pipeline(Unsupervised(), Pipeline(Unsupervised(), Shift()))
     _ = pipe.fit(5, 7)
@@ -531,6 +550,7 @@ def check_mutable_output_projection() raises:
 
 
 def main() raises:
+    check_nested_training_copy()
     check_final_transformers()
     check_training_only_final()
     check_nested_score_copy()

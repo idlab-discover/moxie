@@ -8,6 +8,7 @@ from ._calibration_estimator import (
     _adapt_linear_svc,
     _check_svc_response,
     _linear_svc_classes,
+    _numeric_array_dtype,
     validate_integral_labels,
 )
 from ._classifier_targets import NumericListTarget
@@ -54,11 +55,7 @@ def _dense_numeric_classes[Target: Movable](labels: Target) raises -> Array:
         for i in range(len(values)):
             result[nm.Item(i)] = Domain.as_float64(values[i])
     else:
-        comptime dtype = (
-            DType.bool if Target == nm.NDArray[DType.bool] else
-            DType.int64 if Target == nm.NDArray[DType.int64] else
-            DType.float32 if Target == nm.NDArray[DType.float32] else DType.float64
-        )
+        comptime dtype = _numeric_array_dtype[Target]()
         comptime ArrayTarget = nm.NDArray[dtype]
         comptime assert Target == ArrayTarget, "Calibration requires numeric class storage"
         ref values = rebind[ArrayTarget](labels)
@@ -80,29 +77,17 @@ def adapt_classifier[E: NumericClassifierClasses & Deinitable](
     and not conforms_to(E, _BuiltinNaiveBayesClassifier)
 ):
     """Calibrate a fitted dense classifier through its ordered class metadata."""
-    comptime Target = E.Target
-    comptime Domain = NumericListTarget[Target]
+    comptime Domain = NumericListTarget[E.Target]
     comptime ArrayTarget = nm.NDArray[E.ClassLabelDType]
 
     def classes(model: FrozenEstimator[E]) raises -> Array:
-        var result: Array
         comptime if Domain.supported:
             var values = rebind_var[List[Domain.Label]](model.get_classes())
-            result = Array(nm.Shape(len(values)))
-            for i in range(len(values)):
-                result[nm.Item(i)] = Domain.as_float64(values[i])
+            return _dense_numeric_classes(values)
         else:
-            comptime assert Target == ArrayTarget and E.ClassLabelDType in (
-                DType.bool, DType.int64, DType.float32, DType.float64,
-            ), "Calibration requires numeric class storage"
+            comptime assert E.Target == ArrayTarget, "Calibration requires numeric class storage"
             var values = rebind_var[ArrayTarget](model.get_classes())
-            if values.ndim != 1:
-                raise Error("ValueError: expected a one-dimensional array of classes")
-            result = Array(values.shape)
-            for i in range(values.size):
-                result[nm.Item(i)] = values[nm.Item(i)].cast[DType.float64]()
-        validate_integral_labels(result)
-        return result^
+            return _dense_numeric_classes(values)
 
     comptime info = reflect[E]
     return ClassifierCalibrationAdapter(

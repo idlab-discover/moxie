@@ -886,7 +886,7 @@ def barnes_hut_euclidean_precision_contract() raises:
     for i in range(6):
         for j in range(16):
             packed_wide.unsafe_set(i * 16 + j, Float32(at(reversed_wide, i, j)))
-    for metric in ["euclidean", "sqeuclidean"]:
+    for metric in ["euclidean", "l2", "sqeuclidean"]:
         var expected = _neighbor_probabilities(packed_wide, metric, None, 1.25)
         var actual = _neighbor_probabilities(reversed_wide, metric, None, 1.25, n_jobs=2)
         assert_equal(len(actual), len(expected))

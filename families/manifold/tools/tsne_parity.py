@@ -587,6 +587,11 @@ def barnes_hut_euclidean_precision_checks(reference):
             assert nearest._fit_method == backend
             distances = nearest.kneighbors_graph(mode="distance")
             assert distances.dtype == np.dtype(np.float64)
+            if metric == "l2" and backend == "brute":
+                rows = np.repeat(np.arange(len(data)), nearest.n_neighbors)
+                delta = (data[rows] - data[distances.indices]).astype(np.float64)
+                reduced = np.sum(delta ** 2, axis=1).astype(np.float32)
+                np.testing.assert_array_equal(distances.data, np.sqrt(reduced))
             squared = (distances.data ** 2).astype(np.float32)
             wide_distances = backend == "kd_tree" or metric == "sqeuclidean"
             assert np.any(squared != distances.data.astype(np.float32) ** 2) == wide_distances
@@ -597,9 +602,7 @@ def barnes_hut_euclidean_precision_checks(reference):
                 matrix("Y", initial), metric, 2, 0, jobs,
             ).splitlines()
             actual = read_barnes_hut_probabilities(lines[1 + initial.size:], len(data))
-            # The native brute l2 query takes the root before rounding.
-            atol, rtol = (5e-8, 2e-5) if metric == "l2" and backend == "brute" else (5e-12, 5e-10)
-            np.testing.assert_allclose(actual, expected, atol=atol, rtol=rtol,
+            np.testing.assert_allclose(actual, expected, atol=5e-12, rtol=5e-10,
                                        err_msg=f"{metric}, {backend}, n_jobs={jobs}")
             model = reference.TSNE(
                 method="barnes_hut", metric=metric, n_jobs=jobs,
@@ -628,7 +631,7 @@ def barnes_hut_brute_euclidean_checks(reference):
         data[:, 0] = 2**30
         data[:, 1] = positions
         initial = rng.normal(scale=0.1, size=(len(data), 2)).astype(dtype)
-        for metric in ("euclidean", "sqeuclidean"):
+        for metric in ("euclidean", "l2", "sqeuclidean"):
             for jobs in (1, 2):
                 nearest = reference.NearestNeighbors(
                     n_neighbors=len(data) - 1, metric=metric, n_jobs=jobs,
@@ -639,7 +642,10 @@ def barnes_hut_brute_euclidean_checks(reference):
                 direct = np.abs(data[rows, 1] - data[distances.indices, 1])
                 if metric == "sqeuclidean":
                     direct **= 2
-                assert np.max(np.abs(distances.data - direct) / direct) > 0.01
+                if metric == "l2":
+                    np.testing.assert_array_equal(distances.data, direct)
+                else:
+                    assert np.max(np.abs(distances.data - direct) / direct) > 0.01
                 distances.data **= 2
                 expected = reference._joint_probabilities_nn(distances, perplexity, 0).toarray()
                 lines = native(

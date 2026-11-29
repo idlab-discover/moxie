@@ -92,8 +92,11 @@ distances directly in Float64. Float32 input rows are packed in Float64
 for the query. The scan uses the same formula on strided and contiguous
 inputs. Sklearn can select a different kernel based on array layout and
 runtime configuration. Reduction order and ties at the cutoff can affect
-the probabilities. Moxie's brute `l2` path still uses direct coordinate
-differences and rounds distances to the input dtype before squaring.
+the probabilities. Brute-force `l2` uses direct coordinate differences.
+With Float32 inputs, it subtracts in Float32, sums the squared differences
+in Float64, and ranks candidates by the sum rounded to Float32. It takes
+the square root in Float32 and squares the selected distances in Float64
+before passing Float32 squared distances to the perplexity search.
 The public input and embedding dtypes are preserved.
 
 With `method="exact"` and `metric="l2"`, use
@@ -366,12 +369,12 @@ The fits allow absolute errors of `5e-6` in KL divergence and `5e-5` in
 coordinates for Float32 tree and optimizer rounding.
 Barnes–Hut Euclidean-family checks use Float32 inputs with three or sixteen
 features and one or two workers. The probability tolerances are
-`5e-12` absolute and `5e-10` relative, with `5e-8` and `2e-5` for brute
-`l2` because sklearn rounds before taking the square root. The brute
-`euclidean` and `sqeuclidean` checks also cover cancellation on data
-with a large shared coordinate in both input dtypes.
+`5e-12` absolute and `5e-10` relative. Brute-force checks also cover
+data with a large shared coordinate in both input dtypes. On these inputs,
+`euclidean` and `sqeuclidean` show cancellation and `l2` retains the
+coordinate differences.
 Fits use the same tolerances as the cosine fits. The native contract checks
-negative sample strides against explicitly packed Float64 rows.
+negative sample strides against packed rows.
 Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned
 rows around the normalization cutoff, with zero and opposite rows, and
 compare fits in both input dtypes with one or two workers.

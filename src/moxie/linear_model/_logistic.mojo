@@ -17,11 +17,12 @@ from moxie.linear_model._linear_base import (
 from moxie.linear_model._linear_loss import LogisticLoss, logistic_probability
 from moxie.linear_model._logistic_solver import (
     LogisticSolution, logistic_lbfgs, logistic_newton, logistic_newton_cd,
-    logistic_newton_cd_gram, logistic_newton_cg, logistic_sag,
+    logistic_newton_cd_gram, logistic_newton_cg, logistic_sag, logistic_sag_norm,
 )
 from moxie.linear_model._ridge_labels import (
     ClassWeight, LabelEncoding, _label, accuracy, fit_labels,
 )
+from moxie.linear_model._sag import _SAGMemory
 from moxie.svm._contracts import LinearModel, LinearOptions
 from moxie.svm._liblinear import LibLinear
 from moxie.utils.validation import check_is_fitted
@@ -440,6 +441,14 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
         self, X: Self.Input, var targets: List[Int], var weights: NDArray[DType.float64],
         classes: Int, C: Float64, ratio: Float64,
     ) raises -> _FittedCoefficients[Self.dtype]:
+        var memory = Optional[_SAGMemory](None)
+        return self._fit_native_path(X, targets^, weights^, classes, C, ratio, memory)
+
+    def _fit_native_path(
+        self, X: Self.Input, var targets: List[Int], var weights: NDArray[DType.float64],
+        classes: Int, C: Float64, ratio: Float64, mut memory: Optional[_SAGMemory],
+        *, solver_seed: Optional[Int] = None, max_squared_norm: Optional[Float64] = None,
+    ) raises -> _FittedCoefficients[Self.dtype]:
         var features = X.shape[1]
         var outputs = 1 if classes == 2 else classes
         if features + Int(self.fit_intercept) > Int.MAX // 8 // outputs:
@@ -467,12 +476,16 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
         var l1 = Float64(0)
         var solution: LogisticSolution
         if stochastic:
-            var seed: UInt32
-            with check_random_state(self.random_state) as rng:
-                seed = UInt32(rng[].randint(1, 2147483647))
+            var seed: Int
+            if solver_seed:
+                seed = solver_seed.value()
+            else:
+                with check_random_state(self.random_state) as rng:
+                    seed = rng[].randint(1, 2147483647)
+            var norm = max_squared_norm.value() if max_squared_norm else logistic_sag_norm(X)
             solution = logistic_sag(
                 compact_matrix(X), targets, weights, initial^, outputs, self.fit_intercept,
-                (1 - ratio) / C, ratio / C, self.max_iter, self.tol, seed, saga,
+                (1 - ratio) / C, ratio / C, self.max_iter, self.tol, UInt32(seed), saga, norm, memory,
             )
         else:
             var mass = Float64(0)

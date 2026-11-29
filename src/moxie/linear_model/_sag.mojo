@@ -13,7 +13,36 @@ struct SAGSolution(Movable):
     var iterations: Int
 
 
+struct _SAGMemory(Movable):
+    var seen: List[Bool]
+    var seen_count: Int
+    var gradients: NDArray[DType.float64]
+    var gradient_sum: NDArray[DType.float64]
+
+    def __init__(out self, rows: Int, outputs: Int, parameters: Int) raises:
+        self.seen = List[Bool](length=rows, fill=False)
+        self.seen_count = 0
+        self.gradients = zeros[DType.float64](Shape(rows * outputs))
+        self.gradient_sum = zeros[DType.float64](Shape(parameters))
+
+
 def dense_sag[
+    dtype: DType,
+    Gradient: def(Int, NDArray[DType.float64], mut List[Float64]) -> None,
+](
+    X: NDArray[dtype], sample_weights: NDArray[DType.float64],
+    var coefficients: NDArray[DType.float64], outputs: Int, fit_intercept: Bool,
+    alpha: Float64, beta: Float64, max_iter: Int, tol: Float64, seed: UInt32,
+    saga: Bool, max_squared_norm: Float64, curvature: Float64, row_gradient: Gradient,
+) raises -> SAGSolution:
+    var memory = Optional[_SAGMemory](None)
+    return dense_sag_path(
+        X, sample_weights, coefficients^, outputs, fit_intercept, alpha, beta,
+        max_iter, tol, seed, saga, max_squared_norm, curvature, row_gradient, memory,
+    )
+
+
+def dense_sag_path[
     dtype: DType,
     Gradient: def(Int, NDArray[DType.float64], mut List[Float64]) -> None,
 ](
@@ -21,8 +50,9 @@ def dense_sag[
     var coefficients: NDArray[DType.float64], outputs: Int, fit_intercept: Bool,
     alpha: Float64, beta: Float64, max_iter: Int, tol: Float64, var seed: UInt32,
     saga: Bool, max_squared_norm: Float64, curvature: Float64, row_gradient: Gradient,
+    mut memory: Optional[_SAGMemory],
 ) raises -> SAGSolution:
-    """Apply each sampled row's unweighted loss gradient to compact dense X."""
+    """Reuse gradient history across candidates on the same compact training data."""
     var rows = X.shape[0]
     var features = X.shape[1]
     if rows > Int(Int32.MAX) or features > Int(Int32.MAX):
@@ -51,19 +81,17 @@ def dense_sag[
     if rows > Int.MAX // 8 // outputs:
         raise Error("ValueError: SAG gradient memory size overflows")
 
-    var seen = List[Bool](length=rows, fill=False)
-    var seen_count = 0
-    var memory = zeros[DType.float64](Shape(rows * outputs))
-    var gradient_sum = zeros[DType.float64](Shape(coefficients.size))
+    var history = memory.take() if memory else _SAGMemory(rows, outputs, coefficients.size)
     var previous = zeros[DType.float64](Shape(feature_parameters))
     var scores = List[Float64](length=outputs, fill=0)
     var delta = List[Float64](length=outputs, fill=0)
+    var iterations = max_iter
     for epoch in range(max_iter):
         for _ in range(rows):
             var sample = Int(our_rand_r(seed)) % rows
-            if not seen[sample]:
-                seen[sample] = True
-                seen_count += 1
+            if not history.seen[sample]:
+                history.seen[sample] = True
+                history.seen_count += 1
             var row = sample * features
             row_gradient(sample, coefficients, scores)
 
@@ -71,10 +99,10 @@ def dense_sag[
             for k in range(outputs):
                 var index = sample * outputs + k
                 var gradient = scores[k] * sample_weight
-                delta[k] = gradient - memory.unsafe_get(index)
-                memory.unsafe_set(index, gradient)
+                delta[k] = gradient - history.gradients.unsafe_get(index)
+                history.gradients.unsafe_set(index, gradient)
 
-            var average_step = step / Float64(seen_count)
+            var average_step = step / Float64(history.seen_count)
             var correction_step = step - average_step if saga else 0
             # Dense rows touch every feature, so pending gradient and proximal
             # steps can be applied eagerly without sklearn's sparse bookkeeping.
@@ -83,8 +111,8 @@ def dense_sag[
                 for k in range(outputs):
                     var index = j * outputs + k
                     var correction = value * delta[k]
-                    var total = gradient_sum.unsafe_get(index) + correction
-                    gradient_sum.unsafe_set(index, total)
+                    var total = history.gradient_sum.unsafe_get(index) + correction
+                    history.gradient_sum.unsafe_set(index, total)
                     var updated = shrink * coefficients.unsafe_get(index) - (
                         average_step * total + correction_step * correction
                     )
@@ -95,8 +123,8 @@ def dense_sag[
             if fit_intercept:
                 for k in range(outputs):
                     var index = feature_parameters + k
-                    var total = gradient_sum.unsafe_get(index) + delta[k]
-                    gradient_sum.unsafe_set(index, total)
+                    var total = history.gradient_sum.unsafe_get(index) + delta[k]
+                    history.gradient_sum.unsafe_set(index, total)
                     coefficients.unsafe_set(
                         index, coefficients.unsafe_get(index) - (
                             average_step * total + correction_step * delta[k]
@@ -114,5 +142,7 @@ def dense_sag[
                 max_change = max(max_change, abs(coefficient - previous.unsafe_get(j)))
                 previous.unsafe_set(j, coefficient)
         if max_change == 0 or (max_coefficient > 0 and max_change / max_coefficient <= tol):
-            return SAGSolution(coefficients^, epoch + 1)
-    return SAGSolution(coefficients^, max_iter)
+            iterations = epoch + 1
+            break
+    memory = history^
+    return SAGSolution(coefficients^, iterations)

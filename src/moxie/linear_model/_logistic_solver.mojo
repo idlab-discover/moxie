@@ -12,7 +12,7 @@ from numojo import NDArray, Shape, full, zeros
 from numojo.routines.math.extrema import max as array_max
 from moxie._dense import row_squared_norms
 from moxie._linear_linalg import IndefiniteFactor, symmetric_indefinite, symmetric_pinv
-from moxie.linear_model._sag import SAGSolution, dense_sag
+from moxie.linear_model._sag import SAGSolution, _SAGMemory, dense_sag_path
 from moxie.linear_model._cd_fast import coordinate_descent, coordinate_descent_gram
 from moxie.linear_model._linear_base import preprocess_data
 from moxie.linear_model._linear_loss import LogisticLoss, logistic_probability
@@ -21,11 +21,15 @@ from moxie.linear_model._linear_loss import LogisticLoss, logistic_probability
 comptime LogisticSolution = SAGSolution
 
 
+def logistic_sag_norm[dtype: DType](X: NDArray[dtype]) raises -> Float64:
+    return Float64(array_max(row_squared_norms(X)))
+
+
 def logistic_sag[dtype: DType](
     X: NDArray[dtype], targets: List[Int], sample_weights: NDArray[DType.float64],
     var coefficients: NDArray[DType.float64], outputs: Int, fit_intercept: Bool,
     alpha: Float64, beta: Float64, max_iter: Int, tol: Float64, seed: UInt32,
-    saga: Bool,
+    saga: Bool, max_squared_norm: Float64, mut memory: Optional[_SAGMemory],
 ) raises -> LogisticSolution:
     var features = X.shape[1]
 
@@ -41,10 +45,9 @@ def logistic_sag[dtype: DType](
             for k in range(outputs):
                 scores[k] = scores[k] / (1 + tail) - Float64(Int(k == target))
 
-    return dense_sag(
+    return dense_sag_path(
         X, sample_weights, coefficients^, outputs, fit_intercept, alpha, beta,
-        max_iter, tol, seed, saga, Float64(array_max(row_squared_norms(X))),
-        0.25, row_gradient,
+        max_iter, tol, seed, saga, max_squared_norm, 0.25, row_gradient, memory,
     )
 
 

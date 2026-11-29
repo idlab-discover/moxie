@@ -4,7 +4,8 @@
 logistic regression with Float32 or Float64 features, sorted integer-valued
 numeric labels, array or scalar sample weights, and the same `ClassWeight`
 configuration as LogisticRegression. L-BFGS is the default solver.
-L-BFGS, `newton-cg`, and `newton-cholesky` support L2 regularization.
+L-BFGS, `newton-cg`, `newton-cholesky`, and `sag` support L2 regularization.
+`saga` supports L2, L1, and elastic net for binary and multinomial fits.
 `newton-cd` supports binary fits with L2, L1, or elastic net, and
 `newton-cd-gram` supports the same penalties for binary and multinomial fits.
 
@@ -36,7 +37,20 @@ An integer `cv` defaults to five unshuffled stratified folds. Pass a `LinearCV` 
 ratio determines L2 (0), L1 (1), or elastic net (a value between them).
 Each fold starts a separate path for each ratio and warm-starts successive
 C values in the supplied order. LIBLINEAR starts each candidate fresh and
-draws a new solver seed at each C.
+draws a new solver seed at each C. SAG and SAGA carry both coefficients
+and gradient history across C values. They use the maximum squared row norm
+over the full input for all fold step sizes. The full-data refit uses the
+averaged starting coefficients and starts with fresh gradient history.
+
+Set an integer `random_state` for reproducible SAG and SAGA paths with serial
+or parallel folds. Each fold and ratio starts the same stream and advances
+it once per C. With no seed, Moxie draws seeds from the shared stream in
+fold, ratio, C order before scheduling fold workers.
+
+For multinomial SAG/SAGA, every fold uses the full class axis, including
+when its training indices omit the highest encoded class. In that case the
+pinned Cython solver derives its class stride from the training labels and
+can write coefficients into the wrong class slots.
 
 The deprecated `penalty` keyword defaults to `"deprecated"`, which selects
 the objective by ratio as described above. Explicit `"l2"` and `"l1"` fix the
@@ -76,8 +90,8 @@ sorted class. `scores_` and `n_iter_` have shape `(folds, ratios, Cs)`.
 The ratio axis uses the numeric Float64 grid in `l1_ratios_`. An omitted grid
 uses `[0.0]` for L2 and `[1.0]` for L1 in place of the reference's `[None]`.
 
-Additional LogisticRegressionCV work includes SAG, SAGA, scorer selection,
-and legacy fitted attributes.
+Additional LogisticRegressionCV work includes scorer selection and legacy
+fitted attributes.
 
 ## Validation
 
@@ -129,3 +143,17 @@ budgets check fold iteration counts and exercise the seeded solver paths.
 Absolute tolerances are 2e-6 for paths, coefficients, intercepts, and
 probabilities, and 5e-6 for decisions. The Mojo wrapper widens Float32 inputs
 for the engine and returns arrays in the feature dtype.
+
+The SAG/SAGA checks use the pinned Cython engine, dataset sampler, and
+row-norm helper. They exercise weighted binary and multinomial fits,
+mixed and fixed penalty grids, an outlier excluded from one training fold,
+an absent class, and refit versus fold averaging. Float64 comparisons use
+an absolute tolerance of 2e-12 for paths, coefficients, intercepts,
+decisions, and probabilities, with exact epoch counts. Two-epoch Float32
+fixtures use a 3e-6 absolute tolerance and exact epoch counts. Longer Float32 paths use 1.5e-3
+for paths, 2e-4 for final coefficients and intercepts, 5e-4 for decisions,
+and 5e-5 for probabilities. The pinned Float32 implementation rounds the
+lazy coefficient updates and can stop at a different epoch. These fixtures
+also require exact epoch counts and a 2e-7 absolute bound on paths and
+probabilities against the pinned solver running on the same data widened
+to Float64. Final class predictions are compared exactly.

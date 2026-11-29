@@ -24,7 +24,9 @@ from ._logistic import (
     LogisticRegression, _FittedCoefficients, _check_numeric_labels, _fit_weights,
     _log_probabilities, _probabilities,
 )
+from ._logistic_solver import logistic_sag_norm
 from ._ridge_labels import ClassWeight, LabelEncoding, _label, accuracy, fit_labels
+from ._sag import _SAGMemory
 
 
 struct LogisticRegressionCVParams(Copyable, Movable):
@@ -85,10 +87,10 @@ struct LogisticRegressionCVParams(Copyable, Movable):
     def _ratios(self) raises -> NDArray[DType.float64]:
         if self.penalty not in ("deprecated", "l1", "l2", "elasticnet"):
             raise Error("ValueError: LogisticRegressionCV penalty must be l1, l2, or elasticnet")
-        var coordinate = self.solver in ("newton-cd", "newton-cd-gram")
+        var supports_elasticnet = self.solver in ("newton-cd", "newton-cd-gram", "saga")
         var liblinear = self.solver == "liblinear"
-        var supports_l1 = coordinate or (liblinear and not self.dual)
-        if self.penalty == "elasticnet" and not coordinate:
+        var supports_l1 = supports_elasticnet or (liblinear and not self.dual)
+        if self.penalty == "elasticnet" and not supports_elasticnet:
             raise Error("ValueError: selected LogisticRegressionCV solver does not support elastic net")
         if self.penalty == "l1" and not supports_l1:
             raise Error("ValueError: selected LogisticRegressionCV solver requires L2")
@@ -113,6 +115,9 @@ struct LogisticRegressionCVParams(Copyable, Movable):
                 raise Error("ValueError: liblinear requires L1 or L2")
             grid.unsafe_set(i, ratio)
         return grid^
+
+    def _uses_sag(self) -> Bool:
+        return self.solver in ("sag", "saga")
 
     def _solver_ratio(self, ratio: Float64) -> Float64:
         if self.penalty == "l2":
@@ -158,7 +163,8 @@ def _targets(codes: IndexArray) raises -> List[Int]:
 def _fit_path_step[dtype: DType, label_dtype: DType](
     mut model: LogisticRegression[dtype, label_dtype], X: NDArray[dtype], codes: IndexArray,
     weights: NDArray[DType.float64], encoding: LabelEncoding[label_dtype], C: Float64, ratio: Float64,
-    *, solver_seed: Optional[Int] = None,
+    mut memory: Optional[_SAGMemory], *, solver_seed: Optional[Int] = None,
+    max_squared_norm: Optional[Float64] = None,
 ) raises:
     var targets = _targets(codes)
     var fitted: _FittedCoefficients[dtype]
@@ -167,7 +173,10 @@ def _fit_path_step[dtype: DType, label_dtype: DType](
             raise Error("ValueError: liblinear requires both classes in each training fold")
         fitted = model._fit_liblinear(X, targets, weights, C, ratio == 1, solver_seed=solver_seed)
     else:
-        fitted = model._fit_native(X, targets^, weights.copy(), encoding.n_classes(), C, ratio)
+        fitted = model._fit_native_path(
+            X, targets^, weights.copy(), encoding.n_classes(), C, ratio, memory,
+            solver_seed=solver_seed, max_squared_norm=max_squared_norm,
+        )
     model._install(fitted^, encoding.copy(), X.shape[1])
 
 
@@ -175,7 +184,7 @@ def _fold_path[dtype: DType, label_dtype: DType](
     X: NDArray[dtype], y: NDArray[label_dtype], codes: IndexArray, weights: NDArray[DType.float64],
     encoding: LabelEncoding[label_dtype], split: IndexSplit, grid: NDArray[DType.float64],
     ratios: NDArray[DType.float64], params: LogisticRegressionCVParams,
-    seeds: List[Int], fold: Int,
+    seeds: List[Int], fold: Int, max_squared_norm: Optional[Float64],
 ) raises -> _Fold[dtype]:
     split.validate(X.shape[0])
     if split.train.size == 0 or split.test.size == 0:
@@ -196,15 +205,17 @@ def _fold_path[dtype: DType, label_dtype: DType](
     for r in range(ratios.size):
         var ratio = params._solver_ratio(ratios.unsafe_get(r))
         var model = params._model[dtype, label_dtype]()
+        var memory = Optional[_SAGMemory](None)
         for c in range(grid.size):
             var candidate = r * grid.size + c
             var seed = Optional[Int](None)
-            if params.solver == "liblinear":
+            if len(seeds) != 0:
                 var seed_index = c if params.random_state else fold * candidates + candidate
                 seed = seeds[seed_index]
             _fit_path_step(
                 model, X_train, codes_train, train_weights, encoding,
-                grid.unsafe_get(c), ratio, solver_seed=seed,
+                grid.unsafe_get(c), ratio, memory, solver_seed=seed,
+                max_squared_norm=max_squared_norm,
             )
             var score = accuracy(y_test, model.predict(X_test), test_weights)
             if not isfinite(score):
@@ -337,7 +348,7 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
 
     def _fit(mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.Input]) raises:
         ref params = self._params
-        if params.solver not in ("lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear"):
+        if params.solver not in ("lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear", "sag", "saga"):
             raise Error(String("NotImplementedError: LogisticRegressionCV solver ", params.solver))
         if not (params.tol >= 0 and isfinite(params.tol)) or params.max_iter < 0:
             raise Error("ValueError: LogisticRegressionCV requires finite tol >= 0 and max_iter >= 0")
@@ -387,7 +398,12 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         if features > width_limit - Int(params.fit_intercept):
             raise Error("ValueError: LogisticRegressionCV coefficient path size overflows")
         var width = features + Int(params.fit_intercept)
-        var folds = self._paths(X, y, codes, weights, encoding, splits, grid, ratios, min(jobs, n_folds))
+        var max_squared_norm = Optional[Float64](None)
+        if params._uses_sag():
+            max_squared_norm = logistic_sag_norm(X)
+        var folds = self._paths(
+            X, y, codes, weights, encoding, splits, grid, ratios, min(jobs, n_folds), max_squared_norm,
+        )
         var paths = zeros[Self.dtype](Shape(n_folds, ratios.size, grid.size, outputs, width))
         var scores = zeros[Self.dtype](Shape(n_folds, ratios.size, grid.size))
         var iterations = zeros[DType.int32](Shape(n_folds, ratios.size, grid.size))
@@ -435,7 +451,11 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             var model = params._model[Self.dtype, Self.label_dtype](refitting=True)
             if model.warm_start:
                 model._install(_FittedCoefficients(coef^, intercept^, 0), encoding.copy(), features)
-            _fit_path_step(model, X, codes, weights, encoding, selected, params._solver_ratio(selected_ratio))
+            var memory = Optional[_SAGMemory](None)
+            _fit_path_step(
+                model, X, codes, weights, encoding, selected, params._solver_ratio(selected_ratio),
+                memory, max_squared_norm=max_squared_norm,
+            )
             coef = model.coef_.copy()
             intercept = model.intercept_.copy()
 
@@ -465,22 +485,24 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         self, X: Self.Input, y: Self.Target, codes: IndexArray, weights: NDArray[DType.float64],
         encoding: LabelEncoding[Self.label_dtype], splits: List[IndexSplit],
         grid: NDArray[DType.float64], ratios: NDArray[DType.float64], workers: Int,
+        max_squared_norm: Optional[Float64],
     ) raises -> List[_Fold[Self.dtype]]:
         var results = List[_Fold[Self.dtype]](capacity=len(splits))
         ref params = self._params
         var seeds = List[Int]()
-        if params.solver == "liblinear":
+        var sag = params._uses_sag()
+        if params.solver == "liblinear" or sag:
             # Normalize integer seeds per path. Draw from the shared stream
             # before launching workers so they never contend for its lease.
             var count = grid.size if params.random_state else len(splits) * ratios.size * grid.size
             seeds = List[Int](capacity=count)
             with check_random_state(params.random_state) as rng:
                 for _ in range(count):
-                    seeds.append(rng[].randint(2147483647))
+                    seeds.append(rng[].randint(Int(sag), 2147483647))
         if workers == 1:
             for i in range(len(splits)):
                 results.append(_fold_path(
-                    X, y, codes, weights, encoding, splits[i], grid, ratios, params, seeds, i,
+                    X, y, codes, weights, encoding, splits[i], grid, ratios, params, seeds, i, max_squared_norm,
                 ))
             return results^
 
@@ -489,10 +511,10 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
             slots.append(_FoldSlot[Self.dtype](None, None))
         var output = slots.unsafe_ptr()
 
-        def work(fold: Int) {X, y, codes, weights, encoding, splits, grid, ratios, params, seeds, output}:
+        def work(fold: Int) {X, y, codes, weights, encoding, splits, grid, ratios, params, seeds, output, max_squared_norm}:
             try:
                 output[unsafe_offset=fold].result = _fold_path(
-                    X, y, codes, weights, encoding, splits[fold], grid, ratios, params, seeds, fold,
+                    X, y, codes, weights, encoding, splits[fold], grid, ratios, params, seeds, fold, max_squared_norm,
                 )
             except error:
                 output[unsafe_offset=fold].error = String(error)

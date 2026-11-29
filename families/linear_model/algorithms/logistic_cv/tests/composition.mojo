@@ -41,7 +41,7 @@ def check[dtype: DType](solver: String) raises:
 
 
 def main() raises:
-    for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear"]:
+    for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear", "sag", "saga"]:
         check[DType.float32](solver)
         check[DType.float64](solver)
     print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

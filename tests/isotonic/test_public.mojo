@@ -36,7 +36,21 @@ def exercise[dtype: DType]() raises:
     assert_equal(predictions.tolist(), expected)
     assert_equal(model.set_params(out_of_bounds=String("clip")).fit(x, y).predict(x), expected)
     var columns: List[List[Scalar[dtype]]] = [[0], [1], [2]]
-    assert_equal(model.fit(columns, y, sample_weight=weights.copy()).predict(columns), expected)
+    assert_equal(model.fit(columns, y, sample_weight=weights).predict(columns), expected)
+    assert_equal(model.fit_transform(columns, y, sample_weight=weights), expected)
+    assert_equal(model.fit_transform(x, y), expected)
+    assert_equal(model.fit_transform(x, y, sample_weight=None), expected)
+    var original_weights: List[Scalar[dtype]] = [1, 1, 1]
+    var original_y: List[Scalar[dtype]] = [3, 1, 2]
+    assert_equal(weights, original_weights)
+    assert_equal(y, original_y)
+    var short_weights: List[Scalar[dtype]] = [1, 1]
+    var invalid_weights: Optional[List[Scalar[dtype]]] = short_weights^
+    with assert_raises(contains="inconsistent number of sample weights"):
+        _ = model.fit(x, y, sample_weight=invalid_weights)
+    with assert_raises(contains="inconsistent number of sample weights"):
+        _ = model.fit_transform(columns, y, sample_weight=invalid_weights)
+    assert_equal(model.predict(x), expected)
     var copied = model.copy()
     var fresh = clone(model)
     assert_false(fresh.__sklearn_is_fitted__())

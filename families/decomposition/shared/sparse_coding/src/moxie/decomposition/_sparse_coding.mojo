@@ -1,7 +1,7 @@
 # Adapted from sklearn/decomposition/_dict_learning.py, scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
 """Dense fixed-dictionary sparse coding."""
-from numojo import NDArray, Shape, zeros
+from numojo import NDArray, NDArrayStrides, Shape, zeros
 from std.math import abs, isfinite
 from moxie.base import UnsupervisedEstimator
 from moxie._dense import row_squared_norms
@@ -69,6 +69,18 @@ def _lasso_cd_code[dtype: DType](
     return code^
 
 
+def _covariance_view[dtype: DType](
+    cov: NDArray[dtype], atoms: Int, samples: Int, algorithm: String,
+) raises -> NDArray[dtype]:
+    if cov.shape == Shape(atoms, samples):
+        return cov.view_with_layout(cov.shape, cov.strides, cov.offset)
+    if samples == 1 and cov.shape == Shape(atoms) and (algorithm == "threshold" or algorithm == "omp"):
+        return cov.view_with_layout(
+            Shape(atoms, 1), NDArrayStrides(cov.strides[0], 1), cov.offset,
+        )
+    raise Error("ValueError: cov must have shape (atoms, samples)")
+
+
 def sparse_encode[dtype: DType](
     X: NDArray[dtype], dictionary: NDArray[dtype], *, gram: Optional[NDArray[dtype]] = None,
     cov: Optional[NDArray[dtype]] = None, algorithm: String = "lasso_lars",
@@ -110,10 +122,7 @@ def sparse_encode[dtype: DType](
             system = dictionary @ dictionary.T()
         var correlations: NDArray[dtype]
         if cov:
-            ref supplied = cov.value()
-            if supplied.shape != Shape(atoms, X.shape[0]):
-                raise Error(String("ValueError: ", solver, " cov must have shape (atoms, samples)"))
-            correlations = supplied.view_with_layout(supplied.shape, supplied.strides, supplied.offset)
+            correlations = _covariance_view(cov.value(), atoms, X.shape[0], algorithm)
         else:
             correlations = dictionary @ X.T()
         if algorithm == "omp":
@@ -123,12 +132,10 @@ def sparse_encode[dtype: DType](
             system, correlations, X.shape[1], penalty if lasso else 0,
             max_iter if lasso else count, lasso=lasso, positive=positive,
         )
-    var covariance = zeros[dtype](Shape(0, 0))
+    var covariance: NDArray[dtype]
     if cov:
-        validate_matrix(cov.value())
-        if cov.value().shape[0] != dictionary.shape[0] or cov.value().shape[1] != X.shape[0]:
-            raise Error("ValueError: cov must have shape (atoms, samples)")
-        covariance = contiguous(cov.value())
+        covariance = _covariance_view(cov.value(), dictionary.shape[0], X.shape[0], algorithm)
+        validate_matrix(covariance)
     else:
         covariance = dictionary @ X.T()
     var threshold = Scalar[dtype](penalty)

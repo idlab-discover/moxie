@@ -4,7 +4,7 @@ from std.testing import assert_equal
 from moxie.decomposition import SparseCoder, sparse_encode
 from moxie.decomposition_serialization import SparseCoderSchema
 from moxie.serialization import dumps, loads
-from numojo import NDArray, Shape
+from numojo import NDArray, NDArrayStrides, Shape
 from decomposition_testing import read_matrix, emit
 
 
@@ -23,8 +23,16 @@ def evaluate[dtype: DType]() raises:
     var cov: Optional[NDArray[dtype]] = None
     var gram: Optional[NDArray[dtype]] = None
     var init: Optional[NDArray[dtype]] = None
-    if Int(a[12]) != 0:
-        cov = read_matrix[dtype](String(a[4]))
+    var cov_layout = Int(a[12])
+    if cov_layout != 0:
+        var matrix = read_matrix[dtype](String(a[4]))
+        if cov_layout == 2:
+            assert_equal(matrix.shape, Shape(d.shape[0], 1))
+            cov = matrix.view_with_layout(
+                Shape(d.shape[0]), NDArrayStrides(matrix.strides[0]), matrix.offset,
+            )
+        else:
+            cov = matrix^
     if Int(a[13]) != 0:
         gram = read_matrix[dtype](String(a[5]))
     if Int(a[14]) != 0:

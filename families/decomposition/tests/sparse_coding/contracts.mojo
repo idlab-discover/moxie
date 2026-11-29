@@ -266,7 +266,47 @@ def least_angle[dtype: DType]() raises:
     assert_equal(copied.fit_transform(x).unsafe_get(0), 2)
 
 
+def single_sample_covariance[dtype: DType]() raises:
+    var dictionary = zeros[dtype](Shape(2, 2))
+    dictionary.unsafe_set(0, 1)
+    dictionary.unsafe_set(3, 1)
+    var x = zeros[dtype](Shape(1, 2))
+    var storage = zeros[dtype](Shape(4))
+    storage.unsafe_set(1, -4)
+    storage.unsafe_set(3, 2)
+    var cov: Optional[NDArray[dtype]] = storage.view_with_layout(
+        Shape(2), NDArrayStrides(-2), 3,
+    )
+    var threshold = sparse_encode(x, dictionary, algorithm="threshold", cov=cov)
+    assert_equal(threshold.shape, Shape(1, 2))
+    assert_equal(threshold.unsafe_get(0), 1)
+    assert_equal(threshold.unsafe_get(1), -3)
+    var omp = sparse_encode(x, dictionary, algorithm="omp", cov=cov, copy_cov=False)
+    assert_equal(omp.shape, Shape(1, 2))
+    assert_equal(omp.unsafe_get(0), 0)
+    assert_equal(omp.unsafe_get(1), -4)
+    assert_equal(storage.unsafe_get(1), -4)
+    assert_equal(storage.unsafe_get(3), 2)
+
+    for algorithm in [String("threshold"), "omp"]:
+        with assert_raises(contains="cov must have shape"):
+            _ = sparse_encode(dictionary, dictionary, algorithm=algorithm, cov=cov)
+        with assert_raises(contains="cov must have shape"):
+            _ = sparse_encode(x, dictionary, algorithm=algorithm, cov=storage.view())
+    for algorithm in [String("lars"), "lasso_lars"]:
+        with assert_raises(contains="cov must have shape"):
+            _ = sparse_encode(x, dictionary, algorithm=algorithm, cov=cov)
+
+    storage.unsafe_set(1, inf[dtype]())
+    with assert_raises(contains="input must be finite"):
+        _ = sparse_encode(x, dictionary, algorithm="threshold", cov=cov)
+    with assert_raises(contains="OMP: input cov contains NaN or infinity"):
+        _ = sparse_encode(x, dictionary, algorithm="omp", cov=cov)
+
+
 def main() raises:
+    single_sample_covariance[DType.float32]()
+    single_sample_covariance[DType.float64]()
     check[DType.float32]()
     check[DType.float64]()
     lasso_cd[DType.float32]()

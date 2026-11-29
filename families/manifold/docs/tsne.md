@@ -58,6 +58,17 @@ and divides by those variances in Float64. An explicit `V` in
 reads each feature in logical sample order and uses feature-sized scratch
 space. NumPy can use a different reduction order depending on input layout.
 
+With `method="barnes_hut"` and an explicit `V`, standardized Euclidean
+distance ranks the sum of squared coordinate differences divided by their
+feature variances before taking the square root. For Float32 input Moxie
+uses Float64 throughout when sklearn's auto policy selects BallTree. For
+the optimized brute-force path it subtracts in Float32, accumulates in
+Float64, and rounds both the reduced sum and the rooted distance to
+Float32. This precision policy applies to packed and strided rows. Sklearn
+can select its pairwise fallback based on layout or runtime configuration.
+When `V` is omitted, Moxie's dense neighbor engine infers sample variances.
+Sklearn's tree and optimized brute-force backends require an explicit `V`.
+
 With `metric="cosine"`, both methods normalize each input row once in its
 input dtype. Rows with L2 norm below ten machine epsilons keep
 their original values, following sklearn's cosine pairwise path. The
@@ -427,6 +438,9 @@ two distinct powered sums.
 Float32 Canberra and Bray–Curtis comparisons use signed inputs with zero
 coordinates, exercise BallTree and both brute-force triggers, and check
 the same probability, fit, worker and negative-stride contracts.
+Standardized Euclidean checks exercise BallTree and both brute-force
+triggers for explicit variances in both dtypes. They use the same
+probability and fit tolerances and cover negative sample and variance strides.
 
 Exact cosine checks compare off-diagonal distances bit for bit on axis-aligned
 rows around the normalization cutoff, with zero and opposite rows, and

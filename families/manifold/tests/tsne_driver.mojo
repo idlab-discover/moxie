@@ -42,6 +42,11 @@ def weight_params[dtype: DType](
     return TSNEMetricParams[dtype](w=row.reshape(Shape(row.size)), centered=centered)
 
 
+def variance_params[dtype: DType](path: String) raises -> TSNEMetricParams[dtype]:
+    var row = read_matrix[dtype](path)
+    return TSNEMetricParams[dtype](V=row.reshape(Shape(row.size)))
+
+
 def norm_cache(path: String) raises -> Optional[NDArray[DType.float64]]:
     if path == "-":
         return None
@@ -92,6 +97,8 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
         params = TSNEMetricParams[input_dtype](
             squared=args[19] == "squared", missing_values=missing_values,
         )
+    elif len(args) > 17 and args[17] != "-" and metric == "seuclidean":
+        params = variance_params[input_dtype](String(args[17]))
     elif len(args) > 17 and args[17] != "-":
         var centered: Optional[Bool] = None
         if len(args) > 19:
@@ -190,6 +197,9 @@ def barnes_hut_objective[dtype: DType]() raises:
                 if args[9] != "default":
                     squared = args[9] == "squared"
                 params = TSNEMetricParams[dtype](squared=squared, missing_values=missing_values)
+        elif args[5] == "seuclidean":
+            n_jobs = Int(String(args[8]))
+            params = variance_params[dtype](String(args[9]))
         elif args[5] in ["cosine", "precomputed", "euclidean", "l2", "sqeuclidean",
                          "minkowski", "manhattan", "cityblock", "l1", "canberra", "braycurtis",
                          "chebyshev"]:

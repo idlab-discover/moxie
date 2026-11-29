@@ -961,6 +961,45 @@ def barnes_hut_float32_neighbor_layout_contract() raises:
             assert_equal(actual[i][2], expected[i][2])
 
 
+def barnes_hut_standardized_euclidean_layout_contract() raises:
+    comptime rows = 20
+    for width in [5, 16]:
+        var packed = zeros[DType.float32](Shape(rows, width))
+        var backing = zeros[DType.float32](packed.shape)
+        var reversed_rows = backing.view_with_layout(
+            backing.shape, NDArrayStrides(-width, 1), (rows - 1) * width,
+        )
+        var variance = zeros[DType.float32](Shape(width))
+        var variance_backing = zeros[DType.float32](Shape(2 * width))
+        for j in range(width):
+            var value = Float32(j + 1) / 3
+            variance.unsafe_set(j, value)
+            variance_backing.unsafe_set(2 * (width - 1 - j), value)
+            for i in range(rows):
+                var coordinate = Float32((i * i + 3 * i * j + j) % 31) / 13
+                packed.unsafe_set(i * width + j, coordinate)
+                reversed_rows.unsafe_set(-i * width + j, coordinate)
+        var reversed_variance = variance_backing.view_with_layout(
+            Shape(width), NDArrayStrides(-2), 2 * (width - 1),
+        )
+        var expected = _neighbor_probabilities(
+            packed, "seuclidean", TSNEMetricParams[DType.float32](V=variance^), 2,
+        )
+        var actual = _neighbor_probabilities(
+            reversed_rows, "seuclidean", TSNEMetricParams[DType.float32](V=reversed_variance^), 2, n_jobs=2,
+        )
+        assert_equal(len(actual), len(expected))
+        for i in range(len(expected)):
+            assert_equal(actual[i][0], expected[i][0])
+            assert_equal(actual[i][1], expected[i][1])
+            assert_equal(actual[i][2], expected[i][2])
+        # Omitted V still uses the neighbor engine's self-query inference.
+        assert_true(len(_neighbor_probabilities(packed, "seuclidean", None, 2)) > 0)
+        var invalid = TSNEMetricParams[DType.float32](V=zeros[DType.float32](Shape(width - 1)))
+        with assert_raises(contains="V must match features"):
+            _ = _neighbor_probabilities(packed, "seuclidean", invalid^, 2)
+
+
 def barnes_hut_chebyshev_order_contract() raises:
     comptime width = 16
     var data = zeros[DType.float32](Shape(6, width))
@@ -1129,6 +1168,7 @@ def main() raises:
     cosine_contract[DType.float64](1e-16)
     barnes_hut_euclidean_precision_contract()
     barnes_hut_float32_neighbor_layout_contract()
+    barnes_hut_standardized_euclidean_layout_contract()
     barnes_hut_chebyshev_order_contract()
     barnes_hut_minkowski_order_contract()
     weighted_boolean_contract[DType.float32]()

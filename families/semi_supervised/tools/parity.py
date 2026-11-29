@@ -95,6 +95,115 @@ def ints(values):
     return 'List[Int]([' + ', '.join(str(int(v)) for v in values) + '])'
 
 
+UNSCORED_CLASSIFIER_FIXTURE = '''
+from moxie.base import ProbabilityPredictor, SupervisedEstimator, SupervisedScorer
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+@fieldwise_init
+struct UnscoredClassifier(SupervisedEstimator, ProbabilityPredictor, Copyable):
+    comptime Model = LabelPropagation[DType.float64]
+    comptime Input = Self.Model.Input
+    comptime Target = Self.Model.Target
+    comptime Prediction = Self.Model.Prediction
+    comptime Probabilities = Self.Model.Probabilities
+    comptime Params = Self.Model.Params
+    var model: Self.Model
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return self.model.get_params(deep)
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        _ = self.model.set_params(params)
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self(self.model.__sklearn_clone__())
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return self.model.__sklearn_is_fitted__()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+    ) raises -> ref[self] Self:
+        _ = self.model.fit(X, y)
+        return self
+
+    def predict(self, X: Self.Input) raises -> Self.Prediction:
+        return self.model.predict(X)
+
+    def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
+        return self.model.predict_proba(X)
+
+def unscored_classes(base: UnscoredClassifier) raises -> UnscoredClassifier.Target:
+    return base.model.get_classes()
+'''
+
+
+def unscored_classifier_case(training, graph):
+    from sklearn.base import BaseEstimator
+
+    class UnscoredClassifier(BaseEstimator):
+        def __init__(self, gamma=2.0):
+            self.gamma = gamma
+
+        def fit(self, X, y):
+            self.model_ = graph.LabelPropagation(gamma=self.gamma).fit(X, y)
+            self.classes_ = self.model_.classes_
+            return self
+
+        def predict(self, X):
+            return self.model_.predict(X)
+
+        def predict_proba(self, X):
+            return self.model_.predict_proba(X)
+
+    X = np.array([[-2.], [-1.9], [-1.8], [1.8], [1.9], [2.]])
+    query = np.array([[-1.5], [-0.2], [0.2], [1.5]])
+    targets = [7, 7, -1, -1, 3, 3]
+    refit_targets = [11, 11, -1, -1, 3, 3]
+    model = make_pipeline(StandardScaler(), training.SelfTrainingClassifier(UnscoredClassifier()))
+    model.fit(X, targets)
+    assert not hasattr(model, 'score')
+    assert model[-1].termination_condition_ == 'all_labeled'
+
+    name = 'self_training_pipeline_without_score'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    lines += [
+        '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0))',
+        '    var base = NumericClassifierAdapter(estimator^, unscored_classes)',
+        '    var model = SelfTrainingClassifier[type_of(base)](base^)',
+        '    var pipe = make_pipeline(StandardScaler(), model^)',
+        '    comptime assert conforms_to(type_of(pipe), ProbabilityPredictor)',
+        '    comptime assert not conforms_to(type_of(pipe), SupervisedScorer)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = pipe.predict_proba(query)',
+        f'    _ = pipe.fit(X, {ints(targets)})',
+        f'    assert_equal(pipe.estimator.classes_, {ints(model.classes_)})',
+        f'    assert_equal(pipe.estimator.n_iter_, {model[-1].n_iter_})',
+        f'    assert_equal(pipe.estimator.labeled_iter_, {ints(model[-1].labeled_iter_)})',
+        '    assert_equal(pipe.estimator.termination_condition_, "all_labeled")',
+        f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
+    ]
+    lines += check_array('pipe.predict_proba(query)', model.predict_proba(query), 2e-9)
+    lines += [
+        '    var cloned = pipe.__sklearn_clone__()',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = cloned.predict(query)',
+        f'    _ = cloned.fit(X, {ints(targets)})',
+        f'    _ = cloned.fit(X, {ints(refit_targets)})',
+        f'    assert_equal(pipe.estimator.classes_, {ints(model.classes_)})',
+    ]
+    model.fit(X, refit_targets)
+    lines += [
+        f'    assert_equal(cloned.estimator.classes_, {ints(model.classes_)})',
+        f'    assert_equal(cloned.predict(query), {ints(model.predict(query))})',
+    ]
+    return name, '\n'.join(lines)
+
+
 def text_self_training_pipeline_case(training, logistic):
     from sklearn.feature_extraction import text
 
@@ -1369,7 +1478,7 @@ def run_batch(name, preamble, cases, fixtures):
     return run(ROOT / 'builds' / binary, check=False)
 
 
-def main(named_inputs=False, integral_labels=False):
+def main(named_inputs=False, integral_labels=False, unscored_classifier=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
     routing_hashes = {}
@@ -1380,9 +1489,7 @@ def main(named_inputs=False, integral_labels=False):
             raise RuntimeError(f'support wheel source drift: {relative}')
         routing_hashes[relative] = hashlib.sha256(expected).hexdigest()
     training = reference('reference_training', 'sklearn/semi_supervised/_self_training.py')
-    # Reuse the logistic owner's pinned source loader and support-wheel checks.
-    logistic_oracle = runpy.run_path(str(ROOT.parent / 'linear_model/algorithms/logistic/tests/parity.py'))
-    logistic = logistic_oracle['oracle']()
+    graph = reference('reference_graph', 'sklearn/semi_supervised/_label_propagation.py')
     preamble = '''from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
@@ -1438,6 +1545,17 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     def affinity(self, train: Self.Input, query: Self.Input) raises -> NDArray[DType.float64]:
         return RBFAffinity[Self.dtype](self.gamma).affinity(train, query)
 '''
+    if unscored_classifier:
+        name, code = unscored_classifier_case(training, graph)
+        assemble(ROOT)
+        result = run_batch(name, preamble, [name], [UNSCORED_CLASSIFIER_FIXTURE, code])
+        (OUT / f'{name}.log').write_text(result.stdout + result.stderr)
+        print(result.stdout + result.stderr, end='')
+        result.check_returncode()
+        return
+    # Reuse the logistic owner's pinned source loader and support-wheel checks.
+    logistic_oracle = runpy.run_path(str(ROOT.parent / 'linear_model/algorithms/logistic/tests/parity.py'))
+    logistic = logistic_oracle['oracle']()
     if integral_labels:
         names, fixtures = zip(*integral_label_pipeline_cases(training, logistic))
         assemble(ROOT)
@@ -1446,7 +1564,6 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         print(result.stdout + result.stderr, end='')
         result.check_returncode()
         return
-    graph = reference('reference_graph', 'sklearn/semi_supervised/_label_propagation.py')
     nb = reference('reference_nb', 'sklearn/naive_bayes.py')
     metrics = reference('reference_metrics', 'sklearn/metrics/_classification.py')
     calibration = reference('reference_calibration', 'sklearn/calibration.py')
@@ -1661,6 +1778,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     source.append(code)
     cases.append(name)
     batches['text_pipeline'] = len(cases)
+    name, code = unscored_classifier_case(training, graph)
+    source.append(UNSCORED_CLASSIFIER_FIXTURE + '\n' + code)
+    cases.append(name)
+    batches['unscored_classifier'] = len(cases)
     for name, code in integral_label_pipeline_cases(training, logistic):
         source.append(code)
         cases.append(name)
@@ -1762,11 +1883,14 @@ if __name__ == '__main__':
                        help='also compare named semi-supervised inputs using pandas')
     scope.add_argument('--integral-labels', action='store_true',
                        help='compare only typed integral-label self-training pipelines')
+    scope.add_argument('--unscored-classifier', action='store_true',
+                       help='compare a self-training pipeline with a base that has no score')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
         try:
-            main(named_inputs=args.named_inputs, integral_labels=args.integral_labels)
+            main(named_inputs=args.named_inputs, integral_labels=args.integral_labels,
+                 unscored_classifier=args.unscored_classifier)
         except subprocess.CalledProcessError as error:
             (OUT / "compiler.log").write_text((error.stdout or "") + (error.stderr or ""))
             print((error.stderr or "")[:5000])

@@ -5,11 +5,12 @@ from numojo import Item, NDArray, Shape
 from moxie._labels import StringTarget
 from moxie.base import (
     ClassifierClasses,
-    ClassifierMixin,
     DecisionFunction,
     LogProbabilityPredictor,
     NumericClassifierClasses,
     ProbabilityPredictor,
+    SupervisedEstimator,
+    SupervisedScorer,
 )
 from moxie.metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
 from ._contracts import (
@@ -38,11 +39,11 @@ def _label_list(values: NDArray[DType.int64]) raises -> List[Int]:
     return labels^
 
 
-comptime _ClassReader[E: ClassifierMixin] = def(E) thin raises -> E.Target
+comptime _ClassReader[E: SupervisedEstimator] = def(E) thin raises -> E.Target
 
 
 struct ClassifierAdapter[
-    E: ClassifierMixin & ProbabilityPredictor & Copyable & Deinitable,
+    E: SupervisedEstimator & ProbabilityPredictor & Copyable & Deinitable,
     L: Copyable & Equatable & Deinitable = (
         String if E.Target == List[Optional[String]] else (
             String if E.Target == List[String] or E.Target == StringTarget else Int
@@ -50,8 +51,8 @@ struct ClassifierAdapter[
     ),
 ](
     PredictingEstimatorAdapter,
-    ScoringEstimatorAdapter,
-    ScoreWeightEstimatorAdapter where conforms_to(E, FitScoreMetadataRequestProvider),
+    ScoringEstimatorAdapter where conforms_to(E, SupervisedScorer),
+    ScoreWeightEstimatorAdapter where conforms_to(E, SupervisedScorer & FitScoreMetadataRequestProvider),
     LogProbabilityEstimatorAdapter where conforms_to(E, LogProbabilityPredictor),
     DecisionEstimatorAdapter where conforms_to(E, DecisionFunction),
 ):
@@ -70,12 +71,20 @@ struct ClassifierAdapter[
         Self._declared_label_dtype.is_integral()
         and Self.Label == Scalar[Self._declared_label_dtype]
     )
+    # Resolve floating dtypes and native Int lists before comparing scalar aliases.
     comptime uses_integer_sentinel = (
-        False if Self._declared_label_dtype.is_floating_point()
-        or Self._typed_integral_labels else Self.Label == Int
+        False if Self._declared_label_dtype.is_floating_point() else (
+            True if Self.E.Target == List[Int] else (
+                False if Self._typed_integral_labels else Self.Label == Int
+            )
+        )
+    )
+    comptime _NativeWeight = (
+        downcast[Self.E, SupervisedScorer].SampleWeight
+        if conforms_to(Self.E, SupervisedScorer) else NoneType
     )
     comptime _Weight = (
-        List[Float64] if Self.E.SampleWeight == List[Float64] else NDArray[Self.dtype]
+        List[Float64] if Self._NativeWeight == List[Float64] else NDArray[Self.dtype]
     )
     comptime _LabelDType = (
         Self._declared_label_dtype if Self._typed_integral_labels else (
@@ -116,9 +125,10 @@ struct ClassifierAdapter[
             or (Self._ArrayLabel and Self.E.Target == Self._ArrayTarget)
             or (Self.Label == String and Self.E.Target == StringTarget)
         ), "expected a label list, a tagged label list, a supported numeric label array, or a StringTarget"
-        comptime assert (
-            Self.E.SampleWeight == Self._Weight
-        ), "expected dense sample weights or List[Float64]"
+        comptime if conforms_to(Self.E, SupervisedScorer):
+            comptime assert (
+                Self._NativeWeight == Self._Weight
+            ), "expected dense sample weights or List[Float64]"
         self.estimator = estimator^
         self._read_classes = read_classes
 
@@ -228,18 +238,22 @@ struct ClassifierAdapter[
     ) raises -> NDArray[DType.float64] where conforms_to(Self.E, DecisionFunction):
         return Self._response(self.estimator.decision_function(X))
 
-    def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64:
+    def score(
+        self, X: Self.Input, y: List[Self.Label]
+    ) raises -> Float64 where conforms_to(Self.E, SupervisedScorer):
         # The locked compiler needs an Optional with a known destructor.
         return self._score(X, y, Optional[Self._Weight]())
 
     def score_weight_request(self) -> SampleWeightRequest where conforms_to(
-        Self.E, FitScoreMetadataRequestProvider
+        Self.E, SupervisedScorer & FitScoreMetadataRequestProvider
     ):
         return self.estimator.get_metadata_routing().score.copy()
 
     def score_with_weights(
         self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self.Input],
-    ) raises -> Float64 where conforms_to(Self.E, FitScoreMetadataRequestProvider):
+    ) raises -> Float64 where conforms_to(
+        Self.E, SupervisedScorer & FitScoreMetadataRequestProvider
+    ):
         comptime if Self._Weight == List[Float64]:
             if not sample_weight:
                 return self.score(X, y)
@@ -252,7 +266,7 @@ struct ClassifierAdapter[
 
     def _score(
         self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self._Weight],
-    ) raises -> Float64:
+    ) raises -> Float64 where conforms_to(Self.E, SupervisedScorer):
         ref weights = rebind[Optional[Self.E.SampleWeight]](sample_weight)
         comptime if Self.E.Target == List[Self.Label]:
             return self.estimator.score(X, rebind[Self.E.Target](y), weights)
@@ -262,7 +276,7 @@ struct ClassifierAdapter[
 
 
 comptime NumericClassifierAdapter[
-    E: ClassifierMixin & ProbabilityPredictor & Copyable & Deinitable,
+    E: SupervisedEstimator & ProbabilityPredictor & Copyable & Deinitable,
 ] = ClassifierAdapter[E, Int]
 
 

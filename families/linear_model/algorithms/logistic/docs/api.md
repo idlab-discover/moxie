@@ -12,7 +12,7 @@ supports primal L2, dual L2 and primal L1 with finite `C` and positive
 `tol`. Select L1 with `l1_ratio=1.0`. Use `newton-cd` for binary or
 `newton-cd-gram` for binary and multinomial fits with L2, L1, elastic net
 or no penalty. See [LogisticRegressionCV](../../logistic_cv/docs/api.md) for
-L-BFGS cross-validation.
+cross-validation with L-BFGS and the four Newton solvers.
 
 ```mojo
 from moxie.linear_model import ClassWeight, LogisticRegression

@@ -75,6 +75,36 @@ def contract[dtype: DType](solver: String) raises:
     assert_equal(data.unsafe_get(2 * 4 + 2), Scalar[dtype](2) / 15)
 
 
+def penalty_contract[dtype: DType]() raises:
+    var model = LogisticRegressionCV[dtype](
+        Cs=2, cv=2, solver="newton-cd", penalty="l1", refit=False,
+    )
+    var X = zeros[dtype](Shape(8, 2))
+    var y = zeros[DType.int64](Shape(8))
+    for i in range(8):
+        y.unsafe_set(i, Int64(i % 2))
+        X.unsafe_set(2 * i, Scalar[dtype](i % 2))
+    _ = model.fit(X, y)
+    assert_equal(model.l1_ratio_, 1.0)
+    assert_equal(model.l1_ratios_.unsafe_get(0), 1.0)
+    var unfitted = clone(model)
+    var params = unfitted.get_params()
+    assert_equal(params.penalty, String("l1"))
+    assert_true(not unfitted.__sklearn_is_fitted__())
+    params.penalty = "elasticnet"
+    _ = model.set_params(params)
+    with assert_raises():
+        _ = model.fit(X, y)
+    assert_equal(model.l1_ratio_, 1.0)
+    var ratios: List[Float64] = [1.0]
+    params.l1_ratios = ratios^
+    _ = model.set_params(params).fit(X, y)
+    assert_equal(model.l1_ratio_, 1.0)
+    params.penalty = "l1"
+    _ = model.set_params(params).fit(X, y)
+    assert_equal(model.l1_ratio_, 0.0)
+
+
 def run[dtype: DType](fx: Fixture) raises:
     var Cs = LogisticRegressionCVParams.CGrid(fx.integer("count"))
     if fx.has("Cs"):
@@ -109,6 +139,8 @@ def run[dtype: DType](fx: Fixture) raises:
     params.max_iter = fx.integer("max_iter")
     if fx.has("solver"):
         params.solver = fx.text("solver")
+    if fx.has("penalty"):
+        params.penalty = fx.text("penalty")
     if fx.has("l1_ratios"):
         var grid = fx.array[DType.float64]("l1_ratios")
         var ratios = List[Float64](capacity=grid.size)
@@ -148,6 +180,8 @@ def main() raises:
         for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram"]:
             contract[DType.float32](solver)
             contract[DType.float64](solver)
+        penalty_contract[DType.float32]()
+        penalty_contract[DType.float64]()
         print("PASS: LogisticRegressionCV Float32 and Float64 contracts")
         return
     for line in fixture_lines():

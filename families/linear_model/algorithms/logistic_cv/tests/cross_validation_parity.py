@@ -130,6 +130,23 @@ def fixtures():
                             yield (f"{bits}-{classes}-{solver}-l1-nonrefit", bits,
                                    options | {"l1_ratios": np.array([1.])},
                                    sample_matrix, target, probe, weights)
+            for solver, penalty, grid_name, ratios in (
+                ("lbfgs", "l2", "mixed", [0.45, 1.0]),
+                ("newton-cd-gram", "l2", "mixed", [1.0, 0.45]),
+                ("newton-cd-gram", "l1", "omitted", None),
+                ("newton-cd-gram", "l1", "mixed", [0.45, 0.0]),
+                ("newton-cd-gram", "elasticnet", "mixed", [0.45, 1.0, 0.0]),
+                ("newton-cd-gram", "elasticnet", "all-l1", [1.0]),
+            ):
+                for refit in (False, True):
+                    params = dict(
+                        Cs=[1., .25, .4], cv=3, refit=refit, fit_intercept=False,
+                        max_iter=100, tol=1e-5 if bits == 32 else 1e-6,
+                        solver=solver, penalty=penalty,
+                        l1_ratios=None if ratios is None else np.array(ratios),
+                    )
+                    ident = f"{bits}-{classes}-{solver}-penalty-{penalty}-{grid_name}-{int(refit)}"
+                    yield ident, bits, params, X, y, Z, sw
 
 
 def rejections(estimator, lines):
@@ -148,6 +165,12 @@ def rejections(estimator, lines):
         ("lbfgs-l1", {"l1_ratios": [.5]}, {}),
         ("negative-ratio", {"solver": "newton-cd", "l1_ratios": [-.1]}, {}),
         ("newton-cd-multiclass", {"solver": "newton-cd"}, {"y": np.arange(12) % 3}),
+        ("unknown-penalty", {"penalty": "none"}, {}),
+        ("explicit-lbfgs-l1", {"penalty": "l1"}, {}),
+        ("explicit-lbfgs-elasticnet", {"penalty": "elasticnet", "l1_ratios": [0.]}, {}),
+        ("elasticnet-missing-ratios", {"solver": "newton-cd", "penalty": "elasticnet"}, {}),
+        ("elasticnet-empty-ratios", {"solver": "newton-cd", "penalty": "elasticnet", "l1_ratios": []}, {}),
+        ("elasticnet-invalid-ratio", {"solver": "newton-cd", "penalty": "elasticnet", "l1_ratios": [1.1]}, {}),
     ):
         params = base | updates
         data = dict(X=X, y=y, Z=X) | arrays
@@ -163,6 +186,7 @@ def rejections(estimator, lines):
             data["l1_ratios"] = params["l1_ratios"]
         lines.append(case_line(ident, 64, {
             "solver": params.get("solver", "lbfgs"),
+            "penalty": params.get("penalty", "deprecated"),
             "count": params["Cs"], "folds": params["cv"], "tol": params["tol"],
             "max_iter": params["max_iter"], "class_weight": "none", "refit": 1, "intercept": 1,
         }, data))
@@ -206,8 +230,10 @@ def main(binary):
                                  count=params["Cs"] if isinstance(params["Cs"], int) else 10)
             if "solver" in params:
                 native_params["solver"] = params["solver"]
+            if "penalty" in params:
+                native_params["penalty"] = params["penalty"]
             solvers[ident] = params.get("solver", "lbfgs")
-            if "l1_ratios" in params:
+            if params.get("l1_ratios") is not None:
                 arrays["l1_ratios"] = params["l1_ratios"]
             if not isinstance(params["Cs"], int):
                 arrays["Cs"] = params["Cs"]
@@ -234,7 +260,7 @@ def main(binary):
                 boundary = (X, y, test)
             ratios = model.l1_ratios_
             if ratios[0] is None:
-                ratios = np.array([0.])
+                ratios = np.array([float(params.get("penalty") == "l1")])
             expected[ident] = dict(
                 Cs=model.Cs_, C=model.C_, l1_ratio=model.l1_ratio_,
                 l1_ratios=ratios, classes=model.classes_, coef=model.coef_,

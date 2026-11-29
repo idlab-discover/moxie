@@ -30,6 +30,13 @@ ratio determines L2 (0), L1 (1), or elastic net (a value between them).
 Each fold starts a separate path for each ratio and warm-starts successive
 C values in the supplied order.
 
+The deprecated `penalty` keyword defaults to `"deprecated"`, which selects
+the objective by ratio as described above. Explicit `"l2"` and `"l1"` fix the
+objective for every candidate. A supplied ratio grid still determines the
+ratio axis and the ratio reported after refit. Explicit `"elasticnet"`
+requires a nonempty grid of ratios in [0, 1]. Moxie accepts these string
+options without Python deprecation warnings.
+
 The scorer is weighted accuracy. Fit computes class weights once over the
 full training data and uses the resulting sample weights for both fold
 training and validation. The default `refit=True` selects the first
@@ -37,8 +44,10 @@ maximum of summed fold scores, averages that candidate's parameters across
 folds, and uses the average to initialize a full-data refit. Ties follow the
 input C order, then the input ratio order. With `refit=False`, each fold
 selects its own first maximum. The final parameters, `C_`, and elastic net
-`l1_ratio_` are averages of those selections. The pinned reference reports
-`l1_ratio_=0` for non-refitted all-L1 grids despite using L1 coefficients.
+`l1_ratio_` are averages of those selections. For `refit=False`, the pinned
+reference reports `l1_ratio_=0` for fixed penalties with a supplied ratio grid
+and for an all-L1 grid with the default penalty. An explicit `"l1"` penalty
+with the ratio grid omitted reports `l1_ratio_=1` in either refit mode.
 
 `get_params` and `set_params` use `LogisticRegressionCVParams`. Cloning
 copies only configuration. Each successful fit installs new learned state.
@@ -53,12 +62,11 @@ Int32. `coefs_paths_` has shape
 `(folds, ratios, Cs, outputs, features + fit_intercept)`. The last parameter
 is the intercept when fitted. Binary paths have one output for the second
 sorted class. `scores_` and `n_iter_` have shape `(folds, ratios, Cs)`.
-The ratio axis uses the numeric Float64 grid in `l1_ratios_`, with `[0.0]`
-as the native representation of the omitted L2 grid.
+The ratio axis uses the numeric Float64 grid in `l1_ratios_`. An omitted grid
+uses `[0.0]` for L2 and `[1.0]` for L1 in place of the reference's `[None]`.
 
 Additional LogisticRegressionCV work includes stochastic solvers, binary
-LIBLINEAR, the deprecated `penalty` keyword, scorer selection, and legacy
-fitted attributes.
+LIBLINEAR, scorer selection, and legacy fitted attributes.
 
 ## Validation
 
@@ -74,7 +82,8 @@ from scikit-learn revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. It
 compares paths, selected strength, held-out scores and final predictions on
 binary and multinomial fixtures. It covers ordered grids, a fold that lacks a
 global class, weighted fits, tied scores, one-iteration budgets, and refit
-versus averaging.
+versus averaging. Legacy penalty cases cover fixed and mixed ratios, omitted
+ratios, solver compatibility, and both refit modes.
 
 The default tolerance can stop L-BFGS at different points on the regularization
 path. Default path comparisons use absolute bounds of 8e-3 for Float32 and

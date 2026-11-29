@@ -38,12 +38,13 @@ struct LogisticRegressionCVParams(Copyable, Movable):
     var refit: Bool
     var solver: String
     var l1_ratios: Optional[List[Float64]]
+    var penalty: String
 
     def __init__(
         out self, var Cs: Self.CGrid, var cv: LinearCV, fit_intercept: Bool,
         tol: Float64, max_iter: Int, var class_weight: Optional[ClassWeight],
         n_jobs: Optional[Int], refit: Bool, var solver: String,
-        var l1_ratios: Optional[List[Float64]] = None,
+        var l1_ratios: Optional[List[Float64]] = None, var penalty: String = "deprecated",
     ):
         self.Cs = Cs^
         self.cv = cv^
@@ -55,6 +56,7 @@ struct LogisticRegressionCVParams(Copyable, Movable):
         self.refit = refit
         self.solver = solver^
         self.l1_ratios = l1_ratios^
+        self.penalty = penalty^
 
     def _grid(self) raises -> NDArray[DType.float64]:
         var count = self.Cs[Int] if self.Cs.isa[Int]() else len(self.Cs[List[Float64]])
@@ -73,20 +75,34 @@ struct LogisticRegressionCVParams(Copyable, Movable):
         return grid^
 
     def _ratios(self) raises -> NDArray[DType.float64]:
+        if self.penalty not in ("deprecated", "l1", "l2", "elasticnet"):
+            raise Error("ValueError: LogisticRegressionCV penalty must be l1, l2, or elasticnet")
+        var coordinate = self.solver in ("newton-cd", "newton-cd-gram")
+        if not coordinate and self.penalty in ("l1", "elasticnet"):
+            raise Error("ValueError: selected LogisticRegressionCV solver requires L2")
         if not self.l1_ratios:
-            return zeros[DType.float64](Shape(1))
+            if self.penalty == "elasticnet":
+                raise Error("ValueError: elasticnet requires l1_ratios")
+            return full[DType.float64](Shape(1), self._solver_ratio(0))
         ref ratios = self.l1_ratios.value()
         if len(ratios) == 0:
             raise Error("ValueError: l1_ratios must provide at least one candidate")
         var grid = zeros[DType.float64](Shape(len(ratios)))
         for i in range(len(ratios)):
             var ratio = ratios[i]
-            if not (ratio >= 0 and ratio <= 1):
+            if self.penalty in ("deprecated", "elasticnet") and not (ratio >= 0 and ratio <= 1):
                 raise Error("ValueError: all l1_ratios must lie in [0, 1]")
-            if ratio != 0 and self.solver not in ("newton-cd", "newton-cd-gram"):
+            if self._solver_ratio(ratio) != 0 and not coordinate:
                 raise Error("ValueError: selected LogisticRegressionCV solver requires L2")
             grid.unsafe_set(i, ratio)
         return grid^
+
+    def _solver_ratio(self, ratio: Float64) -> Float64:
+        if self.penalty == "l2":
+            return 0
+        if self.penalty == "l1":
+            return 1
+        return ratio
 
     def _model[dtype: DType, label_dtype: DType](self) raises -> LogisticRegression[dtype, label_dtype]:
         return LogisticRegression[dtype, label_dtype](
@@ -145,12 +161,13 @@ def _fold_path[dtype: DType, label_dtype: DType](
     var scores = zeros[dtype](Shape(candidates))
     var iterations = zeros[DType.int32](Shape(candidates))
     for r in range(ratios.size):
+        var ratio = params._solver_ratio(ratios.unsafe_get(r))
         var model = params._model[dtype, label_dtype]()
         for c in range(grid.size):
             var candidate = r * grid.size + c
             _fit_path_step(
                 model, X_train, codes_train, train_weights, encoding,
-                grid.unsafe_get(c), ratios.unsafe_get(r),
+                grid.unsafe_get(c), ratio,
             )
             var score = accuracy(y_test, model.predict(X_test), test_weights)
             if not isfinite(score):
@@ -198,10 +215,10 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         fit_intercept: Bool = True, tol: Float64 = 1e-4, max_iter: Int = 100,
         var class_weight: Optional[ClassWeight] = None, n_jobs: Optional[Int] = None,
         refit: Bool = True, var solver: String = "lbfgs",
-        var l1_ratios: Optional[List[Float64]] = None,
+        var l1_ratios: Optional[List[Float64]] = None, var penalty: String = "deprecated",
     ) raises:
         self = Self(Self.Params(
-            Cs, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^, l1_ratios^,
+            Cs, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^, l1_ratios^, penalty^,
         ))
 
     def __init__(
@@ -209,10 +226,10 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         fit_intercept: Bool = True, tol: Float64 = 1e-4, max_iter: Int = 100,
         var class_weight: Optional[ClassWeight] = None, n_jobs: Optional[Int] = None,
         refit: Bool = True, var solver: String = "lbfgs",
-        var l1_ratios: Optional[List[Float64]] = None,
+        var l1_ratios: Optional[List[Float64]] = None, var penalty: String = "deprecated",
     ) raises:
         self = Self(Self.Params(
-            Cs^, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^, l1_ratios^,
+            Cs^, cv^, fit_intercept, tol, max_iter, class_weight^, n_jobs, refit, solver^, l1_ratios^, penalty^,
         ))
 
     def __init__(out self, var params: Self.Params) raises:
@@ -365,12 +382,17 @@ struct LogisticRegressionCV[dtype: DType = DType.float64, label_dtype: DType = D
         if params.refit:
             var model = params._model[Self.dtype, Self.label_dtype]()
             model._install(_FittedCoefficients(coef^, intercept^, 0), encoding.copy(), features)
-            _fit_path_step(model, X, codes, weights, encoding, selected, selected_ratio)
+            _fit_path_step(model, X, codes, weights, encoding, selected, params._solver_ratio(selected_ratio))
             coef = model.coef_.copy()
             intercept = model.intercept_.copy()
 
-        # The pinned reference reports zero for non-refitted all-L1 grids.
-        if not params.refit and _all_l1(ratios):
+        # The reference reports zero when averaging fixed-penalty folds with
+        # an explicit ratio grid, even if the objective uses L1.
+        if not params.l1_ratios:
+            selected_ratio = params._solver_ratio(0)
+        elif not params.refit and (
+            params.penalty in ("l1", "l2") or (params.penalty == "deprecated" and _all_l1(ratios))
+        ):
             selected_ratio = 0
         var labels = encoding.classes_array()
         self._encoding = encoding^

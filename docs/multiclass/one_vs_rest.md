@@ -102,6 +102,13 @@ threshold is selected from the **first fitted component** for all columns; a
 constant first component selects 0.5, including when later components use
 margins. Otherwise the usual classifier/regressor threshold applies.
 
+`fit_warnings` records a `UserWarning` for a single-class target or each
+constant indicator column. The records use column order, including with
+parallel fitting. A successful `fit` or `partial_fit` replaces the previous
+records, and a failed call preserves them. Cloning and loading a model start
+with an empty list. Floating-point labels use the native label binarizer's
+number formatting.
+
 An `(n, 1)` target retains sklearn's single-label behavior. Empty targets and
 non-0/1 indicator values are rejected. Unlike sklearn's permissive target
 inference, nonstandard two-valued matrices (e.g. 0/2) are not binarized.
@@ -358,10 +365,7 @@ builds/reference-env/bin/python tests/multiclass/ovr_metadata_parity.py builds/o
   from `E`. When the first component is constant, sklearn may expose methods
   absent on the prototype (and fail on later nonconstant components); here
   those methods stay unavailable.
-- Not yet supported: sparse inputs.
-  Unsupported targets raise; other
-  cases fail to compile. The "Label not x is present in all training examples"
-  warning is not emitted.
+- Sparse inputs remain deferred. Unsupported targets raise or fail to compile.
 
 ## Validation
 
@@ -386,6 +390,12 @@ accumulation and normalization in both feature dtypes.
 The same runner checks verbose stream selection, completion counts, and the
 fitted results for quiet, serial, parallel, weighted multilabel, binary,
 one-class, incremental, and failed fits.
+
+For constant-target warnings with `BinaryAdapter(GaussianNB())`, build
+`tests/multiclass/test_ovr_target_warnings.mojo` and pass its executable to
+`ovr_metadata_parity.py` with `--target-warnings`. This compares warning
+categories, messages, class order, and predictions exactly and probabilities
+with the tolerance above.
 
 `tests/multiclass/test_parallel.mojo` checks joblib's `n_jobs` resolution, that parallel
 fits are bitwise identical to sequential ones across repeated runs, where the

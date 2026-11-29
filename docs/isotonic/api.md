@@ -303,14 +303,13 @@ regression, pass its fit alias to `fit_transform`, `fit_transform_table`, or
 dictionary. These methods return an NDArray, a native labeled table, or the
 selected output variant, respectively.
 
-For model selection, use `adapter.route_metadata(model, metadata)` to resolve
-a single named dictionary into an `IsotonicRoutedMetadata` record with owned
-optional `fit` and `score` weights. The dictionary values use the adapter's
-input dtype and container. Both methods can request the same key, or each
-can request its own alias. The resolver
-rejects unused keys and unset requests before fold evaluation. The existing
-CV and search methods check and slice the resolved vectors by row. Search
-uses the full resolved fit vector for refitting.
+For `cross_val_score`, pass the named weight dictionary as `metadata=`, the
+typed counterpart of scikit-learn's `params`. Its values use the adapter's
+input dtype and container. Fit and score can request the same key or their
+own aliases. The adapter rejects unused keys and unset requests before fold
+evaluation. The scoring path checks and slices the resolved vectors by row.
+Use default folds, a materialized fold list, or a splitter. Splitter inputs
+use the separate typed `groups` and `split_target` keywords.
 
 ```mojo
 _ = model.set_fit_request(sample_weight="training_weights")
@@ -318,36 +317,32 @@ _ = model.set_score_request(sample_weight="scoring_weights")
 var metadata = Dict[String, NDArray[DType.float64]]()
 metadata["training_weights"] = training_weights.copy()
 metadata["scoring_weights"] = scoring_weights.copy()
-var routed = adapter.route_metadata(model, metadata)
-var scores = cross_val_score[Adapter](
-    model, X, y, adapter, fit_metadata=routed.fit, score_metadata=routed.score,
-)
+var scores = cross_val_score[Adapter](model, X, y, adapter, metadata=metadata)
 ```
 
-Pass `routed.fit` and `routed.score` to `search.fit` after
-constructing the search with this model. This is an explicit adapter call in
-Mojo. The generic model-selection methods take typed `fit_metadata` and
-`score_metadata` arguments.
+For `cross_validate` and search, call `adapter.route_metadata(model, metadata)`.
+It returns an `IsotonicRoutedMetadata` record with owned optional `fit` and
+`score` weights. Pass them as `fit_metadata` and `score_metadata`. Search
+uses the full fit vector for refitting.
 
-An explicit `IsotonicScorer` can request its own weights. Pass the same scorer
-to the resolver and to model selection. The resolver uses the estimator's fit
-request and the scorer's score request. Without a scorer request, the explicit
-scorer consumes no metadata. Set `sample_weight=None` to reject a supplied
-standard weight key as unset, or use `True`, `False`, or an alias as with the
-estimator setter.
+An explicit `IsotonicScorer` can request its own weights. The resolver uses
+the estimator's fit request and the scorer's score request. Without a scorer
+request, the explicit scorer consumes no metadata. Set `sample_weight=None`
+to reject a supplied standard weight key as unset, or use `True`, `False`, or
+an alias as with the estimator setter.
 
 ```mojo
 var scorer = Adapter.Scorer("neg_mean_absolute_error")
 _ = scorer.set_score_request(sample_weight="scoring_weights")
-var routed = adapter.route_metadata(model, metadata, scoring=scorer)
 var scores = cross_val_score[Adapter](
-    model, X, y, adapter, scoring=scorer.copy(),
-    fit_metadata=routed.fit, score_metadata=routed.score,
+    model, X, y, adapter, scoring=scorer.copy(), metadata=metadata,
 )
 ```
 
-For grid search with one explicit scorer, pass `scoring=List[Adapter.Scorer]([scorer^])`
-to the constructor and the resolved weights to `fit`.
+For grid search with one explicit scorer, resolve weights with
+`adapter.route_metadata(model, metadata, scoring=scorer)` and pass
+`scoring=List[Adapter.Scorer]([scorer^])` to the constructor. Supply the
+resolved weights to `fit`.
 
 For `cross_val_predict`, pass the typed dictionary directly as
 `metadata`, the native counterpart of scikit-learn's `params`. The adapter
@@ -410,7 +405,7 @@ training domain.
 ## Scope and validation
 
 Python bindings, automatic heterogeneous dtype coercion, pandas output and
-automatic named metadata forwarding in generic model selection remain open.
+automatic named metadata forwarding in `cross_validate` and search remain open.
 For estimator fit and score, pass a weight vector in the same dtype and
 container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,

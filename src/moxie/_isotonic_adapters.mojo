@@ -10,6 +10,7 @@ from moxie.model_selection import (
     IndexSplit,
     KFold,
     RoutedPredictionAdapter,
+    RoutedScoringAdapter,
     SearchAdapter,
     SearchScorer,
     select_rows,
@@ -27,6 +28,11 @@ struct IsotonicRoutedMetadata[Weight: Copyable & Deinitable](Movable):
 
     var fit: Optional[Self.Weight]
     var score: Optional[Self.Weight]
+
+    def _into_arguments(deinit self) -> Tuple[Optional[Self.Weight], Optional[Self.Weight]]:
+        var fit = self.fit^
+        var score = self.score^
+        return (fit^, score^)
 
 
 struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
@@ -108,7 +114,7 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
 
 
 struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False](
-    SearchAdapter, RoutedPredictionAdapter
+    SearchAdapter, RoutedPredictionAdapter, RoutedScoringAdapter
 ):
     """Adapt isotonic data for cross-validation and typed parameter search."""
 
@@ -116,6 +122,7 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
     comptime Value = IsotonicSearchValue
     comptime PredictionDType = Self.dtype
     comptime FitMetadataValue = Self.Scorer.Target
+    comptime ScoringMetadataValue = Self.Scorer.Target
     comptime _Vector = Self.Scorer.Vector
     comptime _Dense = Self.Scorer.Dense
 
@@ -156,6 +163,16 @@ struct IsotonicCVAdapter[dtype: DType = DType.float64, list_inputs: Bool = False
         return self._route_metadata(
             estimator.get_metadata_routing().fit, scoring.get_metadata_routing(), metadata,
         )
+
+    def route_scoring_metadata(
+        self,
+        estimator: Self.Scorer.Estimator,
+        metadata: Dict[String, Self.ScoringMetadataValue],
+        scoring: Optional[Self.Scorer],
+    ) raises -> Tuple[Self.Scorer.Metadata, Self.Scorer.Metadata]:
+        if scoring:
+            return self.route_metadata(estimator, metadata, scoring=scoring.value())._into_arguments()
+        return self.route_metadata(estimator, metadata)._into_arguments()
 
     def _route_metadata(
         self,

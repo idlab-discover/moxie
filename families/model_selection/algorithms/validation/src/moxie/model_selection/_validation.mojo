@@ -41,6 +41,21 @@ trait DefaultCVAdapter(CVAdapter):
         ...
 
 
+trait RoutedScoringAdapter(DefaultCVAdapter):
+    """Resolve named metadata into whole-dataset fit and score arguments."""
+
+    comptime ScoringMetadataValue: Copyable & Deinitable
+
+    def route_scoring_metadata(
+        self,
+        estimator: Self.Scorer.Estimator,
+        metadata: Dict[String, Self.ScoringMetadataValue],
+        scoring: Optional[Self.Scorer],
+    ) raises -> Tuple[Self.Scorer.Metadata, Self.Scorer.Metadata]:
+        """Validate requests and return fit metadata followed by score metadata."""
+        ...
+
+
 comptime _TargetlessScorerFunction[E: BaseEstimator, X: Movable] = def(
     E, X,
 ) thin raises -> Float64
@@ -664,6 +679,37 @@ def cross_val_score[C: CrossValidator, //, A: DefaultCVAdapter](
     return cross_val_score[A](
         estimator, X, y, adapter, cv=cv, split_target=split_target^, groups=groups,
         scoring=scoring^, fit_metadata=A.Scorer.Metadata(), score_metadata=A.Scorer.Metadata(),
+        error_score=error_score,
+    )
+
+
+def cross_val_score[A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, metadata: Dict[String, A.ScoringMetadataValue],
+    var scoring: Optional[A.Scorer] = None,
+    cv: Optional[List[IndexSplit]] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> NDArray[DType.float64]:
+    """Route named fit and score metadata before evaluating folds."""
+    var routed = adapter.route_scoring_metadata(estimator, metadata, scoring)
+    return cross_val_score[A](
+        estimator, X, y, adapter, scoring=scoring^, cv=cv,
+        fit_metadata=routed[0], score_metadata=routed[1], error_score=error_score,
+    )
+
+
+def cross_val_score[C: CrossValidator, //, A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, metadata: Dict[String, A.ScoringMetadataValue],
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    var scoring: Optional[A.Scorer] = None,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> NDArray[DType.float64] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Route named fit and score metadata before generating splitter folds."""
+    var routed = adapter.route_scoring_metadata(estimator, metadata, scoring)
+    return cross_val_score[A](
+        estimator, X, y, adapter, cv=cv, split_target=split_target^, groups=groups,
+        scoring=scoring^, fit_metadata=routed[0], score_metadata=routed[1],
         error_score=error_score,
     )
 

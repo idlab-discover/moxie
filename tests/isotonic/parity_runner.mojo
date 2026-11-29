@@ -351,6 +351,22 @@ def run_cases[dtype: DType]() raises:
             compare(fitted.tolist(), vector[dtype](String(fields[3])), context + " fit_transform")
             compare(transformed.tolist(), vector[dtype](String(fields[4])), context + " transform")
             compare(predicted.tolist(), vector[dtype](String(fields[5])), context + " predict")
+        elif kind == "optional_fit_weights":
+            var x = vector[dtype](String(fields[1]))
+            var X = array(x, [len(x), 1])
+            var y = vector[dtype](String(fields[2]))
+            var target = array(y, [len(y)])
+            var weights: Optional[NDArray[dtype]] = None
+            if String(fields[3]) != "-":
+                var values = vector[dtype](String(fields[3]))
+                weights = array(values, [len(values)])
+            var model = IsotonicRegression[dtype]()
+            var expected = vector[dtype](String(fields[4]))
+            var fitted = model.fit_transform(X, target, sample_weight=weights)
+            assert_equal(fitted.shape.tolist(), [len(x)], context)
+            compare(fitted.tolist(), expected, context + " fit_transform")
+            var predicted = model.fit(X, target, sample_weight=weights).predict(X)
+            compare(predicted.tolist(), expected, context + " fit")
         elif kind == "labeled_output":
             var x = vector[dtype](String(fields[1]))
             var y = vector[dtype](String(fields[2]))

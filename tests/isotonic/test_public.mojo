@@ -1,5 +1,5 @@
 """Public exports and fluent contracts, also compiled outside the repository."""
-from numojo import NDArrayStrides, Shape, array, zeros
+from numojo import NDArray, NDArrayStrides, Shape, array, zeros
 from std.math import isnan
 from std.testing import assert_equal, assert_false, assert_true, assert_raises
 from moxie.base import RegressorMixin, WeightedSupervisedEstimator, clone, get_tags
@@ -75,7 +75,15 @@ def exercise_views[dtype: DType]() raises:
     assert_equal(model.fit_transform(X, y).tolist(), expected)
     var index_values: List[Scalar[dtype]] = [2, 1, 0]
     var target = array(index_values, [3])
-    _ = model.fit(X, target)
+    var optional_weights: Optional[NDArray[dtype]] = weights.view()
+    _ = model.fit(X, target, sample_weight=optional_weights)
+    assert_equal(model.predict(X).tolist(), index_values)
+    assert_equal(model.fit_transform(X, target, sample_weight=optional_weights).tolist(), index_values)
+    assert_equal(model.fit(X, target, sample_weight=None).predict(X).tolist(), index_values)
+    assert_equal(model.fit_transform(X, target, sample_weight=None).tolist(), index_values)
+    var invalid_weights: Optional[NDArray[dtype]] = zeros[dtype](Shape(2))
+    with assert_raises(contains="inconsistent number of sample weights"):
+        _ = model.fit_transform(X, target, sample_weight=invalid_weights)
     assert_equal(model.score(X, target, sample_weight=weights), 1.0)
     var score_target = backing.view_with_layout(Shape(3, 1), NDArrayStrides(-2, 1), 5)
     assert_equal(model.score(X, score_target), 1.0)

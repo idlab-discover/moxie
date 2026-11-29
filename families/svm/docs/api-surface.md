@@ -100,10 +100,11 @@ with their native `List` targets and returns predictions in the same label type.
 Direct `fit(X, y)` and `score(X, y, sample_weight=...)` on `SVC`, `NuSVC`,
 and `LinearSVC` accept a rank-one numeric or Boolean `NDArray` target with
 one element per row of Float32 or Float64 `X`. The default Float64 label type
-converts numeric array elements to Float64. To preserve integer labels beyond the
-exact range of Float64, use a typed estimator such as `SVC[Int64]()` with
-an `NDArray[DType.int64]` target. Signed and unsigned integer labels and
-Float32 labels accept arrays of their matching dtype. Native `Int` labels
+converts numeric array elements to Float64 and raises `ValueError` if an
+integer would change value during conversion. To preserve such labels, use
+a typed estimator such as `SVC[Int64]()` with an `NDArray[DType.int64]`
+target. Signed integers, unsigned integers, and Float32 labels accept arrays
+of their matching dtype. Native `Int` labels
 accept Int64 arrays. Use `NuSVC[Bool]()` with an `NDArray[DType.bool]`
 target to retain Boolean classes and predictions.
 Array targets are read in logical order, including strided views.

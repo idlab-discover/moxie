@@ -14,16 +14,21 @@ def linear_kernel(X, Y):
     return X.astype(np.float64) @ Y.astype(np.float64).T
 
 
-def check_labels(output, name, model, features, y, truth, weights):
+def check_labels(output, name, model, features, y, truth, weights, *, native_float=False):
     model.fit(features, y, sample_weight=weights)
     actual_name, low, high, score = next(output).split()
     assert actual_name == name
-    decode = {"False": False, "True": True}.__getitem__ if y.dtype == np.bool_ else int
+
+    def decode(value):
+        if y.dtype == np.bool_:
+            return {"False": False, "True": True}[value]
+        return int(float(value)) if native_float else int(value)
+
     assert model.classes_.dtype == y.dtype
-    np.testing.assert_array_equal([decode(low), decode(high)], model.classes_)
+    assert [decode(low), decode(high)] == model.classes_.tolist()
     prediction = model.predict(features)
     assert prediction.dtype == y.dtype
-    np.testing.assert_array_equal([decode(next(output)) for _ in y], prediction)
+    assert [decode(next(output)) for _ in y] == prediction.tolist()
     # Only Float64 division of integer weight sums can round.
     np.testing.assert_allclose(
         float(score), model.score(features, truth, sample_weight=weights),
@@ -69,6 +74,17 @@ def main():
     for name, model, features in cases:
         check_labels(output, name, model, features, y, truth, weights)
 
+    signed_exact = np.array([-(2**63)] * 4 + [2**53 + 2] * 4, dtype=np.int64)
+    unsigned_exact = np.array([0] * 4 + [2**64 - 2048] * 4, dtype=np.uint64)
+    check_labels(
+        output, "svc-exact-int64", SVC(kernel="linear"), X64,
+        signed_exact, signed_exact, None, native_float=True,
+    )
+    check_labels(
+        output, "nu-svc-exact-uint64", NuSVC(kernel="linear", nu=0.25), frame,
+        unsigned_exact, unsigned_exact, None, native_float=True,
+    )
+
     discrete_cases = (
         (
             "svc-uint64", SVC(kernel="linear", tol=1e-9),
@@ -90,7 +106,7 @@ def main():
         check_labels(output, name, model, features, y, truth, weights)
 
     assert next(output, None) is None
-    print("PASS typed classes, predictions and weighted scores, including restored classifiers")
+    print("PASS exact integer conversion, typed and restored classes, predictions and scores")
 
 
 if __name__ == "__main__":

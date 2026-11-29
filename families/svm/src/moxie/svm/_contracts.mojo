@@ -75,6 +75,17 @@ def _classifier_array_labels[Label: Copyable & Deinitable, dtype: DType](
             var label = value.cast[DType.float64]()
             if not isfinite(label):
                 raise Error("ValueError: vector must be finite")
+            comptime if dtype == DType.int64 or dtype == DType.uint64:
+                # Maximal integer values can round past the range of the cast back.
+                comptime upper = (
+                    Float64(9223372036854775808.0) if dtype == DType.int64
+                    else Float64(18446744073709551616.0)
+                )
+                if label >= upper or label.cast[dtype]() != value:
+                    raise Error(
+                        "ValueError: integer target is not exactly representable as Float64. "
+                        "Use a classifier label type matching the target dtype."
+                    )
             labels.append(rebind[Label](label).copy())
         elif Label == Int:
             labels.append(rebind[Label](Int(value)).copy())

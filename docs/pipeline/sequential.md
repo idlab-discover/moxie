@@ -399,6 +399,10 @@ that fits and then transforms. The supervised target is required. For an
 NDArray target, pass an `Optional` containing the array, as with the other
 `fit_transform` overloads.
 
+When a supervised `Pipeline` is itself a transforming prefix, pass its fit
+weight and training copy aliases to the outer call. Both pipelines use the
+same target type, and their requesting steps use compatible weight types.
+
 For example, a pipeline with a fitted frozen PLS prefix whose transform
 request is aliased as `"projection_copy"` can use
 `pipe.fit(X, y, metadata={"projection_copy": False})`.

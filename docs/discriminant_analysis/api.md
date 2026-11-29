@@ -333,6 +333,14 @@ var table = pipe.fit_transform_table(
 The same arguments work with `fit_transform_output` for either native output
 container. The pipeline validates both dictionaries before fitting.
 
+A supervised pipeline ending in LDA can itself be a transformation prefix.
+For example, build `Pipeline(Pipeline(scaler, first_lda), last_lda)` and pass
+the scaler's weight alias in `metadata` on the outer `fit`,
+`fit_transform`, `fit_transform_table`, or `fit_transform_output` call.
+The inner pipeline projects the training rows with the same labels before
+the outer LDA fits. If the inner pipeline also requests copy flags for its
+training transforms, pass them in the outer call's `copy_metadata`.
+
 ## Native model persistence
 
 Use the experimental [Moxie archive format](../serialization.md) to save fitted

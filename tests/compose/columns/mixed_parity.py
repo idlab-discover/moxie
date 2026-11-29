@@ -246,7 +246,8 @@ def check_column_terminal_output():
         # through the fit-then-transform path used for intermediate steps.
         columns = compose.ColumnTransformer([
             ("num", pipeline.make_pipeline(impute.SimpleImputer(strategy="median"),
-                                           data.StandardScaler(), probe, "passthrough"),
+                                           data.StandardScaler().set_fit_request(sample_weight="branch_weight"),
+                                           probe, "passthrough"),
              compose.make_column_selector(dtype_include="number")),
             ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
              compose.make_column_selector(dtype_include="category")),
@@ -256,6 +257,11 @@ def check_column_terminal_output():
         io.pinned_code(wrapped.fit_transform, PIPELINE)
         io.pinned_code(columns.transform, COMPOSE)
         io.pinned_code(columns.fit_transform, COMPOSE)
+        weights = np.arange(1.0, 6.0)
+        with np.testing.assert_raises(TypeError):
+            wrapped.fit_transform(train, unknown_weight=weights, branch_copy=True)
+        with np.testing.assert_raises(TypeError):
+            wrapped.fit_transform(train, branch_weight=weights, unknown_copy=False)
         wrapped.fit(train)
         with np.testing.assert_raises(TypeError):
             wrapped.transform(test, branch_copy=True, unknown=False)
@@ -289,6 +295,19 @@ def check_column_terminal_output():
         with np.testing.assert_raises(TypeError):
             wrapped.fit_transform(train, branch_copy=True, unknown=False)
         after_invalid_training = wrapped.transform(test)
+        weighted_table = wrapped.fit_transform(train, branch_weight=weights)
+        weighted_table_true = wrapped.fit_transform(train, branch_weight=weights, branch_copy=True)
+        weighted_configured_false = wrapped.fit_transform(train, branch_weight=weights, branch_copy=False)
+        for value in (weighted_table, weighted_table_true, weighted_configured_false):
+            assert isinstance(value, pd.DataFrame)
+            assert value.columns.tolist() == names
+            assert value.index.equals(train.index)
+        assert weighted_table_true.iloc[0, 1] == 10.0
+        assert weighted_configured_false.iloc[0, 1] == -10.0
+        after_weighted_fit = wrapped.transform(test)
+        weighted_default = wrapped.set_output(transform="default").fit_transform(train, branch_weight=weights)
+        assert isinstance(weighted_default, np.ndarray)
+        assert not np.allclose(weighted_default[:, 0], train_default_false[:, 0])
 
     case = "column_terminal_output"
     output = io.run(ROOT, BUILD / case, capture=True).stdout
@@ -303,6 +322,11 @@ def check_column_terminal_output():
         "train_explicit_true": train_labeled_true.to_numpy(),
         "train_configured_false": train_labeled_false.to_numpy(),
         "after_invalid_training": after_invalid_training.to_numpy(),
+        "weighted_table": weighted_table.to_numpy(),
+        "weighted_table_true": weighted_table_true.to_numpy(),
+        "weighted_configured_false": weighted_configured_false.to_numpy(),
+        "after_weighted_fit": after_weighted_fit.to_numpy(),
+        "weighted_default": weighted_default,
     }
     assert actual.keys() == expected.keys()
     errors = []

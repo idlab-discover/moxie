@@ -105,9 +105,11 @@ decision trees do. When the base supports score-weight routing, the adapter
 widens the supplied Float32 weights in logical order for a Float64 scorer.
 The adapter borrows plain list targets directly. It wraps known labels in
 `Optional` for tagged targets and unwraps returned classes, rejecting missing
-labels. It materializes dense Int64 vectors for array targets and rank-one
+labels. It materializes dense vectors in the base's target dtype and rank-one
 `StringTarget` values for classifiers that use the shared string storage.
-It infers `Int` or `String` from supported target types. For other list
+It infers `Int` or `String` from supported target types and `Bool` from
+`NDArray[DType.bool]`. The Boolean array path converts directly between
+Boolean scalars and `Bool` lists. For other list
 element types, specify the label type explicitly.
 `NumericClassifierAdapter` selects `Int` explicitly.
 `adapt_floating_classifier` derives `Float32` or `Float64` from the base's

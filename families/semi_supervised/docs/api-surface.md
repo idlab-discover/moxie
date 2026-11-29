@@ -505,6 +505,18 @@ Self-training needs feature rows for its labeled subsets. The generic adapter
 raises at fit when the base declares precomputed pairwise input, including
 KNN with `metric="precomputed"`.
 
+`ClassifierAdapter(GaussianNB[NumericDomain[DType.bool]]())` infers `Bool`
+from the base's target array and uses the base's ordered classes. Fit the
+wrapper or its pipeline with `List[Optional[Bool]]`, using `None` for
+unlabeled rows. `False` and `True` are both ordinary class labels.
+Prediction returns `List[Bool]` and
+`get_classes()` returns present entries in a `List[Optional[Bool]]`.
+The scoped parity runner (`python tools/parity.py --boolean-labels` from
+the family directory) compares this pipeline with pinned scikit-learn using
+`0` and `1` for the oracle's classes and `-1` for its unlabeled rows. Boolean
+classes, predictions and iteration state match exactly after decoding.
+Probability assertions allow 2e-9 absolute error for GaussianNB rounding.
+
 A native `DecisionTreeClassifier` also returns a list of probability matrices
 and a list of fitted class vectors. Use the same single-output class reader
 pattern with the tree's target type. For its default Float64 labels or for

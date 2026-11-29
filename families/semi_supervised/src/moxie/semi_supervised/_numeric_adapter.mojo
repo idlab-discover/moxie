@@ -54,8 +54,8 @@ comptime _ProbabilityReader[E: SupervisedEstimator, dtype: DType] = (
 struct ClassifierAdapter[
     E: SupervisedEstimator & Copyable & Deinitable,
     L: Copyable & Equatable & Deinitable = (
-        String if E.Target == List[Optional[String]] else (
-            String if E.Target == List[String] or E.Target == StringTarget else Int
+        String if E.Target == List[Optional[String]] or E.Target == List[String] or E.Target == StringTarget else (
+            Bool if E.Target == NDArray[DType.bool] else Int
         )
     ),
     probability_dtype: DType = DType.float64,
@@ -108,15 +108,17 @@ struct ClassifierAdapter[
         )
     )
     comptime _LabelDType = (
-        Self._declared_label_dtype if Self._typed_integral_labels else (
-            DType.float32 if Self.Label == Float32 else (
-                DType.float64 if Self.Label == Float64 else DType.int64
+        DType.bool if Self.Label == Bool else (
+            Self._declared_label_dtype if Self._typed_integral_labels else (
+                DType.float32 if Self.Label == Float32 else (
+                    DType.float64 if Self.Label == Float64 else DType.int64
+                )
             )
         )
     )
     comptime _ArrayTarget = NDArray[Self._LabelDType]
     comptime _ArrayLabel = (
-        Self.Label == Int or Self.Label == Float32 or Self.Label == Float64
+        Self.Label == Int or Self.Label == Bool or Self.Label == Float32 or Self.Label == Float64
         or Self._typed_integral_labels
     )
     comptime _ConvertedTarget = (
@@ -161,7 +163,7 @@ struct ClassifierAdapter[
             or Self.E.Target == List[Optional[Self.Label]]
             or (Self._ArrayLabel and Self.E.Target == Self._ArrayTarget)
             or (Self.Label == String and Self.E.Target == StringTarget)
-        ), "expected a label list, a tagged label list, a supported numeric label array, or a StringTarget"
+        ), "expected a label list, a tagged label list, a supported label array, or a StringTarget"
         comptime if conforms_to(Self.E, SupervisedScorer):
             comptime assert (
                 Self._NativeWeight == Self._Weight
@@ -197,7 +199,11 @@ struct ClassifierAdapter[
         else:
             var values = Self._ArrayTarget(Shape(len(y)))
             for i in range(len(y)):
-                values.unsafe_set(i, rebind[Scalar[Self._LabelDType]](y[i]))
+                comptime if Self.Label == Bool:
+                    var label = Scalar[DType.bool](rebind[Bool](y[i]))
+                    values.unsafe_set(i, rebind_var[Scalar[Self._LabelDType]](label))
+                else:
+                    values.unsafe_set(i, rebind[Scalar[Self._LabelDType]](y[i]))
             return rebind_var[Self._ConvertedTarget](values^)
 
     def fit(mut self, X: Self.Input, y: List[Self.Label]) raises:
@@ -216,7 +222,7 @@ struct ClassifierAdapter[
             or T == List[Optional[Self.Label]]
             or (Self._ArrayLabel and T == Self._ArrayTarget)
             or (Self.Label == String and T == StringTarget)
-        ), "expected a label list, a tagged label list, a supported numeric label array, or a StringTarget"
+        ), "expected a label list, a tagged label list, a supported label array, or a StringTarget"
         comptime if T == List[Self.Label]:
             return rebind_var[List[Self.Label]](values^)
         elif T == List[Optional[Self.Label]]:
@@ -242,7 +248,10 @@ struct ClassifierAdapter[
             var labels = List[Self.Label](capacity=array.size)
             for i in range(array.size):
                 var label = array[Item(i)]
-                labels.append(rebind_var[Self.Label](label))
+                comptime if Self.Label == Bool:
+                    labels.append(rebind_var[Self.Label](Bool(rebind[Scalar[DType.bool]](label))))
+                else:
+                    labels.append(rebind_var[Self.Label](label))
             return labels^
 
     def classes(self) raises -> List[Self.Label]:

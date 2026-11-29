@@ -3,10 +3,12 @@
 import numojo as nm
 from moxie._classifier_targets import NumericListTarget
 from moxie.base import (
+    ClassifierClasses,
     ClassifierMixin,
     DecisionFunction,
     IncrementalClassifier,
     LogProbabilityPredictor,
+    NumericClassifierClasses,
     ProbabilityPredictor,
     WeightedIncrementalClassifier,
     WeightedSupervisedEstimator,
@@ -24,6 +26,8 @@ from moxie.metadata_routing import (
 
 struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     ClassifierMixin,
+    ClassifierClasses where conforms_to(E, ClassifierClasses),
+    NumericClassifierClasses where conforms_to(E, ClassifierClasses),
     Copyable,
     Movable,
     PairwiseInput,
@@ -48,6 +52,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime Target = nm.NDArray[DType.int64]
     comptime Prediction = Self.Target
     comptime Classes = Self.Target
+    comptime ClassLabelDType = DType.int64
     comptime SampleWeight = Self.E.SampleWeight
     comptime PartialFitWeight where conforms_to(Self.E, WeightedIncrementalClassifier) = Self.E.PartialFitWeight
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
@@ -181,18 +186,27 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         var labels = rebind_var[List[Self._label]](self.estimator.predict(X))
-        var result = Self.Prediction(nm.Shape(len(labels)))
+        return Self._binary_codes(labels)
+
+    def get_classes(self) raises -> Self.Target where conforms_to(Self.E, ClassifierClasses):
+        """Return owned binary codes in the component's fitted class order."""
+        var labels = rebind_var[List[Self._label]](self.estimator.get_classes())
+        return Self._binary_codes(labels)
+
+    @staticmethod
+    def _binary_codes(labels: List[Self._label]) raises -> Self.Target:
+        var result = Self.Target(nm.Shape(len(labels)))
         for i in range(len(labels)):
             var code: Float64
             comptime if Self._uses_dummy_labels:
                 ref label = rebind[DummyLabel](labels[i])
                 if label.kind != 0:
-                    raise Error("ValueError: component predicted a non-integer label")
+                    raise Error("ValueError: component returned a non-integer label")
                 code = Float64(label.integer)
             else:
                 code = Self._domain.as_float64(rebind[Self._domain.Label](labels[i]))
             if code != -1 and code != 0 and code != 1:
-                raise Error("ValueError: component predicted a value outside the binary codes")
+                raise Error("ValueError: component returned a value outside the binary codes")
             result[nm.Item(i)] = code.cast[DType.int64]()
         return result^
 

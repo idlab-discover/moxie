@@ -5,6 +5,7 @@ from moxie.base import (
     DecisionFunction,
     IncrementalClassifier,
     LogProbabilityPredictor,
+    NumericClassifierClasses,
     ProbabilityPredictor,
     WeightedIncrementalClassifier,
     clone,
@@ -16,6 +17,19 @@ from moxie.multiclass import BinaryAdapter, OneVsRestClassifier
 from moxie.naive_bayes import GaussianNB
 from moxie.svm import LinearSVC
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
+
+
+def check_class_codes[E: NumericClassifierClasses](
+    model: E, first: Int64,
+) raises:
+    comptime assert E.ClassLabelDType == DType.int64
+    comptime assert E.Target == nm.NDArray[DType.int64]
+    var codes = rebind_var[nm.NDArray[DType.int64]](model.get_classes())
+    assert_equal(codes.shape, nm.Shape(2))
+    assert_equal(codes.item(0), first)
+    assert_equal(codes.item(1), 1)
+    codes[nm.Item(0)] = 7
+    assert_equal(rebind_var[nm.NDArray[DType.int64]](model.get_classes()).item(0), first)
 
 
 def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
@@ -39,8 +53,11 @@ def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
     var model = BinaryAdapter(LinearSVC[Label](dual=False, random_state=42))
     with assert_raises(contains="NotFittedError"):
         _ = model.predict(X)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.get_classes()
 
     var prediction = model.fit(X, y).predict(X)
+    check_class_codes(model, 0)
     assert_equal(prediction.ndim, 1)
     assert_equal(prediction.size, y.size)
     for i in range(y.size):
@@ -71,6 +88,8 @@ def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
     y[nm.Item(0)] = -1
     y[nm.Item(1)] = -1
     assert_equal(model.fit(X, y).predict(X)[nm.Item(0)], -1)
+    check_class_codes(model, -1)
+    check_class_codes(fitted_copy, 0)
     assert_equal(fitted_copy.predict(X)[nm.Item(0)], 0)
 
     var matrix_target = nm.zeros[DType.int64](nm.Shape(4, 1))
@@ -219,8 +238,8 @@ def check_gaussian_nb() raises:
     y[nm.Item(2)] = 1
     y[nm.Item(3)] = 1
     var storage = nm.full[DType.int64](nm.Shape(3), 99)
-    storage[nm.Item(0)] = 1
-    storage[nm.Item(2)] = -1
+    storage[nm.Item(0)] = -1
+    storage[nm.Item(2)] = 1
     var classes = storage.view_with_layout(nm.Shape(2), nm.NDArrayStrides(-2), 2)
 
     var model = BinaryAdapter(GaussianNB())
@@ -236,6 +255,7 @@ def check_gaussian_nb() raises:
     var positive_rows: List[Int] = [2, 3]
     var negative_rows: List[Int] = [0, 1]
     _ = model.partial_fit(X[positive_rows], y[positive_rows], classes^)
+    check_class_codes(model, -1)
     assert_equal(model.estimator.classes_[0], -1)
     assert_equal(model.estimator.classes_[1], 1)
     var fitted_copy = model.copy()
@@ -255,8 +275,10 @@ def check_gaussian_nb() raises:
     y[nm.Item(1)] = 0
     with assert_raises(contains="previously unseen label"):
         _ = model.partial_fit(X, y)
+    check_class_codes(model, -1)
     assert_equal(model.estimator.class_count_.item(0), 2.0)
     assert_equal(model.fit(X, y).predict(X).item(0), 0)
+    check_class_codes(model, 0)
     assert_equal(model.estimator.class_count_.item(1), 2.0)
 
     _ = model.estimator.set_partial_fit_request(sample_weight=String("batch_weight"))

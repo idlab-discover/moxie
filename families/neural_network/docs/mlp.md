@@ -108,8 +108,9 @@ keeps the loss history and stopping state, and continues `t_()`.
 `n_iter_()` reports iterations from the current call. Integer seeds are
 reapplied per call, and an explicit RNG skips initialization draws on warm
 fits. A warm L-BFGS refit from L-BFGS state starts from the retained
-Float64 parameters and evaluates in Float64. Float32 training arrays are
-converted once for that solve.
+Float64 parameters. Float32 features, targets and weights are converted once
+for Float64 evaluation. The data loss uses the Float64 weight sum, and
+gradient and L2 normalization use the original Float32 weight sum.
 When switching from L-BFGS to SGD or Adam, coefficients convert to the feature
 dtype. Moxie initializes stochastic history if this is the first stochastic
 fit, where pinned scikit-learn requires history from a prior stochastic fit.

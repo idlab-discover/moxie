@@ -21,6 +21,7 @@
             "FittedState": "moxie.utils.validation",
             "check_is_fitted": "moxie.utils.validation"
           },
+          "moxie.metrics": {},
           "moxie.linear_model": {
             "LinearClassifier": "moxie.linear_model._base",
             "LinearRegressor": "moxie.linear_model._base",
@@ -144,6 +145,15 @@
         },
         "moxie.linear_model._logistic_cv": {
           "file": "src/moxie/linear_model/_logistic_cv.mojo"
+        },
+        "moxie.metrics._classification": {
+          "file": "src/moxie/metrics/_classification.mojo"
+        },
+        "moxie.metrics._confusion": {
+          "file": "src/moxie/metrics/_confusion.mojo"
+        },
+        "moxie.metrics._log_loss": {
+          "file": "src/moxie/metrics/_log_loss.mojo"
         },
         "moxie.linear_model._ridge_labels": {
           "file": "src/moxie/linear_model/_ridge_labels.mojo"

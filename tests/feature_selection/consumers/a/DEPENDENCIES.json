@@ -226,6 +226,7 @@
             "LogisticRegressionCVImportance": "moxie.feature_selection._logistic_cv_importance",
             "LogisticRegressionImportance": "moxie.feature_selection._logistic_importance"
           },
+          "moxie.metrics": {},
           "moxie.linear_model": {
             "LinearRegression": "moxie.linear_model._least_squares",
             "LinearRegressionParams": "moxie.linear_model._least_squares",
@@ -392,6 +393,15 @@
         },
         "moxie.linear_model._logistic_cv": {
           "file": "src/moxie/linear_model/_logistic_cv.mojo"
+        },
+        "moxie.metrics._classification": {
+          "file": "src/moxie/metrics/_classification.mojo"
+        },
+        "moxie.metrics._confusion": {
+          "file": "src/moxie/metrics/_confusion.mojo"
+        },
+        "moxie.metrics._log_loss": {
+          "file": "src/moxie/metrics/_log_loss.mojo"
         },
         "moxie.linear_model._logistic": {
           "file": "src/moxie/linear_model/_logistic.mojo"

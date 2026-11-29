@@ -8,7 +8,7 @@ from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 
 
-def check[dtype: DType](solver: String) raises:
+def check[dtype: DType](solver: String, var scoring: Optional[String] = None) raises:
     var X = zeros[dtype](Shape(18, 2))
     var y = zeros[DType.int64](Shape(18))
     for i in range(18):
@@ -19,11 +19,17 @@ def check[dtype: DType](solver: String) raises:
         StandardScaler[dtype](),
         LogisticRegressionCV[dtype](
             Cs=[0.04, 0.6, 2.0], cv=3, tol=1e-9, solver=solver.copy(), random_state=937,
+            scoring=scoring^,
         ),
     )
     var probabilities = pipeline.fit(X, y).predict_proba(X)
     assert_equal(probabilities.shape, Shape(18, 2))
     assert_equal(pipeline.decision_function(X).shape, Shape(18))
+    if pipeline.estimator.get_params().scoring:
+        var score = pipeline.score(X, y)
+        assert_equal(score, pipeline.estimator.score(pipeline.transformer.transform(X), y))
+        assert_false(score >= 0)
+        return
     var liblinear = solver == "liblinear"
     assert_almost_equal(pipeline.score(X, y), (13.0 if liblinear else 12.0) / 18, atol=1e-12)
     assert_equal(pipeline.estimator.C_, Float64(Scalar[dtype](0.04)))
@@ -44,4 +50,6 @@ def main() raises:
     for solver in ["lbfgs", "newton-cg", "newton-cholesky", "newton-cd", "newton-cd-gram", "liblinear", "sag", "saga"]:
         check[DType.float32](solver)
         check[DType.float64](solver)
+    check[DType.float32]("lbfgs", scoring="neg_log_loss")
+    check[DType.float64]("lbfgs", scoring="neg_log_loss")
     print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

@@ -205,7 +205,7 @@ def compare_weighted_lbfgs_warm_start(reference, actual):
     print("PASS mixed-precision weighted L-BFGS warm start against pinned sklearn")
 
 
-def compare_lbfgs_log_probabilities(reference, actual):
+def compare_float32_probabilities(reference, actual):
     X = np.zeros((6, 1), dtype=np.float32)
     query = np.array([-4000, -420, 0, 60, 420, 4000], dtype=np.float32)[:, None]
     rows = np.arange(len(X))
@@ -215,21 +215,40 @@ def compare_lbfgs_log_probabilities(reference, actual):
         shape = int(next(actual)), int(next(actual))
         return np.fromiter((float(next(actual)) for _ in range(np.prod(shape))), float).reshape(shape)
 
-    for y in (rows % 2, indicators(rows), rows % 3):
-        model = reference.MLPClassifier(
-            hidden_layer_sizes=(), solver="lbfgs", alpha=0, max_iter=1,
-            random_state=42, tol=1,
-        ).fit(X, y)
-        assert int(next(actual)) == model.n_iter_ == 0
-        probabilities = model.predict_proba(query).astype(np.float32)
-        with np.errstate(divide="ignore"):
-            logs = model.predict_log_proba(query)
-        assert np.any((probabilities == 0) & np.isfinite(logs))
-        assert np.any(np.isneginf(logs))
-        np.testing.assert_allclose(read_matrix(), probabilities, rtol=1e-7, atol=0)
-        np.testing.assert_allclose(read_matrix(), logs.astype(np.float32), rtol=1e-7, atol=0)
-        np.testing.assert_allclose(read_matrix(), logs, rtol=2e-12, atol=0)
-    print("PASS Float32 L-BFGS binary, multilabel and multiclass log probabilities against pinned sklearn")
+    for solver in ("lbfgs", "sgd", "adam"):
+        for y in (rows % 2, indicators(rows), rows % 3):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", reference.ConvergenceWarning)
+                model = reference.MLPClassifier(
+                    hidden_layer_sizes=(), solver=solver, alpha=0, max_iter=1,
+                    random_state=42, tol=1, learning_rate_init=1e-30,
+                ).fit(X, y)
+            assert int(next(actual)) == model.n_iter_
+            probabilities = model.predict_proba(query)
+            assert probabilities.dtype == (np.float64 if solver == "lbfgs" else np.float32)
+            with np.errstate(divide="ignore"):
+                logs = model.predict_log_proba(query)
+            if solver == "lbfgs":
+                assert np.any((probabilities.astype(np.float32) == 0) & np.isfinite(logs))
+            assert np.any(np.isneginf(logs))
+            # Float32 NumPy dispatch and scalar libm can round differently.
+            log_rtol = 5e-7 if solver != "lbfgs" else 2e-12
+            label = f"{solver}, shape {y.shape}, {probabilities.shape[1]} probability columns"
+            native_prob, double_prob = read_matrix(), read_matrix()
+            native_log, double_log = read_matrix(), read_matrix()
+            np.testing.assert_allclose(
+                native_prob, probabilities.astype(np.float32), rtol=1e-7, atol=0, err_msg=label,
+            )
+            np.testing.assert_allclose(
+                native_log, logs.astype(np.float32), rtol=max(1e-7, log_rtol), atol=0, err_msg=label,
+            )
+            if solver == "lbfgs":
+                np.testing.assert_allclose(double_prob, probabilities, rtol=2e-12, atol=0, err_msg=label)
+                np.testing.assert_allclose(double_log, logs, rtol=log_rtol, atol=0, err_msg=label)
+            else:
+                np.testing.assert_array_equal(double_prob, native_prob, err_msg=label)
+                np.testing.assert_array_equal(double_log, native_log, err_msg=label)
+    print("PASS Float32 binary, multilabel and multiclass probabilities and logs with all three solvers against pinned sklearn")
 
 
 def main():
@@ -258,7 +277,7 @@ def main():
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
     compare_poisson_overflow(reference, actual)
     compare_weighted_lbfgs_warm_start(reference, actual)
-    compare_lbfgs_log_probabilities(reference, actual)
+    compare_float32_probabilities(reference, actual)
     assert next(actual, None) is None
 
 

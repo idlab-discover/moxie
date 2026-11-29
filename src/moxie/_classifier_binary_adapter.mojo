@@ -8,6 +8,7 @@ from moxie.base import (
     IncrementalClassifier,
     LogProbabilityPredictor,
     ProbabilityPredictor,
+    WeightedIncrementalClassifier,
     WeightedSupervisedEstimator,
     clone,
 )
@@ -16,6 +17,8 @@ from moxie.dummy import Label as DummyLabel
 from moxie.metadata_routing import (
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
+    PartialFitMetadataRequestProvider,
+    SampleWeightRequest,
 )
 
 
@@ -27,6 +30,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
     FitScoreMetadataRequestProvider where conforms_to(E, FitScoreMetadataRequestProvider),
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
+    WeightedIncrementalClassifier where conforms_to(E, WeightedIncrementalClassifier),
+    PartialFitMetadataRequestProvider where conforms_to(E, PartialFitMetadataRequestProvider),
     DecisionFunction where conforms_to(E, DecisionFunction),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
@@ -44,6 +49,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime Prediction = Self.Target
     comptime Classes = Self.Target
     comptime SampleWeight = Self.E.SampleWeight
+    comptime PartialFitWeight where conforms_to(Self.E, WeightedIncrementalClassifier) = Self.E.PartialFitWeight
     comptime Decision where conforms_to(Self.E, DecisionFunction) = Self.E.Decision
     comptime Probabilities where conforms_to(Self.E, ProbabilityPredictor) = Self.E.Probabilities
 
@@ -124,6 +130,22 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     ):
         return self.estimator.get_metadata_routing()
 
+    def get_partial_fit_request(self) -> SampleWeightRequest where conforms_to(
+        Self.E, PartialFitMetadataRequestProvider
+    ):
+        return self.estimator.get_partial_fit_request()
+
+    @staticmethod
+    def _native_classes(classes: Optional[Self.Classes]) raises -> Optional[List[Self._label]] where conforms_to(
+        Self.E, IncrementalClassifier
+    ):
+        comptime assert Self.E.Classes == Self.E.Target, (
+            "BinaryAdapter requires incremental class declarations to use the native target type"
+        )
+        if classes:
+            return Self._native_target(classes.value())
+        return None
+
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
         ref[x_origin] X: Self.Input,
@@ -131,16 +153,29 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         classes: Optional[Self.Classes] = None,
     ) raises -> ref[self] Self where conforms_to(Self.E, IncrementalClassifier):
         """Convert batch labels and the optional class declaration to native lists."""
-        comptime assert Self.E.Classes == Self.E.Target, (
-            "BinaryAdapter requires incremental class declarations to use the native target type"
-        )
         var labels = Self._native_target(y)
-        var native_classes: Optional[List[Self._label]] = None
-        if classes:
-            native_classes = Self._native_target(classes.value())
+        var native_classes = Self._native_classes(classes)
         _ = self.estimator.partial_fit(
-            X, rebind[Self.E.Target](labels),
-            rebind[Optional[Self.E.Classes]](native_classes),
+            X, rebind[Self.E.Target](labels), rebind[Optional[Self.E.Classes]](native_classes),
+        )
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *,
+        ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalClassifier):
+        """Convert binary labels and forward the component's native weights."""
+        var labels = Self._native_target(y)
+        var native_classes = Self._native_classes(classes)
+        _ = self.estimator.partial_fit(
+            X, rebind[Self.E.Target](labels), rebind[Optional[Self.E.Classes]](native_classes),
+            sample_weight=sample_weight,
         )
         return self
 

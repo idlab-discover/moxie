@@ -6,10 +6,12 @@ from moxie.base import (
     IncrementalClassifier,
     LogProbabilityPredictor,
     ProbabilityPredictor,
+    WeightedIncrementalClassifier,
     clone,
 )
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from moxie.dummy import DummyClassifier
+from moxie.metadata_routing import PartialFitMetadataRequestProvider
 from moxie.multiclass import BinaryAdapter, OneVsRestClassifier
 from moxie.naive_bayes import GaussianNB
 from moxie.svm import LinearSVC
@@ -21,6 +23,8 @@ def check_labels[Label: Copyable & Comparable & Deinitable]() raises:
     comptime assert conforms_to(Adapter, DecisionFunction)
     comptime assert not conforms_to(Adapter, ProbabilityPredictor)
     comptime assert not conforms_to(Adapter, IncrementalClassifier)
+    comptime assert not conforms_to(Adapter, WeightedIncrementalClassifier)
+    comptime assert not conforms_to(Adapter, PartialFitMetadataRequestProvider)
 
     var X = nm.zeros[DType.float64](nm.Shape(4, 1))
     for i in range(4):
@@ -203,6 +207,8 @@ def check_qda[dtype: DType]() raises:
 def check_gaussian_nb() raises:
     comptime Adapter = BinaryAdapter[GaussianNB[]]
     comptime assert conforms_to(Adapter, IncrementalClassifier)
+    comptime assert conforms_to(Adapter, WeightedIncrementalClassifier)
+    comptime assert conforms_to(Adapter, PartialFitMetadataRequestProvider)
     comptime assert conforms_to(Adapter, LogProbabilityPredictor)
     comptime assert not conforms_to(Adapter, DecisionFunction)
 
@@ -252,6 +258,22 @@ def check_gaussian_nb() raises:
     assert_equal(model.estimator.class_count_.item(0), 2.0)
     assert_equal(model.fit(X, y).predict(X).item(0), 0)
     assert_equal(model.estimator.class_count_.item(1), 2.0)
+
+    _ = model.estimator.set_partial_fit_request(sample_weight=String("batch_weight"))
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    assert_equal(fresh.get_partial_fit_request().requested_name().value(), "batch_weight")
+    var binary_classes = nm.zeros[DType.int64](nm.Shape(2))
+    binary_classes[nm.Item(1)] = 1
+    var weights: List[Float64] = [1.0, 2.0, 4.0, 8.0]
+    _ = fresh.partial_fit(X, y, binary_classes^, sample_weight=weights)
+    assert_equal(fresh.estimator.class_count_.item(0), 3.0)
+    assert_equal(fresh.estimator.class_count_.item(1), 12.0)
+    var wrong_weights: List[Float64] = [1.0]
+    with assert_raises(contains="sample_weight"):
+        _ = fresh.partial_fit(X, y, sample_weight=wrong_weights)
+    assert_equal(fresh.estimator.class_count_.item(0), 3.0)
+    assert_equal(fresh.estimator.class_count_.item(1), 12.0)
 
 
 def check_dummy() raises:

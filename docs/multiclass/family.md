@@ -46,7 +46,9 @@ adapter's `estimator` field.
 For an incremental classifier whose class declarations use the native target
 type, the adapter also forwards `partial_fit`. Pass optional `classes` as
 rank-one Int64 binary codes. The component validates the declared class set
-and owns the update.
+and owns the update. The weighted overload takes the component's native
+`PartialFitWeight` type. If the component exposes a partial-fit weight request,
+the adapter forwards it for wrapper metadata routing.
 The multiclass wrappers still require the corresponding dense input and
 response types. `SVC` and `LinearSVC` declare Float64 inputs for generic
 composition. `BinaryAdapter(SVC())` works in all three wrappers. OutputCode
@@ -65,8 +67,14 @@ conversion. OvR and OvO fit QDA on 0/1 codes. OutputCode fits it on signed
 Float32 or Float64 decision, probability and log-probability arrays.
 Use `BinaryAdapter(GaussianNB())` with the default Float64 features and
 `BinaryAdapter(GaussianNB[dtype=DType.float32]())` for Float32 features. OvR
-and OvO can fit incrementally with either. OutputCode uses 0/1 codes and the
-positive-class probabilities.
+and OvO can fit incrementally with either. For weighted updates, set the
+request on the underlying GaussianNB with
+`set_partial_fit_request(sample_weight=String("batch_weight"))` and pass the
+batch's `List[Float64]` as `metadata["batch_weight"]` to the wrapper's
+`partial_fit`. OvR forwards the batch weights to every component. OvO
+selects the weights for the rows used by each pair. Both wrappers supply the
+inner classes `[0, 1]`. OutputCode uses 0/1 codes and the positive-class
+probabilities.
 
 Use `BinaryAdapter(DummyClassifier())` for the single-output baseline with
 Float64 features, or set the component's `dtype` to Float32. The adapter

@@ -1,11 +1,12 @@
 """Adapt native classifiers with ordered classes for self-training."""
 
 from numojo import Item, NDArray, Shape
+from moxie._labels import StringTarget
 from moxie.base import (
+    ClassifierClasses,
     ClassifierMixin,
     DecisionFunction,
     LogProbabilityPredictor,
-    NumericClassifierClasses,
     ProbabilityPredictor,
 )
 from ._contracts import ScoringEstimatorAdapter
@@ -38,7 +39,7 @@ comptime _ClassReader[E: ClassifierMixin] = def(E) thin raises -> E.Target
 struct ClassifierAdapter[
     E: ClassifierMixin & ProbabilityPredictor & Copyable & Deinitable,
     L: Copyable & Equatable & Deinitable = (
-        String if E.Target == List[String] else Int
+        String if E.Target == List[String] or E.Target == StringTarget else Int
     ),
 ](
     PredictingEstimatorAdapter,
@@ -56,13 +57,16 @@ struct ClassifierAdapter[
     comptime _Weight = (
         List[Float64] if Self.E.SampleWeight == List[Float64] else NDArray[Self.dtype]
     )
+    comptime _ConvertedTarget = (
+        StringTarget if Self.E.Target == StringTarget else NDArray[DType.int64]
+    )
 
     var estimator: Self.E
     var _read_classes: _ClassReader[Self.E]
 
     def __init__(
         out self, var estimator: Self.E
-    ) where conforms_to(Self.E, NumericClassifierClasses):
+    ) where conforms_to(Self.E, ClassifierClasses):
         self = Self(estimator^, Self._ordered_classes)
 
     def __init__(
@@ -74,7 +78,8 @@ struct ClassifierAdapter[
         comptime assert (
             Self.E.Target == List[Self.Label]
             or (Self.Label == Int and Self.E.Target == NDArray[DType.int64])
-        ), "expected a list of labels or an Int64 array with Int labels"
+            or (Self.Label == String and Self.E.Target == StringTarget)
+        ), "expected a label list, an Int64 label array, or a StringTarget"
         comptime assert (
             Self.E.SampleWeight == Self._Weight
         ), "expected dense sample weights or List[Float64]"
@@ -84,26 +89,40 @@ struct ClassifierAdapter[
     @staticmethod
     def _ordered_classes(
         model: Self.E
-    ) raises -> Self.E.Target where conforms_to(Self.E, NumericClassifierClasses):
+    ) raises -> Self.E.Target where conforms_to(Self.E, ClassifierClasses):
         return model.get_classes()
 
     def clone_unfitted(self) raises -> Self:
         return Self(self.estimator.__sklearn_clone__(), self._read_classes)
 
+    @staticmethod
+    def _converted_target(y: List[Self.Label]) raises -> Self._ConvertedTarget:
+        comptime if Self.E.Target == StringTarget:
+            return rebind_var[Self._ConvertedTarget](StringTarget(rebind[List[String]](y)))
+        else:
+            return rebind_var[Self._ConvertedTarget](_label_array(rebind[List[Int]](y)))
+
     def fit(mut self, X: Self.Input, y: List[Self.Label]) raises:
         comptime if Self.E.Target == List[Self.Label]:
             _ = self.estimator.fit(X, rebind[Self.E.Target](y))
         else:
-            var target = _label_array(rebind[List[Int]](y))
+            var target = Self._converted_target(y)
             _ = self.estimator.fit(X, rebind[Self.E.Target](target))
 
     @staticmethod
     def _labels[T: Movable](var values: T) raises -> List[Self.Label]:
         comptime assert (
-            T == List[Self.Label] or (Self.Label == Int and T == NDArray[DType.int64])
-        ), "expected a list of labels or an Int64 array with Int labels"
+            T == List[Self.Label]
+            or (Self.Label == Int and T == NDArray[DType.int64])
+            or (Self.Label == String and T == StringTarget)
+        ), "expected a label list, an Int64 label array, or a StringTarget"
         comptime if T == List[Self.Label]:
             return rebind_var[List[Self.Label]](values^)
+        elif T == StringTarget:
+            var labels = rebind_var[StringTarget](values^)
+            if labels.rank() != 1:
+                raise Error("ValueError: classifier labels must be a vector")
+            return rebind_var[List[Self.Label]](labels.values())
         else:
             var labels = rebind_var[NDArray[DType.int64]](values^)
             return rebind_var[List[Self.Label]](_label_list(labels))
@@ -152,7 +171,7 @@ struct ClassifierAdapter[
         comptime if Self.E.Target == List[Self.Label]:
             return self.estimator.score(X, rebind[Self.E.Target](y), weights)
         else:
-            var target = _label_array(rebind[List[Int]](y))
+            var target = Self._converted_target(y)
             return self.estimator.score(X, rebind[Self.E.Target](target), weights)
 
 

@@ -74,19 +74,27 @@ def main():
         dummy.DummyRegressor(), X, multi, cv=folds, params={"sample_weight": weights},
     )
 
+    expected_grouped = predict(
+        dummy.DummyRegressor(), X, multi, cv=split.GroupKFold(3),
+        groups=rows % 4, params={"sample_weight": weights},
+    )
+
     rows = np.arange(30)
     classes = (rows * 11 % 31) // 11
     X = np.column_stack([1.5 * classes + rows / 20, (rows * 7) % 5])
     labels = np.asarray(["red", "green", "blue"])[classes]
     model = pipeline.Pipeline([("scale", StandardScaler()), ("svc", SVC())])
     expected_labels = predict(model, X, labels)
+    expected_stratified = predict(
+        model, X, labels, cv=split.StratifiedKFold(5, shuffle=True, random_state=42),
+    )
     assert np.any(expected_labels != predict(model, X, labels, cv=split.KFold()))
 
     actual = {}
     for line in subprocess.check_output([sys.argv[1]], text=True).splitlines():
         name, value = line.split()
         actual.setdefault(name, []).append(value)
-    assert actual.keys() == {"regression", "weighted", "classification"}
+    assert actual.keys() == {"regression", "weighted", "grouped", "classification", "stratified"}
     # Independent Float32 mean implementations can round at different steps.
     np.testing.assert_allclose(
         np.asarray(actual["regression"], dtype=np.float32), expected_regression,
@@ -96,8 +104,13 @@ def main():
         np.asarray(actual["weighted"], dtype=np.float32).reshape(expected_weighted.shape),
         expected_weighted, rtol=0, atol=5e-7,
     )
+    np.testing.assert_allclose(
+        np.asarray(actual["grouped"], dtype=np.float32).reshape(expected_grouped.shape),
+        expected_grouped, rtol=0, atol=5e-7,
+    )
+    np.testing.assert_array_equal(actual["stratified"], expected_stratified)
     np.testing.assert_array_equal(actual["classification"], expected_labels)
-    print("PASS pinned cross_val_predict: 36 Float32 cells and 30 exact String SVC labels")
+    print("PASS pinned cross_val_predict: 60 Float32 cells and 60 exact String SVC labels")
 
 
 if __name__ == "__main__":

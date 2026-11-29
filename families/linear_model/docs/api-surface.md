@@ -10,7 +10,7 @@
 | MultiTaskElasticNet, MultiTaskElasticNetParams, MultiTaskLasso, MultiTaskLassoParams | [Dense multi-task coordinate regression](../algorithms/multitask/docs/api.md) |
 | BayesianRidge, BayesianRidgeParams | [Bayesian ridge](../algorithms/bayesian/docs/api.md) |
 | LogisticRegression, LogisticRegressionParams | [Logistic regression](../algorithms/logistic/docs/api.md) |
-| LogisticRegressionCV, LogisticRegressionCVParams | [Cross-validated logistic regression](../algorithms/logistic_cv/docs/api.md) |
+| LogisticRegressionCV, LogisticRegressionCVParams, LogisticRegressionCVLegacyAttributes | [Cross-validated logistic regression](../algorithms/logistic_cv/docs/api.md) |
 | orthogonal_mp, orthogonal_mp_gram, OMPGramResult | [Orthogonal matching pursuit](../algorithms/omp/docs/api.md) |
 | OrthogonalMatchingPursuit, OrthogonalMatchingPursuitParams | [Dense OMP regressor](../algorithms/omp/docs/api.md#orthogonalmatchingpursuit) |
 | OrthogonalMatchingPursuitCV, OrthogonalMatchingPursuitCVParams, OMPCV | [Cross-validated OMP](../algorithms/omp/docs/api.md#orthogonalmatchingpursuitcv) |

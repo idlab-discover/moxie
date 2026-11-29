@@ -254,6 +254,28 @@ recursive selectors. The dedicated `ForestImportance` and
 their respective models, and `DecisionTreeClassifierImportance` returns a
 single probability matrix.
 
+Classic [`GradientBoostingRegressor`](../../families/ensemble/docs/gradient-boosting-regressor.md)
+uses the same adapter with SelectFromModel, RFE, and RFECV. Keep the default
+finite-input validation. The target and predictions are Float64 arrays even
+when the features are Float32. Fit and score weights use the feature dtype
+at the selector boundary. The adapter widens Float32 weights and preserves
+Float64 importances for thresholding and ranking. SelectFromModel defaults to
+the mean importance and accepts an already fitted adapter with `prefit=True`.
+
+```mojo
+from moxie.ensemble import GradientBoostingRegressor
+from moxie.feature_selection import DenseFeatureImportance, FeatureCount, RFE
+
+comptime Boosting = GradientBoostingRegressor[DType.float32]
+comptime Importance = DenseFeatureImportance[Boosting, DType.float32]
+var selector = RFE(
+    Importance(Boosting(n_estimators=20, random_state=7)),
+    n_features_to_select=FeatureCount(2),
+)
+_ = selector.fit(X, y)
+var predictions = selector.predict(X)
+```
+
 `DecisionTreeClassifierImportance` supports single-output classification.
 Its `feature_importances()` returns the selector's declared dtype.
 `selection_importances()` returns the owned Float64 vector used by
@@ -306,17 +328,21 @@ All three selectors read the owned Float64 vector through
 The adapter preserves fitted state when copied for `prefit=True` and starts
 unfitted when cloned.
 
-The focused tree and forest parity driver checks selection, predictions, class
+The focused tree-ensemble parity driver checks selection, predictions, class
 order, weighted fitting and three-fold RFECV with the source-built oracle. From the
 assembled root, run `python families/ensemble/tools/prepare_oracle.py`, then
 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python tests/feature_selection/parity_forest_importance.py --build-only`
 with the locked Mojo on PATH. Compare the outputs with
 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 families/ensemble/builds/oracle-env/bin/python tests/feature_selection/parity_forest_importance.py --compare-only`.
 Pass `--generic-only` to both runs to check `DenseFeatureImportance` with a
-decision-tree regressor and forest classifiers and regressors.
-Masks, ranks, shapes, and labels are exact. Comparisons of floating-point
-values use relative tolerance `2e-6` and absolute tolerance `2e-7` for forest
-reductions and the Float32 importance conversion.
+decision-tree regressor, forests, and gradient boosting regression.
+Pass `--gradient-boosting-only` to run only the six gradient boosting
+compositions. They cover both feature dtypes, strided fit and score weights,
+prefit and fitted-copy ownership, and three-fold RFECV with two workers.
+Boosting comparisons use absolute and relative tolerance `1e-12` for
+Float64 reduction-order rounding. Masks, ranks, shapes, and labels are exact.
+Forest comparisons use relative tolerance `2e-6` and absolute tolerance
+`2e-7` for reductions and the Float32 importance conversion.
 
 A data-dependent limit implements `FeatureLimitPolicy.resolve[dtype](X)` and is
 passed as `max_features=YourPolicy()`. It is evaluated during fit and stored as

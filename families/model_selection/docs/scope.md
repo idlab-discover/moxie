@@ -50,7 +50,8 @@ Serial `learning_curve` returns sorted training sizes and train/test
 scores, with optional timings, seeded shuffling and explicit weighted adapters.
 Serial `permutation_test_score` adds grouped target shuffling, dynamic CV and
 empirical p-values. [Fixed thresholds](fixed-threshold.md) work over dense
-binary classifiers. Threshold tuning and successive halving remain deferred. Native displays
+binary classifiers. [Threshold tuning](tuned-threshold.md) supports serial dense stratified
+CV and explicit folds. Successive halving remains unfinished. Native displays
 produce SVG and typed artist data; they do not implement matplotlib objects. Passing splitter tests
 never establishes completion of this family or of the full requested queue.
 
@@ -63,8 +64,8 @@ class information; ordinary adapters reject incremental mode. LearningCurveDispl
 and ValidationCurveDisplay own copied data and emit native SVG. They require
 at least two x values, numeric validation-curve x coordinates and nonempty folds;
 Python axes, arbitrary plotting kwargs and metadata routing remain unsupported.
-Display plot mutates in place and returns None. Threshold tuning and successive
-halving remain explicit raising declarations.
+Display plot mutates in place and returns None. Successive halving remains an
+explicit raising declaration.
 
 ## Unfinished worktrees
 

@@ -344,8 +344,9 @@ BayesianGaussianMixture share their EM lifecycle and Gaussian kernels.
 The dedicated mixture linalg worktree remains an explicit numerical dependency.
 
 [Model selection](../families/model_selection/README.md) is owned by Moxie.
-Its typed adapters cover dense serial CV, search and incremental learning curves;
-threshold tuning and successive halving remain unsupported.
+Its typed adapters cover dense serial CV, search and incremental learning curves.
+[Threshold tuning](../families/model_selection/docs/tuned-threshold.md) supports
+dense binary classifiers. Successive halving remains unsupported.
 
 [Linear models](../families/linear_model/README.md) are owned by Moxie, with the
 supported dense LinearRegression, Ridge/RidgeClassifier, ElasticNet/Lasso and

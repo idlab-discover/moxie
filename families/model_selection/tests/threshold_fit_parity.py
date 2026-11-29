@@ -40,6 +40,8 @@ def main(executable):
     for module in (
         "sklearn/model_selection/_classification_threshold.py",
         "sklearn/metrics/_scorer.py",
+        "sklearn/metrics/_classification.py",
+        "sklearn/model_selection/_split.py",
         "sklearn/naive_bayes.py",
         "sklearn/svm/_base.py",
     ):
@@ -66,39 +68,60 @@ def main(executable):
     cases = {}
     with config_context(enable_metadata_routing=True):
         gaussian = GaussianNB().set_fit_request(sample_weight="fit_weights")
-        scoring = make_scorer(accuracy_score).set_score_request(sample_weight="score_weights")
         for name, cv, refit, thresholds in (
             ("automatic", folds, True, 13),
             ("explicit", folds[:1], False, grid),
         ):
+            pos_label = "ant" if name == "explicit" else "zebra"
+            # Accuracy expects no pos_label. The threshold selector inspects
+            # the scorer's arguments to select the response column.
+            def oriented_accuracy(y_true, y_pred, *, pos_label, sample_weight=None):
+                return accuracy_score(y_true, y_pred, sample_weight=sample_weight)
+
+            scorer = make_scorer(oriented_accuracy, pos_label=pos_label)
+            scorer.set_score_request(sample_weight="score_weights")
             model = TunedThresholdClassifierCV(
-                gaussian, scoring=scoring, cv=cv, refit=refit, thresholds=thresholds,
+                gaussian, scoring=scorer, cv=cv, refit=refit, thresholds=thresholds,
                 store_cv_results=True,
             ).fit(X, y, fit_weights=fit_weights, score_weights=score_weights)
-            cases[name] = model, model.estimator_.predict_proba(X)[:, 1]
+            column = 0 if pos_label == "ant" else 1
+            cases[name] = (
+                model, model.estimator_.predict_proba(X)[:, column], model.predict(X) == "zebra"
+            )
+
+        defaults = TunedThresholdClassifierCV(
+            gaussian, store_cv_results=True
+        ).fit(X, y, fit_weights=fit_weights)
+        cases["default"] = defaults, None, None
+        np.testing.assert_allclose(actual.pop("default_accuracy"), [[defaults.score(X, y)]])
 
     indices = np.arange(len(X))[:, None]
     model = TunedThresholdClassifierCV(
         IndexedPrecomputedSVC(X @ X.T), scoring="accuracy", cv=folds,
         response_method="decision_function", thresholds=11, store_cv_results=True,
     ).fit(indices, np.where(y == "ant", -3, 7))
-    cases["pairwise"] = model, model.estimator_.decision_function(indices)
+    cases["pairwise"] = model, model.decision_function(indices), model.predict(indices) == 7
 
-    for name, (model, response) in cases.items():
+    for name, (model, response, predicted) in cases.items():
         thresholds = model.cv_results_["thresholds"]
         scores = model.cv_results_["scores"]
         got_grid, got_scores = np.asarray(actual.pop(name)).T
         if name == "explicit":
-            np.testing.assert_array_equal(got_grid.astype(np.float32), thresholds)
+            np.testing.assert_array_equal(got_grid, thresholds.astype(np.float64))
         else:
             np.testing.assert_allclose(got_grid, thresholds, rtol=0, atol=2e-12, err_msg=name)
         np.testing.assert_allclose(got_scores, scores, rtol=0, atol=2e-12, err_msg=name)
-        assert actual.pop(name + "_index") == [[np.argmax(scores)]], name
         np.testing.assert_allclose(
-            np.ravel(actual.pop(name + "_refit")), response, rtol=0, atol=2e-12, err_msg=name
+            actual.pop(name + "_best"), [[model.best_threshold_, model.best_score_]],
+            rtol=0, atol=2e-12, err_msg=name,
         )
+        if response is not None:
+            np.testing.assert_allclose(
+                np.ravel(actual.pop(name + "_refit")), response, rtol=0, atol=2e-12, err_msg=name
+            )
+            np.testing.assert_array_equal(np.ravel(actual.pop(name + "_predict")), predicted)
     assert not actual
-    print(f"Matched 99 cutoff, fold-score, selected-index and refit values against sklearn {REVISION}")
+    print(f"Matched public cutoff, score, refit and prediction results against sklearn {REVISION}")
 
 
 if __name__ == "__main__":

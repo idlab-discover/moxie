@@ -4,8 +4,8 @@ This family supplies contracts and validation/ownership helpers. Concrete
 splitters are owned by `algorithms/splitters` and exported through the verified
 assembly. The validation child supplies serial CV engines; the search child supplies
 candidate enumeration and serial grid/random search. The family implements
-`FixedThresholdClassifier` in `_classification_threshold`. Existing `CrossValidator`, `SearchEstimator` and
-`PredictiveSearch` remain unchanged. Python module boundaries guide future
+`FixedThresholdClassifier` and `TunedThresholdClassifierCV` in
+`_classification_threshold`. Python module boundaries guide future
 `_split`, `_validation`, `_search`, `_classification_threshold`, and
 `_search_successive_halving` contributions. Private contract modules are a
 native adaptation that keeps evaluation independent of concrete estimators.
@@ -204,7 +204,7 @@ halving remain queued.
 | `algorithms/validation/` | cross_validate, cross_val_score, cross_val_predict, learning_curve, validation_curve, permutation_test_score, LearningCurveDisplay, ValidationCurveDisplay | scaffold, splitters, dummy.estimators |
 | `algorithms/search/` | ParameterGrid, ParameterSampler, GridSearchCV, RandomizedSearchCV | scaffold, validation |
 | Family | FixedThresholdClassifier | ordered class labels, classifier capabilities, classification metrics |
-| Threshold tuning | TunedThresholdClassifierCV | scaffold, validation, naive_bayes.gaussian |
+| Threshold tuning | TunedThresholdClassifierCV | ordered class labels, classifier capabilities, splitters, classification metrics |
 | `algorithms/halving/` | HalvingGridSearchCV, HalvingRandomSearchCV | scaffold, search |
 
 BaseSearchCV, GroupsConsumerMixin and BaseSuccessiveHalving are private reference

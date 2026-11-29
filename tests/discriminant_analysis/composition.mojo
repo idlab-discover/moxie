@@ -8,11 +8,13 @@ from numojo import NDArray, Shape, zeros
 from std.math import sin, cos
 from std.sys import argv
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
+from std.utils import Variant
 from moxie.base import (
-    DecisionFunction, FitTransformer, LabeledTransformer, LogProbabilityPredictor,
-    ProbabilityPredictor, SupervisedEstimator,
+    ConfigurableTransformOutput, DecisionFunction, FitTransformer, LabeledTransformer,
+    LogProbabilityPredictor, ProbabilityPredictor, SupervisedEstimator,
     WeightedSupervisedEstimator, clone,
 )
+from moxie.compose import ColumnTable
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis, Shrinkage
 from moxie.preprocessing import StandardScaler
 from moxie.pipeline import Pipeline, TransformingPipeline, make_pipeline
@@ -210,6 +212,89 @@ def fit_labeled[P: LabeledTransformer](
     mut pipe: P, X: P.Input, y: Optional[P.Target],
 ) raises -> P.LabeledOutput:
     return pipe.fit_transform_table(X, y)
+
+
+def selected_projection[
+    dtype: DType, P: ConfigurableTransformOutput & TransformingPipeline & Deinitable,
+](
+    var pipe: P, tag: String, emit: Bool,
+) raises where P.Input == NDArray[dtype] and P.Target == List[Int] and (
+    P.Transformed == NDArray[dtype]
+    and P.TransformOutput == Variant[NDArray[dtype], ColumnTable[dtype]]
+):
+    comptime Array = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    comptime Output = Variant[Array, Table]
+    var x = blobs[dtype](45, 4)
+    var query = blobs[dtype](7, 4, offset=45)
+    var y = Optional(labels(45))
+    var no_target = Optional[List[Int]]()
+    ref training_input = rebind[P.Input](x)
+    ref query_input = rebind[P.Input](query)
+    ref target = rebind[Optional[P.Target]](y)
+    with assert_raises(contains="NotFittedError"):
+        _ = rebind_var[Output](pipe.transform_output(query_input))
+    with assert_raises(contains="requires y"):
+        _ = rebind_var[Output](
+            pipe.fit_transform_output(training_input, rebind[Optional[P.Target]](no_target))
+        )
+    assert_false(pipe.__sklearn_is_fitted__())
+    var default_training = rebind_var[Output](pipe.fit_transform_output(training_input, target))
+    assert_true(default_training.isa[Array]())
+    var default_query = rebind_var[Output](pipe.transform_output(query_input))
+    same(default_query[Array], rebind_var[Array](pipe.transform(query_input)))
+
+    _ = pipe.set_output(transform="table").set_output(transform=None)
+    with assert_raises(contains="ValueError"):
+        _ = pipe.set_output(transform="pandas")
+    var selected_query = rebind_var[Output](pipe.transform_output(query_input))
+    same(selected_query[Table].values(), default_query[Array])
+
+    var fresh = clone(pipe)
+    with assert_raises(contains="NotFittedError"):
+        _ = rebind_var[Output](fresh.transform_output(query_input))
+    var training = rebind_var[Output](fresh.fit_transform_output(training_input, target))
+    var projected = rebind_var[Output](fresh.transform_output(query_input))
+    ref train = training[Table].values()
+    ref held_out = projected[Table].values()
+    same(train, default_training[Array])
+    same(held_out, default_query[Array])
+    assert_equal(train.shape.tolist(), [45, 2])
+    assert_equal(held_out.shape.tolist(), [7, 2])
+    var names: List[String] = ["lineardiscriminantanalysis0", "lineardiscriminantanalysis1"]
+    for schema in [training[Table].schema(), projected[Table].schema()]:
+        assert_equal(schema.names, names)
+        assert_equal(schema.dtypes, [String(dtype), String(dtype)])
+    same(rebind_var[Array](fresh.transform(query_input)), held_out)
+
+    _ = pipe.set_output(transform="default")
+    var reset_query = rebind_var[Output](pipe.transform_output(query_input))
+    same(reset_query[Array], default_query[Array])
+    assert_true(rebind_var[Output](fresh.transform_output(query_input)).isa[Table]())
+
+    if emit:
+        for name in training[Table].schema().names:
+            print(tag + "_column", String(dtype), "train", name)
+        for name in projected[Table].schema().names:
+            print(tag + "_column", String(dtype), "query", name)
+        for row in range(train.shape[0]):
+            print(tag, String(dtype), "train", train.item(row, 0), train.item(row, 1))
+        for row in range(held_out.shape[0]):
+            print(tag, String(dtype), "query", held_out.item(row, 0), held_out.item(row, 1))
+
+
+def runtime_output_projections[dtype: DType](emit: Bool) raises:
+    selected_projection[dtype](
+        make_pipeline(StandardScaler[dtype](), LinearDiscriminantAnalysis[dtype](n_components=2)),
+        "runtime_projection", emit,
+    )
+    selected_projection[dtype](
+        make_pipeline(
+            StandardScaler[dtype](), StandardScaler[dtype](),
+            LinearDiscriminantAnalysis[dtype](n_components=2),
+        ),
+        "nested_runtime_projection", emit,
+    )
 
 
 def scaled_lda_projection[dtype: DType](emit: Bool) raises:
@@ -743,6 +828,9 @@ def main() raises:
     comptime assert not conforms_to(
         Pipeline[StandardScaler[], QuadraticDiscriminantAnalysis[]], LabeledTransformer,
     )
+    comptime assert not conforms_to(
+        Pipeline[StandardScaler[], QuadraticDiscriminantAnalysis[]], ConfigurableTransformOutput,
+    )
     scaled_lda[DType.float64]()
     scaled_lda[DType.float32]()
     var args = argv()
@@ -757,6 +845,8 @@ def main() raises:
     nested_routed_inference[DType.float32](QuadraticDiscriminantAnalysis[DType.float32](), "qda", emit)
     scaled_lda_projection[DType.float64](emit)
     scaled_lda_projection[DType.float32](emit)
+    runtime_output_projections[DType.float64](emit)
+    runtime_output_projections[DType.float32](emit)
     routed_projection[DType.float64](emit)
     routed_projection[DType.float32](emit)
     nested_copy_projection[DType.float64](emit)

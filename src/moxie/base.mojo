@@ -191,6 +191,26 @@ trait LabeledTransformer(InputEstimator):
         ...
 
 
+trait ConfigurableTransformOutput(InputEstimator):
+    """Optional runtime selection of the public transform result container."""
+
+    comptime Target: Movable
+    comptime TransformOutput: Movable
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        ...
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        ...
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        ...
+
+
 trait InverseTransformer(TransformerMixin):
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
         ...

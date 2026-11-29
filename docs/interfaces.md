@@ -37,6 +37,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Transformation | `TransformerMixin`, `FitTransformer`, `InverseTransformer` | Independently opt into each capability |
 | Weighted fit and transform | `WeightedFitTransformer` | Fit with a typed `sample_weight` argument and return transformed training rows |
 | Labeled transformation | `LabeledTransformer` | Return the estimator's statically typed labeled result from `transform_table` and `fit_transform_table` |
+| Configurable transformation output | `ConfigurableTransformOutput` | Select a container with `set_output` and return the estimator's associated result type from `transform_output` and `fit_transform_output` |
 | Training labels | `FitPredictor` | `fit_predict(X, y=None)` labels the training rows |
 | Cluster identity | `ClusterIdentity` | `moxie.base.is_clusterer(estimator)` recognizes this trait independently of fitted state |
 | Clustering | `ClusterMixin` | Includes `ClusterIdentity` and requires `fit_predict`; unseen-data prediction is separate |

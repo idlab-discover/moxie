@@ -5,7 +5,8 @@ from std.iter import downcast
 from moxie._feature_metadata import InputFeatureCount
 from moxie.base import (
     BaseEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
-    TransformerMixin, FitTransformer, LabeledTransformer, InverseTransformer, SupervisedScorer, ClassifierMixin, clone,
+    TransformerMixin, FitTransformer, LabeledTransformer, ConfigurableTransformOutput,
+    InverseTransformer, SupervisedScorer, ClassifierMixin, clone,
     ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
     ClassifierClasses, NumericClassifierClasses, WeightedFitTransformer,
     WeightedSupervisedEstimator, WeightedUnsupervisedEstimator,
@@ -331,6 +332,7 @@ struct Pipeline[
   ),
   FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
   LabeledTransformer where conforms_to(E, LabeledTransformer),
+  ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
   _LabeledProjectionCopyRoutingPipeline where conforms_to(E, LabeledTransformer) and (
       conforms_to(E, _LabeledProjectionCopyRoutingPipeline) or (
           conforms_to(P, TransformCopyRequestProvider) and
@@ -419,6 +421,9 @@ struct Pipeline[
         Self.E.Transformed if conforms_to(Self.E, FitTransformer) else NoneType
     )
     comptime LabeledOutput where conforms_to(Self.E, LabeledTransformer) = Self.E.LabeledOutput
+    comptime TransformOutput where conforms_to(
+        Self.E, ConfigurableTransformOutput
+    ) = Self.E.TransformOutput
     comptime PrefixWeight = Self.P.FitTransformWeight if conforms_to(
         Self.P, WeightedFitTransformer
     ) else (
@@ -914,6 +919,39 @@ struct Pipeline[
                     if self._fit_routed_terminal(final_input, y.value(), metadata, keys, step + 1):
                         return rebind_var[Self.Transformed](self.estimator.transform(final_input))
                 return self._fit_transform_final(final_input, y)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self where conforms_to(Self.E, ConfigurableTransformOutput):
+        """Select the terminal estimator's public projection container."""
+        _ = self.estimator.set_output(transform=transform)
+        return self
+
+    def transform_output(
+        self, X: Self.Input,
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, ConfigurableTransformOutput):
+        """Transform the prefix and return the selected final output."""
+        check_is_fitted(self)
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self.transformer.transform(X)
+            return self.estimator.transform_output(rebind[Self.E.Input](transformed))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput where conforms_to(Self.E, ConfigurableTransformOutput):
+        """Fit the pipeline and return the selected final output."""
+        self._validate_names()
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
+            if not y:
+                raise Error("ValueError: supervised pipeline fit_transform_output requires y")
+            var transformed = _fit_transform(self.transformer, X, y.value())
+            return self.estimator.fit_transform_output(
+                rebind[Self.E.Input](transformed), rebind[Optional[Self.E.Target]](y),
+            )
         else:
             comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 

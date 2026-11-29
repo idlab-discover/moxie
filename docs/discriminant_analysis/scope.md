@@ -33,18 +33,19 @@
   native Mojo arrays.
 - Native numeric `ColumnTable` inputs preserve fitted `feature_names_in_` on direct
   estimator calls. LDA also returns native tables from its
-  [labeled projection methods](api.md#labeled-projections).
+  [labeled projection methods](api.md#labeled-projections). LDA and supervised
+  pipelines ending in LDA support runtime selection of the final array or table
+  container.
 - LDA and QDA expose typed score-weight requests. The two-stage supervised
   [Pipeline score overload](../pipeline/sequential.md#scoring) routes those weights.
   The [Pipeline fit overload](../pipeline/sequential.md#prefix-sample-weight-routing)
   routes weights to StandardScaler before fitting either classifier. The
   dense and labeled training projection overloads route the same weights
   before fitting LDA. Held-out dense and labeled projections route the
-  StandardScaler prefix's transform copy request. Dense held-out projections
-  also route copy requests through nested supervised pipelines. Pipelines
-  ending in LDA or QDA route the immediate prefix's request on prediction,
-  probability, log-probability and decision methods.
-  Broader parent-side routing, pandas integration, pickling and `set_output`
+  StandardScaler prefix's transform copy request, including through nested
+  supervised pipelines. Pipelines ending in LDA or QDA route the prefixes'
+  requests on prediction, probability, log-probability and decision methods.
+  Broader parent-side routing, pandas integration and Python pickle integration
   remain open.
 - Inherited restrictions: mojo-linalg factorizations are scalar Float64 kernels
   (see performance.md); no GPU path.

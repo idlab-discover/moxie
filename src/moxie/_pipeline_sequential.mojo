@@ -19,7 +19,8 @@ from moxie._pipeline_contracts import (
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider, MetadataRequest,
-    PredictCopyRequestProvider, SampleWeightRequest, TransformCopyRequestProvider,
+    InverseTransformCopyRequestProvider, PredictCopyRequestProvider,
+    SampleWeightRequest, TransformCopyRequestProvider,
 )
 from moxie.utils.validation import check_is_fitted
 
@@ -1263,6 +1264,46 @@ def _fit_optional_transform[P: TransformerMixin & UnsupervisedEstimator](
         return step.transform(X)
 
 
+trait _InverseCopyRoutingPipeline(InverseTransformer):
+    def _resolve_inverse_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+    def _inverse_with_copy(
+        self, X: Self.Transformed, mut requests: List[Optional[Bool]],
+    ) raises -> Self.Input:
+        ...
+
+
+def _resolve_inverse_step[Step: InverseTransformer](
+    step: Step, metadata: Dict[String, Bool], mut accepted: Set[String],
+    mut requests: List[Optional[Bool]],
+) raises -> Bool:
+    comptime if conforms_to(Step, _InverseCopyRoutingPipeline):
+        return step._resolve_inverse_copy(metadata, accepted, requests)
+    elif conforms_to(Step, InverseTransformCopyRequestProvider):
+        return _resolve_copy_request(
+            step.get_inverse_transform_request(), metadata, accepted, requests,
+        )
+    else:
+        return False
+
+
+def _inverse_step_with_copy[Step: InverseTransformer](
+    step: Step, X: Step.Transformed, mut requests: List[Optional[Bool]],
+) raises -> Step.Input:
+    comptime if conforms_to(Step, _InverseCopyRoutingPipeline):
+        check_is_fitted(step)
+        return step._inverse_with_copy(X, requests)
+    elif conforms_to(Step, InverseTransformCopyRequestProvider):
+        var copy = requests.pop()
+        if copy:
+            return step.inverse_transform(X, copy=copy)
+    return step.inverse_transform(X)
+
+
 struct TransformerPipeline[
     P: TransformerMixin & UnsupervisedEstimator & Deinitable,
     E: UnsupervisedEstimator & Deinitable,
@@ -1290,6 +1331,10 @@ struct TransformerPipeline[
     DecisionFunction where conforms_to(E, DecisionFunction),
     OutlierMixin where conforms_to(E, OutlierMixin),
     InverseTransformer where conforms_to(P, InverseTransformer) and conforms_to(E, InverseTransformer),
+    _InverseCopyRoutingPipeline where conforms_to(P, InverseTransformer) and conforms_to(E, InverseTransformer) and (
+        conforms_to(P, InverseTransformCopyRequestProvider) or conforms_to(P, _InverseCopyRoutingPipeline)
+        or conforms_to(E, InverseTransformCopyRequestProvider) or conforms_to(E, _InverseCopyRoutingPipeline)
+    ),
 ):
     """An optional-target transformer followed by an unsupervised estimator."""
 
@@ -1515,6 +1560,41 @@ struct TransformerPipeline[
         comptime if conforms_to(Self.E.Input, Deinitable):
             var intermediate = self.estimator.inverse_transform(rebind[Self.E.Transformed](X))
             return self.transformer.inverse_transform(rebind[Self.P.Transformed](intermediate))
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
+
+    def inverse_transform(
+        self, X: Self.Transformed, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Input where conforms_to(Self, _InverseCopyRoutingPipeline):
+        """Route copy metadata to inverse transforms in reverse step order."""
+        if len(metadata) == 0:
+            return self.inverse_transform(X)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_inverse_copy(metadata, accepted, requests)
+        _validate_copy_metadata("inverse_transform", len(metadata), len(accepted), unset)
+        return self._inverse_with_copy(X, requests)
+
+    def _resolve_inverse_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self, _InverseCopyRoutingPipeline):
+        # Collect in forward step order so inverse execution can pop from the end.
+        var prefix_unset = _resolve_inverse_step(self.transformer, metadata, accepted, requests)
+        var final_unset = _resolve_inverse_step(self.estimator, metadata, accepted, requests)
+        return prefix_unset or final_unset
+
+    def _inverse_with_copy(
+        self, X: Self.Transformed, mut requests: List[Optional[Bool]],
+    ) raises -> Self.Input where conforms_to(Self, _InverseCopyRoutingPipeline):
+        comptime if conforms_to(Self.E.Input, Deinitable):
+            var intermediate = _inverse_step_with_copy(
+                self.estimator, rebind[Self.E.Transformed](X), requests,
+            )
+            return _inverse_step_with_copy(
+                self.transformer, rebind[Self.P.Transformed](intermediate), requests,
+            )
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 

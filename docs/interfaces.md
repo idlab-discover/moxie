@@ -175,6 +175,15 @@ explicit `False` may let the child modify X. The ordinary `transform(X)`
 still borrows X immutably. PLSRegression, PLSCanonical, CCA and their
 `TableProjection` wrappers implement this capability.
 
+## Inverse transform copy requests
+
+`InverseTransformCopyRequestProvider` extends `InverseTransformer` with
+`get_inverse_transform_request()` and `inverse_transform(X, copy=...)`.
+The getter returns an owned request snapshot. A parent can resolve it with
+`route(metadata)` on a `Dict[String, Bool]` and forward the resulting
+`Optional[Bool]`. The overload borrows its input immutably. StandardScaler
+implements the trait and returns an owned array for either flag value.
+
 ## Predict copy requests
 
 `PredictCopyRequestProvider` extends `Predictor` with

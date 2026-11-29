@@ -709,6 +709,24 @@ inverse transform first, then the first child's. The
 and Float64 output before and after refitting against the pinned
 scikit-learn implementation.
 
+When a child exposes an inverse copy request, pass a Boolean dictionary to
+`inverse_transform`. Set a request on the scaler itself, including when it is
+inside a nested pipeline.
+
+```mojo
+_ = pipe.transformer.set_inverse_transform_request(copy="scale_copy")
+var restored = pipe.inverse_transform(transformed, metadata={"scale_copy": False})
+```
+
+The pipeline checks every key before running any inverse transform. Distinct
+aliases pass separate flags, and a shared key reaches all requesting steps.
+An empty dictionary uses the ordinary inverse transform. An unexpected key
+raises `TypeError`. The standard `copy` key raises `UnsetMetadataPassedError`
+if a receiving step's request is unset. Both Boolean values count as supplied.
+StandardScaler borrows the input and always returns an owned array, so even
+`copy=False` leaves the caller's array unchanged. The parity test also covers
+nested routing in both dtypes.
+
 ## Unsupervised final estimators
 
 `UnsupervisedPipeline(prefix, final)` and `make_pipeline(prefix, final)` compose
@@ -833,7 +851,7 @@ API is **deferred** (absent from the typed API, so use fails at compile time):
 
 - constructor options `memory`, `verbose` and `transform_input`;
 - arbitrary fit parameters beyond terminal sample weights, metadata routing
-  beyond the documented fit, transform, and score requests, callbacks,
+  beyond the documented fit, transform, inverse transform, and score requests, callbacks,
   `set_output` and `feature_names_in_`.
 
 [Dense FeatureUnion](feature-union.md) is implemented and can be a Pipeline

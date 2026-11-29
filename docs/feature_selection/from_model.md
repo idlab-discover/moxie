@@ -362,6 +362,33 @@ predictions and RFECV results against the pinned reference. Coefficient and
 score comparisons allow coordinate-solver and reduction rounding of
 `3e-4` for Float32 and `1e-7` for Float64.
 
+### MultiTaskLassoCV and MultiTaskElasticNetCV
+
+Use `MultiTaskLassoCVImportance[dtype](model)` or
+`MultiTaskElasticNetCVImportance[dtype](model)` for SelectFromModel, RFE,
+and RFECV. Pass a target matrix of shape `(n_samples, n_tasks)` and optional
+sample weights in the feature dtype. The adapters expose an owned coefficient
+matrix of shape `(n_tasks, n_features)`. RFE and RFECV rerun the model's
+inner CV for each feature subset.
+
+```mojo
+from moxie.feature_selection import MultiTaskLassoCVImportance, SelectFromModel
+from moxie.linear_model import MultiTaskLassoCV
+
+comptime Adapter = MultiTaskLassoCVImportance[DType.float32]
+var selector = SelectFromModel(Adapter(MultiTaskLassoCV[DType.float32](alphas=30, cv=3)))
+_ = selector.fit(X, y.copy(), sample_weight=weights)
+```
+
+The default SelectFromModel threshold is `1e-5` for MultiTaskLassoCV.
+MultiTaskElasticNetCV uses the mean of the per-feature coefficient norms,
+including when the selected `l1_ratio_` is `1`. This matches the pinned
+reference's estimator-specific threshold rules.
+
+Run `python tests/feature_selection/parity_linear_regression_importance.py --multi-task-lasso-cv`
+and `python tests/feature_selection/parity_linear_regression_importance.py --multi-task-elastic-net-cv`
+for the Float32 and Float64 comparisons.
+
 ### RidgeCV
 
 `RidgeCVImportance[dtype](model)` supplies the coefficient accessor for dense

@@ -13,16 +13,23 @@ from compiler_limits import compiler_command
 import parity_io as oracle
 from pinned_coordinate import load as load_coordinate
 
+MULTITASK_CV = ("MultiTaskLassoCV", "MultiTaskElasticNetCV")
+COORDINATE_CV = ("LassoCV", "ElasticNetCV", *MULTITASK_CV)
+
 HEADER = """\
 import numojo as nm
 from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import clone
 from moxie.feature_selection import (
     BayesianRidgeImportance, DenseSupervisedCV, ElasticNetCVImportance, FeatureCount,
-    LassoCVImportance, LinearRegressionImportance, LinearSVRImportance, RFE, RFECV,
-    RidgeCVImportance, SelectFromModel, SequentialCV,
+    LassoCVImportance, LinearRegressionImportance, LinearSVRImportance,
+    MultiTaskElasticNetCVImportance, MultiTaskLassoCVImportance,
+    RFE, RFECV, RidgeCVImportance, SelectFromModel, SequentialCV,
 )
-from moxie.linear_model import BayesianRidge, ElasticNetCV, LassoCV, LinearRegression, RidgeCV
+from moxie.linear_model import (
+    BayesianRidge, ElasticNetCV, LassoCV, LinearRegression,
+    MultiTaskElasticNetCV, MultiTaskLassoCV, RidgeCV,
+)
 from moxie.svm import LinearSVR
 
 def dump[dtype: DType](array: nm.NDArray[dtype]) raises:
@@ -46,13 +53,15 @@ def pinned_estimators(regressor_name, output):
     svm_base = "sklearn/svm/_base.py"
     regressor_source = {
         "BayesianRidge": bayes, "LinearSVR": svm, "RidgeCV": ridge,
-        "LassoCV": coordinate, "ElasticNetCV": coordinate,
+        **dict.fromkeys(COORDINATE_CV, coordinate),
     }.get(regressor_name, linear)
     dependencies = {svm_base} if regressor_source == svm else set()
     oracle.verify_reference(sorted({base, from_model, rfe, linear, regressor_source} | dependencies))
     common = oracle.load_pinned(base, register=True)
     if regressor_source == coordinate:
-        module, _ = load_coordinate(output)
+        module, _ = load_coordinate(
+            output, initialize_multitask_workspace=regressor_name in MULTITASK_CV,
+        )
         oracle.pinned_code(module.LinearModelCV.fit, coordinate)
     else:
         linear_module = oracle.load_pinned(linear, register=regressor_source != linear)
@@ -77,7 +86,8 @@ def pinned_estimators(regressor_name, output):
 def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
     svr = regressor.__name__ == "LinearSVR"
     ridge_cv = regressor.__name__ == "RidgeCV"
-    coordinate_cv = regressor.__name__ in ("LassoCV", "ElasticNetCV")
+    coordinate_cv = regressor.__name__ in COORDINATE_CV
+    multitask_cv = regressor.__name__ in MULTITASK_CV
     rng = np.random.default_rng(146)
     X = rng.normal(size=(24, 4)).astype(dtype)
     y = X @ (np.array([[5, 0.4], [1.7, -3], [-0.5, 2.1], [0.2, 0.1]], dtype=dtype))
@@ -205,17 +215,25 @@ def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
     elif coordinate_cv:
         alphas = [0.2, 0.6, 1.0]
         tol = 1e-6 if dtype == np.float32 else 1e-8
-        options = dict(alphas=alphas, cv=3, precompute=False, tol=tol)
+        options = dict(alphas=alphas, cv=3, tol=tol)
+        precompute_argument = ""
+        if not multitask_cv:
+            options["precompute"] = False
+            precompute_argument = ", precompute=False"
         add(f"var alphas: List[Float64] = {alphas}")
         ratio_argument = ""
         if regressor.__name__ == "ElasticNetCV":
             # Exercise both learned threshold branches with a searched ratio.
             ratios = [0.45, 1.0 if dtype == np.float64 else 0.85]
+        elif regressor.__name__ == "MultiTaskElasticNetCV":
+            # With a pure L1 fit the pinned multi-task class still uses "mean".
+            ratios = [0.45, 0.85] if dtype == np.float32 else [1.0]
+        if regressor.__name__ in ("ElasticNetCV", "MultiTaskElasticNetCV"):
             options["l1_ratio"] = ratios
             add(f"var ratios: List[Float64] = {ratios}")
             ratio_argument = ", l1_ratio=ratios.copy()"
         model = (f"E({regressor.__name__}[dtype](alphas=alphas.copy(), cv=3, "
-                 f"precompute=False, tol={tol}{ratio_argument}))")
+                 f"tol={tol}{precompute_argument}{ratio_argument}))")
         add(f"var direct = {model}")
         add('with assert_raises(contains="NotFittedError"):')
         add('    _ = direct.importances("coef_")')
@@ -340,7 +358,11 @@ def fixture(dtype, multioutput, regressor, selectors, typed_coefficients=False):
                 np.testing.assert_array_equal(
                     reference.get_support(), np.abs(reference.estimator_.coef_) >= expected_threshold,
                 )
-            if regressor.__name__ == "LassoCV":
+            if regressor.__name__ == "MultiTaskElasticNetCV":
+                if dtype == np.float64:
+                    assert ratio == 1.0
+                exact("sfm.estimator_().uses_l1_threshold()", False)
+            if regressor.__name__ in ("LassoCV", "MultiTaskLassoCV"):
                 exact("sfm.threshold_()", reference.threshold_)
             else:
                 dump("sfm:threshold", "sfm.threshold_()", reference.threshold_)
@@ -375,6 +397,8 @@ def main():
     models.add_argument("--ridge-cv", action="store_true")
     models.add_argument("--lasso-cv", action="store_true")
     models.add_argument("--elastic-net-cv", action="store_true")
+    models.add_argument("--multi-task-lasso-cv", action="store_true")
+    models.add_argument("--multi-task-elastic-net-cv", action="store_true")
     models.add_argument("--typed-coefficients", action="store_true")
     args = parser.parse_args()
     model, stem = (
@@ -382,13 +406,15 @@ def main():
         ("RidgeCV", "ridge-cv") if args.ridge_cv else
         ("LassoCV", "lasso-cv") if args.lasso_cv else
         ("ElasticNetCV", "elastic-net-cv") if args.elastic_net_cv else
+        ("MultiTaskLassoCV", "multi-task-lasso-cv") if args.multi_task_lasso_cv else
+        ("MultiTaskElasticNetCV", "multi-task-elastic-net-cv") if args.multi_task_elastic_net_cv else
         ("BayesianRidge", "bayesian-ridge") if args.bayesian_ridge else
         ("LinearRegression", "typed-coefficients" if args.typed_coefficients else "linear-regression")
     )
     output = ROOT / "builds" / f"{stem}-importance-parity"
     output.mkdir(parents=True, exist_ok=True)
     regressor, selectors = pinned_estimators(model, output)
-    targets = [False, True] if model == "LinearRegression" else [False]
+    targets = [False, True] if model == "LinearRegression" else [model in MULTITASK_CV]
     for dtype in (np.float32, np.float64):
         name = np.dtype(dtype).name
         dtype_targets = [dtype == np.float64] if args.ridge_cv else targets
@@ -421,7 +447,7 @@ def lasso_default(model: Lasso[dtype]) -> Bool:
         main_body = "def main() raises:\n" + "".join(f"    check_{int(multi)}()\n" for multi in dtype_targets)
         source.write_text("\n\n".join([header, *(code for code, _, _ in fixtures), main_body]))
         flags = ["-O1", "--fp-mode=contract=off"] if (
-            args.linear_svr or args.ridge_cv or args.lasso_cv or args.elastic_net_cv
+            args.linear_svr or args.ridge_cv or model in COORDINATE_CV
             or args.typed_coefficients
         ) else ["-O3"]
         subprocess.run(compiler_command([
@@ -435,7 +461,7 @@ def lasso_default(model: Lasso[dtype]) -> Bool:
                 tolerance = 1e-7
             else:
                 tolerance = 3e-4 if dtype == np.float32 else (
-                    1e-7 if args.bayesian_ridge or args.lasso_cv or args.elastic_net_cv else 1e-8
+                    1e-7 if args.bayesian_ridge or model in COORDINATE_CV else 1e-8
                 )
             for key, value in expected.items():
                 assert next(actual) == key

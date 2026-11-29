@@ -14,13 +14,15 @@ for consumer in [ROOT, *(ROOT / 'tests/feature_selection/consumers' / name for n
         'LassoLarsCVImportance',
         'LassoLarsICImportance', 'LassoLarsImportance', 'LinearRegressionImportance',
         'LinearSVCImportance', 'LinearSVRImportance', 'LogisticRegressionCVImportance',
-        'LogisticRegressionImportance', 'MultiTaskElasticNetImportance',
+        'LogisticRegressionImportance', 'MultiTaskElasticNetCVImportance',
+        'MultiTaskElasticNetImportance', 'MultiTaskLassoCVImportance',
         'MultiTaskLassoImportance', 'NuSVCImportance', 'NuSVRImportance',
         'OrthogonalMatchingPursuitCVImportance', 'OrthogonalMatchingPursuitImportance',
         'RidgeClassifierCVImportance', 'RidgeClassifierImportance', 'RidgeCVImportance',
         'SVCImportance', 'SVRImportance',
     }
     assert PUBLIC | adapters <= owner['exports']['packages']['moxie.feature_selection'].keys()
+    assert {'MultiTaskElasticNetCV', 'MultiTaskLassoCV'} <= owner['exports']['packages']['moxie.linear_model'].keys()
     report = json.loads((consumer / 'builds/deps/ASSEMBLY.json').read_text())
     assert report['modules']['moxie.svm._c_svm'] == ['svm-c-svm']
     assert report['modules']['moxie.svm._libsvm'] == ['svm-libsvm']

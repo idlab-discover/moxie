@@ -1130,6 +1130,8 @@
             "RidgeCVImportance": "moxie.feature_selection._ridge_cv_importance",
             "ElasticNetCVImportance": "moxie.feature_selection._coordinate_cv_importance",
             "LassoCVImportance": "moxie.feature_selection._coordinate_cv_importance",
+            "MultiTaskElasticNetCVImportance": "moxie.feature_selection._coordinate_cv_importance",
+            "MultiTaskLassoCVImportance": "moxie.feature_selection._coordinate_cv_importance",
             "ScoreResult": "moxie.feature_selection._contracts",
             "SelectFdr": "moxie.feature_selection._univariate_selection",
             "SelectFpr": "moxie.feature_selection._univariate_selection",

@@ -24,6 +24,7 @@ from ._tree_importance import DecisionTreeClassifierImportance
 from ._forest_importance import ForestImportance
 
 from ._linear_svc_importance import LinearSVCImportance
+from ._linear_svr_importance import LinearSVRImportance
 from ._least_angle_importance import (
     LarsCVImportance, LarsImportance, LassoLarsCVImportance, LassoLarsICImportance,
     LassoLarsImportance,

@@ -119,5 +119,6 @@ def main(action=None):
         run(sys.executable, TESTS/'parity_ridge_classifier.py')
         run(sys.executable, TESTS/'parity_linear_regression_importance.py')
         run(sys.executable, TESTS/'parity_linear_regression_importance.py', '--bayesian-ridge')
+        run(sys.executable, TESTS/'parity_linear_regression_importance.py', '--linear-svr')
     print('PASS', action)
 if __name__=='__main__': main()

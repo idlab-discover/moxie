@@ -195,10 +195,20 @@ Chain constructors accept `order=None`, `random_state=None`,
 `random_order=False`, `verbose=False`, and `cv=None`. `ClassifierChain` also
 accepts a `chain_method` string, defaulting to `"predict"`, or a preference
 list such as `List[String](["predict_proba", "decision_function", "predict"])`.
-At fit time the chain selects the first response supported by the component's
-traits and records its name in `chain_method_`. An empty list or a list with
-no supported method raises a Mojo `Error`. Component-specific errors from the
-selected response propagate when that method is called.
+At fit time the chain selects the first available response and records its
+name in `chain_method_`. It checks both the component's traits and any
+configuration-dependent probability setting. For example, with
+`SVC(probability=False)`, a list starting with `"predict_proba"` and ending
+with `"predict"` selects `"predict"`. An unavailable single method, an empty
+list or a list with no available method raises a Mojo `Error`.
+
+For components that implement `moxie.base.ProbabilityAvailability`, both
+classifier wrappers expose `has_predict_proba()`. This Mojo query corresponds
+to scikit-learn's conditional method visibility. `MultiOutputClassifier`
+checks the configured estimator before fitting and every fitted output
+afterward. `ClassifierChain` reports availability if the configured estimator
+or all fitted links expose probabilities. Inference still requires fitted
+components with usable probabilities.
 
 Classifier chain parameters store this setting as `ChainMethod`, a
 `Variant[String, List[String]]` from `moxie.multioutput`. Use the estimator's

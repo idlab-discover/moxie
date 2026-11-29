@@ -12,7 +12,8 @@ REFERENCE = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
 def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
-           nested_fit_metadata=False, fit_params=False, partial_fit_params=False):
+           nested_fit_metadata=False, fit_params=False, partial_fit_params=False,
+           probability_availability=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -27,7 +28,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
     from sklearn.dummy import DummyRegressor, __file__ as dummy_source
     from sklearn.discriminant_analysis import __file__ as lda_source
-    from sklearn.svm import _classes as svm_classes
+    from sklearn.svm import _base as svm_base, _classes as svm_classes
     from sklearn.utils import _metadata_requests, _tags, metadata_routing
     from sklearn.utils import validation as utils_validation
     path = REFERENCE / 'sklearn/multioutput.py'
@@ -44,6 +45,7 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
         ('sklearn/neighbors/_classification.py', Path(_classification.__file__)),
         ('sklearn/tree/_classes.py', Path(_classes.__file__)),
         ('sklearn/svm/_classes.py', Path(svm_classes.__file__)),
+        ('sklearn/svm/_base.py', Path(svm_base.__file__)),
         ('sklearn/utils/validation.py', Path(utils_validation.__file__)),
         ('sklearn/utils/_metadata_requests.py', Path(_metadata_requests.__file__)),
         ('sklearn/utils/_tags.py', Path(_tags.__file__)),
@@ -55,6 +57,55 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     spec = importlib.util.spec_from_file_location('sklearn.multioutput', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if probability_availability:
+        from sklearn.base import clone
+        from sklearn.svm import SVC
+
+        X = np.arange(8, dtype=float).reshape(-1, 1)
+        y = np.array([[0, 0], [0, 0], [0, 0], [0, 1], [1, 0], [1, 1], [1, 1], [1, 1]])
+        options = dict(kernel='linear', probability=False, random_state=4)
+        model = module.MultiOutputClassifier(SVC(**options))
+        chain = module.ClassifierChain(SVC(**options),
+                                       chain_method=['predict_log_proba', 'predict_proba', 'predict'])
+        result = {}
+
+        def report(key, estimator):
+            result[key] = [int(hasattr(estimator, 'predict_proba'))]
+
+        report('independent_unfitted_disabled', model)
+        report('chain_unfitted_disabled', chain)
+        model.fit(X, y)
+        chain.fit(X, y)
+        report('independent_fitted_disabled', model)
+        report('chain_fitted_disabled', chain)
+        result['disabled_falls_back'] = [int(chain.chain_method_ == 'predict')]
+        result['fallback_labels'] = chain.predict(X).ravel().tolist()
+        required = module.ClassifierChain(SVC(**options), chain_method='predict_proba')
+        try:
+            required.fit(X, y)
+        except AttributeError:
+            result['disabled_required_rejected'] = [1]
+
+        model.estimator.set_params(probability=True)
+        chain.estimator.set_params(probability=True)
+        report('independent_still_fitted_disabled', model)
+        report('chain_configured_enabled', chain)
+        report('independent_unfitted_enabled', clone(model))
+        model.fit(X, y)
+        chain.fit(X, y)
+        report('independent_fitted_enabled', model)
+        report('chain_fitted_enabled', chain)
+        result['enabled_selects_log_proba'] = [int(chain.chain_method_ == 'predict_log_proba')]
+        model.estimator.set_params(probability=False)
+        chain.estimator.set_params(probability=False)
+        report('independent_uses_fitted_links', model)
+        report('chain_uses_fitted_links', chain)
+        model.estimators_[1].set_params(probability=False)
+        chain.estimators_[1].set_params(probability=False)
+        report('independent_requires_every_link', model)
+        report('chain_requires_every_link', chain)
+        print(json.dumps(result))
+        return
     X = np.arange(4, dtype=float).reshape(-1, 1)
     y = np.column_stack([np.arange(4)*10, 3-np.arange(4)]).astype(float)
     labels = np.column_stack([np.arange(4)%2, (np.arange(4)//2)%2])
@@ -1070,15 +1121,17 @@ if __name__ == '__main__':
             nested_fit_metadata='--nested-fit-metadata' in sys.argv,
             fit_params='--fit-params' in sys.argv,
             partial_fit_params='--partial-fit-params' in sys.argv,
+            probability_availability='--probability-availability' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
-        for flag, binary, method in [
-            ('--fit-params', 'test_fit_params', 'fit'),
-            ('--partial-fit-params', 'test_partial_fit_params', 'partial_fit'),
+        for flag, binary, subject in [
+            ('--fit-params', 'test_fit_params', 'fit parameters'),
+            ('--partial-fit-params', 'test_partial_fit_params', 'partial_fit parameters'),
+            ('--probability-availability', 'test_probability_availability', 'probability availability'),
         ]:
             if flag not in sys.argv:
                 continue
@@ -1093,7 +1146,7 @@ if __name__ == '__main__':
                 key, value = line.split()
                 actual.setdefault(key, []).append(float(value))
             assert actual == reference, (actual, reference)
-            print(f'PASS: {len(reference)} exact sklearn comparisons for multioutput {method} parameters')
+            print(f'PASS: {len(reference)} exact sklearn comparisons for multioutput {subject}')
             sys.exit(0)
         if '--nested-fit-metadata' in sys.argv:
             reference = json.loads(subprocess.check_output(

@@ -9,7 +9,7 @@ from std.math import isfinite, floor, nan
 from std.time import perf_counter_ns
 from std.iter import downcast
 from std.utils import Variant
-from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, ProbabilityPredictor,
+from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, ProbabilityAvailability, ProbabilityPredictor,
     DecisionFunction, LogProbabilityPredictor, IncrementalClassifier, IncrementalRegressor,
     WeightedSupervisedEstimator, WeightedIncrementalClassifier, WeightedIncrementalRegressor,
     ClassifierClasses, ClassifierMixin, EstimatorTags, EstimatorTagsProvider, InputTags, TargetTags, clone)
@@ -504,7 +504,23 @@ def _response[E: Predictor, dtype: DType, label: DType, out: DType = dtype](esti
     raise Error("ValueError: component lacks requested chain response")
 
 
-def _supports_chain_method[E: Predictor](method: String) -> Bool:
+def _all_outputs_have_proba[E: Predictor & Deinitable](
+    models: List[E],
+) raises -> Bool where conforms_to(E, ProbabilityAvailability):
+    if not len(models):
+        return False
+    for j in range(len(models)):
+        if not models[j].has_predict_proba():
+            return False
+    return True
+
+
+def _supports_chain_method[E: Predictor](estimator: E, method: String) raises -> Bool:
+    comptime if conforms_to(E, ProbabilityAvailability):
+        if method == "predict_proba":
+            return estimator.has_predict_proba()
+        if method == "predict_log_proba":
+            return conforms_to(E, LogProbabilityPredictor) and estimator.has_predict_proba()
     return (
         method == "predict"
         or (method == "predict_proba" and conforms_to(E, ProbabilityPredictor))
@@ -513,17 +529,17 @@ def _supports_chain_method[E: Predictor](method: String) -> Bool:
     )
 
 
-def _select_chain_method[E: Predictor](preference: ChainMethod) raises -> String:
+def _select_chain_method[E: Predictor](estimator: E, preference: ChainMethod) raises -> String:
     if preference.isa[String]():
         ref method = preference[String]
-        if _supports_chain_method[E](method):
+        if _supports_chain_method(estimator, method):
             return method
         raise Error(t"ValueError: unavailable chain_method '{method}'")
     ref methods = preference[List[String]]
     if not len(methods):
         raise Error("ValueError: chain_method preference list must not be empty")
     for method in methods:
-        if _supports_chain_method[E](method):
+        if _supports_chain_method(estimator, method):
             return method
     raise Error("ValueError: component lacks all requested chain_method responses")
 
@@ -1263,6 +1279,8 @@ struct MultiOutputClassifier[
         E, WeightedIncrementalClassifier & PartialFitMetadataRequestProvider
     ),
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
+    ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
 ):
     comptime ClassVector = List[String] if Self.string_labels else NDArray[Self.label]
     comptime Classes = List[Self.ClassVector]
@@ -1675,6 +1693,11 @@ struct MultiOutputClassifier[
             return _score[Self.label, True](
                 rebind[NDArray[Self.label]](y), rebind[NDArray[Self.label]](prediction), sample_weight,
             )
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        if self.__sklearn_is_fitted__():
+            return _all_outputs_have_proba(self.estimators_)
+        return self.estimator.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> List[NDArray[DType.float64]] where conforms_to(Self.E, ProbabilityPredictor):
         """Float64 per-output probabilities: component values are kept exactly."""
@@ -2432,6 +2455,8 @@ struct ClassifierChain[
     MultiOutputFitParameters where conforms_to(E, MultiOutputFitParameters),
     MultiOutputFitMetadata where conforms_to(E, MultiOutputFitMetadata),
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
+    ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
 ):
     comptime Input = NDArray[Self.dtype]
     comptime _AugmentedInput = NDArray[Self.feature_dtype]
@@ -2785,7 +2810,7 @@ struct ClassifierChain[
             outputs = labels.shape[1]
         if self.n_jobs and self.n_jobs.value() == 0:
             raise Error("ValueError: n_jobs == 0 in Parallel has no meaning")
-        var method = _select_chain_method[Self.E](self.chain_method)
+        var method = _select_chain_method(self.estimator, self.chain_method)
         var order = _chain_order[rng_origin](
             outputs, self.order, self.random_order, self.random_state, stream,
         )
@@ -2897,6 +2922,9 @@ struct ClassifierChain[
             _put_column(responses, j, feature)
             _put_column(result, self.order_[j], output)
         return result^
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        return self.estimator.has_predict_proba() or _all_outputs_have_proba(self.estimators_)
 
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64] where conforms_to(Self.E, ProbabilityPredictor):
         return self._outputs(X, "predict_proba")

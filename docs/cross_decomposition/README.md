@@ -532,8 +532,9 @@ perturbation checks, component objectives, score spectra, and null-space
 orthonormality comparisons.
 
 The PLS and CCA score contract checks signed weights, all-zero and cancelling
-weights, one-sample scores, and non-finite predictions. It uses the pinned
-scikit-learn R² implementation and sample-weight validator.
+weights, one-sample scores, non-finite predictions, and underflow or overflow
+when squaring residuals before weighting. It uses the pinned scikit-learn R²
+implementation and sample-weight validator.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/pls/score_edges.mojo -o builds/cross_decomposition_score_edges

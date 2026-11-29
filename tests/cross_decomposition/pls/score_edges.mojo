@@ -39,6 +39,25 @@ def check_score[flavor: Int](var model: _PLS[flavor]) raises:
     y.unsafe_set(1, -1.0)
     emit_score(model, "signed", X, y, weights^)
 
+    var constant_query = NDArray[DType.float64](Shape(3, 1))
+    var extremes = NDArray[DType.float64](Shape(3))
+    var extreme_weights = NDArray[DType.float64](Shape(3))
+    for row in range(3):
+        constant_query.unsafe_set(row, 0.0)
+        extremes.unsafe_set(row, Float64(row + 1) * 1e-200)
+        extreme_weights.unsafe_set(row, 1e200)
+    emit_score(model, "square_underflow", constant_query, extremes, extreme_weights.copy())
+
+    extremes.unsafe_set(0, 1e200)
+    extremes.unsafe_set(1, -1.0)
+    extremes.unsafe_set(2, 1.0)
+    extreme_weights.unsafe_set(0, 1e-200)
+    extreme_weights.unsafe_set(1, 1.0)
+    extreme_weights.unsafe_set(2, 1.0)
+    emit_score(model, "square_overflow", constant_query, extremes, extreme_weights.copy())
+    extreme_weights.unsafe_set(0, 0.0)
+    emit_score(model, "zero_weight_square_overflow", constant_query, extremes, extreme_weights^)
+
     var query = NDArray[DType.float64](Shape(1, 1))
     var target = NDArray[DType.float64](Shape(1))
     var zero_weight = NDArray[DType.float64](Shape(1))

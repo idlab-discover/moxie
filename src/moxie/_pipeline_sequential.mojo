@@ -30,7 +30,7 @@ from moxie._pipeline_contracts import (
 from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitPredictWeightRequestProvider,
-    FitScoreMetadataRequestProvider, FitTransformGroupsRequestProvider,
+    FitScoreMetadataRequestProvider, FitTransformGroupsRequestProvider, GroupsRequest,
     FitTransformProjectionWeightRouter,
     FitTransformWeightRouter,
     FitWeightRouter, MetadataRequest,
@@ -648,6 +648,11 @@ struct Pipeline[
       or conforms_to(P, MutableTransformCopyRequestProvider) or conforms_to(E, MutableTransformCopyRequestProvider)
   ),
   FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
+  FitTransformGroupsRequestProvider where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
+      and conforms_to(P, FitTransformGroupsRequestProvider)
+      and downcast[P, FitTransformGroupsRequestProvider].Target == E.Target
+      and conforms_to(E.Target, Copyable & Deinitable)
+      and conforms_to(P.Transformed, Deinitable),
   LabeledTransformer where conforms_to(E, LabeledTransformer),
   ConfigurableTransformOutput where conforms_to(E, ConfigurableTransformOutput),
   _PipelineOutputConfiguration where _SupportsOutputConfiguration[P] or _SupportsOutputConfiguration[E],
@@ -768,6 +773,9 @@ struct Pipeline[
     comptime FitMetadataWeight = downcast[
         _PipelineFitMetadataWeight[Self.P, Self.E], Copyable & Deinitable
     ]
+    comptime FitTransformGroups where conforms_to(
+        Self.P, FitTransformGroupsRequestProvider
+    ) = Self.P.FitTransformGroups
     comptime Probabilities = Self.E.Probabilities if conforms_to(Self.E, ProbabilityPredictor) else Int
     comptime Decision = Self.E.Decision if conforms_to(Self.E, DecisionFunction) else Int
     comptime SampleScores = Self.E.SampleScores if conforms_to(Self.E, SampleScorer) else Int
@@ -1512,6 +1520,27 @@ struct Pipeline[
         """Route row groups to the prefix and project the training rows."""
         var transformed = self._fit_grouped_prefix(X, y, groups_metadata, "fit_transform")
         return self._fit_transform_final(rebind[Self.E.Input](transformed), y)
+
+    def get_fit_transform_groups_request(self) -> GroupsRequest where conforms_to(
+        Self, FitTransformGroupsRequestProvider
+    ):
+        return self.transformer.get_fit_transform_groups_request()
+
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        *, groups: Self.FitTransformGroups,
+    ) raises -> Self.Transformed where conforms_to(Self, FitTransformGroupsRequestProvider):
+        """Forward groups resolved by a parent to the training prefix."""
+        self._validate_names()
+        if not y:
+            raise Error("ValueError: supervised pipeline fit_transform requires y")
+        comptime if conforms_to(Self.P.Transformed, Deinitable):
+            var transformed = self.transformer.fit_transform(
+                X, rebind[Optional[Self.P.Target]](y), groups=groups,
+            )
+            return self._fit_transform_final(rebind[Self.E.Input](transformed), y)
+        else:
+            comptime assert False, "pipeline needs destructible intermediate values"
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

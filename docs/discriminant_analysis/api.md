@@ -349,7 +349,7 @@ nested unions. Each branch sees the original training features. The final LDA
 still determines the component names and output container. See
 [FeatureUnion training weights](../pipeline/feature-union.md#route-sample-weights-during-training-projections).
 
-A direct TargetEncoder prefix with grouped cross-validation accepts row groups
+A TargetEncoder prefix with grouped cross-validation accepts row groups
 through the supervised pipeline's `groups_metadata` keyword. Use a
 `Dict[String, SplitLabels]` and pass the same class-label type to both steps.
 
@@ -361,7 +361,10 @@ var training = pipe.fit_transform(X, y, groups_metadata={"groups": SplitLabels(g
 
 The pipeline cross-fits the encoder with those groups before fitting LDA.
 The same keyword works on `fit`, `fit_transform_table`, and
-`fit_transform_output`. Later inference uses the encoder fitted on all rows
+`fit_transform_output`. The `groups` key also works when the encoder is
+the prefix of a transformer-final supervised Pipeline used before LDA. The
+outer pipeline resolves the key and forwards the groups through the nested
+prefix for cross-fitting. Later inference uses the encoder fitted on all rows
 and needs no groups.
 
 ## Native model persistence

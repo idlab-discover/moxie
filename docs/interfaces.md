@@ -224,9 +224,12 @@ validates supplied keys across its consumers, resolves the request from
 `Dict[String, E.FitTransformGroups]` with `route(metadata)`, and forwards the
 value through the keyword-only `groups` argument to `fit_transform`.
 `TargetEncoder` uses `SplitLabels` for the groups type. A supervised Pipeline
-with a direct groups-provider prefix and matching target types takes the
-dictionary as `groups_metadata` during `fit`, `fit_transform`,
-`fit_transform_table`, and `fit_transform_output`.
+with a groups-provider prefix and matching target types takes the dictionary
+as `groups_metadata` during `fit`, `fit_transform`, `fit_transform_table`, and
+`fit_transform_output`. A transformer-final supervised Pipeline also exposes
+its prefix's request to its parent and forwards the resolved groups during
+the training transform. This lets a parent route through nested prefixes
+using the original metadata key.
 
 ## Transform copy requests
 

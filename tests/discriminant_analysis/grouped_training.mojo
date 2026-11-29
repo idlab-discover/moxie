@@ -91,3 +91,46 @@ def main() raises:
     var without_groups = fresh.fit_transform(X, y.copy(), groups_metadata=no_metadata)
     same(without_groups, fresh.fit_transform(X, y.copy()))
     print("PASS: grouped TargetEncoder–LDA fit and training projections")
+
+    var nested = Pipeline(
+        Pipeline(Encoder(cv=GroupKFold(3), smooth=1.0), LDA(n_components=1)),
+        LDA(n_components=1),
+    )
+    assert_equal(nested.transformer.get_fit_transform_groups_request().requested_name().value(), "groups")
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = nested.fit(X, y, groups_metadata=unexpected)
+    assert_false(nested.transformer.transformer.__sklearn_is_fitted__())
+    assert_false(nested.transformer.estimator.__sklearn_is_fitted__())
+    assert_false(nested.estimator.__sklearn_is_fitted__())
+    with assert_raises(contains="groups are required"):
+        _ = nested.fit_transform(X, y.copy(), groups_metadata=no_metadata)
+    assert_false(nested.transformer.estimator.__sklearn_is_fitted__())
+    assert_false(nested.estimator.__sklearn_is_fitted__())
+
+    var final_lda = clone(nested.estimator)
+    var expected_training = final_lda.fit_transform(training, y.copy())
+    var expected_inference = final_lda.transform(inference)
+    _ = nested.fit(X, y, groups_metadata=metadata)
+    var nested_inference = nested.transform(X)
+    same(nested_inference, expected_inference)
+    var nested_training = nested.fit_transform(X, y.copy(), groups_metadata=metadata)
+    same(nested_training, expected_training)
+    var nested_table = nested.fit_transform_table(X, y.copy(), groups_metadata=metadata)
+    same(nested_table.values(), expected_training)
+    var nested_output = nested.fit_transform_output(X, y.copy(), groups_metadata=metadata)
+    same(nested_output[NDArray[DType.float64]], expected_training)
+    var nested_labeled = nested.set_output(transform="table").fit_transform_output(
+        X, y.copy(), groups_metadata=metadata,
+    )
+    same(nested_labeled[Table].values(), expected_training)
+    assert_equal(nested_table.schema().names, ["lineardiscriminantanalysis0"])
+    assert_equal(nested_labeled[Table].schema().names, nested_table.schema().names)
+    emit("nested_training", nested_training)
+    emit("nested_inference", nested_inference)
+
+    _ = nested.transformer.transformer.set_params(cv=KFold(3))
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = nested.fit(X, y, groups_metadata=metadata)
+    var nested_without_groups = nested.fit_transform(X, y.copy(), groups_metadata=no_metadata)
+    same(nested_without_groups, nested.fit_transform(X, y.copy()))
+    print("PASS: nested grouped TargetEncoder–LDA fit and training projections")

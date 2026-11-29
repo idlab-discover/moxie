@@ -61,6 +61,12 @@ Mojo. The request survives cloning, fitting and native archive round trips.
 Direct calls accept weights through the `score` argument regardless of the request.
 See the [shared sample-weight contract](../../interfaces.md#sample-weight-requests).
 
+Scoring rejects non-finite predictions and all-zero weights, including for a
+single sample. Signed weights are accepted. A zero sum from cancelling nonzero
+weights raises when scoring two or more samples. With one valid sample,
+`score` returns NaN. Scikit-learn also emits an `UndefinedMetricWarning` in
+that case.
+
 `set_transform_request(copy=...)` and `set_predict_request(copy=...)` use
 the same request values and return a mutable borrow. Their getters
 `get_transform_request()` and `get_predict_request()` return independent

@@ -531,6 +531,15 @@ runner hashes. The suites retain conditioning-aware tolerances, reference
 perturbation checks, component objectives, score spectra, and null-space
 orthonormality comparisons.
 
+The PLS and CCA score contract checks signed weights, all-zero and cancelling
+weights, one-sample scores, and non-finite predictions. It uses the pinned
+scikit-learn R² implementation and sample-weight validator.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/pls/score_edges.mojo -o builds/cross_decomposition_score_edges
+python tests/cross_decomposition/pls/score_edges_parity.py builds/cross_decomposition_score_edges
+```
+
 To validate only the PLS composition, assemble live sources and run the
 following with the locked environment. The composition binary checks the search
 against independent native fits. The Python runner also compares candidate

@@ -569,18 +569,19 @@ def check_finite[dtype: DType](x: NDArray[dtype], name: String) raises:
     var cols = x.shape[1] if x.ndim == 2 else 1
     var s0 = Int(x.strides[0])
     var s1 = Int(x.strides[1]) if x.ndim == 2 else 0
+    var input_name = "Input" if not name else "Input " + name
     var has_inf = False
     for i in range(rows):
         for j in range(cols):
             var value = x.unsafe_get(i * s0 + j * s1)
             if isnan(value):
-                raise Error("ValueError: Input " + name + " contains NaN.")
+                raise Error("ValueError: " + input_name + " contains NaN.")
             if not isfinite(value):
                 has_inf = True
     if has_inf:
         raise Error(
-            "ValueError: Input "
-            + name
+            "ValueError: "
+            + input_name
             + " contains infinity or a value too large for dtype('"
             + ("float32" if dtype == DType.float32 else "float64")
             + "')."
@@ -779,7 +780,9 @@ def r2_score(
             + String(y_pred.shape[1])
             + ")"
         )
+    check_finite(y_pred, "")
     var weights = nm.ones[DType.float64](Shape(n))
+    var weight_sum = Float64(n)
     if sample_weight:
         var w = sample_weight.value().copy()
         if w.ndim != 1 or w.shape[0] != n:
@@ -791,13 +794,18 @@ def r2_score(
                 + ",)!"
             )
         check_finite(w, "sample_weight")
+        weight_sum = 0.0
+        var has_nonzero = False
+        for i in range(n):
+            var weight = _vat(w, i)
+            has_nonzero = has_nonzero or weight != 0.0
+            weight_sum += weight
+        if not has_nonzero:
+            raise Error("ValueError: Sample weights must contain at least one non-zero number.")
         weights = w^
     if n < 2:
         var zero: Float64 = 0
         return zero / zero
-    var weight_sum: Float64 = 0
-    for i in range(n):
-        weight_sum += _vat(weights, i)
     if weight_sum == 0:
         raise Error(
             "ZeroDivisionError: Weights sum to zero, can't be normalized"

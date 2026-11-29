@@ -10,6 +10,7 @@ from max.algorithm import parallelize
 from numax.core.libm import exp, log
 from moxie._dense import pow_float64, row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
+from moxie._linalg import covariance_inverse
 from moxie._random import check_random_state
 from moxie.decomposition._matrix import machine_epsilon
 from moxie.decomposition._pca import PCA
@@ -922,6 +923,20 @@ struct _StandardizedNeighborReduced[input_dtype: DType](DenseMetric):
 
 
 @fieldwise_init
+struct _RoundedMahalanobisNeighborDistance[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+    var metric: Metric[Self.dtype]
+
+    def validate_features(self, n_features: Int) raises:
+        self.metric.validate_features(n_features)
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        return Float64(Float32(self.metric.distance(x, i, y, j)))
+
+
+@fieldwise_init
 struct _AbsoluteDifferenceNeighborDistance[input_dtype: DType, chebyshev: Bool](DenseMetric):
     comptime dtype = Self.input_dtype
 
@@ -999,6 +1014,7 @@ struct _RatioNeighborDistance[input_dtype: DType](DenseMetric):
 
 def _metric[dtype: DType](
     name: String, options: Optional[TSNEMetricParams[dtype]],
+    *, allow_covariance: Bool = False,
 ) raises -> Metric[dtype]:
     # Use the neighbors owner's kernels where their distance conventions match
     # sklearn's dense pairwise distances.
@@ -1011,7 +1027,7 @@ def _metric[dtype: DType](
         raise Error("ValueError: unsupported dense TSNE metric: " + name)
     var params = options.copy().or_else(TSNEMetricParams[dtype]())
     if ((params.p or params.w) and name != "minkowski"
-        or params.V and name != "seuclidean"
+        or params.V and name != "seuclidean" and not (name == "mahalanobis" and allow_covariance)
         or params.VI and name != "mahalanobis"
         or params.missing_values and name != "nan_euclidean"):
         raise Error("ValueError: metric_params do not match the selected metric")
@@ -1312,6 +1328,14 @@ def _conditional_probabilities(
     return conditional^
 
 
+def _float64_matrix[dtype: DType](X: NDArray[dtype]) raises -> NDArray[DType.float64]:
+    var wide = zeros[DType.float64](X.shape)
+    for i in range(X.shape[0]):
+        for j in range(X.shape[1]):
+            wide.unsafe_set(i * X.shape[1] + j, at(X, i, j))
+    return wide^
+
+
 def _neighbor_probabilities[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     perplexity: Float64, verbose: Int = 0, *, n_jobs: Optional[Int] = None,
@@ -1339,11 +1363,37 @@ def _neighbor_probabilities[dtype: DType](
     var precomputed = name == "precomputed"
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)
-    var kernel = _metric("euclidean" if precomputed else name, options)
     var k = min(X.shape[0] - 1, Int(3 * perplexity + 1))
+    var tree_eligible = X.shape[1] <= 15 and k < X.shape[0] // 2
+    var kernel = _metric("euclidean" if precomputed else name, options, allow_covariance=tree_eligible)
+    if name == "mahalanobis":
+        if not kernel.VI and kernel.V:
+            ref covariance = kernel.V.value()
+            if covariance.ndim != 2 or covariance.shape[0] != X.shape[1] or covariance.shape[1] != X.shape[1]:
+                raise Error("ValueError: Mahalanobis V must be a feature-square matrix")
+            comptime if dtype == DType.float32:
+                kernel.VI = covariance_inverse(_float64_matrix(covariance)).astype[dtype]()
+            else:
+                kernel.VI = covariance_inverse(covariance)
+        if kernel.VI:
+            kernel.validate_features(X.shape[1])
+            comptime if dtype == DType.float32:
+                # BallTree and the serial SciPy fallback return Float64.
+                if tree_eligible or jobs == 1:
+                    var wide_kernel = Metric[DType.float64](
+                        "mahalanobis", VI=_float64_matrix(kernel.VI.value()),
+                    )
+                    return _metric_neighbor_probabilities(
+                        wide_kernel, _float64_matrix(X), False, perplexity, verbose, workers,
+                    )
+                # The parallel SciPy fallback ranks distances from a Float32 buffer.
+                return _metric_neighbor_probabilities(
+                    _RoundedMahalanobisNeighborDistance[dtype](kernel^), X, False, perplexity, verbose, workers,
+                )
+            else:
+                return _metric_neighbor_probabilities(kernel, X, False, perplexity, verbose, workers)
     # NearestNeighbors resolves unweighted Minkowski before dispatch.
     var euclidean = name == "euclidean" or (name == "minkowski" and kernel.name == "euclidean")
-    var tree_eligible = X.shape[1] <= 15 and k < X.shape[0] // 2
     var tree_euclidean = (euclidean or name == "l2") and tree_eligible
     var squared_euclidean = name == "sqeuclidean"
     var use_norms = squared_euclidean or (euclidean and not tree_euclidean)
@@ -1385,10 +1435,7 @@ def _neighbor_probabilities[dtype: DType](
         var tree_minkowski = finite_minkowski and tree_eligible and kernel.p >= 1
         var tree_standardized = variances and tree_eligible
         if use_norms or tree_euclidean or manhattan or chebyshev or ratio_metric or tree_minkowski or tree_standardized:
-            var wide = zeros[DType.float64](X.shape)
-            for i in range(X.shape[0]):
-                for j in range(X.shape[1]):
-                    wide.unsafe_set(i * X.shape[1] + j, at(X, i, j))
+            var wide = _float64_matrix(X)
             if use_norms:
                 return _metric_neighbor_probabilities(
                     _EuclideanFromNorms[DType.float64](_l2_row_norms(wide, None), None, True),

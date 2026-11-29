@@ -69,6 +69,22 @@ can select its pairwise fallback based on layout or runtime configuration.
 When `V` is omitted, Moxie's dense neighbor engine infers sample variances.
 Sklearn's tree and optimized brute-force backends require an explicit `V`.
 
+With `method="barnes_hut"` and `metric="mahalanobis"`, pass the inverse
+covariance as `TSNEMetricParams[dtype](VI=...)`. Moxie uses Float64
+distances when sklearn's auto policy selects BallTree or the single-worker
+brute-force fallback. For parallel brute force on Float32 input, Moxie
+rounds distances to Float32 before ranking and squaring. Both paths use
+the same policy for packed and strided inputs and break cutoff ties by
+sample index.
+
+In the BallTree selection case, `V` also accepts a finite, symmetric
+positive-definite covariance matrix. Moxie uses the shared Cholesky
+solver and rounds the inverse to the metric parameter dtype. Sklearn
+uses NumPy's general inverse, which can give different rounding or
+accept matrices outside that covariance contract. An explicit `VI`
+takes precedence over `V`. Moxie also retains covariance inference
+when both are omitted. Sklearn's BallTree requires one of them.
+
 With `metric="cosine"`, both methods normalize each input row once in its
 input dtype. Rows with L2 norm below ten machine epsilons keep
 their original values, following sklearn's cosine pairwise path. The

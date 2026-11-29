@@ -965,6 +965,28 @@ def _exact_euclidean_distances[dtype: DType](
     return _dense_squared_distances[symmetric=False](kernel, X, name, jobs)
 
 
+def _exact_sample_variances[dtype: DType](X: NDArray[dtype]) raises -> NDArray[dtype]:
+    # sklearn supplies np.var(X, axis=0, ddof=1) to SciPy before computing
+    # distances. Keep the mean, squared deviations and variance in the input dtype.
+    var samples = X.shape[0]
+    var features = X.shape[1]
+    var result = zeros[dtype](Shape(features))
+    var row_stride = Int(X.strides[0])
+    var column_stride = Int(X.strides[1])
+    for feature in range(features):
+        var start = feature * column_stride
+        var mean: Scalar[dtype] = 0
+        for row in range(samples):
+            mean += X.unsafe_get(start + row * row_stride)
+        mean /= Scalar[dtype](samples)
+        var squared_deviations: Scalar[dtype] = 0
+        for row in range(samples):
+            var deviation = X.unsafe_get(start + row * row_stride) - mean
+            squared_deviations += deviation * deviation
+        result.unsafe_set(feature, squared_deviations / Scalar[dtype](samples - 1))
+    return result^
+
+
 def _squared_distances[dtype: DType](
     X: NDArray[dtype], name: String, options: Optional[TSNEMetricParams[dtype]],
     *, n_jobs: Optional[Int] = None,
@@ -1051,6 +1073,10 @@ def _squared_distances[dtype: DType](
             X, Float64(kernel.missing_values.cast[dtype]()), squared,
         )
         return _dense_squared_distances[symmetric=False](nan_euclidean, X, name, jobs)
+    comptime if dtype == DType.float32:
+        if name == "seuclidean" and not kernel.V and n > 1:
+            kernel.V = _exact_sample_variances(X)
+            return _dense_squared_distances(kernel, X, name, jobs)
     kernel = kernel.self_query_metric(X)
     return _dense_squared_distances(kernel, X, name, jobs)
 

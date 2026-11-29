@@ -453,6 +453,47 @@ def l2_norm_cache_checks(reference):
     return count
 
 
+def exact_standardized_euclidean_checks(reference):
+    offsets = np.array([
+        [0, 1, 2], [2, 2, 1], [4, 3, 1], [6, 5, 3], [8, 1, 4], [10, 6, 9],
+        [12, 8, 4], [14, 5, 7], [16, 4, 4], [18, 1, 2], [22, 2, 3], [24, 4, 7],
+    ])
+    offsets[:, 0] += 2**24
+    init = np.random.RandomState(63).normal(scale=0.1, size=(len(offsets), 2)).astype(np.float32)
+    count = 0
+    for dtype in (np.float32, np.float64):
+        for rows in (offsets, offsets[::-1]):
+            X = np.ascontiguousarray(rows, dtype=dtype)
+            for jobs in (1, 2):
+                expected = (reference.pairwise_distances(
+                    X, metric="seuclidean", n_jobs=jobs,
+                ) ** 2).astype(np.float32)
+                if dtype == np.float32:
+                    widened = (reference.pairwise_distances(
+                        X, metric="seuclidean", V=np.var(X.astype(np.float64), axis=0, ddof=1),
+                        n_jobs=jobs,
+                    ) ** 2).astype(np.float32)
+                    assert np.max(np.abs(expected - widened)) > 0.05
+                got = np.fromstring(native(
+                    "parallel_distances", X.dtype, matrix("X", X), "seuclidean", jobs,
+                ), sep="\n", dtype=np.float32).reshape(expected.shape)
+                np.testing.assert_array_equal(got, expected)
+                model = reference.TSNE(
+                    method="exact", metric="seuclidean", n_jobs=jobs, init=init.copy(),
+                    perplexity=4, max_iter=275, early_exaggeration=1, learning_rate=2,
+                    min_grad_norm=0, random_state=0,
+                )
+                coordinates = model.fit_transform(X)
+                iteration, kl, rate, features, got = native_fit(
+                    X, init, metric="seuclidean", max_iter=275, n_jobs=jobs,
+                )
+                assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
+                np.testing.assert_allclose(got, coordinates, atol=2e-5, rtol=0)
+                count += 1
+    return count
+
+
 def nan_euclidean_option_checks(reference):
     rng = np.random.RandomState(174)
     X = rng.randint(-12, 13, size=(17, 4)) / 8
@@ -917,6 +958,7 @@ def main():
         euclidean_checks = exact_euclidean_checks(reference)
         squared_l2_checks(reference)
         norm_checks = l2_norm_cache_checks(reference)
+        standardized_checks = exact_standardized_euclidean_checks(reference)
         nan_euclidean_checks = nan_euclidean_option_checks(reference)
     print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
     print("PASS: 4 exact ordered callable distance matrices and 4 fits")
@@ -924,6 +966,7 @@ def main():
     print(f"PASS: {euclidean_checks} exact Euclidean and l2 distance matrices and fits with large shared coordinates")
     print("PASS: 8 exact l2 squared-option distance matrices and 8 fits")
     print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")
+    print(f"PASS: {standardized_checks} exact standardized Euclidean distance matrices and fits with large feature offsets")
     print(f"PASS: {nan_euclidean_checks} exact nan_euclidean distance matrices and fits, including masked cancellation")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)

@@ -47,6 +47,14 @@ conditional distributions. The input is borrowed and remains intact. Precomputed
 distances require random or explicit array initialization. Unsupported metric
 names raise `ValueError`.
 
+With `method="exact"` and `metric="seuclidean"`, Float32 inputs infer
+sample variances using Float32 means and squared deviations, following
+sklearn's pairwise adapter. The distance kernel evaluates squared differences
+and divides by those variances in Float64. An explicit `V` in
+`TSNEMetricParams[dtype]` bypasses inference. The native variance calculation
+reads each feature in logical sample order and uses feature-sized scratch
+space. NumPy can use a different reduction order depending on input layout.
+
 With `method="exact"` and `metric="cosine"`, t-SNE normalizes each input row
 once in its input dtype. Rows with L2 norm below ten machine epsilons keep
 their original values, following sklearn's cosine pairwise path. The
@@ -324,6 +332,9 @@ Exact `euclidean` and `l2` checks compare Float32 distance matrices bit for
 bit on inputs with large shared coordinates, including cancellation and
 negative roundoff. The corresponding fits allow absolute errors of `1e-6`
 in KL and `2e-5` in coordinates for optimizer rounding.
+Exact standardized Euclidean checks use both input dtypes and one or two
+workers on a large-offset fixture. They compare the distance matrices bit
+for bit and use the same fit tolerances.
 Exact `l2` tests compare squared distance matrices bit for bit for both flag
 values and one or two workers. The cache tests also cover X and Y norms
 independently and exercise asymmetric distances with parallel workers.

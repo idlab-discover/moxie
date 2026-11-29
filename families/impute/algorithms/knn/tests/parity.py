@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import warnings
+from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
@@ -14,11 +15,17 @@ ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT.parents[2]/'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 assert subprocess.check_output(['git','-C',str(SOURCE),'rev-parse','HEAD'],text=True).strip() == REVISION
-files = ['sklearn/impute/_knn.py', 'sklearn/impute/_base.py', 'sklearn/impute/tests/test_knn.py']
+output_source = 'sklearn/utils/_set_output.py'
+files = ['sklearn/impute/_knn.py', 'sklearn/impute/_base.py', 'sklearn/impute/tests/test_knn.py',
+         output_source]
 assert not subprocess.check_output(['git','-C',str(SOURCE),'status','--porcelain','--',*files],text=True)
 sys.path.insert(0, str(ROOT/'algorithms/simple/tests'))
 from oracle import load
 base = load()
+output_spec = importlib.util.spec_from_file_location('sklearn.utils._set_output_pinned',
+                                                    SOURCE/output_source)
+output = importlib.util.module_from_spec(output_spec)
+output_spec.loader.exec_module(output)
 import sklearn.impute._base
 previous = sys.modules['sklearn.impute._base']
 sys.modules['sklearn.impute._base'] = base
@@ -26,7 +33,8 @@ try:
     path = SOURCE/'sklearn/impute/_knn.py'
     spec = importlib.util.spec_from_file_location('sklearn.impute._knn_pinned', path)
     oracle = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(oracle)
+    with patch('sklearn.utils._set_output._wrap_method_output', output._wrap_method_output):
+        spec.loader.exec_module(oracle)
 finally:
     sys.modules['sklearn.impute._base'] = previous
 assert inspect.unwrap(oracle.KNNImputer.transform).__code__.co_filename == str(path)
@@ -64,6 +72,13 @@ def exercise_labeled[dtype: DType](
     emit(name + "_fit", fitted.values(), fitted.schema().names)
     var transformed = model.transform_table(ColumnTable(T, names))
     emit(name + "_transform", transformed.values(), transformed.schema().names)
+    _ = model.set_output(transform="table")
+    var selected_fit = model.fit_transform_output(ColumnTable(X, names))
+    var selected_replay = model.transform_output(ColumnTable(T, names))
+    emit(name + "_fit_selected", selected_fit[ColumnTable[dtype]].values(),
+         selected_fit[ColumnTable[dtype]].schema().names)
+    emit(name + "_transform_selected", selected_replay[ColumnTable[dtype]].values(),
+         selected_replay[ColumnTable[dtype]].schema().names)
 
 def numeric_table[dtype: DType, ratio_dtype: DType](
     X: nm.NDArray[dtype], ratio: nm.NDArray[ratio_dtype],
@@ -87,6 +102,11 @@ def exercise_numeric_table[dtype: DType](
     emit(name + "_transform_array", model.transform(T), model.get_feature_names_out())
     var replay = model.transform_table(T)
     emit(name + "_transform_table", replay.values(), replay.schema().names)
+    _ = model.set_output(transform="table").set_output(transform="default")
+    var selected_fit = model.fit_transform_output(X)
+    var selected_replay = model.transform_output(T)
+    emit(name + "_fit_selected", selected_fit[nm.NDArray[dtype]], model.get_feature_names_out())
+    emit(name + "_transform_selected", selected_replay[nm.NDArray[dtype]], model.get_feature_names_out())
 
 struct Ones(NeighborWeights):
     def __init__(out self):
@@ -181,6 +201,7 @@ def add_labeled(dtype, keep):
         values = np.asarray(output)
         assert values.dtype == np.dtype(dtype)
         expected[f"{name}_{stage}"] = (values, labeled_names, dtype)
+        expected[f"{name}_{stage}_selected"] = (values, labeled_names, dtype)
     lines.extend(['@no_inline', f'def case{cases}() raises:'])
     array('X', X, dtype)
     array('T', T, dtype)
@@ -203,6 +224,12 @@ def add_numeric_table(dtype):
     name = f"c{cases}"
     fit = model.fit_transform(frames[0])
     replay = model.transform(frames[1])
+    model.set_output(transform="default")
+    default_fit = model.fit_transform(frames[0])
+    default_replay = model.transform(frames[1])
+    assert default_fit.dtype == default_replay.dtype == np.dtype(dtype)
+    expected[f"{name}_fit_selected"] = (default_fit, fit.columns.tolist(), dtype)
+    expected[f"{name}_transform_selected"] = (default_replay, replay.columns.tolist(), dtype)
     for stage, result in (("fit", fit), ("transform", replay)):
         assert result.to_numpy().dtype == np.dtype(dtype)
         for container in ("array", "table"):

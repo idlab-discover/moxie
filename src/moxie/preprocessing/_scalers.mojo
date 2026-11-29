@@ -539,6 +539,8 @@ struct StandardScaler[dtype: DType = DType.float64](
                 if weights[].ndim != 1 or weights[].shape[0] != X.shape[0]:
                     raise Error("ValueError: sample_weight.shape == (" + String(weights[].shape[0]) + ",), expected (" + String(X.shape[0]) + ",)!")
             if not self.with_mean and not self.with_std:
+                if scalar_weight and scalar_weight.value().cast[Self.dtype]() == 0:
+                    raise Error("ValueError: scalar weight must be nonzero")
                 self._count_update(X, state)
             elif sample_weight:
                 update_moments_weighted(X, sample_weight.value()[], state)
@@ -659,6 +661,17 @@ struct StandardScaler[dtype: DType = DType.float64](
         )
         return self
 
+    def fit[origin: MutOrigin](
+        ref[origin] self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, sample_weight: Float64,
+    ) raises -> ref[self] Self:
+        """Fit a numeric table with a scalar weight broadcast logically."""
+        self._partial[ImmStaticOrigin](
+            X.values(), y, True, scalar_weight=sample_weight,
+            feature_names=X.schema().names.copy(),
+        )
+        return self
+
     def partial_fit[
         origin: MutOrigin,
         x_origin: ImmOrigin,
@@ -774,6 +787,13 @@ struct StandardScaler[dtype: DType = DType.float64](
         _ = self.fit(X, y, sample_weight=sample_weight)
         return self.transform(X.values())
 
+    def fit_transform(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, sample_weight: Float64,
+    ) raises -> Self.Transformed:
+        _ = self.fit(X, y, sample_weight=sample_weight)
+        return self.transform(X.values())
+
     # -- transformation -------------------------------------------------------
 
     def _check(self, X: Self.Input) raises:
@@ -827,6 +847,14 @@ struct StandardScaler[dtype: DType = DType.float64](
             self.fit_transform(X, y, sample_weight=sample_weight), self.get_feature_names_out(),
         )
 
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, sample_weight: Float64,
+    ) raises -> Self.LabeledOutput:
+        return Self.LabeledOutput(
+            self.fit_transform(X, y, sample_weight=sample_weight), self.get_feature_names_out(),
+        )
+
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
         """Scale positional input using the container selected by set_output."""
         return self._selected_output(self.transform(X))
@@ -856,6 +884,12 @@ struct StandardScaler[dtype: DType = DType.float64](
     def fit_transform_output(
         mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
         *, sample_weight: Self.FitWeight,
+    ) raises -> Self.TransformOutput:
+        return self._selected_output(self.fit_transform(X, y, sample_weight=sample_weight))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, sample_weight: Float64,
     ) raises -> Self.TransformOutput:
         return self._selected_output(self.fit_transform(X, y, sample_weight=sample_weight))
 

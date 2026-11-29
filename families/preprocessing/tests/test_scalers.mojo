@@ -250,6 +250,40 @@ def test_standard_scaler_weighted_table[dtype: DType]() raises:
     assert_equal(model.n_samples_seen_.value(), 4.0)
 
 
+def test_standard_scaler_scalar_weight_table[dtype: DType]() raises:
+    var X = zeros[dtype](Shape(2, 2))
+    X.unsafe_set(2, 8)
+    var table = ColumnTable(X, ["left", "right"])
+    var replacement = ColumnTable(X, ["mass", "height"])
+    var model = StandardScaler[dtype]()
+    _ = model.fit(table, sample_weight=3.0)
+    assert_equal(model.n_samples_seen_.value(), 6.0)
+    assert_equal(model.get_feature_names_out(), ["left", "right"])
+
+    with assert_raises(contains="scalar weight must be nonzero"):
+        _ = model.fit(replacement, sample_weight=0.0)
+    assert_equal(model.n_samples_seen_.value(), 6.0)
+    assert_equal(model.get_feature_names_out(), ["left", "right"])
+
+    var dense = model.fit_transform(replacement, sample_weight=2.0)
+    assert_equal(dense.item(1, 0), Scalar[dtype](1))
+    assert_equal(model.n_samples_seen_.value(), 4.0)
+    var labeled = model.fit_transform_table(table, sample_weight=2.0)
+    assert_equal(labeled.values().item(1, 0), Scalar[dtype](1))
+    assert_equal(labeled.schema().names, ["left", "right"])
+    var selected = model.fit_transform_output(replacement, sample_weight=2.0)
+    assert_true(selected.isa[NDArray[dtype]]())
+    assert_equal(selected[NDArray[dtype]].item(1, 0), Scalar[dtype](1))
+    assert_equal(model.get_feature_names_out(), ["mass", "height"])
+
+    var count_only = StandardScaler[dtype](with_mean=False, with_std=False)
+    with assert_raises(contains="scalar weight must be nonzero"):
+        _ = count_only.fit(table, sample_weight=0.0)
+    assert_false(count_only.__sklearn_is_fitted__())
+    _ = count_only.fit(table, sample_weight=2.0)
+    assert_equal(count_only.n_samples_seen_.value(), 2.0)
+
+
 def test_standard_scaler_partial_fit_table[dtype: DType]() raises:
     var X = zeros[dtype](Shape(2, 2))
     X.unsafe_set(2, 8)
@@ -607,6 +641,8 @@ def main() raises:
     test_standard_scaler_lifecycle_errors[DType.float64]()
     test_standard_scaler_weighted_table[DType.float32]()
     test_standard_scaler_weighted_table[DType.float64]()
+    test_standard_scaler_scalar_weight_table[DType.float32]()
+    test_standard_scaler_scalar_weight_table[DType.float64]()
     test_standard_scaler_partial_fit_table[DType.float32]()
     test_standard_scaler_partial_fit_table[DType.float64]()
     test_standard_scaler_requests[DType.float32]()

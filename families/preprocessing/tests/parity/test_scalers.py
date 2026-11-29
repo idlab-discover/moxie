@@ -639,29 +639,39 @@ emit("transformed", model.fit_transform(X))
             expect(tag, 'transformed', model.fit_transform(X), dtype=dt)
 
     if pd is not None:
-        tag = f'std_weighted_table_{dt.__name__}'
-        callback_orders[tag] = []
-        d.case(tag, f"""
+        for weight_kind, weight, weight_arg in (
+            ('vector', w, d.input(w)),
+            ('scalar', 1.1, '1.1'),
+        ):
+            tag = f'std_{weight_kind}_weighted_table_{dt.__name__}'
+            callback_orders[tag] = []
+            d.case(tag, f"""
 var table = ColumnTable({d.input(X)}, ["width", "height"])
 var model = StandardScaler[{MOJO[dt]}]()
 _ = model.set_output(transform="table")
 _ = model.set_lifecycle_callbacks(observe_lifecycle[{MOJO[dt]}, "table"])
-var output = model.fit_transform_output(table, Optional({d.input(y)}), sample_weight={d.input(w)})
+var output = model.fit_transform_output(table, Optional({d.input(y)}), sample_weight={weight_arg})
 if not output.isa[ColumnTable[{MOJO[dt]}]]():
     raise Error("expected a labeled result")
 ref labeled = output[ColumnTable[{MOJO[dt]}]]
 emit_names("names_in", model.feature_names_in_.value())
 emit_names("names_out", labeled.schema().names)
+emit_count("count", model.n_samples_seen_)
+emit("variance", model.var_.value())
 emit("transformed", labeled.values())
 """)
-        frame = pd.DataFrame(X, columns=['width', 'height'])
-        model = P.StandardScaler().set_output(transform='pandas')
-        model.set_callbacks(Observer('table', tag, lifecycle=True))
-        fitted = model.fit_transform(frame, y, sample_weight=w)
-        expect(tag, 'names_in', list(model.feature_names_in_), 'names')
-        expect(tag, 'names_out', list(fitted.columns), 'names')
-        expect(tag, 'transformed', fitted.to_numpy(), dtype=dt)
-        callback_orders[tag].extend(['names_in', 'names_out'])
+            frame = pd.DataFrame(X, columns=['width', 'height'])
+            model = P.StandardScaler().set_output(transform='pandas')
+            model.set_callbacks(Observer('table', tag, lifecycle=True))
+            fitted = model.fit_transform(frame, y, sample_weight=weight)
+            expect(tag, 'names_in', list(model.feature_names_in_), 'names')
+            expect(tag, 'names_out', list(fitted.columns), 'names')
+            expect(tag, 'count', model.n_samples_seen_, 'count', X.shape[1])
+            expect(tag, 'variance', model.var_, 'optional')
+            expect(tag, 'transformed', fitted.to_numpy(), dtype=dt)
+            callback_orders[tag].extend([
+                'names_in', 'names_out', 'count', 'count_scalar', 'count_integer', 'variance',
+            ])
 
         tag = f'std_partial_fit_table_{dt.__name__}'
         callback_orders[tag] = []

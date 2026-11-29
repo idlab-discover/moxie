@@ -237,6 +237,13 @@ outermost call validates the supplied keys across those consumers before
 fitting. Nested calls borrow the validated dictionary and each provider
 resolves its own request from it.
 
+A transformer-only pipeline with a group-routing final step also accepts
+`groups_metadata` in its training projection methods. It validates keys
+through the final step, including nested final pipelines, then passes the
+dictionary to the same training call that produces the dense, labeled, or
+configured output. The table adapter for ColumnTransformer implements all
+three projections.
+
 `FitGroupsRequestProvider` exposes the corresponding capability for a terminal
 supervised fit. Its `get_fit_groups_request()` returns one owned
 `GroupsRequest`. A parent that resolves a value calls `fit_with_groups` with

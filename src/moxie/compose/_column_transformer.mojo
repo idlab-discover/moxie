@@ -35,7 +35,7 @@ from moxie._pipeline_sequential import (
     _fit_optional_routed_step,
     _resolve_training_step_copy,
     _resolve_optional_step_weights,
-    _TrainingGroupsRoutingPipeline,
+    _TrainingGroupsRoutingPipeline, _LabeledTrainingGroupsRouter, _OutputTrainingGroupsRouter,
 )
 from moxie.base import (
     BaseEstimator,
@@ -2759,7 +2759,7 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     _ProjectionCopyRoutingPipeline, _TrainingCopyWeightRouter,
     _LabeledProjectionCopyRoutingPipeline, _OutputProjectionCopyRoutingPipeline,
     _LabeledTrainingCopyRouter, _OutputTrainingCopyRouter, _TrainingProjectionCopyWeightRouter,
-    _TrainingGroupsRoutingPipeline,
+    _TrainingGroupsRoutingPipeline, _LabeledTrainingGroupsRouter, _OutputTrainingGroupsRouter,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -2805,8 +2805,25 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     def _fit_transform_with_groups[G: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
     ) raises -> Self.Transformed:
+        return self._fit_grouped_projection[False](X, y, metadata)
+
+    def _fit_transform_table_with_groups[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises -> Self.LabeledOutput:
+        return self._fit_grouped_projection[True](X, y, metadata)
+
+    def _fit_transform_output_with_groups[G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises -> Self.TransformOutput:
+        if self.columns._table_output:
+            return Self.TransformOutput(self._fit_transform_table_with_groups(X, y, metadata))
+        return Self.TransformOutput(self._fit_transform_with_groups(X, y, metadata))
+
+    def _fit_grouped_projection[labeled: Bool, G: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, G],
+    ) raises -> (Self.LabeledOutput if labeled else Self.Transformed):
         var schema = X.schema()
-        return self.columns._fit_transform[False, G](
+        return self.columns._fit_transform[labeled, G](
             _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^,
             parent_validated=True, groups_metadata=metadata,
         )

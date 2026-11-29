@@ -83,6 +83,9 @@
       "modules": {
         "moxie._linalg": {
           "file": "src/moxie/_linalg.mojo"
+        },
+        "moxie._symmetric_eigh": {
+          "file": "src/moxie/_symmetric_eigh.mojo"
         }
       },
       "assets": {

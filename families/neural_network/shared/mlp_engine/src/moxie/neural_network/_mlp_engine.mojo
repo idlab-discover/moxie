@@ -422,7 +422,9 @@ def loss_gradient[dtype: DType, weight_origin: ImmOrigin](
     return _loss_gradient(X, y, params, hidden_activation, output_activation, loss, alpha, weights)
 
 
-def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
+def _loss_gradient[
+    dtype: DType, weight_origin: ImmOrigin, widen_hidden_bias: Bool = False,
+](
     X: NDArray[dtype], y: NDArray[dtype], params: LayerTensors[dtype],
     hidden_activation: String, output_activation: String, loss: String,
     alpha: Float64, sample_weight: Optional[ImmPointer[NDArray[dtype], weight_origin]],
@@ -485,19 +487,21 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         if width == 1:
             var total = Scalar[dtype](0) + _sum_contiguous(delta, 0, delta.shape[0])
             bias_grad.unsafe_set(0, total / normalizer.cast[dtype]())
-        elif layer == last:
-            # The output residuals are row-major, so NumPy reduces each
-            # strided column in sample order in the delta dtype.
+        elif widen_hidden_bias and layer < last:
+            var hidden_bias_grad = sum_axis2d(delta, 0)
+            for j in range(width):
+                hidden_bias_grad.unsafe_set(
+                    j, (Float64(hidden_bias_grad.unsafe_get(j)) / normalizer).cast[dtype](),
+                )
+            bias_grad = hidden_bias_grad^
+        else:
+            # Both output and hidden deltas are row-major. NumPy reduces
+            # each strided column in sample order in the delta dtype.
             for row in range(delta.shape[0]):
                 for j in range(width):
                     bias_grad.unsafe_set(j, bias_grad.unsafe_get(j) + delta.unsafe_get(row * width + j))
             for j in range(width):
                 bias_grad.unsafe_set(j, bias_grad.unsafe_get(j) / normalizer.cast[dtype]())
-        else:
-            var hidden_bias_grad = sum_axis2d(delta, 0)
-            for j in range(width):
-                hidden_bias_grad.unsafe_set(j, (Float64(hidden_bias_grad.unsafe_get(j)) / normalizer).cast[dtype]())
-            bias_grad = hidden_bias_grad^
         if layer > 0:
             delta = delta @ transpose(coefs)
             _hidden_derivative(delta, activations[layer - 1], hidden_activation)

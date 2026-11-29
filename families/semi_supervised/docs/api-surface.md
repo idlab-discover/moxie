@@ -125,11 +125,13 @@ select different rows at the cutoff. Different selections can change
 `labeled_iter_` and affect later fits and pseudo-labels.
 
 `estimator_` is an optional, separately cloned adapter. `classes_` preserves its
-probability-column order. With a predicting and scoring adapter, `get_classes()`
-exposes an owned copy to typed parents such as pipelines. It uses the estimator's
-target representation, so string classes are present entries in a
-`List[Optional[String]]`. `transduction_` is `List[Optional[Label]]`, including
-for integer labels; `None` denotes samples still unlabeled. `labeled_iter_`,
+probability-column order. After fit, `get_classes()` returns an owned copy
+in the estimator's target representation, so string classes are present entries
+in a `List[Optional[String]]`. The method is available with every adapter.
+Predicting and scoring adapters also expose it through the shared
+`ClassifierClasses` trait for typed parents such as pipelines.
+`transduction_` is `List[Optional[Label]]`, including for integer labels, with
+`None` for samples still unlabeled. `labeled_iter_`,
 `n_iter_`, `termination_condition_`, and `n_features_in_` follow sklearn semantics.
 Termination strings are `no_change`, `max_iter`, and `all_labeled`, with the
 reference's precedence when conditions coincide.
@@ -451,7 +453,9 @@ clones the base. The adapter exposes `score` when the base implements
 `SupervisedScorer`. An adapter for a base without scoring can still end a
 pipeline and support `predict` and `predict_proba`. Use
 `NumericClassifierAdapter` to select `Int` labels in these pipelines with
-the locked Mojo compiler.
+the locked Mojo compiler. To use an unscored `SelfTrainingClassifier` as the
+base of another, pass a class reader that calls the inner model's
+`get_classes()`.
 
 ```mojo
 from moxie.naive_bayes import BernoulliNB
@@ -533,10 +537,12 @@ SGD composition still depends on the linear-model owner's native SGDClassifier.
 ## Numerical agreement
 
 `python families/semi_supervised/tools/parity.py --unscored-classifier`
-checks a self-training pipeline with a base exposing fit, prediction and
-probabilities. It compares ordered classes, predictions, iteration state and
-refits against pinned sklearn. Probabilities agree within 2e-9 absolute,
-allowing for rounding in the scaler and the graph affinity calculation.
+checks direct and nested self-training pipelines with a base exposing fit,
+prediction and probabilities. It compares ordered classes, predictions and
+iteration state against pinned sklearn and checks refits in the direct case.
+The nested case also checks that the inner model returns an owned copy of its
+classes. Probabilities agree within 2e-9 absolute, allowing for rounding in the
+scaler and the graph affinity calculation.
 
 `python families/semi_supervised/tools/parity.py --integral-labels` checks
 multiclass logistic self-training pipelines with Int, Int32, Int64, and UInt64

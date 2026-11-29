@@ -139,10 +139,15 @@ struct UnscoredClassifier(SupervisedEstimator, ProbabilityPredictor, Copyable):
 
 def unscored_classes(base: UnscoredClassifier) raises -> UnscoredClassifier.Target:
     return base.model.get_classes()
+
+comptime UnscoredSelfTraining = SelfTrainingClassifier[NumericClassifierAdapter[UnscoredClassifier]]
+
+def unscored_training_classes(base: UnscoredSelfTraining) raises -> UnscoredSelfTraining.Target:
+    return base.get_classes()
 '''
 
 
-def unscored_classifier_case(training, graph):
+def unscored_classifier_cases(training, graph):
     from sklearn.base import BaseEstimator
 
     class UnscoredClassifier(BaseEstimator):
@@ -201,6 +206,45 @@ def unscored_classifier_case(training, graph):
         f'    assert_equal(cloned.estimator.classes_, {ints(model.classes_)})',
         f'    assert_equal(cloned.predict(query), {ints(model.predict(query))})',
     ]
+    yield name, '\n'.join(lines)
+    yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
+
+
+def nested_unscored_classifier_case(training, base, X, query, targets):
+    # The inner fit receives only labeled rows, so a zero iteration limit is enough.
+    inner = training.SelfTrainingClassifier(base(), max_iter=0)
+    model = make_pipeline(StandardScaler(), training.SelfTrainingClassifier(inner))
+    model.fit(X, targets)
+    assert not hasattr(model, 'score')
+    fitted = model[-1]
+    assert fitted.termination_condition_ == 'all_labeled'
+    name = 'nested_self_training_without_score'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    lines += [
+        '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0))',
+        '    var base = NumericClassifierAdapter(estimator^, unscored_classes)',
+        '    var inner = UnscoredSelfTraining(base^, max_iter=0)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = inner.get_classes()',
+        '    var nested = NumericClassifierAdapter(inner^, unscored_training_classes)',
+        '    var pipe = make_pipeline(StandardScaler(), SelfTrainingClassifier(nested^))',
+        '    comptime assert conforms_to(type_of(pipe), ProbabilityPredictor)',
+        '    comptime assert not conforms_to(type_of(pipe), SupervisedScorer)',
+        f'    _ = pipe.fit(X, {ints(targets)})',
+        f'    assert_equal(pipe.estimator.get_classes(), {ints(fitted.classes_)})',
+        f'    assert_equal(pipe.estimator.n_iter_, {fitted.n_iter_})',
+        f'    assert_equal(pipe.estimator.labeled_iter_, {ints(fitted.labeled_iter_)})',
+        f'    assert_equal(pipe.estimator.termination_condition_, "{fitted.termination_condition_}")',
+        f'    var expected_labels = {ints(fitted.transduction_)}',
+        '    for i in range(len(expected_labels)):',
+        '        assert_equal(pipe.estimator.transduction_[i].value(), expected_labels[i])',
+        '    ref inner_fitted = pipe.estimator.estimator_.value().estimator',
+        '    var classes = inner_fitted.get_classes()',
+        '    classes[0] = 999',
+        f'    assert_equal(inner_fitted.get_classes(), {ints(fitted.estimator_.classes_)})',
+        f'    assert_equal(pipe.predict(query), {ints(model.predict(query))})',
+    ]
+    lines += check_array('pipe.predict_proba(query)', model.predict_proba(query), 2e-9)
     return name, '\n'.join(lines)
 
 
@@ -1546,10 +1590,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
         return RBFAffinity[Self.dtype](self.gamma).affinity(train, query)
 '''
     if unscored_classifier:
-        name, code = unscored_classifier_case(training, graph)
+        names, fixtures = zip(*unscored_classifier_cases(training, graph))
         assemble(ROOT)
-        result = run_batch(name, preamble, [name], [UNSCORED_CLASSIFIER_FIXTURE, code])
-        (OUT / f'{name}.log').write_text(result.stdout + result.stderr)
+        result = run_batch('unscored_classifier', preamble, names, [UNSCORED_CLASSIFIER_FIXTURE, *fixtures])
+        (OUT / 'unscored_classifier.log').write_text(result.stdout + result.stderr)
         print(result.stdout + result.stderr, end='')
         result.check_returncode()
         return
@@ -1778,9 +1822,10 @@ struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
     source.append(code)
     cases.append(name)
     batches['text_pipeline'] = len(cases)
-    name, code = unscored_classifier_case(training, graph)
-    source.append(UNSCORED_CLASSIFIER_FIXTURE + '\n' + code)
-    cases.append(name)
+    source.append(UNSCORED_CLASSIFIER_FIXTURE)
+    for name, code in unscored_classifier_cases(training, graph):
+        source.append(code)
+        cases.append(name)
     batches['unscored_classifier'] = len(cases)
     for name, code in integral_label_pipeline_cases(training, logistic):
         source.append(code)
@@ -1884,7 +1929,7 @@ if __name__ == '__main__':
     scope.add_argument('--integral-labels', action='store_true',
                        help='compare only typed integral-label self-training pipelines')
     scope.add_argument('--unscored-classifier', action='store_true',
-                       help='compare a self-training pipeline with a base that has no score')
+                       help='compare direct and nested self-training pipelines without scoring')
     args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')

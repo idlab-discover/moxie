@@ -204,9 +204,7 @@ struct SelfTrainingClassifier[
     def __sklearn_is_fitted__(self) -> Bool:
         return self._fitted
 
-    def get_classes(self) raises -> Self.Target where conforms_to(
-        Self.E, PredictingEstimatorAdapter & ScoringEstimatorAdapter
-    ):
+    def get_classes(self) raises -> Self.Target:
         """Return owned fitted classes in probability-column order."""
         self._require_fitted()
         comptime if Self.integer_sentinel:

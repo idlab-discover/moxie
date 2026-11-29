@@ -29,7 +29,7 @@ from the assembled package.
 | BayesianRidge | Dense empirical-Bayes fitting, full posterior covariance and predictive uncertainty; see [API and validation](../algorithms/bayesian/docs/api.md) |
 | ARDRegression | Missing |
 | LogisticRegression | [Dense L-BFGS, Newton-CG, Newton-Cholesky, Newton-CD-Gram, SAG and SAGA](../algorithms/logistic/docs/api.md) with L2 or no penalty. Newton-CD-Gram, SAGA and binary Newton-CD also support L1 and elastic net. Binary LIBLINEAR supports primal L1 and primal or dual L2. |
-| LogisticRegressionCV | [Dense L-BFGS cross-validation](../algorithms/logistic_cv/docs/api.md) with accuracy scoring, fold paths and optional refit. Other solver, penalty and scorer choices remain open. |
+| LogisticRegressionCV | [Dense L-BFGS, Newton-CG, and Newton-Cholesky cross-validation](../algorithms/logistic_cv/docs/api.md) with accuracy scoring, fold paths and optional refit. |
 | PoissonRegressor, GammaRegressor, TweedieRegressor | Missing |
 | HuberRegressor, QuantileRegressor, RANSACRegressor, TheilSenRegressor | Missing |
 | SGDClassifier, SGDRegressor, SGDOneClassSVM | Missing |

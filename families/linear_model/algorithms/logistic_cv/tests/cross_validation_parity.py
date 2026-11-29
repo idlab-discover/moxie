@@ -1,4 +1,4 @@
-"""Differential coverage for the default dense logistic CV path."""
+"""Differential coverage for the dense L-BFGS and Newton logistic CV paths."""
 from pathlib import Path
 import subprocess
 import sys
@@ -16,11 +16,12 @@ from parity_io import case_line, load_pinned, parse_results, pinned_code, verify
 LOGISTIC = "sklearn/linear_model/_logistic.py"
 LOSS = "sklearn/linear_model/_linear_loss.py"
 NEWTON = "sklearn/linear_model/_glm/_newton_solver.py"
+OPTIMIZE = "sklearn/utils/optimize.py"
 SPLIT = "sklearn/model_selection/_split.py"
 
 
 def oracle():
-    print(f"Pinned scikit-learn source hashes {verify_reference([LOGISTIC, LOSS, NEWTON, SPLIT])}")
+    print(f"Pinned scikit-learn source hashes {verify_reference([LOGISTIC, LOSS, NEWTON, OPTIMIZE, SPLIT])}")
     print(f"Support wheel {support_version}")
     # The locked support wheel predates these namespace and Cython spellings.
     if not hasattr(_cd_fast, "enet_coordinate_descent_sparse"):
@@ -32,12 +33,19 @@ def oracle():
     if not hasattr(fixes, "_is_gil_enabled"):
         fixes._is_gil_enabled = sys._is_gil_enabled
     loss = load_pinned(LOSS, register=True)
-    load_pinned(NEWTON, register=True)
+    newton = load_pinned(NEWTON, register=True)
+    optimize = load_pinned(OPTIMIZE, register=True)
     split = load_pinned(SPLIT)
     logistic = load_pinned(LOGISTIC)
     logistic.check_cv = split.check_cv
     assert logistic.LinearModelLoss is loss.LinearModelLoss
+    assert logistic.NewtonCholeskySolver is newton.NewtonCholeskySolver
+    assert logistic._newton_cg is optimize._newton_cg
     pinned_code(loss.LinearModelLoss.loss_gradient, LOSS)
+    pinned_code(loss.LinearModelLoss.gradient_hessian, LOSS)
+    pinned_code(loss.LinearModelLoss.gradient_hessian_product, LOSS)
+    pinned_code(newton.NewtonCholeskySolver.inner_solve, NEWTON)
+    pinned_code(optimize._newton_cg, OPTIMIZE)
     pinned_code(split.StratifiedKFold._make_test_folds, SPLIT)
     pinned_code(logistic._log_reg_scoring_path, LOGISTIC)
     pinned_code(logistic._logistic_regression_path, LOGISTIC)
@@ -89,6 +97,11 @@ def fixtures():
                     params["fit_intercept"] = False
                 target = y[:, None] if scenario == "weighted" else y
                 yield f"{bits}-{classes}-{scenario}", bits, params, sample_matrix, target, probe, weights
+                if scenario in ("defaults", "nonrefit", "balanced", "unpenalized",
+                                "no-intercept", "tie"):
+                    for solver in ("newton-cg", "newton-cholesky"):
+                        yield (f"{bits}-{classes}-{solver}-{scenario}", bits,
+                               params | {"solver": solver}, sample_matrix, target, probe, weights)
 
 
 def rejections(estimator, lines):
@@ -145,6 +158,7 @@ def check_boundary_score(actual, reference, X, y, test):
 def main(binary):
     estimator, stratified_folds = oracle()
     lines, expected = [], {}
+    solvers = {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for ident, bits, params, X, y, Z, sw in fixtures():
@@ -156,6 +170,9 @@ def main(binary):
                                  class_weight="explicit" if isinstance(params.get("class_weight"), dict)
                                  else params.get("class_weight", "none"),
                                  count=params["Cs"] if isinstance(params["Cs"], int) else 10)
+            if "solver" in params:
+                native_params["solver"] = params["solver"]
+            solvers[ident] = params.get("solver", "lbfgs")
             if not isinstance(params["Cs"], int):
                 arrays["Cs"] = params["Cs"]
             if isinstance(params.get("cv"), int):
@@ -189,6 +206,8 @@ def main(binary):
         result = actual[ident]
         assert result.keys() == oracle_result.keys(), (ident, result)
         bits = int(ident.split("-")[0])
+        solver = solvers[ident]
+        errors = maximum.setdefault(solver, {})
         for field, value in oracle_result.items():
             if ident == "32-2-defaults" and field == "scores":
                 check_boundary_score(result, oracle_result, *boundary)
@@ -207,14 +226,20 @@ def main(binary):
                     atol = 4e-5
                 if field == "path" and ident.endswith("-defaults"):
                     atol = 8e-3 if bits == 32 else 3e-3
+                if solver != "lbfgs":
+                    if field == "path" and ident.endswith("-defaults") and bits == 32:
+                        atol = 5e-3
+                    elif field != "path":
+                        atol = 5e-7 if field == "probability" else 3e-6
             np.testing.assert_allclose(result[field], value, rtol=1e-12, atol=atol,
                                        err_msg=f"{ident} {field}")
             finite = np.isfinite(value)
             if np.any(finite):
                 difference = np.abs(np.asarray(result[field])[finite] - np.asarray(value)[finite])
-                maximum[field] = max(maximum.get(field, 0), float(difference.max()))
+                errors[field] = max(errors.get(field, 0), float(difference.max()))
     print(f"PASS: {len(expected)} dense LogisticRegressionCV fits and {len(rejected)} rejections")
-    print(f"Maximum absolute errors {maximum}")
+    for solver, errors in maximum.items():
+        print(f"{solver} maximum absolute errors {errors}")
 
 
 if __name__ == "__main__":

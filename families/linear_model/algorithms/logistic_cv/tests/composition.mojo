@@ -8,7 +8,7 @@ from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
 
 
-def check[dtype: DType]() raises:
+def check[dtype: DType](solver: String) raises:
     var X = zeros[dtype](Shape(18, 2))
     var y = zeros[DType.int64](Shape(18))
     for i in range(18):
@@ -17,7 +17,7 @@ def check[dtype: DType]() raises:
         y.unsafe_set(i, Int64(4 if i % 6 > 1 else -3))
     var pipeline = make_pipeline(
         StandardScaler[dtype](),
-        LogisticRegressionCV[dtype](Cs=[0.04, 0.6, 2.0], cv=3, tol=1e-9),
+        LogisticRegressionCV[dtype](Cs=[0.04, 0.6, 2.0], cv=3, tol=1e-9, solver=solver.copy()),
     )
     var probabilities = pipeline.fit(X, y).predict_proba(X)
     assert_equal(probabilities.shape, Shape(18, 2))
@@ -37,6 +37,7 @@ def check[dtype: DType]() raises:
 
 
 def main() raises:
-    check[DType.float32]()
-    check[DType.float64]()
+    for solver in ["lbfgs", "newton-cg", "newton-cholesky"]:
+        check[DType.float32](solver)
+        check[DType.float64](solver)
     print("PASS: StandardScaler and LogisticRegressionCV pipelines in both dtypes")

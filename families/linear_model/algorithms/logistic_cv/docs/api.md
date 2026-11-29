@@ -1,7 +1,8 @@
 # Dense LogisticRegressionCV
 
 `LogisticRegressionCV[dtype, label_dtype]` fits binary and multinomial
-L2 logistic regression with the default L-BFGS solver. It accepts Float32
+L2 logistic regression with `solver="lbfgs"` (the default),
+`"newton-cg"`, or `"newton-cholesky"`. It accepts Float32
 or Float64 features, sorted integer-valued numeric labels, array or scalar
 sample weights, and the same `ClassWeight` configuration as LogisticRegression.
 
@@ -45,8 +46,9 @@ sorted class. `scores_` and `n_iter_` have shape `(folds, 1, Cs)`.
 The singleton axis represents the L2 ratio, so `l1_ratios_` is a numeric
 vector containing zero.
 
-The remaining LogisticRegressionCV work includes other solvers, ratio
-search, scorer selection, and the reference's legacy fitted attributes.
+Additional LogisticRegressionCV work includes the coordinate-descent and
+stochastic solvers, binary LIBLINEAR, ratio search, scorer selection, and
+the reference's legacy fitted attributes.
 
 ## Validation
 
@@ -57,7 +59,7 @@ python families/linear_model/tools/check.py logistic_cv-test
 python families/linear_model/tools/check.py logistic_cv-parity-only
 ```
 
-The differential check loads the estimator, loss, and stratified splitter
+The differential check loads the estimator, loss, Newton solvers, and stratified splitter
 from scikit-learn revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. It
 compares paths, selected strength, held-out scores and final predictions on
 binary and multinomial fixtures. It covers ordered grids, a fold that lacks a
@@ -73,3 +75,10 @@ Float32 probabilities within 4e-4. One default Float32 fold and candidate
 changes a single held-out prediction. The parity test verifies that both
 decision values are within 1e-3 of zero and independently checks the accuracy
 of each path at that candidate.
+
+The Newton path checks allow a maximum absolute error of 5e-3 for default
+Float32 paths and 3e-3 for default Float64 paths. The default stopping
+tolerance and Float32 arithmetic can change the iteration at which a candidate
+converges. The tighter test tolerance uses the same path bounds as for
+L-BFGS. Final Newton coefficients, intercepts, and decision values agree within
+3e-6, and probabilities within 5e-7.

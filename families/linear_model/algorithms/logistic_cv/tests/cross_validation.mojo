@@ -8,7 +8,7 @@ from moxie.model_selection._indices import IndexSplit
 from parity_io import Fixture, ResultLine, fixture_lines, report_error
 
 
-def contract[dtype: DType]() raises:
+def contract[dtype: DType](solver: String) raises:
     var data = zeros[dtype](Shape(15, 4))
     var y = zeros[DType.int32](Shape(15, 1))
     for i in range(15):
@@ -16,7 +16,9 @@ def contract[dtype: DType]() raises:
         data.unsafe_set(i * 4, Scalar[dtype](i % 3))
         data.unsafe_set(i * 4 + 2, Scalar[dtype](i) / 15)
     var X = data.view_with_layout(Shape(15, 2), NDArrayStrides(4, 2), 0)
-    var model = LogisticRegressionCV[dtype, DType.int32](Cs=[0.02, 1.0, 2.0], cv=3)
+    var model = LogisticRegressionCV[dtype, DType.int32](
+        Cs=[0.02, 1.0, 2.0], cv=3, solver=solver.copy(),
+    )
     with assert_raises():
         _ = model.predict(X)
     var prediction = model.fit(X, y, sample_weight=2.0).predict(X)
@@ -31,6 +33,7 @@ def contract[dtype: DType]() raises:
     var unfitted = clone(model)
     assert_true(not unfitted.__sklearn_is_fitted__())
     var opts = unfitted.get_params()
+    assert_equal(opts.solver, solver)
     opts.n_jobs = 2
     _ = unfitted.set_params(opts)
     var weights = full[dtype](Shape(30), 2)
@@ -44,6 +47,12 @@ def contract[dtype: DType]() raises:
     var single_class = zeros[DType.int32](Shape(15))
     with assert_raises():
         _ = model.fit(X, single_class)
+    assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
+    var unsupported = model.get_params()
+    unsupported.solver = "unsupported"
+    _ = model.set_params(unsupported)
+    with assert_raises():
+        _ = model.fit(X, y)
     assert_equal(model.predict(X).unsafe_get(2), prediction.unsafe_get(2))
     opts.Cs = 1
     opts.fit_intercept = False
@@ -86,6 +95,8 @@ def run[dtype: DType](fx: Fixture) raises:
     params.refit = fx.flag("refit")
     params.tol = fx.number("tol")
     params.max_iter = fx.integer("max_iter")
+    if fx.has("solver"):
+        params.solver = fx.text("solver")
     _ = model.set_params(params)
     var X = fx.array[dtype]("X")
     var y = fx.array[DType.int64]("y")
@@ -114,8 +125,9 @@ def run[dtype: DType](fx: Fixture) raises:
 
 def main() raises:
     if len(argv()) == 1:
-        contract[DType.float32]()
-        contract[DType.float64]()
+        for solver in ["lbfgs", "newton-cg", "newton-cholesky"]:
+            contract[DType.float32](solver)
+            contract[DType.float64](solver)
         print("PASS: LogisticRegressionCV Float32 and Float64 contracts")
         return
     for line in fixture_lines():

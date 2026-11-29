@@ -2,7 +2,6 @@
 
 Adapted from scikit-learn (BSD-3-Clause; see LICENSES).
 """
-from numax.core.libm import exp as precise_exp
 from numojo import NDArray, Shape, empty, transpose, zeros
 from std.math import clamp, fma, isfinite, isnan, sqrt, tanh
 from std.sys import llvm_intrinsic
@@ -158,10 +157,7 @@ def _activate[dtype: DType](
         if activation == "logistic":
             # Match SciPy expit: evaluate the reciprocal in the working dtype,
             # including zero when exp(-x) overflows.
-            comptime if dtype == DType.float64:
-                values.unsafe_set(i, 1 / (1 + precise_exp(-x)))
-            else:
-                values.unsafe_set(i, 1 / (1 + _exp(-x)))
+            values.unsafe_set(i, 1 / (1 + _exp(-x)))
         elif activation == "tanh":
             comptime if dtype == DType.float64:
                 # Use the CPU libm operation for Float64 activation precision.

@@ -68,11 +68,12 @@ NuMojo vector `dot` returns elementwise products, and the Numax tensor
 Softmax sums each contiguous row of exponentials in NumPy's pairwise order
 in the working dtype. It reuses the output buffer without allocating scratch.
 Activations, residuals and gradient tensors retain the input dtype. Logistic
-activation evaluates the reciprocal in the same order as SciPy's `expit`.
-Float64 uses `numax.core.libm.exp`. Float32 uses the existing LLVM exponential,
-whose overflow produces zero probability at the reference's cutoff. Other
-exponential and logarithm evaluations use LLVM intrinsics for Float64 accuracy
-on the locked toolchain.
+activation evaluates the reciprocal in the same order as SciPy's `expit` with
+the platform libm exponential exposed by [`llvm.exp`](https://llvm.org/docs/LangRef.html#llvm-exp-intrinsic).
+Overflow produces zero probability at the reference's cutoff. Numax's Float64
+exponential differed by up to two ULPs in the resulting probabilities on the
+locked reference grid. The same LLVM exponential is used for softmax and the
+Poisson output activation.
 
 Helpers raise Mojo `Error` with `ValueError` prefixes for invalid batch
 shapes and settings. Concurrent mutation and manually invalid array metadata

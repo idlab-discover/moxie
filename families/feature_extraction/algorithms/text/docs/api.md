@@ -350,8 +350,25 @@ Named escapes also work inside bracket classes and as range endpoints.
 Spaces and hyphens within names are significant. Unknown names, malformed
 escapes, and named sequences of multiple code points raise a Mojo `Error`
 with a `ValueError` prefix. The name data is compiled into the package.
-Numeric and named backreferences raise.
-The default tokenizer scans code points directly. Custom patterns use
+
+Use `\1` or `(?P=name)` to match the text of the single capturing group
+again. For example, `(?P<word>\w+):(?P=word)` extracts `tea` from
+`tea:tea`. The reference must follow the group's closing parenthesis.
+A reference to an unmatched group fails to match. A group that captured
+an empty string can match again without consuming text. Backreferences
+take the flags and quantifiers at the reference site. In Unicode
+case-insensitive mode they compare each code point using simple lowercase,
+so `(?i)(i)\1` matches `iİ` but skips `iı`. The optional capture still
+determines the token text. A reference within a lookbehind must target
+a fixed-width group defined before that lookbehind.
+
+Patterns with backreferences track the capture along each possible match.
+Ordered alternatives, greedy and lazy repeats, and the nonempty retry
+after an empty match can backtrack. Lookarounds, atomic groups, and
+possessive quantifiers commit to their selected matches. Ambiguous
+patterns can revisit many paths, with exponential worst-case match time.
+
+The default tokenizer scans code points directly. Other custom patterns use
 scratch storage proportional to the document's code-point count at each
 level of nesting in alternations, lookarounds, atomic groups, or quantified
 groups. Group repetition reuses that storage for successive passes over the
@@ -437,6 +454,7 @@ After assembling the text consumer as above, run:
 python families/feature_extraction/algorithms/text/tests/count_parity.py
 python families/feature_extraction/algorithms/text/tests/literal_pattern_parity.py
 python families/feature_extraction/algorithms/text/tests/named_capture_parity.py
+python families/feature_extraction/algorithms/text/tests/backreference_parity.py
 python families/feature_extraction/algorithms/text/tests/windows_parity.py
 python families/feature_extraction/algorithms/text/tests/iso8859_parity.py
 python families/feature_extraction/algorithms/text/tests/cyrillic_codecs_parity.py
@@ -460,6 +478,10 @@ The named capture comparator checks Unicode identifiers, invalid names,
 captures in repeated groups and assertions, and both vectorizers with string
 and byte content, filenames, and open handles. Regenerate the identifier
 ranges with the locked Python and `algorithms/text/tools/generate_unicode.py`.
+The backreference comparator checks numbered and named references, Unicode
+and scoped case modes, empty and unmatched captures, nested repeats and
+assertions, and both vectorizers with bytes, filenames and open handles.
+Invalid references raise a Mojo `Error` with a `ValueError` prefix.
 The Windows comparator checks every byte and all three error modes for each
 Windows code page, as well as counts and TF-IDF from bytes, paths and open
 handles. The tables can be regenerated with

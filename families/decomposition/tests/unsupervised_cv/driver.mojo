@@ -121,6 +121,18 @@ def evaluate_pipeline_search[dtype: DType](X: NDArray[dtype]) raises:
     emit("pipeline_grid_transform", projected)
 
 
+def lda_perplexity_score[dtype: DType](
+    model: LatentDirichletAllocation[dtype], X_test: NDArray[dtype],
+) raises -> Float64:
+    return -model.perplexity(X_test)
+
+
+def failing_lda_score[dtype: DType](
+    model: LatentDirichletAllocation[dtype], X_test: NDArray[dtype],
+) raises -> Float64:
+    raise Error("test scorer failed")
+
+
 def evaluate[dtype: DType](X: NDArray[dtype]) raises:
     var model = PCA[dtype](2, svd_solver="full")
     var default_scores = cross_val_score(model, X)
@@ -142,13 +154,6 @@ def evaluate[dtype: DType](X: NDArray[dtype]) raises:
     assert_true(model.__sklearn_is_fitted__())
     assert_equal(model.score(X), previous_score)
 
-    var detailed = cross_validate[Adapter](
-        model, X, None, adapter, fit_metadata=None, score_metadata=None,
-        cv=reordered^, return_estimator=True, return_indices=True,
-    )
-    assert_equal(detailed.estimators.value()[0].n_samples_, X.shape[0] - folds[3].test.size)
-    assert_equal(detailed.indices.value()[0].test.item(0), folds[3].test.item(0))
-
     var fa = FactorAnalysis[dtype](2, svd_method="lapack")
     emit("fa", cross_val_score(fa, X))
     var groups = IndexArray(Shape(X.shape[0]))
@@ -167,9 +172,37 @@ def evaluate[dtype: DType](X: NDArray[dtype]) raises:
             PCA[dtype](X.shape[1] + 1, svd_solver="full"), X, cv=KFold(3),
             error_score=ErrorPolicy(True, 0),
         )
-    emit("lda", cross_val_score(
-        LatentDirichletAllocation[dtype](n_components=2, random_state=0, max_iter=3), X, cv=3,
+    var lda = LatentDirichletAllocation[dtype](n_components=2, random_state=0, max_iter=3)
+    emit("lda", cross_val_score(lda, X, cv=3))
+    emit("lda_perplexity_default", cross_val_score(lda, X, scoring=lda_perplexity_score[dtype]))
+    emit("lda_perplexity_explicit", cross_val_score(
+        lda, X, cv=reordered, scoring=lda_perplexity_score[dtype],
     ))
+    emit("lda_perplexity_shuffled", cross_val_score(
+        lda, X, cv=KFold(4, shuffle=True, random_state=42),
+        scoring=lda_perplexity_score[dtype],
+    ))
+    assert_false(lda.__sklearn_is_fitted__())
+    with assert_raises(contains="test scorer failed"):
+        _ = cross_val_score(
+            lda, X, cv=3, scoring=failing_lda_score[dtype],
+            error_score=ErrorPolicy(True, 0),
+        )
+    var fallback = cross_val_score(
+        lda, X, cv=3, scoring=failing_lda_score[dtype],
+        error_score=ErrorPolicy(False, -123.0),
+    )
+    assert_equal(fallback.shape, Shape(3))
+    for fold in range(fallback.size):
+        assert_equal(fallback.item(fold), -123.0)
+
+    var detailed = cross_validate[Adapter](
+        model, X, None, adapter, fit_metadata=None, score_metadata=None,
+        cv=reordered^, return_estimator=True, return_indices=True,
+    )
+    assert_equal(detailed.estimators.value()[0].n_samples_, X.shape[0] - folds[3].test.size)
+    assert_equal(detailed.indices.value()[0].test.item(0), folds[3].test.item(0))
+
     emit("kde", cross_val_score(KernelDensity[dtype](bandwidth=1.3), X))
 
     with assert_raises(contains="rank-two"):

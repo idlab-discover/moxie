@@ -117,7 +117,11 @@ for explicit train/test rows. Pass a sample-count splitter as
 `cv=GroupKFold(3), groups=group_ids.copy()`. A splitter that needs labels can take
 `split_target=labels.copy()`. The typed `split_target` and `groups` arguments
 are available only with a splitter and are used only to generate folds.
-`error_score` uses the typed `ErrorPolicy`.
+All three fold forms accept `scoring=` with a non-capturing Mojo function
+of type `def(Estimator, NDArray[dtype]) thin raises -> Float64`. It receives
+the fitted fold clone and the held-out feature rows. Return a higher-is-better
+value, for example negative perplexity. Scoring errors follow the typed
+`error_score` policy.
 The same `DenseUnsupervisedAdapter[Estimator, dtype]` works with the explicit
 `cross_validate` API using `None` for the target and both metadata values.
 These calls select ordinary sample rows. Use an explicit pairwise adapter

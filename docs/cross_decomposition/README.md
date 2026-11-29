@@ -50,10 +50,10 @@ CCA expose structured `fit_warnings` and typed requests for score weights
 and inference `copy` metadata.
 All four retain feature names from [named dense inputs](#named-dense-inputs).
 Supervised Pipeline and FrozenEstimator can route prediction copy requests.
-Direct calls can
-[select a native projection container at runtime](#runtime-output-selection).
-Automatic final-transform copy routing, Pipeline output propagation, and
-pandas output require shared support.
+Direct calls and supervised Pipelines ending in PLSRegression, PLSCanonical,
+or CCA can [select a native projection container at runtime](#runtime-output-selection).
+Automatic final-transform copy routing in Pipeline and pandas output require
+shared support.
 The native estimators accept dense inputs and use
 the native model container for persistence.
 
@@ -260,10 +260,27 @@ Use `set_output(transform="default")` to switch back to dense output.
 `set_output()` retains the selection. The selection survives cloning,
 refitting, and archive round trips. PLSRegression, PLSCanonical and CCA
 also accept the inference `copy=` argument on `transform_output`.
+In a supervised Pipeline ending in PLSRegression, PLSCanonical, or CCA,
+`set_output` selects the final projection container. Both runtime projection
+methods on Pipeline return X scores.
+
+```mojo
+from moxie.cross_decomposition import PLSRegression
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+var pipe = make_pipeline(StandardScaler(), PLSRegression(n_components=2))
+var training = pipe.set_output(transform="table").fit_transform_output(X, y)
+var validation = pipe.transform_output(X_validation)
+```
+
+For a direct X-only training projection with array input, pass
+`Optional(y.copy())` to `fit_transform_output`. This overload implements
+`ConfigurableTransformOutput` on all four estimators and requires a target.
+Passing `y` directly to the estimator selects the paired overload.
 Use `transform` and `fit_transform` for statically typed dense results,
 or `transform_table` and `fit_transform_table` for statically typed
-labeled results and pipeline composition. This native API accepts
-`"default"` and `"table"`.
+labeled results. This native API accepts `"default"` and `"table"`.
 
 ## Cross-validation and search
 
@@ -349,9 +366,9 @@ To validate only the PLS composition, assemble live sources and run the
 following with the locked environment. The composition binary checks the search
 against independent native fits. The Python runner also compares candidate
 ordering, fold scores, the refit selection and predictions with the pinned PLS,
-search and splitter sources. It also compares the X projections from all
-four table steps with the pinned estimators' pandas output and verifies that a
-downstream column transformer selects a component by its forwarded name.
+search and splitter sources. It compares statically labeled and runtime-selected
+X projections with the pinned estimators' pandas output. It also verifies that
+a downstream column transformer selects a component by its forwarded name.
 
 ```sh
 python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps

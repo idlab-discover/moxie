@@ -14,7 +14,7 @@ from std.math import sqrt, isfinite, isnan
 import numojo as nm
 from numojo import NDArray, Shape
 from mojo_linalg import svd, SVDFactor
-from moxie.base import LabeledTransformer
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer
 from moxie._feature_metadata import (
     EstimatorClassName,
     FeatureNamesOut,
@@ -1020,6 +1020,7 @@ def fit_two_block(
 
 
 struct _PLS[flavor: Int, dtype: DType = DType.float64](
+    ConfigurableTransformOutput,
     Copyable,
     CrossDecompositionTransformer,
     EstimatorClassName,
@@ -1477,6 +1478,15 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self, X: Self.Input, y: Self.Target,
     ) raises -> Self.PairedTransformOutput:
         return _selected_output(self, self._table_output, self.transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        """Fit with y and return the selected X projection for a typed parent."""
+        if not y:
+            raise Error("ValueError: " + Self.name() + ".fit_transform_output requires y")
+        _ = self.fit(X, y.value())
+        return self.transform_output(X)
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Self.Target,

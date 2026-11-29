@@ -494,6 +494,46 @@ def check_mixed_kernel_maps():
     )
 
 
+def check_mixed_rbm():
+    source = "sklearn/neural_network/_rbm.py"
+    base_source = "sklearn/base.py"
+    reference = io.verify_reference([source, base_source])
+    rbm = io.load_pinned(source).BernoulliRBM
+    base = io.load_pinned(base_source)
+    rbm.get_feature_names_out = base.ClassNamePrefixFeaturesOutMixin.get_feature_names_out
+    for method, path in [
+        (rbm.fit, source),
+        (rbm._fit, source),
+        (rbm.transform, source),
+        (rbm.get_feature_names_out, base_source),
+    ]:
+        io.pinned_code(method, path)
+
+    train = pd.DataFrame({
+        "left": [0.0, np.nan, 1.0, 0.5, 0.0],
+        "color": pd.Categorical(["red", "blue", "red", "amber", "blue"]),
+        "right": [1.0, 0.0, 0.0, 1.0, np.nan],
+    })
+    test = pd.DataFrame({
+        "color": pd.Categorical(["green", None, "red"]),
+        "right": [1.0, np.nan, 0.0],
+        "left": [0.5, np.nan, 0.25],
+    })
+    numeric = pipeline.make_pipeline(
+        impute.SimpleImputer(strategy="median"),
+        rbm(n_components=2, batch_size=2, n_iter=3, random_state=17),
+    )
+    model = compose.ColumnTransformer([
+        ("num", numeric, compose.make_column_selector(dtype_include="number")),
+        ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"),
+         compose.make_column_selector(dtype_include="category")),
+    ])
+    check_composition(
+        "mixed_rbm", model, train, test, ("cloned_transform",),
+        numeric_width=2, extra_sources=reference, labeled=True,
+    )
+
+
 if __name__ == "__main__":
     check_mixed("mixed", "color", ["red", "blue", "red", "amber", "blue"], ["green", None, "red"])
     check_mixed_numeric_categories()
@@ -509,3 +549,4 @@ if __name__ == "__main__":
     check_mixed_fourier()
     check_mixed_additive_chi2()
     check_mixed_kernel_maps()
+    check_mixed_rbm()

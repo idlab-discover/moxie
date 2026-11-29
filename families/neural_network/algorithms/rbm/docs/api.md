@@ -60,6 +60,10 @@ BernoulliRBM declares the shared `FeatureNamesOut` and `InputFeatureCount`
 traits: `get_n_features_in()` mirrors sklearn's `n_features_in_` (raises before
 fit), so `Pipeline.n_features_in_()` and `make_union(BernoulliRBM(), ...)`
 feature names (`bernoullirbm__bernoullirbm0`) work.
+Native `model.copy()` retains the fitted arrays and owned random stream in an
+independent snapshot. This supports copyable pipelines inside
+`ColumnTransformer` and fitted access through `named_transformers_[T]`.
+Use an integer seed when fitting RBM through those composition entry points.
 
 Run `pixi run start` for a Float64 example. See [scope](scope.md) for validation
 status and deferred sparse branches. Private initialize/update/mean_hiddens,

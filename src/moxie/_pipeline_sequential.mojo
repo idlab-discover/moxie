@@ -1,5 +1,6 @@
 # Adapted from scikit-learn pipeline.py; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Typed two-stage composition, using existing estimator capabilities."""
+from numojo import Item, NDArray
 from std.collections import Set
 from std.iter import downcast
 from moxie._feature_metadata import InputFeatureCount
@@ -845,13 +846,31 @@ struct Pipeline[
             )
             return True
         elif Self.RoutesFinalFitWeight and conforms_to(Self.E, WeightedSupervisedEstimator):
-            comptime assert W == Self.E.SampleWeight, (
-                "Pipeline.fit metadata requires matching sample-weight types"
-            )
             if keys[step]:
-                _ = self.estimator.fit(
-                    X, y, sample_weight=rebind[Self.E.SampleWeight](metadata[keys[step].value()]),
-                )
+                ref weight = metadata[keys[step].value()]
+                comptime if W == Self.E.SampleWeight:
+                    _ = self.estimator.fit(
+                        X, y, sample_weight=rebind[Self.E.SampleWeight](weight),
+                    )
+                elif Self.E.SampleWeight == List[Float64] and (
+                    W == NDArray[DType.float32] or W == NDArray[DType.float64]
+                ):
+                    comptime dtype = (
+                        DType.float32 if W == NDArray[DType.float32] else DType.float64
+                    )
+                    ref vector = rebind[NDArray[dtype]](weight)
+                    if vector.ndim != 1:
+                        raise Error("ValueError: sample_weight must be one-dimensional")
+                    var values = List[Float64](capacity=vector.size)
+                    for i in range(vector.size):
+                        values.append(vector[Item(i)].cast[DType.float64]())
+                    _ = self.estimator.fit(
+                        X, y, sample_weight=rebind[Self.E.SampleWeight](values),
+                    )
+                else:
+                    comptime assert False, (
+                        "Pipeline.fit metadata requires compatible sample-weight types"
+                    )
                 return True
         return False
 

@@ -163,14 +163,21 @@ are implementation details, not additional public sklearn estimators.
 ## Classifier adapter
 
 Pass `adapt_classifier(estimator)` to `CalibratedClassifierCV`. The adapter
-accepts dense classifiers that implement `NumericClassifierClasses` with
-numeric array targets, Float32 or Float64 array features, and decision scores
-or probabilities in either floating dtype.
+accepts dense classifiers that implement `ClassifierClasses` with numeric
+NuMojo array targets, Float32 or Float64 array features, and decision scores
+or probabilities in either floating dtype. The target array type determines
+the component label dtype.
 For example, pass `adapt_classifier(RidgeClassifier())` to calibrate
 decision scores or `adapt_classifier(GaussianProcessClassifier())` to
-calibrate probabilities. Fitted classes come from `get_classes()` in
-response-column order. Ordinary calibration uses the Float64 integral-label
-interface described below.
+calibrate probabilities. `MLPClassifier` also supplies probabilities for
+single-label classification. Pass `adapt_classifier(FrozenEstimator(fitted_mlp))`
+to calibrate a previously fitted MLP on separate data. Fitted classes come
+from `get_classes()` in response-column order. These adapters use the
+Float64 integral-label interface described below.
+Moxie widens Float32 MLP responses before fitting the sigmoid calibrator.
+Scikit-learn evaluates the sigmoid objective in the response dtype. The
+[MLP comparison](../../tests/calibration/check_numeric_classifier_adapter.py)
+allows an absolute probability difference of `2e-4` for this precision difference.
 
 The adapter also supports all five Naive Bayes classifiers and the default
 type specialization of `SVC`. For `LinearDiscriminantAnalysis` and

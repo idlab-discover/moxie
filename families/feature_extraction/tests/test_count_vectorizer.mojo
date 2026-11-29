@@ -1,3 +1,4 @@
+from std.io import FileHandle
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 from numojo import NDArray, NDArrayStrides, Shape, zeros
@@ -16,6 +17,10 @@ def split_on_comma(document: String) raises -> List[String]:
 
 def uppercase_only(document: String) raises -> String:
     return String("PRE,", document)
+
+
+def reject_document(document: String) raises -> String:
+    raise Error("accent callback rejected document")
 
 
 def test_configuration_and_lifecycle() raises:
@@ -48,7 +53,7 @@ def test_configuration_and_lifecycle() raises:
     var empty: List[String] = []
     with assert_raises(contains="empty vocabulary"):
         _ = model.fit(empty)
-    assert_equal(model.transform(empty).shape, Shape(0, 2))
+    assert_equal(model.transform([]).shape, Shape(0, 2))
     assert_equal(model.get_feature_names_out(), ["new york", "york new"])
 
 
@@ -102,10 +107,62 @@ def test_typed_analysis_hooks() raises:
     assert_equal(custom.build_analyzer()("Remove retain"), ["retain"])
 
 
+def test_accent_preprocessing() raises:
+    var docs: List[String] = ["CAFÉ Café ßß", "cafe"]
+    var model = CountVectorizer(strip_accents="ascii")
+    var counts = model.fit_transform(docs)
+    assert_equal(model.get_feature_names_out(), ["cafe"])
+    assert_equal(counts.unsafe_get(0), 2)
+    var snapshot = model.build_preprocessor()
+    assert_equal(snapshot("ᴬÉ"), "Ae")
+
+    var params = model.get_params()
+    params.strip_accents = String("unicode")
+    params.lowercase = False
+    _ = model.set_params(params).fit(docs)
+    assert_equal(model.get_feature_names_out(), ["CAFE", "Cafe", "cafe", "ßß"])
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(cloned.build_preprocessor()("CAFÉ"), "CAFE")
+    assert_equal(snapshot("CAFÉ"), "cafe")
+
+    with assert_raises(contains="ValueError: strip_accents"):
+        _ = CountVectorizer(strip_accents="unknown").build_preprocessor()
+    var custom = CountVectorizer(strip_accents="ascii", preprocessor=uppercase_only)
+    assert_equal(custom.build_preprocessor()("É"), "PRE,É")
+    var analyzer = CountVectorizer(strip_accents="ascii", analyzer=split_on_comma)
+    assert_equal(analyzer.build_analyzer()("CAFÉ,ßß"), ["CAFÉ", "ßß"])
+    var invalid = CountVectorizer(strip_accents="unknown", preprocessor=uppercase_only)
+    assert_equal(invalid.build_preprocessor()("É"), "PRE,É")
+    with assert_raises(contains="ValueError: strip_accents"):
+        _ = invalid.fit(docs)
+
+    params.strip_accents = uppercase_only
+    params.lowercase = True
+    _ = model.set_params(params)
+    assert_equal(model.build_preprocessor()("CAFÉ"), "PRE,café")
+    var callback_clone = clone(model)
+    assert_false(callback_clone.__sklearn_is_fitted__())
+    assert_equal(callback_clone.build_analyzer()("CAFÉ"), ["PRE", "café"])
+    var bypass = CountVectorizer(strip_accents=reject_document, preprocessor=uppercase_only)
+    assert_equal(bypass.build_preprocessor()("CAFÉ"), "PRE,CAFÉ")
+    var callback_analyzer = CountVectorizer(strip_accents=reject_document, analyzer=split_on_comma)
+    assert_equal(callback_analyzer.build_analyzer()("CAFÉ,ßß"), ["CAFÉ", "ßß"])
+
+    params.strip_accents = reject_document
+    _ = model.set_params(params)
+    with assert_raises(contains="accent callback rejected document"):
+        _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["CAFE", "Cafe", "cafe", "ßß"])
+    params.strip_accents = None
+    _ = model.set_params(params)
+    assert_equal(model.build_preprocessor()("CAFÉ"), "café")
+
+
 def test_validation_and_decode() raises:
     var docs: List[String] = ["one two", "one three"]
     var model = CountVectorizer(token_pattern="[a-z]+")
-    with assert_raises(contains="default pattern"):
+    with assert_raises(contains="unsupported word token_pattern"):
         _ = model.fit(docs)
     _ = model.set_params(CountVectorizerParams(min_df=2, max_df=Float64(0.5)))
     with assert_raises(contains="max_df corresponds"):
@@ -126,6 +183,89 @@ def test_validation_and_decode() raises:
     assert_equal(strip_tags("<a>é</a> <> <界"), " é  <> <界")
 
 
+def test_whole_word_pattern_snapshots_and_validation() raises:
+    var docs: List[String] = ["a abc abcde élan", "x ² ½"]
+    var model = CountVectorizer(token_pattern="\\b\\w{2,4}\\b")
+    var snapshot = model.build_tokenizer()
+    _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["abc", "élan"])
+
+    var params = model.get_params()
+    params.token_pattern = String("(?a)\\b\\w\\b")
+    _ = model.set_params(params).fit(docs)
+    assert_equal(model.get_feature_names_out(), ["a", "x"])
+    assert_equal(snapshot(docs[0]), ["abc", "élan"])
+    var cloned = clone(model)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_equal(cloned.build_tokenizer()(docs[1]), ["x"])
+
+    params.token_pattern = String("\\b\\w{4,2}\\b")
+    _ = model.set_params(params)
+    with assert_raises(contains="repetition bounds are reversed"):
+        _ = model.fit(docs)
+    assert_equal(model.get_feature_names_out(), ["a", "x"])
+    with assert_raises(contains="repetition is too large"):
+        _ = CountVectorizer(token_pattern="\\b\\w{4294967295,}\\b").build_tokenizer()
+    var optional = CountVectorizer(token_pattern="\\b\\w{0,2}\\b").build_tokenizer()
+    assert_equal(optional(" a öbc !"), ["a", "", "", ""])
+    params.token_pattern = String("\\b(\\w{2,4}?)")
+    _ = model.set_params(params).fit(docs)
+    assert_equal(model.get_feature_names_out(), ["ab", "él"])
+    assert_equal(clone(model).build_tokenizer()(docs[0]), ["ab", "ab", "él"])
+    assert_equal(snapshot(docs[0]), ["abc", "élan"])
+    with assert_raises(contains="unsupported word token_pattern"):
+        _ = CountVectorizer(token_pattern="\\w+??").build_tokenizer()
+    with assert_raises(contains="unsupported word token_pattern"):
+        _ = CountVectorizer(token_pattern="\\w{}").build_tokenizer()
+    with assert_raises(contains="token_pattern must be a string"):
+        _ = CountVectorizer(token_pattern=None).build_tokenizer()
+    with assert_raises(contains="unsupported word token_pattern"):
+        _ = CountVectorizer(token_pattern="(\\w)(\\w)").build_tokenizer()
+    with assert_raises(contains="unsupported word token_pattern"):
+        _ = CountVectorizer(token_pattern="\\b").build_tokenizer()
+    var custom = CountVectorizer(tokenizer=split_on_comma, token_pattern="[a-z]+")
+    assert_equal(custom.build_tokenizer()("x,y"), ["x", "y"])
+    var characters = CountVectorizer(analyzer=String("char"), token_pattern="[a-z]+")
+    assert_equal(characters.build_analyzer()("A?"), ["a", "?"])
+
+
+def test_byte_documents() raises:
+    var docs: List[List[UInt8]] = [[84, 101, 97], [99, 97, 102, 195, 169]]
+    var invalid: List[List[UInt8]] = [[99, 111, 102, 102, 101, 101], [0xFF]]
+    var model = CountVectorizer()
+    assert_equal(model.fit(docs).transform(docs).shape, Shape(2, 2))
+    assert_equal(model.get_feature_names_out(), ["café", "tea"])
+    with assert_raises(contains="UnicodeDecodeError"):
+        _ = model.fit_transform(invalid)
+    assert_equal(model.get_feature_names_out(), ["café", "tea"])
+    assert_equal(model.transform(docs).unsafe_get(2), 1)
+    assert_equal(docs[0][0], UInt8(84))
+
+    var empty: List[List[UInt8]] = []
+    var filenames = CountVectorizer(input="filename")
+    with assert_raises(contains="byte documents require"):
+        _ = filenames.fit(empty)
+    with assert_raises(contains="byte documents require"):
+        _ = filenames.build_analyzer()(Span(docs[0]))
+
+
+def test_utf8_signature() raises:
+    var model = CountVectorizer(encoding="utf-8-sig")
+    var invalid: List[UInt8] = [0xEF, 0xBB, 0xBF, 0xFF]
+    with assert_raises(contains="at byte 0"):
+        _ = model.decode(Span(invalid))
+    var incomplete: List[UInt8] = [0xEF, 0xBB]
+    with assert_raises(contains="at byte 0"):
+        _ = model.decode(Span(incomplete))
+    var bytes: List[UInt8] = [0xEF, 0xBB, 0xBF, 84, 101, 97]
+    var signed_text = String(from_utf8=Span(bytes))
+    assert_equal(model.decode(signed_text), signed_text)
+    assert_equal(CountVectorizer().decode(Span(bytes)), signed_text)
+    assert_equal(model.decode(Span(bytes)), "Tea")
+    with assert_raises(contains="text decoding supports"):
+        _ = CountVectorizer(encoding="utf-7").decode(Span(bytes))
+
+
 def test_lexical_ties() raises:
     var model = CountVectorizer(max_features=3)
     var docs: List[String] = [
@@ -135,9 +275,41 @@ def test_lexical_ties() raises:
     assert_equal(model.get_feature_names_out(), ["u0", "u1", "u2"])
 
 
+def test_open_file_lifecycle() raises:
+    var path = "builds/count-file-contract.txt"
+    var prefix = "Café\n"
+    with open(path, "w") as output:
+        output.write(String(prefix, "Tea tea"))
+
+    var files = List[FileHandle]()
+    files.append(open(path, "r"))
+    var model = CountVectorizer(input="file", encoding="ascii")
+    var strings: List[String] = ["tea"]
+    with assert_raises(contains="requires open FileHandle"):
+        _ = model.fit(strings)
+    with assert_raises(contains="require input"):
+        _ = CountVectorizer().build_analyzer()(files[0])
+    assert_equal(files[0].read_bytes(1)[0], UInt8(67))
+
+    _ = files[0].seek(prefix.byte_length())
+    var counts = model.fit(files).transform(files)
+    assert_equal(counts.unsafe_get(0), 0)
+    _ = files[0].seek(prefix.byte_length())
+    assert_equal(model.transform(files).unsafe_get(0), 2)
+
+    _ = files[0].seek(0)
+    with assert_raises(contains="UnicodeDecodeError"):
+        _ = model.fit_transform(files)
+    assert_equal(len(files[0].read_bytes(1)), 0)
+    assert_equal(model.get_feature_names_out(), ["tea"])
+
+
 def test_count_tfidf_pipeline() raises:
-    var pipeline = TransformerPipeline(CountVectorizer(), TfidfTransformer[DType.int64](norm=None))
-    var docs: List[String] = ["tea coffee", "coffee coffee"]
+    var pipeline = TransformerPipeline(
+        CountVectorizer(token_pattern="\\b\\w{3,6}\\b"),
+        TfidfTransformer[DType.int64](norm=None),
+    )
+    var docs: List[String] = ["tea coffee oversized", "coffee coffee xx"]
     var got: NDArray[DType.float64] = pipeline.fit_transform(docs)
     assert_equal(got.shape, Shape(2, 2))
     assert_equal(got.unsafe_get(0), 1.0)
@@ -150,7 +322,12 @@ def main() raises:
     test_configuration_and_lifecycle()
     test_fixed_vocabulary_and_strided_inverse()
     test_typed_analysis_hooks()
+    test_accent_preprocessing()
     test_validation_and_decode()
+    test_whole_word_pattern_snapshots_and_validation()
+    test_byte_documents()
+    test_utf8_signature()
     test_lexical_ties()
+    test_open_file_lifecycle()
     test_count_tfidf_pipeline()
     print("PASS: CountVectorizer contracts, native callbacks, byte decoding and Pipeline composition")

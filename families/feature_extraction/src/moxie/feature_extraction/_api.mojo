@@ -1,8 +1,7 @@
 # Adapted from scikit-learn; authors: scikit-learn developers.
 # SPDX-License-Identifier: BSD-3-Clause
-"""Public scikit-learn API declarations; all new operations are deferred."""
+"""Deferred FeatureHasher declaration."""
 from moxie.feature_extraction._api_types import APIValue
-from moxie.feature_extraction._api_types import APIExpressionDefault
 
 struct FeatureHasher(Movable):
 
@@ -47,11 +46,3 @@ struct FeatureHasher(Movable):
     def transform(mut self, raw_X: Some[Movable]) raises -> APIValue:
         "Scikit-learn signature: transform(self, raw_X)."
         raise Error("NotImplementedError: FeatureHasher.transform is an API scaffold")
-
-def grid_to_graph(n_x: Some[Movable], n_y: Some[Movable], n_z: Some[Movable] = 1, *, mask: Some[Movable] = None, return_as: Some[Movable] = APIExpressionDefault("sparse.coo_array"), dtype: Some[Movable] = APIExpressionDefault("int")) raises -> APIValue:
-    "Scikit-learn signature: grid_to_graph(n_x, n_y, n_z=1, *, mask=None, return_as=sparse.coo_array, dtype=int)."
-    raise Error("NotImplementedError: grid_to_graph is an API scaffold")
-
-def img_to_graph(img: Some[Movable], *, mask: Some[Movable] = None, return_as: Some[Movable] = APIExpressionDefault("sparse.coo_array"), dtype: Some[Movable] = None) raises -> APIValue:
-    "Scikit-learn signature: img_to_graph(img, *, mask=None, return_as=sparse.coo_array, dtype=None)."
-    raise Error("NotImplementedError: img_to_graph is an API scaffold")

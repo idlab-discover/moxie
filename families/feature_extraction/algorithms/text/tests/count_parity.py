@@ -1,8 +1,12 @@
 """Compare native count vectorization to the pinned sklearn text.py bodies."""
 
+from contextlib import ExitStack
+from codecs import BOM_UTF8, BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF32_BE, BOM_UTF32_LE
 import json
 import re
 import subprocess
+import sys
+import unicodedata
 import warnings
 
 import numpy as np
@@ -11,15 +15,84 @@ import sklearn.feature_extraction.text as sklearn_text
 from parity import BUILD, MOXIE, REFERENCE, REVISION, compiler_command, pinned_definitions
 
 
-HEADER = """from std.testing import assert_equal
-from moxie.feature_extraction.text import CountVectorizer, strip_tags
+HEADER = """from std.testing import assert_equal, assert_raises
+from moxie.feature_extraction.text import CountVectorizer, strip_accents_ascii, strip_accents_unicode, strip_tags
 from numojo import NDArray, Shape
 
 def check[dtype: DType](actual: NDArray[dtype], shape: Shape, expected: List[Int]) raises:
     assert_equal(actual.shape, shape)
     for i in range(len(expected)):
         assert_equal(actual.unsafe_get(i), Int64(expected[i]).cast[dtype]())
+
+def check_bytes(name: String, actual: String, expected: String) raises:
+    var actual_bytes = actual.as_bytes()
+    var expected_bytes = expected.as_bytes()
+    if len(actual_bytes) != len(expected_bytes):
+        raise Error(String(name, " output length differs from sklearn"))
+    for i in range(len(expected_bytes)):
+        if actual_bytes[i] != expected_bytes[i]:
+            raise Error(String(name, " differs from sklearn at byte ", i))
 """
+
+FILE_HELPER = """from std.io import FileHandle
+
+def open_documents(inputs: List[Tuple[String, Int]]) raises -> List[FileHandle]:
+    var documents = List[FileHandle](capacity=len(inputs))
+    for entry in inputs:
+        var file = open(entry[0], "r")
+        _ = file.read_bytes(entry[1])
+        documents.append(file^)
+    return documents^
+"""
+
+
+ACCENT_CALLBACK = """def prefix_marker(document: String) raises -> String:
+    return String("MARKER ", document)
+"""
+
+
+def prefix_marker(document):
+    return "MARKER " + document
+
+
+def file_fixtures(encoding, data=None):
+    BUILD.mkdir(parents=True, exist_ok=True)
+    # The UTF-8 document puts a multibyte character across a read boundary.
+    if data is None:
+        data = (
+            [b" " * 65535 + b"\xc3\xa9clair tea \xe2\x82", b"Tea coffee", b"coffee caf\xc3\xa9"]
+            if encoding == "utf-8"
+            else [b"Coffee \xffTea", b"Tea coffee", b"\xffcaf\xe9 coffee"]
+        )
+    prefix = b"skipped term\n"
+    documents = []
+    for index, doc in enumerate(data):
+        path = BUILD / f"open-doc-{encoding}-{index}.txt"
+        path.write_bytes(prefix + doc)
+        documents.append((str(path), len(prefix)))
+    return documents[:2], documents[2:]
+
+
+def reference_documents(stack, documents, file_input):
+    if not file_input:
+        return documents
+    files = []
+    for path, offset in documents:
+        file = stack.enter_context(open(path, "rb"))
+        file.seek(offset)
+        files.append(file)
+    return files
+
+
+def document_expression(documents, file_input):
+    value = literal(documents)
+    return f"open_documents({value})" if file_input else value
+
+
+def document_type(documents, file_input):
+    if file_input:
+        return "FileHandle"
+    return "List[UInt8]" if isinstance(documents[0], bytes) else "String"
 
 
 def reference_text():
@@ -30,14 +103,19 @@ def reference_text():
     return pinned_definitions(
         path,
         {"CountVectorizer", "_VectorizerMixin", "_preprocess", "_analyze", "_check_stop_list",
-         "_document_frequency", "_make_int_array", "strip_tags"},
+         "_document_frequency", "_make_int_array", "strip_accents_ascii",
+         "strip_accents_unicode", "strip_tags"},
         vars(sklearn_text).copy(),
     )
 
 
 def literal(value):
+    if value is prefix_marker:
+        return "prefix_marker"
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, bytes):
+        return literal(list(value))
     if isinstance(value, (list, tuple)):
         bracket = ("[", "]") if isinstance(value, list) else ("(", ")")
         return bracket[0] + ", ".join(map(literal, value)) + bracket[1]
@@ -53,11 +131,12 @@ def matrix(value):
 
 
 def mojo_case(index, reference, train, query, inspect=None, **options):
-    with warnings.catch_warnings():
+    file_input = options.get("input") == "file"
+    with warnings.catch_warnings(), ExitStack() as stack:
         warnings.simplefilter("ignore", UserWarning)
         model = reference(**options)
-        X = model.fit_transform(train).toarray()
-        Y = model.transform(query).toarray()
+        X = model.fit_transform(reference_documents(stack, train, file_input)).toarray()
+        Y = model.transform(reference_documents(stack, query, file_input)).toarray()
     dtype = f"DType.{X.dtype}"
     args = []
     declarations = []
@@ -77,16 +156,18 @@ def mojo_case(index, reference, train, query, inspect=None, **options):
             if name in ("min_df", "max_df") and isinstance(value, float):
                 code = f"Float64({code})"
             args.append(f"{name}={code}")
+    element = document_type(train, file_input)
     forms = [
         "@no_inline",
         f"def case_{index}() raises:",
         *declarations,
         f"    var model = CountVectorizer[{dtype}]({', '.join(args)})",
-        f"    var docs: List[String] = {literal(train)}",
-        f"    var query: List[String] = {literal(query)}",
+        f"    var docs: List[{element}] = {document_expression(train, file_input)}",
+        f"    var query: List[{element}] = {document_expression(query, file_input)}",
         "    var X = model.fit_transform(docs)",
         f"    check[{dtype}](X, {matrix(X)})",
         f"    check[{dtype}](model.transform(query), {matrix(Y)})",
+        *([f"    docs = {document_expression(train, file_input)}"] if file_input else []),
         f"    check[{dtype}](model.transform(docs), {matrix(X)})",
         f"    assert_equal(model.get_feature_names_out(), {literal(model.get_feature_names_out().tolist())})",
         f"    assert_equal(model.fixed_vocabulary_(), {model.fixed_vocabulary_})",
@@ -94,7 +175,35 @@ def mojo_case(index, reference, train, query, inspect=None, **options):
     ]
     for row, expected in enumerate(model.inverse_transform(X)):
         forms.append(f"    assert_equal(inverse[{row}], {literal(expected.tolist())})")
-    if inspect is not None:
+    if file_input:
+        with ExitStack() as stack:
+            [file] = reference_documents(stack, query[:1], file_input)
+            decoded = model.decode(file)
+            assert file.read() == b"" and not file.closed
+            file.seek(query[0][1])
+            terms = model.build_analyzer()(file)
+        forms.extend([
+            f"    docs = {document_expression(train, file_input)}",
+            "    _ = model.fit(docs)",
+            f"    assert_equal(model.get_feature_names_out(), {literal(model.get_feature_names_out().tolist())})",
+            f"    var files = {document_expression(query[:1], file_input)}",
+            f"    assert_equal(model.decode(files[0]), {literal(decoded)})",
+            "    assert_equal(len(files[0].read_bytes(1)), 0)",
+            f"    files = {document_expression(query[:1], file_input)}",
+            f"    assert_equal(model.build_analyzer()(files[0]), {literal(terms)})",
+        ])
+    elif element == "List[UInt8]":
+        forms.extend([
+            "    _ = model.fit(docs)",
+            f"    check[{dtype}](model.transform(query), {matrix(Y)})",
+        ])
+        for row, doc in enumerate(query):
+            forms.extend([
+                f"    assert_equal(model.decode(Span(query[{row}])), {literal(model.decode(doc))})",
+                f"    assert_equal(model.build_analyzer()(query[{row}]), "
+                f"{literal(model.build_analyzer()(doc))})",
+            ])
+    elif inspect is not None:
         for doc in inspect:
             forms.append(
                 f"    assert_equal(model.build_analyzer()({literal(doc)}), "
@@ -126,6 +235,135 @@ def unicode_case(reference):
     ])
 
 
+def accent_case(definitions):
+    assert unicodedata.unidata_version == "16.0.0"
+    # Distinguish adjacent results, including empty mappings. Check mixed
+    # sequences separately to exercise canonical ordering across code points.
+    scalars = "|".join(chr(cp) for cp in range(0x110000) if not 0xD800 <= cp <= 0xDFFF)
+    sequences = "a\u0308\u0323|\u0301\u0323|ď\u0327|ﬁancé|ﷺ|한글 ㉮|ा️"
+    text = scalars + "|" + sequences
+    fixture = BUILD / "accent-input.txt"
+    fixture.write_bytes(text.encode())
+    forms = [
+        "def accent_stripping() raises:",
+        f'    var input = open({literal(str(fixture))}, "r").read()',
+        f"    assert_equal(input.byte_length(), {fixture.stat().st_size})",
+    ]
+    for mode in ("ascii", "unicode"):
+        name = f"strip_accents_{mode}"
+        expected = BUILD / f"accent-{mode}.txt"
+        expected.write_bytes(definitions[name](text).encode())
+        forms.extend([
+            f'    var {mode}_expected = open({literal(str(expected))}, "r").read()',
+            f"    assert_equal({mode}_expected.byte_length(), {expected.stat().st_size})",
+            f'    check_bytes("{name}", {name}(input), {mode}_expected)',
+            f'    assert_equal({name}(""), "")',
+        ])
+    return "\n".join(forms)
+
+
+def latin1_byte_range(reference):
+    data = bytes(range(256))
+    decoded = reference(encoding="latin-1").decode(data)
+    expected = BUILD / "latin1-byte-range.txt"
+    expected.write_bytes(decoded.encode())
+    return "\n".join([
+        "def latin1_bytes() raises:",
+        f"    var data: List[UInt8] = {literal(data)}",
+        f'    var expected = open({literal(str(expected))}, "r").read()',
+        '    var actual = CountVectorizer(encoding="ISO_8859_1").decode(Span(data))',
+        '    check_bytes("Latin-1 byte range", actual, expected)',
+    ])
+
+
+def wide_decode_cases(reference):
+    forms = ["""@no_inline
+def check_decoding(encoding: String, errors: String, data: List[UInt8], expected: List[UInt8]) raises:
+    var actual = CountVectorizer(encoding=encoding, decode_error=errors).decode(Span(data))
+    check_bytes(String(encoding, " ", errors), actual, String(from_utf8=Span(expected)))
+
+@no_inline
+def check_decoding_error(encoding: String, data: List[UInt8], offset: Int) raises:
+    with assert_raises(contains=String("UnicodeDecodeError: invalid ", encoding, " at byte ", offset)):
+        _ = CountVectorizer(encoding=encoding).decode(Span(data))
+
+def wide_decoding() raises:"""]
+    fixtures = {
+        2: (
+            ([], b""), ([], b"\xff"),
+            ([0x0041, 0x0000, 0xFEFF, 0xFFFE, 0xD800, 0xDC00, 0xDBFF, 0xDFFF], b""),
+            ([0x0041, 0xDC00, 0x0042], b""), ([0xD800, 0x0042], b""),
+            ([0xD800, 0xD83D, 0xDE00], b""), ([0xD800], b""), ([0xD800], b"\xff"),
+            ([0xDC00], b"\xff"),
+        ),
+        4: (
+            ([], b""), ([], b"\xff"), ([], b"\x00\x00"), ([], b"\x00\x00\xfe"),
+            ([0, 0xD7FF, 0xE000, 0xFEFF, 0xFFFE, 0xFFFF, 0x10000, 0x10FFFF], b""),
+            ([0xFEFF, 0xFEFF, 0x0041], b""),
+            ([0x0041, 0xD800, 0xDFFF, 0x0042], b""),
+            ([0x110000, 0xFFFFFFFF, 0x0041], b"\xff"),
+            ([0x0041], b"\x00\x00"),
+            ([0x1F600, 0x0041], b"\x01\xf6\x00"),
+        ),
+    }
+    comparisons = {}
+    for width, suffix, endian, bom in (
+        (2, "le", "little", BOM_UTF16_LE), (2, "be", "big", BOM_UTF16_BE),
+        (4, "le", "little", BOM_UTF32_LE), (4, "be", "big", BOM_UTF32_BE),
+    ):
+        bits = 8 * width
+        comparisons.setdefault(bits, 0)
+        for units, tail in fixtures[width]:
+            payload = b"".join(unit.to_bytes(width, endian) for unit in units) + tail
+            encodings = [(f"UTF_{bits}_{suffix.upper()}", payload), (f"utf-{bits}", bom + payload),
+                         (f"utf-{bits}{suffix}", bom + payload)]
+            if endian == sys.byteorder:
+                encodings.append((f"utf{bits}", payload))
+            for encoding, data in encodings:
+                for errors in ("strict", "ignore", "replace"):
+                    comparisons[bits] += 1
+                    try:
+                        expected = reference(encoding=encoding, decode_error=errors).decode(data)
+                    except UnicodeDecodeError as error:
+                        forms.append(
+                            f'    check_decoding_error("{encoding}", {literal(data)}, {error.start})'
+                        )
+                    else:
+                        # Mojo source literals cannot represent all these code points directly.
+                        forms.append(
+                            f'    check_decoding("{encoding}", "{errors}", '
+                            f'{literal(data)}, {literal(expected.encode())})'
+                        )
+    return "\n".join(forms), comparisons
+
+
+def cp1252_decode_cases(reference):
+    forms = ["def cp1252_decoding() raises:"]
+    all_bytes = bytes(range(256))
+    invalid = b"\x81\x8d\x8f\x90\x9d"
+    defined = all_bytes.translate(None, invalid)
+    for encoding in ("cp1252", "WINDOWS_1252", "1252"):
+        for errors in ("strict", "ignore", "replace"):
+            decoder = reference(encoding=encoding, decode_error=errors)
+            data = defined if errors == "strict" else all_bytes
+            expected = decoder.decode(data).encode()
+            forms.append(
+                f'    check_decoding("{encoding}", "{errors}", '
+                f'{literal(data)}, {literal(expected)})'
+            )
+        for byte in invalid:
+            data = b"\xe9" + bytes([byte]) + b"A"
+            try:
+                reference(encoding=encoding).decode(data)
+            except UnicodeDecodeError as error:
+                forms.append(
+                    f'    check_decoding_error("{encoding}", {literal(data)}, {error.start})'
+                )
+            else:
+                raise AssertionError(f"{encoding} accepted undefined byte 0x{byte:02x}")
+    return "\n".join(forms), len(forms) - 1
+
+
 def main():
     definitions = reference_text()
     reference = definitions["CountVectorizer"]
@@ -142,6 +380,45 @@ def main():
     ]
     cases = [mojo_case(i, reference, train, query, inspect=query, **options)
              for i, options in enumerate(settings)]
+    word_train = ["a ab abc abcd abcde", "a日 Aélan Ⅳ ½ __ a_b", "ÉTÉ e\u0301té 𐐀𐐁 x_y"]
+    word_query = ["abcde abcd abc ab a", "_ a_b éè é²", "😊abc😊 xyz", ""]
+    for pattern in (r"\b\w\b", r"\b\w+\b", r"(?u)\b\w{003}\b", r"\b\w{3,}\b",
+                    r"(?u)\b\w{2,4}\b", r"(?a)\b\w{1,3}\b", r"(?a)\b\w\w+\b"):
+        cases.append(mojo_case(
+            len(cases), reference, word_train, word_query, inspect=word_train + word_query,
+            token_pattern=pattern, stop_words=["abc"], ngram_range=(1, 2),
+        ))
+    split_train = ["a ab abc abcde abcdef abcdefg", "a日ǆé𐐀日² _a_b_", "abcédeféghij"]
+    split_query = ["", "😊", "é𐐀日", "abé𐐀日abǆ", "éabcdefghij", "abcde "]
+    for pattern in (
+        r"\w", r"\w{3}", r"\w{2,4}", r"\b\w{2,4}", r"\w{2,4}\b",
+        r"\b(\w{2,4})", r"(\w{2,4})\b", r"\b(\w{2,4})\b",
+        r"(?a)(\w{2,4})", r"(?a)\w{2,4}\b", r"(?u)(\w{3,})",
+    ):
+        cases.append(mojo_case(
+            len(cases), reference, split_train, split_query, inspect=split_train + split_query,
+            token_pattern=pattern, stop_words=["abcd"], ngram_range=(1, 2),
+        ))
+    optional_docs = ["", "😊", "é", " a äbc 日_ !!", "é𐐀日 é𐐀日", "abÉ ! x"]
+    for repetition in ("?", "*", "{0}", "{0,}", "{0,2}", "{,2}", "{,}"):
+        for leading, trailing in (("", ""), (r"\b", ""), ("", r"\b"), (r"\b", r"\b")):
+            flag = "(?a)" if repetition == "{,2}" else "(?u)"
+            cases.append(mojo_case(
+                len(cases), reference, optional_docs, optional_docs, inspect=optional_docs,
+                token_pattern=rf"{flag}{leading}(\w{repetition}){trailing}",
+                ngram_range=(1, 2),
+            ))
+    lazy_docs = optional_docs + ["abcdef abcd abc ab a", "abécd", "a-b_c"]
+    for body in (
+        r"\w+?", r"\w\w+?", r"(\w??)", r"\w*?", r"\w{2,4}?", r"\w{2,}?",
+        r"\w{2}?", r"\w{0}?", r"(\w{,2}?)", r"\w{,}?",
+    ):
+        for leading, trailing in (("", ""), (r"\b", ""), ("", r"\b"), (r"\b", r"\b")):
+            flag = "(?a)" if body == r"(\w{,2}?)" else "(?u)"
+            cases.append(mojo_case(
+                len(cases), reference, lazy_docs, word_query, inspect=lazy_docs + word_query,
+                token_pattern=f"{flag}{leading}{body}{trailing}", ngram_range=(1, 2),
+            ))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]
     char_query = ["x the	this", "猫 😺", ""]
     for analyzer in ("char", "char_wb"):
@@ -150,6 +427,18 @@ def main():
                 len(cases), reference, char_train, char_query, inspect=char_train + char_query,
                 analyzer=analyzer, ngram_range=ngrams,
             ))
+    accent_train = ["CAFÉ cafe\u0301 ÉTÉ", "ﬂour ① 한글 عربي", "o\u0308\u0304 Café"]
+    accent_query = ["café ＦＬＯＵＲ", "한글 o\u0308"]
+    for mode in ("ascii", "unicode"):
+        for analyzer in ("word", "char", "char_wb"):
+            cases.append(mojo_case(
+                len(cases), reference, accent_train, accent_query, inspect=accent_query,
+                strip_accents=mode, analyzer=analyzer, ngram_range=(1, 2),
+            ))
+    cases.append(mojo_case(
+        len(cases), reference, accent_train, accent_query, inspect=accent_query,
+        strip_accents=prefix_marker, analyzer="char", ngram_range=(1, 2),
+    ))
     for binary in (False, True):
         cases.append(mojo_case(
             len(cases), reference,
@@ -158,16 +447,60 @@ def main():
         ))
     BUILD.mkdir(parents=True, exist_ok=True)
     for encoding, data in [("utf-8", b"Coffee Caf\xc3\xa9\xe2\x82 tea"),
-                           ("ascii", b"Coffee \xff Tea")]:
+                           ("ascii", b"Coffee \xff Tea"),
+                           ("latin-1", b"Coffee Caf\xe9 tea"),
+                           ("windows-1252", b"Coffee Caf\xe9 \x8cuf \x80 \x81 tea"),
+                           ("utf-8-sig", BOM_UTF8 + b"Coffee Caf\xc3\xa9\xe2\x82 tea"),
+                           ("utf-16", BOM_UTF16_BE + "Coffee Café 😀 tea".encode("utf-16-be") + b"\x00"),
+                           ("utf-32", BOM_UTF32_BE + "Coffee Café 😀 tea".encode("utf-32-be") + b"\x00")]:
         fixture = BUILD / f"count-{encoding}.txt"
         fixture.write_bytes(data)
         for errors in ("ignore", "replace"):
             paths = [str(fixture)]
             cases.append(mojo_case(len(cases), reference, paths, paths, inspect=paths,
                                    input="filename", encoding=encoding, decode_error=errors))
+    for encoding, errors, fixed in (("utf-8", "replace", False), ("ascii", "ignore", True)):
+        train_files, query_files = file_fixtures(encoding)
+        options = {"vocabulary": ["tea", "coffee", "absent"]} if fixed else {}
+        cases.append(mojo_case(len(cases), reference, train_files, query_files,
+                               input="file", encoding=encoding, decode_error=errors, **options))
+    cases.extend([
+        mojo_case(len(cases), reference, [b"CAF\xc3\x89 tea", b"", b"coffee TEA"],
+                  [b"caf\xc3\xa9", b"TEA"], strip_accents=prefix_marker),
+        mojo_case(len(cases) + 1, reference, [b"caf\xc3\xa9", b"tea\xe2\x82"],
+                  [b"\xffcaf\xc3\xa9", b""], decode_error="replace",
+                  analyzer="char", ngram_range=(1, 2)),
+        mojo_case(len(cases) + 2, reference, [b"Coff\xffee", b"tea"],
+                  [b"\xffCoffee tea"], encoding="ascii", decode_error="ignore",
+                  vocabulary=["coffee", "tea", "absent"]),
+        mojo_case(len(cases) + 3, reference, [b"CAF\xc9 tea", b"", b"coffee tea"],
+                  [b"caf\xe9", b"TH\xc9"], encoding="Latin1", strip_accents=prefix_marker),
+        mojo_case(len(cases) + 4, reference,
+                  [BOM_UTF8 + b"tea", BOM_UTF8 * 2 + b"tea", b"coffee" + BOM_UTF8],
+                  [BOM_UTF8, b"\xef\xbb", BOM_UTF8 + b"\xfftea"],
+                  encoding="UTF_8_SIG", decode_error="replace", analyzer="char"),
+    ])
+    cases.append(mojo_case(
+        len(cases), reference,
+        ["Café 😀茶".encode("utf-16"), BOM_UTF16_BE + "Tea 茶".encode("utf-16-be")],
+        ["café 茶".encode("utf-16"), BOM_UTF16_LE],
+        encoding="utf-16", analyzer="char", ngram_range=(1, 2),
+    ))
+    cases.append(mojo_case(
+        len(cases), reference,
+        [BOM_UTF32_LE + "Café 😀茶".encode("utf-32-le"), BOM_UTF32_BE + "Tea 茶".encode("utf-32-be")],
+        [BOM_UTF32_BE + "café 茶".encode("utf-32-be"), BOM_UTF32_LE],
+        encoding="utf-32", analyzer="char", ngram_range=(1, 2),
+    ))
+    wide_cases, comparisons = wide_decode_cases(reference)
+    cp1252_cases, cp1252_comparisons = cp1252_decode_cases(reference)
     tags = ["a<a>é</a>ß", "<> <<x> <a", "<a\nλ>text", "α>", "<\nab> b <x<<>"]
     extra = [
         unicode_case(reference),
+        accent_case(definitions),
+        latin1_byte_range(reference),
+        wide_cases,
+        cp1252_cases,
         "def tags() raises:\n" + "\n".join(
             f"    assert_equal(strip_tags({literal(s)}), {literal(definitions['strip_tags'](s))})"
             for s in tags
@@ -179,7 +512,9 @@ def main():
         f'    print("count differential case {i}")\n    case_{i}()' for i in range(len(cases))
     )
     source.write_text("\n\n".join(
-        [HEADER, *cases, *extra, f"def main() raises:\n{calls}\n    unicode_edges()\n    tags()\n"]
+        [FILE_HELPER, HEADER, ACCENT_CALLBACK, *cases, *extra,
+         f"def main() raises:\n{calls}\n    unicode_edges()\n    accent_stripping()\n"
+         "    latin1_bytes()\n    wide_decoding()\n    cp1252_decoding()\n    tags()\n"]
     ), encoding="utf-8")
     subprocess.run(compiler_command([
         "mojo", "build", "-O3", "--fp-mode=contract=off", "-I", BUILD / "deps",
@@ -190,8 +525,10 @@ def main():
         print(result.stdout, end="")
         print(result.stderr, end="")
         result.check_returncode()
-    print(f"PASS: {len(cases)} dense CountVectorizer differential cases and Unicode/tag fixtures "
-          f"against sklearn {REVISION}")
+    print(f"PASS: {len(cases)} dense CountVectorizer differential cases, Latin-1 byte sweep, "
+          f"{comparisons[16]} UTF-16, {comparisons[32]} UTF-32 and "
+          f"{cp1252_comparisons} Windows-1252 decode comparisons, Unicode/tag fixtures "
+          f"and both accent helpers over all Unicode scalar values against sklearn {REVISION}")
 
 
 if __name__ == "__main__":

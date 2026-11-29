@@ -21,11 +21,13 @@ def round_trip[dtype: DType]() raises:
         2, init=KMeansInit[dtype](initial), n_init=KMeansNInit(3),
         max_iter=17, tol=0.02, random_state=0, copy_x=False, algorithm="elkan",
     )
+    _ = original.set_fit_request(sample_weight="weights")
 
     var path = "builds/kmeans-" + String(dtype_code[dtype]()) + ".moxie"
     save_model[Schema](original, path)
     var fresh = load_model[Schema](path)
     assert_true(not fresh.__sklearn_is_fitted__())
+    assert_true(fresh.get_metadata_routing().value().isa[NoneType]())
     with assert_raises():
         _ = fresh.predict(x)
     assert_equal(dumps(Schema.encode(fresh)), dumps(Schema.encode(original)))

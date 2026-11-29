@@ -96,7 +96,7 @@ caller-provided stream uses that stream.
 ## Scope and numerical limits
 
 Dense finite inputs only. Sparse data, callable initialization, scalar/broadcast
-weights, runtime dtype conversion, Python bindings, metadata routing and pandas
+weights, runtime dtype conversion, Python bindings and pandas
 output are not implemented. Unsupported initialization strings raise. Inputs are
 borrowed immutably: the implementation always materializes a centered working
 matrix, including when `copy_x=False`. This documented allocation adaptation
@@ -161,6 +161,16 @@ The native list replaces sklearn's NumPy object array.
 A pipeline with KMeans as its final step forwards unweighted `score(X)`
 through `UnsupervisedScorer`. For weighted scoring, use the fitted KMeans step
 on scaled input and pass `sample_weight` to its `score` overload.
+
+## Pipeline training weights
+
+`set_fit_request(sample_weight=True)` lets a pipeline route the
+`"sample_weight"` key to KMeans during `fit`, `fit_predict`, and
+`fit_transform`. Pass a string to request an alias, `False` to decline
+weights, or `None` to reject supplied weights until configured. Pass a
+`Dict[String, NDArray[dtype]]` as `metadata` to the outermost pipeline.
+Configuration clones retain the request. Native archives restore the
+constructor configuration and learned state with the default metadata request.
 
 ## Grid search and cross-validation
 

@@ -5,7 +5,10 @@ from numax.core.libm import log
 from moxie._dense import row_squared_norms
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
-from moxie.base import UnsupervisedScorer
+from moxie.base import UnsupervisedScorer, WeightedUnsupervisedEstimator
+from moxie.metadata_routing import (
+    FitPredictWeightRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+)
 from moxie.utils.validation import FittedState
 from moxie.cluster._base import PredictiveClusterer, ClusterDistanceTransformer
 from moxie.cluster._contracts import Labels, CentroidResult, validate_matrix
@@ -235,7 +238,8 @@ def _single[dtype: DType](x: nm.NDArray[dtype], weights: nm.NDArray[dtype], var 
 
 
 struct KMeans[dtype: DType = DType.float64](
-    PredictiveClusterer, ClusterDistanceTransformer, UnsupervisedScorer, FeatureNamesOut, Copyable, Movable,
+    PredictiveClusterer, ClusterDistanceTransformer, UnsupervisedScorer, FeatureNamesOut,
+    WeightedUnsupervisedEstimator, FitPredictWeightRequestProvider, Copyable, Movable,
 ):
     comptime Params = KMeansParams[Self.dtype]
     comptime Input = nm.NDArray[Self.dtype]
@@ -243,6 +247,8 @@ struct KMeans[dtype: DType = DType.float64](
     comptime Prediction = Labels
     comptime Labels = nm.NDArray[DType.int64]
     comptime Transformed = nm.NDArray[Self.dtype]
+    comptime FitWeight = Self.Input
+    comptime FitPredictWeight = Self.Input
     var params: Self.Params
     var cluster_centers_: Self.Input
     var labels_: Self.Labels
@@ -251,6 +257,7 @@ struct KMeans[dtype: DType = DType.float64](
     var n_features_in_: Int
     var n_distinct_clusters_: Int
     var _state: FittedState
+    var _fit_request: SampleWeightRequest
 
     def __init__(out self, n_clusters: Int = 8, *, var init: KMeansInit[Self.dtype] = KMeansInit[Self.dtype](), var n_init: KMeansNInit = KMeansNInit(), max_iter: Int = 300, tol: Float64 = 1e-4, verbose: Int = 0, random_state: Optional[Int] = None, copy_x: Bool = True, algorithm: String = "lloyd") raises:
         comptime assert Self.dtype == DType.float32 or Self.dtype == DType.float64
@@ -262,6 +269,7 @@ struct KMeans[dtype: DType = DType.float64](
         self.n_features_in_ = 0
         self.n_distinct_clusters_ = 0
         self._state = FittedState()
+        self._fit_request = SampleWeightRequest()
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self.params.copy()
@@ -285,10 +293,30 @@ struct KMeans[dtype: DType = DType.float64](
     def __sklearn_clone__(self) raises -> Self:
         var result = Self()
         result.params = self.params.copy()
+        result._fit_request = self._fit_request.copy()
         return result^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self._state.is_fitted()
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Configure how parents route sample weights during training."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> SampleWeightRequest:
+        return self._fit_request.copy()
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, sample_weight_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        *, ref[sample_weight_origin] sample_weight: Self.FitWeight,
+    ) raises -> ref[self] Self:
+        var weights = sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )
+        return self.fit(X, sample_weight=Optional[Self.Input](weights^))
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None) raises -> ref[self] Self:
         _ = self.fit(X, y, sample_weight=None)
@@ -418,6 +446,13 @@ struct KMeans[dtype: DType = DType.float64](
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Labels:
         return self.fit_predict(X, y, sample_weight=None)
+
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, sample_weight: Self.FitPredictWeight,
+    ) raises -> Self.Labels:
+        _ = self.fit(X, sample_weight=sample_weight)
+        return self.labels_.copy()
 
     def fit_predict(mut self, X: Self.Input, y: Optional[Self.Target] = None, *, sample_weight: Optional[Self.Input]) raises -> Self.Labels:
         _ = self.fit(X, y, sample_weight=sample_weight)

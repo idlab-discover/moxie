@@ -33,7 +33,9 @@
       "Birch": "moxie.cluster._birch",
       "SpectralClustering": "moxie.cluster._spectral",
       "SpectralClusteringParams": "moxie.cluster._spectral",
-      "spectral_clustering": "moxie.cluster._spectral"
+      "spectral_clustering": "moxie.cluster._spectral",
+      "SpectralCoclustering": "moxie.cluster._spectral_coclustering",
+      "SpectralCoclusteringParams": "moxie.cluster._spectral_coclustering"
     }
   }
 }

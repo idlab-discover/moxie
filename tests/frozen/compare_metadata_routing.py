@@ -10,7 +10,7 @@ from sklearn.base import clone
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.exceptions import NotFittedError
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
 from sklearn.utils.metadata_routing import process_routing
 
 from compare_reference import REVISION, ROOT, load
@@ -45,6 +45,7 @@ def main():
     PLSRegression = load(
         "sklearn.cross_decomposition._moxie_metadata_pls", source / files[-1]
     ).PLSRegression
+    reference_pipeline = load("sklearn._moxie_metadata_pipeline", source / files[4])
 
     with config_context(enable_metadata_routing=True):
         model = Isotonic()
@@ -116,6 +117,21 @@ def main():
             "predict_copy_predictions": in_place,
         }
 
+        query = np.array([[2.0], [6.0]])
+        pipeline = reference_pipeline.make_pipeline(
+            FunctionTransformer(np.copy), clone(nested)
+        ).fit(features, targets)
+        predictions = pipeline.predict(query, predict_copy=False)
+        predict_copy_observations["pipeline_predict_copy_input"] = query.ravel().copy()
+        predict_copy_observations["pipeline_predict_copy_predictions"] = predictions
+        scaler = StandardScaler().set_transform_request(copy="scaler_copy")
+        pipeline = reference_pipeline.make_pipeline(
+            FunctionTransformer(np.copy),
+            reference_pipeline.make_pipeline(scaler, clone(nested)),
+        ).fit(features, targets)
+        predictions = pipeline.predict(query, scaler_copy=True, predict_copy=False)
+        predict_copy_observations["nested_pipeline_predict_copy_predictions"] = predictions
+
         model = GaussianNB().set_partial_fit_request(
             classes="batch_classes", sample_weight="batch_weights"
         )
@@ -151,7 +167,7 @@ def main():
     for key, reference in predict_copy_observations.items():
         # PLS matmul may differ from NumPy in its final rounding. Centering
         # and the untouched input use exactly representable fixture values.
-        tol = 1e-12 if key == "predict_copy_predictions" else 0
+        tol = 1e-12 if key.endswith("_predictions") else 0
         np.testing.assert_allclose(
             np.fromstring(actual.pop(key), sep=" "), reference,
             rtol=tol, atol=tol, err_msg=key,

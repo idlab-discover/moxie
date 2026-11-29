@@ -628,9 +628,15 @@ _ = nested.estimator.transformer.set_transform_request(copy=String("inner_copy")
 var projected = nested.transform_table(X_query, metadata={"outer_copy": True, "inner_copy": False})
 ```
 
-`predict`, `predict_proba`, `predict_log_proba` and `decision_function` accept
-the dictionary for the immediate prefix when the final estimator supports the
-corresponding method.
+`predict` accepts transform copy requests from each prefix in a nested
+supervised pipeline and the final estimator's request if it implements
+`PredictCopyRequestProvider`. Pass all aliases in one `Dict[String, Bool]`.
+A key shared by several steps reaches each step that requests it. The final
+predictor receives the last transform's output, which it may modify when its
+contract allows `copy=False`.
+
+`predict_proba`, `predict_log_proba` and `decision_function` accept the
+dictionary for the immediate prefix when the final estimator supports the method.
 
 A request of `True` uses the standard key `"copy"`. An empty dictionary uses
 the ordinary method. Supplying `"copy"` with an unset request raises

@@ -2,7 +2,7 @@
 
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
-from moxie.base import WeightedIncrementalClassifier, clone
+from moxie.base import SupervisedEstimator, WeightedIncrementalClassifier, clone
 from moxie.cross_decomposition import PLSRegression
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis
 from moxie.frozen import FrozenEstimator
@@ -10,13 +10,14 @@ from moxie.isotonic import IsotonicRegression
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
+    MetadataRequest,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
     PredictCopyRequestProvider,
     TransformCopyRequestProvider,
 )
 from moxie.naive_bayes import GaussianNB
-from moxie.pipeline import Pipeline
+from moxie.pipeline import Passthrough, Pipeline
 from moxie.preprocessing import StandardScaler
 from numojo import NDArray, array
 
@@ -143,6 +144,101 @@ def check_predict_request() raises:
     print("predict_copy_predictions", ordinary[0], ordinary[1])
 
 
+struct CopyProbe(SupervisedEstimator, PredictCopyRequestProvider):
+    comptime Input = Int
+    comptime Target = Int
+    comptime Prediction = Int
+    comptime Params = NoneType
+    var request: MetadataRequest["copy"]
+
+    def __init__(out self) raises:
+        self.request = MetadataRequest["copy"]()
+        self.request.set(True)
+
+    def get_params(self, deep: Bool = True) raises -> Self.Params:
+        return None
+
+    def set_params[origin: MutOrigin, params_origin: ImmOrigin](
+        ref[origin] self, ref[params_origin] params: Self.Params,
+    ) raises -> ref[self] Self:
+        return self
+
+    def __sklearn_clone__(self) raises -> Self:
+        return Self()
+
+    def __sklearn_is_fitted__(self) -> Bool:
+        return True
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Int, ref[y_origin] y: Int,
+    ) raises -> ref[self] Self:
+        return self
+
+    def get_predict_request(self) -> MetadataRequest["copy"]:
+        return self.request.copy()
+
+    def predict(self, X: Int) raises -> Int:
+        return -1
+
+    def predict(self, mut X: Int, *, copy: Optional[Bool]) raises -> Int:
+        return Int(copy.or_else(True))
+
+
+def check_pipeline_predict_request() raises:
+    var probe = Pipeline(
+        Passthrough[Int](), Pipeline(Passthrough[Int](), FrozenEstimator(CopyProbe())),
+    )
+    assert_equal(probe.predict(7, metadata={"copy": False}), 0)
+    assert_equal(probe.predict(7, metadata={"copy": True}), 1)
+    assert_equal(probe.predict(7, metadata=Dict[String, Bool]()), -1)
+
+    comptime Dense = NDArray[DType.float64]
+    var X = array[DType.float64]([1.0, 3.0, 5.0, 7.0], [4, 1])
+    var y = array[DType.float64]([5.0, 11.0, 17.0, 23.0], [4])
+    var query = array[DType.float64]([2.0, 6.0], [2, 1])
+    var model = PLSRegression(1)
+    _ = model.set_predict_request(copy="predict_copy")
+    var unfitted = Pipeline(Passthrough[Dense](), FrozenEstimator(clone(model)))
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.predict(query, metadata={"predict_copy": False})
+
+    _ = model.fit(X, y)
+    var frozen = FrozenEstimator(model^)
+    var pipe = Pipeline(Passthrough[Dense](), clone(frozen))
+    _ = pipe.fit(X, y)
+    var ordinary = pipe.predict(query).tolist()
+    assert_equal(pipe.predict(query, metadata={"predict_copy": True}).tolist(), ordinary)
+    assert_equal(pipe.predict(query, metadata=Dict[String, Bool]()).tolist(), ordinary)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.predict(query, metadata={"predict_copy": False, "unknown": True})
+    assert_equal(query.tolist(), [2.0, 6.0])
+    assert_equal(pipe.predict(query, metadata={"predict_copy": False}).tolist(), ordinary)
+    var input_values = query.tolist()
+    assert_equal(input_values, [2.0, 6.0])
+    print("pipeline_predict_copy_input", input_values[0], input_values[1])
+    print("pipeline_predict_copy_predictions", ordinary[0], ordinary[1])
+
+    var scaler = StandardScaler()
+    _ = scaler.set_transform_request(copy="scaler_copy")
+    var inner = Pipeline(scaler^, clone(frozen))
+    var nested = Pipeline(Passthrough[Dense](), inner^)
+    _ = nested.fit(X, y)
+    var fresh_query = array[DType.float64]([2.0, 6.0], [2, 1])
+    var predicted = nested.predict(
+        fresh_query, metadata={"scaler_copy": True, "predict_copy": False},
+    ).tolist()
+    assert_equal(predicted, nested.predict(fresh_query).tolist())
+    assert_equal(fresh_query.tolist(), [2.0, 6.0])
+    print("nested_pipeline_predict_copy_predictions", predicted[0], predicted[1])
+
+    var unset = PLSRegression(1)
+    _ = unset.fit(X, y)
+    var unset_pipe = Pipeline(Passthrough[Dense](), FrozenEstimator(unset^))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = unset_pipe.predict(fresh_query, metadata={"copy": False})
+    assert_equal(fresh_query.tolist(), [2.0, 6.0])
+
+
 def update_classifier[
     M: (
         WeightedIncrementalClassifier
@@ -219,6 +315,7 @@ def main() raises:
     check_fit_only_request()
     check_transform_request()
     check_predict_request()
+    check_pipeline_predict_request()
     check_partial_fit_requests()
     comptime Model = IsotonicRegression[]
     comptime Array = NDArray[DType.float64]

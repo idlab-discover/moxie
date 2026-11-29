@@ -4,6 +4,7 @@ from std.math import abs
 from std.utils.numerics import inf
 from numojo import NDArray, Shape, zeros, NDArrayStrides
 from moxie.base import clone
+from moxie.compose import ColumnTable
 from moxie.decomposition import LatentDirichletAllocation
 
 
@@ -100,7 +101,67 @@ def check[dtype: DType]() raises:
     rejects(LatentDirichletAllocation[dtype](2, total_samples=0.0), x, "total_samples must be > 0")
 
 
+def check_named[dtype: DType]() raises:
+    var x = counts[dtype](5, 3)
+    var names: List[String] = ["apple", "pear", "plum"]
+    var table = ColumnTable(x, names)
+    var reordered_names: List[String] = ["pear", "apple", "plum"]
+    var reordered = ColumnTable(x, reordered_names)
+    var renamed = ColumnTable(x, ["apple", "pear", "peach"])
+    var mixed = table.copy()
+    mixed.add_strings("label", ["a", "b", "c", "d", "e"])
+    var model = LatentDirichletAllocation[dtype](2, random_state=1, max_iter=3)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(mixed)
+    var z = model.fit_transform(table, normalize=False)
+    assert_equal(model.feature_names_in_.value(), names)
+    assert_equal(model.get_feature_names_out(names.copy()),
+        ["latentdirichletallocation0", "latentdirichletallocation1"])
+    var projected = model.transform(x, normalize=False)
+    for i in range(z.size):
+        assert_equal(z.unsafe_get(i), projected.unsafe_get(i))
+    assert_equal(model.score(table), model.score(x))
+    assert_equal(model.perplexity(table, sub_sampling=True), model.perplexity(x, sub_sampling=True))
+    with assert_raises(contains="feature names should match"):
+        _ = model.transform(reordered)
+    with assert_raises(contains="feature names should match"):
+        _ = model.score(renamed)
+    with assert_raises(contains="feature names should match"):
+        _ = model.perplexity(reordered)
+    with assert_raises(contains="input_features is not equal"):
+        _ = model.get_feature_names_out(reordered_names^)
+    with assert_raises(contains="TypeError"):
+        _ = model.fit(mixed)
+    assert_equal(model.feature_names_in_.value(), names)
+    var cloned = clone(model)
+    assert_false(Bool(cloned.feature_names_in_))
+    var copied = model.copy()
+    _ = model.fit(x)
+    assert_false(Bool(model.feature_names_in_))
+    assert_equal(copied.feature_names_in_.value(), names)
+    _ = model.transform(reordered)
+
+    _ = cloned.partial_fit(table)
+    assert_equal(cloned.feature_names_in_.value(), names)
+    var before = cloned.copy()
+    with assert_raises(contains="feature names should match"):
+        _ = cloned.partial_fit(reordered)
+    assert_equal(cloned.n_batch_iter_, before.n_batch_iter_)
+    _ = cloned.partial_fit(x)
+    _ = before.partial_fit(table)
+    assert_equal(cloned.feature_names_in_.value(), names)
+    ref updated = cloned.components_.value()
+    ref expected = before.components_.value()
+    for i in range(updated.size):
+        assert_equal(updated.unsafe_get(i), expected.unsafe_get(i))
+    var positional = clone(model)
+    _ = positional.partial_fit(x).partial_fit(table)
+    assert_false(Bool(positional.feature_names_in_))
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
+    check_named[DType.float32]()
+    check_named[DType.float64]()
     print("PASS: LatentDirichletAllocation contracts in Float32 and Float64")

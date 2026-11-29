@@ -27,6 +27,18 @@ bound; `bound_` stores final training perplexity. `n_iter_`, `n_batch_iter_`,
 `doc_topic_prior_`, `topic_word_prior_` and `n_features_in_` follow the reference.
 No sample weights or inverse transform are part of this estimator.
 
+Pass a numeric `ColumnTable` with the estimator's Float32 or Float64 table dtype
+to `fit`, `partial_fit`, `fit_transform`, `transform`, `score`, or
+`perplexity`. Table training records column names in `feature_names_in_`.
+Ordinary array refits clear the names. Incremental training takes its feature
+schema from the first batch. Later named batches and named inference validate
+column names and order when the model has learned names. Switching between
+arrays and tables uses positional matching without a warning.
+`get_feature_names_out` validates supplied input names against the learned names
+and returns topic names. Table inference returns native arrays or scalars.
+`perplexity` checks the fitted schema and leaves it intact. The pinned sklearn
+implementation resets feature metadata during that call.
+
 For cross-validation, the default score is the variational bound. To evaluate
 held-out perplexity, pass a typed scorer and negate the loss so higher scores
 indicate better fits.
@@ -61,8 +73,7 @@ all settings; named set_params updates support the common iteration, component,
 batch, method and seed settings. Random state accepts an integer or None;
 None uses the shared entropy context. Arrays preserve the selected compile-time
 dtype and accept strided inputs, copied to owned contiguous working arrays.
-Inference rejects feature-count mismatches without resetting feature metadata
-(including perplexity, unlike the reference's reset during validation).
+Inference rejects feature-count mismatches without resetting feature metadata.
 
 Only `n_jobs=None` or `1` is supported. Other values raise explicitly: sklearn's
 parallel document partitioning changes random initialization. Verbose is
@@ -80,3 +91,7 @@ iterative variational updates and tolerance-dependent stopping. Array comparison
 use that relative tolerance and a maximum-value-scaled absolute tolerance;
 iteration counters are exact. Contract tests separately cover unfitted calls,
 refits, clone, parameters, negative/nonfinite/empty inputs and reversed strides.
+After building the LDA driver, run
+`pixi run python families/decomposition/tests/lda/parity.py --named` from the
+repository root with pandas installed to compare the named paths and exact
+feature names.

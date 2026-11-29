@@ -5,6 +5,7 @@ expectations, mean_change) are compiled from the pinned file for the oracle.
 Both sides draw the same legacy-NumPy gamma variates, so all learned values are
 compared directly. n_jobs=None (sequential), the only deterministic setting.
 """
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -15,35 +16,48 @@ from oracle import ROOT, REVISION, load_pinned, run_native, assert_close, compil
 
 fast = compile_pinned_extension("sklearn/decomposition/_online_lda_fast.pyx")
 module = load_pinned("sklearn/decomposition/_lda.py", extensions={"_online_lda_fast": fast})
-DRIVER = ROOT / "builds/lda_driver"
+DRIVER = Path(os.environ.get("MOXIE_LDA_DRIVER", ROOT / "builds/lda_driver"))
+NAMED = "--named" in sys.argv
 count = 0
 
 
 def compare(x, k=3, method="batch", max_iter=10, batch_size=128, evaluate_every=-1, seed=0, doc_prior=None,
             word_prior=None, decay=0.7, offset=10.0, doc_iter=100, mean_tol=1e-3, perp_tol=0.1,
-            total_samples=1e6, mode="fit"):
+            total_samples=1e6, mode="fit", named=False):
     global count
     ref = module.LatentDirichletAllocation(k, learning_method=method, max_iter=max_iter, batch_size=batch_size,
         evaluate_every=evaluate_every, random_state=seed, doc_topic_prior=doc_prior, topic_word_prior=word_prior,
         learning_decay=decay, learning_offset=offset, max_doc_update_iter=doc_iter, mean_change_tol=mean_tol,
         perp_tol=perp_tol, total_samples=total_samples)
+    data = x
+    if named:
+        import pandas as pd
+
+        data = pd.DataFrame(x, columns=[f"term{i}" for i in range(x.shape[1])])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
+        expected = {}
         if mode == "partial":
-            ref.partial_fit(x)
-            ref.partial_fit(x)
+            ref.partial_fit(data)
+            ref.partial_fit(data)
+        elif mode == "fit_transform":
+            expected["fit_transform"] = ref.fit_transform(data, normalize=False)
         else:
-            ref.fit(x)
-        expected = dict(components=ref.components_, exp_dirichlet=ref.exp_dirichlet_component_,
-                        n_batch_iter=ref.n_batch_iter_, transform=ref.transform(x),
-                        unnormalized=ref.transform(x, normalize=False), score=ref.score(x),
-                        perplexity=ref.perplexity(x), perplexity_sub=ref.perplexity(x, sub_sampling=True))
-        if mode == "fit":
+            ref.fit(data)
+        expected.update(components=ref.components_, exp_dirichlet=ref.exp_dirichlet_component_,
+                        n_batch_iter=ref.n_batch_iter_, transform=ref.transform(data),
+                        unnormalized=ref.transform(data, normalize=False), score=ref.score(data),
+                        perplexity=ref.perplexity(data), perplexity_sub=ref.perplexity(data, sub_sampling=True))
+        if mode != "partial":
             expected.update(bound=ref.bound_, n_iter=ref.n_iter_)
     got = run_native(DRIVER, x.dtype, [x], k, method, max_iter, batch_size, evaluate_every, seed,
                      -1 if doc_prior is None else doc_prior, -1 if word_prior is None else word_prior,
-                     decay, offset, doc_iter, mean_tol, perp_tol, total_samples, mode)
-    label = f"{x.dtype} {x.shape} {k=} {method} {max_iter=} {batch_size=} {evaluate_every=} {doc_prior=} {word_prior=} {doc_iter=} {mode}"
+                     decay, offset, doc_iter, mean_tol, perp_tol, total_samples, mode,
+                     *(["named"] if named else []))
+    label = f"{x.dtype} {x.shape} {k=} {method} {max_iter=} {batch_size=} {evaluate_every=} {doc_prior=} {word_prior=} {doc_iter=} {mode} {named=}"
+    if named:
+        assert [got[f"input_name_{i}"] for i in range(x.shape[1])] == list(ref.feature_names_in_), label
+        assert [got[f"output_name_{i}"] for i in range(k)] == list(ref.get_feature_names_out()), label
     # Variational updates are iterated fixed points with data-dependent
     # early exits (mean_change_tol); Float32 follows float32 NumPy/Cython.
     t = 1e-7 if x.dtype == np.float64 else 2e-3
@@ -83,4 +97,9 @@ for dtype in (np.float64, np.float32):
     y[:, 3] = 0
     compare(y, 3)
     compare(y, 3, "online", batch_size=4)
+    if NAMED:
+        compare(y, 3, named=True)
+        compare(y, 3, "online", batch_size=4, named=True)
+        compare(y, 3, mode="fit_transform", named=True)
+        compare(y, 3, mode="partial", batch_size=4, total_samples=500, named=True)
 print(f"PASS: {count} dense LatentDirichletAllocation cases against local sklearn {REVISION}")

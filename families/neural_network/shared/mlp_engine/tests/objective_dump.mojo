@@ -245,6 +245,26 @@ def dump_weighted_cross_entropy[dtype: DType, weight_origin: ImmOrigin](
         print(Float64(delta.unsafe_get(i)))
 
 
+def dump_bias_gradients() raises:
+    comptime dtype = DType.float64
+    var residuals: List[Float64] = [9007199254740992.0, 1, -9007199254740992.0, 1]
+    var sizes: List[Int] = [7, 8, 127, 128, 129, 173]
+    for rows in sizes:
+        var X = zeros[dtype](Shape(rows, 1))
+        var weights = zeros[dtype](Shape(rows))
+        var y = zeros[dtype](Shape(rows, 1))
+        var params = allocate[dtype](LayerLayout([1, 1]))
+        for i in range(rows):
+            weights.unsafe_set(i, Float64(1 + i % 2))
+            y.unsafe_set(i, -residuals[i % 4])
+        var result = loss_gradient(X, y, params, "identity", "identity", "squared_error")
+        var weighted = loss_gradient(
+            X, y, params, "identity", "identity", "squared_error", 0, weights,
+        )
+        print(result[1].intercepts[0].unsafe_get(0))
+        print(weighted[1].intercepts[0].unsafe_get(0))
+
+
 def main() raises:
     check_errors_and_extremes[DType.float32]()
     check_errors_and_extremes[DType.float64]()
@@ -261,3 +281,4 @@ def main() raises:
     dump_poisson_loss_edges[DType.float64]()
     dump_cross_entropy_edges[DType.float32]()
     dump_cross_entropy_edges[DType.float64]()
+    dump_bias_gradients()

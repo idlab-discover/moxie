@@ -54,6 +54,11 @@ fractional binary targets, and weighted categorical and multilabel losses.
 The larger batch fixtures allow for differences in floating-point reduction
 order.
 
+Single-output Float64 bias gradients sum residuals using NumPy's
+pairwise order along the sample axis. Exact probes against the pinned sklearn
+gradient cover cancellation, pairwise block boundaries, and weighted and
+unweighted batches.
+
 L-BFGS parity compares 76 fixtures using SciPy 1.18.1 from the root lock.
 Absolute and relative tolerances for loss and predictions are 3e-6 in
 Float32 and 2e-12 in Float64. The accepted parameters use 1e-5 and 5e-12,

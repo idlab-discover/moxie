@@ -14,6 +14,7 @@ from count_parity import (
     ORDINAL_PATTERN,
     ORDINAL_QUERY,
     ORDINAL_TRAIN,
+    WINDOWS1251_DOCS,
     document_expression,
     document_type,
     file_fixtures,
@@ -88,12 +89,27 @@ def mojo_case(index, reference, train, query, **options):
     return "\n".join(lines)
 
 
-def main():
+def reference_vectorizer():
     namespace = reference_text()
     namespace["TfidfTransformer"] = reference_transformer()
-    reference = pinned_definitions(
+    return pinned_definitions(
         "sklearn/feature_extraction/text.py", {"TfidfVectorizer"}, namespace,
     )["TfidfVectorizer"]
+
+
+def windows1251_vectorizer_cases(reference, start):
+    train_files, query_files = file_fixtures("windows-1251", WINDOWS1251_DOCS)
+    return [
+        mojo_case(start, reference, list(WINDOWS1251_DOCS[:2]), list(WINDOWS1251_DOCS[2:]),
+                  encoding="cp1251", decode_error="ignore"),
+        mojo_case(start + 1, reference, train_files, query_files,
+                  input="file", encoding="windows-1251", decode_error="replace",
+                  analyzer="char_wb", dtype=np.float32),
+    ]
+
+
+def main():
+    reference = reference_vectorizer()
     train = ["Tea tea steep; Café", "Café COFFEE and the tea", "coffee tea latte tea", "the and"]
     query = ["TEA tea Latte latte", "unknown", "Café; and the"]
     settings = [
@@ -197,6 +213,7 @@ def main():
         input="file", encoding="windows-1252", decode_error="replace",
         analyzer="char_wb", dtype=np.float32,
     ))
+    cases.extend(windows1251_vectorizer_cases(reference, len(cases)))
     calls = "\n".join(f"    case_{i}()" for i in range(len(cases)))
     source = BUILD / "tfidf_vectorizer_parity.mojo"
     output = BUILD / "tfidf_vectorizer_parity"

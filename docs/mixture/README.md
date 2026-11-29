@@ -96,6 +96,12 @@ features minus one. For tied covariances the degrees-of-freedom check uses the
 average count. These lower bounds allow four storage-dtype epsilons scaled by
 the larger of the posterior and one plus the count used in the comparison,
 with a Float64 summation allowance for tied degrees of freedom.
+For a zero-iteration Dirichlet-distribution fit with tied covariance, the old
+weight prior can be at most the smallest concentration, up to storage rounding.
+The tied degrees of freedom must therefore be at least the number of features
+minus one plus the average concentration above that minimum. The check scales
+four storage-dtype epsilons and the Float64 summation allowance by the larger
+of the maximum concentration and the tied degrees of freedom.
 Fitted full and tied covariance priors must be positive semidefinite within a
 rounding tolerance.
 The check scales the lower triangle by its largest absolute entry and adds

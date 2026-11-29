@@ -493,6 +493,30 @@ def _check_zero_iteration_stick_breaking_floors[dtype: DType](
             raise Error(DOF_MESSAGE)
 
 
+def _check_zero_iteration_dirichlet_tied_dof[dtype: DType](
+    model: BayesianGaussianMixture[dtype],
+) raises:
+    # The old weight prior was at most the smallest concentration, up to
+    # storage rounding. Subtract it to bound the average effective count.
+    ref concentration = model.weight_concentration_[0]
+    var smallest = Float64(_logical_value(concentration, 0))
+    var largest = smallest
+    for index in range(1, concentration.size):
+        var value = Float64(_logical_value(concentration, index))
+        smallest = min(smallest, value)
+        largest = max(largest, value)
+    comptime Sum = Compensated[DType.float64, 1]
+    var average = Sum(0.0, 0.0)
+    for index in range(concentration.size):
+        var difference = Float64(_logical_value(concentration, index)) - smallest
+        average = average + Sum(difference / Float64(concentration.size), 0.0)
+    var dof = Float64(_logical_value(model.degrees_of_freedom_, 0))
+    var dof_floor = Float64(model.n_features_in_ - 1)
+    var tolerance = 4 * dtype_eps[dtype]() + Float64(concentration.size) * dtype_eps[DType.float64]()
+    if average.value - (dof - dof_floor) > tolerance * max(largest, dof):
+        raise Error("ModelSchemaError: BayesianGaussianMixture tied degrees of freedom are below the Dirichlet count bound")
+
+
 def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
     if not model.__sklearn_is_fitted__():
         if (
@@ -598,8 +622,11 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
     )
     _check_gaussian_posterior_counts(model)
     _check_weight_posterior_counts(model)
-    if model.n_iter_ == 0 and concentration_count == 2:
-        _check_zero_iteration_stick_breaking_floors(model)
+    if model.n_iter_ == 0:
+        if concentration_count == 2:
+            _check_zero_iteration_stick_breaking_floors(model)
+        elif kind == "tied":
+            _check_zero_iteration_dirichlet_tied_dof(model)
 
     if model.n_iter_ != len(model.lower_bounds_):
         raise Error("ModelSchemaError: BayesianGaussianMixture history length differs from n_iter_")

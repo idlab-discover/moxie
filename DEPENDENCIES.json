@@ -3427,6 +3427,9 @@
         "moxie.feature_extraction._mapping": {
           "file": "src/moxie/feature_extraction/_mapping.mojo"
         },
+        "moxie.feature_extraction._shift_jis": {
+          "file": "algorithms/text/src/moxie/feature_extraction/_shift_jis.mojo"
+        },
         "moxie.feature_extraction._stop_words": {
           "file": "src/moxie/feature_extraction/_stop_words.mojo"
         },

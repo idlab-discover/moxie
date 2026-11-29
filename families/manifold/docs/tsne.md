@@ -52,8 +52,15 @@ With `method="exact"` and `metric="l2"`, use
 before t-SNE applies its own square. This passes fourth powers of Euclidean
 distances to the perplexity search, matching sklearn's `l2` alias. Passing
 `False` gives the default `l2` behavior. Exact `metric="euclidean"` always uses
-its built-in single-square path, regardless of the flag. Barnes–Hut and MDS
-raise if the flag is supplied.
+its built-in single-square path, regardless of the flag.
+
+Exact `metric="nan_euclidean"` also accepts `squared=True`, alongside
+`missing_values` when using a finite sentinel. It squares the rescaled squared
+distance over each pair's common features. Each pair must share a present
+feature. The native implementation borrows the input and sums differences over
+present features directly, which can round differently from sklearn's
+masked matrix-product calculation. Barnes–Hut and MDS raise if the
+`squared` flag is supplied.
 
 Exact t-SNE also accepts `metric="matching"`, SciPy's alias for numeric
 Hamming distance. This metric compares feature values for equality, including
@@ -271,8 +278,10 @@ Exact worker checks compare both input dtypes against pinned sklearn's
 pairwise calculation and fitted model, including a bit-for-bit Float32
 Canberra fixture that changes rounding when multiple jobs are requested.
 Exact `l2` tests compare squared distance matrices bit for bit for both flag
-values and one or two workers. The corresponding fits allow absolute errors
-of `1e-6` in KL and `2e-5` in coordinates for optimizer rounding.
+values and one or two workers. Exact squared `nan_euclidean` tests compare
+distance matrices bit for bit on dyadic inputs with and without a finite
+missing-value marker. The corresponding fits allow absolute errors of
+`1e-6` in KL and `2e-5` in coordinates for optimizer rounding.
 The native contracts exercise strided inputs and failed worker calls.
 SciPy, NumPy and scikit-learn are used in validation only.
 The estimator and perplexity oracle sources come from sklearn revision

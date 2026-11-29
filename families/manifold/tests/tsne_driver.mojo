@@ -54,7 +54,12 @@ def fit[input_dtype: DType, output_dtype: DType]() raises:
         angle = Float64(String(args[16]))
     var params = callback_params[input_dtype](metric)
     if len(args) > 19 and (args[19] == "squared" or args[19] == "unsquared"):
-        params = TSNEMetricParams[input_dtype](squared=args[19] == "squared")
+        var missing_values: Optional[Float64] = None
+        if len(args) > 20:
+            missing_values = Float64(String(args[20]))
+        params = TSNEMetricParams[input_dtype](
+            squared=args[19] == "squared", missing_values=missing_values,
+        )
     elif len(args) > 17 and args[17] != "-":
         var centered: Optional[Bool] = None
         if len(args) > 19:
@@ -91,10 +96,15 @@ def pairwise[input_dtype: DType]() raises:
     var metric = String(args[4])
     var params = callback_params[input_dtype](metric)
     var n_jobs: Optional[Int] = None
-    if args[1] == "parallel_distances" or args[1] == "l2_distances":
+    if args[1] == "parallel_distances" or args[1] == "squared_distances":
         n_jobs = Int(String(args[5]))
-        if args[1] == "l2_distances":
-            params = TSNEMetricParams[input_dtype](squared=args[6] == "squared")
+        if args[1] == "squared_distances":
+            var missing_values: Optional[Float64] = None
+            if len(args) > 7:
+                missing_values = Float64(String(args[7]))
+            params = TSNEMetricParams[input_dtype](
+                squared=args[6] == "squared", missing_values=missing_values,
+            )
     elif len(args) > 5:
         if metric == "minkowski":
             params = TSNEMetricParams[input_dtype](p=Float64(String(args[5])))
@@ -156,7 +166,7 @@ def main() raises:
     var args = argv()
     if args[1] == "descent":
         descent()
-    elif args[1] == "distances" or args[1] == "parallel_distances" or args[1] == "l2_distances":
+    elif args[1] == "distances" or args[1] == "parallel_distances" or args[1] == "squared_distances":
         if args[2] == "float32":
             pairwise[DType.float32]()
         else:

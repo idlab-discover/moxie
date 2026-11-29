@@ -106,7 +106,9 @@ def test_byte_documents() raises:
 
 def test_pipeline() raises:
     var docs: List[String] = ["tea tea coffee"]
-    var vectorizer = TfidfVectorizer[DType.float32](norm=None, use_idf=False)
+    var vectorizer = TfidfVectorizer[DType.float32](
+        token_pattern="[a-z]+", norm=None, use_idf=False,
+    )
     var pipeline = TransformerPipeline(
         vectorizer^, Normalizer[DType.float32](norm="l1")
     )

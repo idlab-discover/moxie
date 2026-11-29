@@ -7,6 +7,8 @@ The family build assembles one `moxie.impute` namespace. Its `SimpleImputer`,
 exports resolve to the concrete implementations in
 `algorithms/simple/src/moxie/impute`. Their signatures, supported inputs and
 Mojo adaptations are documented in [the algorithm API](../algorithms/simple/docs/api.md).
+`IntegerSimpleImputer` offers [runtime selection of named arrays](../algorithms/simple/docs/api.md#integer-specialization)
+that preserve the strategy's output dtype.
 String imputation uses the family-local `StringMatrix` input.
 `StringSimpleImputer` exposes [labeled text and Boolean output](../algorithms/simple/docs/api.md#labeled-output).
 The mixed-output specialization can return both strings and integer zero

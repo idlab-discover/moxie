@@ -360,6 +360,12 @@ the full-data encodings.
   from all rows without group labels. To use grouped splits
   through `ColumnTransformer`, configure `cv` with a `TargetEncoderSplits`
   snapshot for the exact row order of the input passed to the composition.
+* Typed parents can discover group consumption through
+  `get_fit_transform_groups_request()`. The request uses the standard
+  `groups` key for the five grouped splitters above and declines it for
+  other CV configurations. It follows the current `cv` even before fit and
+  on unfitted clones. A parent forwards resolved `SplitLabels` through the
+  grouped `fit_transform` overload, which requires a target.
 * Use `get_target_mean()` for sklearn's scalar or vector result shape.
   The `target_mean_` field provides a uniform vector for typed callers.
   Both APIs represent a Float32 target's NumPy Float32 mean as Float64.

@@ -210,6 +210,15 @@ TransformerPipeline uses this capability for its terminal projection, including
 inside nested pipelines. IterativeImputer implements it so posterior sampling
 advances once for the training result.
 
+## Training transform group requests
+
+`FitTransformGroupsRequestProvider` from `moxie.metadata_routing` exposes an
+owned `GroupsRequest` through `get_fit_transform_groups_request()`. A parent
+validates supplied keys across its consumers, resolves the request from
+`Dict[String, E.FitTransformGroups]` with `route(metadata)`, and forwards the
+value through the keyword-only `groups` argument to `fit_transform`.
+`TargetEncoder` uses `SplitLabels` for the groups type.
+
 ## Transform copy requests
 
 `TransformCopyRequestProvider` extends `TransformerMixin` with an owned

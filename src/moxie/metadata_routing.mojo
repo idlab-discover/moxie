@@ -50,6 +50,10 @@ struct MetadataRequest[key: String](Copyable, Movable):
     def __init__(out self):
         self._value = NoneType()
 
+    def __init__(out self, requested: Bool):
+        """Construct an explicit request or refusal for the standard key."""
+        self._value = requested
+
     def value(self) -> MetadataRequestValue:
         """Return the stored request as an independent value."""
         return self._value.copy()
@@ -99,6 +103,7 @@ comptime SampleWeightUpdate = MetadataRequestUpdate
 comptime ClassesUpdate = MetadataRequestUpdate
 comptime SampleWeightRequest = MetadataRequest["sample_weight"]
 comptime ClassesRequest = MetadataRequest["classes"]
+comptime GroupsRequest = MetadataRequest["groups"]
 
 
 @fieldwise_init
@@ -168,6 +173,22 @@ trait FitTransformWeightRouter(FitTransformer):
         metadata: Dict[String, W],
     ) raises -> Self.Transformed:
         """Transform training rows after fitting with parent-validated metadata."""
+        ...
+
+
+trait FitTransformGroupsRequestProvider(FitTransformer):
+    """Expose and accept row groups for a training transform."""
+
+    comptime FitTransformGroups: Copyable & Deinitable
+
+    def get_fit_transform_groups_request(self) -> GroupsRequest:
+        """Return an owned snapshot of the groups request."""
+        ...
+
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        *, groups: Self.FitTransformGroups,
+    ) raises -> Self.Transformed:
         ...
 
 

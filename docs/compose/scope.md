@@ -28,6 +28,8 @@ requests dense output.
 ColumnTransformer routes typed copy metadata on `transform`,
 `transform_table`, and `transform_output` and typed sample weights on
 `fit`, `fit_transform`, `fit_transform_table` and `fit_transform_output`.
+TransformedTargetRegressor routes typed fit sample weights to requesting
+regressors and regressor pipelines.
 Other compose metadata routes, regex selectors,
 Python dataframe bindings and HTML display remain open.
 Unsupported regex selection raises clearly. The typed component contracts

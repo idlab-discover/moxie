@@ -4,7 +4,8 @@ Private consumer boundary uses the family-owned options, models and arrays.
 """
 import numojo as nm
 from numojo.routines.sorting import quick_sort_inplace_1d
-from std.math import abs, min, max, sqrt, isfinite, log, exp, inf
+from std.math import abs, min, max, sqrt, isfinite, inf
+from numax.core.libm import exp, log
 from moxie._dense import row_squared_norms
 from moxie._random import RandomState
 from moxie.svm._contracts import (

@@ -18,7 +18,6 @@ IMPORT = re.compile(
 EXISTING_IMPORTS = {
     "families/cluster/algorithms/kmeans/src/moxie/cluster/_kmeans.mojo": {"log"},
     "families/svm/algorithms/one_class/src/moxie/svm/_one_class.mojo": {"log"},
-    "families/svm/shared/liblinear/src/moxie/svm/_liblinear.mojo": {"exp", "log"},
     "src/moxie/preprocessing/_scalers.mojo": {"log"},
 }
 

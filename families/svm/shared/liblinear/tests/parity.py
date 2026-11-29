@@ -57,9 +57,31 @@ def objective(w,b,x,y,sw,cw,solver,c,epsilon,scale,fit):
         result.append(regularizer[r]+np.sum(costs[sw>0]*loss[sw>0]))
     return np.array(result)
 
+def check_logistic_precision(output):
+    """Compare short trajectories before convergence tolerances hide rounding."""
+    x = np.random.RandomState(0).normal(size=(9, 3))
+    y = np.arange(9) % 2
+    sample_weight = np.linspace(0.5, 1.5, len(y))
+    class_weight = np.array([0.7, 1.3])
+    limit = 3
+    for solver in (0, 6, 7):
+        path = output / f"logistic-precision-{solver}.txt"
+        write_case(path, x, y, sample_weight, class_weight, solver, c=3, scale=1.5, limit=limit)
+        actual = invoke(ROOT / "builds/driver", path)
+        expected = invoke(ROOT / "builds/oracle", path)
+        for observed, reference_values in zip(actual[:2], expected[:2], strict=True):
+            np.testing.assert_allclose(
+                observed, reference_values, rtol=0, atol=2e-14, err_msg=f"solver {solver}"
+            )
+        np.testing.assert_array_equal(actual[2], expected[2])
+        assert actual[3] == int(max(expected[2]) >= limit)
+    print("PASS 3 capped Float64 logistic solver trajectories")
+
+
 def main():
     reference()
     output=ROOT/'builds/parity'; output.mkdir(exist_ok=True)
+    check_logistic_precision(output)
     rng=np.random.RandomState(13)
     tested=[]
     for solver,shape,fit,seed in itertools.product((0,1,2,3,4,5,6,7,11,12,13),((8,3),(5,9),(24,4)),(False,True),(0,42)):

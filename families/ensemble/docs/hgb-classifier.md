@@ -68,6 +68,11 @@ one-vs-rest or pair prevalence for one-vs-one.
 Multiclass one-vs-one ROC AUC requires unweighted scoring data. Multiclass
 ranking requires every fitted class in each scored split. Binary ROC AUC
 records NaN when only one target class is observed.
+The `"top_k_accuracy"` scorer uses the two highest decision margins and
+breaks ties in favor of the later class in `classes_`. Each scored split must
+contain all fitted classes and at least two distinct labels. With two classes,
+every row counts as a hit and the metric emits an `UndefinedMetricWarning`
+diagnostic to stderr.
 
 The classifier uses a seeded, stratified sample of 10,000 rows to calculate
 training scores when the training split exceeds that size. Loss scoring uses

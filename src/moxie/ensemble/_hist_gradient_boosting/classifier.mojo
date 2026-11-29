@@ -21,6 +21,7 @@ from moxie.metrics import (
     precision_score,
     recall_score,
     roc_auc_score,
+    top_k_accuracy_score,
 )
 from moxie.model_selection import SplitSize, StratifiedShuffleSplit
 from moxie.model_selection._split import _allocate_classes
@@ -60,7 +61,7 @@ comptime _ScoringSampleSize = 10_000
 def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
     if scoring in ("loss", "accuracy", "balanced_accuracy", "neg_log_loss", "neg_brier_score"):
         return (scoring.copy(), "")
-    if scoring in ("roc_auc", "average_precision"):
+    if scoring in ("roc_auc", "average_precision", "top_k_accuracy"):
         return (scoring.copy(), "")
     if scoring in ("roc_auc_ovr", "roc_auc_ovo"):
         return (scoring.copy(), "macro")
@@ -974,6 +975,10 @@ struct HistGradientBoostingClassifier[
         var margins = sample.margins(raw)
         if scoring == "roc_auc":
             return roc_auc_score(sample.targets, margins, sample_weight=sample.weights)
+        if scoring == "top_k_accuracy":
+            return top_k_accuracy_score(
+                sample.targets, margins, sample_weight=sample.weights,
+            )
         if scoring == "average_precision":
             if loss._n_classes > 2:
                 return average_precision_score(
@@ -1020,7 +1025,9 @@ struct HistGradientBoostingClassifier[
                     sample.targets, classes, loss._n_classes
                 )
             return _probability_score(scoring, loss, raw, sample, brier_target)
-        if scoring in ("roc_auc", "roc_auc_ovr", "roc_auc_ovo", "average_precision"):
+        if scoring in (
+            "roc_auc", "roc_auc_ovr", "roc_auc_ovo", "average_precision", "top_k_accuracy"
+        ):
             return Self._ranking_score(scoring, average, loss, raw, sample, classes)
         var prediction = _Codes(Shape(sample.targets.size))
         var columns = raw.shape[1]

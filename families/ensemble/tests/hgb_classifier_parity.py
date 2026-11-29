@@ -3,11 +3,13 @@
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
+import warnings
 
 import numpy as np
 from numpy.testing import assert_allclose, assert_array_equal
 import sklearn
 from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.exceptions import UndefinedMetricWarning
 from threadpoolctl import threadpool_limits
 
 from hgb_splitting_parity import bits64
@@ -19,11 +21,11 @@ SCORERS = (
     "precision_micro", "precision_weighted", "recall", "recall_macro",
     "recall_micro", "recall_weighted",
     "roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo",
-    "roc_auc_ovo_weighted", "average_precision",
+    "roc_auc_ovo_weighted", "average_precision", "top_k_accuracy",
 )
 BINARY_LABEL_SCORERS = (6, 10, 14)
 AVERAGED_LABEL_SCORERS = tuple(i for i in range(6, 18) if i not in BINARY_LABEL_SCORERS)
-ROC_AUC, ROC_OVR, ROC_OVR_WEIGHTED, ROC_OVO, ROC_OVO_WEIGHTED, AP = range(18, 24)
+ROC_AUC, ROC_OVR, ROC_OVR_WEIGHTED, ROC_OVO, ROC_OVO_WEIGHTED, AP, TOP_K = range(18, 25)
 
 
 @dataclass
@@ -215,6 +217,15 @@ def cases():
         for mode in (1, 2):
             yield Case(X, X[:25], y, 3, None, 0, mode, 0, True, 17, scoring=scoring)
 
+    for classes in (2, 3, 5):
+        y = np.searchsorted(np.linspace(-0.6, 0.9, classes - 1), X[:, 0] + X[:, 2]) * 11 - 7
+        for mode, class_weight, initial in ((1, 0, 0), (2, 1, 0), (3, 2, 2), (4, 0, 0)):
+            yield Case(X, X[:25], y, classes, weights, class_weight, mode, 0, True, 17,
+                       initial=initial, scoring=TOP_K)
+    tied = np.zeros((40, 1))
+    y = np.tile([-7, 4, 15, 26], 10)
+    yield Case(tied, tied[:8], y, 4, None, 0, 3, 0, False, 17, scoring=TOP_K)
+
     # Equal class counts exercise random tie-breaking in the subset allocation.
     for classes, rows, mode in ((2, 10_002, 1), (3, 11_400, 5)):
         X = rng.normal(size=(rows, 2))
@@ -225,6 +236,9 @@ def cases():
         for scoring in (1, 2, 3, 4, 5, 7, ROC_OVR_WEIGHTED):
             yield Case(X, X[:17], y, classes, weights, 0, mode, 0, False,
                        21, initial=2, scoring=scoring)
+        if classes == 3:
+            yield Case(X, X[:17], y, classes, weights, 0, mode, 0, False,
+                       21, initial=2, scoring=TOP_K)
 
 
 def main():
@@ -237,7 +251,8 @@ def main():
     )
     records = iter(completed.stdout.splitlines())
     exact_count = float_count = 0
-    with threadpool_limits(limits=1):
+    with threadpool_limits(limits=1), warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=r"'k' \(2\) greater", category=UndefinedMetricWarning)
         for index, case in enumerate(all_cases):
             attrs, expected = case.reference()
             context = (

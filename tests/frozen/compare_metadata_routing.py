@@ -355,6 +355,9 @@ def main():
             FitOnlyScaler(with_std=False),
             reference_pipeline.make_pipeline(clone(nested_projection), LDA()),
         ).fit(features, [0, 0, 1, 1])
+        wrapped_classifier = Frozen(Frozen(classifier[1]))
+        outer_scaler = classifier[0].set_transform_request(copy="outer_copy")
+        outer_classifier = reference_pipeline.make_pipeline(outer_scaler, wrapped_classifier)
         classification_query = np.array([[3.5], [4.5]])
         for method, key in (
             ("predict_proba", "probability"),
@@ -372,6 +375,22 @@ def main():
             result = infer_first(first_query, **copy_metadata)
             np.testing.assert_array_equal(first_query.ravel(), [-0.5, 0.5])
             projection_copy_observations[f"first_mutable_prefix_{key}"] = result.ravel()
+            infer_wrapped = getattr(wrapped_classifier, method)
+            np.testing.assert_array_equal(
+                infer_wrapped(classification_query.copy(), **copy_metadata), result
+            )
+            with np.testing.assert_raises_regex(TypeError, "unexpected argument"):
+                getattr(outer_classifier, method)(
+                    classification_query, outer_copy=True, **copy_metadata,
+                )
+            # The pinned parent rejects aliases from the wrapped pipeline.
+            # Route the prefix separately to compare the final responses.
+            np.testing.assert_array_equal(
+                infer_wrapped(
+                    outer_scaler.transform(classification_query, copy=True), **copy_metadata,
+                ).ravel(),
+                projection_copy_observations[f"nested_mutable_prefix_{key}"],
+            )
         np.testing.assert_array_equal(classification_query.ravel(), [3.5, 4.5])
 
         model = PLSRegression(n_components=1).set_predict_request(copy="predict_copy")

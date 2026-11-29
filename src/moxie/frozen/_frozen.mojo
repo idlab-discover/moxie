@@ -39,6 +39,8 @@ from moxie.base import (
 from moxie._feature_metadata import FeatureNamesOut, InputFeatureCount
 from moxie._pipeline import (
     _PredictCopyRoutingPipeline, _ProjectionCopyPipeline,
+    _InferenceCopyRoutingPipeline, _ProbabilityCopyRoutingPipeline,
+    _LogProbabilityCopyRoutingPipeline, _DecisionCopyRoutingPipeline,
     _LabeledProjectionCopyPipeline, _OutputProjectionCopyPipeline,
 )
 from moxie._pipeline_contracts import PipelineSlice, PipelineSteps, _SliceBound
@@ -184,6 +186,10 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         and not conforms_to(E, TransformCopyRequestProvider)
     ),
     _PredictCopyRoutingPipeline where conforms_to(E, _PredictCopyRoutingPipeline),
+    _InferenceCopyRoutingPipeline where conforms_to(E, _InferenceCopyRoutingPipeline),
+    _ProbabilityCopyRoutingPipeline where conforms_to(E, _ProbabilityCopyRoutingPipeline),
+    _LogProbabilityCopyRoutingPipeline where conforms_to(E, _LogProbabilityCopyRoutingPipeline),
+    _DecisionCopyRoutingPipeline where conforms_to(E, _DecisionCopyRoutingPipeline),
     _ProjectionCopyPipeline where conforms_to(E, _ProjectionCopyPipeline),
     _LabeledProjectionCopyPipeline where conforms_to(E, _LabeledProjectionCopyPipeline),
     _OutputProjectionCopyPipeline where conforms_to(E, _OutputProjectionCopyPipeline),
@@ -622,6 +628,47 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self, X: Self.Input
     ) raises -> Self.Decision where conforms_to(Self.E, DecisionFunction):
         return self._estimator[].decision_function(X)
+
+    def _resolve_inference_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self.E, _InferenceCopyRoutingPipeline):
+        return self._estimator[]._resolve_inference_copy[mutable_input](
+            metadata, accepted, requests,
+        )
+
+    def predict_proba(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Probabilities where conforms_to(Self.E, _ProbabilityCopyRoutingPipeline):
+        """Forward copy metadata through the wrapped pipeline."""
+        return self._estimator[].predict_proba(X, metadata=metadata)
+
+    def _predict_proba_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities where conforms_to(Self.E, _ProbabilityCopyRoutingPipeline):
+        return self._estimator[]._predict_proba_mutable_with_copy(X, requests, step)
+
+    def predict_log_proba(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Probabilities where conforms_to(Self.E, _LogProbabilityCopyRoutingPipeline):
+        """Forward copy metadata through the wrapped pipeline."""
+        return self._estimator[].predict_log_proba(X, metadata=metadata)
+
+    def _predict_log_proba_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities where conforms_to(Self.E, _LogProbabilityCopyRoutingPipeline):
+        return self._estimator[]._predict_log_proba_mutable_with_copy(X, requests, step)
+
+    def decision_function(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Decision where conforms_to(Self.E, _DecisionCopyRoutingPipeline):
+        """Forward copy metadata through the wrapped pipeline."""
+        return self._estimator[].decision_function(X, metadata=metadata)
+
+    def _decision_function_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Decision where conforms_to(Self.E, _DecisionCopyRoutingPipeline):
+        return self._estimator[]._decision_function_mutable_with_copy(X, requests, step)
 
     def transform(
         self, X: Self.Input

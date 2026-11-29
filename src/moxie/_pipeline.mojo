@@ -5,7 +5,8 @@ from numojo import NDArray
 from std.collections import Set
 from std.iter import downcast
 from moxie.base import (
-    BaseEstimator, FitTransformer, LabeledTransform, Predictor, TransformerMixin,
+    BaseEstimator, DecisionFunction, FitTransformer, InputEstimator, LabeledTransform,
+    LogProbabilityPredictor, ProbabilityPredictor, Predictor, TransformerMixin,
     TransformOutputProvider, clone,
 )
 from moxie.metadata_routing import (
@@ -142,6 +143,50 @@ def require_nonempty_pipeline(count: Int) raises:
 def check_union_rows(expected: Int, actual: Int) raises:
     if expected < 0 or actual != expected:
         raise Error("ValueError: union branches must preserve sample count")
+
+
+trait _InferenceCopyRoutingPipeline(InputEstimator):
+    def _resolve_inference_copy[mutable_input: Bool = False](
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+
+trait _ProbabilityCopyRoutingPipeline(ProbabilityPredictor):
+    def predict_proba(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Probabilities:
+        ...
+
+    def _predict_proba_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities:
+        ...
+
+
+trait _LogProbabilityCopyRoutingPipeline(LogProbabilityPredictor):
+    def predict_log_proba(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Probabilities:
+        ...
+
+    def _predict_log_proba_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Probabilities:
+        ...
+
+
+trait _DecisionCopyRoutingPipeline(DecisionFunction):
+    def decision_function(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.Decision:
+        ...
+
+    def _decision_function_mutable_with_copy(
+        self, mut X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Decision:
+        ...
 
 
 trait _PredictCopyRoutingPipeline(Predictor):

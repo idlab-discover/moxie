@@ -15,6 +15,7 @@ fit heterogeneous native estimators over dense arrays.
 [AdaBoostRegressor](adaboost-regressor.md) implements dense AdaBoost.R2.
 [BaggingClassifier](bagging-classifier.md) and [BaggingRegressor](bagging-regressor.md)
 implement dense bootstrap aggregation.
+[IsolationForest](isolation-forest.md) implements dense anomaly detection.
 The remaining public names and callable parameter names/defaults follow the local
 scikit-learn checkout as declarations. Their constructors and operations raise `NotImplementedError`
 through Mojo `Error`; they do not perform numerical work. Existing implementations

@@ -17,8 +17,9 @@ and dense CART gradient boosting for
 [StackingRegressor](docs/stacking-regressor.md),
 [AdaBoostClassifier](docs/adaboost-classifier.md) and
 [AdaBoostRegressor](docs/adaboost-regressor.md),
-[BaggingClassifier](docs/bagging-classifier.md), and
-[BaggingRegressor](docs/bagging-regressor.md).
+[BaggingClassifier](docs/bagging-classifier.md),
+[BaggingRegressor](docs/bagging-regressor.md), and
+[IsolationForest](docs/isolation-forest.md).
 Other estimator declarations raise explicitly.
 See [forests](docs/forests.md), [scope](docs/scope.md), and
 [API status](docs/api-surface.md) for supported inputs and limitations. The private

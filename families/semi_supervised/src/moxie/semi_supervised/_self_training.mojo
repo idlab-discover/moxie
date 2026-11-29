@@ -319,9 +319,7 @@ struct SelfTrainingClassifier[
                 if not self.transduction_[i]:
                     indices.append(i)
             var query = self._rows(X, indices)
-            var probabilities = self.estimator_.value().predict_proba(
-                rebind[Self.Input](query)
-            )
+            var probabilities = self._base_probabilities(rebind[Self.Input](query))
             validate_probability_shape(probabilities, remaining, len(self.classes_))
             var confidence = List[Float64]()
             var predicted = List[Int]()
@@ -386,9 +384,15 @@ struct SelfTrainingClassifier[
             return self.estimator.value().has_predict_proba()
         return False
 
+    def _base_probabilities(self, X: Self.Input) raises -> NDArray[DType.float64]:
+        ref estimator = self.estimator_.value()
+        if not estimator.has_predict_proba():
+            raise Error("ValueError: fitted estimator does not expose predict_proba")
+        return estimator.predict_proba(X)
+
     def predict_proba(self, X: Self.Input) raises -> NDArray[DType.float64]:
         self._check(X)
-        var probabilities = self.estimator_.value().predict_proba(X)
+        var probabilities = self._base_probabilities(X)
         validate_probability_shape(probabilities, rebind[Self._DenseInput](X).shape[0], len(self.classes_))
         return probabilities^
 

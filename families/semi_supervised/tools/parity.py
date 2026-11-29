@@ -100,7 +100,9 @@ def ints(values):
 
 UNSCORED_CLASSIFIER_FIXTURE = '''
 from numojo import Item, Strides
-from moxie.base import Predictor, ProbabilityPredictor, SupervisedEstimator, SupervisedScorer
+from moxie.base import (
+    Predictor, ProbabilityAvailability, ProbabilityPredictor, SupervisedEstimator, SupervisedScorer,
+)
 from moxie.metadata_routing import FitScoreMetadataRequest, FitScoreMetadataRequestProvider
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -109,7 +111,7 @@ from moxie.preprocessing import StandardScaler
 struct UnscoredClassifier[
     can_predict: Bool = True, dtype: DType = DType.float64, can_score: Bool = False,
 ](
-    SupervisedEstimator, ProbabilityPredictor where can_predict, Copyable,
+    SupervisedEstimator, ProbabilityAvailability where can_predict, Copyable,
     SupervisedScorer where can_score, FitScoreMetadataRequestProvider where can_score,
 ):
     comptime Model = LabelPropagation[Self.dtype]
@@ -120,6 +122,7 @@ struct UnscoredClassifier[
     comptime Params = Self.Model.Params
     comptime SampleWeight = NDArray[DType.float64]
     var model: Self.Model
+    var expose_probabilities: Bool
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return self.model.get_params(deep)
@@ -131,7 +134,7 @@ struct UnscoredClassifier[
         return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.model.__sklearn_clone__())
+        return Self(self.model.__sklearn_clone__(), self.expose_probabilities)
 
     def __sklearn_is_fitted__(self) -> Bool:
         return self.model.__sklearn_is_fitted__()
@@ -145,7 +148,11 @@ struct UnscoredClassifier[
     def predict(self, X: Self.Input) raises -> Self.Prediction where Self.can_predict:
         return self.model.predict(X)
 
+    def has_predict_proba(self) raises -> Bool where Self.can_predict:
+        return self.expose_probabilities and self.__sklearn_is_fitted__()
+
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities:
+        # Exercise whether the caller honors availability before delegation.
         return self.model.predict_proba(X)
 
     def get_metadata_routing(self) -> FitScoreMetadataRequest where Self.can_score:
@@ -212,6 +219,7 @@ def float32_training_proba(
 
 def unscored_classifier_cases(training, graph):
     from sklearn.base import BaseEstimator
+    from sklearn.utils.metaestimators import available_if
 
     class ProbabilityOnlyClassifier(BaseEstimator):
         def __init__(self, gamma=2.0):
@@ -226,6 +234,14 @@ def unscored_classifier_cases(training, graph):
             return self.model_.predict_proba(X)
 
     class UnscoredClassifier(ProbabilityOnlyClassifier):
+        def __init__(self, gamma=2.0, expose_probabilities=True):
+            super().__init__(gamma)
+            self.expose_probabilities = expose_probabilities
+
+        @available_if(lambda self: self.expose_probabilities and hasattr(self, 'model_'))
+        def predict_proba(self, X):
+            return super().predict_proba(X)
+
         def predict(self, X):
             return self.model_.predict(X)
 
@@ -234,22 +250,26 @@ def unscored_classifier_cases(training, graph):
     targets = [7, 7, -1, -1, 3, 3]
     refit_targets = [11, 11, -1, -1, 3, 3]
     model = make_pipeline(StandardScaler(), training.SelfTrainingClassifier(UnscoredClassifier()))
+    assert not hasattr(model, 'predict_proba')
     model.fit(X, targets)
+    assert hasattr(model, 'predict_proba')
     assert not hasattr(model, 'score')
     assert model[-1].termination_condition_ == 'all_labeled'
 
     name = 'self_training_pipeline_without_score'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
     lines += [
-        '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0))',
+        '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0), True)',
         '    var base = NumericClassifierAdapter(estimator^, unscored_classes)',
         '    var model = SelfTrainingClassifier[type_of(base)](base^)',
         '    var pipe = make_pipeline(StandardScaler(), model^)',
         '    comptime assert conforms_to(type_of(pipe), ProbabilityPredictor)',
         '    comptime assert not conforms_to(type_of(pipe), SupervisedScorer)',
+        '    assert_equal(pipe.has_predict_proba(), False)',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = pipe.predict_proba(query)',
         f'    _ = pipe.fit(X, {ints(targets)})',
+        '    assert_true(pipe.has_predict_proba())',
         f'    assert_equal(pipe.estimator.classes_, {ints(model.classes_)})',
         f'    assert_equal(pipe.estimator.n_iter_, {model[-1].n_iter_})',
         f'    assert_equal(pipe.estimator.labeled_iter_, {ints(model[-1].labeled_iter_)})',
@@ -259,6 +279,7 @@ def unscored_classifier_cases(training, graph):
     lines += check_array('pipe.predict_proba(query)', model.predict_proba(query), 2e-9)
     lines += [
         '    var cloned = pipe.__sklearn_clone__()',
+        '    assert_equal(cloned.has_predict_proba(), False)',
         '    with assert_raises(contains="NotFittedError"):',
         '        _ = cloned.predict(query)',
         f'    _ = cloned.fit(X, {ints(targets)})',
@@ -269,6 +290,33 @@ def unscored_classifier_cases(training, graph):
     lines += [
         f'    assert_equal(cloned.estimator.classes_, {ints(model.classes_)})',
         f'    assert_equal(cloned.predict(query), {ints(model.predict(query))})',
+    ]
+    yield name, '\n'.join(lines)
+    disabled = training.SelfTrainingClassifier(UnscoredClassifier(expose_probabilities=False))
+    try:
+        disabled.fit(X, targets)
+    except AttributeError:
+        pass
+    else:
+        raise AssertionError('pseudo-labeling requires an available predict_proba method')
+    disabled.set_params(max_iter=0).fit(X, targets)
+    assert not hasattr(disabled, 'predict_proba')
+    name = 'self_training_respects_unavailable_probabilities'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
+    lines += [
+        '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0), False)',
+        '    var base = NumericClassifierAdapter(estimator^, unscored_classes)',
+        '    var model = SelfTrainingClassifier[type_of(base)](base^)',
+        '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
+        f'        _ = model.fit(X, {ints(targets)})',
+        '    assert_equal(model.__sklearn_is_fitted__(), False)',
+        '    var params = model.get_params()',
+        '    params.max_iter = Optional(0)',
+        f'    _ = model.set_params(params).fit(X, {ints(targets)})',
+        '    assert_equal(model.has_predict_proba(), False)',
+        '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
+        '        _ = model.predict_proba(query)',
+        f'    assert_equal(model.predict(query), {ints(disabled.predict(query))})',
     ]
     yield name, '\n'.join(lines)
     yield nested_unscored_classifier_case(training, UnscoredClassifier, X, query, targets)
@@ -289,7 +337,7 @@ def float64_score_weight_case(training, graph, X, query, targets):
     lines += [
         '    var graph = LabelPropagation[DType.float32](gamma=2.0)',
         '    _ = graph.set_score_request(sample_weight="validation_weights")',
-        '    var native = WideWeightClassifier(graph^)',
+        '    var native = WideWeightClassifier(graph^, True)',
         '    var base = NumericClassifierAdapter[WideWeightClassifier](native^, wide_weight_classes)',
         '    var model = SelfTrainingClassifier(base^)',
         f'    _ = model.fit(X, {ints(targets)})',
@@ -318,7 +366,7 @@ def nested_float32_probability_case(training, base, X, query, targets, refit_tar
     name = 'nested_self_training_with_float32_probability_reader'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, 'float32') + array('query', query, 'float32')
     lines += [
-        '    var estimator = Float32ProbabilityBase(LabelPropagation[DType.float32](gamma=2.0))',
+        '    var estimator = Float32ProbabilityBase(LabelPropagation[DType.float32](gamma=2.0), True)',
         '    var base = Float32ProbabilityAdapter(estimator^, float32_classes, float32_probabilities)',
         '    var inner = Float32ProbabilityTraining(base^, max_iter=0)',
         '    var nested = NumericClassifierAdapter(inner^, float32_training_classes, float32_training_proba)',
@@ -358,7 +406,7 @@ def probability_only_classifier_case(training, base, X, query, targets):
     name = 'self_training_with_probability_only_classifier'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
     lines += [
-        '    var estimator = ProbabilityOnlyClassifier(LabelPropagation(gamma=2.0))',
+        '    var estimator = ProbabilityOnlyClassifier(LabelPropagation(gamma=2.0), True)',
         '    var base = NumericClassifierAdapter(estimator^, probability_only_classes, probability_only_proba)',
         '    var model = SelfTrainingClassifier[type_of(base)](base^)',
         '    comptime assert not conforms_to(type_of(model), Predictor)',
@@ -397,7 +445,7 @@ def nested_unscored_classifier_case(training, base, X, query, targets):
     name = 'nested_self_training_without_score'
     lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('query', query)
     lines += [
-        '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0))',
+        '    var estimator = UnscoredClassifier(LabelPropagation(gamma=2.0), True)',
         '    var base = NumericClassifierAdapter(estimator^, unscored_classes)',
         '    var inner = UnscoredSelfTraining(base^, max_iter=0)',
         '    with assert_raises(contains="NotFittedError"):',
@@ -1347,7 +1395,7 @@ def svc_probability_availability_cases(training, svc):
         lines += [
             '    _ = pipe.fit(X, labels)',
             '    assert_equal(pipe.has_predict_proba(), False)',
-            '    with assert_raises(contains="predict_proba requires probability=True"):',
+            '    with assert_raises(contains="fitted estimator does not expose predict_proba"):',
             '        _ = pipe.predict_proba(X)',
         ]
         yield name, '\n'.join(lines)

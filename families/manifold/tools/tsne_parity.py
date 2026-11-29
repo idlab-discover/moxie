@@ -1071,6 +1071,59 @@ def barnes_hut_checks(reference):
     return comparisons
 
 
+def barnes_hut_precomputed_self_checks(reference):
+    pinned_neighbors = imported(
+        "sklearn.neighbors._moxie_tsne_neighbors_base", source("sklearn/neighbors/_base.py"),
+    ).KNeighborsMixin
+    rng = np.random.RandomState(54)
+    n = 20
+    # Use distinct distances within each row to isolate self removal from tie ordering.
+    distances = np.stack([rng.permutation(n) + 1 for _ in range(n)]).astype(np.float64)
+    distances[0, 0] = n + 1
+    distances[1, 1] = 1.5
+    first_neighbor = np.argmin(distances[0])
+    assert np.argmin(distances[1]) != 1
+    initial = rng.normal(scale=0.1, size=(n, 2)).astype(np.float32)
+    comparisons = 0
+    with patch.multiple(
+        reference.NearestNeighbors, kneighbors=pinned_neighbors.kneighbors,
+        kneighbors_graph=pinned_neighbors.kneighbors_graph,
+        _kneighbors_reduce_func=pinned_neighbors._kneighbors_reduce_func,
+    ):
+        for dtype, jobs, perplexity in product((np.float32, np.float64), (1, 2), (2, 8)):
+            data = distances.astype(dtype) / dtype(n)
+            k = min(n - 1, 3 * perplexity + 1)
+            nearest = reference.NearestNeighbors(
+                n_neighbors=k, metric="precomputed", n_jobs=jobs,
+            ).fit(data)
+            graph = nearest.kneighbors_graph(mode="distance")
+            assert graph[0, first_neighbor] == (0 if k < n - 1 else data[0, first_neighbor])
+            assert graph[1, 1] == 0 and graph[1, np.argmin(data[1])] > 0
+            graph.data **= 2
+            expected = reference._joint_probabilities_nn(graph, perplexity, 0).toarray()
+            lines = native(
+                "barnes_hut_objective", data.dtype, matrix("X", data),
+                matrix("Y", initial), "precomputed", perplexity, 0, jobs,
+            ).splitlines()
+            actual = read_barnes_hut_probabilities(lines[1 + initial.size:], n)
+            np.testing.assert_allclose(actual, expected, atol=2e-8, rtol=2e-5)
+            model = reference.TSNE(
+                method="barnes_hut", metric="precomputed", n_jobs=jobs,
+                init=initial.copy(), perplexity=perplexity, max_iter=275, early_exaggeration=1,
+                learning_rate=0.125, min_grad_norm=0, random_state=0, angle=0,
+            )
+            coordinates = model.fit_transform(data)
+            iteration, kl, rate, features, actual = native_fit(
+                data, initial, method="barnes_hut", metric="precomputed", max_iter=275,
+                perplexity=perplexity, lr=0.125, angle=0, n_jobs=jobs,
+            )
+            assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+            np.testing.assert_allclose(kl, model.kl_divergence_, atol=5e-6, rtol=0)
+            np.testing.assert_allclose(actual, coordinates, atol=5e-5, rtol=0)
+            comparisons += 1
+    return comparisons
+
+
 def read_barnes_hut_probabilities(lines, n_samples):
     probabilities = np.zeros((n_samples, n_samples))
     for line in lines:
@@ -1178,6 +1231,7 @@ def main():
     draws, seeds = initialization_checks(reference)
     print(f"PASS: {draws} identical Float32 RNG initialization draws, 4 PCA initializations and {seeds} seeded distribution comparisons")
     print(f"PASS: {barnes_hut_checks(reference)} Barnes–Hut P, KL and gradient comparisons")
+    print(f"PASS: {barnes_hut_precomputed_self_checks(reference)} Barnes–Hut precomputed self-selection comparisons and fits")
     print(f"PASS: {barnes_hut_fit_checks(reference)} Barnes–Hut explicit-initialization fits with n_jobs=2")
     print(f"sklearn oracle revision {REVISION}")
 

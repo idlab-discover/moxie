@@ -1,5 +1,5 @@
 import numojo as nm
-from moxie.base import LabeledTransformer, clone
+from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
 from moxie.impute import IntegerSimpleImputer, SimpleImputer
 from std.testing import assert_equal, assert_false, assert_raises
@@ -9,6 +9,12 @@ def fit_table[E: LabeledTransformer](
     mut model: E, X: E.Input,
 ) raises -> E.LabeledOutput where conforms_to(E.Target, Deinitable):
     return model.fit_transform_table(X)
+
+
+def fit_output[E: ConfigurableTransformOutput](
+    mut model: E, X: E.Input, mode: String,
+) raises -> E.TransformOutput where conforms_to(E.Target, Deinitable):
+    return model.set_output(transform=mode).fit_transform_output(X)
 
 
 def emit[dtype: DType](table: ColumnTable[dtype]) raises:
@@ -68,7 +74,60 @@ def check[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.
         _ = collision.transform_table(query)
 
 
+def check_runtime[dtype: DType]() raises where dtype == DType.float32 or dtype == DType.float64:
+    comptime Array = nm.NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var nan = Float64("nan").cast[dtype]()
+    var X = nm.array[dtype]([1, nan, nan, 3, nan, 4, 5, nan, 6], [3, 3])
+    var names: List[String] = ["age", "empty", "count"]
+    var table = Table(X, names)
+    var model = SimpleImputer[dtype](add_indicator=True, copy=False)
+    with assert_raises():
+        _ = model.transform_output(X)
+
+    var plain = model.fit_transform_output(table)
+    assert_equal(plain[Array].shape[1], 4)
+    assert_equal(plain[Array].unsafe_get(1), 5)
+    assert_equal(model.get_feature_names_out()[0], "age")
+    var reordered = Table(X, [String("empty"), "age", "count"])
+    with assert_raises():
+        _ = model.transform_output(reordered)
+
+    _ = model.set_output(transform="table")
+    var named = model.fit_transform_output(table)
+    emit(named[Table])
+    _ = model.set_output()
+    with assert_raises():
+        _ = model.set_output(transform="pandas")
+    var query = nm.array[dtype]([nan, 9, 2, 7, nan, nan], [2, 3])
+    var replay = model.transform_output(Table(query, names))
+    emit(replay[Table])
+    var fitted_copy = model.copy()
+    assert_equal(fitted_copy.transform_output(query)[Table].schema().names[0], "age")
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    var generated = fresh.fit_transform_output(X)
+    emit(generated[Table])
+    _ = model.set_params(add_indicator=False)
+    assert_false(model.__sklearn_is_fitted__())
+    var refitted = model.fit_transform_output(X)
+    emit(refitted[Table])
+    assert_equal(model.transform(X).shape[1], 2)
+    var empty = nm.full[dtype](nm.Shape(2, 1), nan)
+    var no_indicator = SimpleImputer[dtype]()
+    var zero_width = fit_output(no_indicator, empty, "table")
+    emit(zero_width[Table])
+    _ = model.set_output(transform="default")
+    var reset = model.transform_output(query)
+    assert_equal(reset[Array].shape[1], 2)
+    for i in range(reset[Array].size):
+        print(reset[Array].unsafe_get(i))
+
+
 def main() raises:
     comptime assert not conforms_to(IntegerSimpleImputer[DType.int64], LabeledTransformer)
+    comptime assert not conforms_to(IntegerSimpleImputer[DType.int64], ConfigurableTransformOutput)
     check[DType.float32]()
     check[DType.float64]()
+    check_runtime[DType.float32]()
+    check_runtime[DType.float64]()

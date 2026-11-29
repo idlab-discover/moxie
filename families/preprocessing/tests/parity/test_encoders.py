@@ -10,6 +10,7 @@ Error cases check that both sides raise, plus a message fragment.
 import math
 
 import numpy as np
+import pandas as pd
 
 from harness import Driver, oracle
 
@@ -26,7 +27,7 @@ def expect(case, name, value, kind='exact'):
 
 
 d.prelude('''
-from moxie._categorical import categorical_column, CategoricalColumn, StringCategories, NumericCategories
+from moxie._categorical import categorical_column, CategoricalColumn, CategoryDomain, StringCategories, NumericCategories
 from moxie.preprocessing._vocabulary import CategoryKind, StringKind, StringNaNKind, NumericKind
 
 comptime MISSING = "<missing>"
@@ -358,6 +359,70 @@ for name, (code, reference, needle) in errors.items():
     S = 'List[CategoricalColumn[StringCategories]]'
     F = 'List[CategoricalColumn[NumericCategories[DType.float64]]]'
     d.case(f'err_{name}', f'var Xtr: {S} = {string_columns(S_train)}\nvar Xte: {S} = {string_columns(S_test)}\nvar Ftr: {F} = {numeric_columns(F_train, "f")}\n' + code)
+
+# The labeled API preserves pandas column order, output width and storage dtype.
+d.prelude('''
+from moxie.compose._table import ColumnTable
+
+def named_input[Domain: CategoryDomain](
+    columns: List[CategoricalColumn[Domain]], names: List[String],
+) raises -> ColumnTable[DType.float32]:
+    var result = ColumnTable(zeros[DType.float32](Shape(columns[0].rows(), 0)), [])
+    for j in range(len(columns)):
+        result.add_categorical(names[j], columns[j])
+    return result^
+
+def emit_table[dtype: DType](name: String, table: ColumnTable[dtype]) raises:
+    var schema = table.schema()
+    emit_names(name + "_names", schema.names)
+    emit_names(name + "_dtypes", schema.dtypes)
+    if len(schema.names) > 0 and schema.dtypes[0] == "int64":
+        var width = len(schema.names)
+        var indices = List[Int](capacity=width)
+        for j in range(width):
+            indices.append(j)
+        var columns = table._numeric_categories[DType.int64](indices)
+        var values = zeros[DType.int64](Shape(table.rows(), width))
+        for j in range(width):
+            for i in range(table.rows()):
+                values.unsafe_set(i * width + j, columns[j].get(i).value())
+        emit(name, values)
+    else:
+        emit(name, table.values())
+''')
+
+for tag, ref, native, train, test, source, domain, names in (
+    ('labeled_onehot', P.OneHotEncoder(dtype=np.float32, sparse_output=False,
+                                    handle_unknown='ignore', drop='first'),
+     'OneHotEncoder[StringKind, DType.float32](sparse_output=False, handle_unknown="ignore", drop="first")',
+     S_train, S_test, string_columns, 'StringCategories', ['color', 'size', 'group']),
+    ('labeled_ordinal', P.OrdinalEncoder(dtype=np.int64, handle_unknown='use_encoded_value', unknown_value=-1),
+     'OrdinalEncoder[NumericKind[DType.int64], DType.int64](handle_unknown="use_encoded_value", unknown_value=-1.0)',
+     I_train, np.array([[99, 4], [1, 99]], dtype=np.int64), lambda X: numeric_columns(X, 'i'),
+     'NumericCategories[DType.int64]', ['sku', 'aisle']),
+    ('labeled_empty', P.OneHotEncoder(sparse_output=False, drop='first'),
+     'OneHotEncoder(sparse_output=False, drop="first")',
+     C_train[:, :1], C_test[:, :1], string_columns, 'StringCategories', ['single']),
+):
+    ref.set_output(transform='pandas')
+    # Keep object columns as objects so pandas preserves the None category.
+    fit = ref.fit_transform(pd.DataFrame(train, columns=names, dtype=train.dtype))
+    inference = ref.transform(pd.DataFrame(test, columns=names, dtype=test.dtype))
+    d.case(tag, f"""
+var names = {d.strings(names)}
+var training: List[CategoricalColumn[{domain}]] = {source(train)}
+var inference: List[CategoricalColumn[{domain}]] = {source(test)}
+var x_train = named_input(training, names)
+var x_test = named_input(inference, names)
+var model = {native}
+emit_table("fit", model.fit_transform_table(x_train))
+emit_table("inference", model.transform_table(x_test))
+""")
+    for name, frame in [('fit', fit), ('inference', inference)]:
+        expect(tag, name, frame.to_numpy(), 'array')
+        expect(tag, name + '_names', frame.columns.tolist(), 'names')
+        expect(tag, name + '_dtypes', frame.dtypes.astype(str).tolist(), 'names')
+
 
 out = d.run(imports='from moxie.preprocessing import OneHotEncoder, OrdinalEncoder\nfrom std.math import nan')
 

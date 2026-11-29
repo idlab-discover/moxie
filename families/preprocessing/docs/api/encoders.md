@@ -70,6 +70,23 @@ Learned attributes:
 Feature names use Python `str` formatting (`x0_1.5`, `x0_nan`,
 `x0_infrequent_sklearn`).
 
+## Labeled output
+
+OneHotEncoder and OrdinalEncoder return an owned `ColumnTable` from
+`fit_transform_table(X)` and `transform_table(X)`. Both accept the usual list
+of typed categorical columns or a `ColumnTable` containing explicitly stored
+categorical columns of the encoder's domain. Use `add_categorical` to build the
+input table. A table fit records column names, and subsequent table transforms
+require those names in the same order. A positional fit generates `x0`, `x1`,
+and so on. To attach names to a positional list, use `fit_named` followed by
+`transform_table`.
+
+Output names come from `get_feature_names_out()`. The native table requires
+unique column names and keeps rows by position. Float32 and Float64 outputs
+expose their dense block through `values()`. Int64 outputs use typed numeric
+columns on a table with an empty Float64 block, and `schema().dtypes` records
+their Int64 storage. These explicit methods keep the result type static.
+
 ## Native adaptations
 
 * `categories="auto"` is `None`; the sklearn `dtype` argument is the output
@@ -102,14 +119,16 @@ control. Raw numbers are kept in ignored `docs/private/categorical/memory.json`.
 
 ## Parity
 
-`tests/parity/test_encoders.py`, 699 checks. It covers string (None and NaN
+`tests/parity/test_encoders.py`, 717 checks. It covers string (None and NaN
 missing), single-category, Float64 and Int64 features; plain, `drop="first"`, `"if_binary"`,
 value drops (including the missing category), explicit categories, every
 unknown mode, count/fraction `min_frequency`, `max_categories` alone and with
 drops; OrdinalEncoder unknown values (-1, 99, NaN), `encoded_missing_value`,
 Int64/Float32 output and an infrequent `None`. Outputs, `categories_`,
 `infrequent_categories_`, `drop_idx_`, feature names and inverse transforms
-are compared exactly. 24 error cases cover parameter, category, drop,
+are compared exactly. Labeled tests also compare values, column names and
+dtypes with pandas output, including the zero-column one-hot case.
+24 error cases cover parameter, category, drop,
 unknown, missing-value, shape and unfitted errors. Error messages match sklearn's
 prefix and fields, but unknown-value lists use NumPy-like formatting and are not
 guaranteed character-identical.

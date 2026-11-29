@@ -118,6 +118,8 @@ same steps give by hand.
   [KBinsDiscretizer](api/discretization.md#labeled-output) for both dense encodings.
   [Normalizer, Binarizer and KernelCenterer](api/simple.md#labeled-output)
   expose the same methods.
+  [OneHotEncoder and OrdinalEncoder](api/encoders.md#labeled-output) expose
+  labeled output for typed categorical inputs in all supported dense dtypes.
 * A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
   `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
   slices dense arrays and applies grid values through the typed pipeline

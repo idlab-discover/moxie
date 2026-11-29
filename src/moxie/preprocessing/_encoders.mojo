@@ -10,8 +10,10 @@ rows-long Int64 code vector. See docs/api/encoders.md.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isfinite, nan
-from numojo import NDArray, Shape, Item
-from moxie._categorical import CategoricalColumn
+from numojo import NDArray, NDArrayStrides, Shape, Item
+from moxie._categorical import CategoricalColumn, CategoryDomain
+from moxie.base import LabeledTransformer
+from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import InvertiblePreprocessor
 from moxie.preprocessing._common import (
     matrix, vector, check_fitted, check_n_features, check_set_output, check_names_length,
@@ -24,6 +26,38 @@ from moxie.preprocessing._vocabulary import (
 )
 
 comptime _INFREQUENT = -2  # transformed-category marker for "infrequent_sklearn"
+
+
+comptime _encoder_table_dtype[dtype: DType] = DType.float64 if dtype == DType.int64 else dtype
+comptime _EncoderTable[dtype: DType] = ColumnTable[_encoder_table_dtype[dtype]]
+
+
+def _labeled_output[dtype: DType](
+    var encoded: NDArray[dtype], names: List[String],
+) raises -> _EncoderTable[dtype]:
+    comptime table_dtype = _encoder_table_dtype[dtype]
+    comptime if dtype == DType.int64:
+        var rows = encoded.shape[0]
+        var result = _EncoderTable[dtype](matrix[table_dtype](rows, 0), [])
+        for j in range(len(names)):
+            var column = encoded.view_with_layout(
+                Shape(rows), NDArrayStrides(encoded.strides[0]),
+                encoded.offset + j * Int(encoded.strides[1]),
+            )
+            result.add_numeric(names[j], column)
+        return result^
+    else:
+        # Mojo 1.0 requires an explicit equality between the two dtype expressions.
+        return _EncoderTable[dtype](rebind[NDArray[table_dtype]](encoded^), names)
+
+
+def _table_columns[Domain: CategoryDomain, dtype: DType](
+    X: ColumnTable[dtype], width: Int,
+) raises -> List[CategoricalColumn[Domain]]:
+    var indices = List[Int](capacity=width)
+    for i in range(width):
+        indices.append(i)
+    return X.categorical_columns[Domain](indices)
 
 
 def _output_dtype_name[d: DType]() -> String:
@@ -266,7 +300,7 @@ struct OneHotEncoderParams[K: CategoryKind](Copyable):
     var feature_name_combiner: String
 
 
-struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64](InvertiblePreprocessor, NativeFeatureNamesOut, Copyable):
+struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64](InvertiblePreprocessor, NativeFeatureNamesOut, LabeledTransformer, Copyable):
     """Encode categorical features as a dense one-hot matrix.
 
     `sparse_output` must be False: sparse output is deferred. `dtype` is the
@@ -276,6 +310,7 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
     comptime Input = List[CategoricalColumn[Self.K.Domain]]
     comptime Target = NDArray[DType.float64]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = _EncoderTable[Self.dtype]
     var categories: Optional[List[List[Optional[Self.K.Domain.Value]]]]
     var drop: Optional[String]
     var drop_values: Optional[List[Optional[Self.K.Domain.Value]]]
@@ -505,6 +540,43 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
         self._fit(X)
         return self.transform(X)
 
+    def fit[origin: MutOrigin, input_dtype: DType](
+        ref[origin] self, X: ColumnTable[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        var schema = X.schema()
+        ref names = schema.names
+        var columns = _table_columns[Self.K.Domain](X, len(names))
+        _ = self.fit_named(columns, names, y)
+        return self
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table[input_dtype: DType](
+        mut self, X: ColumnTable[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        var schema = X.schema()
+        ref names = schema.names
+        var columns = _table_columns[Self.K.Domain](X, len(names))
+        _ = self.fit_named(columns, names, y)
+        return self.transform_table(columns)
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return _labeled_output(self.transform(X), self.get_feature_names_out())
+
+    def transform_table[input_dtype: DType](
+        self, X: ColumnTable[input_dtype],
+    ) raises -> Self.LabeledOutput:
+        check_fitted(self._core.fitted, "OneHotEncoder")
+        var schema = X.schema()
+        ref names = schema.names
+        if self.feature_names_in_ and names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        return self.transform_table(_table_columns[Self.K.Domain](X, len(names)))
+
     # -- transformation -------------------------------------------------------
 
     def _dropped(self, i: Int) -> Int:
@@ -631,7 +703,7 @@ struct OrdinalEncoderParams[K: CategoryKind](Copyable):
     var max_categories: Optional[Int]
 
 
-struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64](InvertiblePreprocessor, NativeFeatureNamesOut, Copyable):
+struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64](InvertiblePreprocessor, NativeFeatureNamesOut, LabeledTransformer, Copyable):
     """Encode categorical features as one integer-valued column per feature.
 
     `dtype` is the output dtype (Float32, Float64 or Int64). `unknown_value`
@@ -641,6 +713,7 @@ struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64
     comptime Input = List[CategoricalColumn[Self.K.Domain]]
     comptime Target = NDArray[DType.float64]
     comptime Transformed = NDArray[Self.dtype]
+    comptime LabeledOutput = _EncoderTable[Self.dtype]
     var categories: Optional[List[List[Optional[Self.K.Domain.Value]]]]
     var handle_unknown: String
     var unknown_value: Optional[Float64]
@@ -802,6 +875,43 @@ struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         self._fit(X)
         return self.transform(X)
+
+    def fit[origin: MutOrigin, input_dtype: DType](
+        ref[origin] self, X: ColumnTable[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        var schema = X.schema()
+        ref names = schema.names
+        var columns = _table_columns[Self.K.Domain](X, len(names))
+        _ = self.fit_named(columns, names, y)
+        return self
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table[input_dtype: DType](
+        mut self, X: ColumnTable[input_dtype], y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        var schema = X.schema()
+        ref names = schema.names
+        var columns = _table_columns[Self.K.Domain](X, len(names))
+        _ = self.fit_named(columns, names, y)
+        return self.transform_table(columns)
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        return _labeled_output(self.transform(X), self.get_feature_names_out())
+
+    def transform_table[input_dtype: DType](
+        self, X: ColumnTable[input_dtype],
+    ) raises -> Self.LabeledOutput:
+        check_fitted(self._core.fitted, "OrdinalEncoder")
+        var schema = X.schema()
+        ref names = schema.names
+        if self.feature_names_in_ and names != self.feature_names_in_.value():
+            raise Error("ValueError: feature names must match feature_names_in_ in order")
+        return self.transform_table(_table_columns[Self.K.Domain](X, len(names)))
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         check_fitted(self._core.fitted, "OrdinalEncoder")

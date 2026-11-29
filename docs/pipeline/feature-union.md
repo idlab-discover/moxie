@@ -30,10 +30,38 @@ var test_features = combined.transform(X_test)
 
 `union_step` and `UnionSentinel` default to Float64; select Float32 explicitly
 for Float32 estimators. Every branch must have the same dtype and use
-`NDArray[dtype]` for input, output, and any target. A single branch needs no pair.
+`NDArray[dtype]` for input and output. The target defaults to the same
+`NDArray[dtype]` type. A single branch needs no pair.
 Nest pairs for arbitrary arity: these pairs form one flattened branch list, so
 names must be unique across the entire tree. Wrapping an actual FeatureUnion
 inside `union_step` instead creates a nested estimator with its own names.
+
+For a classifier pipeline, declare the common target with
+`FeatureUnion[target_type=...]` or `make_union[target_type=...]`. Use the same
+type on branches that learn from the labels and on the final classifier:
+
+```mojo
+from moxie.decomposition import PCA
+from moxie.feature_selection import BuiltinScorer, SelectKBest, SelectionParameter
+from moxie.pipeline import Pipeline, make_union
+from moxie.svm import SVC
+
+comptime Labels = List[Int]
+var features = make_union[target_type=Labels](
+    PCA(n_components=2),
+    SelectKBest(BuiltinScorer[target_type=Labels]("f_classif"), k=SelectionParameter(1)),
+)
+var model = Pipeline(features^, SVC[Int](kernel="linear"))
+_ = model.fit(X, y)
+```
+
+A branch with a matching target type receives the supplied target. An
+unsupervised branch with a different target type, such as PCA in this example,
+receives `None`. Supervised branches and branches exposing only
+`fit_transform` require a compatible declared target type. When a nested
+FeatureUnion contains a supervised branch, declare the compatible target on
+both unions. See the [Iris gallery](../../notebooks/pipeline/plot_feature_union.ipynb)
+for pinned scikit-learn comparisons through fitting and grid search.
 
 The constructor preserves the reference options/defaults:
 `n_jobs=None`, `transformer_weights=None`, `verbose=False`, and
@@ -61,8 +89,8 @@ transformation. A branch supporting only fit_transform works with fit_transform
 but raises on fit, as in the reference. Supervised branches require a supplied
 target; optional-target branches also accept `y=None`.
 
-Every branch borrows the same input and target. There is no clone-on-fit.
-Fitted state stays in the constituent estimators. Repeat and failed fits obey
+Every branch borrows the same input. Compatible branches borrow the same
+target. Fitted state stays in the constituent estimators. Repeat and failed fits obey
 those estimators' state rules; exceptions do not roll back earlier branches.
 Output shape checks run after branch execution. Each active branch must return a
 rank-2 array with the input row count. This explicitly enforces the family's
@@ -147,9 +175,10 @@ Dense arrays carry no string column metadata, so `feature_names_in_` is absent.
 ## Scope and evidence
 
 Run `pixi run test` and `pixi run parity`. Native tests cover both dtypes,
-fit-vs-fit_transform dispatch, optional targets, cloning, parameter ownership,
-refits and failures, feature names/counts, recursive and nested unions, invalid
-names/weights/shapes, zero dimensions, strided inputs, and output independence.
+fit-vs-fit_transform dispatch, optional targets, forwarding of string labels
+through nested unions, cloning, parameter ownership, refits and failures,
+feature names/counts, recursive and nested unions, invalid names/weights/shapes,
+zero dimensions, strided inputs, and output independence.
 Negative compilation checks reject prediction, missing transform capability,
 and incompatible dtypes. Both isolated consumer namespaces execute a union.
 The runnable example and integration tests combine FeatureUnion, Pipeline and

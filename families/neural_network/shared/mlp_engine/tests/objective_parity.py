@@ -95,20 +95,25 @@ def expected_bias_gradients(reference, rows):
     return biases
 
 
-def expected_float32_regularized_loss(reference, weights):
-    X = np.zeros((3, 1), dtype=np.float32)
+def expected_regularized_loss(reference, dtype, grouped, weights):
+    X = np.zeros((3, 1), dtype=dtype)
     y = np.ones_like(X)
+    large = 4096 if dtype == np.float32 else 134217728
+    coefficients = ([[large, 0, 0]], [[1], [1], [1]]) if grouped else (
+        [[large]], [[1]], [[1]], [[1]],
+    )
+    coefs = [np.array(layer, dtype=dtype) for layer in coefficients]
+    n_layers = len(coefs) + 1
     model = SimpleNamespace(
         activation="identity", out_activation_="identity", loss="squared_error",
-        n_layers_=4, alpha=0.03,
-        coefs_=[np.array([[value]], dtype=X.dtype) for value in (4096, 1, 1)],
-        intercepts_=[np.zeros(1, dtype=X.dtype) for _ in range(3)],
+        n_layers_=n_layers, alpha=0.03, coefs_=coefs,
+        intercepts_=[np.zeros(layer.shape[1], dtype=dtype) for layer in coefs],
     )
     for name in ("_forward_pass", "_compute_loss_grad"):
         setattr(model, name, reference[name].__get__(model))
     loss, _, _ = reference["_backprop"](
-        model, X, y, weights, [X, None, None, None],
-        [None] * 3, [None] * 3, [None] * 3,
+        model, X, y, weights, [X] + [None] * len(coefs),
+        [None] * len(coefs), [None] * len(coefs), [None] * len(coefs),
     )
     return loss
 
@@ -266,10 +271,16 @@ def main():
                     actual[offset:offset + 2], expected, err_msg=f"{loss=}, {dtype=}, {rows=}, {width=}",
                 )
                 offset += 2
-    weights = np.array([1, 1.5, 2], dtype=np.float32)
-    expected = [expected_float32_regularized_loss(reference, w) for w in (None, weights)]
-    np.testing.assert_array_equal(actual[offset:offset + 2], expected)
-    offset += 2
+    for grouped in (False, True):
+        for dtype in (np.float32, np.float64):
+            weights = np.array([1, 1.5, 2], dtype=dtype)
+            expected = [
+                expected_regularized_loss(reference, dtype, grouped, w) for w in (None, weights)
+            ]
+            np.testing.assert_array_equal(
+                actual[offset:offset + 2], expected, err_msg=f"L2 loss, {dtype=}, {grouped=}",
+            )
+            offset += 2
     for dtype, precision in ((np.float32, 24), (np.float64, 53)):
         large = 2**precision
         pattern = np.array([large, 1, -large, 1], dtype=dtype)
@@ -292,7 +303,7 @@ def main():
     print("PASS 24 single-output binary loss reduction cases against pinned sklearn")
     print("PASS 12 single-output Float64 bias gradient reduction cases against pinned sklearn")
     print("PASS 40 weighted and unweighted Float32 and Float64 regression loss reductions against pinned sklearn")
-    print("PASS 2 Float32 regularized loss reductions against pinned sklearn")
+    print("PASS 8 Float32 and Float64 per-layer regularized loss reductions against pinned sklearn")
     print("PASS 20 weighted objectives and 2 zero-sum cases against pinned sklearn")
 
 

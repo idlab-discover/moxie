@@ -49,9 +49,10 @@ reference for adjacent large values, zero targets, and zero or infinite
 predictions. Another 40 exact probes cover weighted and unweighted Poisson
 and squared-error reductions in both dtypes. They cover
 single and multiple outputs, including batches on both sides of the
-contiguous reduction boundaries at eight and 128 samples. Two exact
-Float32 objectives also check the L2 penalty with and without weights.
-The coefficients make forward layer order and Float32 rounding observable.
+contiguous reduction boundaries at eight and 128 samples. Eight exact L2
+objectives in both dtypes check weighted and unweighted batches. They place
+small coefficients in one layer or distribute them across layers to expose
+rounding from per-layer grouping and forward layer order.
 Twenty exact weighted-objective probes compare loss, coefficient gradient,
 and bias gradient against pinned sklearn in both dtypes. They use signed
 weights and offset views with unit and reversed strides around the pairwise

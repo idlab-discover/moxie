@@ -316,12 +316,14 @@ def dump_bias_gradients() raises:
         print(weighted[1].intercepts[0].unsafe_get(0))
 
 
-def dump_float32_regularized_loss() raises:
-    comptime dtype = DType.float32
-    var params = allocate[dtype](LayerLayout([1, 1, 1, 1]))
-    params.coefs[0].unsafe_set(0, 4096)
-    params.coefs[1].unsafe_set(0, 1)
-    params.coefs[2].unsafe_set(0, 1)
+def dump_regularized_loss[dtype: DType](grouped: Bool) raises:
+    comptime large = 4096 if dtype == DType.float32 else 134217728
+    var units: List[Int] = [1, 3, 1] if grouped else [1, 1, 1, 1, 1]
+    var params = allocate[dtype](LayerLayout(units))
+    params.coefs[0].unsafe_set(0, Scalar[dtype](large))
+    for layer in range(1, len(params.coefs)):
+        for i in range(params.coefs[layer].size):
+            params.coefs[layer].unsafe_set(i, 1)
     var X = zeros[dtype](Shape(3, 1))
     var y = zeros[dtype](Shape(3, 1))
     var weights = zeros[dtype](Shape(3))
@@ -384,6 +386,9 @@ def main() raises:
     dump_bias_gradients()
     dump_regression_loss_reductions[DType.float64](["squared_error", "poisson"])
     dump_regression_loss_reductions[DType.float32](["squared_error", "poisson"])
-    dump_float32_regularized_loss()
+    var groupings: List[Bool] = [False, True]
+    for grouped in groupings:
+        dump_regularized_loss[DType.float32](grouped)
+        dump_regularized_loss[DType.float64](grouped)
     dump_weight_normalization[DType.float32]()
     dump_weight_normalization[DType.float64]()

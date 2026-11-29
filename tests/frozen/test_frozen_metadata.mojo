@@ -381,6 +381,43 @@ def check_pipeline_training_copy() raises:
     print("first_pipeline_training_copy_input", input_values[0], input_values[3])
 
 
+def check_pipeline_fit_transform_copy() raises:
+    var backing = array[DType.float64]([99, 7, 99, 5, 99, 3, 99, 1], [4, 2])
+    var X = backing.view_with_layout(Shape(4, 1), NDArrayStrides(-2, 1), 7)
+    var y = array[DType.float64]([5, 11, 17, 23], [4])
+    var pls = PLSRegression[DType.float64](1, scale=False)
+    _ = pls.set_transform_request(copy="projection_copy").fit(X, y)
+    var final = PLSRegression[DType.float64](1, scale=False)
+    _ = final.set_transform_request(copy="final_copy").fit(X, y)
+    var scaler = StandardScaler[DType.float64](with_mean=False, with_std=False)
+    _ = scaler.set_transform_request(copy="fused_copy")
+    var pipe = Pipeline(
+        scaler^, Pipeline(FrozenEstimator(pls^), FrozenEstimator(final^)),
+    )
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit_transform(X, y.copy(), metadata={"projection_copy": False, "fused_copy": True})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.fit(X, y, metadata={"final_copy": False})
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+
+    var result = pipe.fit_transform(
+        X, y.copy(), metadata={"projection_copy": False, "final_copy": True},
+    ).tolist()
+    assert_equal(pipe.fit_transform(
+        X, y.copy(), metadata={"projection_copy": True, "final_copy": False},
+    ).tolist(), result)
+    assert_equal(pipe.estimator.fit_transform(
+        X, y.copy(), metadata={"projection_copy": False, "final_copy": True},
+    ).tolist(), result)
+    assert_equal(backing.tolist(), [99, 7, 99, 5, 99, 3, 99, 1])
+    print("nested_pipeline_fit_transform_copy_scores", result[0], result[1], result[2], result[3])
+
+    var union = FeatureUnion(union_step[DType.float64]("pipeline", pipe^))
+    assert_equal(union.fit_transform(
+        X, y.copy(), metadata={"projection_copy": True, "final_copy": False},
+    ).tolist(), result)
+
+
 def check_feature_union_copy() raises:
     comptime dtype = DType.float64  # PLS always returns Float64 scores.
     var X = array[dtype]([1, 3, 5, 7], [4, 1])
@@ -682,6 +719,7 @@ def main() raises:
     check_first_mutable_transform_view[DType.float64]("first_mutable_view_float64_scores")
     check_feature_union_copy()
     check_pipeline_training_copy()
+    check_pipeline_fit_transform_copy()
     check_inverse_transform_request()
     check_predict_request()
     check_pipeline_predict_request()

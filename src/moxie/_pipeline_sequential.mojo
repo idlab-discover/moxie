@@ -15,7 +15,8 @@ from moxie.base import (
     UnsupervisedScorer,
 )
 from moxie._pipeline import (
-    validate_names, _ProjectionCopyRoutingPipeline, _has_independent_dense_copy,
+    validate_names, _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
+    _fit_transform_with_training_copy, _has_independent_dense_copy,
     _project_step_with_copy, _resolve_copy_request, _resolve_projection_step,
     _validate_copy_metadata,
 )
@@ -24,7 +25,7 @@ from moxie._pipeline_contracts import (
     PredictivePipeline, SliceablePipeline, TransformingPipeline,
     _ConfigurablePipelineSteps, _PassthroughStep, _set_flat_step_params, _set_named_step_params,
 )
-from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures, _UnionTrainingCopyRouter
+from moxie._pipeline_union import UnionFeatureNames, UnionInputFeatures
 from moxie.metadata_routing import (
     FitMetadataRequestProvider, FitScoreMetadataRequestProvider, FitWeightRouter, MetadataRequest,
     InverseTransformCopyRequestProvider, MutableTransformCopyRequestProvider,
@@ -132,8 +133,8 @@ def _fit_transform_fallback_step[P: TransformerMixin, T: Copyable & Deinitable](
         comptime assert False, "pipeline transformer must support fit or fit_transform"
 
 
-comptime _RoutesTrainingPrefixCopy[P: TransformerMixin] = (
-    conforms_to(P, _UnionTrainingCopyRouter)
+comptime _RoutesTrainingCopy[P: BaseEstimator] = (
+    conforms_to(P, _TrainingCopyRouter)
     or (not conforms_to(P, FitTransformer) and (
         conforms_to(P, TransformCopyRequestProvider)
         or conforms_to(P, _ProjectionCopyRoutingPipeline)
@@ -557,7 +558,9 @@ struct Pipeline[
   ClassifierClasses where conforms_to(E, ClassifierClasses),
   NumericClassifierClasses where conforms_to(E, NumericClassifierClasses),
   _NamedWeightedPipeline where conforms_to(E, WeightedSupervisedEstimator),
-  _FitCopyRoutingPipeline where _RoutesTrainingPrefixCopy[P] or conforms_to(E, _FitCopyRoutingPipeline),
+  _FitCopyRoutingPipeline where _RoutesTrainingCopy[P] or conforms_to(E, _FitCopyRoutingPipeline),
+  _TrainingCopyRouter where (conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin))
+      and (_RoutesTrainingCopy[P] or _RoutesTrainingCopy[E]),
   _FitWeightRoutingPipeline where _RoutesFitWeights[P, E],
   FitWeightRouter where _RoutesFitWeights[P, E] and conforms_to(
       _PipelineFitMetadataWeight[P, E], Copyable & Deinitable
@@ -849,32 +852,35 @@ struct Pipeline[
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _FitCopyRoutingPipeline):
-        self._validate_names()
-        var unset = False
-        comptime if conforms_to(Self.P, _UnionTrainingCopyRouter):
-            unset = self.transformer._resolve_training_copy(metadata, accepted, requests)
-        elif _RoutesTrainingPrefixCopy[Self.P]:
-            unset = _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        var unset = self._resolve_prefix_training_copy(metadata, accepted, requests)
         comptime if conforms_to(Self.E, _FitCopyRoutingPipeline):
             var final_unset = self.estimator._resolve_fit_copy(metadata, accepted, requests)
             return unset or final_unset
         return unset
 
+    def _resolve_prefix_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        self._validate_names()
+        comptime if conforms_to(Self.P, _TrainingCopyRouter):
+            return self.transformer._resolve_training_copy(metadata, accepted, requests)
+        elif _RoutesTrainingCopy[Self.P]:
+            return _resolve_projection_step(self.transformer, metadata, accepted, requests)
+        else:
+            return False
+
     def _fit_prefix_with_copy[T: Copyable & Deinitable](
         mut self, X: Self.Input, y: T, requests: List[Optional[Bool]], mut index: Int,
     ) raises -> Self.P.Transformed:
-        comptime if conforms_to(Self.P, _UnionTrainingCopyRouter):
+        comptime if conforms_to(Self.P, _TrainingCopyRouter):
+            var target = Optional[T](None)
             comptime if Self.P.Target == T:
-                var target = Optional[T](y.copy())
-                return self.transformer._fit_transform_with_copy(
-                    X, rebind[Optional[Self.P.Target]](target), requests, index,
-                )
-            else:
-                var none = Optional[downcast[Self.P.Target, Movable & Deinitable]](None)
-                return self.transformer._fit_transform_with_copy(
-                    X, rebind[Optional[Self.P.Target]](none), requests, index,
-                )
-        elif _RoutesTrainingPrefixCopy[Self.P]:
+                target = Optional[T](y.copy())
+            return _fit_transform_with_training_copy(
+                self.transformer, X, target, requests, index,
+            )
+        elif _RoutesTrainingCopy[Self.P]:
             _fit_transform_fallback_step(self.transformer, X, y)
             return _project_step_with_copy(self.transformer, X, requests, index)
         else:
@@ -1286,6 +1292,61 @@ struct Pipeline[
             return rebind_var[Self.Transformed](self.estimator.transform(X))
         else:
             comptime assert False, "pipeline final step must support fit_transform or transform"
+
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed where conforms_to(Self, _TrainingCopyRouter):
+        """Route copy requests to the transforms used to produce training features."""
+        if len(metadata) == 0:
+            return self.fit_transform(X, y)
+        if not y:
+            raise Error("ValueError: supervised pipeline fit_transform requires y")
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_training_copy(metadata, accepted, requests)
+        _validate_copy_metadata("fit_transform", len(metadata), len(accepted), unset)
+        var index = 0
+        return self._fit_transform_with_copy(X, y, requests, index)
+
+    def _resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self, _TrainingCopyRouter):
+        var unset = self._resolve_prefix_training_copy(metadata, accepted, requests)
+        comptime if conforms_to(Self.E, _TrainingCopyRouter):
+            var final_unset = self.estimator._resolve_training_copy(metadata, accepted, requests)
+            return unset or final_unset
+        elif conforms_to(Self.E, TransformerMixin) and _RoutesTrainingCopy[Self.E]:
+            var final_unset = _resolve_projection_step(self.estimator, metadata, accepted, requests)
+            return unset or final_unset
+        else:
+            return unset
+
+    def _fit_transform_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed where conforms_to(Self, _TrainingCopyRouter):
+        comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(
+            Self.P.Transformed, Deinitable
+        ):
+            if not y:
+                raise Error("ValueError: supervised pipeline fit_transform requires y")
+            var transformed = self._fit_prefix_with_copy(X, y.value(), requests, index)
+            ref final_input = rebind[Self.E.Input](transformed)
+            comptime if conforms_to(Self.E, _TrainingCopyRouter):
+                return rebind_var[Self.Transformed](self.estimator._fit_transform_with_copy(
+                    final_input, rebind[Optional[Self.E.Target]](y), requests, index,
+                ))
+            elif conforms_to(Self.E, TransformerMixin) and _RoutesTrainingCopy[Self.E]:
+                _ = self.estimator.fit(final_input, y.value())
+                return rebind_var[Self.Transformed](
+                    _project_step_with_copy(self.estimator, final_input, requests, index),
+                )
+            else:
+                return self._fit_transform_final(final_input, y)
+        else:
+            comptime assert False, "pipeline needs copyable targets and destructible intermediate values"
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

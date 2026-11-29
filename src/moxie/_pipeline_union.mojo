@@ -11,24 +11,12 @@ from moxie.base import (
 from moxie._feature_metadata import FeatureNamesOut as UnionFeatureNames, InputFeatureCount
 from moxie._pipeline import (
     CompositionStep, PairParams, StepMode, validate_names, check_union_rows,
-    _ProjectionCopyRoutingPipeline, _project_step_with_copy,
+    _ProjectionCopyRoutingPipeline, _TrainingCopyRouter, _fit_transform_with_training_copy,
+    _project_step_with_copy,
     _resolve_projection_step, _validate_copy_metadata,
 )
 
 comptime UnionWeights = Optional[Dict[String, Float64]]
-
-
-trait _UnionTrainingCopyRouter(FitTransformer):
-    # Resolve and consume requests in the same branch order.
-    def _resolve_training_copy(
-        self, metadata: Dict[String, Bool], mut accepted: Set[String],
-        mut requests: List[Optional[Bool]],
-    ) raises -> Bool: ...
-
-    def _fit_transform_with_copy(
-        mut self, X: Self.Input, y: Optional[Self.Target],
-        requests: List[Optional[Bool]], mut index: Int,
-    ) raises -> Self.Transformed: ...
 
 
 trait UnionInputFeatures:
@@ -135,23 +123,6 @@ def _fit_transform_branch[dtype: DType, E: TransformerMixin, T: Copyable & Deini
         return rebind_var[NDArray[dtype]](estimator.transform(rebind[E.Input](X)))
 
 
-def _fit_transform_nested_union[
-    E: _UnionTrainingCopyRouter, T: Copyable & Deinitable,
-](
-    mut estimator: E, X: E.Input, y: Optional[T],
-    requests: List[Optional[Bool]], mut index: Int,
-) raises -> E.Transformed:
-    comptime if E.Target == T:
-        return estimator._fit_transform_with_copy(
-            X, rebind[Optional[E.Target]](y), requests, index,
-        )
-    else:
-        var none = Optional[downcast[E.Target, Movable & Deinitable]](None)
-        return estimator._fit_transform_with_copy(
-            X, rebind[Optional[E.Target]](none), requests, index,
-        )
-
-
 @fieldwise_init
 struct UnionStepParams[P: Copyable & Deinitable](Copyable, Movable):
     var name: String
@@ -238,7 +209,7 @@ struct UnionStep[dtype_: DType, E: TransformerMixin & Deinitable](
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool:
-        comptime if conforms_to(Self.E, _UnionTrainingCopyRouter):
+        comptime if conforms_to(Self.E, _TrainingCopyRouter):
             return self.estimator._resolve_training_copy(metadata, accepted, requests)
         elif not conforms_to(Self.E, FitTransformer):
             return self._resolve_branch_copy(metadata, accepted, requests)
@@ -249,9 +220,9 @@ struct UnionStep[dtype_: DType, E: TransformerMixin & Deinitable](
         weights: UnionWeights, verbose: Bool, mut outputs: List[NDArray[Self.dtype]],
         requests: List[Optional[Bool]], mut index: Int,
     ) raises:
-        comptime if conforms_to(Self.E, _UnionTrainingCopyRouter):
+        comptime if conforms_to(Self.E, _TrainingCopyRouter):
             var start = perf_counter_ns()
-            var output = _fit_transform_nested_union(
+            var output = _fit_transform_with_training_copy(
                 self.estimator, rebind[Self.E.Input](X), y, requests, index,
             )
             _collect(self.name, rebind_var[NDArray[Self.dtype]](output^), weights, outputs)
@@ -491,7 +462,7 @@ struct FeatureUnion[
 ](
     TransformerMixin, FitTransformer, UnsupervisedEstimator,
     UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
-    _ProjectionCopyRoutingPipeline, _UnionTrainingCopyRouter,
+    _ProjectionCopyRoutingPipeline, _TrainingCopyRouter,
     Copyable where conforms_to(B, Copyable),
 ):
     comptime Input = NDArray[Self.B.dtype]

@@ -367,14 +367,17 @@ explicitly nested final pipelines. Access the inner requests through
 request's alias directly as a key. The `fit_params` overload above uses
 step-qualified names.
 
-Supervised pipelines also accept `fit(X, y, metadata=...)` with a
-`Dict[String, Bool]` for transform copy requests. This overload routes through
-prefixes that fit and then transform, such as `FrozenEstimator`, and through
-the training branches of a `FeatureUnion` prefix. Pass aliases for prefixes
-inside a nested supervised final pipeline to the outer call. A step with a
-fused `fit_transform` follows that method's own contract. Unknown keys and
-unset requests raise before fitting. An empty Boolean dictionary uses ordinary
-fit. Boolean flags and sample weights use separate typed overloads.
+Supervised pipelines accept a `Dict[String, Bool]` for transform copy
+requests in `fit(X, y, metadata=...)` and `fit_transform(X, y, metadata=...)`.
+Both methods route to prefixes that fit and then transform, such as
+`FrozenEstimator`, including those inside a supervised pipeline or
+`FeatureUnion` prefix. The training projection also routes to a final step
+that fits and then transforms. For nested supervised pipelines, pass each
+training alias to the outer call. A fused step follows its own
+`fit_transform` contract. Unknown keys, including aliases used only for
+inference by a fused step, and unset requests raise before fitting. An empty
+Boolean dictionary uses the corresponding ordinary method. Boolean flags and
+sample weights use separate typed overloads.
 
 For example, a pipeline with a fitted frozen PLS prefix whose transform
 request is aliased as `"projection_copy"` can use
@@ -383,6 +386,10 @@ The pipeline borrows the input. A mutable-only transform uses an independent
 dense workspace, so the training array and any shared backing storage retain
 their values. The [frozen metadata parity check](../../tests/frozen/compare_metadata_routing.py)
 compares nested and strided training cases with the pinned scikit-learn reference.
+The pinned sklearn pipeline raises `KeyError: 'fit'` in its terminal
+fit-then-transform path. The comparison checks that error and uses the
+reference steps' explicit fit and routed transform calls for the numerical
+result.
 
 The [fit metadata parity check](../../tests/pipeline/fit_metadata_parity.py)
 compares predictions and scaler means with pinned scikit-learn in Float32

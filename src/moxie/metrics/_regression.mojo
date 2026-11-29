@@ -1,7 +1,7 @@
 # Regression metric semantics from scikit-learn; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Regression metrics on borrowed, strided dense targets."""
 from std.builtin.sort import sort
-from std.math import isfinite, nan, sqrt
+from std.math import ceil, isfinite, nan, sqrt
 from std.memory import bitcast
 from std.sys import stderr
 
@@ -91,7 +91,7 @@ def _cdf_search(values: List[_WeightedValue], rank: Float64, upper: Bool = False
     return low
 
 
-def _median_value[
+def _quantile_value[
     actual_dtype: DType, predicted_dtype: DType, //, absolute_residual: Bool,
 ](
     y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype],
@@ -106,27 +106,31 @@ def _median_value[
         return truth
 
 
-def _median[
+def _quantile[
     actual_dtype: DType, predicted_dtype: DType, //, absolute_residual: Bool,
 ](
     y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype],
-    column: Int, weights: _Weights,
+    column: Int, weights: _Weights, alpha: Float64 = 0.5,
 ) raises -> Float64:
     var rows = y_true.shape[0]
+    var fraction = (alpha * 100.0) / 100.0
     if not weights:
         var values = List[Float64](capacity=rows)
         for row in range(rows):
-            values.append(_median_value[absolute_residual](y_true, y_pred, row, column))
+            values.append(_quantile_value[absolute_residual](y_true, y_pred, row, column))
         sort(Span(values))
-        if rows % 2 != 0:
-            return values[rows // 2]
-        return (values[rows // 2 - 1] + values[rows // 2]) / 2.0
+        var rank = fraction * Float64(rows)
+        var boundary = Int(ceil(rank))
+        var index = max(0, boundary - 1)
+        if Float64(index + 1) - rank > _EPSILON:
+            return values[index]
+        return (values[index] + values[min(index + 1, rows - 1)]) / 2.0
 
     var weighted = List[_WeightedValue](capacity=rows)
     for row in range(rows):
         weighted.append(
             _WeightedValue(
-                _median_value[absolute_residual](y_true, y_pred, row, column),
+                _quantile_value[absolute_residual](y_true, y_pred, row, column),
                 row, _weight_at(weights, row), 0.0,
             )
         )
@@ -137,7 +141,7 @@ def _median[
         entry.cumulative = total
 
     # sklearn uses a left search and skips leading zero weights at rank zero.
-    var rank = total / 2.0
+    var rank = fraction * total
     if rank == 0.0:
         rank = bitcast[DType.float64](UInt64(1))
     var index = min(_cdf_search(weighted, rank), rows - 1)
@@ -169,14 +173,19 @@ def _log1p_target(x: Float64) -> Float64:
     return log(rounded) * (x / (rounded - 1.0))
 
 
+def _pinball(residual: Float64, alpha: Float64) -> Float64:
+    var sign = 1.0 if residual >= 0.0 else 0.0
+    return alpha * sign * residual - (1.0 - alpha) * (1.0 - sign) * residual
+
+
 def _column_score[
     actual_dtype: DType, predicted_dtype: DType, //, metric: StaticString,
 ](
     y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], column: Int,
-    weights: _Weights, mass: Float64, force_finite: Bool,
+    weights: _Weights, mass: Float64, force_finite: Bool, alpha: Float64 = 0.5,
 ) raises -> Tuple[Float64, Float64]:
     comptime if metric == "median":
-        return (_median[True](y_true, y_pred, column, weights), 0.0)
+        return (_quantile[True](y_true, y_pred, column, weights), 0.0)
 
     var rows = y_true.shape[0]
     var loss: Float64 = 0.0
@@ -192,8 +201,8 @@ def _column_score[
             loss = max(loss, abs(residual))
         elif metric == "mae":
             loss += weight * abs(residual)
-        elif metric == "d2_absolute":
-            loss += weight * (0.5 * abs(residual))
+        elif metric == "pinball" or metric == "d2_pinball":
+            loss += weight * _pinball(residual, alpha)
         elif metric == "mape":
             loss += weight * (abs(residual) / max(abs(truth), _EPSILON))
         elif metric == "msle" or metric == "rmsle":
@@ -219,12 +228,12 @@ def _column_score[
 
     comptime if metric == "max":
         return (loss, 0.0)
-    elif metric == "d2_absolute":
-        var baseline = _median[False](y_true, y_pred, column, weights)
+    elif metric == "d2_pinball":
+        var baseline = _quantile[False](y_true, y_pred, column, weights, alpha)
         var baseline_loss: Float64 = 0.0
         for row in range(rows):
             var residual = _entry(y_true, row, column) - baseline
-            baseline_loss += _weight_at(weights, row) * (0.5 * abs(residual))
+            baseline_loss += _weight_at(weights, row) * _pinball(residual, alpha)
         return (_ratio_score(loss / mass, baseline_loss / mass, True), 0.0)
     elif metric == "r2" or metric == "explained_variance":
         var truth_mean = truth_sum / mass
@@ -254,7 +263,11 @@ def _regression[
     y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype],
     sample_weight: _Weights, output_weight: _Weights = None,
     multioutput: String = "uniform_average", force_finite: Bool = True,
+    alpha: Float64 = 0.5,
 ) raises -> _RegressionResult:
+    comptime if metric == "pinball" or metric == "d2_pinball":
+        if not (0.0 <= alpha <= 1.0):
+            raise Error("ValueError: alpha must be between 0 and 1")
     var columns = _check_targets(y_true, y_pred)
     var rows = y_true.shape[0]
     comptime if metric == "poisson" or metric == "gamma":
@@ -275,7 +288,7 @@ def _regression[
     if multioutput == "variance_weighted" and output_weight:
         raise Error("ValueError: output_weight cannot be combined with variance_weighted")
 
-    comptime if metric == "r2" or metric == "d2_absolute":
+    comptime if metric == "r2" or metric == "d2_pinball":
         if rows < 2:
             for column in range(columns):
                 _check_finite_pair(_entry(y_true, 0, column), _entry(y_pred, 0, column))
@@ -310,7 +323,7 @@ def _regression[
     var nonzero_variance = False
     for column in range(columns):
         var score, variance = _column_score[metric](
-            y_true, y_pred, column, sample_weight, mass, force_finite,
+            y_true, y_pred, column, sample_weight, mass, force_finite, alpha,
         )
         comptime if raw:
             result.value().unsafe_set(column, score)
@@ -486,9 +499,9 @@ def d2_absolute_error_score[actual_dtype: DType, predicted_dtype: DType](
     output_weight: _Weights = None,
 ) raises -> Float64:
     """D² skill score relative to the weighted median baseline."""
-    return _regression["d2_absolute"](
-        y_true, y_pred, sample_weight, output_weight=output_weight,
-    ).average
+    return d2_pinball_score(
+        y_true, y_pred, sample_weight=sample_weight, output_weight=output_weight,
+    )
 
 
 def d2_absolute_error_score_raw[actual_dtype: DType, predicted_dtype: DType](
@@ -496,7 +509,54 @@ def d2_absolute_error_score_raw[actual_dtype: DType, predicted_dtype: DType](
     sample_weight: _Weights = None,
 ) raises -> _Output:
     """Return one value per output."""
-    var result = _regression["d2_absolute", raw=True](y_true, y_pred, sample_weight)
+    return d2_pinball_score_raw(y_true, y_pred, sample_weight=sample_weight)
+
+
+def mean_pinball_loss[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+    alpha: Float64 = 0.5,
+    output_weight: _Weights = None,
+) raises -> Float64:
+    """Mean quantile loss with slope alpha for underprediction."""
+    return _regression["pinball"](
+        y_true, y_pred, sample_weight, output_weight=output_weight, alpha=alpha,
+    ).average
+
+
+def mean_pinball_loss_raw[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+    alpha: Float64 = 0.5,
+) raises -> _Output:
+    """Return the pinball loss for each output."""
+    var result = _regression["pinball", raw=True](
+        y_true, y_pred, sample_weight, alpha=alpha,
+    )
+    return result.per_output.take()
+
+
+def d2_pinball_score[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+    alpha: Float64 = 0.5,
+    output_weight: _Weights = None,
+) raises -> Float64:
+    """D² skill score relative to the constant target quantile at alpha."""
+    return _regression["d2_pinball"](
+        y_true, y_pred, sample_weight, output_weight=output_weight, alpha=alpha,
+    ).average
+
+
+def d2_pinball_score_raw[actual_dtype: DType, predicted_dtype: DType](
+    y_true: NDArray[actual_dtype], y_pred: NDArray[predicted_dtype], *,
+    sample_weight: _Weights = None,
+    alpha: Float64 = 0.5,
+) raises -> _Output:
+    """Return the D² pinball score for each output."""
+    var result = _regression["d2_pinball", raw=True](
+        y_true, y_pred, sample_weight, alpha=alpha,
+    )
     return result.per_output.take()
 
 

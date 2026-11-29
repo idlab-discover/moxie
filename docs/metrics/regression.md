@@ -2,7 +2,8 @@
 
 Import `mean_absolute_error`, `median_absolute_error`, `mean_squared_error`,
 `root_mean_squared_error`, `max_error`, `r2_score`,
-`explained_variance_score`, `d2_absolute_error_score`,
+`explained_variance_score`, `d2_absolute_error_score`, `mean_pinball_loss`,
+`d2_pinball_score`,
 `mean_absolute_percentage_error`, `mean_squared_log_error`,
 `root_mean_squared_log_error`, `mean_poisson_deviance`, and
 `mean_gamma_deviance` from `moxie.metrics`.
@@ -40,6 +41,14 @@ NaN. Its raw form returns one NaN per output even though scikit-learn
 returns a scalar NaN in that case. D² absolute error uses a weighted target
 median as its baseline. It applies the same finite-score rule and emits a
 D² warning for a single sample, returning NaN in each raw output.
+
+Pinball loss weights underprediction by `alpha` and overprediction by
+`1 - alpha`. Both pinball metrics accept `alpha` between 0 and 1 inclusive
+and default to 0.5. At that default, the loss is half of mean absolute error
+and the D² score equals `d2_absolute_error_score`. For each output,
+`d2_pinball_score` compares the prediction loss to the loss of a constant
+prediction at the target's averaged inverse-CDF quantile. It uses the same
+finite-score rule and single-sample warning as D² absolute error.
 
 Absolute percentage error uses Float64 epsilon as the minimum absolute
 denominator, so zero targets can produce large finite errors. Logarithmic
@@ -91,7 +100,21 @@ return -root_mean_squared_error(y, estimator.predict(X), sample_weight=metadata)
 ```
 
 The [weighted scorer example](../../tests/metrics/regression_scorer.mojo)
-uses R² and negative RMSE with separate fit and score metadata.
+uses R² and negative RMSE with separate fit and score metadata. This
+callback binds the 0.9 quantile for a Float64 regressor type `Model`
+that predicts `Dense`.
+
+```mojo
+from moxie.metrics import make_scorer, mean_pinball_loss
+from numojo import NDArray
+
+comptime Dense = NDArray[DType.float64]
+
+def pinball90(y: Dense, prediction: Dense, weights: Optional[Dense]) raises -> Float64:
+    return mean_pinball_loss(y, prediction, sample_weight=weights, alpha=0.9)
+
+var scorer = make_scorer[Model](pinball90, greater_is_better=False)
+```
 
 ## Implementation and validation
 
@@ -110,7 +133,11 @@ Numax's `median` uses a host copy and has no weighted overload. NuMojo's
 column and separate ordering, sorted weight and cumulative weight buffers.
 The metric sorts one residual list per output in place with Mojo's
 standard sort. The weighted list keeps both the weight and cumulative sum.
-D² absolute error shares the median reducer to compute its baseline.
+D² pinball and absolute error use the same reducer on the targets to
+compute their baselines. Numax's `quantile(xs, q, method)` takes a
+`TensorLike`, copies its values to the host, and has no sample-weight
+parameter. The shared regression reducer reads the existing strided storage
+and uses one list per output, including for weighted quantiles.
 Other scalar reductions require constant auxiliary storage. The deviance
 reductions use Numax's scalar Float64 `log`. Numax's row-major tensor
 `log1p` delegates to Mojo's standard `log1p`, whose Float64 precision is

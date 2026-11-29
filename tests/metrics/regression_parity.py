@@ -7,12 +7,14 @@ from sklearn.dummy import DummyRegressor
 from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.metrics import (
     d2_absolute_error_score,
+    d2_pinball_score,
     explained_variance_score,
     make_scorer,
     max_error,
     mean_absolute_error,
     mean_absolute_percentage_error,
     mean_gamma_deviance,
+    mean_pinball_loss,
     mean_poisson_deviance,
     mean_squared_error,
     mean_squared_log_error,
@@ -127,7 +129,43 @@ def regression_cases():
         ]
     emitted = [f"{entry.category.__name__}: {entry.message}" for entry in log]
     additional, additional_warnings = additional_loss_cases()
-    return expected | additional, emitted + additional_warnings
+    pinball, pinball_warnings = pinball_cases()
+    return expected | additional | pinball, emitted + additional_warnings + pinball_warnings
+
+
+def pinball_cases():
+    truth = np.array([[2.0, 0.0], [2.0, 2.0], [5.0, 4.0], [8.0, 8.0]])[::-1, ::-1]
+    pred = np.array([[3.0, 4.0], [9.0, 2.0], [1.0, 5.0], [-1.0, 4.0]], dtype=np.float32)
+    weights = np.array([0.0, 1.0, 0.0, 3.0])[::-1]
+    outputs = [0.25, 0.75]
+    expected = {}
+    for i, alpha in enumerate([0.0, 0.25, 0.5, 0.6, 0.75, 1.0]):
+        expected[f"mixed_pinball_{i}"] = [
+            mean_pinball_loss(truth, pred, sample_weight=weights, alpha=alpha, multioutput=outputs),
+            d2_pinball_score(truth, pred, sample_weight=weights, alpha=alpha, multioutput=outputs),
+            mean_pinball_loss(truth, pred, alpha=alpha),
+            d2_pinball_score(truth, pred, alpha=alpha),
+        ]
+        for name, metric in [("loss", mean_pinball_loss), ("d2", d2_pinball_score)]:
+            expected[f"mixed_pinball_{name}_raw_{i}"] = metric(
+                truth, pred, sample_weight=weights, alpha=alpha, multioutput="raw_values"
+            )
+    signed_truth, signed_pred, signed = [0, 2, 4, 8], [3, 1, 2, 7], [-1, 2, 1, 3]
+    expected["pinball_defaults"] = [
+        mean_pinball_loss(signed_truth, signed_pred),
+        d2_pinball_score(signed_truth, signed_pred),
+        d2_absolute_error_score(signed_truth, signed_pred),
+        mean_pinball_loss(signed_truth, signed_pred, sample_weight=signed, alpha=0.4),
+        d2_pinball_score(signed_truth, signed_pred, sample_weight=signed, alpha=0.4),
+        d2_pinball_score([2, 2], [2, 2], alpha=0.9),
+        d2_pinball_score([2, 2], [1, 4], alpha=0.9),
+    ]
+    with warnings.catch_warnings(record=True) as log:
+        warnings.simplefilter("always", UndefinedMetricWarning)
+        expected["pinball_singleton_raw"] = np.broadcast_to(
+            d2_pinball_score([[1, 2]], [[1, 2]], alpha=0.2, multioutput="raw_values"), (2,)
+        )
+    return expected, [f"{entry.category.__name__}: {entry.message}" for entry in log]
 
 
 def regression_errors():
@@ -160,7 +198,16 @@ def regression_errors():
         (mean_poisson_deviance, matrix, matrix, {}, ValueError),
         (mean_gamma_deviance, matrix, matrix, {}, ValueError),
         (d2_absolute_error_score, unit, zeros, {"sample_weight": [1.0, -1.0]}, ZeroDivisionError),
+        (d2_pinball_score, matrix, matrix, {"sample_weight": unit}, ValueError),
+        (mean_pinball_loss, unit, zeros, {"sample_weight": [1.0, -1.0]}, ZeroDivisionError),
+        (d2_pinball_score, matrix, matrix, {"multioutput": [1.0, -1.0]}, ZeroDivisionError),
+        (mean_pinball_loss, matrix, matrix, {"multioutput": vector}, ValueError),
     ]
+    cases.extend(
+        (metric, unit, zeros, {"alpha": alpha}, ValueError)
+        for metric in [mean_pinball_loss, d2_pinball_score]
+        for alpha in [-0.1, 1.1, np.nan, np.inf]
+    )
     for metric, truth, pred, kwargs, error in cases:
         with np.testing.assert_raises(error):
             metric(truth, pred, **kwargs)
@@ -179,12 +226,17 @@ def regression_cv_scores():
                 estimator,
                 X,
                 y,
-                scoring=make_scorer(metric, greater_is_better=name == "r2").set_score_request(
-                    sample_weight=True
-                ),
+                scoring=make_scorer(
+                    metric, greater_is_better=not name.startswith("neg_"), **kwargs
+                ).set_score_request(sample_weight=True),
                 cv=KFold(3),
                 params={"sample_weight": weights},
                 error_score="raise",
             )
-            for name, metric in [("r2", r2_score), ("neg_rmse", root_mean_squared_error)]
+            for name, metric, kwargs in [
+                ("r2", r2_score, {}),
+                ("neg_rmse", root_mean_squared_error, {}),
+                ("neg_pinball90", mean_pinball_loss, {"alpha": 0.9}),
+                ("d2_pinball90", d2_pinball_score, {"alpha": 0.9}),
+            ]
         }

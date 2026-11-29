@@ -23,6 +23,32 @@ seed unset and pass an application-owned `RandomState` to `fit(X, y, rng)`.
 Each such call consumes one split from the stream and uses that split for
 both tuning and the retained training subset when `refit=False`.
 
+`cv` also accepts a copyable `CrossValidator` such as `StratifiedKFold(3)`
+or `GroupShuffleSplit(1, random_state=42)`. The splitter takes an `Int`
+sample count and returns a `SplitCursor`. The tuner obtains a fresh cursor
+for each fit using the current sample count. For splitters taking
+`IndexArray` targets, the tuner passes native Int64 array labels directly
+and encodes other classifier labels as class codes. A custom splitter can
+also take the classifier's copyable target type.
+
+```mojo
+from moxie.model_selection import GroupKFold
+
+var tuner = TunedThresholdClassifierCV(
+    GaussianNB[StringDomain](), cv=GroupKFold(3),
+)
+_ = tuner.fit(X, y, groups=groups.view())
+```
+
+The split target and groups are typed by the splitter. Use
+`fit(X, y, groups=None, split_target=...)` to supply an explicit split target
+without groups. The split target and groups go to the splitter, while the
+classifier and scorer receive the original target labels. The concrete
+splitter type is part of the tuner type. Cloning copies its configuration,
+and `set_params` can replace it with another instance of the same type.
+Configure any splitter seed on the splitter itself. Pass array metadata
+with `.view()` to keep the original array in scope.
+
 Pass an already fitted classifier with `cv="prefit", refit=False` to tune
 on a separate validation set. Transfer the classifier when constructing the
 tuner, then call `fit(X_validation, y_validation)` to score every validation
@@ -61,9 +87,8 @@ the feature count when the classifier exposes it.
 Clone copies configuration into an unfitted tuner. A successful fit replaces
 the learned cutoff, classifier and stored curve. A failed fit preserves them.
 
-The implementation runs serially. Direct splitter arguments, runtime
-automatic response availability, named scorers and metadata routing remain
-open. Materialize custom splitter folds as `List[IndexSplit]` to use them today.
+The implementation runs serially. Runtime automatic response availability,
+named scorers and general metadata routing remain open.
 
 From the repository root, after dependency assembly, compile and run the
 focused parity fixture with the locked Mojo toolchain and the pinned sklearn

@@ -10,7 +10,12 @@ import sklearn
 from sklearn import config_context
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.metrics import make_scorer, accuracy_score
-from sklearn.model_selection import StratifiedShuffleSplit, TunedThresholdClassifierCV
+from sklearn.model_selection import (
+    GroupShuffleSplit,
+    StratifiedKFold,
+    StratifiedShuffleSplit,
+    TunedThresholdClassifierCV,
+)
 from sklearn.naive_bayes import GaussianNB
 from sklearn.svm import SVC
 
@@ -96,6 +101,17 @@ def main(executable):
         np.testing.assert_allclose(actual.pop("default_accuracy"), [[defaults.score(X, y)]])
 
         scorer = make_scorer(accuracy_score).set_score_request(sample_weight="score_weights")
+        for name, cv, refit, split_metadata in (
+            ("splitter_stratified", StratifiedKFold(3, shuffle=True, random_state=17), True, {}),
+            ("splitter_grouped", GroupShuffleSplit(1, test_size=2, random_state=17), False,
+             {"groups": np.repeat(np.arange(4), 3)}),
+        ):
+            model = TunedThresholdClassifierCV(
+                gaussian, scoring=scorer, cv=cv, refit=refit, thresholds=9,
+                store_cv_results=True,
+            ).fit(X, y, fit_weights=fit_weights, score_weights=score_weights, **split_metadata)
+            cases[name] = model, model.predict_proba(X)[:, 1], model.predict(X) == "zebra"
+
         stream = np.random.RandomState(42)
         # The native borrowed-stream fit uses a single split for both
         # scoring and refit=False, matching a seeded fit on that same split.

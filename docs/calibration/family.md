@@ -902,6 +902,36 @@ the shuffle and supply group codes to a native splitter. The
 compares the observed score, permutation scores and p-value with pinned
 scikit-learn using default, materialized and native splitter folds.
 
+### Grouped calibration inside outer cross-validation
+
+Use `GroupedCalibratedCVAdapter` with `CalibratedClassifierCV` for Float64
+labels and Float32 or Float64 features. Pass the inner splitter's groups
+and optional weight aliases in a typed `GroupedCalibrationMetadata` record
+as `fit_metadata=` to `cross_validate`, `cross_val_score`, or
+`cross_val_predict`. The adapter selects both groups and weights on each
+outer training fold. Pass any outer splitter groups separately through its
+`groups=` argument. The two splitters can use different group assignments.
+For scoring, use a separate record containing the requested score weights.
+
+```mojo
+var adapter = GroupedCalibratedCVAdapter(model, X)
+var result = cross_validate[type_of(adapter)](
+    model, X, y, adapter, cv=GroupKFold(3), groups=outer_group_ids.view(),
+    fit_metadata=GroupedCalibrationMetadata(
+        groups=SplitLabels(inner_group_ids), weights=fit_weights.copy(),
+    ),
+    score_metadata=GroupedCalibrationMetadata(groups=None, weights=score_weights.copy()),
+)
+```
+
+Here `model` is configured with a grouped inner splitter and its fit and
+score weight requests. Both group vectors align with the original feature
+rows. `SplitLabels` preserves equality and sorted group order, including for
+Int64 IDs above the exact Float64 integer range. The
+[nested CV comparison](../../tests/calibration/check_grouped_model_selection.py)
+checks outer splits, held-out class predictions and probabilities, and
+weighted accuracy against pinned scikit-learn.
+
 ## Native model files
 
 Choose the schema from `moxie.calibration_serialization` that matches the

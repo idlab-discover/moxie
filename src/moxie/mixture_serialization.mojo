@@ -2,10 +2,12 @@
 from std.math import abs, isfinite, sqrt
 from std.utils.numerics import inf
 from numojo import NDArray, Shape, full, zeros
+from moxie._mixture_linalg import cholesky
 from moxie.mixture import BayesianGaussianMixture, GaussianMixture
 from moxie.mixture._bayesian_mixture import mixture_weights
 from moxie.mixture._contracts import check_shape, covariance_shape
 from moxie.mixture._em import CONVERGENCE_WARNING
+from moxie.mixture._gaussian_kernels import dtype_eps
 from moxie.mixture._precision import (
     compute_precision_cholesky,
     precisions_from_cholesky,
@@ -330,6 +332,45 @@ def _check_bayesian_values[dtype: DType](
             raise Error("ModelSchemaError: invalid BayesianGaussianMixture " + name)
 
 
+def _check_covariance_prior[dtype: DType](
+    prior: NDArray[dtype], kind: String, features: Int,
+) raises:
+    var width = 1 if kind == "spherical" else features
+    var matrix = kind == "full" or kind == "tied"
+    check_shape(prior, Shape(width, width) if matrix else Shape(width))
+    _check_finite(prior, "covariance prior")
+    var scale = 0.0
+    for row in range(width):
+        var diagonal = Float64(_logical_value(prior, row * width + row if matrix else row))
+        if diagonal < 0:
+            raise Error("ModelSchemaError: negative BayesianGaussianMixture prior variance")
+        scale = max(scale, diagonal)
+        if matrix:
+            for col in range(row):
+                var a = Float64(_logical_value(prior, row * width + col))
+                var b = Float64(_logical_value(prior, col * width + row))
+                if abs(a - b) > 1e-8 + 1e-5 * min(abs(a), abs(b)):
+                    raise Error("ModelSchemaError: asymmetric BayesianGaussianMixture covariance prior")
+                scale = max(scale, abs(a))
+    if not matrix or scale == 0:
+        return
+
+    # Empirical covariance can be singular. Normalize before adding a diagonal
+    # tolerance for storage rounding across a row and Float64 factorization.
+    # Validate the same lower triangle used by fitting and leave state intact.
+    var work = zeros[DType.float64](Shape(width, width))
+    var tolerance = 4 * dtype_eps[dtype]() * Float64(width)
+    for row in range(width):
+        for col in range(row + 1):
+            var index = row * width + col
+            var entry = Float64(_logical_value(prior, index)) / scale
+            work.unsafe_set(index, entry + tolerance if row == col else entry)
+    try:
+        _ = cholesky(work)
+    except error:
+        raise Error("ModelSchemaError: BayesianGaussianMixture covariance prior is not positive semidefinite")
+
+
 def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) raises:
     if not model.__sklearn_is_fitted__():
         if (
@@ -372,21 +413,7 @@ def _check_bayesian_state[dtype: DType](model: BayesianGaussianMixture[dtype]) r
         check_shape(concentration, Shape(components))
         _check_bayesian_values(concentration, "weight concentration", 0.0)
 
-    var width = 1 if kind == "spherical" else features
-    var matrix_prior = kind == "full" or kind == "tied"
-    check_shape(model.covariance_prior_, Shape(width, width) if matrix_prior else Shape(width))
-    _check_finite(model.covariance_prior_, "covariance prior")
-    # Empirical priors can be singular, including zero variance on a feature.
-    for row in range(width):
-        var diagonal = row * width + row if matrix_prior else row
-        if _logical_value(model.covariance_prior_, diagonal) < 0:
-            raise Error("ModelSchemaError: negative BayesianGaussianMixture prior variance")
-        if matrix_prior:
-            for col in range(row):
-                var a = Float64(_logical_value(model.covariance_prior_, row * width + col))
-                var b = Float64(_logical_value(model.covariance_prior_, col * width + row))
-                if abs(a - b) > 1e-8 + 1e-5 * min(abs(a), abs(b)):
-                    raise Error("ModelSchemaError: asymmetric BayesianGaussianMixture covariance prior")
+    _check_covariance_prior(model.covariance_prior_, kind, features)
 
     if (
         not isfinite(model.weight_concentration_prior_) or model.weight_concentration_prior_ <= 0

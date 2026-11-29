@@ -61,8 +61,12 @@ Restore the fitted settings to reuse the state, or fit with `warm_start=False`
 to learn a new layout. Caller-owned RNG streams remain with the caller.
 
 Saving and loading check that learned covariances, precisions and precision
-factors agree. Both also check Bayesian weights against the fitted
-concentrations. A failed consistency check raises before opening the destination
+factors agree. They check Bayesian weights against the fitted concentrations and
+require fitted full and tied covariance priors to be positive semidefinite within
+a rounding tolerance. The check scales the lower triangle by its largest
+absolute entry and adds four storage-dtype epsilons per feature to the diagonal
+before Cholesky factorization. Singular empirical priors can round-trip.
+A failed consistency check raises before opening the destination
 file for writing. Unfitted archives omit learned arrays, so saving an unfitted
 model requires those arrays to retain their constructor shape of `(0,)`.
 Empty configuration arrays preserve their supplied shapes when NuMojo can

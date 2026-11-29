@@ -11,6 +11,12 @@ comptime F64 = DType.float64
 comptime OutputTable = ColumnTable[F64]
 
 
+def text_target[dtype: DType]() raises -> ColumnTable[dtype]:
+    var table = ColumnTable(zeros[dtype](Shape(4, 0)), List[String]())
+    table.add_strings("label", ["a", "b", "c", "d"])
+    return table^
+
+
 def mixed_target[dtype: DType](y: NDArray[dtype]) raises -> ColumnTable[dtype]:
     var rows = y.shape[0]
     var first = zeros[DType.int64](Shape(rows))
@@ -64,7 +70,14 @@ def check_pls[flavor: Int](var model: _PLS[flavor, F64]) raises:
     var y_table = ColumnTable(y, ["zeta", "alpha"])
     var query = mixed_target(targets[F64](False, rows=4))
     var original_query = query._numeric_input()
+    var invalid = text_target[F64]()
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(x, invalid)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_table(x_table, invalid)
     var training = model.fit_transform(x_table, y_table)
+    with assert_raises(contains="feature names"):
+        _ = model.transform_output(ColumnTable(x, ["x1", "x0", "x2"]), invalid)
     assert_equal(model.feature_names_in_.value(), ["x0", "x1", "x2"])
     same_scores(model.transform(x, y_table), training)
     same_scores(model.fit(x, y_table).transform(x_table, y_table), training)
@@ -131,7 +144,18 @@ def check_plssvd() raises:
     var x_table = ColumnTable(x, ["x0", "x1", "x2"])
     var y_table = ColumnTable(y, ["zeta", "alpha"])
     var query = mixed_target(targets[F64](False, rows=4))
+    var invalid = text_target[F64]()
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(x, invalid)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_table(x_table, invalid)
     var training = model.fit_transform(x_table, y_table)
+    with assert_raises(contains="feature names"):
+        _ = model.transform_output(ColumnTable(x, ["x1", "x0", "x2"]), invalid)
+    with assert_raises(contains="X has 1 features"):
+        _ = model.transform(zeros[F64](Shape(6, 1)), invalid)
+    with assert_raises(contains="TypeError"):
+        _ = model.transform(x, invalid)
     assert_equal(model.feature_names_in_.value(), ["x0", "x1", "x2"])
     same_scores(model.transform(x, y_table), training)
     same_scores(model.fit(x, y_table).transform(x_table, y_table), training)
@@ -187,6 +211,10 @@ def check_mutable_inference[flavor: Int, dtype: DType]() raises:
     var y = targets[dtype](False, rows=4)
     var feature_names: List[String] = ["x0", "x1", "x2"]
     var target_names: List[String] = ["zeta", "alpha"]
+    var invalid = text_target[dtype]()
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_inplace(x, invalid)
+    same_array(x, inputs[dtype]())
     _ = model.fit(ColumnTable(x, feature_names), targets[dtype](False))
     var expected = model.transform(x, y)
     var components = model.get_feature_names_out()
@@ -245,11 +273,27 @@ def check_mutable_inference[flavor: Int, dtype: DType]() raises:
     same_array(renamed.values(), x)
     same_array(query.values(), y)
 
-    var invalid = ColumnTable(zeros[dtype](Shape(4, 0)), List[String]())
-    invalid.add_strings("label", ["a", "b", "c", "d"])
+    with assert_raises(contains="feature names"):
+        _ = model.transform_table(renamed, invalid, copy=False)
+    same_array(renamed.values(), x)
+    with assert_raises(contains="X has 1 features"):
+        var narrow_x = zeros[dtype](Shape(6, 1))
+        _ = model.transform_inplace(narrow_x, invalid)
+    with assert_raises(contains="TypeError"):
+        _ = model.transform(x, invalid, copy=True)
+    same_array(x, inputs[dtype]())
+    var features = ColumnTable(x, feature_names)
+    with assert_raises(contains="TypeError"):
+        _ = model.transform_output(features, invalid, copy=False)
     with assert_raises(contains="TypeError"):
         _ = model.transform_inplace(x, invalid)
-    same_array(x, inputs[dtype]())
+    same_array(features.values(), x)
+    assert_equal(invalid.schema().names, ["label"])
+    assert_equal(invalid.rows(), 4)
+    print(
+        model.name() + "|invalid_target_after_x," + String(dtype)
+        + "|" + encode_values(x.astype[F64]())
+    )
 
 
 def emit_inplace[dtype: DType](

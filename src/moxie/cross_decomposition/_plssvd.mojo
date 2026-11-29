@@ -500,13 +500,16 @@ struct PLSSVD[dtype: DType = DType.float64](
         self, X: Self.Input, y: ColumnTable[Self.dtype],
     ) raises -> Self.PairedTransform:
         """Use the target columns in table order."""
-        return self.transform(X, y._numeric_input())
+        var x_scores = self.transform(X)
+        var y_scores = self._transform_target(y._numeric_input())
+        return PairedScores(x_scores^, y_scores^)
 
     def transform(
         self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
     ) raises -> Self.PairedTransform:
         """Use the target columns in table order."""
-        return self.transform(X, y._numeric_input())
+        self._check_named_input(X)
+        return self.transform(X._numeric_input(), y)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """((X - x_mean) / x_std) @ x_weights_, shape (n, n_components)."""
@@ -520,6 +523,9 @@ struct PLSSVD[dtype: DType = DType.float64](
     def transform(self, X: Self.Input, y: Self.Target) raises -> Self.PairedTransform:
         """Paired scores, broadcasting a singleton y to the fitted target width."""
         var x_scores = self.transform(X)
+        return PairedScores(x_scores^, self._transform_target(y))
+
+    def _transform_target(self, y: Self.Target) raises -> Matrix:
         check_target(y, Self.name())
         var y2 = as_target_matrix(compact_float64(y))
         var fitted_targets = self._y_mean.shape[0]
@@ -533,8 +539,7 @@ struct PLSSVD[dtype: DType = DType.float64](
                 + String(fitted_targets)
             )
         var yr = normalized(y2, self._y_mean, self._y_std, divide=True)
-        var y_scores = yr @ self.y_weights_
-        return PairedScores(x_scores^, y_scores^)
+        return yr @ self.y_weights_
 
     def fit_transform(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

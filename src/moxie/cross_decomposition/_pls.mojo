@@ -1879,13 +1879,16 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self, X: Self.Input, y: ColumnTable[Self.dtype],
     ) raises -> Self.PairedTransform:
         """Use the target columns in table order."""
-        return self.transform(X, y._numeric_input())
+        var x_scores = self.transform(X)
+        var y_scores = self._transform_target(y._numeric_input())
+        return PairedScores(x_scores^, y_scores^)
 
     def transform(
         self, X: ColumnTable[Self.dtype], y: ColumnTable[Self.dtype],
     ) raises -> Self.PairedTransform:
         """Use the target columns in table order."""
-        return self.transform(X, y._numeric_input())
+        self._check_named_input(X)
+        return self.transform(X._numeric_input(), y)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """x_scores = ((X - x_mean) / x_std) @ x_rotations_, shape (n, k)."""
@@ -1896,8 +1899,11 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     def transform(self, X: Self.Input, y: Self.Target) raises -> Self.PairedTransform:
         """Project each block independently, preserving its row count."""
         var x_scores = self.transform(X)
+        return PairedScores(x_scores^, self._transform_target(y))
+
+    def _transform_target(self, y: Self.Target) raises -> Matrix:
         var yr = self._normalized_y(y)
-        return PairedScores(x_scores^, compact_float64(yr) @ self.y_rotations_)
+        return compact_float64(yr) @ self.y_rotations_
 
     def transform(
         self, mut X: Self.Input, *, copy: Optional[Bool]
@@ -1927,9 +1933,12 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     ) raises -> Self.PairedTransform:
         """transform(X, y, copy=False): X and y are normalized in place."""
         var x_scores = self.transform_inplace(X)
+        return PairedScores(x_scores^, self._transform_target_inplace(y))
+
+    def _transform_target_inplace(self, mut y: Self.Target) raises -> Matrix:
         var yr = self._normalized_y(y)
         write_back(y, yr)
-        return PairedScores(x_scores^, compact_float64(yr) @ self.y_rotations_)
+        return compact_float64(yr) @ self.y_rotations_
 
     def transform(
         self, mut X: Self.Input, mut y: ColumnTable[Self.dtype], *, copy: Optional[Bool],
@@ -1950,8 +1959,9 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self, mut X: Self.Input, mut y: ColumnTable[Self.dtype],
     ) raises -> Self.PairedTransform:
         """Project both blocks and normalize matrix-backed targets in place."""
+        var x_scores = self.transform_inplace(X)
         var target_values = _mutable_table_workspace(y)
-        return self.transform_inplace(X, target_values)
+        return PairedScores(x_scores^, self._transform_target_inplace(target_values))
 
     def transform_inplace(
         self, mut X: ColumnTable[Self.dtype], mut y: ColumnTable[Self.dtype],

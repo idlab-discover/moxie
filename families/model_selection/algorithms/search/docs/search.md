@@ -187,11 +187,19 @@ splitter, pass `groups=None` when supplying only `split_target=`. Pass
 `.copy()` when you want to keep an owned splitter, group array, or split
 target that is being converted to an optional argument.
 
-`scoring` accepts an optional list of one scorer type. A tagged scorer can
-represent different metric implementations. Omit `metric_names` for one scalar
-score. Supplying names explicitly selects multi-metric behavior, even for one
-name; names must be unique, nonempty and aligned with the scorers. One estimator
-fit serves all metrics. Scores must already use the higher-is-better convention.
+With a dense adapter specialized on `moxie.metrics.ClassificationScorer`, both
+searches accept `scoring="precision_macro"` for a scalar score labeled
+`"score"`, or `scoring=["recall_macro", "precision_macro"]` for multi-metric
+evaluation. Lists must be nonempty, and result columns follow the order of
+unique registered names. For multi-metric scoring, pass
+`refit="precision_macro"`, `refit=False`, or a custom policy. Even a
+one-element list selects multi-metric behavior. Names resolve at construction.
+Fit and score weights still enter through the separate metadata arguments.
+
+Use a typed scorer list and `metric_names` for custom result labels or
+scorers. Omit `metric_names` for one scalar score. Explicit names must be
+unique, nonempty and aligned with the scorers. One estimator fit serves all
+metrics. Scores must use the higher-is-better convention.
 
 Grid search accepts a dictionary, a list of dictionaries, or `ParameterGrid`.
 Randomized search accepts `ParameterGrid` or lists of typed `ParameterDomain`

@@ -1,7 +1,8 @@
 from moxie.base import clone
 from moxie.metrics import ClassificationScorer
 from moxie.model_selection import (
-    DenseSupervisedAdapter, ErrorPolicy, GridSearchCV, PrecisionMacro,
+    DenseSupervisedAdapter, DiscreteDistribution, ErrorPolicy, GridSearchCV, ParameterDomain,
+    ParameterGrid, PrecisionMacro, RandomizedSearchCV, SearchRefit, SearchResults,
     StratifiedKFold, cross_val_score, cross_validate,
 )
 from moxie.svm import SVC
@@ -140,6 +141,97 @@ def check_named_multimetric_validation(
         )
 
 
+def emit_named_search(prefix: String, results: SearchResults[Float64]) raises:
+    ref names = results.scores.metric_names
+    ref train = results.scores.train_scores.value()
+    for candidate in range(len(results.params)):
+        print(prefix + "_C", results.params[candidate]["C"])
+        for metric in range(len(names)):
+            var label = prefix + "_" + names[metric]
+            print(label + "_mean", results.mean_test_score[Item(candidate, metric)])
+            print(label + "_rank", results.rank_test_score[Item(candidate, metric)])
+            for fold in range(results.scores.test_scores.shape[1]):
+                print(label + "_test", results.scores.test_scores[Item(candidate, fold, metric)])
+                print(label + "_train", train[Item(candidate, fold, metric)])
+
+
+def check_named_search(model: Model, X: Dense, y: Labels, weights: Dense, split_target: NDArray[DType.int64]) raises:
+    comptime Grid = GridSearchCV[NamedAdapter]
+    comptime SplitGrid = GridSearchCV[NamedAdapter, SearchRefit[Float64], StratifiedKFold]
+    comptime Random = RandomizedSearchCV[NamedAdapter]
+    var adapter = NamedAdapter(configure, classifier=True)
+    var candidates: Dict[String, List[Float64]] = {"C": [0.1, 1.0, 10.0]}
+    var grids: List[Dict[String, List[Float64]]] = [candidates.copy()]
+    var grid = ParameterGrid[Float64](candidates)
+    var domains: List[List[ParameterDomain[DiscreteDistribution[Float64]]]] = [[ParameterDomain[DiscreteDistribution[Float64]]("C", candidates["C"])]]
+    var names: List[String] = ["recall_macro", "precision_macro"]
+    var scalar = Grid(model, candidates, adapter, scoring="precision_macro", return_train_score=True)
+    _ = scalar.fit(X, y)
+    assert_false(scalar.multimetric_())
+    assert_equal(scalar.cv_results_().scores.metric_names[0], "score")
+    emit_named_search("grid_string", scalar.cv_results_())
+    print("grid_string_best", scalar.best_index_())
+    print("grid_string_score", scalar.score(X, y))
+
+    var multi = SplitGrid(
+        model, grids, adapter, scoring=names, cv=StratifiedKFold(5),
+        refit="precision_macro", return_train_score=True,
+    )
+    assert_false(multi.__sklearn_is_fitted__())
+    var fit_weights = Dense(Shape(weights.size))
+    for row in range(weights.size):
+        fit_weights[Item(row)] = Float64(row % 4 + 1)
+    _ = multi.fit(X, y, fit_weights.copy(), weights.copy(), groups=None, split_target=split_target.copy())
+    assert_true(multi.multimetric_())
+    var results = multi.cv_results_()
+    assert_equal(results.scores.metric_names[0], names[0])
+    assert_equal(results.scores.metric_names[1], names[1])
+    emit_named_search("grid_list", results)
+    print("grid_list_best", multi.best_index_())
+    print("grid_list_score", multi.score(X, y, metadata=weights.copy()))
+    var cloned = clone(multi)
+    assert_false(cloned.__sklearn_is_fitted__())
+    _ = cloned.fit(X, y, fit_weights.copy(), weights.copy(), groups=None, split_target=split_target.copy())
+    assert_equal(cloned.best_score_(), multi.best_score_())
+
+    var sampled = Random(
+        model, grid, adapter, scoring=names, refit="precision_macro", cv=adapter.default_cv(X, y),
+        n_iter=2, random_state=7, return_train_score=True,
+    )
+    _ = sampled.fit(X, y)
+    assert_true(sampled.multimetric_())
+    emit_named_search("random_list", sampled.cv_results_())
+    print("random_list_best", sampled.best_index_())
+    print("random_list_score", sampled.score(X, y))
+
+    var sampled_single = Random(
+        model, domains, adapter, scoring="precision_macro",
+        n_iter=2, random_state=7, return_train_score=True,
+    )
+    _ = sampled_single.fit(X, y)
+    assert_false(sampled_single.multimetric_())
+    emit_named_search("random_string", sampled_single.cv_results_())
+    print("random_string_best", sampled_single.best_index_())
+    print("random_string_score", sampled_single.score(X, y))
+
+    var singleton = Grid(model, grid, adapter, scoring=["accuracy"], refit=False)
+    _ = singleton.fit(X, y)
+    assert_true(singleton.multimetric_())
+    assert_equal(singleton.cv_results_().scores.metric_names[0], "accuracy")
+    with assert_raises(contains="AttributeError: best_score_"):
+        _ = singleton.best_score_()
+    with assert_raises(contains="multimetric refit requires a metric name"):
+        var invalid_refit = Grid(model, candidates, adapter, scoring=["accuracy"])
+        _ = invalid_refit.fit(X, y)
+    with assert_raises(contains="unknown scorer 'missing'"):
+        _ = Grid(model, grids, adapter, scoring="missing")
+    with assert_raises(contains="duplicate metric name 'accuracy'"):
+        _ = Random(model, domains, adapter, scoring=["accuracy", "accuracy"])
+    with assert_raises(contains="scoring names must be nonempty"):
+        _ = Grid(model, grid, adapter, scoring=List[String]())
+    with assert_raises(contains="unknown scorer 'missing'"):
+        _ = Random(model, grid, adapter, scoring=["accuracy", "missing"])
+
 def main() raises:
     var X = Dense(Shape(30, 2))
     var y = Labels()
@@ -208,3 +300,4 @@ def main() raises:
     print("refit_score", search.score(X, y))
     assert_false(model.__sklearn_is_fitted__())
     assert_false(clone(search).__sklearn_is_fitted__())
+    check_named_search(model, X, y, weights, array[DType.int64](codes, [30]))

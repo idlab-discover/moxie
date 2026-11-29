@@ -9,10 +9,11 @@ from moxie.base import (
     WeightedSupervisedEstimator, clone,
 )
 from moxie.model_selection._base import CrossValidator, SearchEstimator
-from moxie.model_selection._evaluation import EstimatorScore, TypedScorer, ParameterAdapter
+from moxie.model_selection._evaluation import EstimatorScore, ParameterAdapter, TypedScorer, _NamedScorer
 from moxie.model_selection._validation import (
     DefaultCVAdapter, DenseUnsupervisedAdapter, _NativePredictionAdapter,
-    _collect_splits, _cross_validate, _scatter_prediction, _splitter_folds,
+    _collect_splits, _cross_validate, _resolve_cv_scorers, _scatter_prediction,
+    _splitter_folds,
 )
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._split import KFold, SplitLabels, check_cv, select_rows
@@ -776,6 +777,78 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         self._core = _Search[Self.A, Self.R, Self.CV](estimator, _options[Self.A, Self.R, Self.CV](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
         self._space = ParameterGrid[Self.A.Value](param_grid)
 
+    def __init__(
+        out self, estimator: Self.E, param_grid: ParameterGrid[Self.A.Value], adapter: Self.A,
+        *, scoring: String, var cv: Optional[Self.CV] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers: List[Self.A.Scorer] = [Self.A.Scorer(scoring)]
+        self = Self(
+            estimator, param_grid, adapter, scoring=scorers^,
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
+
+    def __init__(
+        out self, estimator: Self.E, param_grid: ParameterGrid[Self.A.Value], adapter: Self.A,
+        *, scoring: List[String], var cv: Optional[Self.CV] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers = _resolve_cv_scorers[Self.A](scoring)
+        self = Self(
+            estimator, param_grid, adapter, scoring=scorers^, metric_names=scoring.copy(),
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
+
+    def __init__(
+        out self, estimator: Self.E, param_grid: Dict[String, List[Self.A.Value]], adapter: Self.A,
+        *, scoring: String, var cv: Optional[Self.CV] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers: List[Self.A.Scorer] = [Self.A.Scorer(scoring)]
+        self = Self(
+            estimator, param_grid, adapter, scoring=scorers^,
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
+
+    def __init__(
+        out self, estimator: Self.E, param_grid: Dict[String, List[Self.A.Value]], adapter: Self.A,
+        *, scoring: List[String], var cv: Optional[Self.CV] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers = _resolve_cv_scorers[Self.A](scoring)
+        self = Self(
+            estimator, param_grid, adapter, scoring=scorers^, metric_names=scoring.copy(),
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
+
+    def __init__(
+        out self, estimator: Self.E, param_grid: List[Dict[String, List[Self.A.Value]]], adapter: Self.A,
+        *, scoring: String, var cv: Optional[Self.CV] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers: List[Self.A.Scorer] = [Self.A.Scorer(scoring)]
+        self = Self(
+            estimator, param_grid, adapter, scoring=scorers^,
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
+
+    def __init__(
+        out self, estimator: Self.E, param_grid: List[Dict[String, List[Self.A.Value]]], adapter: Self.A,
+        *, scoring: List[String], var cv: Optional[Self.CV] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers = _resolve_cv_scorers[Self.A](scoring)
+        self = Self(
+            estimator, param_grid, adapter, scoring=scorers^, metric_names=scoring.copy(),
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
+
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self._core.estimator.get_params(deep), self._space.copy(), self._core.options.copy())
 
@@ -1028,6 +1101,62 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         comptime assert Self.D.Value == Self.A.Value, "distribution and adapter values must match"
         self._core = _Search[Self.A, Self.R, Self.CV](estimator, _options[Self.A, Self.R, Self.CV](adapter, scoring, metric_names, cv, refit, return_train_score, error_score))
         self._space = RandomSearchSpace[Self.D](_domains[Self.D](rebind[ParameterGrid[Self.D.Value]](param_distributions)), n_iter, random_state)
+
+    def __init__(
+        out self, estimator: Self.E, param_distributions: List[List[ParameterDomain[Self.D]]], adapter: Self.A,
+        *, scoring: String, var cv: Optional[Self.CV] = None,
+        n_iter: Int = 10, random_state: Optional[Int] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers: List[Self.A.Scorer] = [Self.A.Scorer(scoring)]
+        self = Self(
+            estimator, param_distributions, adapter, scoring=scorers^,
+            n_iter=n_iter, random_state=random_state,
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
+
+    def __init__(
+        out self, estimator: Self.E, param_distributions: List[List[ParameterDomain[Self.D]]], adapter: Self.A,
+        *, scoring: List[String], var cv: Optional[Self.CV] = None,
+        n_iter: Int = 10, random_state: Optional[Int] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers = _resolve_cv_scorers[Self.A](scoring)
+        self = Self(
+            estimator, param_distributions, adapter, scoring=scorers^, metric_names=scoring.copy(),
+            n_iter=n_iter, random_state=random_state,
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
+
+    def __init__(
+        out self, estimator: Self.E, param_distributions: ParameterGrid[Self.A.Value], adapter: Self.A,
+        *, scoring: String, var cv: Optional[Self.CV] = None,
+        n_iter: Int = 10, random_state: Optional[Int] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers: List[Self.A.Scorer] = [Self.A.Scorer(scoring)]
+        self = Self(
+            estimator, param_distributions, adapter, scoring=scorers^,
+            n_iter=n_iter, random_state=random_state,
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
+
+    def __init__(
+        out self, estimator: Self.E, param_distributions: ParameterGrid[Self.A.Value], adapter: Self.A,
+        *, scoring: List[String], var cv: Optional[Self.CV] = None,
+        n_iter: Int = 10, random_state: Optional[Int] = None,
+        refit: Self.R = Self.R(), return_train_score: Bool = False,
+        error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+    ) raises where conforms_to(Self.A.Scorer, _NamedScorer):
+        var scorers = _resolve_cv_scorers[Self.A](scoring)
+        self = Self(
+            estimator, param_distributions, adapter, scoring=scorers^, metric_names=scoring.copy(),
+            n_iter=n_iter, random_state=random_state,
+            cv=cv^, refit=refit, return_train_score=return_train_score, error_score=error_score,
+        )
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self._core.estimator.get_params(deep), self._space.copy(), self._core.options.copy())

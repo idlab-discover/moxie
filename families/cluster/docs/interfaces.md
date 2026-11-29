@@ -10,7 +10,8 @@ The reference is the local scikit-learn 1.10.dev0 checkout at
 contracts, not a claim of complete scikit-learn compatibility or an array ABI.
 Dense KMeans and AffinityPropagation are integrated into the family build.
 The [AffinityPropagation API](../algorithms/affinity/docs/api.md) documents
-its concrete native interface and limitations. The [KMeans API](../algorithms/kmeans/docs/api.md) documents initialization,
+its concrete native interface and limitations. Dense [HDBSCAN](../algorithms/hdbscan/docs/api.md)
+provides membership strengths, centers and DBSCAN* cuts. The [KMeans API](../algorithms/kmeans/docs/api.md) documents initialization,
 weighted Lloyd/Elkan fitting and native adaptations. Dense `MiniBatchKMeans` is also implemented; see its
 [API](../algorithms/minibatch/docs/api.md) for incremental state and RNG semantics.
 Dense `BisectingKMeans` is also implemented; see its

@@ -6,7 +6,7 @@ from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import FitScoreMetadataRequest, SampleWeightRequest, SampleWeightUpdate
 from moxie._naive_bayes_common import NaiveBayesMetadataRequestProvider, _NaiveBayesMetadata, _check_feature_names
 from moxie._naive_bayes_common import _scalar_weights
-from moxie.base import WeightedSupervisedEstimator
+from moxie.base import WeightedIncrementalClassifier, WeightedSupervisedEstimator
 from moxie.utils.validation import check_is_fitted
 from moxie._naive_bayes_common import NaiveBayesClassifier, _Matrix, _check_prior, _log
 from moxie._naive_bayes_dense import (
@@ -103,7 +103,8 @@ struct GaussianNBParams(Copyable, Movable):
 
 
 struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
-    Copyable, WeightedSupervisedEstimator, NaiveBayesClassifier, NaiveBayesMetadataRequestProvider
+    Copyable, WeightedSupervisedEstimator, WeightedIncrementalClassifier,
+    NaiveBayesClassifier, NaiveBayesMetadataRequestProvider,
 ):
     """Gaussian classifier; the compile-time domain selects the target type."""
     comptime Array = NDArray[Self.dtype]
@@ -115,6 +116,7 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
     comptime Classes = Self.Target
     comptime Probabilities = NDArray[Self.dtype]
     comptime SampleWeight = List[Float64]
+    comptime PartialFitWeight = Self.SampleWeight
 
     var priors: Optional[List[Float64]]
     var var_smoothing: Float64
@@ -541,6 +543,16 @@ struct GaussianNB[D: ClassDomain = IntListDomain, dtype: DType = DType.float64](
         classes: Optional[Self.Classes] = None,
     ) raises -> ref[self] Self:
         _ = self.partial_fit[input_dtype=Self.dtype](X, y, classes, sample_weight=Optional[List[Float64]](None))
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        classes: Optional[Self.Classes] = None,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self:
+        _ = self.partial_fit[input_dtype=Self.dtype](X, y, classes, sample_weight=sample_weight.copy())
         return self
 
     def predict(self, X: Self.Input) raises -> Self.Target:

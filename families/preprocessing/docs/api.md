@@ -109,8 +109,11 @@ same steps give by hand.
 * String OneHotEncoder can be used as a ColumnTransformer component with
   `sparse_output=False` and Float64 output. Select the typed categorical
   columns from a [native table](../../../docs/compose/named-columns.md).
-* `moxie.model_selection.cross_val_score` with a `Pipeline` estimator crashes
-  the Mojo 1.0 compiler during parameter inference. A plain estimator compiles.
+* A dense `Pipeline(StandardScaler(), Ridge())` supports `cross_val_score` and
+  `GridSearchCV` through a `DenseSupervisedAdapter[type_of(pipe)]`. The adapter
+  slices dense arrays and applies grid values through the typed pipeline
+  parameter record. Each fold fits its own scaler and regressor.
+  [Dense pipeline search example and regression](../../../tests/compose/pipeline/scaled_ridge_search.mojo)
 
 ## Not supported
 

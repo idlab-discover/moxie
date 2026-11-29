@@ -1,5 +1,6 @@
 """Compare native estimators with exact local sklearn algorithm sources."""
 from pathlib import Path
+import argparse
 import hashlib
 import importlib.util
 import json
@@ -16,6 +17,10 @@ REFERENCE = ROOT.parents[2] / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 OUT = ROOT / 'builds/parity'
 LOGISTIC_SEED = 2801
+IRIS_DATA = 'sklearn/datasets/data/iris.csv'
+RELEASE_HIGHLIGHT = 'examples/release_highlights/plot_release_highlights_0_24_0.py'
+RELEASE_HIGHLIGHT_SEED = 42
+LDA_PROBABILITY_TOLERANCE = 1e-10
 LOGISTIC_TOLERANCES = {
     'float64': {'probability': 2e-5, 'decision_or_log_probability': 1e-4},
     'float32': {'probability': 9e-4, 'decision_or_log_probability': 3e-3},
@@ -23,13 +28,21 @@ LOGISTIC_TOLERANCES = {
 CALIBRATED_SVC_SEED = 2802
 # LIBSVM kernel arithmetic and the calibration optimizer differ at low bits.
 CALIBRATED_SVC_TOLERANCE = 3e-5
+DIRECT_SVC_SEED = 2803
+DIRECT_SVC_TOLERANCE = 3e-5
+BERNOULLI_PROBABILITY_TOLERANCE = 2e-9
 
 
-def reference(name, relative):
+def pinned_source(relative):
     path = REFERENCE / relative
     expected = subprocess.check_output(['git', '-C', str(REFERENCE), 'show', REVISION + ':' + relative])
     if path.read_bytes() != expected:
         raise RuntimeError(f'reference source drift: {relative}')
+    return path
+
+
+def reference(name, relative):
+    path = pinned_source(relative)
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -68,6 +81,229 @@ def ints(values):
     return 'List[Int]([' + ', '.join(str(int(v)) for v in values) + '])'
 
 
+def check_fit_warnings(expected):
+    lines = [f'    assert_equal(len(model.fit_warnings), {len(expected)})']
+    for i, warning in enumerate(expected):
+        lines.extend([
+            f'    assert_equal(model.fit_warnings[{i}].category, {json.dumps(warning.category.__name__)})',
+            f'    assert_equal(model.fit_warnings[{i}].message, {json.dumps(str(warning.message))})',
+        ])
+    return lines
+
+
+def fully_labeled_warning_case(training, graph):
+    X = np.array([[0.], [1.], [.9], [.1]])
+    y = [0, 1, 1, 0]
+    base = graph.LabelPropagation(gamma=2.)
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter('always')
+        training.SelfTrainingClassifier(base, criterion='k_best', k_best=3).fit(X, y)
+
+    name = 'fully_labeled_k_best_warnings'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        '    var base = GraphClassifierAdapter(LabelPropagation(gamma=2.0))',
+        '    var model = SelfTrainingClassifier[type_of(base)](base^, criterion="k_best", k_best=3)',
+        f'    _ = model.fit(X, {ints(y)})',
+    ]
+    return name, '\n'.join(lines + check_fit_warnings(recorded))
+
+
+def callable_graph_self_training_cases(training, graph):
+    y = [7, 7, -1, -1, -1, -1, 3, 3]
+    truth = [7, 7, 7, 7, 3, 3, 3, 3]
+
+    def affinity(train, query):
+        return np.exp(-6.0 * (train - query.T) ** 2)
+
+    for dtype, tolerance in (('float64', 2e-9), ('float32', 3e-5)):
+        X = np.array([[0.], [.03], [.08], [.34], [.67], [.93], [1.], [1.08]], dtype=dtype)
+        Q = np.array([[.07], [.45], [.81]], dtype=dtype)
+        for estimator in ('LabelPropagation', 'LabelSpreading'):
+            base = getattr(graph, estimator)(kernel=affinity)
+            model = training.SelfTrainingClassifier(base, threshold=.8).fit(X, y)
+            assert np.any(model.labeled_iter_ > 0)
+            name = f'callable_self_training_{estimator}_{dtype}'
+            lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype) + array('Q', Q, dtype)
+            lines += [
+                f'    var graph = {estimator}[DType.{dtype}, CallableRBF[DType.{dtype}]]("callable", affinity=CallableRBF[DType.{dtype}](6.0))',
+                '    var base = GraphClassifierAdapter(graph^)',
+                '    var model = SelfTrainingClassifier(base^, threshold=.8)',
+                f'    comptime assert type_of(model) == SelfTrainingClassifier[type_of(base), DType.{dtype}]',
+                '    var cloned = model.__sklearn_clone__()',
+                '    assert_true(not cloned.__sklearn_is_fitted__())',
+                f'    _ = cloned.fit(X, {ints(y)})',
+                f'    assert_equal(cloned.classes_, {ints(model.classes_)})',
+                f'    assert_equal(cloned.labeled_iter_, {ints(model.labeled_iter_)})',
+                f'    assert_equal(cloned.n_iter_, {model.n_iter_})',
+                f'    assert_equal(cloned.termination_condition_, "{model.termination_condition_}")',
+                f'    assert_equal(cloned.predict(Q), {ints(model.predict(Q))})',
+                f'    assert_equal(cloned.score(X, {ints(truth)}), {literal(model.score(X, truth))})',
+                f'    var expected = {ints(model.transduction_)}',
+                '    for i in range(len(expected)):',
+                '        assert_equal(cloned.transduction_[i].or_else(-1), expected[i])',
+            ]
+            lines += check_array('cloned.predict_proba(Q)', model.predict_proba(Q), tolerance)
+            yield name, '\n'.join(lines)
+
+
+def bernoulli_self_training_case(training, nb):
+    name = 'numeric_adapter_bernoulli_class_reader'
+    X = np.array([
+        [0., 0., 1.], [1., 1., 0.], [0., 0., 1.], [1., 1., 0.],
+        [0., 0., 1.], [1., 1., 0.], [0., 1., 0.], [1., 0., 1.],
+    ])
+    y = [7, -4, 7, -4, -1, -1, -1, -1]
+    truth = [7, -4, 7, -4, 7, -4, -4, 7]
+    model = training.SelfTrainingClassifier(nb.BernoulliNB(alpha=.75), threshold=.85)
+    model.fit(X, y)
+    assert model.labeled_iter_.tolist() == [0, 0, 0, 0, 1, 1, -1, -1]
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        '    def read_classes(model: BernoulliNB[]) -> List[Int]:',
+        '        return model.classes_.copy()',
+        '    var base = NumericClassifierAdapter(BernoulliNB(alpha=.75), read_classes)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = base.classes()',
+        '    var model = SelfTrainingClassifier[type_of(base)](base^, threshold=.85)',
+        f'    _ = model.fit(X, {ints(y)})',
+        '    assert_true(not model.estimator.value().estimator.__sklearn_is_fitted__())',
+        f'    assert_equal(model.classes_, {ints(model.classes_)})',
+        f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
+        f'    assert_equal(model.n_iter_, {model.n_iter_})',
+        f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
+        f'    assert_equal(model.predict(X), {ints(model.predict(X))})',
+        f'    assert_equal(model.score(X, {ints(truth)}), {literal(model.score(X, truth))})',
+    ]
+    for i, label in enumerate(model.transduction_):
+        if label == -1:
+            lines.append(f'    assert_true(not model.transduction_[{i}])')
+        else:
+            lines.append(f'    assert_equal(model.transduction_[{i}].value(), {label})')
+    lines += check_array('model.predict_proba(X)', model.predict_proba(X),
+                         BERNOULLI_PROBABILITY_TOLERANCE)
+    lines += check_array('model.predict_log_proba(X)', model.predict_log_proba(X),
+                         BERNOULLI_PROBABILITY_TOLERANCE)
+    refit_y = [14 if label == 7 else label for label in y]
+    model.fit(X, refit_y)
+    lines += [
+        '    var cloned = model.__sklearn_clone__()',
+        '    assert_true(not cloned.__sklearn_is_fitted__())',
+        f'    _ = cloned.fit(X, {ints(refit_y)})',
+        f'    _ = model.fit(X, {ints(refit_y)})',
+        f'    assert_equal(model.classes_, {ints(model.classes_)})',
+        '    assert_equal(cloned.classes_, model.classes_)',
+        f'    assert_equal(cloned.predict(X), {ints(model.predict(X))})',
+        '    assert_equal(model.predict(X), cloned.predict(X))',
+    ]
+    return name, '\n'.join(lines)
+
+
+def string_classifier_adapter_case(training, lda):
+    name = 'classifier_adapter_string_lda'
+    X = np.array([[0.], [.2], [2.], [2.2], [.1], [2.1], [1.1]])
+    y = np.array(['z', 'z', '-1', '-1', -1, -1, -1], dtype=object)
+    truth = ['z', 'z', '-1', '-1', 'z', '-1', '-1']
+    model = training.SelfTrainingClassifier(lda(), threshold=.9).fit(X, y)
+    assert model.labeled_iter_.tolist() == [0, 0, 0, 0, 1, 1, -1]
+
+    def strings(values):
+        return 'List[String]([' + ', '.join(json.dumps(v) for v in values) + '])'
+
+    def tagged(values):
+        return '[' + ', '.join(
+            'None' if value == -1 else f'String({json.dumps(value)})'
+            for value in values
+        ) + ']'
+
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        '    comptime Estimator = LinearDiscriminantAnalysis[DType.float64, String]',
+        '    def read_classes(estimator: Estimator) -> List[String]:',
+        '        return estimator.classes_.copy()',
+        '    var base = ClassifierAdapter(Estimator(), read_classes)',
+        '    with assert_raises(contains="NotFittedError"):',
+        '        _ = base.classes()',
+        '    var model = SelfTrainingClassifier(base^, threshold=.9)',
+        f'    var y: List[Optional[String]] = {tagged(y)}',
+        '    _ = model.fit(X, y)',
+        '    assert_true(not model.estimator.value().estimator.__sklearn_is_fitted__())',
+        f'    assert_equal(model.classes_, {strings(model.classes_)})',
+        f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
+        f'    assert_equal(model.n_iter_, {model.n_iter_})',
+        f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
+        f'    assert_equal(model.predict(X), {strings(model.predict(X))})',
+        f'    assert_equal(model.score(X, {strings(truth)}), {literal(model.score(X, truth))})',
+    ]
+    for i, label in enumerate(model.transduction_):
+        if label == -1:
+            lines.append(f'    assert_true(not model.transduction_[{i}])')
+        else:
+            lines.append(f'    assert_equal(model.transduction_[{i}].value(), {json.dumps(label)})')
+    lines += check_array('model.predict_proba(X)', model.predict_proba(X),
+                         LDA_PROBABILITY_TOLERANCE)
+    lines += [
+        '    var cloned = model.__sklearn_clone__()',
+        '    assert_true(not cloned.__sklearn_is_fitted__())',
+        '    var table = ColumnTable(X, ["distance"])',
+        '    _ = cloned.fit(table, y)',
+        '    assert_equal(cloned.feature_names_in_.value(), List[String](["distance"]))',
+        '    assert_equal(cloned.classes_, model.classes_)',
+        '    assert_equal(cloned.predict(table), model.predict(X))',
+        f'    var truth: List[Optional[String]] = {tagged(truth)}',
+        f'    assert_equal(cloned.score(table, truth), {literal(model.score(X, truth))})',
+        f'    assert_equal(cloned.score(table, {strings(truth)}), {literal(model.score(X, truth))})',
+    ]
+    return name, '\n'.join(lines)
+
+
+def k_best_boundary_case(training, graph):
+    # One row ranks above the cutoff, four identical rows straddle it, and
+    # one row ranks below it. Labeled rows are interleaved with candidates.
+    X = np.array([[.25], [0.], [.25], [.25], [1.], [.25], [0.], [.5]])
+    y = np.array([-1, 0, -1, -1, 1, -1, -1, -1])
+    base = graph.LabelPropagation(gamma=2.)
+    labeled = y != -1
+    candidates = np.flatnonzero(~labeled)
+    probabilities = base.fit(X[labeled], y[labeled]).predict_proba(X[candidates])
+    confidence = probabilities.max(axis=1)
+    assert confidence[4] > confidence[0] == confidence[1] == confidence[2] == confidence[3] > confidence[5]
+
+    k_best = 3
+    oracle = training.SelfTrainingClassifier(
+        base, criterion='k_best', k_best=k_best, max_iter=1
+    ).fit(X, y)
+    selected = set(np.flatnonzero(oracle.labeled_iter_ == 1))
+    assert len(selected) == k_best and 6 in selected and 7 not in selected
+
+    # The oracle fixes the confidence boundary and count. Native selection
+    # additionally promises the first original row among equal confidences.
+    native_selected = np.argsort(-confidence, kind='stable')[:k_best]
+    expected_iterations = np.where(labeled, 0, -1)
+    expected_iterations[candidates[native_selected]] = 1
+    expected_labels = y.copy()
+    expected_labels[candidates[native_selected]] = base.classes_[
+        probabilities[native_selected].argmax(axis=1)
+    ]
+    name = 'k_best_boundary_input_order'
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        '    var base = GraphClassifierAdapter(LabelPropagation(gamma=2.0))',
+        f'    var model = SelfTrainingClassifier[type_of(base)](base^, criterion="k_best", k_best={k_best}, max_iter=1)',
+        f'    _ = model.fit(X, {ints(y)})',
+        f'    assert_equal(model.n_iter_, {oracle.n_iter_})',
+        f'    assert_equal(model.termination_condition_, "{oracle.termination_condition_}")',
+        f'    assert_equal(model.classes_, {ints(oracle.classes_)})',
+        f'    assert_equal(model.labeled_iter_, {ints(expected_iterations)})',
+    ]
+    for i, label in enumerate(expected_labels):
+        if label == -1:
+            lines.append(f'    assert_true(not model.transduction_[{i}])')
+        else:
+            lines.append(f'    assert_equal(model.transduction_[{i}].value(), {label})')
+    return name, '\n'.join(lines)
+
+
 def logistic_cases(training, logistic):
     rng = np.random.default_rng(LOGISTIC_SEED)
     for dtype, tolerances in LOGISTIC_TOLERANCES.items():
@@ -85,8 +321,8 @@ def logistic_cases(training, logistic):
             name = f'logistic_{dtype}_{n_classes}'
             lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype) + array('Q', query, dtype)
             lines += [
-                f'    var base = LogisticRegressionAdapter(LogisticRegression[DType.{dtype}](C=1.7, tol=1e-9, max_iter=500))',
-                f'    var model = SelfTrainingClassifier[type_of(base), DType.{dtype}](base.copy(), threshold=.8)',
+                f'    var base = NumericClassifierAdapter(LogisticRegression[DType.{dtype}](C=1.7, tol=1e-9, max_iter=500))',
+                '    var model = SelfTrainingClassifier[type_of(base)](base.copy(), threshold=.8)',
                 '    with assert_raises():',
                 '        _ = base.classes()',
                 '    with assert_raises():',
@@ -136,6 +372,209 @@ def logistic_cases(training, logistic):
             yield name, '\n'.join(lines)
 
 
+def named_input_cases(training, logistic, pandas):
+    names = ['length', 'width']
+    y = [7, 7, 3, 3, -1, -1]
+    truth = [7, 7, 3, 3, 7, 3]
+    for dtype, tolerances in LOGISTIC_TOLERANCES.items():
+        X = np.array([[-3, 0], [-2, 1], [3, 0], [2, -1], [-2, .5], [2, -.5]], dtype=dtype)
+        table = pandas.DataFrame(X, columns=names)
+        oracle = training.SelfTrainingClassifier(logistic(tol=1e-9), threshold=.75)
+        oracle.fit(table, y)
+        assert oracle.feature_names_in_.tolist() == names
+        assert not hasattr(oracle.estimator_, 'feature_names_in_')
+        for invalid in (table[names[::-1]], table.rename(columns={'width': 'depth'})):
+            for method in ('predict', 'predict_proba', 'predict_log_proba', 'decision_function', 'score'):
+                args = (invalid, truth) if method == 'score' else (invalid,)
+                try:
+                    getattr(oracle, method)(*args)
+                except ValueError as error:
+                    assert 'feature names' in str(error)
+                else:
+                    raise AssertionError(f'Sklearn {method} accepted invalid feature names')
+
+        name = f'named_self_training_{dtype}'
+        lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
+        lines += [
+            '    var names = List[String](["length", "width"])',
+            '    var table = ColumnTable(X, names)',
+            f'    var base = NumericClassifierAdapter(LogisticRegression[DType.{dtype}](tol=1e-9))',
+            '    var model = SelfTrainingClassifier(base^)',
+            '    with assert_raises(contains="NotFittedError"):',
+            '        _ = model.predict(table)',
+            f'    _ = model.fit(table, {ints(y)})',
+            '    assert_equal(model.feature_names_in_.value(), names)',
+            f'    assert_equal(model.n_features_in_, {oracle.n_features_in_})',
+            f'    assert_equal(model.classes_, {ints(oracle.classes_)})',
+            f'    assert_equal(model.labeled_iter_, {ints(oracle.labeled_iter_)})',
+            f'    assert_equal(model.n_iter_, {oracle.n_iter_})',
+            f'    assert_equal(model.termination_condition_, "{oracle.termination_condition_}")',
+            f'    var transduction = {ints(oracle.transduction_)}',
+            '    for i in range(len(transduction)):',
+            '        assert_equal(model.transduction_[i].value(), transduction[i])',
+            f'    assert_equal(model.predict(table), {ints(oracle.predict(table))})',
+            f'    assert_equal(model.score(table, {ints(truth)}), {literal(oracle.score(table, truth))})',
+        ]
+        lines += check_array('model.predict_proba(table)', oracle.predict_proba(table),
+                             tolerances['probability'])
+        lines += check_array('model.predict_log_proba(table)', oracle.predict_log_proba(table),
+                             tolerances['decision_or_log_probability'])
+        lines += check_array('model.decision_function(table).reshape(Shape(6, 1))',
+                             oracle.decision_function(table).reshape(6, 1),
+                             tolerances['decision_or_log_probability'])
+        lines += [
+            '    var reordered = ColumnTable(X, ["width", "length"])',
+            '    var renamed = ColumnTable(X, ["length", "depth"])',
+            '    var tagged: List[Optional[Int]] = [7, 7, 3, 3, None, None]',
+            '    var cloned = model.__sklearn_clone__()',
+            '    assert_true(not cloned.feature_names_in_)',
+            '    assert_equal(model.predict(X), model.predict(table))',
+            f'    for invalid in List[ColumnTable[DType.{dtype}]]([reordered^, renamed.copy()]):',
+        ]
+        for method in ('predict', 'predict_proba', 'predict_log_proba', 'decision_function', 'score'):
+            args = f'invalid, {ints(truth)}' if method == 'score' else 'invalid'
+            lines += ['        with assert_raises(contains="feature names"):',
+                      f'            _ = model.{method}({args})']
+        lines += [
+            '    var mixed = table.copy()',
+            '    mixed.add_strings("text", ["a", "a", "b", "b", "a", "b"])',
+            '    with assert_raises(contains="requires numeric storage"):',
+            '        _ = model.fit(mixed, tagged)',
+            '    assert_equal(model.feature_names_in_.value(), names)',
+            '    assert_equal(model.predict(table), model.predict(X))',
+            '    _ = model.fit(renamed, tagged)',
+            '    assert_equal(model.feature_names_in_.value(), List[String](["length", "depth"]))',
+            f'    _ = model.fit(X, {ints(y)})',
+            '    assert_true(not model.feature_names_in_)',
+            '    assert_equal(model.predict(table), model.predict(X))',
+            '    var first = zeros[DType.int64](Shape(6))',
+            f'    var second = zeros[DType.{dtype}](Shape(6, 1))',
+            '    for row in range(6):',
+            '        first.unsafe_set(row, X.unsafe_get(2 * row).cast[DType.int64]())',
+            '        second.unsafe_set(row, X.unsafe_get(2 * row + 1))',
+            '    var mixed_numeric = ColumnTable(second, ["width"])',
+            '    mixed_numeric.add_numeric("length", first, position=0)',
+            '    _ = model.fit(mixed_numeric, tagged)',
+            '    assert_equal(model.feature_names_in_.value(), names)',
+            '    assert_equal(model.predict(mixed_numeric), model.predict(table))',
+        ]
+        mixed_table = table.astype({'length': 'int64'})
+        oracle.fit(mixed_table, y)
+        lines += check_array('model.predict_proba(mixed_numeric)', oracle.predict_proba(mixed_table),
+                             tolerances['probability'])
+        oracle.fit(X, y)
+        assert not hasattr(oracle, 'feature_names_in_')
+        yield name, '\n'.join(lines)
+
+
+def named_graph_cases(graph, pandas):
+    names = ['length', 'width']
+    y = [7, 7, 3, 3, -1, -1]
+    truth = [7, 7, 3, 3, 7, 7]
+    weights = [1., 2., 3., 4., 5., 6.]
+    for dtype, tolerance in (('float32', '3e-5'), ('float64', '2e-9')):
+        X = np.array([[-3, 0], [-2, 1], [3, 0], [2, -1], [-2, .5], [2, -.5]], dtype=dtype)
+        table = pandas.DataFrame(X, columns=names).astype({'length': 'int64'})
+        for estimator in ('LabelPropagation', 'LabelSpreading'):
+            oracle = getattr(graph, estimator)(gamma=.7).fit(table, y)
+            assert oracle.feature_names_in_.tolist() == names
+            reordered = table[names[::-1]]
+            renamed = table.rename(columns={'width': 'depth'})
+            for invalid in (reordered, renamed):
+                for method, args in (('predict', ()), ('predict_proba', ()), ('score', (truth,))):
+                    with np.testing.assert_raises_regex(ValueError, 'feature names'):
+                        getattr(oracle, method)(invalid, *args)
+
+            name = f'named_{estimator.lower()}_{dtype}'
+            lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X, dtype)
+            lines += array('second', X[:, 1:], dtype)
+            lines += [
+                '    var names = List[String](["length", "width"])',
+                '    var first = zeros[DType.int64](Shape(6))',
+                '    for row in range(6):',
+                '        first.unsafe_set(row, X.unsafe_get(2 * row).cast[DType.int64]())',
+                '    var table = ColumnTable(second, ["width"])',
+                '    table.add_numeric("length", first, position=0)',
+                f'    var model = {estimator}[DType.{dtype}](gamma=.7)',
+                '    with assert_raises(contains="NotFittedError"):',
+                '        _ = model.predict(table)',
+                f'    _ = model.fit(table, {ints(y)})',
+                '    assert_equal(model.feature_names_in_.value(), names)',
+                f'    assert_equal(model.n_features_in_, {oracle.n_features_in_})',
+                f'    assert_equal(model.n_iter_, {oracle.n_iter_})',
+                f'    assert_equal(model.classes_, {ints(oracle.classes_)})',
+                f'    assert_equal(model.transduction_, {ints(oracle.transduction_)})',
+                f'    assert_equal(model.predict(table), {ints(oracle.predict(table))})',
+                f'    var weights = List[Float64]({weights})',
+                f'    assert_equal(model.score(table, {ints(truth)}, weights^), '
+                f'{literal(oracle.score(table, truth, sample_weight=weights))})',
+            ]
+            lines += check_array('model.label_distributions_', oracle.label_distributions_, tolerance)
+            lines += check_array('model.predict_proba(table)', oracle.predict_proba(table), tolerance)
+            lines += [
+                '    var cloned = model.__sklearn_clone__()',
+                '    assert_true(not cloned.feature_names_in_)',
+                '    assert_true(not cloned.__sklearn_is_fitted__())',
+                '    assert_equal(model.predict(X), model.predict(table))',
+                '    var reordered = ColumnTable(X, ["width", "length"])',
+                '    var renamed = ColumnTable(X, ["length", "depth"])',
+                f'    for invalid in List[ColumnTable[DType.{dtype}]]([reordered^, renamed.copy()]):',
+                '        with assert_raises(contains="feature names"):',
+                '            _ = model.predict(invalid)',
+                '        with assert_raises(contains="feature names"):',
+                '            _ = model.predict_proba(invalid)',
+                '        with assert_raises(contains="feature names"):',
+                f'            _ = model.score(invalid, {ints(truth)})',
+                '    var tagged: List[Optional[Int]] = [7, 7, 3, 3, None, None]',
+                '    var mixed = table.copy()',
+                '    mixed.add_strings("text", ["a", "a", "b", "b", "a", "b"])',
+                '    with assert_raises(contains="requires numeric storage"):',
+                '        _ = model.fit(mixed, tagged)',
+                '    assert_equal(model.feature_names_in_.value(), names)',
+                '    assert_equal(model.predict(table), model.predict(X))',
+                '    _ = model.fit(renamed, tagged)',
+                '    assert_equal(model.feature_names_in_.value(), List[String](["length", "depth"]))',
+                f'    _ = model.fit(X, {ints(y)})',
+                '    assert_true(not model.feature_names_in_)',
+                '    assert_equal(model.predict(table), model.predict(X))',
+            ]
+            oracle.fit(renamed, y)
+            assert oracle.feature_names_in_.tolist() == ['length', 'depth']
+            oracle.fit(X, y)
+            assert not hasattr(oracle, 'feature_names_in_')
+            yield name, '\n'.join(lines)
+
+
+def iris_self_training_case(training, estimator, adapter, name, probability_tolerance=None):
+    iris = np.loadtxt(pinned_source(IRIS_DATA), delimiter=',', skiprows=1)
+    X = iris[:, :-1]
+    truth = iris[:, -1].astype(int)
+    targets = truth.copy()
+    targets[np.random.RandomState(RELEASE_HIGHLIGHT_SEED).rand(len(truth)) < .3] = -1
+    model = training.SelfTrainingClassifier(estimator).fit(X, targets)
+    lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X)
+    lines += [
+        f'    var base = {adapter}',
+        '    var model = SelfTrainingClassifier[type_of(base)](base^)',
+        f'    _ = model.fit(X, {ints(targets)})',
+        f'    assert_equal(model.classes_, {ints(model.classes_)})',
+        f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
+        f'    assert_equal(model.n_iter_, {model.n_iter_})',
+        f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
+        f'    assert_equal(model.predict(X), {ints(model.predict(X))})',
+        f'    var expected = {ints(model.transduction_)}',
+        '    for i in range(len(expected)):',
+        '        if expected[i] == -1:',
+        '            assert_true(not model.transduction_[i])',
+        '        else:',
+        '            assert_equal(model.transduction_[i].value(), expected[i])',
+    ]
+    if probability_tolerance is not None:
+        lines += check_array('model.predict_proba(X)', model.predict_proba(X), probability_tolerance)
+        lines += [f'    assert_equal(model.score(X, {ints(truth)}), {literal(model.score(X, truth))})']
+    return name, '\n'.join(lines)
+
+
 def svc_reference():
     from sklearn.svm import SVC
 
@@ -170,8 +609,8 @@ def calibrated_svc_cases(training, calibration, svc):
         name = f'calibrated_svc_{n_classes}'
         lines = [f'@no_inline\ndef {name}() raises:'] + array('X', X) + array('Q', query)
         lines += [
-            '    var svc = SVC[Int](gamma=.5, random_state=42, tol=1e-7)',
-            '    var calibrated = CalibratedClassifierCV(ClassifierCalibrationAdapter(svc^, svc_classes, "SVC"), cv=5)',
+            '    var svc = SVC(gamma=.5, random_state=42, tol=1e-7)',
+            '    var calibrated = CalibratedClassifierCV(adapt_classifier(svc^), cv=5)',
             '    var base = CalibratedClassifierAdapter(calibrated^)',
             '    var model = SelfTrainingClassifier[type_of(base)](base.copy(), threshold=.60)',
             '    with assert_raises():',
@@ -217,7 +656,77 @@ def calibrated_svc_cases(training, calibration, svc):
         yield name, '\n'.join(lines)
 
 
-def main():
+def direct_svc_cases(training, svc):
+    rng = np.random.default_rng(DIRECT_SVC_SEED)
+    for n_classes in (2, 3):
+        centers = [[-3., -1.], [3., -1.], [0., 4.]][:n_classes]
+        features = np.concatenate([rng.normal(center, .7, (12, 2)) for center in centers])
+        truth = np.repeat([35, -7, 12][:n_classes], 12)
+        y = truth.copy()
+        y.reshape(n_classes, 12)[:, 8:] = -1
+        for dtype in ('float64', 'float32'):
+            X = features.astype(dtype)
+            query = (features[1::3] + .25).astype(dtype)
+            name = f'direct_svc_{n_classes}_{dtype}'
+            lines = [f'@no_inline\ndef {name}() raises:']
+            lines += array('X', X, dtype) + array('Q', query, dtype)
+            lines += [
+                '    var svc = SVC[Int](gamma=.5, probability=True, random_state=42, tol=1e-8)',
+                f'    var base = SVCAdapter[Int, DType.{dtype}](svc^)',
+                '    var model = SelfTrainingClassifier(base.copy())',
+                '    with assert_raises():',
+                '        _ = base.classes()',
+                '    with assert_raises():',
+                '        _ = model.predict_proba(Q)',
+            ]
+            model = training.SelfTrainingClassifier(
+                svc(gamma=.5, probability=True, random_state=42, tol=1e-8))
+            for threshold, offset in ((.65, 0), (.98, 100)):
+                targets = np.where(y == -1, -1, y + offset)
+                model.set_params(threshold=threshold).fit(X, targets)
+                assert (model.labeled_iter_ > 0).any() == (offset == 0)
+                lines += [
+                    f'    _ = model.set_params(threshold={threshold}).fit(X, {ints(targets)})',
+                    f'    assert_equal(model.classes_, {ints(model.classes_)})',
+                    f'    assert_equal(model.labeled_iter_, {ints(model.labeled_iter_)})',
+                    f'    assert_equal(model.n_iter_, {model.n_iter_})',
+                    f'    assert_equal(model.termination_condition_, "{model.termination_condition_}")',
+                    f'    assert_equal(model.predict(Q), {ints(model.predict(query))})',
+                    f'    assert_equal(model.score(X, {ints(truth + offset)}), {literal(model.score(X, truth + offset))})',
+                ]
+                for i, label in enumerate(model.transduction_):
+                    lines.append(f'    assert_equal(model.transduction_[{i}].value(), {label})'
+                                 if label != -1 else f'    assert_true(not model.transduction_[{i}])')
+                lines += check_array('model.predict_proba(Q)', model.predict_proba(query), DIRECT_SVC_TOLERANCE)
+                lines += check_array('model.predict_log_proba(Q)', model.predict_log_proba(query), DIRECT_SVC_TOLERANCE)
+                decision = model.decision_function(query)
+                lines.append(f'    assert_equal(model.decision_function(Q).ndim, {decision.ndim})')
+                decision = decision.reshape(len(query), -1)
+                lines += check_array(
+                    f'model.decision_function(Q).reshape(Shape({len(query)}, {decision.shape[1]}))',
+                    decision, DIRECT_SVC_TOLERANCE)
+            lines += [
+                '    var cloned = model.__sklearn_clone__()',
+                '    assert_true(not cloned.__sklearn_is_fitted__())',
+                '    assert_true(not base.estimator.__sklearn_is_fitted__())',
+                '    assert_true(not cloned.estimator.value().estimator.__sklearn_is_fitted__())',
+                '    assert_true(cloned.estimator.value().estimator.probability.enabled())',
+                '    assert_equal(cloned.estimator.value().estimator.random_state, 42)',
+                '    assert_equal(cloned.threshold, .98)',
+            ]
+            yield name, '\n'.join(lines)
+
+
+def run_batch(name, preamble, cases, fixtures):
+    entry = 'def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases)
+    path = OUT / f'oracle_cases_{name}.mojo'
+    path.write_text('\n\n'.join([preamble, *fixtures, entry]) + '\n')
+    binary = f'parity_estimators_{name}'
+    compile_file(ROOT, path, binary)
+    return run(ROOT / 'builds' / binary, check=False)
+
+
+def main(named_inputs=False):
     assert subprocess.check_output(['git', '-C', str(REFERENCE), 'rev-parse', 'HEAD'], text=True).strip() == REVISION
     OUT.mkdir(parents=True, exist_ok=True)
     graph = reference('reference_graph', 'sklearn/semi_supervised/_label_propagation.py')
@@ -229,24 +738,26 @@ def main():
     logistic = logistic_oracle['oracle']()
     calibration = reference('reference_calibration', 'sklearn/calibration.py')
     svc, svc_hashes = svc_reference()
+    lda_oracle = runpy.run_path(str(ROOT.parents[1] / 'tests/discriminant_analysis/oracle.py'))['load']()
+    lda = lda_oracle['da'].LinearDiscriminantAnalysis
+    # The pinned 0.24 release highlight uses default LogisticRegression on Iris.
+    pinned_source(RELEASE_HIGHLIGHT)
     rng = np.random.RandomState(731)
-    source = ['''from std.testing import assert_equal, assert_true, assert_raises
+    preamble = '''from std.testing import assert_equal, assert_true, assert_raises
 from std.math import abs, isnan
 from numojo import NDArray, Shape, zeros
-from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter
-from moxie.calibration import CalibratedClassifierCV, ClassifierCalibrationAdapter
+from moxie.semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier, GraphClassifierAdapter, GaussianNBAdapter, LogisticRegressionAdapter, CalibratedClassifierAdapter, SVCAdapter, ClassifierAdapter, NumericClassifierAdapter
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.compose import ColumnTable
+from moxie.calibration import CalibratedClassifierCV, adapt_classifier
 from moxie.svm import SVC
 from moxie.linear_model import LogisticRegression
 from moxie.semi_supervised._contracts import DenseAffinity, ZeroMassPolicy
+from moxie.semi_supervised._affinity import RBFAffinity
 from moxie.semi_supervised._probability import RowNormalizer
 from moxie._nb_gaussian import GaussianNB
+from moxie.naive_bayes import BernoulliNB
 from moxie._naive_bayes_dense import IntListDomain
-
-def svc_classes(model: SVC[Int]) raises -> NDArray[DType.float64]:
-    var classes = NDArray[DType.float64](Shape(len(model.classes_)))
-    for i in range(len(model.classes_)):
-        classes.unsafe_set(i, Float64(model.classes_[i]))
-    return classes^
 
 @no_inline
 def check_matrix(actual: NDArray[DType.float64], expected: List[Float64], rows: Int, columns: Int, tolerance: Float64) raises:
@@ -278,8 +789,17 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
     var matrix: NDArray[DType.float64]
     def affinity(self, train: Self.Input, query: Self.Input) raises -> NDArray[DType.float64]:
         return self.matrix.copy()
-''']
+
+@fieldwise_init
+struct CallableRBF[dtype: DType](DenseAffinity, Copyable, Movable):
+    comptime Input = NDArray[Self.dtype]
+    var gamma: Float64
+    def affinity(self, train: Self.Input, query: Self.Input) raises -> NDArray[DType.float64]:
+        return RBFAffinity[Self.dtype](self.gamma).affinity(train, query)
+'''
+    source = []
     cases = []
+    batches = {}
     fixtures = [
         (np.array([[0.], [1.], [.9], [.1]]), np.array([9, 2, -1, -1])),
         (np.array([[0., 0.]]), np.array([4])),
@@ -295,11 +815,14 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
             for fixture, (X, y) in enumerate(fixtures):
                 for gamma, limit, tol in [(0., 30, 1e-3), (0.7, 1000, 1e-8), (20., 1, 0.)]:
                     X = X.astype(dtype)
-                    estimator = getattr(graph, name)(gamma=gamma, max_iter=limit, tol=tol).fit(X, y)
+                    with warnings.catch_warnings(record=True) as recorded:
+                        warnings.simplefilter('always')
+                        estimator = getattr(graph, name)(gamma=gamma, max_iter=limit, tol=tol).fit(X, y)
                     Q = (X[:min(3, len(X))] + .07).astype(dtype)
                     identifier = f'case_{len(cases)}'
                     lines = [f'@no_inline\ndef {identifier}() raises:'] + array('X', X, dtype) + array('Q', Q, dtype)
                     lines += [f'    var model = {name}[DType.{dtype}](gamma={gamma}, max_iter={limit}, tol={tol})', f'    model.fit(X, {ints(y)})', f'    assert_equal(model.classes_, {ints(estimator.classes_)})', f'    assert_equal(model.n_iter_, {estimator.n_iter_})']
+                    lines += check_fit_warnings(recorded)
                     tolerance = '3e-5' if dtype == 'float32' else '2e-9'
                     lines += check_array('model.label_distributions_', estimator.label_distributions_, tolerance)
                     lines += check_labels('model.transduction_', estimator.transduction_, estimator.label_distributions_, estimator.classes_, '3e-7' if dtype == 'float32' else '1e-14')
@@ -339,16 +862,20 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
             lines += check_labels('model.transduction_', estimator.transduction_, estimator.label_distributions_, estimator.classes_, '1e-14')
             lines += ['    var probabilities = model.predict_proba(X)'] + check_array('probabilities', estimator.predict_proba(X), '2e-9')
             source.append('\n'.join(lines)); cases.append(identifier)
+    batches['graph'] = len(cases)
     for dtype in ('float64', 'float32'):
         X = np.concatenate([rng.normal(-1, .8, (12, 2)), rng.normal(1, .8, (12, 2))]).astype(dtype)
         y = np.array([0]*4+[-1]*8+[1]*4+[-1]*8)
         for criterion, threshold, k_best, limit in [('threshold', .75, 10, 10), ('threshold', .99999, 10, 10), ('threshold', .75, 10, 0), ('threshold', .75, 10, 1), ('k_best', .75, 3, None), ('k_best', .75, 100, 2)]:
             smoothing = 0.05 if dtype == 'float32' and criterion == 'k_best' else 1e-9
-            estimator = training.SelfTrainingClassifier(nb.GaussianNB(var_smoothing=smoothing), criterion=criterion, threshold=threshold, k_best=k_best, max_iter=limit).fit(X, y)
+            with warnings.catch_warnings(record=True) as recorded:
+                warnings.simplefilter('always')
+                estimator = training.SelfTrainingClassifier(nb.GaussianNB(var_smoothing=smoothing), criterion=criterion, threshold=threshold, k_best=k_best, max_iter=limit).fit(X, y)
             identifier = f'case_{len(cases)}'
             lines = [f'@no_inline\ndef {identifier}() raises:'] + array('X', X, dtype)
             native_limit = 'None' if limit is None else str(limit)
             lines += [f'    var base = GaussianNBAdapter[DType.{dtype}](GaussianNB[IntListDomain, DType.{dtype}](var_smoothing={smoothing}))', f'    var model = SelfTrainingClassifier[type_of(base), DType.{dtype}](base.copy(), criterion="{criterion}", threshold={threshold}, k_best={k_best}, max_iter={native_limit})', f'    model.fit(X, {ints(y)})', f'    assert_equal(model.n_iter_, {estimator.n_iter_})', f'    assert_equal(model.termination_condition_, "{estimator.termination_condition_}")', f'    assert_equal(model.labeled_iter_, {ints(estimator.labeled_iter_)})', f'    assert_equal(model.classes_, {ints(estimator.classes_)})']
+            lines += check_fit_warnings(recorded)
             for i,label in enumerate(estimator.transduction_):
                 lines.append(f'    assert_equal(model.transduction_[{i}].value(), {label})' if label != -1 else f'    assert_true(not model.transduction_[{i}])')
             lines += ['    var probabilities = model.predict_proba(X)'] + check_array('probabilities', estimator.predict_proba(X), '5e-5' if dtype == 'float32' else '2e-9')
@@ -357,15 +884,52 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
             truth = np.where(np.arange(len(y)) < 12, 0, 1)
             lines.append(f'    assert_equal(model.score(X, {ints(truth)}), {literal(estimator.score(X, truth))})')
             source.append('\n'.join(lines));cases.append(identifier)
-    for name, code in [*logistic_cases(training, logistic), *calibrated_svc_cases(training, calibration, svc)]:
+    for name, code in [
+        fully_labeled_warning_case(training, graph),
+        *callable_graph_self_training_cases(training, graph),
+        bernoulli_self_training_case(training, nb),
+        k_best_boundary_case(training, graph),
+        *logistic_cases(training, logistic),
+        iris_self_training_case(
+            training, logistic(), 'LogisticRegressionAdapter(LogisticRegression())',
+            'release_highlight_iris_logistic',
+        ),
+        iris_self_training_case(
+            training, lda(), 'NumericClassifierAdapter(LinearDiscriminantAnalysis())',
+            'numeric_adapter_iris_lda', LDA_PROBABILITY_TOLERANCE,
+        ),
+        string_classifier_adapter_case(training, lda),
+    ]:
         source.append(code)
         cases.append(name)
-    source.append('def main() raises:\n' + '\n'.join(f'    {case}()\n    print("PASS {case}")' for case in cases))
-    path = OUT/'oracle_cases.mojo';path.write_text('\n\n'.join(source)+'\n')
+    batches['self_training'] = len(cases)
+    for name, code in (*calibrated_svc_cases(training, calibration, svc), *direct_svc_cases(training, svc)):
+        source.append(code)
+        cases.append(name)
+    batches['svc'] = len(cases)
+    if named_inputs:
+        import pandas
+        validation_path = 'sklearn/utils/validation.py'
+        validation = reference('reference_validation', validation_path)
+        training.validate_data = validation.validate_data
+        graph.validate_data = validation.validate_data
+        for name, code in (*named_input_cases(training, logistic, pandas), *named_graph_cases(graph, pandas)):
+            source.append(code)
+            cases.append(name)
+        batches['named'] = len(cases)
     assemble(ROOT)
-    compile_file(ROOT, path, 'parity_estimators')
-    result = run(ROOT/'builds/parity_estimators', check=False)
-    (OUT/'native.log').write_text(result.stdout + result.stderr)
+    # Separate estimator groups keep specialization within the compiler memory cap.
+    batch_counts = {}
+    start = 0
+    with (OUT / 'native.log').open('w') as log:
+        for name, stop in batches.items():
+            result = run_batch(name, preamble, cases[start:stop], source[start:stop])
+            log.write(result.stdout + result.stderr)
+            if result.returncode:
+                print(result.stdout[-3000:], result.stderr[-4000:])
+                raise RuntimeError(f'native parity failed in {name}; see builds/parity/native.log')
+            batch_counts[name] = stop - start
+            start = stop
     manifest = {'reference_revision': REVISION, 'support_sklearn_version': sklearn.__version__, 'python': platform.python_version(), 'numpy': np.__version__, 'seed':731, 'cases':len(cases), 'tolerances':{'float64':2e-9,'float32_graph':3e-5,'float32_gaussian':5e-5,'near_tie_float64':1e-14,'near_tie_float32':3e-7}, 'threads':{key:os.environ.get(key) for key in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS')}, 'k_best':'input-order tie breaking; Float32 k-best oracle fixtures use var_smoothing=.05 to avoid saturated boundary ties', 'flags':['-O3','--fp-mode=contract=off'], 'source_hashes':{str(p.relative_to(REFERENCE)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [REFERENCE/'sklearn/semi_supervised/_label_propagation.py',REFERENCE/'sklearn/semi_supervised/_self_training.py',REFERENCE/'sklearn/naive_bayes.py',REFERENCE/'sklearn/metrics/_classification.py']}}
     logistic_paths = [logistic_oracle[name] for name in ('LOSS', 'LOGISTIC', 'NEWTON')]
     manifest['source_hashes'].update(logistic_oracle['verify_reference'](logistic_paths))
@@ -373,20 +937,35 @@ struct FixtureAffinity(DenseAffinity, Copyable, Movable):
     manifest['source_hashes'][calibration_path] = hashlib.sha256(
         (REFERENCE / calibration_path).read_bytes()).hexdigest()
     manifest['source_hashes'].update(svc_hashes)
+    manifest['source_hashes'].update(lda_oracle['hashes'])
+    manifest['tolerances']['numeric_adapter_lda_probability'] = LDA_PROBABILITY_TOLERANCE
+    manifest['tolerances']['numeric_adapter_bernoulli_probability'] = BERNOULLI_PROBABILITY_TOLERANCE
     manifest['calibrated_svc_seed'] = CALIBRATED_SVC_SEED
     manifest['tolerances']['calibrated_svc'] = CALIBRATED_SVC_TOLERANCE
+    manifest['direct_svc_seed'] = DIRECT_SVC_SEED
+    manifest['tolerances']['direct_svc'] = DIRECT_SVC_TOLERANCE
     manifest['logistic_seed'] = LOGISTIC_SEED
     manifest['tolerances']['logistic'] = LOGISTIC_TOLERANCES
+    manifest['release_highlight_seed'] = RELEASE_HIGHLIGHT_SEED
+    manifest['batches'] = batch_counts
+    if named_inputs:
+        manifest['pandas'] = pandas.__version__
+        manifest['source_hashes'][validation_path] = hashlib.sha256(
+            pinned_source(validation_path).read_bytes()).hexdigest()
+    for path in (IRIS_DATA, RELEASE_HIGHLIGHT):
+        manifest['source_hashes'][path] = hashlib.sha256((REFERENCE / path).read_bytes()).hexdigest()
     (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    if result.returncode:
-        print(result.stdout[-3000:],result.stderr[-4000:]);raise RuntimeError('native parity failed; see builds/parity/native.log')
     print(f'PASS {len(cases)} sklearn oracle cases; evidence in builds/parity')
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--named-inputs', action='store_true',
+                        help='also compare named semi-supervised inputs using pandas')
+    args = parser.parse_args()
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')
         try:
-            main()
+            main(named_inputs=args.named_inputs)
         except subprocess.CalledProcessError as error:
             (OUT / "compiler.log").write_text((error.stdout or "") + (error.stderr or ""))
             print((error.stderr or "")[:5000])

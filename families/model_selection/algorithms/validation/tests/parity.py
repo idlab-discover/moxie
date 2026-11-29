@@ -49,7 +49,7 @@ if '--splitter-cv-only' in sys.argv:
 if '--predictions-only' in sys.argv:
     from prediction_parity import check_predictions
 
-    check_predictions(prediction_ns, dummy, Path(sys.argv[sys.argv.index('--predictions-only') + 1]).resolve())
+    check_predictions(prediction_ns, dummy, split, Path(sys.argv[sys.argv.index('--predictions-only') + 1]).resolve())
     raise SystemExit()
 X=np.zeros((8,2));y=np.arange(8,dtype=float)
 from sklearn.model_selection import KFold
@@ -73,7 +73,7 @@ learning_report=check_learning(ns,dummy,ROOT)
 from permutation_parity import check_permutations
 permutation_report=check_permutations(ns,dummy,ROOT)
 from prediction_parity import check_predictions
-prediction_report=check_predictions(ns,dummy,ROOT)
+prediction_report=check_predictions(prediction_ns,dummy,split,ROOT)
 from incremental_display_parity import check_incremental_display
 extra = check_incremental_display(ns, ROOT, ORACLE)
 report=dict(incremental_display=extra,class_predictions=prediction_report,permutations=permutation_report,learning=learning_report,curves=curve_report,reference=REV,support_sklearn=sklearn.__version__,files={f:hashlib.sha256((ORACLE/f).read_bytes()).hexdigest() for f in files},scores=len(actual_scores),predictions=len(actual_prediction),rtol=1e-13,atol=1e-13)

@@ -35,8 +35,8 @@ def inputs[dtype: DType]() raises -> NDArray[dtype]:
     return x^
 
 
-def targets[dtype: DType](single: Bool) raises -> NDArray[dtype]:
-    var y = zeros[dtype](Shape(6) if single else Shape(6, 2))
+def targets[dtype: DType](single: Bool, rows: Int = 6) raises -> NDArray[dtype]:
+    var y = zeros[dtype](Shape(rows) if single else Shape(rows, 2))
     for i in range(y.size):
         y.unsafe_set(i, Scalar[dtype]((i * i + 2 * i) % 13 - 6))
     return y^
@@ -295,7 +295,8 @@ def emit_named_case(
     for dtype in schema.dtypes:
         assert_equal(dtype, "float64")
     print(
-        "named|" + estimator + "|" + ",".join(names) + "|" + ",".join(schema.names)
+        "named|" + estimator + "|" + String(scores.y_scores.shape[0])
+        + "|" + ",".join(names) + "|" + ",".join(schema.names)
         + "|" + encode_values(scores.x_scores.values()) + "|" + encode_values(scores.y_scores)
     )
 
@@ -374,6 +375,19 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
         restored.transform_table(mixed, y),
     )
 
+    var short_y = targets[dtype](single, rows=3)
+    var independent = restored.transform(x, short_y)
+    assert_equal(independent.y_scores.shape[0], 3)
+    same_array(independent.x_scores, scores.x_scores)
+    same_scores(restored.transform(mixed, short_y), independent)
+    same_table_scores(restored.transform_table(x, short_y), independent, components)
+    var independent_table = restored.transform_table(mixed, short_y)
+    same_table_scores(independent_table, independent, components)
+    var mutable_x = x.copy()
+    var mutable_y = short_y.copy()
+    same_scores(restored.transform_inplace(mutable_x, mutable_y), independent)
+    emit_named_case(model.name(), names, independent_table)
+
     var snapshot = restored.copy()
     _ = restored.fit_inplace(x, y)
     assert_true(not restored.feature_names_in_)
@@ -425,6 +439,13 @@ def named_plssvd() raises:
         model.name(), restored.feature_names_in_.value(),
         restored.transform_table(mixed, y),
     )
+    var short_y = targets[DType.float32](False, rows=3)
+    var independent = restored.transform(mixed, short_y)
+    assert_equal(independent.y_scores.shape[0], 3)
+    same_array(independent.x_scores, scores.x_scores)
+    var independent_table = restored.transform_table(mixed, short_y)
+    same_table_scores(independent_table, independent, components)
+    emit_named_case(model.name(), names, independent_table)
     var invalid = archive.copy()
     # All three names occupy 12 bytes each, including the length prefix.
     # Replace the last name with the first to simulate a malformed archive.

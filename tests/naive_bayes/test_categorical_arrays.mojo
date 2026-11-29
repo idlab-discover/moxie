@@ -99,7 +99,7 @@ def check_dtype[dtype: DType]() raises:
     with assert_raises():
         _ = model.fit(X, List[Int]([1]))
     with assert_raises():
-        _ = model.partial_fit(X, List[Int]([1, 1, 1, 1]))
+        _ = model.partial_fit(X, List[Int]([1]))
     with assert_raises():
         _ = model.partial_fit(X, y, classes=List[Int]([-2, 9, 10]))
     with assert_raises():

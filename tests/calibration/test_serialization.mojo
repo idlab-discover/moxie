@@ -21,6 +21,7 @@ from moxie.calibration_serialization import (
     CalibratedFrozenCategoricalNBClassifierCVSchema,
     CalibratedFrozenComplementNBClassifierCVSchema,
     CalibratedFrozenGaussianNBClassifierCVSchema,
+    CalibratedFrozenGaussianNBFloat32ClassifierCVSchema,
     CalibratedFrozenLDAClassifierCVSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
     CalibratedFrozenQDAClassifierCVSchema,
@@ -233,14 +234,22 @@ def test_frozen_discriminants(X: Dense, y: Dense) raises:
         _ = QDASchema.encode(custom)
 
 
-def test_frozen_gaussian(X: Dense, y: Dense) raises:
-    comptime FrozenSchema = CalibratedFrozenGaussianNBClassifierCVSchema
-    var file = "builds/calibration-frozen-gaussian-model.moxie"
+def test_frozen_gaussian[dtype: DType, FrozenSchema: ModelSchema](
+    X: Dense, y: Dense, file: String,
+) raises where FrozenSchema.Model == CalibratedClassifierCV[
+    ClassifierCalibrationAdapter[FrozenEstimator[GaussianNB[dtype=dtype]]]
+]:
+    comptime Base = GaussianNB[dtype=dtype]
+    comptime Model = CalibratedClassifierCV[
+        ClassifierCalibrationAdapter[FrozenEstimator[Base]]
+    ]
     var model = CalibratedClassifierCV(
-        adapt_classifier(FrozenEstimator(GaussianNB())), method="sigmoid", cv=3,
+        adapt_classifier(FrozenEstimator(Base())), method="sigmoid", cv=3,
     )
     check_unfitted[FrozenSchema](model, X)
-    var empty = FrozenSchema.decode(FrozenSchema.encode(model))
+    var empty = rebind_var[Model](
+        FrozenSchema.decode(FrozenSchema.encode(rebind[FrozenSchema.Model](model)))
+    )
     assert_true(empty.estimator.is_frozen())
     assert_false(empty.estimator.__sklearn_is_fitted__())
     with assert_raises(contains="NotFittedError"):
@@ -249,25 +258,29 @@ def test_frozen_gaussian(X: Dense, y: Dense) raises:
     var labels = List[Int](capacity=y.size)
     for i in range(y.size):
         labels.append(Int(y.item(i)))
-    var prefit = GaussianNB(var_smoothing=0.1)
-    _ = prefit.fit(X, labels)
+    var features = X.astype[dtype]()
+    var prefit = Base(var_smoothing=0.1)
+    _ = prefit.fit(features, labels)
     _ = model.set_params(estimator=adapt_classifier(FrozenEstimator(prefit^)))
     check_unfitted[FrozenSchema](model, X)
-    var restored_prefit = FrozenSchema.decode(loads(dumps(FrozenSchema.encode(model))))
+    var prefit_archive = FrozenSchema.encode(rebind[FrozenSchema.Model](model))
+    var restored_prefit = rebind_var[Model](
+        FrozenSchema.decode(loads(dumps(prefit_archive)))
+    )
     assert_true(restored_prefit.estimator.is_frozen())
     assert_true(restored_prefit.estimator.__sklearn_is_fitted__())
     _ = model.fit(X, y)
     _ = restored_prefit.fit(X, y)
     assert_equal_predictions(model, restored_prefit, X, y)
 
-    var replacement = GaussianNB(var_smoothing=0.01)
-    _ = replacement.fit(X, labels)
+    var replacement = Base(var_smoothing=0.01)
+    _ = replacement.fit(features, labels)
     _ = model.set_params(
         estimator=adapt_classifier(FrozenEstimator(replacement^)),
         method="isotonic",
     )
-    save_model[FrozenSchema](model, file)
-    var restored = load_model[FrozenSchema](file)
+    save_model[FrozenSchema](rebind[FrozenSchema.Model](model), file)
+    var restored = rebind_var[Model](load_model[FrozenSchema](file))
     assert_equal(restored.ensemble[String], "auto")
     assert_equal(restored.method, "isotonic")
     assert_equal(restored.estimator.estimator().estimator().var_smoothing, 0.01)
@@ -288,21 +301,28 @@ def test_frozen_gaussian(X: Dense, y: Dense) raises:
     assert_equal(cloned.calibrated_classifiers_[0].estimator.estimator().estimator().var_smoothing, 0.01)
     assert_equal(restored.calibrated_classifiers_[0].method, "sigmoid")
 
-    var archive = FrozenSchema.encode(restored)
+    var archive = FrozenSchema.encode(rebind[FrozenSchema.Model](restored))
+    comptime if dtype == DType.float64:
+        assert_equal(
+            archive.type_id, "moxie.calibration.CalibratedClassifierCV.FrozenGaussianNB"
+        )
     with assert_raises(contains="unsupported estimator type or state schema"):
-        _ = CalibratedGaussianNBClassifierCVSchema.decode(loads(dumps(archive)))
+        comptime if dtype == DType.float32:
+            _ = CalibratedFrozenGaussianNBClassifierCVSchema.decode(loads(dumps(archive)))
+        else:
+            _ = CalibratedFrozenGaussianNBFloat32ClassifierCVSchema.decode(loads(dumps(archive)))
     archive.payloads[len(archive.payloads) - 1].name = "fold/0/estimator/unknown"
     with assert_raises(contains="ModelFormatError: missing array var_"):
-        _ = FrozenSchema.decode(loads(dumps(archive)))
+        _ = rebind_var[Model](FrozenSchema.decode(loads(dumps(archive))))
 
-    def classes(estimator: FrozenEstimator[GaussianNB[]]) raises -> Dense:
+    def classes(estimator: FrozenEstimator[Base]) raises -> Dense:
         return Dense(nm.Shape(0))
 
     var custom = CalibratedClassifierCV(
-        ClassifierCalibrationAdapter(FrozenEstimator(GaussianNB()), classes, "GaussianNB")
+        ClassifierCalibrationAdapter(FrozenEstimator(Base()), classes, "GaussianNB")
     )
     with assert_raises(contains="requires the built-in frozen GaussianNB adapter"):
-        _ = FrozenSchema.encode(custom)
+        _ = FrozenSchema.encode(rebind[FrozenSchema.Model](custom))
 
 
 def check_frozen_count[E: CalibrationEstimator, //, FrozenSchema: ModelSchema](
@@ -732,7 +752,12 @@ def main() raises:
     test_frozen_discriminants(X, y)
     test_lda_fold_fit_warnings(X, y)
     test_gaussian(X, y)
-    test_frozen_gaussian(X, y)
+    test_frozen_gaussian[DType.float64, CalibratedFrozenGaussianNBClassifierCVSchema](
+        X, y, "builds/calibration-frozen-gaussian-model.moxie",
+    )
+    test_frozen_gaussian[DType.float32, CalibratedFrozenGaussianNBFloat32ClassifierCVSchema](
+        X, y, "builds/calibration-frozen-gaussian-float32-model.moxie",
+    )
     test_frozen_counts(X, y)
     test_multinomial(X, y)
     test_complement(X, y)

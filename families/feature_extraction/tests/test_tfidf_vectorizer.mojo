@@ -88,6 +88,22 @@ def test_fixed_vocabulary_and_idf() raises:
         _ = disabled.set_idf_(idf)
 
 
+def test_byte_documents() raises:
+    var docs: List[List[UInt8]] = [[84, 101, 97], [99, 97, 102, 195, 169]]
+    var invalid: List[List[UInt8]] = [[0xFF]]
+    var model = TfidfVectorizer(norm=None)
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform(docs)
+    var weights = model.fit_transform(docs)
+    assert_equal(model.build_analyzer()(Span(docs[1])), ["café"])
+    assert_equal(model.decode(Span(docs[1])), "café")
+    with assert_raises(contains="UnicodeDecodeError"):
+        _ = model.fit(invalid)
+    assert_equal(model.get_feature_names_out(), ["café", "tea"])
+    assert_equal(model.transform(docs).unsafe_get(1), weights.unsafe_get(1))
+    assert_equal(model.idf_().unsafe_get(1), weights.unsafe_get(1))
+
+
 def test_pipeline() raises:
     var docs: List[String] = ["tea tea coffee"]
     var vectorizer = TfidfVectorizer[DType.float32](norm=None, use_idf=False)
@@ -102,5 +118,6 @@ def test_pipeline() raises:
 def main() raises:
     test_fit_and_refit()
     test_fixed_vocabulary_and_idf()
+    test_byte_documents()
     test_pipeline()
     print("PASS: dense TfidfVectorizer lifecycle, IDF transfer and Pipeline composition")

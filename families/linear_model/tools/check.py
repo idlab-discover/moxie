@@ -24,10 +24,10 @@ def assemble(c,lock=None,ok=True):
 def compile(source,out,c=ROOT):
     run(['mojo','build','-O3','--fp-mode=contract=off','-I',c/'builds/deps','-I',ROOT/'examples',source,'-o',out],c)
 
-def logistic_check(action):
+def algorithm_check(algorithm, action):
     from childcheck import FLAGS, SUPPORT, run as child_run
-    child = ROOT / 'algorithms/logistic'
-    output = ROOT / 'builds/logistic'
+    child = ROOT / 'algorithms' / algorithm
+    output = ROOT / 'builds' / algorithm
     output.mkdir(parents=True, exist_ok=True)
     if not action.endswith('-only'):
         for name in ('contracts', 'parity_driver'):
@@ -41,9 +41,10 @@ def logistic_check(action):
 
 def main():
     action=sys.argv[1]
-    focused = action.startswith('logistic-')
+    algorithm, _, mode_text = action.partition('-')
+    focused = algorithm in ('logistic', 'omp')
     if focused:
-        action = action.removeprefix('logistic-')
+        action = mode_text
     assert action in ('build','test','start','parity','test-only','parity-only')
     build = not action.endswith('-only')
     mode = action.removesuffix('-only')
@@ -55,7 +56,7 @@ def main():
         assert action != 'start'
         if not action.endswith('-only'):
             assemble(ROOT)
-        logistic_check(action)
+        algorithm_check(algorithm, action)
         return
     consumers=[ROOT/'tests/consumers'/n for n in ('a','b')]
     for c in ([ROOT]+consumers if build else []):
@@ -77,7 +78,8 @@ def main():
             child=ROOT/'algorithms'/name
             run([sys.executable, child/'tools/check.py', action],child)
     if mode in ('build', 'test', 'parity'):
-        logistic_check(action)
+        algorithm_check("logistic", action)
+        algorithm_check("omp", action)
         child=ROOT/'shared/coordinate_engine'
         run([sys.executable, child/'tools/check.py', action],child)
     if mode=='test':

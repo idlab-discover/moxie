@@ -15,7 +15,7 @@ DEPS = FAMILY / 'builds/deps'
 RBM = FAMILY / 'algorithms/rbm'
 ENGINE = FAMILY / 'shared/mlp_engine'
 FLAGS = ['-O3', '--fp-mode=contract=off', '-I', str(DEPS)]
-RBM_TESTS = ('test_estimator', 'test_kernels', 'test_composition')
+RBM_TESTS = ('test_estimator', 'test_kernels', 'test_composition', 'test_serialization')
 RBM_PARITY = ('kernel', 'estimator', 'lifecycle')
 MLP_TESTS = ('test_mlp', 'test_mlp_composition', 'mlp_dump')
 MLP_INCREMENTAL_TESTS = ('test_mlp_incremental', 'mlp_incremental_dump')
@@ -68,6 +68,11 @@ def build_rbm():
     run('mojo', 'build', *FLAGS, RBM / 'examples/rbm.mojo', '-o', RBM / 'builds/example')
 
 
+def test_rbm():
+    for name in (*RBM_TESTS, 'example'):
+        run(RBM / 'builds' / name, cwd=RBM if name == 'test_serialization' else CORE)
+
+
 def parity_rbm():
     for name in RBM_PARITY:
         run(sys.executable, RBM / f'tests/{name}_parity.py')
@@ -88,10 +93,9 @@ def build():
 
 
 def test():
-    for owner, names in [(RBM, (*RBM_TESTS, 'example')),
-                         (ENGINE, ['parameters', 'example'])]:
-        for name in names:
-            run(owner / 'builds' / name)
+    test_rbm()
+    for name in ('parameters', 'example'):
+        run(ENGINE / 'builds' / name)
     subprocess.run([ENGINE / 'builds/objective_dump'], check=True, stdout=subprocess.DEVNULL)
     subprocess.run([ENGINE / 'builds/lbfgs_dump'], check=True, stdout=subprocess.DEVNULL)
     subprocess.run([ENGINE / 'builds/stochastic_dump'], check=True, stdout=subprocess.DEVNULL)
@@ -133,8 +137,7 @@ if __name__ == '__main__':
     if action == 'rbm':
         assemble()
         build_rbm()
-        for name in (*RBM_TESTS, 'example'):
-            run(RBM / 'builds' / name)
+        test_rbm()
         parity_rbm()
     if action == 'mlp':
         assemble()

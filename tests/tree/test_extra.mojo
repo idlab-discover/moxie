@@ -6,11 +6,11 @@ from moxie.base import ClassifierMixin, RegressorMixin, ProbabilityPredictor, We
 
 def main() raises:
     comptime assert conforms_to(ExtraTreeClassifier[], DenseDecisionTreeClassifierAPI)
-    comptime assert conforms_to(ExtraTreeRegressor, DenseDecisionTreeRegressorAPI)
+    comptime assert conforms_to(ExtraTreeRegressor[], DenseDecisionTreeRegressorAPI)
     comptime assert conforms_to(ExtraTreeClassifier[], WeightedSupervisedEstimator)
-    comptime assert not conforms_to(ExtraTreeRegressor, ProbabilityPredictor)
+    comptime assert not conforms_to(ExtraTreeRegressor[], ProbabilityPredictor)
     comptime assert not conforms_to(ExtraTreeClassifier[], RegressorMixin)
-    comptime assert not conforms_to(ExtraTreeRegressor, ClassifierMixin)
+    comptime assert not conforms_to(ExtraTreeRegressor[], ClassifierMixin)
     var c = ExtraTreeClassifier(random_state=42)
     var r = ExtraTreeRegressor(random_state=42)
     assert_equal(c.params.splitter, "random")

@@ -1,0 +1,249 @@
+# Dense ranking metrics
+
+The following functions are available from `moxie.metrics`.
+
+| Function | Result and options |
+| --- | --- |
+| `roc_curve(y_true, y_score)` | `RocCurve` with `fpr`, `tpr` and descending `thresholds`. The first threshold is positive infinity. `drop_intermediate=True` removes redundant points. |
+| `precision_recall_curve(y_true, y_score)` | `PrecisionRecallCurve` with `precision`, `recall` and ascending `thresholds`. The final precision and recall are 1 and 0, with no corresponding threshold. Set `drop_intermediate=True` to prune redundant points. |
+| `det_curve(y_true, y_score)` | `DetCurve` with `fpr`, `fnr` and ascending `thresholds`. The highest threshold can be positive infinity. Set `drop_intermediate=True` to prune points inside runs of constant true-positive counts. |
+| `roc_auc_score(y_true, y_score)` | Float64 area under the ROC curve. For binary targets, the greater label is positive and `max_fpr` in (0, 1] gives standardized partial area. For multiclass targets, specify `multi_class="ovr"` or `"ovo"`. |
+| `roc_auc_score_raw(y_true, y_score)` | Float64 vector containing ROC AUC per multilabel column or per multiclass one-vs-rest probability column. This is the typed equivalent of scikit-learn's `average=None`. |
+| `average_precision_score(y_true, y_score)` | Float64 binary, multiclass or multilabel precision using recall increments as weights. The default positive label is 1. |
+| `average_precision_score_raw(y_true, y_score)` | Float64 vector containing average precision per multiclass or multilabel score column, corresponding to `average=None`. |
+| `top_k_accuracy_score(y_true, y_score)` | Float64 fraction of samples whose true class is among the `k` highest-scored classes. The default is `k=2`. Set `normalize=False` for the weighted count. |
+| `auc(x, y)` | Float64 trapezoidal area. The x coordinates must be monotonic in either direction and contain at least two points. |
+| `coverage_error(y_true, y_score)` | Mean maximal rank needed to cover all relevant labels in a sample. |
+| `label_ranking_average_precision_score(y_true, y_score)` | Mean precision at the maximal tied rank of each relevant label. |
+| `label_ranking_loss(y_true, y_score)` | Mean fraction of relevant–irrelevant label pairs tied or ordered with the irrelevant label first. |
+| `dcg_score(y_true, y_score)` | Mean logarithmically discounted relevance at the ranks induced by the scores. The default logarithm base is 2. |
+| `ndcg_score(y_true, y_score)` | Mean DCG normalized per row by the ideal DCG at the same cutoff. An all-zero relevance row contributes zero. |
+
+The curve functions infer positive label 1 from `{0, 1}` or `{-1, 1}`
+and their nonempty subsets. Pass `pos_label` explicitly for other domains,
+including string domains and one-vs-rest ROC or precision-recall curves from
+multiclass labels. Binary average precision supports `pos_label`. DET requires
+exactly two observed classes.
+
+Targets use an Int64, Float32 or Float64 NuMojo vector or one-column matrix,
+`List[Int]`, `List[String]`, or a one-column `StringTarget`. Floating
+labels must represent integers in the Int64 range. Binary scores use a finite
+Float32 or Float64 NuMojo vector or one-column matrix. The coordinates for
+`auc` accept those same float dtypes and shapes. Curves return named Float64
+arrays, and arithmetic widens to Float64, including for Float32 inputs.
+Warnings for absent classes go to stderr. Undefined ROC axes and ROC AUC
+for a one-class target return NaN. If DET weights yield a zero class total,
+the rate uses IEEE division without a NumPy runtime warning.
+
+Sample-weighted metrics accept an optional Float64 weight vector.
+Zero-weight rows do not contribute thresholds or counts. Nonfinite weights
+raise errors in threshold-based metrics. For weighted multiclass one-vs-rest
+ROC AUC, total support within `1e-8` of zero returns zero. Threshold
+construction requires at least one nonzero sample weight. Tied scores are grouped
+before calculating rates, and the sort preserves input order within ties.
+Inputs are read through their NuMojo strides.
+
+Multiclass top-k takes a score matrix with one column per class in ascending
+label order. Tied scores favor the greater class index. Supply `labels` as a
+typed list in column order when a fold omits classes. With two classes,
+top-k takes positive-class scores. Top-1 uses a strict threshold at 0.5 when
+all scores are in [0, 1], or at zero when any score is outside that interval.
+Top-k emits `UndefinedMetricWarning` on stderr when `k` is at least the number
+of classes. A zero weight total raises an error for normalized scores and is
+accepted for weighted counts. Nonfinite top-k weights follow IEEE arithmetic.
+
+Multiclass ROC AUC takes a finite Float32 or Float64 probability matrix
+with at least three columns. Rows must sum to one within the oracle's
+absolute and relative tolerances. Moxie accumulates these sums in Float64.
+The columns follow ascending label order. Supply `labels` in that same order
+when a test fold omits classes. For NDArray targets, `labels` uses the target
+dtype. Both strategies support `average="macro"` (default) and
+`average="weighted"`. One-vs-rest also supports `average="micro"` and
+sample weights. A missing class produces a warning and NaN in one-vs-rest
+per-class and macro results. The weighted average excludes zero-support
+classes. One-vs-one uses observed class pairs and accepts unweighted
+samples. With no observed pairs, macro averaging returns NaN silently and
+weighted averaging raises a zero-division error. Multiclass scores accept the
+full area with `max_fpr=None` or `max_fpr=1.0`.
+
+For multiclass top-k and one-vs-rest ROC AUC in a `TypedScorer`, pass the
+full probability matrix, a typed list of fitted classes and sample-weight
+metadata. For binary ranking, pass a vector of positive-class probabilities
+or decision values. See the
+[weighted GaussianNB composition](../../tests/metrics/ranking_scorer.mojo).
+
+Multiclass average precision takes finite Float32 or Float64 scores with
+one column per observed class, ordered by ascending label. Scores may be
+probabilities or decision values. It supports macro, weighted, micro and
+samples averaging. Each row contains one positive decision. Use
+`average_precision_score_raw` for a Float64 vector in score-column order.
+For multiclass targets, omit `pos_label`. Numeric targets also accept
+an explicit positive indicator of 1 in the target dtype, such as
+`pos_label=Int64(1)`.
+Pass the full probability matrix and held-out Float64 weights in a
+`TypedScorer`. Each evaluation fold must contain the fitted classes, since
+the reference determines score columns from the observed labels. With no
+positive samples after zero-weight rows are removed, a class contributes
+zero and emits a warning. The support-weighted mean skips that class.
+
+For multilabel ROC AUC and average precision, pass matching rank-two
+indicator and score arrays with at least two columns. Scores can be
+positive-class probabilities or decision values. Set `average="macro"`
+(the default) for an unweighted mean over label columns, `"weighted"`
+for the mean weighted by label support, `"micro"` to pool all label decisions,
+or `"samples"` to compute a score per row and average. Sample weights
+weight that final row average in samples mode. In micro mode each decision
+inherits its row's weight. The native API requires a rank-one Float64 weight
+array, and the raw entry points return per-label values in input column order.
+
+Average precision fixes the multilabel positive indicator at 1. ROC AUC
+supports 0/1 and −1/1 indicators and standardized partial scores via
+`max_fpr` on both scalar and raw entry points. A constant ROC target slice
+produces a warning and NaN. A weighted mean excludes zero-support labels and
+returns zero when total support is within `1e-8` of zero. Samples mode
+excludes zero-weight scores from the final reduction, raises on a zero sum
+of weights and uses IEEE arithmetic for nonfinite averaging weights.
+
+The three sample-wise multilabel metrics take matching rank-two NuMojo
+arrays with one column per label. Targets use Int64, Float32 or Float64
+indicators, including the reference's two-integer-value encoding in which
+nonzero means relevant. Scores use finite Float32 or Float64 values.
+Coverage error and ranking loss require at least two columns. Label ranking
+average precision also accepts a single binary column. Samples with no
+relevant labels contribute zero to coverage. Samples with no relevant or
+no irrelevant labels contribute one to label ranking average precision and
+zero to label ranking loss.
+
+The optional Float64 weights must be rank one with one value per sample.
+Coverage and loss raise an error when weights sum to zero. Label ranking
+average precision uses IEEE division for a zero total. Floating-point
+arithmetic widens to Float64 throughout and follows IEEE propagation without
+NumPy runtime warnings. A `TypedScorer` can use positive-class scores from
+each output, such as `ClassifierChain.predict_proba`, and pass held-out row
+weights as scorer metadata. See the
+[weighted classifier-chain composition](../../tests/metrics/multilabel_ranking.mojo).
+
+DCG and NDCG accept matching rank-two NuMojo arrays with at least two
+columns. Rows are queries and columns are documents. Relevance may be
+Int64, Float32, or Float64. Predicted scores are Float32 or Float64.
+Relevance and scores must be finite. DCG accepts signed relevance.
+NDCG requires nonnegative relevance. Both return Float64, accept a
+rank-one Float64 sample-weight vector, and raise `ZeroDivisionError` for
+a zero weight total. Nonfinite weights follow IEEE arithmetic. Arithmetic
+does not emit NumPy runtime warnings.
+
+Set `k` to a positive integer to score only the top ranks, or leave it
+unset to use every column. The default tie handling averages relevance
+over the entire tied group, including documents beyond the cutoff.
+Set `ignore_ties=True` when scores are unique within each row. If a tie
+does occur with this flag, the native sort favors later columns
+deterministically. The reference's fast path uses NumPy's unstable
+sort, whose tie order can vary. DCG accepts a finite positive
+`log_base` as in the reference, including 1 for a zero discount.
+The classifier-chain composition above also demonstrates weighted NDCG.
+
+## Numerical operations
+
+Numax `core.sorting.argsort` uses MAX tensors and returns ascending indices.
+NuMojo `argsort` also returns ascending indices. Reversing ascending indices
+would reverse tied samples and change weighted accumulation order. The Mojo
+standard library sort orders a compact list of score/index pairs by decreasing
+score and increasing index. The owner-local scan groups ties and accumulates
+both weighted counts in one pass. A separate Numax `stats.cumsum` for each
+count would materialize both per-row weight sequences and both prefix arrays.
+The curve construction and trapezoidal integration use Float64 arithmetic.
+
+DET searches the retained threshold counts directly. Numax
+`core.sorting.searchsorted` copies tensor storage to the host, and NuMojo's
+scalar `searchsorted` needs separate contiguous count arrays. Top-k ranks
+the true class by counting scores that outrank it in a linear row scan.
+Numax `core.sorting.top_k` requires static dimensions and materializes both
+values and indices. NuMojo axis-wise `argsort` also materializes indices for
+every class. The row scan handles runtime dimensions and tie order directly
+without a per-row sort buffer.
+
+Multiclass ROC AUC reuses the binary threshold and integration path.
+One-vs-rest reuses a single column buffer, one-vs-one gathers two columns
+for one observed pair at a time, and micro averaging pools all score cells
+in row order before sorting. Probability validation checks finiteness and
+sums in one pass through the original strided rows. Numax
+`core.rowwise.sum_axis` requires a row-major MAX tensor and a separate
+output. NuMojo's general axis reduction has the documented shared storage
+exclusions, and `moxie._dense.sum_axis2d` would allocate a row-sum vector and
+round the output to the input dtype.
+
+Multiclass average precision uses the same binary threshold scan with
+class codes. Macro, weighted and raw scores construct one column of
+indicators at a time, and samples averaging constructs one row at a time.
+This avoids the dense one-hot target allocated by the reference. Micro
+averaging pools all decisions in input row order to preserve tie order.
+
+Multilabel coverage uses two linear scans per row to find the lowest relevant
+score and count labels at or above it. Label ranking average precision and
+loss reuse the Mojo sort with a single row-sized buffer. They consume tied
+groups directly, so neither Numax `core.sorting.argsort` nor NuMojo
+`argsort` needs to materialize an additional index array. Conventional
+zero-one targets are recognized during the score scan. Other target encodings
+use the shared target-kind check.
+
+Multilabel macro, weighted and raw scores reuse a column-sized buffer to
+feed the binary threshold code. Samples mode reuses a row-sized buffer.
+Micro pools cells in row order to preserve tie order. NuMojo `reshape`
+can allocate and excludes the required weight expansion. Numax
+`core.rowwise.sum_axis` requires row-major tensor storage, and
+NuMojo's `mean` does not implement weighted masking of undefined scores.
+The owner-local reduction reads weights and skips zero-weight values before
+multiplying.
+
+Discounted gain reuses the standard-library sort and a row-sized
+score/index buffer. The default path consumes each tie group in
+ascending input-column order and fuses the gain and discount reductions.
+The ideal NDCG pass sorts relevance using the same buffer. NuMojo
+`argsort(a, axis)` materializes array-sized indices, and Numax
+`core.sorting.argsort` takes a MAX tensor. The row buffer works with
+strided inputs and avoids a matrix-sized indexed gather. Rank discounts
+use Numax `core.libm.log` in Float64 once per metric call.
+
+## Validation
+
+With the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and live assembly inputs:
+
+```bash
+python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps
+mojo build -I builds/deps tests/metrics/ranking.mojo -o builds/metrics/ranking
+mojo build -I builds/deps tests/metrics/ranking_scorer.mojo -o builds/metrics/ranking_scorer
+python tests/metrics/ranking_parity.py builds/metrics/ranking builds/metrics/ranking_scorer
+mojo build -I builds/deps tests/metrics/multilabel_ranking.mojo -o builds/metrics/multilabel_ranking
+python tests/metrics/multilabel_ranking_parity.py builds/metrics/multilabel_ranking
+mojo build -I builds/deps tests/metrics/discounted_gain.mojo -o builds/metrics/discounted_gain
+python tests/metrics/discounted_gain_parity.py builds/metrics/discounted_gain
+```
+
+Run the comparison with the Python environment containing the pinned
+scikit-learn build. The comparison covers thresholds, pruning, ties, signed
+and zero weights, strided scores, string and large Int64 labels, warnings,
+partial AUC, invalid inputs, multiclass averaging and label order, and
+weighted cross-validation with a missing class in a top-k and ROC AUC test
+fold. Float64 cases use an absolute tolerance of
+`1e-14` for reduction-order differences. The unweighted Float32
+precision-recall and scalar cases allow `5e-8` on precision, recall and area
+scores for the reference's Float32 divisions.
+The multilabel comparison uses the same tolerances, with `5e-8` for label
+ranking average precision with Float32 scores and average precision computed
+from unweighted Float32 threshold slices. It covers maximal tied ranks,
+reversed strides on both axes, alternate indicator values, degenerate rows
+and columns, signed weights, partial ROC AUC, invalid inputs and weighted
+classifier-chain cross-validation.
+
+The discounted gain comparison uses an absolute tolerance of `1e-14` for
+Float64 discounting and reduction-order differences. It covers ties across
+the cutoff, a perfect ranking, zero relevance, fractional relevance,
+signed weights, reversed strides, and invalid inputs. The classifier-chain
+comparison includes weighted NDCG at cutoff 2.
+
+The ranking comparison checks multiclass average precision for all four
+averages, sorted numeric and string label order, zero-weight class support,
+ties in non-probability scores, and a reversed row stride. Unweighted
+Float32 threshold slices and mixed-average fixtures allow an absolute
+tolerance of `5e-8` for the reference's Float32 arithmetic. The
+weighted GaussianNB scorer is checked on all three folds at `1e-14`.

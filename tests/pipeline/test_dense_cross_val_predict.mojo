@@ -1,5 +1,5 @@
 from moxie.dummy import DummyRegressor
-from moxie.model_selection import DenseSupervisedAdapter, IndexSplit, cross_val_predict
+from moxie.model_selection import DenseSupervisedAdapter, GroupKFold, IndexArray, IndexSplit, StratifiedKFold, cross_val_predict
 from moxie.pipeline import Pipeline
 from moxie.preprocessing import StandardScaler
 from moxie.svm import SVC
@@ -16,12 +16,14 @@ def check_regression() raises:
     var y = FloatArray(Shape(12, 2))
     var vector = FloatArray(Shape(12))
     var weights = FloatArray(Shape(12))
+    var groups = IndexArray(Shape(12))
     for row in range(12):
         X[Item(row, 0)] = Float32(row)
         vector[Item(row)] = Float32(row % 5)
         y[Item(row, 0)] = vector[Item(row)]
         y[Item(row, 1)] = Float32((row * 3) % 7)
         weights[Item(row)] = Float32(row + 1)
+        groups[Item(row)] = Int64(row % 4)
     var model = Regression()
     var adapter = RegressionAdapter()
     var plain: FloatArray = cross_val_predict[RegressionAdapter](model, X, vector, adapter)
@@ -42,6 +44,13 @@ def check_regression() raises:
     var default_weighted = cross_val_predict[RegressionAdapter](
         model, X, y, adapter, fit_metadata=weights.copy(),
     )
+    var grouped: FloatArray = cross_val_predict[RegressionAdapter](
+        model, X, y, adapter, cv=GroupKFold(3),
+        groups=groups^, fit_metadata=weights^,
+    )
+    assert_equal(grouped.ndim, 2)
+    assert_equal(grouped.shape[0], 12)
+    assert_equal(grouped.shape[1], 2)
     assert_equal(weighted.ndim, 2)
     assert_equal(weighted.shape[0], 12)
     assert_equal(weighted.shape[1], 2)
@@ -51,6 +60,7 @@ def check_regression() raises:
         for column in range(2):
             assert_equal(after[Item(row, column)], original[Item(row, column)])
             assert_equal(weighted[Item(row, column)], default_weighted[Item(row, column)])
+            print("grouped", grouped[Item(row, column)])
             print("weighted", weighted[Item(row, column)])
 
     with assert_raises(contains="requires test indices to partition samples"):
@@ -72,17 +82,26 @@ def check_pipeline() raises:
     comptime Adapter = DenseSupervisedAdapter[Classifier, Labels]
     var X = NDArray[DType.float64](Shape(30, 2))
     var y = Labels()
+    var split_labels = IndexArray(Shape(30))
     var classes: Labels = ["red", "green", "blue"]
     for row in range(30):
         var label = (row * 11 % 31) // 11
         X[Item(row, 0)] = 1.5 * Float64(label) + Float64(row) / 20.0
         X[Item(row, 1)] = Float64((row * 7) % 5)
         y.append(classes[label].copy())
+        split_labels[Item(row)] = Int64(label)
     var model = Pipeline(StandardScaler(), SVC[String]())
     var adapter = Adapter()
     var result: Labels = cross_val_predict[Adapter](model, X, y, adapter)
+    var stratified: Labels = cross_val_predict[Adapter](
+        model, X, y, adapter, cv=StratifiedKFold(5, shuffle=True, random_state=42),
+        split_target=split_labels^,
+    )
+    assert_equal(len(stratified), 30)
     assert_equal(len(result), 30)
     assert_false(model.__sklearn_is_fitted__())
+    for label in stratified:
+        print("stratified", label)
     for label in result:
         print("classification", label)
 

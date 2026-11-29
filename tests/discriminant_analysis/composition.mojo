@@ -8,7 +8,7 @@ from numojo import NDArray, Shape, zeros
 from std.math import sin, cos
 from std.sys import argv
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import FitTransformer, clone
+from moxie.base import FitTransformer, LabeledTransformer, clone
 from moxie.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis, Shrinkage
 from moxie.preprocessing import StandardScaler
 from moxie.pipeline import Pipeline, TransformingPipeline, make_pipeline
@@ -89,6 +89,12 @@ def project[P: TransformingPipeline](pipe: P, X: P.Input) raises -> P.Transforme
     return pipe.transform(X)
 
 
+def fit_labeled[P: LabeledTransformer](
+    mut pipe: P, X: P.Input, y: Optional[P.Target],
+) raises -> P.LabeledOutput:
+    return pipe.fit_transform_table(X, y)
+
+
 def scaled_lda_projection[dtype: DType](emit: Bool) raises:
     var x = blobs[dtype](45, 4)
     var query = blobs[dtype](7, 4, offset=45)
@@ -101,9 +107,21 @@ def scaled_lda_projection[dtype: DType](emit: Bool) raises:
         _ = pipe.transform(query)
     with assert_raises(contains="requires y"):
         _ = pipe.fit_transform(x)
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_table(query)
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit_transform_table(x)
     assert_false(pipe.transformer.__sklearn_is_fitted__())
-    var transformed = fit_projection(pipe, x, Optional(y.copy()))
+    var training = fit_labeled(pipe, x, Optional(y.copy()))
+    var validation = pipe.transform_table(query)
+    ref transformed = training.values()
+    ref labeled_query = validation.values()
     var projected = project(pipe, query)
+    same(labeled_query, projected)
+    var expected_names: List[String] = ["lineardiscriminantanalysis0", "lineardiscriminantanalysis1"]
+    for schema in [training.schema(), validation.schema()]:
+        assert_equal(schema.names, expected_names)
+        assert_equal(schema.dtypes, [String(dtype), String(dtype)])
     assert_equal(transformed.shape[0], 45)
     assert_equal(transformed.shape[1], 2)
     assert_equal(projected.shape[0], 7)
@@ -118,17 +136,36 @@ def scaled_lda_projection[dtype: DType](emit: Bool) raises:
     same_labels(pipe.predict(query), lda.predict(scaled_query))
 
     var fresh = clone(pipe)
-    _ = fresh.fit(x, y)
+    with assert_raises(contains="NotFittedError"):
+        _ = fresh.transform_table(query)
+    same(fit_projection(fresh, x, Optional(y.copy())), transformed)
     same(project(fresh, query), projected)
     if emit:
+        for name in training.schema().names:
+            print("projection_column", String(dtype), "train", name)
+        for name in validation.schema().names:
+            print("projection_column", String(dtype), "query", name)
         for row in range(transformed.shape[0]):
             print("projection", String(dtype), "train", transformed.unsafe_get(2 * row), transformed.unsafe_get(2 * row + 1))
-        for row in range(projected.shape[0]):
-            print("projection", String(dtype), "query", projected.unsafe_get(2 * row), projected.unsafe_get(2 * row + 1))
+        for row in range(labeled_query.shape[0]):
+            print("projection", String(dtype), "query", labeled_query.unsafe_get(2 * row), labeled_query.unsafe_get(2 * row + 1))
 
     var lsqr = make_pipeline(StandardScaler[dtype](), LinearDiscriminantAnalysis[dtype, Int](solver="lsqr"))
     with assert_raises(contains="NotImplementedError"):
         _ = lsqr.fit_transform(x, y.copy())
+    with assert_raises(contains="NotImplementedError"):
+        _ = lsqr.transform_table(query)
+    with assert_raises(contains="NotImplementedError"):
+        _ = lsqr.fit_transform_table(x, y.copy())
+
+    var one_class = List[Int](length=45, fill=0)
+    pipe.estimator.n_components = None
+    var empty_training = pipe.fit_transform_table(x, one_class^)
+    var empty_query = pipe.transform_table(query)
+    assert_equal(empty_training.values().shape.tolist(), [45, 0])
+    assert_equal(empty_query.values().shape.tolist(), [7, 0])
+    assert_equal(len(empty_training.schema().names), 0)
+    assert_equal(len(empty_query.schema().names), 0)
 
 
 def lda_then_qda[dtype: DType]() raises:
@@ -308,6 +345,9 @@ def main() raises:
     )
     comptime assert not conforms_to(
         Pipeline[StandardScaler[], QuadraticDiscriminantAnalysis[]], FitTransformer,
+    )
+    comptime assert not conforms_to(
+        Pipeline[StandardScaler[], QuadraticDiscriminantAnalysis[]], LabeledTransformer,
     )
     scaled_lda[DType.float64]()
     scaled_lda[DType.float32]()

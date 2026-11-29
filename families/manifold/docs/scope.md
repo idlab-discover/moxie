@@ -28,12 +28,11 @@ operator directly where sklearn constructs a sparse intermediate; a child must
 validate the mathematical equivalence, not call that intermediate a sparse API.
 
 Dense TSNE supports the default `method="barnes_hut"` and `method="exact"`.
-Select `affinity="rbf"`, `affinity="precomputed"`, or `affinity="callable"`
-with a native callback, and use `eigen_solver="dense"` for SpectralEmbedding.
-The default affinity selects
-nearest neighbors, and the default solver selects ARPACK. Both require an
-explicit dense setting in this implementation. LLE uses a dense operator
-and eigensolve for both `"dense"` and `"auto"`.
+For SpectralEmbedding, select `affinity="rbf"`, `affinity="precomputed"`, or
+`affinity="callable"` with a native callback. The default nearest-neighbor
+affinity requires a sparse graph. Default and explicit ARPACK solver settings
+use a [full dense factorization with ARPACK selection](spectral.md).
+LLE uses a dense operator and eigensolve for both `"dense"` and `"auto"`.
 
 Validation commands: `pixi run build`, `pixi run test`. These compile all owned
 modules and two independent assembled consumers; native tests check ownership,

@@ -21,8 +21,10 @@ lists for prediction and transformation. Learned thresholds use Lists.
 Convert integer or mixed-dtype inputs to the chosen Float32 or Float64 dtype.
 Float32 PAVA uses the Float64 solver and rounds before clipping, matching
 the SciPy-backed reference.
-Tie accumulation and interpolation retain input precision; score accumulates
-in Float64 and can differ from reference Float32 reductions in low bits.
+Tie accumulation and interpolation use the estimator dtype. R² uses that
+dtype for the centered targets, residuals, weighted squares and final ratio.
+`score` returns a Float64 scalar and accumulates sums in Float64, which can
+round differently from NumPy's reductions.
 Fit, predict, transform and score require finite, nonempty inputs. X, y and
 weights must have matching lengths where supplied.
 No input is mutated or retained by reference.
@@ -60,6 +62,8 @@ Use floating-point literals for optional bounds (`0.0`, not `0`).
 - `score(X, y, sample_weight=None)` computes weighted R². Constant targets
   produce 1 for perfect predictions and 0 otherwise; fewer than two samples
   produce NaN. Nonfinite predictions or weights with zero total are rejected.
+  For Float32, squared residuals and deviations can underflow or overflow
+  even when predictions and targets are finite.
 - `get_params(deep=True)` returns an independently owned
   `IsotonicRegressionParams` record. `set_params(params)` replaces configuration;
   parameter changes do not themselves refit or clear learned state.
@@ -121,7 +125,10 @@ See the [shared fit-warning contract](../interfaces.md#fit-warnings).
 
 Prediction interpolates between retained thresholds and handles out-of-range
 inputs according to `out_of_bounds`. Float64 returns the fitted value at an
-exact knot. Float32 follows SciPy's normalized-distance blend, using the
+exact knot. Between knots it follows NumPy's slope-based calculation, retrying
+from the right endpoint if the first estimate is NaN. If both estimates are NaN
+and the fitted values are equal, it returns their common value.
+Float32 follows SciPy's normalized-distance blend, using the
 interval to the left at an interior knot. At extreme Float32 feature ranges,
 the interval width can overflow and the blend can produce zero or NaN.
 A single retained X threshold predicts a constant everywhere for all three
@@ -284,10 +291,11 @@ for in-place fitting and typed configuration differences.
 `pixi run python tools/isotonic_checks.py test` covers trait conformance,
 validation, clone/copy ownership, repeat fits, 1-D and one-column equivalence,
 strided arrays, direction, bounds, weighted R², and native persistence.
-`pixi run python tools/isotonic_checks.py parity` compares 858 Float64 and
-723 Float32 deterministic cases, including extreme Float32 interpolation,
+`pixi run python tools/isotonic_checks.py parity` compares 861 Float64 and
+727 Float32 deterministic cases, including Float32 R² underflow and overflow,
+extreme interpolation in both dtypes,
 both public helpers with Lists and NDArrays, default and labeled transform
-output, scaler pipeline predictions,
+output, scaler pipeline predictions and weighted scoring,
 interpolator reconstruction, validation edges, warning
 diagnostics, sample-weight requests and input tags, against the pinned Python
 module and Cython tie engine. The scikit-learn

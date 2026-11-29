@@ -8,6 +8,7 @@ from moxie.base import (
     Predictor,
     SupervisedScorer,
     ClassifierMixin,
+    ClassifierClasses,
     NumericClassifierClasses,
     RegressorMixin,
     TransformerMixin,
@@ -118,6 +119,7 @@ struct FrozenParams[E: BaseEstimator & Deinitable](Copyable, Movable):
 
 
 struct FrozenEstimator[E: BaseEstimator & Deinitable](
+    ClassifierClasses where conforms_to(E, ClassifierClasses),
     ClassifierMixin where conforms_to(E, ClassifierMixin),
     ClusterIdentity where conforms_to(E, ClusterIdentity),
     Copyable,
@@ -294,7 +296,7 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         return self._estimator[].get_metadata_routing()
 
     def get_classes(self) raises -> Self.Target where conforms_to(
-        Self.E, NumericClassifierClasses
+        Self.E, ClassifierClasses
     ):
         return rebind_var[Self.Target](self._estimator[].get_classes())
 

@@ -72,6 +72,24 @@ a fresh stream for an integer seed. `None` advances Moxie's shared stream;
 released before component fitting, allowing components to use it themselves.
 Moxie's default entropy source and singleton are independent of NumPy's.
 
+Use `fit(X, y, random_state=rng)` to borrow a mutable native
+`moxie._random.RandomState` for one call. Reusing the same stream continues
+from its current position. Pass it again for each fit that should use it.
+The constructor and parameter record store only the seed/default setting.
+The stream advances when the codebook is drawn, even if component fitting
+later fails and the previous fitted model is preserved.
+
+```mojo
+from moxie._random import RandomState
+from moxie.linear_model import LogisticRegression
+from moxie.multiclass import OutputCodeClassifier
+
+var rng = RandomState(42)
+var model = OutputCodeClassifier(LogisticRegression())
+_ = model.fit(X, y, random_state=rng)
+_ = model.fit(X, y, random_state=rng)
+```
+
 `get_params(deep)` returns `OutputCodeParams[E.Params]`. `set_params` accepts
 that record, or partial keyword updates to `code_size`, `random_state`, `n_jobs`
 or `estimator`. To explicitly clear an optional seed or worker count, pass
@@ -80,8 +98,7 @@ constructor configuration and returns an unfitted model.
 
 ## Scope and numerical differences
 
-- Sparse inputs, mutable `RandomState`
-  constructor arguments, metadata routing/`fit_params`, and `feature_names_in_`
+- Sparse inputs, metadata routing/`fit_params`, and `feature_names_in_`
   are not supported. Unsupported types fail compilation; invalid targets raise.
 - The input contract is a nonempty dense matrix, even if a component would
   accept another rank. Feature count is recorded from this matrix rather than
@@ -110,6 +127,8 @@ constructor configuration and returns an unfitted model.
 ties, global-stream advancement, repeat fits, cloning, parameter updates,
 invalid inputs, weighted accuracy, failed-fit preservation and serial/parallel
 agreement. Compile-failure tests check feature types and method availability.
+The native contracts check that a borrowed stream overrides the configured
+seed for one fit and that cloning preserves the seed.
 
 `pixi run parity` compares against the pinned local `sklearn.multiclass` source
 at revision `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
@@ -123,9 +142,12 @@ Cases include one through five classes, margin/probability/dual classifiers,
 decision-enabled Float32/Float64 regressors and probability-enabled regressors,
 compressed and expanded codes, integer and Float32/Float64 labels, column
 targets, boundary seeds, an MT19937 twist, and successive default-stream fits.
-These are wrapper comparisons using twin test components, not evidence of
-parity for a particular production base estimator. Build flags include
-`-O3 --fp-mode=contract=off`, as required by the shared RNG contract.
+These cases use twin test components. The separate
+`production_parity.py --group output-code-stream` check uses Float32 and
+Float64 `LogisticRegression` and compares two successive codebooks and the
+next draw from a caller-owned stream against NumPy's mutable random state.
+Build flags include `-O3 --fp-mode=contract=off`, as required by the shared
+RNG contract.
 
 ## String labels
 

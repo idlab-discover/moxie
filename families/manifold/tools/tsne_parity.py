@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import numpy as np
 from scipy.spatial.distance import pdist, squareform
+from sklearn.exceptions import DataConversionWarning
 from sklearn.metrics import pairwise_distances
 from sklearn.utils import _array_api
 
@@ -384,6 +385,61 @@ def weighted_correlation_checks(reference):
             np.testing.assert_allclose(got, expected, atol=2e-5, rtol=0)
 
 
+def weighted_boolean_checks(reference):
+    metrics = ("jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule")
+    rng = np.random.RandomState(99)
+    # More than 15 features selects sklearn's SciPy brute-force fallback.
+    # Signed, nonbinary values check the boolean conversion in both methods.
+    X = rng.randint(-1, 2, size=(36, 23)) * rng.uniform(1, 4, size=(36, 23))
+    weights = rng.uniform(0.1, 4, size=X.shape[1])
+    weights[0] = 0
+    init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", category=DataConversionWarning, message="Data was converted to boolean")
+        for dtype in (np.float32, np.float64):
+            data = X.astype(dtype)
+            w = weights.astype(dtype)
+            for metric in metrics:
+                expected_distances = pairwise_distances(data, metric=metric, w=w)
+                values = native("distances", data.dtype, matrix("X", data), metric,
+                                matrix("weights", w[None, :]))
+                squared = np.fromstring(values, sep="\n", dtype=np.float32).reshape(len(X), len(X))
+                np.testing.assert_array_equal(squared, (expected_distances ** 2).astype(np.float32))
+                for method in ("exact", "barnes_hut"):
+                    model = reference.TSNE(
+                        method=method, metric=metric, metric_params={"w": w},
+                        init=init.copy(), perplexity=4, max_iter=275, early_exaggeration=1,
+                        learning_rate=0.5, min_grad_norm=0, random_state=0, angle=0,
+                    )
+                    expected = model.fit_transform(data)
+                    iteration, kl, rate, features, got = native_fit(
+                        data, init, metric=metric, feature_weights=w, method=method,
+                        max_iter=275, lr=0.5, angle=0,
+                    )
+                    assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
+                    np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0,
+                                               err_msg=f"{metric} {method} {dtype}")
+                    coordinate_atol = 5e-5 if method == "barnes_hut" and dtype is np.float32 else 2e-5
+                    np.testing.assert_allclose(got, expected, atol=coordinate_atol, rtol=0,
+                                               err_msg=f"{metric} {method} {dtype}")
+
+                nearest = reference.NearestNeighbors(
+                    n_neighbors=13, metric=metric, metric_params={"w": w},
+                ).fit(data)
+                distances = nearest.kneighbors_graph(mode="distance")
+                # The native query stores each selected distance in the input dtype.
+                distances.data = distances.data.astype(dtype)
+                distances.data **= 2
+                P = reference._joint_probabilities_nn(distances, 4, 0)
+                lines = native("barnes_hut_objective", dtype.__name__, matrix("X", data),
+                               matrix("Y", init), metric, 4, 0, matrix("weights", w[None, :])).splitlines()
+                actual = read_barnes_hut_probabilities(lines[1 + init.size:], len(data))
+                np.testing.assert_allclose(actual, P.toarray(), atol=2e-8, rtol=2e-5)
+                if metric != "yule":
+                    with np.testing.assert_raises_regex(TypeError, "unexpected keyword argument 'w'"):
+                        model.set_params(metric_params={"w": w[:5]}).fit(data[:, :5])
+
+
 def initialization_checks(reference):
     rng = np.random.RandomState(1)
     X = rng.standard_normal((25, 4))
@@ -448,10 +504,7 @@ def barnes_hut_checks(reference):
                     )
                     lines = native("barnes_hut_objective", dtype.__name__, matrix("X", data),
                                    matrix("Y", Y), metric, perplexity, angle).splitlines()
-                    got = np.zeros(P.shape)
-                    for line in lines[1 + Y.size:]:
-                        left, right, value = line.split()
-                        got[int(left), int(right)] = got[int(right), int(left)] = float(value)
+                    got = read_barnes_hut_probabilities(lines[1 + Y.size:], len(X))
                     np.testing.assert_allclose(got, P.toarray(), atol=2e-8, rtol=2e-5)
                     np.testing.assert_allclose(float(lines[0]), loss, atol=4e-6, rtol=2e-6)
                     native_gradient = np.asarray(lines[1:1 + Y.size], dtype=float)
@@ -460,6 +513,14 @@ def barnes_hut_checks(reference):
                     comparisons += 1
                 assert np.max(np.abs(native_gradients[0] - native_gradients[-1])) > 1e-5
     return comparisons
+
+
+def read_barnes_hut_probabilities(lines, n_samples):
+    probabilities = np.zeros((n_samples, n_samples))
+    for line in lines:
+        left, right, value = line.split()
+        probabilities[int(left), int(right)] = probabilities[int(right), int(left)] = float(value)
+    return probabilities
 
 
 def barnes_hut_fit_checks(reference):
@@ -523,6 +584,9 @@ def main():
     print("PASS: sklearn Barnes–Hut rejects Chebyshev weights and warns before ignoring squared Euclidean weights")
     weighted_correlation_checks(reference)
     print("PASS: 2 weighted correlation distance matrices and 4 exact/Barnes–Hut fits")
+    weighted_boolean_checks(reference)
+    print("PASS: 12 weighted boolean distance matrices, 12 Barnes–Hut probability comparisons, "
+          "24 fits and 10 sklearn BallTree rejections")
     patience_check(reference)
     print("PASS: no-progress stopping against pinned sklearn gradient descent")
     draws, seeds = initialization_checks(reference)

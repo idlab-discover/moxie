@@ -28,6 +28,8 @@ ESTIMATORS = {
     "dictionary": (["tests/dictionary/contracts.mojo", "tests/dictionary/driver.mojo",
                     "tests/dictionary/estimator.mojo"],
                    ["contracts"], "tests/dictionary/parity.py"),
+    "online_dictionary": (["tests/online_dictionary/contracts.mojo", "tests/online_dictionary/driver.mojo"],
+                          ["contracts"], "tests/online_dictionary/parity.py"),
     "sparse_coding": (["tests/sparse_coding/contracts.mojo", "tests/sparse_coding/driver.mojo", "examples/sparse_coding.mojo"],
                       ["contracts", "example"], "tests/sparse_coding/parity.py"),
     "kernel_pca": (["tests/kernel_pca/contracts.mojo", "tests/kernel_pca/driver.mojo", "examples/kernel_pca.mojo"],

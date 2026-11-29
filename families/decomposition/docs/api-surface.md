@@ -18,8 +18,8 @@ reserved declaration does not mean its algorithm is implemented.
 | KernelPCA | [Named/precomputed kernels and learned inverse maps](kernel_pca.md) |
 | SparseCoder, sparse_encode | [Threshold, Lasso CD, OMP, LARS and Lasso LARS coding](sparse_coding.md) |
 | DictionaryLearning, dict_learning | [Batch dense dictionary factorization](dictionary.md) |
-| MiniBatchDictionaryLearning, dict_learning_online | Raising declarations |
-| SparsePCA, MiniBatchSparsePCA | Raising declarations; dense dictionary-fitting prerequisites remain unfinished |
+| MiniBatchDictionaryLearning, dict_learning_online | [Online dense dictionary factorization and partial fit](online_dictionary.md) |
+| SparsePCA, MiniBatchSparsePCA | Raising declarations; dense SparsePCA fitting remains unfinished |
 
 The family also exports randomized_svd from its shared SVD engine and typed
 parameter/result records for implemented estimators. Capability traits remain

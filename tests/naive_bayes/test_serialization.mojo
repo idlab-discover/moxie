@@ -8,7 +8,7 @@ from moxie.naive_bayes import IntListDomain, NumericDomain, StringDomain
 from moxie.naive_bayes_serialization import (
     BernoulliNBSchema, CategoricalNBSchema, ComplementNBSchema, GaussianNBSchema, MultinomialNBSchema,
 )
-from moxie.serialization import BinaryWriter, dumps, dtype_code, load_model, loads, save_model
+from moxie.serialization import BinaryWriter, ModelSchema, dumps, dtype_code, load_model, loads, save_model
 
 
 def fitted_round_trip[D: ClassDomain, dtype: DType](y: D.Target) raises:
@@ -525,7 +525,59 @@ def discrete_negative_prior_round_trip() raises:
         _ = Schema.encode(restored)
 
 
+def restore_exact[Schema: ModelSchema](
+    model: Schema.Model,
+) raises -> Schema.Model where conforms_to(Schema.Model, Deinitable):
+    var before = dumps(Schema.encode(model))
+    var restored = Schema.decode(loads(before))
+    assert_equal(dumps(Schema.encode(restored)), before)
+    return restored^
+
+
+def discrete_uncounted_batch_round_trips() raises:
+    var X = dense_from_lists([[5.0, 6.0], [0.0, 1.0], [1.0, 2.0]])
+    var unknown: List[Int] = [5, 6, 7]
+    var classes: List[Int] = [-2, 0, 2]
+    var zero_counts: List[Float64] = [0.0, 0.0, 0.0]
+    var trained_counts: List[Float64] = [1.0, 1.0, 1.0]
+
+    var multinomial = MultinomialNBSchema[].Model()
+    _ = multinomial.partial_fit(X, unknown, classes=classes.copy())
+    multinomial = restore_exact[MultinomialNBSchema[]](multinomial)
+    assert_equal(multinomial.class_count_.tolist(), zero_counts)
+    _ = multinomial.partial_fit(X, classes)
+    assert_equal(multinomial.class_count_.tolist(), trained_counts)
+
+    var complement = ComplementNBSchema[].Model()
+    _ = complement.partial_fit(X, unknown, classes=classes.copy())
+    complement = restore_exact[ComplementNBSchema[]](complement)
+    assert_equal(complement.class_count_.tolist(), zero_counts)
+    _ = complement.partial_fit(X, classes)
+    assert_equal(complement.class_count_.tolist(), trained_counts)
+
+    var bernoulli = BernoulliNBSchema[].Model()
+    _ = bernoulli.partial_fit(X, unknown, classes=classes.copy())
+    bernoulli = restore_exact[BernoulliNBSchema[]](bernoulli)
+    assert_equal(bernoulli.class_count_.tolist(), zero_counts)
+    bernoulli.feature_count_[Item(0, 0)] = 1.0
+    with assert_raises(contains="invalid BernoulliNB feature statistics"):
+        _ = BernoulliNBSchema[].encode(bernoulli)
+    bernoulli.feature_count_[Item(0, 0)] = 0.0
+    _ = bernoulli.partial_fit(X, classes)
+    assert_equal(bernoulli.class_count_.tolist(), trained_counts)
+
+    var categorical = CategoricalNBSchema[].Model()
+    _ = categorical.partial_fit(X, unknown, classes=classes.copy())
+    categorical = restore_exact[CategoricalNBSchema[]](categorical)
+    assert_equal(categorical.class_count_.tolist(), zero_counts)
+    assert_equal(categorical.n_categories_.item(0), Int64(6))
+    assert_equal(categorical.n_categories_.item(1), Int64(7))
+    _ = categorical.partial_fit(X, classes)
+    assert_equal(categorical.class_count_.tolist(), trained_counts)
+
+
 def main() raises:
+    discrete_uncounted_batch_round_trips()
     fitted_round_trip[IntListDomain, DType.float64](List[Int]([2, -1, 2, -1]))
     fitted_round_trip[StringDomain, DType.float32](StringTarget(["β", "a\0z", "β", "a\0z"]))
     fitted_round_trip[NumericDomain[DType.int64], DType.float64](

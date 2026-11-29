@@ -548,11 +548,10 @@ struct GaussianMixture[dtype: DType = DType.float64](MixtureDensity, FitPredicto
 def sample_gaussian_mixture[dtype: DType](weights: NDArray[dtype], means: NDArray[dtype], covariances: NDArray[dtype], kind: String, n_samples: Int, n_components: Int, mut rng: RandomState) raises -> Tuple[NDArray[DType.float64], NDArray[DType.int64]]:
     """BaseMixture.sample: multinomial counts, then per-component draws.
 
-    Full/tied use RandomState.multivariate_normal on the symmetric part of the
-    covariance (SVD factor; exact values can differ from NumPy's LAPACK SVD by
-    factor orientation, while draw consumption and Mahalanobis norms match);
-    diag/spherical use
-    mean + standard_normal * sqrt(covariance).
+    Full/tied use the native SVD sampler on the symmetric part of the
+    covariance, warning and drawing if the positive-semidefinite check fails.
+    SVD factor orientation can differ from NumPy's.
+    Diag/spherical use mean + standard_normal * sqrt(covariance).
     """
     if n_samples < 1:
         raise Error(String("ValueError: Invalid value for 'n_samples': ", n_components, " . The sampling requires at least one sample."))
@@ -572,8 +571,7 @@ def sample_gaussian_mixture[dtype: DType](weights: NDArray[dtype], means: NDArra
             mean.unsafe_set(f, means.unsafe_get(j * d + f))
         if kind == "full" or kind == "tied":
             # The expanded covariance formulas are symmetric only up to dtype
-            # rounding; NumPy warns-and-continues on that, while the native
-            # sampler validates symmetry at 1e-8. Sample from the symmetric part.
+            # rounding. Sample from the symmetric part.
             var cov = zeros[DType.float64](Shape(d, d))
             var base = j * d * d if kind == "full" else 0
             for a in range(d):
@@ -581,7 +579,7 @@ def sample_gaussian_mixture[dtype: DType](weights: NDArray[dtype], means: NDArra
                     var upper = Float64(covariances.unsafe_get(base + a * d + b))
                     var lower = Float64(covariances.unsafe_get(base + b * d + a))
                     cov.unsafe_set(a * d + b, 0.5 * (upper + lower))
-            var draws = rng.multivariate_normal(mean, cov, count)
+            var draws = rng.multivariate_normal(mean, cov, count, check_valid="warn")
             for i in range(count):
                 for f in range(d):
                     points.unsafe_set((row + i) * d + f, draws.unsafe_get(i * d + f))

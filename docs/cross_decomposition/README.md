@@ -125,6 +125,9 @@ The single-block call returns an owned Float64 `ColumnTable`. The paired
 calls return `PairedTableScores` with a Float64 `ColumnTable` in `x_scores`
 and a Float64 NDArray in `y_scores`. The X columns use the fitted component
 names from `get_feature_names_out()` and keep the input row order.
+During inference, `transform(X, y)` and `transform_table(X, y)` preserve the
+row count of each block independently. Fit and fit-transform require the
+same number of X and y rows.
 
 ```mojo
 var model = PLSRegression(n_components=2)
@@ -138,6 +141,28 @@ return types statically known and allows typed pipelines to use the dense
 `transform` method. Native tables carry column labels and implicit row
 positions. The table constructor copies the X score matrix into owned
 storage, and the paired result moves the Y score array.
+
+Use `as_table_transformer()` on any of the four estimators to move it into a
+typed pipeline step whose output is the labeled X projection. For example:
+
+```mojo
+from moxie.cross_decomposition import PLSRegression
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+
+var pipeline = make_pipeline(StandardScaler(), PLSRegression(2).as_table_transformer())
+var training = pipeline.fit_transform(X, y.copy())
+var validation = pipeline.transform(X_validation)
+```
+
+The step takes the underlying estimator's dense input and target dtype.
+Fitting requires y. The pipeline's optional target takes ownership, so pass
+`y.copy()` to keep the array or `y^` to transfer it. Both pipeline projection
+calls return a Float64 `ColumnTable` of X scores. Use the direct
+`fit_transform_table` method when both score blocks are needed. The wrapper
+forwards typed parameters and feature names, and cloning it clones the
+underlying estimator into an unfitted state. A downstream step that accepts a
+Float64 `ColumnTable` can select the projected features by component name.
 
 ## Cross-validation and search
 
@@ -221,7 +246,9 @@ To validate only the PLS composition, assemble live sources and run the
 following with the locked environment. The composition binary checks the search
 against independent native fits. The Python runner also compares candidate
 ordering, fold scores, the refit selection and predictions with the pinned PLS,
-search and splitter sources.
+search and splitter sources. It also compares the X projections from all
+four table steps with the pinned estimators' pandas output and verifies that a
+downstream column transformer selects a component by its forwarded name.
 
 ```sh
 python shared/assembly/tools/assemble_family.py --consumer . --lock DEPENDENCIES.json --output builds/deps

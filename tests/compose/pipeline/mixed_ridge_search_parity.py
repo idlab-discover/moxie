@@ -1,4 +1,4 @@
-"""Compare mixed-table cross-validation and search against pinned scikit-learn."""
+"""Compare dense and mixed-table pipeline search against pinned scikit-learn."""
 from pathlib import Path
 import sys
 
@@ -28,6 +28,7 @@ def main():
     validation._safe_split = indexing._safe_split
     search = io.load_pinned(search_source)
     for method, source in [
+        (pipeline.Pipeline.fit, "sklearn/pipeline.py"),
         (ridge.Ridge.fit, ridge_source),
         (split.KFold._iter_test_indices, split_source),
         (validation.cross_val_score, validation_source),
@@ -37,6 +38,41 @@ def main():
     ]:
         io.pinned_code(method, source)
     assert search._fit_and_score is validation._fit_and_score
+
+    def check(case, model, train, y, test):
+        cv = split.KFold(n_splits=3)
+        scores = validation.cross_val_score(model, train, y, cv=cv, error_score="raise")
+        grid = search.GridSearchCV(
+            model, {"ridge__alpha": [25.0, 1.0, 0.1]}, cv=cv, error_score="raise",
+        ).fit(train, y)
+        expected = {
+            "cv": scores,
+            "candidate_scores": np.column_stack([
+                grid.cv_results_[f"split{i}_test_score"] for i in range(3)
+            ]),
+            "best_index": grid.best_index_,
+            "best_alpha": grid.best_params_["ridge__alpha"],
+            "best_score": grid.best_score_,
+            "predict": grid.predict(test),
+        }
+        binary = ROOT / "builds/tests/compose/pipeline" / case
+        output = io.run(ROOT, binary, capture=True).stdout
+        actual = io.parse_results(output)[case]
+        assert set(actual) == set(expected)
+        for name in ("best_index", "best_alpha"):
+            np.testing.assert_array_equal(actual[name], expected[name])
+        # Float64 reductions, the Cholesky solve, and fold averaging can round differently.
+        errors = {name: io.close(actual[name], value, 1e-12, 1e-12, name)
+                  for name, value in expected.items()}
+        print(f"{case}: best index and alpha exact, max numeric error {max(errors.values()):.3g}")
+
+    scaled_train = np.array([
+        [10, 0], [20, 1], [30, 0], [40, 3], [50, 2], [60, 1], [70, 0], [80, 4], [90, 2],
+    ], dtype=np.float64)
+    scaled_test = np.array([[15, 2], [95, 1]], dtype=np.float64)
+    scaled_y = np.array([1, 5, 4, 12, 11, 9, 10, 20, 17], dtype=np.float64)
+    scaled = pipeline.Pipeline([("scale", data.StandardScaler()), ("ridge", ridge.Ridge())])
+    check("scaled_ridge_search", scaled, scaled_train, scaled_y, scaled_test)
 
     train = pd.DataFrame({
         "age": [10.0, np.nan, 30.0, 40.0, 20.0, np.nan, 65.0, 52.0, 79.0],
@@ -52,31 +88,7 @@ def main():
         ("cat", encoders.OneHotEncoder(sparse_output=False, handle_unknown="ignore"), ["color"]),
     ])
     model = pipeline.make_pipeline(columns, ridge.Ridge())
-    cv = split.KFold(n_splits=3)
-    scores = validation.cross_val_score(model, train, y, cv=cv, error_score="raise")
-    grid = search.GridSearchCV(
-        model, {"ridge__alpha": [25.0, 1.0, 0.1]}, cv=cv, error_score="raise",
-    ).fit(train, y)
-    expected = {
-        "cv": scores,
-        "candidate_scores": np.column_stack([
-            grid.cv_results_[f"split{i}_test_score"] for i in range(3)
-        ]),
-        "best_index": grid.best_index_,
-        "best_alpha": grid.best_params_["ridge__alpha"],
-        "best_score": grid.best_score_,
-        "predict": grid.predict(test),
-    }
-    binary = ROOT / "builds/tests/compose/pipeline/mixed_ridge_search"
-    output = io.run(ROOT, binary, capture=True).stdout
-    actual = io.parse_results(output)["mixed_ridge_search"]
-    assert set(actual) == set(expected)
-    for name in ("best_index", "best_alpha"):
-        np.testing.assert_array_equal(actual[name], expected[name])
-    # Float64 reductions, the Cholesky solve, and fold averaging can round differently.
-    errors = {name: io.close(actual[name], value, 1e-12, 1e-12, name)
-              for name, value in expected.items()}
-    print(f"mixed Ridge search: best index and alpha exact, max numeric error {max(errors.values()):.3g}")
+    check("mixed_ridge_search", model, train, y, test)
 
 
 if __name__ == "__main__":

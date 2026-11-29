@@ -14,7 +14,9 @@ from numojo import Item, NDArray, Shape, zeros
 from std.math import abs, cos, sin
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
 from moxie.base import clone
-from moxie.cross_decomposition import PLSRegression, PLSCanonical, CCA, PLSSVD
+from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut, InputFeatureCount
+from moxie.compose import ColumnEntry, make_column_transformer
+from moxie.cross_decomposition import CrossDecompositionTransformer, PLSRegression, PLSCanonical, CCA, PLSSVD, TableProjection
 from moxie.preprocessing import StandardScaler
 from moxie.pipeline import make_pipeline
 from moxie.model_selection import (
@@ -191,6 +193,59 @@ def configure_components[dtype: DType](
         _ = estimator.set_params(n_components=params[name])
 
 
+def labeled_pipeline[
+    E: CrossDecompositionTransformer & EstimatorClassName & FeatureNamesOut
+        & InputFeatureCount & Copyable & Deinitable,
+](var projection: TableProjection[E], name: String, outputs: Int) raises:
+    var x = data[DType.float64](53, 4)
+    var y = targets(x, outputs)
+    var pipe = make_pipeline(StandardScaler(), projection^)
+    assert_equal(pipe.estimator_name, name.lower())
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.estimator.transform(rebind[E.Input](x))
+    with assert_raises(contains="requires y"):
+        _ = pipe.fit(x, rebind[Optional[E.Target]](Optional[Dense](None)))
+    var target = Optional[Dense](y^)
+    var table = pipe.fit_transform(x, rebind[Optional[E.Target]](target))
+    var schema = table.schema()
+    ref names = schema.names
+    assert_equal(table.rows(), x.shape[0])
+    assert_equal(pipe.estimator.get_n_features_in(), x.shape[1])
+    assert_equal(len(names), 2)
+    assert_equal(names[0], name.lower() + "0")
+    assert_equal(names[1], name.lower() + "1")
+    var forwarded = pipe.get_feature_names_out()
+    assert_equal(forwarded[0], names[0])
+    assert_equal(forwarded[1], names[1])
+    same(table.values(), pipe.transform(x).values())
+    var fresh = clone(pipe)
+    assert_false(fresh.__sklearn_is_fitted__())
+    ref values = table.values()
+    for i in range(values.size):
+        print("projection", name, values.unsafe_get(i))
+
+
+def forward_labeled_projection() raises:
+    var x = data[DType.float64](53, 4)
+    var y = targets(x, 0)
+    var selected: List[String] = ["plsregression1"]
+    var columns = make_column_transformer(ColumnEntry(StandardScaler(), selected^))
+    var pipe = make_pipeline(PLS(2).as_table_transformer(), columns^.as_table_transformer())
+    var matrix = pipe.fit_transform(x, y.copy())
+    assert_equal(matrix.shape[1], 1)
+    same(matrix, pipe.transform(x))
+    var direct = PLS(2)
+    _ = direct.fit(x, y)
+    var scores = direct.transform(x)
+    var column = zeros[DType.float64](Shape(x.shape[0], 1))
+    for i in range(x.shape[0]):
+        column.unsafe_set(i, scores[Item(i, 1)])
+    var scaler = StandardScaler()
+    same(matrix, scaler.fit_transform(column))
+    for i in range(matrix.size):
+        print("projection", "Forwarded", matrix.unsafe_get(i))
+
+
 def cross_validation_and_search[dtype: DType](q: Int) raises:
     comptime Regression = PLSRegression[dtype]
     comptime Adapter = DenseSupervisedAdapter[
@@ -266,6 +321,11 @@ def main() raises:
     scaled_pls[DType.float32](2)
     canonical_regressors()
     aliased_pipeline_names()
+    labeled_pipeline(PLS(2).as_table_transformer(), "PLSRegression", 0)
+    labeled_pipeline(PLSCanonical(2, algorithm="svd").as_table_transformer(), "PLSCanonical", 2)
+    labeled_pipeline(CCA(2).as_table_transformer(), "CCA", 2)
+    labeled_pipeline(PLSSVD(2).as_table_transformer(), "PLSSVD", 2)
+    forward_labeled_projection()
     unfitted_and_plssvd()
     cloned_pipeline()
     cross_validation_and_search[DType.float64](0)

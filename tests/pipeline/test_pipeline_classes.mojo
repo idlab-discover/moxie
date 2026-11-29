@@ -2,11 +2,13 @@
 from std.testing import assert_equal, assert_raises
 from numojo import NDArray, Shape
 
-from moxie.base import NumericClassifierClasses, clone
+from moxie.base import ClassifierClasses, NumericClassifierClasses, clone
 from moxie.dummy import DummyRegressor
+from moxie.frozen import FrozenEstimator
 from moxie.linear_model import LogisticRegression
 from moxie.pipeline import Pipeline, make_pipeline
 from moxie.preprocessing import StandardScaler
+from moxie.svm import SVC
 from parity_io import ResultLine
 
 
@@ -17,14 +19,9 @@ def ordered_classes[E: NumericClassifierClasses](
     return estimator.get_classes()
 
 
-def main() raises:
-    comptime assert not conforms_to(
-        Pipeline[StandardScaler[], DummyRegressor[]], NumericClassifierClasses
-    )
-    var X = NDArray[DType.float64](Shape(6, 1))
+def check_logistic(X: NDArray[DType.float64]) raises:
     var y = NDArray[DType.int64](Shape(6))
     for i in range(6):
-        X.unsafe_set(i, Float64(i))
         y.unsafe_set(i, Int64(7 if i < 3 else -2))
 
     var pipe = make_pipeline(
@@ -52,3 +49,46 @@ def main() raises:
     _ = pipe.fit(X, y + 20)
     result.add("refit_classes", pipe.classes_())
     result.emit()
+
+
+def classes_of[E: ClassifierClasses](estimator: E) raises -> E.Target:
+    return estimator.get_classes()
+
+
+def check_svc(X: NDArray[DType.float64]) raises:
+    comptime ScaledSVC = Pipeline[StandardScaler[], SVC[String]]
+    comptime assert conforms_to(ScaledSVC, ClassifierClasses)
+    comptime assert not conforms_to(ScaledSVC, NumericClassifierClasses)
+    var y: List[String] = ["zebra", "zebra", "zebra", "ant", "ant", "ant"]
+    var pipe = make_pipeline(
+        StandardScaler(), make_pipeline(StandardScaler(), SVC[String](kernel="linear")),
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.classes_()
+    _ = pipe.fit(X, y)
+    var classes = pipe.classes_()
+    assert_equal(classes[0], "ant")
+    classes[0] = "changed"
+    print("svc_direct", " ".join(pipe.estimator.classes_()))
+    print("svc_nested", " ".join(classes_of(pipe)))
+    print("svc_predict", " ".join(pipe.predict(X)))
+
+    var fresh = clone(pipe)
+    with assert_raises(contains="NotFittedError"):
+        _ = classes_of(fresh)
+    var frozen = FrozenEstimator(pipe.copy())
+    var new_labels: List[String] = ["bee", "bee", "bee", "yak", "yak", "yak"]
+    _ = pipe.fit(X, new_labels)
+    print("svc_refit", " ".join(pipe.classes_()))
+    print("svc_frozen", " ".join(classes_of(frozen)))
+
+
+def main() raises:
+    comptime assert not conforms_to(
+        Pipeline[StandardScaler[], DummyRegressor[]], ClassifierClasses
+    )
+    var X = NDArray[DType.float64](Shape(6, 1))
+    for i in range(X.size):
+        X.unsafe_set(i, Float64(i))
+    check_logistic(X)
+    check_svc(X)

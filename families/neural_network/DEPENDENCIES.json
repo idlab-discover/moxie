@@ -80,6 +80,9 @@
       "id": "moxie",
       "path": "../..",
       "modules": {
+        "moxie.serialization": {
+          "file": "src/moxie/serialization.mojo"
+        },
         "moxie._feature_metadata": {
           "file": "src/moxie/_feature_metadata.mojo"
         },
@@ -295,6 +298,9 @@
       "modules": {
         "moxie.neural_network._rbm": {
           "file": "src/moxie/neural_network/_rbm.mojo"
+        },
+        "moxie.neural_network.rbm_serialization": {
+          "file": "src/moxie/neural_network/rbm_serialization.mojo"
         }
       },
       "assets": {

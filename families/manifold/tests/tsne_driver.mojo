@@ -108,7 +108,10 @@ def barnes_hut_objective[dtype: DType]() raises:
     var X = read_matrix[dtype](String(args[3]))
     var Y = read_matrix[DType.float32](String(args[4]))
     var angle = Float32(Float64(String(args[7])))
-    var P = _neighbor_probabilities(X, String(args[5]), None, Float64(String(args[6])))
+    var params = Optional[TSNEMetricParams[dtype]](None)
+    if len(args) > 8:
+        params = weight_params[dtype](String(args[8]))
+    var P = _neighbor_probabilities(X, String(args[5]), params, Float64(String(args[6])))
     var gradient = zeros[DType.float64](Y.shape)
     print(_barnes_hut_objective(Y, P, 1, gradient, angle, True))
     var dof = Float32(max(Y.shape[1] - 1, 1))

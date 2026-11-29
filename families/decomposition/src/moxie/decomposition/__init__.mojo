@@ -7,13 +7,16 @@ from ._base import (
 
 # Public scikit-learn API scaffold.
 from ._api import (
-    MiniBatchDictionaryLearning,
     MiniBatchSparsePCA,
     SparsePCA,
-    dict_learning_online,
 )
 
 from ._dictionary import DictionaryLearning, DictionaryLearningParams, DictionaryLearningResult, dict_learning
+
+from ._online_dictionary import (
+    MiniBatchDictionaryLearning, MiniBatchDictionaryLearningParams,
+    OnlineDictionaryLearningResult, dict_learning_online,
+)
 
 from ._pca import PCA, PCAParams
 

@@ -394,6 +394,7 @@ def classifier_components(module, np):
         'ComponentsDummy32WeightedProba': dummy32.predict_proba(X32)[1].ravel().tolist(),
         'ComponentsDummyChainCVLabels': dummy_chain.predict(X).ravel().tolist(),
         'ComponentsDummyChainCVProba': dummy_chain.predict_proba(X).ravel().tolist(),
+        'ComponentsDummyChainCVLogProba': dummy_chain.predict_log_proba(X).ravel().tolist(),
         'ComponentsSVCLabels': svc.predict(X).ravel().tolist(),
         'ComponentsSVCChainCVLabels': svc_chain.predict(X).ravel().tolist(),
         'ComponentsSVCChainCVDecision': svc_chain.decision_function(X).ravel().tolist(),
@@ -414,6 +415,7 @@ def classifier_components(module, np):
         'ComponentsTreeChainCVLabels': tree_chain.predict(X32).ravel().tolist(),
         'ComponentsTreeChainMissingClassProba': rare_chain.predict_proba(X32).ravel().tolist(),
         'ComponentsTreeChainLogResponseProba': log_chain.predict_proba(constant).ravel().tolist(),
+        'ComponentsTreeChainLogProba': log_chain.predict_log_proba(constant).ravel().tolist(),
         'ComponentsKNNLabels': knn.predict(X).ravel().tolist(),
         'ComponentsKNNProba': knn.predict_proba(X)[1].ravel().tolist(),
         'ComponentsGaussianNBLabels': bayes.predict(X).ravel().tolist(),
@@ -469,6 +471,11 @@ if __name__ == '__main__':
             elif name == 'ComponentsSVCChainCVDecision':
                 # Match the standalone SVM solver tolerance.
                 matches = all(math.isclose(a, b, rel_tol=3e-5, abs_tol=3e-6)
+                              for a, b in zip(actual[name], reference[name]))
+            elif name in ('ComponentsDummyChainCVLogProba', 'ComponentsTreeChainLogProba'):
+                # The component probabilities match exactly. Allow Float64
+                # rounding in the logarithm and native text serialization.
+                matches = all(math.isclose(a, b, rel_tol=0.0, abs_tol=2e-15)
                               for a, b in zip(actual[name], reference[name]))
             elif name.startswith(('ComponentsTree', 'ComponentsKNN', 'ComponentsDummy')):
                 matches = actual[name] == reference[name]

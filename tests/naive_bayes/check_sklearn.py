@@ -22,7 +22,7 @@ import numpy as np
 import sklearn
 from sklearn import naive_bayes as nb
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import MinMaxScaler, StandardScaler
+from sklearn.preprocessing import MinMaxScaler, StandardScaler, _label
 
 # Bound compilation memory while retaining every case and its original index.
 parser = argparse.ArgumentParser(description=__doc__)
@@ -42,6 +42,7 @@ REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 assert subprocess.check_output(["git", "-C", str(REFERENCE), "rev-parse", "HEAD"], text=True).strip() == REVISION
 for obj, relative in ((nb, "sklearn/naive_bayes.py"),
                       (make_pipeline, "sklearn/pipeline.py"),
+                      (_label, "sklearn/preprocessing/_label.py"),
                       (StandardScaler, "sklearn/preprocessing/_data.py")):
     assert Path(inspect.getfile(obj)).read_bytes() == (REFERENCE / relative).read_bytes(), (
         f"{relative} must come from the pinned local checkout"
@@ -753,5 +754,27 @@ with np.errstate(invalid="ignore"):
                  chunks=chunks, dtype="float64")
     case("ComplementNB", {"class_prior": [-0.5]}, prior_X, np.full(4, 7),
          prior_X, dtype="float64")
+
+# The binary fallback depends on the labels present in this batch, as well
+# as the fitted class count. A dropped categorical row still grows storage.
+for name in ("MultinomialNB", "ComplementNB", "BernoulliNB", "CategoricalNB"):
+    for classes, first, later, dtype, label in (
+        ([-2, 7], [-2, 7, 7], [5, 7, 5], None, None),
+        ([-2, 7], [-2, 7, 7], [5, -2, 7], "float32", "float64"),
+        (["a", "z"], ["x", "z", "x"], ["a", "z", "x"], "float64", "string"),
+        ([-2, 7, 9], [-2, 7, 9], [2**60, 2**60 + 1, 2**60], "float64", "int64"),
+        ([7], [7, 7, 7], [5, 6, 8], None, None),
+    ):
+        data = np.array([[0, 1], [1, 2], [2, 0], [5, 6], [0, 1], [1, 2]])
+        labels = np.array(first + later, dtype=str if label == "string" else label)
+        case(name, {}, data, labels, data, weights=np.array([2., 1., 1., 0.5, 2., 3.]),
+             chunks=[slice(0, 3), slice(3, 6)], classes=np.array(classes, dtype=labels.dtype),
+             dtype=dtype, label=label)
+
+# A first update with no in-domain rows still fits and can be updated again.
+for name in ("MultinomialNB", "ComplementNB", "BernoulliNB", "CategoricalNB"):
+    data = np.array([[5, 6], [0, 1], [1, 2], [1, 0]])
+    case(name, {}, data, np.array([5, 6, 7, -2]), data, classes=np.array([-2, 0, 2]),
+         chunks=[slice(0, 3), slice(3, 4)], dtype="float64")
 
 run_cases()

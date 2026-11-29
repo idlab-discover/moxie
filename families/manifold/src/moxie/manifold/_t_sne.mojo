@@ -572,6 +572,80 @@ def _weighted_correlation[dtype: DType](
     return None
 
 
+struct _WeightedBooleanDistance[input_dtype: DType](DenseMetric):
+    comptime dtype = Self.input_dtype
+    var _name: String
+    var _weights: List[Float64]
+    var _total_weight: Float64
+
+    def __init__(out self, name: String, weights: NDArray[Self.dtype]) raises:
+        var values = _feature_weights(weights)
+        var total: Float64 = 0
+        for weight in values:
+            total += weight
+        self._name = name
+        self._weights = values^
+        self._total_weight = total
+
+    def validate_features(self, n_features: Int) raises:
+        if len(self._weights) != n_features:
+            raise Error("ValueError: TSNE weights must match features")
+
+    def distance(
+        self, x: NDArray[Self.dtype], i: Int, y: NDArray[Self.dtype], j: Int,
+    ) raises -> Float64:
+        var both: Float64 = 0
+        var neither: Float64 = 0
+        var left_only: Float64 = 0
+        var right_only: Float64 = 0
+        var either: Float64 = 0
+        var mismatch: Float64 = 0
+        for feature in range(len(self._weights)):
+            var weight = self._weights[feature]
+            var left = at(x, i, feature) != 0
+            var right = at(y, j, feature) != 0
+            if left or right:
+                either += weight
+            if left != right:
+                mismatch += weight
+                if left:
+                    left_only += weight
+                else:
+                    right_only += weight
+            elif left:
+                both += weight
+            else:
+                neither += weight
+        if self._name == "jaccard":
+            return Float64(0) if either == 0 else mismatch / either
+        elif self._name == "dice":
+            return mismatch / (2 * both + mismatch)
+        elif self._name == "rogerstanimoto":
+            return 2 * mismatch / (self._total_weight + mismatch)
+        elif self._name == "russellrao":
+            return (self._total_weight - both) / self._total_weight
+        elif self._name == "sokalsneath":
+            return 2 * mismatch / (2 * mismatch + both)
+        elif self._name == "yule":
+            var cross = left_only * right_only
+            return 2 * cross / (both * neither + cross + (1.0 if cross == 0 else 0.0))
+        raise Error("ValueError: unsupported weighted boolean metric")
+
+
+def _weighted_boolean_distance[dtype: DType](
+    name: String, options: Optional[TSNEMetricParams[dtype]],
+) raises -> Optional[_WeightedBooleanDistance[dtype]]:
+    if name not in ["jaccard", "dice", "rogerstanimoto", "russellrao", "sokalsneath", "yule"]:
+        return None
+    if options:
+        ref params = options.value()
+        if params.w:
+            if params.p or params.V or params.VI or params.missing_values:
+                raise Error("ValueError: metric_params do not match the selected metric")
+            return _WeightedBooleanDistance(name, params.w.value())
+    return None
+
+
 @fieldwise_init
 struct _WeightedSquaredEuclidean[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
@@ -680,6 +754,11 @@ def _squared_distances[dtype: DType](
     var correlation = _weighted_correlation(name, options)
     if correlation:
         ref kernel = correlation.value()
+        kernel.validate_features(X.shape[1])
+        return _symmetric_squared_distances(kernel, X, name)
+    var boolean_distance = _weighted_boolean_distance(name, options)
+    if boolean_distance:
+        ref kernel = boolean_distance.value()
         kernel.validate_features(X.shape[1])
         return _symmetric_squared_distances(kernel, X, name)
     var n = X.shape[0]
@@ -816,6 +895,9 @@ def _neighbor_probabilities[dtype: DType](
     var correlation = _weighted_correlation(name, options)
     if correlation:
         return _metric_neighbor_probabilities(correlation.value(), X, False, perplexity, verbose)
+    var boolean_distance = _weighted_boolean_distance(name, options)
+    if boolean_distance:
+        return _metric_neighbor_probabilities(boolean_distance.value(), X, False, perplexity, verbose)
     var precomputed = name == "precomputed"
     if precomputed:
         validate_pairwise(X, nonnegative=True, symmetric=False)

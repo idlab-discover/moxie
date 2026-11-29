@@ -421,12 +421,14 @@ def main():
                 # Match the native adapter's Float64 calibration boundary.
                 response_name = 'predict_proba' if name == 'gaussian32' else 'decision_function'
                 setattr(prefit, response_name, widen_response(getattr(prefit, response_name)))
-                model = ref.CalibratedClassifierCV(
-                    FrozenEstimator(prefit), method=method, cv=3,
-                ).fit(X32[45:], y[45:], sample_weight=w[45:])
-                add(f'production_frozen_{name}', X32[45:], y[45:], w[45:], q32,
-                    model.predict_proba(q32), method, 'auto', model.predict(q32),
-                    model.classes_, X32[:45], y[:45])
+                ensembles = ('auto', True) if name == 'gaussian32' else ('auto',)
+                for ensemble in ensembles:
+                    model = ref.CalibratedClassifierCV(
+                        FrozenEstimator(prefit), method=method, cv=3, ensemble=ensemble,
+                    ).fit(X32[45:], y[45:], sample_weight=w[45:])
+                    add(f'production_frozen_{name}', X32[45:], y[45:], w[45:], q32,
+                        model.predict_proba(q32), method, ensemble, model.predict(q32),
+                        model.classes_, X32[:45], y[:45])
         for name, estimator in [('default', None), ('gaussian', gaussian())]:
             # Match the documented widening for GaussianNB, whose sklearn
             # implementation selects its statistics dtype from X.

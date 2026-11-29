@@ -91,8 +91,8 @@ def lifecycle(
         _ = model.fit(X, bad_y)
     with assert_raises():
         _ = model.partial_fit(bad_X, other_y)
-    with assert_raises():
-        _ = model.partial_fit(X, y)
+    with assert_raises(contains="classes differ"):
+        _ = model.partial_fit(X, y, classes=y.copy())
     # Failed updates leave the previous fitted model usable.
     assert_equal(model.score(X, other_y), 1.0)
     _ = model.set_params(model.get_params())
@@ -134,8 +134,8 @@ def lifecycle(
         _ = model.fit(X, bad_y)
     with assert_raises():
         _ = model.partial_fit(bad_X, other_y)
-    with assert_raises():
-        _ = model.partial_fit(X, y)
+    with assert_raises(contains="classes differ"):
+        _ = model.partial_fit(X, y, classes=y.copy())
     # Failed updates leave the previous fitted model usable.
     assert_equal(model.score(X, other_y), 1.0)
     _ = model.set_params(model.get_params())
@@ -177,8 +177,8 @@ def lifecycle(
         _ = model.fit(X, bad_y)
     with assert_raises():
         _ = model.partial_fit(bad_X, other_y)
-    with assert_raises():
-        _ = model.partial_fit(X, y)
+    with assert_raises(contains="classes differ"):
+        _ = model.partial_fit(X, y, classes=y.copy())
     # Failed updates leave the previous fitted model usable.
     assert_equal(model.score(X, other_y), 1.0)
     _ = model.set_params(model.get_params())
@@ -220,8 +220,8 @@ def lifecycle(
         _ = model.fit(X, bad_y)
     with assert_raises():
         _ = model.partial_fit(bad_X, other_y)
-    with assert_raises():
-        _ = model.partial_fit(X, y)
+    with assert_raises(contains="classes differ"):
+        _ = model.partial_fit(X, y, classes=y.copy())
     # Failed updates leave the previous fitted model usable.
     assert_equal(model.score(X, other_y), 1.0)
     _ = model.set_params(model.get_params())

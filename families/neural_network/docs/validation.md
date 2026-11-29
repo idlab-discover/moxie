@@ -18,6 +18,9 @@ missing files and conflicting ownership. The `rbm` target compiles the RBM and
 its direct composition tests and runs the kernel, estimator and lifecycle
 comparisons. It checks Float32 batches in a fresh Float64 model, mixed-precision
 updates after a Float32 fit, and exact Bernoulli samples and RNG continuation.
+It checks native archive round trips in both dtypes and rejects malformed state.
+The pinned lifecycle replay continues incremental fitting and Gibbs sampling
+after restoring the native archive.
 The `mlp` target compiles only the
 public ordinary-fit, warm-start and validation-stopping MLP tests and their directly affected
 compositions.

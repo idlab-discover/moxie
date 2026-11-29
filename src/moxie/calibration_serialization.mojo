@@ -271,9 +271,11 @@ struct _GaussianNBCodec(_AdapterCodec):
         return adapter.estimator().n_features_in_
 
 
-struct _FrozenGaussianNBCodec(_AdapterCodec):
-    comptime Adapter = ClassifierCalibrationAdapter[FrozenEstimator[GaussianNB[]]]
-    comptime TypeId: StaticString = "moxie.calibration.CalibratedClassifierCV.FrozenGaussianNB"
+struct _FrozenGaussianNBCodec[dtype: DType, type_id: StaticString](_AdapterCodec):
+    comptime Adapter = ClassifierCalibrationAdapter[
+        FrozenEstimator[GaussianNB[dtype=Self.dtype]]
+    ]
+    comptime TypeId = Self.type_id
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
@@ -281,11 +283,13 @@ struct _FrozenGaussianNBCodec(_AdapterCodec):
             raise Error(
                 "ModelSchemaError: calibration requires the built-in frozen GaussianNB adapter"
             )
-        return GaussianNBSchema[].encode(adapter.estimator().estimator())
+        return GaussianNBSchema[dtype=Self.dtype].encode(adapter.estimator().estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(FrozenEstimator(GaussianNBSchema[].decode(archive)))
+        return adapt_classifier(
+            FrozenEstimator(GaussianNBSchema[dtype=Self.dtype].decode(archive))
+        )
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -819,7 +823,16 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
 comptime CalibratedClassifierCVSchema = _CalibrationSchema[_LinearSVCCodec]
 comptime CalibratedSVCClassifierCVSchema = _CalibrationSchema[_SVCCodec]
 comptime CalibratedGaussianNBClassifierCVSchema = _CalibrationSchema[_GaussianNBCodec]
-comptime CalibratedFrozenGaussianNBClassifierCVSchema = _CalibrationSchema[_FrozenGaussianNBCodec]
+comptime CalibratedFrozenGaussianNBClassifierCVSchema = _CalibrationSchema[
+    _FrozenGaussianNBCodec[
+        DType.float64, "moxie.calibration.CalibratedClassifierCV.FrozenGaussianNB"
+    ]
+]
+comptime CalibratedFrozenGaussianNBFloat32ClassifierCVSchema = _CalibrationSchema[
+    _FrozenGaussianNBCodec[
+        DType.float32, "moxie.calibration.CalibratedClassifierCV.FrozenGaussianNBFloat32"
+    ]
+]
 comptime CalibratedMultinomialNBClassifierCVSchema = _CalibrationSchema[_MultinomialNBCodec]
 comptime CalibratedFrozenMultinomialNBClassifierCVSchema = _CalibrationSchema[_FrozenMultinomialNBCodec]
 comptime CalibratedComplementNBClassifierCVSchema = _CalibrationSchema[_ComplementNBCodec]

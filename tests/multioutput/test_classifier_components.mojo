@@ -76,6 +76,9 @@ def main() raises:
     parity["ComponentsTreeChainLogResponseProba"](
         log_chain.fit(constant, binary).predict_proba(constant),
     )
+    var tree_log_proba: NDArray[DType.float64] = log_chain.predict_log_proba(constant)
+    assert_equal(tree_log_proba.shape, Shape(12, 2))
+    parity["ComponentsTreeChainLogProba"](tree_log_proba)
 
     comptime KNN = KNeighborsClassifier[]
     var neighbors = MultiOutputClassifier[KNN, DType.float64, DType.float64](
@@ -194,6 +197,7 @@ def main() raises:
     assert_equal(dummy_chain.estimators_[0].classes_[1] == Label(11.0), True)
     parity["ComponentsDummyChainCVLabels"](dummy_chain.predict(X))
     parity["ComponentsDummyChainCVProba"](dummy_chain.predict_proba(X))
+    parity["ComponentsDummyChainCVLogProba"](dummy_chain.predict_log_proba(X))
 
     comptime Dummy32 = DummyClassifier[False, DType.float32]
     var dummy32 = MultiOutputClassifier[Dummy32, DType.float32, DType.float32](Dummy32())

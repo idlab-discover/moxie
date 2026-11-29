@@ -6,7 +6,7 @@ coverage, not complete sklearn parity.
 
 Supported modes:
 
-- Numeric dense Float32 features, Float64 regression targets/weights; string or
+- Numeric dense Float32/Float64 features, Float64 regression targets/weights; string or
   Int64/Float32/Float64 classification labels with preserved identity and dtype;
   single and multiple outputs, strided features and numeric targets.
 - Gini, entropy/log-loss, squared error, deprecated friedman_mse alias, absolute error, and Poisson.
@@ -21,8 +21,8 @@ Supported modes:
 - Sample and class weights, fit/refit/clone/parameter lifecycle, prediction,
   classifier probabilities/log-probabilities, accuracy/R2, apply, depth/leaf
   inspection, feature importances, cost-complexity pruning and pruning paths.
-- Single-output regression/binary-classification monotonic bounds without NaNs
-  (the pinned reference also accepts NaNs with monotonic constraints; deferred).
+- Single-output regression/binary-classification monotonic bounds with
+  finite or NaN features.
 - Owned feature names and ordered-name validation on TreeTable; categorical
   selectors by indices, boolean masks, names or native dtype metadata.
 
@@ -77,13 +77,60 @@ mojo build -O3 --fp-mode=contract=off -I builds/deps tests/tree/structure_driver
 builds/tree/oracle-env/bin/python tests/tree/parity.py --structure-only
 ```
 
-Current results: the root build, native contracts, example, negative capability
-checks, and two isolated consumers pass. The full source-built estimator oracle
-passes **21,115 estimator/export comparisons across 208 fitted cases**, including positive, zero,
+To run the 208 dense estimator fixtures, the structure checks, and the monotonic
+NaN fixtures in one run, build these drivers with the locked Mojo toolchain:
+
+```sh
+for name in estimator_parity_driver structure_driver monotonic_missing_driver; do
+    mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/tree "tests/tree/$name.mojo" -o "builds/tree/$name"
+done
+builds/tree/oracle-env/bin/python tests/tree/parity.py --estimator-only
+```
+
+This command validates tree structure, predictions, leaf indices, importances,
+scores, and pruning paths using the same fixtures as the default run.
+The 208 fixtures make 20,699 estimator comparisons. The command writes its
+report under `docs/private/tree/dense-trees/estimator-only`.
+The default invocation of `parity.py` also checks Treelite checkpoint bytes
+and finite-row predictions through the Balsa-backed `parity_driver`.
+
+The baseline full-suite run passed the native contracts, example, negative
+capability checks, and two isolated consumers. The source-built estimator oracle
+passed **21,115 estimator/export comparisons across 208 fitted cases**, including positive, zero,
 and signed weights. Storage parity passes. Absolute-error parity passes **7,091
 comparisons across 68 fits** for both regressors, including signed weights,
 multiple outputs, monotonic constraints, best-first construction and pruning.
 Weighted NaN fixtures cover both missing directions in best and random searches.
+
+Monotonic constraints with NaNs pass **5,044 comparisons across 48 fits**.
+Weighted fixtures reach both root missing directions at depth two or greater
+for binary classification, regression, best/random search and depth-first/
+best-first construction. The oracle checks exact structure and leaf IDs and
+uses a 2e-12 Float64 tolerance for impurities, values and probabilities.
+Run `tests/tree/parity.py --monotonic-missing-only` with the source-built oracle
+Python after building `tests/tree/monotonic_missing_driver.mojo`.
+
+The Float64 feature oracle passes **912 comparisons across 24 fits** for all
+four estimators on row-major, column-major and negatively strided layouts.
+It checks numerical narrowing at a split, overflow rejection, and categorical
+values that collide on conversion to Float32. Run the focused comparison with
+the assembled dependencies and pinned oracle.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/tree tests/tree/float64_driver.mojo -o builds/tree/float64_driver
+builds/tree/oracle-env/bin/python tests/tree/float64_parity.py
+```
+
+Tree search composition compares the selected depths and outer scores of three
+stratified folds exactly with sklearn. It also compares predictions,
+probabilities, and accuracy for a Float64 scaler followed by the refitting
+search. Run the focused checks with the same dependencies and oracle:
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps -I tests/tree tests/tree/test_composition.mojo -o builds/tree/test_composition
+builds/tree/test_composition
+builds/tree/oracle-env/bin/python tests/tree/composition_parity.py
+```
 
 Dense numeric categorical validation adds **50,608 comparisons across 160 fits**
 against the same source-built reference. It covers best/random search, binary and
@@ -127,15 +174,15 @@ combining categorical selectors, signed weights, pruning and leaf limits. Seeds
 and category words compare exactly, Float64 statistics within 2e-12. Run
 `tests/randomized_parity.py` with the oracle Python, or `pixi run parity`.
 
-Forest-member differential tests add **70,386 exact comparisons across 105 member
-trees** of 21 reference RandomForest and ExtraTrees classifiers and regressors
+Forest-member differential tests add **76,648 exact comparisons across 125 member
+trees** of 25 reference RandomForest and ExtraTrees classifiers and regressors
 (`tests/forest_member_parity.py`). The script recovers each member's seed and
 the exact weights sklearn passed to `tree._fit(check_input=False)`: bootstrap
 counts drawn with combined weights, balanced_subsample factors, or combined
 weights without bootstrap. The native driver builds every member of a forest
 from one prepared input and predicts through one shared encoding. Inputs cross
 as raw bits: continuous Float32 features with ties and NaNs, every criterion,
-multi-output targets, monotonic constraints, leaf and depth limits, pruning,
+multi-output targets, monotonic constraints with NaNs, leaf and depth limits, pruning,
 minimum weight/impurity thresholds and `max_samples`. Structure, thresholds,
 impurities, weighted counts, values, importances, leaf IDs and predictions are
 bit-identical, and the mean of member predictions equals the forest's

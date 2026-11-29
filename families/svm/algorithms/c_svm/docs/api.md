@@ -83,8 +83,10 @@ All kernel estimators expose the shared [sample-weight request API](../../../../
 SVC, NuSVC, SVR, and NuSVR implement `FitScoreMetadataRequestProvider` and
 `WeightedSupervisedEstimator`. Generic parents can read separate fit and
 score requests and pass a Float64 weight vector to weighted fit. OneClassSVM
-exposes its fit request through the same setter and returns a single
-`SampleWeightRequest` from `get_metadata_routing()`.
+implements `FitMetadataRequestProvider` and returns a single
+`SampleWeightRequest` from `get_metadata_routing()`. A generic parent can
+resolve this request from its typed metadata map and pass the Float64 vector
+to fit.
 
 ```mojo
 var model = SVC()
@@ -100,6 +102,11 @@ keyword retains the current request. The getter returns an owned copy, and an
 unfitted clone preserves the configured requests. Native setters are always
 available. Direct calls to fit and score accept explicit weights independently
 of requests. Composition parents own automatic forwarding.
+
+The public kernel parity driver resolves OneClassSVM's weight alias through
+the provider trait before fit. Run `public_kernel_parity.py --estimator OneClassSVM`
+with the oracle setup below to compare that path with scikit-learn's Pipeline
+routing.
 
 ## Feature names
 

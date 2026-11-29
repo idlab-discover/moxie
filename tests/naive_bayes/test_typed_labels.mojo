@@ -30,9 +30,7 @@ def check_MultinomialNB[D: ClassDomain, dtype: DType](y: D.Target, other: D.Targ
     _ = model.fit(data, other)
     assert_equal(model.score(data, other), 1.0)
     assert_equal(copied.score(X, y), 1.0)
-    with assert_raises():
-        _ = model.partial_fit(X, y)
-    with assert_raises():
+    with assert_raises(contains="classes differ"):
         _ = model.partial_fit(X, other, classes=y.copy())
     with assert_raises():
         _ = model.fit(X, bad)
@@ -67,9 +65,7 @@ def check_ComplementNB[D: ClassDomain, dtype: DType](y: D.Target, other: D.Targe
     _ = model.fit(data, other)
     assert_equal(model.score(data, other), 1.0)
     assert_equal(copied.score(X, y), 1.0)
-    with assert_raises():
-        _ = model.partial_fit(X, y)
-    with assert_raises():
+    with assert_raises(contains="classes differ"):
         _ = model.partial_fit(X, other, classes=y.copy())
     with assert_raises():
         _ = model.fit(X, bad)
@@ -104,9 +100,7 @@ def check_BernoulliNB[D: ClassDomain, dtype: DType](y: D.Target, other: D.Target
     _ = model.fit(data, other)
     assert_equal(model.score(data, other), 1.0)
     assert_equal(copied.score(X, y), 1.0)
-    with assert_raises():
-        _ = model.partial_fit(X, y)
-    with assert_raises():
+    with assert_raises(contains="classes differ"):
         _ = model.partial_fit(X, other, classes=y.copy())
     with assert_raises():
         _ = model.fit(X, bad)
@@ -141,9 +135,7 @@ def check_CategoricalNB[D: ClassDomain, dtype: DType](y: D.Target, other: D.Targ
     _ = model.fit(data, other)
     assert_equal(model.score(data, other), 1.0)
     assert_equal(copied.score(X, y), 1.0)
-    with assert_raises():
-        _ = model.partial_fit(X, y)
-    with assert_raises():
+    with assert_raises(contains="classes differ"):
         _ = model.partial_fit(X, other, classes=y.copy())
     with assert_raises():
         _ = model.fit(X, bad)

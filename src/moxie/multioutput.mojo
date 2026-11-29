@@ -1,8 +1,9 @@
 # Adapted from sklearn/multioutput.py; BSD-3-Clause, see LICENSES/scikit-learn.txt.
 """Dense multioutput estimators with independently cloned component models."""
+from numax.core.libm import log
 import numojo as nm
 from numojo import NDArray, Shape
-from std.math import isfinite, floor, nan, log
+from std.math import isfinite, floor, nan
 from std.time import perf_counter_ns
 from std.utils import Variant
 from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, ProbabilityPredictor,

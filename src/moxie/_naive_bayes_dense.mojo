@@ -4,7 +4,7 @@ from numojo import NDArray, Shape, Item
 from std.math import isfinite, isnan, min
 from moxie._labels import (
     NumericEncoding, StringEncoding, StringTarget, check_classification_targets,
-    encode_column,
+    encode_column, _find, _numeric_column, _string_column,
 )
 from moxie._naive_bayes_common import _alpha_fit_warnings, _exp, _log, _weights
 from moxie.warnings import FitWarning
@@ -83,6 +83,10 @@ trait ClassDomain(Copyable, Deinitable):
     def encode(self, y: Self.Target) raises -> NDArray[DType.int64]:
         ...
 
+    def encode_with_unknowns(self, y: Self.Target) raises -> NDArray[DType.int64]:
+        """Encode validated targets, using -1 for unseen labels when supported."""
+        return self.encode(y)
+
     def decode(self, codes: NDArray[DType.int64]) raises -> Self.Target:
         ...
 
@@ -141,6 +145,11 @@ struct NumericDomain[label: DType](ClassDomain):
     def encode(self, y: NDArray[Self.label]) raises -> NDArray[DType.int64]:
         return self.encoding.encode(y)
 
+    def encode_with_unknowns(self, y: Self.Target) raises -> NDArray[DType.int64]:
+        return _codes_with_unknowns(
+            _numeric_column(y, 0), _numeric_column(self.encoding.classes, 0)
+        )
+
     def decode(self, codes: NDArray[DType.int64]) raises -> NDArray[Self.label]:
         return self.encoding.decode(codes)
 
@@ -186,13 +195,47 @@ struct StringDomain(ClassDomain):
     def encode(self, y: StringTarget) raises -> NDArray[DType.int64]:
         return self.encoding.encode(y)
 
+    def encode_with_unknowns(self, y: Self.Target) raises -> NDArray[DType.int64]:
+        return _codes_with_unknowns(_string_column(y, 0), self.encoding.classes)
+
     def decode(self, codes: NDArray[DType.int64]) raises -> StringTarget:
         return self.encoding.decode(codes)
 
 
+def _codes_with_unknowns[T: Copyable & Comparable & Deinitable](
+    values: List[T], classes: List[T],
+) raises -> NDArray[DType.int64]:
+    var result = nm.zeros[DType.int64](Shape(len(values)))
+    for i in range(len(values)):
+        result[Item(i)] = Int64(_find(classes, values[i]))
+    return result^
+
+
+def _discrete_targets[D: ClassDomain](
+    domain: D, y: D.Target,
+) raises -> NDArray[DType.int64]:
+    var n_classes = domain.n_classes()
+    if n_classes == 0:
+        raise Error("ValueError: classes must not be empty")
+    var targets = domain.encode_with_unknowns(y)
+    if n_classes > 2:
+        return targets^
+    # sklearn expands a single indicator column to all ones for one fitted
+    # class and to (1 - Y, Y) for binary batches with two fitted classes.
+    for i in range(targets.size):
+        if targets[Item(i)] != -1:
+            continue
+        if n_classes == 1 or D.from_classes(y).n_classes() <= 2:
+            for row in range(i, targets.size):
+                if targets[Item(row)] == -1:
+                    targets[Item(row)] = 0
+        break
+    return targets^
+
+
 @fieldwise_init
 struct BatchContract(Copyable, Movable):
-    """Owned validated metadata; targets[i] is sample i's sorted class code."""
+    """Owned batch metadata with sorted class codes or -1 for uncounted rows."""
     var targets: NDArray[DType.int64]
     var n_classes: Int
     var weights: List[Float64]
@@ -206,7 +249,7 @@ struct LabeledBatch[D: ClassDomain](Copyable, Movable):
     var batch: BatchContract
 
 
-def _prepare[dtype: DType, D: ClassDomain](
+def _prepare[dtype: DType, D: ClassDomain, *, discrete: Bool = False](
     X: NDArray[dtype], y: D.Target, current: Optional[D],
     classes: Optional[D.Target], sample_weight: Optional[List[Float64]],
     expected: Int, nonnegative: Bool,
@@ -223,7 +266,11 @@ def _prepare[dtype: DType, D: ClassDomain](
         domain = current.value().copy()
         if classes and not domain.same_classes(D.from_classes(classes.value())):
             raise Error("ValueError: classes differ from the first partial_fit")
-    var targets = domain.encode(y)
+    var targets: NDArray[DType.int64]
+    comptime if discrete:
+        targets = _discrete_targets(domain, y)
+    else:
+        targets = domain.encode(y)
     var weights = _weights(X.shape[0], sample_weight)
     var n_classes = domain.n_classes()
     return LabeledBatch(domain^, BatchContract(targets^, n_classes, weights^, features))
@@ -301,6 +348,9 @@ struct IntListDomain(ClassDomain):
 
     def encode(self, y: List[Int]) raises -> NDArray[DType.int64]:
         return self.domain.encode(_int64(y))
+
+    def encode_with_unknowns(self, y: Self.Target) raises -> NDArray[DType.int64]:
+        return self.domain.encode_with_unknowns(_int64(y))
 
     def decode(self, codes: NDArray[DType.int64]) raises -> List[Int]:
         var values = self.domain.decode(codes)

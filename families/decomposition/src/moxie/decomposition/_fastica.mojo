@@ -223,7 +223,9 @@ def pseudo_inverse[dtype: DType](a: NDArray[dtype]) raises -> NDArray[dtype]:
         raise Error("LinAlgError: pseudoinverse failed: " + String(error))
 
 
-struct FastICA[dtype: DType = DType.float64](InvertibleDecomposition, UnsupervisedEstimator, FeatureNamesOut, InputFeatureCount):
+struct FastICA[dtype: DType = DType.float64](
+    Copyable, InvertibleDecomposition, UnsupervisedEstimator, FeatureNamesOut, InputFeatureCount,
+):
     """FastICA on dense Float32/Float64 input; learned arrays keep the input dtype.
 
     algorithm "parallel"/"deflation"; fun "logcosh"/"exp"/"cube" with optional

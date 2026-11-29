@@ -383,6 +383,14 @@ def main():
                 add('production_frozen_svc', X[45:], y[45:], w[45:], q,
                     model.predict_proba(q), method, ensemble, model.predict(q),
                     model.classes_, X[:45], y[:45])
+            prefit_linear = ref.LinearSVC(dual=False, random_state=0, tol=1e-10).fit(X[:45], y[:45])
+            for ensemble in ('auto', True):
+                model = ref.CalibratedClassifierCV(
+                    FrozenEstimator(prefit_linear), method=method, cv=3, ensemble=ensemble,
+                ).fit(X[45:], y[45:], sample_weight=w[45:])
+                add('production_frozen_linear_svc', X[45:], y[45:], w[45:], q,
+                    model.predict_proba(q), method, ensemble, model.predict(q),
+                    model.classes_, X[:45], y[:45])
         for name, estimator, weighted in production:
             for method in ('sigmoid', 'isotonic', 'temperature'):
                 y = codes if method == 'temperature' else 5 * codes - 7

@@ -6,6 +6,7 @@ from ._calibration_estimator import (
     ClassifierCalibrationAdapter,
     MAX_INTEGRAL_LABEL,
     _adapt_linear_svc,
+    _linear_svc_classes,
     validate_integral_labels,
 )
 from ._classifier_targets import NumericListTarget
@@ -258,6 +259,17 @@ def adapt_classifier[Label: Copyable & Comparable & Deinitable](
     var estimator: LinearSVC[Label],
 ) -> ClassifierCalibrationAdapter[LinearSVC[Label]]:
     return _adapt_linear_svc(estimator^)
+
+
+def adapt_classifier[Label: Copyable & Comparable & Deinitable](
+    var estimator: FrozenEstimator[LinearSVC[Label]],
+) -> ClassifierCalibrationAdapter[FrozenEstimator[LinearSVC[Label]]]:
+    def classes(model: FrozenEstimator[LinearSVC[Label]]) raises -> Array:
+        return _linear_svc_classes(model.estimator())
+
+    var adapter = ClassifierCalibrationAdapter(estimator^, classes, "LinearSVC")
+    adapter._builtin_reader = True
+    return adapter^
 
 
 def _svc_classes(labels: List[Float64]) raises -> Array:

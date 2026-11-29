@@ -24,6 +24,7 @@ from moxie.calibration_serialization import (
     CalibratedFrozenGaussianNBClassifierCVSchema,
     CalibratedFrozenGaussianNBFloat32ClassifierCVSchema,
     CalibratedFrozenLDAClassifierCVSchema,
+    CalibratedFrozenLinearSVCClassifierCVSchema,
     CalibratedFrozenMultinomialNBClassifierCVSchema,
     CalibratedFrozenQDAClassifierCVSchema,
     CalibratedFrozenSVCClassifierCVSchema,
@@ -125,6 +126,73 @@ def check_unfitted[E: CalibrationEstimator, //, Schema: ModelSchema](
     with assert_raises(contains="NotFittedError"):
         _ = restored.predict(X)
     assert_equal(dumps(Schema.encode(rebind[Schema.Model](restored))), dumps(archive))
+
+
+def test_frozen_linear_svc(X: Dense, y: Dense) raises:
+    comptime FrozenSchema = CalibratedFrozenLinearSVCClassifierCVSchema
+    var model = CalibratedClassifierCV(
+        adapt_classifier(FrozenEstimator(LinearSVC(random_state=0))), cv=3,
+    )
+    check_unfitted[FrozenSchema](model, X)
+    var empty = FrozenSchema.decode(loads(dumps(FrozenSchema.encode(model))))
+    assert_true(empty.estimator.is_frozen())
+    with assert_raises(contains="NotFittedError"):
+        _ = empty.fit(X, y)
+
+    var labels = List[Float64](capacity=y.size)
+    for i in range(y.size):
+        labels.append(y.item(i))
+    var base = LinearSVC(C=0.5, dual=False, random_state=0)
+    _ = base.fit(X, labels)
+    _ = model.set_params(estimator=adapt_classifier(FrozenEstimator(base^)))
+    check_unfitted[FrozenSchema](model, X)
+    var prefit = FrozenSchema.decode(loads(dumps(FrozenSchema.encode(model))))
+    _ = prefit.fit(X, y)
+    _ = model.fit(X, y)
+    assert_equal_predictions(model, prefit, X, y)
+
+    var replacement = LinearSVC(C=2.0, dual=False, random_state=0)
+    _ = replacement.fit(X, labels)
+    _ = model.set_params(
+        estimator=adapt_classifier(FrozenEstimator(replacement^)), method="isotonic",
+    )
+    var file = "builds/calibration-frozen-linear-svc-model.moxie"
+    save_model[FrozenSchema](model, file)
+    var restored = load_model[FrozenSchema](file)
+    assert_equal(restored.method, "isotonic")
+    assert_equal(restored.estimator.estimator().estimator().C, 2.0)
+    assert_equal(len(restored.calibrated_classifiers_), 1)
+    ref pair = restored.calibrated_classifiers_[0]
+    assert_equal(pair.method, "sigmoid")
+    assert_equal(pair.estimator.estimator().estimator().C, 0.5)
+    assert_equal_predictions(model, restored, X, y)
+
+    var cloned = clone(restored)
+    assert_false(cloned.__sklearn_is_fitted__())
+    assert_true(cloned.estimator.is_frozen())
+    _ = cloned.fit(X, y)
+    assert_equal(cloned.calibrated_classifiers_[0].method, "isotonic")
+    assert_equal(cloned.calibrated_classifiers_[0].estimator.estimator().estimator().C, 2.0)
+    assert_equal_predictions(model, restored, X, y)
+
+    var malformed = FrozenSchema.encode(restored)
+    with assert_raises(contains="unsupported estimator type or state schema"):
+        _ = Schema.decode(loads(dumps(malformed)))
+    for i in range(len(malformed.payloads)):
+        if malformed.payloads[i].name == "fold/0/estimator/coef_":
+            malformed.payloads[i].name = "fold/0/estimator/unknown"
+            break
+    with assert_raises(contains="ModelFormatError: missing array coef_"):
+        _ = FrozenSchema.decode(loads(dumps(malformed)))
+
+    def read_classes(model: FrozenEstimator[LinearSVC[]]) raises -> Dense:
+        return Dense(nm.Shape(0))
+
+    var custom = CalibratedClassifierCV(
+        ClassifierCalibrationAdapter(FrozenEstimator(LinearSVC()), read_classes, "LinearSVC")
+    )
+    with assert_raises(contains="requires the built-in frozen LinearSVC adapter"):
+        _ = FrozenSchema.encode(custom)
 
 
 def test_frozen_svc(X: Dense, y: Dense) raises:
@@ -824,6 +892,7 @@ def main() raises:
         X[nm.Item(i, 1)] = Float64(i % 11) / 13.0
         y[nm.Item(i)] = label
     test_svc(X, y)
+    test_frozen_linear_svc(X, y)
     test_frozen_svc(X, y)
     test_discriminant_configuration(X)
     test_frozen_discriminants(X, y)

@@ -152,7 +152,8 @@ classifier supports fitted copying. Ordinary clones are unfitted.
 Pass a `FrozenEstimator` handle directly to `adapt_classifier` for all five
 fitted Naive Bayes classifiers with Float32 or Float64 features and the default
 integer label domain, `LinearDiscriminantAnalysis[]`,
-`QuadraticDiscriminantAnalysis[]`, `LogisticRegression[]` and `SVC[]`.
+`QuadraticDiscriminantAnalysis[]`, `LogisticRegression[]`, `LinearSVC` with
+numeric labels, and `SVC[]`.
 The generic frozen adapter also accepts classifiers implementing
 `NumericClassifierClasses`, including a fitted pipeline whose final step
 implements that trait. Integer-label LDA and QDA expose it with either
@@ -397,6 +398,7 @@ and version 1 for models without them.
 | Base estimator | Schema |
 | --- | --- |
 | Default LinearSVC or `adapt_classifier(LinearSVC(...))` | `CalibratedClassifierCVSchema` |
+| `adapt_classifier(FrozenEstimator(LinearSVC(...)))` | `CalibratedFrozenLinearSVCClassifierCVSchema` |
 | `adapt_classifier(SVC(...))` | `CalibratedSVCClassifierCVSchema` |
 | `adapt_classifier(FrozenEstimator(SVC(...)))` | `CalibratedFrozenSVCClassifierCVSchema` |
 | `adapt_classifier(GaussianNB(...))` | `CalibratedGaussianNBClassifierCVSchema` |
@@ -438,7 +440,7 @@ representation in the file. The LDA and QDA schemas require
 `covariance_estimator=None`. For CategoricalNB, use `min_categories` for a
 scalar minimum and `min_categories_values=List[Int]([4, 3, 5])` for
 scikit-learn's per-feature minimum. Both settings are preserved in the
-archive. The frozen SVC, Naive Bayes, LDA and QDA schemas preserve the current
+archive. The frozen LinearSVC, SVC, Naive Bayes, LDA and QDA schemas preserve the current
 base snapshot and each fitted calibrator's snapshot, including when the base
 was replaced after calibration. On load the snapshots are independent. Clone
 still retains the restored frozen base and discards the calibration state.

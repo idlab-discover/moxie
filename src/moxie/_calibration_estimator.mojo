@@ -317,20 +317,25 @@ struct ClassifierCalibrationAdapter[E: ClassifierMixin & Deinitable](
         return self._name.copy()
 
 
+def _linear_svc_classes[Label: Copyable & Comparable & Deinitable](
+    model: LinearSVC[Label],
+) raises -> Array:
+    comptime Domain = NumericListTarget[List[Label]]
+    comptime assert Domain.supported, "Calibration requires numeric LinearSVC labels"
+    var result = Array(nm.Shape(len(model.classes_)))
+    for i in range(result.size):
+        result[nm.Item(i)] = Domain.as_float64(
+            rebind[Domain.Label](model.classes_[i])
+        )
+    validate_integral_labels(result)
+    return result^
+
+
 def _adapt_linear_svc[Label: Copyable & Comparable & Deinitable](
     var estimator: LinearSVC[Label],
 ) -> ClassifierCalibrationAdapter[LinearSVC[Label]]:
-    comptime Domain = NumericListTarget[List[Label]]
-
-    def classes(model: LinearSVC[Label]) raises -> Array:
-        var result = Array(nm.Shape(len(model.classes_)))
-        for i in range(result.size):
-            result[nm.Item(i)] = Domain.as_float64(
-                rebind[Domain.Label](model.classes_[i])
-            )
-        validate_integral_labels(result)
-        return result^
-
-    var adapter = ClassifierCalibrationAdapter(estimator^, classes, "LinearSVC")
+    var adapter = ClassifierCalibrationAdapter(
+        estimator^, _linear_svc_classes[Label], "LinearSVC"
+    )
     adapter._builtin_reader = True
     return adapter^

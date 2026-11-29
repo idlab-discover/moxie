@@ -4,11 +4,13 @@ from collections import defaultdict
 from pathlib import Path
 import subprocess
 import sys
+import warnings
 
 import numpy as np
 import sklearn
 from sklearn import config_context
 from sklearn.base import BaseEstimator, ClassifierMixin
+from sklearn.exceptions import UndefinedMetricWarning
 from sklearn.metrics import accuracy_score, get_scorer, make_scorer
 from sklearn.model_selection import (
     GroupShuffleSplit,
@@ -100,12 +102,21 @@ def main(executable):
         cases["default"] = defaults, None, None
         np.testing.assert_allclose(actual.pop("default_accuracy"), [[defaults.score(X, y)]])
 
-        for name in ("accuracy", "balanced_accuracy", "matthews_corrcoef"):
+        names = ["accuracy", "balanced_accuracy", "matthews_corrcoef"]
+        names.extend(
+            f"{metric}_{average}"
+            for metric in ("precision", "recall", "f1", "jaccard")
+            for average in ("macro", "micro", "weighted")
+        )
+        for name in names:
             named = get_scorer(name).set_score_request(sample_weight="score_weights")
-            model = TunedThresholdClassifierCV(
-                GaussianNB(), scoring=named, cv=StratifiedKFold(3), thresholds=grid,
-                store_cv_results=True,
-            ).fit(X, y, score_weights=score_weights)
+            with warnings.catch_warnings():
+                # Extreme cutoffs can leave one class without predicted samples.
+                warnings.simplefilter("ignore", UndefinedMetricWarning)
+                model = TunedThresholdClassifierCV(
+                    GaussianNB(), scoring=named, cv=StratifiedKFold(3), thresholds=grid,
+                    store_cv_results=True,
+                ).fit(X, y, score_weights=score_weights)
             cases["named_" + name] = (
                 model, model.predict_proba(X)[:, 1], model.predict(X) == "zebra"
             )
@@ -151,11 +162,12 @@ def main(executable):
             cases[name] = model, fitted.predict_proba(X)[:, 1], model.predict(X) == "zebra"
 
     indices = np.arange(len(X))[:, None]
-    model = TunedThresholdClassifierCV(
-        IndexedPrecomputedSVC(X @ X.T), scoring="accuracy", cv=folds,
-        response_method="decision_function", thresholds=11, store_cv_results=True,
-    ).fit(indices, np.where(y == "ant", -3, 7))
-    cases["pairwise"] = model, model.decision_function(indices), model.predict(indices) == 7
+    for name, scoring in (("pairwise", "accuracy"), ("pairwise_f1", "f1_macro")):
+        model = TunedThresholdClassifierCV(
+            IndexedPrecomputedSVC(X @ X.T), scoring=scoring, cv=folds,
+            response_method="decision_function", thresholds=11, store_cv_results=True,
+        ).fit(indices, np.where(y == "ant", -3, 7))
+        cases[name] = model, model.decision_function(indices), model.predict(indices) == 7
 
     for name, (model, response, predicted) in cases.items():
         thresholds = model.cv_results_["thresholds"]

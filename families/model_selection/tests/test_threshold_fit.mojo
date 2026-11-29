@@ -156,6 +156,17 @@ def named_scoring_cases(
     _ = model.set_params(params).fit(X, y, fit_weights=None, score_weights=weights.copy())
     emit_predictions("named_balanced_accuracy", model, X)
 
+    var averaged_names: List[String] = [
+        "precision_macro", "precision_micro", "precision_weighted",
+        "recall_macro", "recall_micro", "recall_weighted",
+        "f1_macro", "f1_micro", "f1_weighted",
+        "jaccard_macro", "jaccard_micro", "jaccard_weighted",
+    ]
+    for name in averaged_names:
+        params.scoring = name.copy()
+        _ = model.set_params(params).fit(X, y, fit_weights=None, score_weights=weights.copy())
+        emit_predictions("named_" + name, model, X)
+
     var cutoff = model.best_threshold_()
     var invalid_names: List[String] = ["not_a_scorer", "roc_auc"]
     for invalid in invalid_names:
@@ -332,6 +343,19 @@ def decision_case(folds: List[IndexSplit]) raises:
     for row in range(len(x)):
         print("pairwise_refit", response[Item(row)])
         print("pairwise_predict", Int(predicted[row] == 7))
+
+    var labels: List[Int64] = [-3, -3, 7, -3, 7, 7, -3, 7, -3, 7, -3, 7]
+    var averaged = TunedThresholdClassifierCV(
+        SVC[Int64](kernel="precomputed"), response_method="decision_function",
+        cv=folds, thresholds=11, scoring="f1_macro", store_cv_results=True,
+    )
+    _ = averaged.fit(gram, labels)
+    emit("pairwise_f1", averaged.cv_results_(), averaged.best_threshold_(), averaged.best_score_())
+    var averaged_response = averaged.decision_function(gram)
+    var averaged_predictions = averaged.predict(gram)
+    for row in range(len(x)):
+        print("pairwise_f1_refit", averaged_response[Item(row)])
+        print("pairwise_f1_predict", Int(averaged_predictions[row] == 7))
 
 
 def mixed_dtype_case() raises:

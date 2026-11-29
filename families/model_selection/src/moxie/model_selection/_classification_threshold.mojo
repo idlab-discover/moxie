@@ -15,6 +15,7 @@ from moxie.base import (
 )
 from moxie.metrics._classification import accuracy_score
 from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
+from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
 from moxie.model_selection._base import CrossValidator
 from moxie.model_selection._indices import IndexArray, IndexSplit, SplitCursor
 from moxie.model_selection._split import (
@@ -24,40 +25,64 @@ from moxie.utils.validation import check_is_fitted
 from numojo import Item, NDArray, Shape, array, linspace, zeros
 
 
-def _threshold_metric[metric: StaticString](
+def _threshold_metric[metric: StaticString, average: StaticString](
     y: StringTarget, predicted: StringTarget, weights: Optional[NDArray[DType.float64]],
 ) raises -> Float64:
     comptime if metric == "accuracy":
         return accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "balanced_accuracy":
         return balanced_accuracy_score(y, predicted, sample_weight=weights)
-    else:
-        comptime assert metric == "matthews_corrcoef"
+    elif metric == "matthews_corrcoef":
         return matthews_corrcoef(y, predicted, sample_weight=weights)
+    elif metric == "precision":
+        return precision_score(y, predicted, average=String(average), sample_weight=weights)
+    elif metric == "recall":
+        return recall_score(y, predicted, average=String(average), sample_weight=weights)
+    elif metric == "f1":
+        return f1_score(y, predicted, average=String(average), sample_weight=weights)
+    else:
+        comptime assert metric == "jaccard"
+        return jaccard_score(y, predicted, average=String(average), sample_weight=weights)
 
 
-def _threshold_metric[metric: StaticString, Label: Hashable & Comparable & Copyable & Deinitable](
+def _threshold_metric[metric: StaticString, average: StaticString, Label: Hashable & Comparable & Copyable & Deinitable](
     y: List[Label], predicted: List[Label], weights: Optional[NDArray[DType.float64]],
 ) raises -> Float64:
     comptime if metric == "accuracy":
         return accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "balanced_accuracy":
         return balanced_accuracy_score(y, predicted, sample_weight=weights)
-    else:
-        comptime assert metric == "matthews_corrcoef"
+    elif metric == "matthews_corrcoef":
         return matthews_corrcoef(y, predicted, sample_weight=weights)
+    elif metric == "precision":
+        return precision_score(y, predicted, average=String(average), sample_weight=weights)
+    elif metric == "recall":
+        return recall_score(y, predicted, average=String(average), sample_weight=weights)
+    elif metric == "f1":
+        return f1_score(y, predicted, average=String(average), sample_weight=weights)
+    else:
+        comptime assert metric == "jaccard"
+        return jaccard_score(y, predicted, average=String(average), sample_weight=weights)
 
 
-def _threshold_metric[metric: StaticString, dtype: DType](
+def _threshold_metric[metric: StaticString, average: StaticString, dtype: DType](
     y: NDArray[dtype], predicted: NDArray[dtype], weights: Optional[NDArray[DType.float64]],
 ) raises -> Float64:
     comptime if metric == "accuracy":
         return accuracy_score(y, predicted, sample_weight=weights)
     elif metric == "balanced_accuracy":
         return balanced_accuracy_score(y, predicted, sample_weight=weights)
-    else:
-        comptime assert metric == "matthews_corrcoef"
+    elif metric == "matthews_corrcoef":
         return matthews_corrcoef(y, predicted, sample_weight=weights)
+    elif metric == "precision":
+        return precision_score(y, predicted, average=String(average), sample_weight=weights)
+    elif metric == "recall":
+        return recall_score(y, predicted, average=String(average), sample_weight=weights)
+    elif metric == "f1":
+        return f1_score(y, predicted, average=String(average), sample_weight=weights)
+    else:
+        comptime assert metric == "jaccard"
+        return jaccard_score(y, predicted, average=String(average), sample_weight=weights)
 
 
 def _threshold_grid[dtype: DType](
@@ -861,18 +886,16 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             )
 
     @staticmethod
-    def _score_labels_at_cutoff[metric: StaticString](
+    def _score_labels_at_cutoff[metric: StaticString, average: StaticString = ""](
         y: Self.Target, predicted: Self.Prediction,
         weights: Optional[NDArray[DType.float64]],
     ) raises -> Float64:
         comptime if Self._UsesStringTarget:
-            return _threshold_metric[metric](
+            return _threshold_metric[metric, average](
                 rebind[StringTarget](y), rebind[StringTarget](predicted), weights,
             )
-        elif Self._UsesList and (
-            Self._ListLabel == Int or Self._ListLabel == Int64 or Self._ListLabel == String
-        ):
-            return _threshold_metric[metric](
+        elif Self._UsesList and (Self._ListLabel == Int or Self._ListLabel == String):
+            return _threshold_metric[metric, average](
                 rebind[List[Self._ListLabel]](y),
                 rebind[List[Self._ListLabel]](predicted), weights,
             )
@@ -880,12 +903,12 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             comptime dtype = Self.ClassLabelDType
             ref actual = rebind[List[Scalar[dtype]]](y)
             ref estimates = rebind[List[Scalar[dtype]]](predicted)
-            return _threshold_metric[metric](
+            return _threshold_metric[metric, average](
                 array[dtype](actual, [len(actual)]), array[dtype](estimates, [len(estimates)]),
                 weights,
             )
         else:
-            return _threshold_metric[metric](
+            return _threshold_metric[metric, average](
                 rebind[Self._Labels](y), rebind[Self._Labels](predicted), weights,
             )
 
@@ -1160,6 +1183,13 @@ struct TunedThresholdClassifierCV[
             return Self._Fixed._score_labels_at_cutoff["balanced_accuracy"]
         if name == "matthews_corrcoef":
             return Self._Fixed._score_labels_at_cutoff["matthews_corrcoef"]
+
+        comptime metrics: InlineArray[StaticString, 4] = ["precision", "recall", "f1", "jaccard"]
+        comptime averages: InlineArray[StaticString, 3] = ["macro", "micro", "weighted"]
+        comptime for metric in metrics:
+            comptime for average in averages:
+                if name == metric + "_" + average:
+                    return Self._Fixed._score_labels_at_cutoff[metric, average]
         raise Error(t"ValueError: unsupported threshold scorer '{name}'")
 
     def _folds(self, X: Self.Input, y: Self.Target, count: Int) raises -> List[IndexSplit]:

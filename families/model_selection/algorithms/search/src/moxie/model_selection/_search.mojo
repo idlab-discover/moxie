@@ -1197,9 +1197,14 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64 where conforms_to(Self.Metadata, Defaultable) and conforms_to(Self.E, SupervisedScorer):
         if sample_weight:
             raise Error("ValueError: search sample weights must be supplied through score(X, y, metadata=...)")
-        return self.score(X, y, metadata=Self.Metadata())
+        return self._core.score(X, y, Self.Metadata())
 
-    def score(self, X: Self.Input, y: Self.Target, *, metadata: Self.Metadata) raises -> Float64:
+    def score(
+        self, X: Self.Input, y: Self.Target, *, metadata: Self.Metadata,
+    ) raises -> Float64 where (
+        not conforms_to(Self.A, RoutedSearchScoringAdapter)
+        or Self.Metadata != Dict[String, Self.ScoringMetadataValue]
+    ):
         return self._core.score(X, y, metadata)
 
     def score(
@@ -1644,9 +1649,14 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
     def score(self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None) raises -> Float64 where conforms_to(Self.Metadata, Defaultable) and conforms_to(Self.E, SupervisedScorer):
         if sample_weight:
             raise Error("ValueError: search sample weights must be supplied through score(X, y, metadata=...)")
-        return self.score(X, y, metadata=Self.Metadata())
+        return self._core.score(X, y, Self.Metadata())
 
-    def score(self, X: Self.Input, y: Self.Target, *, metadata: Self.Metadata) raises -> Float64:
+    def score(
+        self, X: Self.Input, y: Self.Target, *, metadata: Self.Metadata,
+    ) raises -> Float64 where (
+        not conforms_to(Self.A, RoutedSearchScoringAdapter)
+        or Self.Metadata != Dict[String, Self.ScoringMetadataValue]
+    ):
         return self._core.score(X, y, metadata)
 
     def score(

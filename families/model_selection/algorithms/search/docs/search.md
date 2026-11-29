@@ -380,6 +380,8 @@ on this keyword. The adapter resolves the configured estimator's default score
 request or the explicit scorer's request. In multimetric search, the named
 refit scorer supplies the request. The search validates resolved weights
 against the evaluation rows and scores the refitted estimator.
+If the scorer's metadata type is the same dictionary type, the `metadata`
+keyword uses the adapter's named route.
 The metadata keyword is required to distinguish it from the shared
 `sample_weight` argument, whose type may be identical. A nonempty
 `sample_weight=` raises with guidance to use the metadata keyword.

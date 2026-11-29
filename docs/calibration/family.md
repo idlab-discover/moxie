@@ -746,8 +746,17 @@ var weighted_score = search.score(
 Search selects fit weights on the outer training rows, scoring weights on
 the scored rows, and uses the full fit vectors when refitting the best
 estimator. Search fit also accepts a list of configured accuracy scorers
-with independent request aliases. When using one scorer, pass its requested
-key to `score` after refit and supply weights for the evaluation rows.
+with independent request aliases. After refit, pass the evaluation weights
+to `score(X_test, y_test, metadata=...)` using the selected scorer's request
+key. For multimetric searches, `refit="metric_name"` selects the scorer.
+The score dictionary accepts that scorer's alias, including when the same
+alias was also used for fitting. Each weight must align with the evaluation
+rows. Call `score(X_test, y_test)` for unweighted accuracy. The
+[pinned comparison](../../tests/calibration/check_cv_multimetric_routing.py)
+calls the selected scikit-learn scorer on the refitted classifier with the
+resolved `sample_weight`. At the pinned revision, scikit-learn's multimetric
+search `score` passes the alias through and raises an unexpected keyword
+error. Moxie resolves the alias before scoring.
 
 Both curve functions accept `metadata=all_weights` in place of scikit-learn's
 `params`. The same dictionary supplies calibration, base-classifier and

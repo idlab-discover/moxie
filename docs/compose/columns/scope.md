@@ -2,7 +2,8 @@
 
 Dense rank-2 `NDArray[float32/float64]` or native `ColumnTable` input, dense
 output of the same dtype. Explicit labeled output methods return an owned
-numeric `ColumnTable`. Named tables support name/list/slice selection,
+numeric `ColumnTable`. The configurable output methods can select either
+container at runtime. Named tables support name/list/slice selection,
 dtype selectors, feature names and name-aligned transform. `n_jobs` uses
 MAX CPU workers with declaration-order output and transactional failed fits.
 Components accept numeric `NDArray[dtype]` selections, lists of native

@@ -12,9 +12,18 @@ from std.reflection.type_info import _unqualified_type_name
 from std.time import perf_counter_ns
 from std.sys import num_logical_cores
 from std.memory import Pointer
+from std.utils import Variant
 from max.algorithm import parallelize
 from moxie._feature_metadata import EstimatorClassName, FeatureNamesOut as NativeFeatureNamesOut, InputFeatureCount
-from moxie.base import BaseEstimator, FitTransformer, LabeledTransformer, TransformerMixin, UnsupervisedEstimator, clone
+from moxie.base import (
+    BaseEstimator,
+    ConfigurableTransformOutput,
+    FitTransformer,
+    LabeledTransformer,
+    TransformerMixin,
+    UnsupervisedEstimator,
+    clone,
+)
 from moxie.utils.validation import check_is_fitted
 from moxie.compose._base import ColumnComposer, NamedColumnTransformers
 from moxie.compose._plumbing import (
@@ -1089,7 +1098,10 @@ comptime _CONSTRUCTOR_PARAMS: List[String] = [
 ]
 
 
-struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dtype]](ColumnComposer, Copyable, NativeFeatureNamesOut, InputFeatureCount, LabeledTransformer, NamedColumnTransformers):
+struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dtype]](
+    ColumnComposer, Copyable, NativeFeatureNamesOut, InputFeatureCount,
+    LabeledTransformer, NamedColumnTransformers, ConfigurableTransformOutput,
+):
     """Applies transformers to columns of a dense array and concatenates the results.
 
     `ColumnTransformer(ColumnEntry("num", Scaler(), [0, 1]), ColumnEntry("raw", "passthrough", [3]),
@@ -1112,6 +1124,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     comptime Target = NDArray[Self.dtype]
     comptime Transformed = NDArray[Self.dtype]
     comptime LabeledOutput = ColumnTable[Self.dtype]
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Params = ColumnTransformerParams[Self.L, Self.R]
 
     var transformers: Self.L
@@ -1121,6 +1134,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
     var transformer_weights: Optional[Dict[String, Float64]]
     var verbose: Bool
     var verbose_feature_names_out: FeatureNamesOutOption
+    var _table_output: Bool
     # learned
     var n_features_in_: Optional[Int]
     var feature_names_in_: Optional[List[String]]
@@ -1148,6 +1162,7 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         self.transformer_weights = transformer_weights^
         self.verbose = verbose
         self.verbose_feature_names_out = verbose_feature_names_out^
+        self._table_output = False
         self.n_features_in_ = None
         self.feature_names_in_ = None
         self.sparse_output_ = False
@@ -1390,18 +1405,25 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         return Error(String("ValueError: Invalid parameter '", name, "' for estimator ColumnTransformer. ",
                             "Valid parameters are: ", _py_list(valid), "."))
 
-    def set_output(mut self, *, transform: Optional[String] = None) raises:
-        """Only the default (dense array) container is available natively."""
-        if not transform or transform.value() == "default":
-            return
-        if transform.value() == "pandas" or transform.value() == "polars":
-            raise Error(String("ValueError: set_output(transform='", transform.value(),
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        """Select the container returned by transform_output and fit_transform_output."""
+        if not transform:
+            return self
+        var mode = transform.value()
+        if mode == "pandas" or mode == "polars":
+            raise Error(String("ValueError: set_output(transform='", mode,
                                "') needs dataframe containers, which native moxie does not provide"))
-        raise Error(String("ValueError: output config must be in ['default', 'pandas', 'polars'], got ",
-                           transform.value()))
+        if mode != "default" and mode != "table":
+            raise Error(t"ValueError: ColumnTransformer output must be 'default' or 'table', got '{mode}'")
+        self._table_output = mode == "table"
+        return self
 
     def __sklearn_clone__(self) raises -> Self:
-        return Self(self.get_params())
+        var cloned = Self(self.get_params())
+        cloned._table_output = self._table_output
+        return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._fitted_transformers)
@@ -1672,6 +1694,30 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         var output = self.transform(X)
         return self._label_output(output, self.get_feature_names_out(), X.rows())
 
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def transform_output(self, X: Self.LabeledOutput) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X))
+        return Self.TransformOutput(self.transform(X))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.fit_transform_table(X, y))
+        return Self.TransformOutput(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.fit_transform_table(X, y))
+        return Self.TransformOutput(self.fit_transform(X, y))
+
     def _label_output(self, output: Self.Transformed, names: List[String], rows: Int) raises -> Self.LabeledOutput:
         if output.shape[0] != rows:
             raise Error("ValueError: ColumnTransformer table output must preserve the number of input rows")
@@ -1832,7 +1878,7 @@ def _check_unique(names: List[String]) raises:
 @fieldwise_init
 struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     TransformerMixin, FitTransformer, LabeledTransformer, UnsupervisedEstimator, Copyable,
-    NativeFeatureNamesOut, InputFeatureCount, EstimatorClassName,
+    NativeFeatureNamesOut, InputFeatureCount, EstimatorClassName, ConfigurableTransformOutput,
 ):
     """Expose a ColumnTransformer's native table input to generic composition."""
 
@@ -1840,6 +1886,7 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     comptime Target = NDArray[Self.L.dtype]
     comptime Transformed = NDArray[Self.L.dtype]
     comptime LabeledOutput = Self.Input
+    comptime TransformOutput = Variant[Self.Transformed, Self.LabeledOutput]
     comptime Params = ColumnTransformerParams[Self.L, Self.R]
 
     var columns: ColumnTransformer[Self.L, Self.R]
@@ -1884,6 +1931,20 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
         return self.columns.fit_transform_table(X, y)
+
+    def set_output[origin: MutOrigin](
+        ref[origin] self, *, transform: Optional[String] = None,
+    ) raises -> ref[self] Self:
+        _ = self.columns.set_output(transform=transform)
+        return self
+
+    def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
+        return self.columns.transform_output(X)
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.TransformOutput:
+        return self.columns.fit_transform_output(X, y)
 
     def get_n_features_in(self) raises -> Int:
         return self.columns.get_n_features_in()

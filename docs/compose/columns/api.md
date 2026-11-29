@@ -66,7 +66,8 @@ the remainder row appears when it has columns, or always for all-mask keys),
 `named_transformers_[T](name)` (copy of the fitted — or, for an empty
 selection, configured — transformer of type `T`; `drop`/`passthrough` raise
 TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
-`transform`, `fit_transform_table`, `transform_table`, `get_params`, `set_params`,
+`transform`, `fit_transform_table`, `transform_table`, `fit_transform_output`,
+`transform_output`, `get_params`, `set_params`,
 `set_transformer[T](name, value)`,
 `set_transformer_params[T](name, params)`, `set_output(transform=)`,
 `__sklearn_clone__`.
@@ -119,17 +120,29 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   `ColumnTable` with the same float dtype and the names from
   `get_feature_names_out()`. Labeled output requires unique names and one
   output row per input row. Failed labeled fits preserve the previous fitted
-  state. Mojo selects the output type by method, while scikit-learn selects it
-  at runtime with `set_output`. Native tables carry column names and row order.
-  `set_output(transform="default")` accepts the array output setting.
+  state. Native tables carry column names and row order.
+- For runtime selection, use `set_output(transform="table")` or
+  `set_output(transform="default")` and call `fit_transform_output` or
+  `transform_output`. Both return `Variant[NDArray[dtype], ColumnTable[dtype]]`.
+  The initial setting is `"default"`, and `None` keeps the current setting.
+  An unfitted clone keeps the output setting. The setting applies to the
+  assembled result. Components continue to return dense blocks. The typed
+  `fit_transform` and `transform` methods always return dense arrays.
 - Use `as_table_transformer()` to move a ColumnTransformer into a
   `TableColumnTransformer` when a generic pipeline expects a native table
   input. Both types implement the shared `LabeledTransformer` trait for their
-  associated input type. See [predictive pipelines on mixed tables](../named-columns.md#predictive-pipelines-on-mixed-tables).
+  associated input type and `ConfigurableTransformOutput` for runtime container
+  selection. See [predictive pipelines on mixed tables](../named-columns.md#predictive-pipelines-on-mixed-tables).
 - Errors are Mojo `Error`s whose text starts with the sklearn exception type
   and message (`InvalidParameterError: The 'remainder' parameter ...`).
 
 ## Evidence
+
+The [mixed Int64 and Float64 contract](../../../tests/compose/columns/mixed_integer_columns.mojo)
+selects native table output at runtime from a numeric median imputer and
+scaler alongside a dense one-hot encoder. Pinned parity compares the result
+with pandas output on the scikit-learn side. It checks exact names, spans
+and one-hot values and uses a `1e-12` absolute and relative tolerance for scaling.
 
 `pixi run test` runs `tests/compose/columns/contracts.mojo` (13 groups: composition, remainder
 modes, weights, every key form, scalar/empty/slice selections, drop and empty

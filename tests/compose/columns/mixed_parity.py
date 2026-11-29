@@ -186,8 +186,9 @@ def check_mixed_integer_columns():
          compose.make_column_selector(dtype_include="category")),
     ])
     check_composition(
-        "mixed_integer_columns", model, train, test, ("after_fit", "after_dtype_change"),
-        numeric_width=2,
+        "mixed_integer_columns", model, train, test,
+        ("after_fit", "after_dtype_change", "typed_array", "adapted", "reset"),
+        numeric_width=2, labeled=True,
     )
 
 

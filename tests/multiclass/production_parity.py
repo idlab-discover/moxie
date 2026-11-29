@@ -51,7 +51,7 @@ Tolerances:
 - LinearSVC uses the primal solver with tol=1e-9. Allow 1e-7 relative and
   1e-8 absolute for wrapper decisions, or 4e-8 absolute for the raw margins
   used by OutputCode, because of solver reduction order and stopping.
-  Native outputs must agree exactly between the two component label types.
+  Native outputs must agree exactly across Float64, Int32 and String component labels.
 - SVC uses the SVM family's public parity tolerance (3e-5 relative / 3e-6
   absolute) for LIBSVM solver, kernel and probability calibration rounding.
 - LDA uses the default SVD solver. Allow 1e-9 relative / 1e-11 absolute for
@@ -147,6 +147,8 @@ COMPONENTS = {
                     "DecisionTreeClassifier[DType.int64](max_depth=2, random_state=0)"),
     "linear-svc": (lambda: LinearSVC(dual=False, tol=1e-9, random_state=0),
                    "BinaryAdapter(LinearSVC(dual=False, tol=1e-9, random_state=0))"),
+    "linear-svc-int32": (lambda: LinearSVC(dual=False, tol=1e-9, random_state=0),
+                         "BinaryAdapter(LinearSVC[Int32](dual=False, tol=1e-9, random_state=0))"),
     "linear-svc-string": (lambda: LinearSVC(dual=False, tol=1e-9, random_state=0),
                           "BinaryAdapter(LinearSVC[String](dual=False, tol=1e-9, random_state=0))"),
     "svc": (lambda: SVC(tol=1e-6, random_state=0),
@@ -190,6 +192,7 @@ COMPONENT_TYPE = {
     "tree": "DecisionTreeClassifier[DType.int64]",
     "tree-depth2": "DecisionTreeClassifier[DType.int64]",
     "linear-svc": "BinaryAdapter[LinearSVC[]]",
+    "linear-svc-int32": "BinaryAdapter[LinearSVC[Int32]]",
     "linear-svc-string": "BinaryAdapter[LinearSVC[String]]",
     "svc": "BinaryAdapter[SVC[]]",
     "svc-probability": "BinaryAdapter[SVC[]]",
@@ -206,6 +209,7 @@ COMPONENT_TYPE = {
     "knn-precomputed": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
     "knn-precomputed-distance": "KNeighborsClassifier[{dtype}, Y=NDArray[DType.int64]]",
 }
+LINEAR_SVC_VARIANTS = ("linear-svc-int32", "linear-svc-string")
 SVC_COMPONENTS = ("svc", "svc-probability", "svc-precomputed")
 KNN_PRECOMPUTED = ("knn-precomputed", "knn-precomputed-distance")
 KERNEL_RIDGE_COMPONENTS = ("kernel-ridge", "kernel-ridge-precomputed")
@@ -222,7 +226,7 @@ OUTPUT_CODE_RESPONSE = {
     "knn-distance": ("predict_proba", "response[0][Item(i, 1)]"),
     "svc": ("decision_function", "response[Item(i)]"),
     "linear-svc": ("decision_function", "response[Item(i)]"),
-    "linear-svc-string": ("decision_function", "response[Item(i)]"),
+    **{name: ("decision_function", "response[Item(i)]") for name in LINEAR_SVC_VARIANTS},
     "qda": ("decision_function", "Float64(response[Item(i)])"),
     "qda-eigen": ("decision_function", "Float64(response[Item(i)])"),
 }
@@ -551,7 +555,7 @@ def tolerance(c, key):
         return TOLERANCE[f"{dtype}-proba" if key == "proba" else dtype]
     if c["component"] in KERNEL_RIDGE_COMPONENTS:
         return TOLERANCE["kernel-ridge32" if c["dtype"] == "float32" else "kernel-ridge64"]
-    if c["component"] in ("linear-svc", "linear-svc-string"):
+    if c["component"] in ("linear-svc", *LINEAR_SVC_VARIANTS):
         rtol, atol = TOLERANCE["linear-svc"]
         return rtol, 4e-8 if key == "scores" else atol
     if c["component"] in SVC_COMPONENTS:
@@ -640,9 +644,12 @@ def main():
                 OutputCodeClassifier(KernelRidge()).fit([[0.0], [1.0]], [0, 1])
         batch = cases(components)
         if group == "linear-svc":
-            # Run the same sklearn fixtures with both native component label types.
+            # Reuse the sklearn fixtures for every native label type.
+            n_baseline = len(batch)
             batch += [
-                dict(c, name=c["name"] + "-native-string-codes", component="linear-svc-string")
+                dict(c, name=c["name"] + "-native-" + variant.removeprefix("linear-svc-"),
+                     component=variant)
+                for variant in LINEAR_SVC_VARIANTS
                 for c in batch
             ]
         if group == "output-code-stream":
@@ -675,12 +682,13 @@ def main():
         ref = [reference(c) for c in batch]
         native = run_native(group, batch, ref)
         if group == "linear-svc":
-            midpoint = len(batch) // 2
-            for numeric, string in zip(native[:midpoint], native[midpoint:], strict=True):
-                assert all(numeric[key] == string[key] for key in numeric if key != "case"), (
-                    batch[numeric["case"]]["name"],
-                    "native outputs differ by component label type",
-                )
+            for offset in range(n_baseline, len(native), n_baseline):
+                variant_cases = native[offset:offset + n_baseline]
+                for baseline, variant in zip(native[:n_baseline], variant_cases, strict=True):
+                    assert all(baseline[key] == variant[key] for key in baseline if key != "case"), (
+                        batch[variant["case"]]["name"],
+                        "native outputs differ by component label type",
+                    )
         got.extend(native)
         all_cases.extend(batch)
         expected.extend(ref)

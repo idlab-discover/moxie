@@ -218,11 +218,75 @@ def check_training_output[dtype: DType]() raises:
                   selected[Table].values().item(row, 0))
 
 
+def check_frozen_pls_training[dtype: DType]() raises:
+    comptime Array = NDArray[DType.float64]
+    comptime Table = ColumnTable[DType.float64]
+    var train = blobs[dtype](45, 4)
+    var before = train.copy()
+    var y = labels(45)
+    var target = zeros[dtype](Shape(45))
+    for row in range(45):
+        target.unsafe_set(row, train.item(row, 0))
+
+    var pls = PLSRegression[dtype](1, scale=False)
+    _ = pls.set_transform_request(copy="pls_copy")
+    _ = pls.fit(train, target)
+    var projected = pls.transform(train)
+    var lda = LinearDiscriminantAnalysis[DType.float64](n_components=1)
+    var expected = lda.fit_transform(projected, y.copy())
+    var pipe = Pipeline(
+        FrozenEstimator(pls^), LinearDiscriminantAnalysis[DType.float64](n_components=1),
+    )
+    with assert_raises(contains="TypeError: Pipeline.fit_transform"):
+        _ = pipe.fit_transform(train, y.copy(), metadata={"unknown": False})
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.estimator.predict(projected)
+
+    var unfitted = Pipeline(
+        FrozenEstimator(PLSRegression[dtype](1, scale=False)),
+        LinearDiscriminantAnalysis[DType.float64](n_components=1),
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.fit(train, y)
+
+    # The numeric PLS target is unrelated to the class labels used for LDA.
+    for flag in [-1, 0, 1]:
+        var metadata = Dict[String, Bool]()
+        if flag >= 0:
+            metadata["pls_copy"] = Bool(flag)
+        _ = pipe.fit(train, y, metadata=metadata)
+        var separate = pipe.transform(train)
+        var dense = pipe.fit_transform(train, y.copy(), metadata=metadata)
+        var table = pipe.fit_transform_table(train, y.copy(), metadata=metadata)
+        _ = pipe.set_output(transform="default")
+        var dense_output = pipe.fit_transform_output(train, y.copy(), metadata=metadata)
+        _ = pipe.set_output(transform="table")
+        var table_output = pipe.fit_transform_output(train, y.copy(), metadata=metadata)
+        same(separate, expected)
+        same(dense, expected)
+        same(table.values(), expected)
+        same(dense_output[Array], expected)
+        same(table_output[Table].values(), expected)
+        assert_equal(table.schema().names, ["lineardiscriminantanalysis0"])
+        assert_equal(table.schema().dtypes, ["float64"])
+        assert_equal(table_output[Table].schema().names, table.schema().names)
+        assert_equal(table_output[Table].schema().dtypes, table.schema().dtypes)
+        same(train, before)
+        same(pipe.transformer.transform(train), projected)
+        for row in range(train.shape[0]):
+            print("frozen_pls_training", String(dtype), flag,
+                  separate.item(row, 0), dense.item(row, 0), table.values().item(row, 0),
+                  dense_output[Array].item(row, 0), table_output[Table].values().item(row, 0))
+
+
 def main() raises:
     check_projection[DType.float32]()
     check_projection[DType.float64]()
     check_union_projection()
     check_training_output[DType.float32]()
     check_training_output[DType.float64]()
+    check_frozen_pls_training[DType.float32]()
+    check_frozen_pls_training[DType.float64]()
+    print("PASS: supervised training with frozen PLS and LDA class labels")
     print("PASS: nested copy routing for LDA training output")
     print("PASS: borrowed and in-place copy routing for LDA, including FeatureUnion")

@@ -44,6 +44,7 @@ recorded revision when adding algorithms; upstream main may have changed.
 | Outliers | `OutlierMixin` | +1 inliers, -1 outliers; zero decision boundary |
 | Weighted fit | `WeightedSupervisedEstimator` | Explicit opt-in overload |
 | Incremental learning | `IncrementalClassifier`, `IncrementalRegressor`, `IncrementalTransformer` | Preserve state according to estimator rules |
+| Weighted regressor updates | `WeightedIncrementalRegressor` | Explicit `partial_fit(X, y, sample_weight=...)` overload |
 | Weighted classifier updates | `WeightedIncrementalClassifier` | Explicit `partial_fit(X, y, classes, sample_weight=...)` overload |
 
 Input, target, prediction, probability, and other result types are associated
@@ -108,8 +109,8 @@ process-wide warning filters and emission.
   additionally enforce configuration-dependent availability (SVC probability,
   LOF novelty, solver-dependent transforms, etc.).
 - The weighted-fit trait requires an explicit `sample_weight` value on its
-  overload. Score accepts optional weights. The incremental classifier weight
-  trait independently specifies its `PartialFitWeight` type. Concrete
+  overload. Score accepts optional weights. Each weighted incremental trait
+  independently specifies its `PartialFitWeight` type. Concrete
   algorithms define the accepted weights and any extra fit arguments.
   Trait-generic callers can forward an explicit `Optional[E.Classes]` for
   later batches when using the locked compiler.

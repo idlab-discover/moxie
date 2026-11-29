@@ -8,7 +8,8 @@ from std.time import perf_counter_ns
 from std.utils import Variant
 from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, ProbabilityPredictor,
     DecisionFunction, LogProbabilityPredictor, IncrementalClassifier, IncrementalRegressor,
-    WeightedSupervisedEstimator, WeightedIncrementalClassifier, ClassifierMixin, clone)
+    WeightedSupervisedEstimator, WeightedIncrementalClassifier, WeightedIncrementalRegressor,
+    ClassifierMixin, clone)
 from moxie._labels import encode_column
 from moxie.dummy import Label
 from moxie.compose._table import ColumnTable
@@ -305,6 +306,28 @@ def _fit_native_component[E: SupervisedEstimator](
         _ = model.fit(X, target)
 
 
+def _validate_incremental_weights(weights: NDArray[DType.float64], rows: Int) raises:
+    if weights.ndim != 1 or weights.shape[0] != rows:
+        raise Error("ValueError: sample weights must be a vector with one value per sample")
+    var stride = Int(weights.strides[0])
+    for i in range(rows):
+        if not isfinite(weights.unsafe_get(i * stride)):
+            raise Error("ValueError: sample weights must be finite")
+
+
+def _narrow_incremental_weights(weights: NDArray[DType.float64]) raises -> NDArray[DType.float32]:
+    # NuMojo's vectorized astype reads consecutive physical elements.
+    var narrow = (
+        weights.astype[DType.float32]()
+        if weights.is_c_contiguous()
+        else weights.contiguous().astype[DType.float32]()
+    )
+    for i in range(narrow.shape[0]):
+        if not isfinite(narrow.item(i)):
+            raise Error("ValueError: sample weights must be finite in the component dtype")
+    return narrow^
+
+
 def _partial_fit_classifier_link[E: IncrementalClassifier, T: Movable, W: Movable, //, weighted: Bool](
     mut model: E, X: E.Input, target: T, classes: Optional[T], weights: W,
 ) raises:
@@ -583,11 +606,13 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     Copyable where conforms_to(E, Copyable),
     WeightedSupervisedEstimator where conforms_to(E, WeightedSupervisedEstimator),
     IncrementalRegressor where conforms_to(E, IncrementalRegressor),
+    WeightedIncrementalRegressor where conforms_to(E, WeightedIncrementalRegressor),
 ):
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.label]
     comptime Prediction = Self.Target
     comptime SampleWeight = NDArray[DType.float64]
+    comptime PartialFitWeight = Self.SampleWeight
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -734,6 +759,30 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target) raises -> ref[self] Self where conforms_to(Self.E, IncrementalRegressor):
         _features(X, self.n_features_in_)
+        self._partial_fit[weighted=False](X, y, None)
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalRegressor):
+        _features(X, self.n_features_in_)
+        _validate_incremental_weights(sample_weight, X.shape[0])
+        comptime if Self.E.PartialFitWeight == NDArray[DType.float32]:
+            var weights = _narrow_incremental_weights(sample_weight)
+            self._partial_fit[weighted=True](X, y, weights)
+        else:
+            comptime assert Self.E.PartialFitWeight == Self.PartialFitWeight, (
+                "incremental regressor weights must be Float32 or Float64 NDArrays"
+            )
+            self._partial_fit[weighted=True](X, y, sample_weight)
+        return self
+
+    def _partial_fit[W: Movable, //, weighted: Bool](
+        mut self, X: Self.Input, y: Self.Target, weights: W,
+    ) raises where conforms_to(Self.E, IncrementalRegressor):
         validate_targets(y, X.shape[0])
         _finite(y)
         var workers = output_workers(self.n_jobs, y.shape[1])
@@ -741,15 +790,20 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         if not first_fit and y.shape[1] != len(self.estimators_):
             raise Error("ValueError: partial_fit output count differs from fit")
 
-        def fit_one(mut model: Self.E, j: Int) raises {X, y}:
+        def fit_one(mut model: Self.E, j: Int) raises {X, y, weights}:
             var column = target_column(y, j)
-            _ = model.partial_fit(rebind[Self.E.Input](X), rebind[Self.E.Target](column))
+            comptime if weighted and conforms_to(Self.E, WeightedIncrementalRegressor):
+                _ = model.partial_fit(
+                    rebind[Self.E.Input](X), rebind[Self.E.Target](column),
+                    sample_weight=rebind[Self.E.PartialFitWeight](weights),
+                )
+            else:
+                _ = model.partial_fit(rebind[Self.E.Input](X), rebind[Self.E.Target](column))
 
         partial_fit_outputs(
             self.estimators_, self.estimator, first_fit, y.shape[1], fit_one, workers,
         )
         self.n_features_in_ = X.shape[1]
-        return self
 
     def partial_fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self,
@@ -760,6 +814,20 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         var first_fit = not self.__sklearn_is_fitted__()
         var names = X.schema().names.copy() if first_fit else List[String]()
         _ = self.partial_fit(X._numeric_input(), y)
+        if first_fit:
+            self.feature_names_in_ = names^
+        return self
+
+    def partial_fit[
+        origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin,
+    ](
+        ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
+        *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
+    ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalRegressor):
+        _check_column_names(X, self.feature_names_in_)
+        var first_fit = not self.__sklearn_is_fitted__()
+        var names = X.schema().names.copy() if first_fit else List[String]()
+        _ = self.partial_fit(X._numeric_input(), y, sample_weight=sample_weight)
         if first_fit:
             self.feature_names_in_ = names^
         return self
@@ -961,25 +1029,12 @@ struct MultiOutputClassifier[E: SupervisedEstimator & Predictor & Deinitable, dt
         *, ref[weight_origin] sample_weight: Self.PartialFitWeight,
     ) raises -> ref[self] Self where conforms_to(Self.E, WeightedIncrementalClassifier):
         _features(X, self.n_features_in_)
-        if sample_weight.ndim != 1 or sample_weight.shape[0] != X.shape[0]:
-            raise Error("ValueError: sample weights must be a vector with one value per sample")
-        var stride = Int(sample_weight.strides[0])
-        for i in range(sample_weight.shape[0]):
-            if not isfinite(sample_weight.unsafe_get(i * stride)):
-                raise Error("ValueError: sample weights must be finite")
+        _validate_incremental_weights(sample_weight, X.shape[0])
         comptime if Self.E.PartialFitWeight == List[Float64]:
             var weights = sample_weight.tolist()
             self._partial_fit[weighted=True](X, y, classes, weights)
         elif Self.E.PartialFitWeight == NDArray[DType.float32]:
-            # NuMojo's vectorized astype reads consecutive physical elements.
-            var weights = (
-                sample_weight.astype[DType.float32]()
-                if sample_weight.is_c_contiguous()
-                else sample_weight.contiguous().astype[DType.float32]()
-            )
-            for i in range(weights.shape[0]):
-                if not isfinite(weights.item(i)):
-                    raise Error("ValueError: sample weights must be finite in the component dtype")
+            var weights = _narrow_incremental_weights(sample_weight)
             self._partial_fit[weighted=True](X, y, classes, weights)
         else:
             comptime assert Self.E.PartialFitWeight == Self.PartialFitWeight, (

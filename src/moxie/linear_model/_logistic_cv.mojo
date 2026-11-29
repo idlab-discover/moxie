@@ -442,6 +442,52 @@ struct LogisticRegressionCV[
         self._params = params.copy()
         return self
 
+    def set_params[origin: MutOrigin](
+        ref[origin] self, *,
+        Cs: Variant[NoneType, Int, List[Float64]] = NoneType(),
+        cv: Variant[NoneType, Int, LinearCV] = NoneType(),
+        fit_intercept: Optional[Bool] = None, tol: Optional[Float64] = None,
+        max_iter: Optional[Int] = None, var class_weight: Optional[ClassWeight] = None,
+        n_jobs: Optional[Int] = None, refit: Optional[Bool] = None,
+        var solver: Optional[String] = None,
+        var l1_ratios: Optional[List[Float64]] = None,
+        var penalty: Optional[String] = None, dual: Optional[Bool] = None,
+        intercept_scaling: Optional[Float64] = None, random_state: Optional[Int] = None,
+        var scoring: Optional[String] = None, var scorer: Optional[Self.Scorer] = None,
+    ) raises -> ref[self] Self:
+        """Update supplied keywords. Use the Params record to clear optional fields."""
+        self._params.fit_intercept = fit_intercept.or_else(self._params.fit_intercept)
+        self._params.tol = tol.or_else(self._params.tol)
+        self._params.max_iter = max_iter.or_else(self._params.max_iter)
+        self._params.refit = refit.or_else(self._params.refit)
+        self._params.dual = dual.or_else(self._params.dual)
+        self._params.intercept_scaling = intercept_scaling.or_else(self._params.intercept_scaling)
+        if Cs.isa[Int]():
+            self._params.Cs = Cs[Int]
+        elif Cs.isa[List[Float64]]():
+            self._params.Cs = Cs[List[Float64]].copy()
+        if cv.isa[Int]():
+            self._params.cv = LinearCV(cv[Int])
+        elif cv.isa[LinearCV]():
+            self._params.cv = cv[LinearCV].copy()
+        if class_weight:
+            self._params.class_weight = class_weight^
+        if n_jobs:
+            self._params.n_jobs = n_jobs
+        if solver:
+            self._params.solver = solver.take()
+        if l1_ratios:
+            self._params.l1_ratios = l1_ratios^
+        if penalty:
+            self._params.penalty = penalty.take()
+        if random_state:
+            self._params.random_state = random_state
+        if scoring:
+            self._params.scoring = scoring^
+        if scorer:
+            self._params.scorer = scorer^
+        return self
+
     def __sklearn_clone__(self) raises -> Self:
         return Self(self._params.copy())
 

@@ -380,11 +380,11 @@ def reference(model_type, params, arrays):
         penalty=None if params.get("penalty") == "None" else params.get("penalty", "deprecated"),
         dual=bool(params.get("dual", 0)), l1_ratio=params.get("ratio", 0),
         intercept_scaling=params.get("intercept_scaling", 1), random_state=params.get("seed"),
-        solver=params.get("solver", "lbfgs"),
         C=np.inf if params["unpenalized"] else params["C"],
         tol=params["tol"], max_iter=params["max_iter"], fit_intercept=bool(params["intercept"]),
         class_weight={"balanced": "balanced", "explicit": {-3: 2.0}}.get(params["weight"]),
         warm_start="refit_C" in params, verbose=verbose,
+        **({"solver": params["solver"]} if "solver" in params else {}),
     )
     X, y, Z = (arrays[key] for key in ("X", "y", "Z"))
     trace = StringIO()

@@ -122,6 +122,15 @@ def main():
                              positive_code=True, positive_dict=True, shuffle=True, epochs=3)),
         ("cd-remainder", dict(method="cd", transform="lasso_cd", batch=7, epochs=2)),
     ]
+    singleton_cases = [
+        ("single-sample-function", x[:1], held, dict(mode="function", count=2)),
+        ("single-sample-fit", x[:1], held, dict(count=2)),
+        ("single-sample-split-transform", x, held[:1],
+         dict(split=True, transform="lasso_lars")),
+        ("single-sample-partial", x[:1], held[:1], dict(mode="partial", count=2)),
+        ("single-sample-resumed-update", x, held[:1], dict(mode="fit_partial")),
+        ("single-feature", x[:, :1], held[:1, :1], dict(count=1)),
+    ]
     checked = 0
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", ConvergenceWarning)
@@ -134,6 +143,9 @@ def main():
                 if name == "cd-remainder" and dtype == np.float32:
                     options = dict(options, solver_iter=8)
                 compare(reference, dtype, name, train, held, init, **options)
+                checked += 1
+            for name, train, test, options in singleton_cases:
+                compare(reference, dtype, name, train, test, None, **options)
                 checked += 1
     print(f"PASS: {checked} online dictionary cases (including restored estimators) against local sklearn {REVISION}")
 

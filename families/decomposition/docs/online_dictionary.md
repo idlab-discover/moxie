@@ -93,7 +93,11 @@ with the oracle pinned to scikit-learn
 `4358542a1bd39af2e7e1cbace8b9fed067473c5b`. They check continued partial fits,
 seeded initialization and shuffling, early stopping, callbacks, positivity,
 transform and inverse-transform values, initializer ownership and strided
-input. Counts are exact. Floating-point comparisons use absolute and relative
+input. Single-row fixtures cover function and estimator training, partial
+updates after restoring fitted state, and single-row inference with split
+codes or a single atom. The native driver checks exact matrix shapes for
+training codes, held-out codes and reconstructions. Counts are exact.
+Floating-point comparisons use absolute and relative
 tolerances of 1.5e-4 for Float32 and 2e-7 for Float64 to account for SVD,
 accumulated statistics and solver rounding. The Float32 CD case with a
 single-row remainder uses a Float64 oracle for that mixed-buffer reference

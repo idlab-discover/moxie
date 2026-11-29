@@ -23,10 +23,11 @@ SCORERS = (
     "roc_auc", "roc_auc_ovr", "roc_auc_ovr_weighted", "roc_auc_ovo",
     "roc_auc_ovo_weighted", "average_precision", "top_k_accuracy",
     "jaccard", "jaccard_macro", "jaccard_micro", "jaccard_weighted",
-    "matthews_corrcoef",
+    "matthews_corrcoef", "d2_log_loss_score",
 )
 JACCARD, JACCARD_MACRO, JACCARD_MICRO, JACCARD_WEIGHTED = range(25, 29)
 MATTHEWS = SCORERS.index("matthews_corrcoef")
+D2_LOG_LOSS = SCORERS.index("d2_log_loss_score")
 BINARY_LABEL_SCORERS = (6, 10, 14, JACCARD)
 AVERAGED_LABEL_SCORERS = (
     *range(7, 10), *range(11, 14), *range(15, 18),
@@ -175,10 +176,11 @@ def cases():
     for classes in (2, 3):
         signal = X[:, 0] + 0.5 * X[:, 2] + rng.normal(size=len(X))
         y = np.searchsorted(np.linspace(-0.4, 1.2, classes - 1), signal) * 11 - 7
-        for scoring in (1, 2, 3, 4, 5):
+        for scoring in (1, 2, 3, 4, 5, D2_LOG_LOSS):
             for mode, class_weight, initial in ((0, 0, 0), (1, 0, 0), (2, 1, 0), (3, 2, 3)):
                 yield Case(X, X[:25], y, classes, weights, class_weight, mode, 0, True,
                            17, initial=initial, scoring=scoring)
+        yield Case(X, X[:1], y, classes, None, 0, 3, 0, False, 17, scoring=D2_LOG_LOSS)
 
     y = (X[:, 0] > 0) * 11 - 7
     for validation_class in (0, 1):
@@ -244,7 +246,9 @@ def cases():
         y = np.empty(rows)
         y[order] = np.repeat(np.arange(classes) * 11 - 7, rows // classes)
         weights = rng.integers(1, 17, rows) / 8
-        for scoring in (1, 2, 3, 4, 5, 7, ROC_OVR_WEIGHTED, JACCARD_WEIGHTED, MATTHEWS):
+        for scoring in (
+            1, 2, 3, 4, 5, 7, ROC_OVR_WEIGHTED, JACCARD_WEIGHTED, MATTHEWS, D2_LOG_LOSS,
+        ):
             yield Case(X, X[:17], y, classes, weights, 0, mode, 0, False,
                        21, initial=2, scoring=scoring)
         if classes == 3:
@@ -261,12 +265,16 @@ def main():
         [BUILDS / "hgb_classifier_driver", fixtures], check=True, capture_output=True, text=True,
     )
     assert "UserWarning: a single label was found in y_true and y_pred" in completed.stderr
+    assert "UndefinedMetricWarning: D^2 score is not well-defined" in completed.stderr
     records = iter(completed.stdout.splitlines())
     exact_count = float_count = 0
     with threadpool_limits(limits=1), warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=r"'k' \(2\) greater", category=UndefinedMetricWarning)
         warnings.filterwarnings("ignore", message="Jaccard is ill-defined", category=UndefinedMetricWarning)
         warnings.filterwarnings("ignore", message="A single label was found", category=UserWarning)
+        warnings.filterwarnings(
+            "ignore", message=r"D\^2 score is not well-defined", category=UndefinedMetricWarning,
+        )
         for index, case in enumerate(all_cases):
             attrs, expected = case.reference()
             context = (

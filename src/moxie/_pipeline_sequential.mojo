@@ -2282,6 +2282,7 @@ trait _OptionalFitWeightRoutingPipeline(UnsupervisedEstimator):
     def _fit_optional_routed[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
         keys: List[Optional[String]], mut index: Int,
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises:
         ...
 
@@ -2322,6 +2323,7 @@ trait _OptionalRoutedFitPredictor(FitPredictor):
     def _fit_predict_optional_routed[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
         keys: List[Optional[String]], mut index: Int,
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises -> Self.Labels:
         ...
 
@@ -2850,7 +2852,31 @@ struct TransformerPipeline[
             metadata, "fit",
         )
         var index = 0
-        self._fit_optional_routed(X, y, metadata, keys, index)
+        var copy_index = 0
+        self._fit_optional_routed(X, y, metadata, keys, index, List[Optional[Bool]](), copy_index)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.TerminalFitMetadataWeight],
+        copy_metadata: Dict[String, Bool],
+    ) raises -> ref[self] Self where conforms_to(
+        Self, _OptionalFitWeightRoutingPipeline & _OptionalFitCopyRouter
+    ) and Self.RoutesTerminalFitWeight and conforms_to(
+        Self.TerminalFitMetadataWeight, Copyable & Deinitable
+    ):
+        """Route weights and training copy requests in the same call."""
+        if len(metadata) == 0:
+            return self.fit(X, y, metadata=copy_metadata)
+        if len(copy_metadata) == 0:
+            return self.fit(X, y, metadata=metadata)
+        var keys = self._training_weight_keys[True, Self.TerminalFitMetadataWeight, terminal_fit=True](
+            metadata, "fit",
+        )
+        var requests = self._fit_copy_requests(copy_metadata, "fit")
+        var index = 0
+        var copy_index = 0
+        self._fit_optional_routed(X, y, metadata, keys, index, requests, copy_index)
         return self
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin](
@@ -2905,14 +2931,24 @@ struct TransformerPipeline[
     def _fit_optional_routed[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
         keys: List[Optional[String]], mut index: Int,
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises where conforms_to(Self, _OptionalFitWeightRoutingPipeline):
         comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(
             Self.P.Transformed, Deinitable
         ):
-            var transformed = _fit_optional_routed_step(self.transformer, X, y, metadata, keys, index)
+            var transformed = _fit_optional_routed_step(
+                self.transformer, X, y, metadata, keys, index, copy_requests, copy_index,
+            )
             ref final_input = rebind[Self.E.Input](transformed)
             comptime if conforms_to(Self.E, _OptionalFitWeightRoutingPipeline):
-                self.estimator._fit_optional_routed(final_input, y, metadata, keys, index)
+                self.estimator._fit_optional_routed(
+                    final_input, y, metadata, keys, index, copy_requests, copy_index,
+                )
+            elif conforms_to(Self.E, _OptionalFitCopyRouter):
+                if len(copy_requests) > 0:
+                    self.estimator._fit_with_copy(final_input, y, copy_requests, copy_index)
+                else:
+                    _ = self.estimator.fit(final_input, y)
             elif conforms_to(Self.E, UnsupervisedFitWeightRouter):
                 comptime if W == Self.E.FitMetadataWeight:
                     if keys[index]:
@@ -2946,12 +2982,39 @@ struct TransformerPipeline[
         """Route sample weights to training prefixes and the terminal fit_predict."""
         if len(metadata) == 0:
             return self.fit_predict(X, y)
+        var keys = self._fit_predict_weight_keys(metadata)
+        var index = 0
+        var copy_index = 0
+        return self._fit_predict_optional_routed(
+            X, y, metadata, keys, index, List[Optional[Bool]](), copy_index,
+        )
+
+    def fit_predict(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.FitPredictMetadataWeight],
+        copy_metadata: Dict[String, Bool],
+    ) raises -> Self.Labels where conforms_to(
+        Self, _OptionalRoutedFitPredictor & _OptionalFitPredictCopyRouter
+    ) and conforms_to(Self.FitPredictMetadataWeight, Copyable & Deinitable):
+        """Route weights and training copy requests in the same call."""
+        if len(metadata) == 0:
+            return self.fit_predict(X, y, metadata=copy_metadata)
+        if len(copy_metadata) == 0:
+            return self.fit_predict(X, y, metadata=metadata)
+        var keys = self._fit_predict_weight_keys(metadata)
+        var requests = self._fit_predict_copy_requests(copy_metadata)
+        var index = 0
+        var copy_index = 0
+        return self._fit_predict_optional_routed(X, y, metadata, keys, index, requests, copy_index)
+
+    def _fit_predict_weight_keys[W: Copyable & Deinitable](
+        self, metadata: Dict[String, W],
+    ) raises -> List[Optional[String]] where conforms_to(Self, _OptionalRoutedFitPredictor):
         var used = Set[String]()
         var keys = List[Optional[String]]()
         var unset = self._resolve_fit_predict_weights(metadata, used, keys)
         _validate_training_weight_keys("fit_predict", len(metadata), len(used), unset)
-        var index = 0
-        return self._fit_predict_optional_routed(X, y, metadata, keys, index)
+        return keys^
 
     def fit_predict(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -2960,12 +3023,18 @@ struct TransformerPipeline[
         """Route copy requests to the transforms that produce training features."""
         if len(metadata) == 0:
             return self.fit_predict(X, y)
+        var requests = self._fit_predict_copy_requests(metadata)
+        var index = 0
+        return self._fit_predict_with_copy(X, y, requests, index)
+
+    def _fit_predict_copy_requests(
+        self, metadata: Dict[String, Bool],
+    ) raises -> List[Optional[Bool]] where conforms_to(Self, _OptionalFitPredictCopyRouter):
         var accepted = Set[String]()
         var requests = List[Optional[Bool]]()
         var unset = self._resolve_fit_predict_copy(metadata, accepted, requests)
         _validate_copy_metadata("fit_predict", len(metadata), len(accepted), unset)
-        var index = 0
-        return self._fit_predict_with_copy(X, y, requests, index)
+        return requests^
 
     def _resolve_fit_predict_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
@@ -3016,12 +3085,20 @@ struct TransformerPipeline[
     def _fit_predict_optional_routed[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
         keys: List[Optional[String]], mut index: Int,
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises -> Self.Labels where conforms_to(Self, _OptionalRoutedFitPredictor):
         comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = _fit_optional_routed_step(self.transformer, X, y, metadata, keys, index)
+            var transformed = _fit_optional_routed_step(
+                self.transformer, X, y, metadata, keys, index, copy_requests, copy_index,
+            )
             ref final_input = rebind[Self.E.Input](transformed)
             comptime if conforms_to(Self.E, _OptionalRoutedFitPredictor):
-                return self.estimator._fit_predict_optional_routed(final_input, y, metadata, keys, index)
+                return self.estimator._fit_predict_optional_routed(
+                    final_input, y, metadata, keys, index, copy_requests, copy_index,
+                )
+            elif conforms_to(Self.E, _OptionalFitPredictCopyRouter):
+                if len(copy_requests) > 0:
+                    return self.estimator._fit_predict_with_copy(final_input, y, copy_requests, copy_index)
             elif conforms_to(Self.E, FitPredictWeightRequestProvider):
                 comptime if W == Self.E.FitPredictWeight:
                     var key = keys[index]

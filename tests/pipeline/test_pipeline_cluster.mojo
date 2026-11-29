@@ -213,6 +213,54 @@ def check_copy_dbscan[dtype: DType]() raises:
     line.emit()
 
 
+def check_joint_dbscan[dtype: DType]() raises:
+    var X = training_data[dtype]()
+    var snapshot = X.tolist()
+    var frozen_scaler = StandardScaler[dtype]()
+    _ = frozen_scaler.fit(X).set_transform_request(copy="scale_copy")
+    var scaler = StandardScaler[dtype]()
+    _ = scaler.set_fit_request(sample_weight="scale_weight")
+    var dbscan = DBSCAN[dtype](eps=0.25, min_samples=2)
+    _ = dbscan.set_fit_request(sample_weight="cluster_weight")
+    var pipe = make_pipeline(
+        scaler^, make_pipeline(FrozenEstimator(frozen_scaler^), dbscan^),
+    )
+    var scale_weights = full[dtype](Shape(X.shape[0]), 1)
+    scale_weights.unsafe_set(0, 2)
+    var cluster_weights = zeros[dtype](Shape(X.shape[0]))
+    cluster_weights.unsafe_set(8, 3)
+    var unknown_weights = {"unknown": cluster_weights.copy()}
+    var weights = {"scale_weight": scale_weights^, "cluster_weight": cluster_weights^}
+
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = pipe.fit(X, metadata=weights, copy_metadata={"unknown": False})
+    with assert_raises(contains="Pipeline.fit_predict got unexpected metadata keys"):
+        _ = pipe.fit_predict(
+            X, metadata=unknown_weights,
+            copy_metadata={"scale_copy": False},
+        )
+    assert_false(pipe.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.__sklearn_is_fitted__())
+
+    var line = ResultLine("joint_dbscan_f32" if dtype == DType.float32 else "joint_dbscan_f64")
+    _ = pipe.fit(X, metadata=weights, copy_metadata={"scale_copy": False})
+    line.add("fit", pipe.estimator.estimator.labels_)
+    line.add("weighted_mean", pipe.transformer.mean_.value())
+    var target = Optional[NDArray[dtype]](zeros[dtype](Shape(X.shape[0])))
+    var labels = pipe.fit_predict(X, target, metadata=weights, copy_metadata={"scale_copy": True})
+    assert_true(labels.item(8) >= 0)
+    line.add("fit_predict", labels)
+    var weights_only = pipe.fit_predict(X, metadata=weights, copy_metadata=Dict[String, Bool]())
+    assert_equal(weights_only.tolist(), labels.tolist())
+    _ = pipe.fit(
+        X, metadata=Dict[String, NDArray[dtype]](), copy_metadata={"scale_copy": False},
+    )
+    assert_equal(pipe.estimator.estimator.labels_.item(8), -1)
+    line.add("copy_only_fit", pipe.estimator.estimator.labels_)
+    assert_equal(X.tolist(), snapshot)
+    line.emit()
+
+
 def check_weighted_kmeans[dtype: DType]() raises:
     var X = training_data[dtype]()
     var initial = full[dtype](Shape(2, 2), -1)
@@ -364,6 +412,8 @@ def main() raises:
     check_terminal_weights[DType.float64]()
     check_copy_dbscan[DType.float32]()
     check_copy_dbscan[DType.float64]()
+    check_joint_dbscan[DType.float32]()
+    check_joint_dbscan[DType.float64]()
     check_weighted_kmeans[DType.float32]()
     check_weighted_kmeans[DType.float64]()
     check_weighted_minibatch[DType.float32]()

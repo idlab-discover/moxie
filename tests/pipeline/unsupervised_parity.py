@@ -38,6 +38,7 @@ def main():
     expected_cases = {
         "dbscan", "kmeans", "weighted_dbscan_f32", "weighted_dbscan_f64",
         "copy_dbscan_f32", "copy_dbscan_f64",
+        "joint_dbscan_f32", "joint_dbscan_f64",
         "terminal_dbscan_f32", "terminal_dbscan_f64",
         "weighted_kmeans_f32", "weighted_kmeans_f64",
         "weighted_minibatch_f32", "weighted_minibatch_f64",
@@ -147,6 +148,30 @@ def main():
             np.testing.assert_array_equal(backing, snapshot)
             np.testing.assert_array_equal(actual[f"copy_dbscan_{suffix}"]["labels"], labels)
             print(f"PASS: nested DBSCAN {suffix} labels match exactly for both copy flags")
+
+        for dtype, suffix, atol in [(np.float32, "f32", 2e-7), (np.float64, "f64", 1e-12)]:
+            train = X.astype(dtype)
+            frozen = FrozenEstimator(StandardScaler().set_transform_request(copy="scale_copy").fit(train))
+            pipe = make_pipeline(
+                StandardScaler().set_fit_request(sample_weight="scale_weight"),
+                make_pipeline(frozen, DBSCAN(eps=0.25, min_samples=2).set_fit_request(
+                    sample_weight="cluster_weight",
+                )),
+            )
+            scale_weights = np.ones(len(train), dtype=dtype)
+            scale_weights[0] = 2
+            cluster_weights = np.zeros(len(train), dtype=dtype)
+            cluster_weights[8] = 3
+            weights = {"scale_weight": scale_weights, "cluster_weight": cluster_weights}
+            native = actual[f"joint_dbscan_{suffix}"]
+            pipe.fit(train, **weights, scale_copy=False)
+            np.testing.assert_array_equal(native["fit"], pipe[-1][-1].labels_)
+            error = io.close(native["weighted_mean"], pipe[0].mean_, 0, atol, "joint weighted mean")
+            labels = pipe.fit_predict(train, np.zeros(len(train), dtype=dtype), **weights, scale_copy=True)
+            np.testing.assert_array_equal(native["fit_predict"], labels)
+            pipe.fit(train, scale_copy=False)
+            np.testing.assert_array_equal(native["copy_only_fit"], pipe[-1][-1].labels_)
+            print(f"PASS: joint fit and fit_predict DBSCAN {suffix} labels match exactly, mean error {error:.3g}")
 
         for name, clusterer, params in (
             ("kmeans", KMeans, {}),

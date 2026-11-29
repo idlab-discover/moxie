@@ -252,11 +252,11 @@ trait _FitWeightRoutingPipeline(SupervisedEstimator):
     ) raises -> Bool:
         ...
 
-    def _fit_with_routed_weights[W: Copyable & Deinitable](
+    def _fit_with_routed_training_metadata[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
         keys: List[Optional[String]], step: Int,
-    ) raises:
-        ...
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises: ...
 
 
 trait _FitTransformWeightRoutingPipeline(FitTransformer):
@@ -963,7 +963,28 @@ struct Pipeline[
         if len(metadata) == 0:
             return self.fit(X, y)
         var keys = self._fit_weight_keys(metadata, "fit")
-        self._fit_with_routed_weights(X, y, metadata, keys, 0)
+        self._fit_with_routed_weights(X, y, metadata, keys)
+        return self
+
+    def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
+        ref[origin] self,
+        ref[x_origin] X: Self.Input,
+        ref[y_origin] y: Self.Target,
+        *,
+        metadata: Dict[String, Self.FitMetadataWeight],
+        copy_metadata: Dict[String, Bool],
+    ) raises -> ref[self] Self where conforms_to(
+        Self, _FitCopyRoutingPipeline & _FitWeightRoutingPipeline
+    ) and conforms_to(Self.FitMetadataWeight, Copyable & Deinitable):
+        """Fit with both requested sample weights and prefix transform copy flags."""
+        if len(metadata) == 0:
+            return self.fit(X, y, metadata=copy_metadata)
+        if len(copy_metadata) == 0:
+            return self.fit(X, y, metadata=metadata)
+        var keys = self._fit_weight_keys(metadata, "fit")
+        var requests = self._fit_copy_requests(copy_metadata, "fit")
+        var copy_index = 0
+        self._fit_with_routed_training_metadata(X, y, metadata, keys, 0, requests, copy_index)
         return self
 
     def _fit_weight_keys(
@@ -998,7 +1019,7 @@ struct Pipeline[
         var keys = List[Optional[String]]()
         if self._resolve_fit_weights(metadata, used, keys):
             raise Error("UnsetMetadataPassedError: sample_weight was not requested")
-        self._fit_with_routed_weights(X, y, metadata, keys, 0)
+        self._fit_with_routed_weights(X, y, metadata, keys)
 
     def _append_fit_weight_requests(
         self, mut requests: List[SampleWeightRequest],
@@ -1057,16 +1078,32 @@ struct Pipeline[
 
     def _fit_with_routed_weights[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
+        keys: List[Optional[String]],
+    ) raises where conforms_to(Self, _FitWeightRoutingPipeline):
+        var copy_index = 0
+        self._fit_with_routed_training_metadata(
+            X, y, metadata, keys, 0, List[Optional[Bool]](), copy_index,
+        )
+
+    def _fit_with_routed_training_metadata[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
         keys: List[Optional[String]], step: Int,
+        copy_requests: List[Optional[Bool]], mut copy_index: Int,
     ) raises where conforms_to(Self, _FitWeightRoutingPipeline):
         comptime if conforms_to(Self.Target, Copyable & Deinitable) and conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._fit_routed_prefix(X, y, metadata, keys[step])
+            var transformed = self._fit_routed_prefix(
+                X, y, metadata, keys[step], copy_requests, copy_index,
+            )
+            ref final_input = rebind[Self.E.Input](transformed)
             comptime if conforms_to(Self.E, _FitWeightRoutingPipeline):
-                self.estimator._fit_with_routed_weights(
-                    rebind[Self.E.Input](transformed), y, metadata, keys, step + 1,
+                self.estimator._fit_with_routed_training_metadata(
+                    final_input, y, metadata, keys, step + 1, copy_requests, copy_index,
                 )
             else:
-                ref final_input = rebind[Self.E.Input](transformed)
+                comptime if conforms_to(Self.E, _FitCopyRoutingPipeline):
+                    if len(copy_requests) > 0:
+                        self.estimator._fit_with_copy(final_input, y, copy_requests, copy_index)
+                        return
                 if not self._fit_routed_terminal(final_input, y, metadata, keys, step + 1):
                     _ = self.estimator.fit(final_input, y)
         else:
@@ -1117,6 +1154,13 @@ struct Pipeline[
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
         key: Optional[String],
     ) raises -> Self.P.Transformed where conforms_to(Self.Target, Copyable & Deinitable):
+        var copy_index = 0
+        return self._fit_routed_prefix(X, y, metadata, key, List[Optional[Bool]](), copy_index)
+
+    def _fit_routed_prefix[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, W],
+        key: Optional[String], copy_requests: List[Optional[Bool]], mut copy_index: Int,
+    ) raises -> Self.P.Transformed where conforms_to(Self.Target, Copyable & Deinitable):
         comptime if conforms_to(Self.P, FitTransformWeightRouter):
             comptime assert W == Self.PrefixWeight, (
                 "Pipeline.fit metadata requires matching sample-weight types"
@@ -1128,9 +1172,9 @@ struct Pipeline[
                 )
             else:
                 comptime assert conforms_to(Self.P, UnsupervisedEstimator), "pipeline target types must match"
-            return self.transformer.fit_transform_with_routed_weights(
-                X, rebind[Optional[Self.P.Target]](target),
-                metadata,
+            return _fit_transform_weight_router(
+                self.transformer, X, rebind[Optional[Self.P.Target]](target), metadata,
+                copy_requests, copy_index,
             )
         elif Self.RoutesPrefixFitWeight:
             comptime assert W == Self.PrefixWeight, (
@@ -1145,7 +1189,13 @@ struct Pipeline[
                     _ = self.transformer.fit(
                         X, sample_weight=rebind[Self.P.FitWeight](metadata[key.value()]),
                     )
+                    comptime if _RoutesTrainingCopy[Self.P]:
+                        if len(copy_requests) > 0:
+                            return _project_step_with_copy(self.transformer, X, copy_requests, copy_index)
                     return self.transformer.transform(X)
+        comptime if _RoutesTrainingCopy[Self.P]:
+            if len(copy_requests) > 0:
+                return self._fit_prefix_with_copy(X, y, copy_requests, copy_index)
         return _fit_transform(self.transformer, X, y)
 
     def fit[
@@ -2282,7 +2332,7 @@ comptime _OptionalStepTransformed[E: UnsupervisedEstimator] = (
 )
 
 
-def _fit_optional_weight_router[E: FitTransformWeightRouter, W: Copyable & Deinitable](
+def _fit_transform_weight_router[E: FitTransformWeightRouter, W: Copyable & Deinitable](
     mut step: E, X: E.Input, y: Optional[E.Target], metadata: Dict[String, W],
     copy_requests: List[Optional[Bool]], mut copy_index: Int,
 ) raises -> E.Transformed:
@@ -2331,12 +2381,12 @@ def _fit_optional_routed_step[
             comptime assert W == E.FitMetadataWeight, "Pipeline training metadata requires matching sample-weight types"
             if key:
                 comptime if E.Target == T:
-                    return rebind_var[_OptionalStepTransformed[E]](_fit_optional_weight_router(
+                    return rebind_var[_OptionalStepTransformed[E]](_fit_transform_weight_router(
                         step, X, rebind[Optional[E.Target]](y), metadata, copy_requests, copy_index,
                     ))
                 else:
                     var none = Optional[downcast[E.Target, Movable & Deinitable]](None)
-                    return rebind_var[_OptionalStepTransformed[E]](_fit_optional_weight_router(
+                    return rebind_var[_OptionalStepTransformed[E]](_fit_transform_weight_router(
                         step, X, rebind[Optional[E.Target]](none), metadata, copy_requests, copy_index,
                     ))
         elif _RoutesOptionalFitWeight[E]:

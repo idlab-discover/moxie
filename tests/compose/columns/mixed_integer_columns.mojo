@@ -7,8 +7,9 @@ from moxie.compose import (
     make_column_selector,
 )
 from moxie.impute import SimpleImputer
+from moxie.isotonic import IsotonicRegression
 from moxie.metadata_routing import MetadataRequest, TransformCopyRequestProvider
-from moxie.pipeline import make_pipeline
+from moxie.pipeline import Passthrough, make_pipeline
 from moxie.preprocessing import OneHotEncoder, StandardScaler
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from parity_io import ResultLine
@@ -284,6 +285,50 @@ def check_training_copy[dtype: DType]() raises:
     result.emit()
 
 
+def check_supervised_training_metadata[dtype: DType]() raises:
+    comptime Dense = NDArray[dtype]
+    var X = zeros[dtype](Shape(2, 1))
+    var y = zeros[dtype](Shape(2))
+    y.unsafe_set(1, 8)
+    var weights = zeros[dtype](Shape(2))
+    weights.unsafe_set(0, 1)
+    weights.unsafe_set(1, 3)
+    var request = MetadataRequest["copy"]()
+    request.set("train_copy")
+    var scale = StandardScaler[dtype]()
+    _ = scale.set_fit_request(sample_weight="scale_weight")
+    var branch = make_pipeline(CopyProbe[dtype](request^), scale^)
+    var columns = ColumnTransformer(
+        ColumnEntry[type_of(branch), dtype]("left", branch^, [0]),
+    )
+    var model = IsotonicRegression[dtype]()
+    _ = model.set_fit_request(sample_weight="model_weight")
+    var positional = make_pipeline(Passthrough[Dense](), columns.copy(), model.copy())
+    var named = make_pipeline(columns^.as_table_transformer(), model^)
+    var table = ColumnTable[dtype](X.copy(), ["left"])
+    var metadata = {"scale_weight": weights.copy(), "model_weight": weights^}
+    var flags = {"train_copy": False}
+    var result = ResultLine("supervised_training_metadata_" + String(dtype))
+
+    result.add("positional", positional.fit(X, y, metadata=metadata, copy_metadata=flags).predict(X))
+    var fitted_branch = positional.estimator.transformer.named_transformers_[type_of(branch)]("left")
+    result.add("branch_mean", fitted_branch.estimator.mean_.value())
+    flags["train_copy"] = True
+    result.add("named", named.fit(table, y, metadata=metadata, copy_metadata=flags).predict(table))
+    var invalid = metadata.copy()
+    invalid["unexpected"] = metadata["scale_weight"].copy()
+    flags["train_copy"] = False
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = named.fit(table, y, metadata=invalid, copy_metadata=flags)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = named.fit(table, y, metadata=metadata, copy_metadata={"unexpected": True})
+    result.add("after_invalid_refits", named.predict(table))
+    result.add("empty_copy", named.fit(table, y, metadata=metadata, copy_metadata={}).predict(table))
+    result.add("empty_weights", named.fit(table, y, metadata={}, copy_metadata=flags).predict(table))
+    assert_equal(X.item(1), Scalar[dtype](0))
+    result.emit()
+
+
 def table(
     counts: List[Int64], ages: List[Float64], colors: List[Optional[String]],
     count_first: Bool,
@@ -309,6 +354,8 @@ def main() raises:
     check_pipeline_branch_copy()
     check_training_copy[DType.float32]()
     check_training_copy[DType.float64]()
+    check_supervised_training_metadata[DType.float32]()
+    check_supervised_training_metadata[DType.float64]()
     var train = table(
         [-4, 0, 7, 0, 13], [10.0, nan[DType.float64](), 30.0, 40.0, 20.0],
         ["red", "blue", "red", "amber", "blue"], True,

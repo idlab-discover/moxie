@@ -385,8 +385,13 @@ that fits and then transforms. For nested supervised pipelines, pass each
 training alias to the outer call. A fused step follows its own
 `fit_transform` contract. Unknown keys, including aliases used only for
 inference by a fused step, and unset requests raise before fitting. An empty
-Boolean dictionary uses the corresponding ordinary method. Boolean flags and
-sample weights use separate typed overloads.
+Boolean dictionary uses the corresponding ordinary method. To route both types
+during supervised fit, use
+`fit(X, y, metadata=weight_requests, copy_metadata=copy_flags)`. Both
+dictionaries are checked before training starts. The flags apply to prefix
+transforms, including within a nested `ColumnTransformer`, while weight
+requests can apply to both prefixes and the final estimator. If either
+dictionary is empty, the single-dictionary overload handles the other one.
 
 For example, a pipeline with a fitted frozen PLS prefix whose transform
 request is aliased as `"projection_copy"` can use

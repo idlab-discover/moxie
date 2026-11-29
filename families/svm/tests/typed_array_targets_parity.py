@@ -14,6 +14,23 @@ def linear_kernel(X, Y):
     return X.astype(np.float64) @ Y.astype(np.float64).T
 
 
+def check_labels(output, name, model, features, y, truth, weights):
+    model.fit(features, y, sample_weight=weights)
+    actual_name, low, high, score = next(output).split()
+    assert actual_name == name
+    decode = {"False": False, "True": True}.__getitem__ if y.dtype == np.bool_ else int
+    assert model.classes_.dtype == y.dtype
+    np.testing.assert_array_equal([decode(low), decode(high)], model.classes_)
+    prediction = model.predict(features)
+    assert prediction.dtype == y.dtype
+    np.testing.assert_array_equal([decode(next(output)) for _ in y], prediction)
+    # Only Float64 division of integer weight sums can round.
+    np.testing.assert_allclose(
+        float(score), model.score(features, truth, sample_weight=weights),
+        rtol=0, atol=1e-15,
+    )
+
+
 def main():
     assert subprocess.check_output(
         ["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True
@@ -48,23 +65,30 @@ def main():
         ("nu-svc-callable", NuSVC(kernel=linear_kernel, nu=0.25, tol=1e-9), X64),
     )
     for name, model, features in cases:
-        model.fit(features, y, sample_weight=weights)
-        actual_name, low, high, score = next(output).split()
-        assert actual_name == name
-        assert model.classes_.dtype == np.int64
-        np.testing.assert_array_equal([int(low), int(high)], model.classes_)
-        prediction = model.predict(features)
-        assert prediction.dtype == np.int64
-        np.testing.assert_array_equal(
-            [int(next(output)) for _ in y], prediction
-        )
-        # Only Float64 division of integer weight sums can round.
-        np.testing.assert_allclose(
-            float(score), model.score(features, truth, sample_weight=weights),
-            rtol=0, atol=1e-15,
-        )
+        check_labels(output, name, model, features, y, truth, weights)
+
+    discrete_cases = (
+        (
+            "svc-uint64", SVC(kernel="linear", tol=1e-9),
+            X64, np.uint64, 2**63, 2**63 + 1,
+        ),
+        (
+            "nu-svc-bool", NuSVC(kernel="linear", nu=0.25, tol=1e-9),
+            frame, np.bool_, False, True,
+        ),
+        (
+            "linear-svc-int16", LinearSVC(dual=False, random_state=0, tol=1e-9),
+            X64, np.int16, -12, 25,
+        ),
+    )
+    for name, model, features, dtype, low, high in discrete_cases:
+        y = np.array([high] * 4 + [low] * 4, dtype=dtype)
+        truth = y.copy()
+        truth[1] = low
+        check_labels(output, name, model, features, y, truth, weights)
+
     assert next(output, None) is None
-    print("PASS exact Int64 classes and predictions and weighted scores for five typed SVM paths")
+    print("PASS exact Int64, UInt64, Boolean and Int16 classes and predictions and weighted scores")
 
 
 if __name__ == "__main__":

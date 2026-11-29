@@ -23,6 +23,14 @@ The API documents intentional validation and dtype differences.
 Bernoulli per-feature alpha deliberately corrects the pinned reference's
 broadcasting bug and uses independent scalar sklearn fits as its oracle.
 
+The [calibration comparison notebook](../../notebooks/calibration/plot_compare_calibration.ipynb)
+reproduces the GaussianNB reliability curve and probability histogram from the
+scikit-learn gallery. It runs `CalibrationDisplay.from_estimator` on a fitted
+native GaussianNB wrapped with `adapt_classifier`, and checks class order,
+predictions, probabilities, reliability bins, and histogram counts on the
+gallery's 99,900 test rows. Run only this notebook with
+`pixi run -e notebooks notebooks notebooks/calibration/plot_compare_calibration.ipynb`.
+
 From the Moxie root:
 
 ```sh

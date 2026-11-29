@@ -139,12 +139,16 @@ original row order. Numeric, String and class-response adapters are described
 below. Fit/prediction errors always propagate.
 
 Execution is serial. Adapters can supply fit and score metadata explicitly.
-`cross_val_score` also accepts `metadata=Dict[String, A.ScoringMetadataValue]`
-when the adapter implements `RoutedScoringAdapter`. The adapter resolves fit
-and score requests once against the original estimator and optional typed
-scorer. The existing scoring path validates the resolved values and slices
-them for each fold. The dictionary supports default folds, materialized
-folds, and explicit splitters. Splitter inputs use `groups` and `split_target`.
+`cross_val_score` and single-scorer `cross_validate` also accept
+`metadata=Dict[String, A.ScoringMetadataValue]` when the adapter implements
+`RoutedScoringAdapter`. The adapter resolves fit and score requests once
+against the original estimator and optional typed `scoring=` argument. The
+existing scoring path validates the resolved values and slices them for each
+fold, using the train subset of score metadata for requested training scores.
+`cross_validate` returns the metric under the name `"score"` and supports
+`return_train_score`, `return_estimator` and `return_indices`. The dictionary
+supports default folds, materialized folds and explicit splitters. Splitter
+inputs use `groups` and `split_target`.
 Prediction adapters can opt into named fit metadata as described below.
 Python parallelism and `pre_dispatch` remain unsupported.
 Use [named classification scorers](../../../../../docs/metrics/classification.md#named-classification-scorers)

@@ -303,11 +303,12 @@ regression, pass its fit alias to `fit_transform`, `fit_transform_table`, or
 dictionary. These methods return an NDArray, a native labeled table, or the
 selected output variant, respectively.
 
-For `cross_val_score`, pass the named weight dictionary as `metadata=`, the
-typed counterpart of scikit-learn's `params`. Its values use the adapter's
-input dtype and container. Fit and score can request the same key or their
-own aliases. The adapter rejects unused keys and unset requests before fold
-evaluation. The scoring path checks and slices the resolved vectors by row.
+For `cross_val_score` and single-scorer `cross_validate`, pass the named weight
+dictionary as `metadata=`, the typed counterpart of scikit-learn's `params`.
+Its values use the adapter's input dtype and container. Fit and score can
+request the same key or their own aliases. The adapter rejects unused keys
+and unset requests before fold evaluation. The scoring path checks and slices
+the resolved vectors by row.
 Use default folds, a materialized fold list, or a splitter. Splitter inputs
 use the separate typed `groups` and `split_target` keywords.
 
@@ -318,12 +319,15 @@ var metadata = Dict[String, NDArray[DType.float64]]()
 metadata["training_weights"] = training_weights.copy()
 metadata["scoring_weights"] = scoring_weights.copy()
 var scores = cross_val_score[Adapter](model, X, y, adapter, metadata=metadata)
+var result = cross_validate[Adapter](
+    model, X, y, adapter, metadata=metadata, return_train_score=True,
+)
 ```
 
-For `cross_validate` and search, call `adapter.route_metadata(model, metadata)`.
-It returns an `IsotonicRoutedMetadata` record with owned optional `fit` and
-`score` weights. Pass them as `fit_metadata` and `score_metadata`. Search
-uses the full fit vector for refitting.
+For direct routing, omit `scoring` to use the estimator's score or supply one
+typed `IsotonicScorer` with `scoring=`. The `cross_validate` result uses the
+metric name `"score"` and can also return training scores, fitted estimators
+and fold indices. Training scores use the training rows of the score weights.
 
 An explicit `IsotonicScorer` can request its own weights. The resolver uses
 the estimator's fit request and the scorer's score request. Without a scorer
@@ -339,10 +343,12 @@ var scores = cross_val_score[Adapter](
 )
 ```
 
-For grid search with one explicit scorer, resolve weights with
-`adapter.route_metadata(model, metadata, scoring=scorer)` and pass
-`scoring=List[Adapter.Scorer]([scorer^])` to the constructor. Supply the
-resolved weights to `fit`.
+For search, `adapter.route_metadata(model, metadata)` returns an
+`IsotonicRoutedMetadata` record with owned optional `fit` and `score` weights.
+For one explicit scorer, use `adapter.route_metadata(model, metadata, scoring=scorer)`
+and pass `scoring=List[Adapter.Scorer]([scorer^])` to the grid search
+constructor. Supply the resolved weights to `fit`. Search uses the full fit
+vector for refitting.
 
 For `cross_val_predict`, pass the typed dictionary directly as
 `metadata`, the native counterpart of scikit-learn's `params`. The adapter
@@ -405,7 +411,8 @@ training domain.
 ## Scope and validation
 
 Python bindings, automatic heterogeneous dtype coercion, pandas output and
-automatic named metadata forwarding in `cross_validate` and search remain open.
+automatic named metadata forwarding with string scorers, multiple scorers and
+search remain open.
 For estimator fit and score, pass a weight vector in the same dtype and
 container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,

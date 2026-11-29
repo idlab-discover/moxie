@@ -22,7 +22,7 @@ from moxie.isotonic import (
     isotonic_regression,
     check_increasing,
 )
-from moxie.model_selection import GridSearchCV, KFold, cross_val_predict, cross_val_score
+from moxie.model_selection import GridSearchCV, KFold, cross_val_predict, cross_val_score, cross_validate
 
 
 def vector[dtype: DType](text: String) raises -> List[Scalar[dtype]]:
@@ -150,7 +150,8 @@ def check_named_scorer[
     fit_weights: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
     score_weights: IsotonicCVAdapter[dtype, list_inputs].Scorer.Target,
     name: String, folds: List[Float64], candidates: List[Float64],
-    best_index: Int, prediction: List[Scalar[dtype]], context: String,
+    best_index: Int, prediction: List[Scalar[dtype]], train_scores: List[Float64],
+    context: String,
 ) raises:
     comptime Adapter = IsotonicCVAdapter[dtype, list_inputs]
     comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
@@ -172,6 +173,13 @@ def check_named_scorer[
         model, X, y, adapter, scoring=scorer.copy(), metadata=metadata, cv=KFold(),
     )
     compare(routed_scores.tolist(), folds, context + " scorer-routed folds", tolerance)
+    var validated = cross_validate[Adapter](
+        model, X, y, adapter, scoring=scorer.copy(), metadata=metadata, cv=KFold(),
+        return_train_score=True,
+    )
+    compare(validated.scores.test_scores.tolist(), folds, context + " test scores", tolerance)
+    compare(validated.scores.train_scores.value().tolist(), train_scores,
+            context + " train scores", tolerance)
     var grid = Dict[String, List[IsotonicSearchValue]]()
     grid["y_max"] = [IsotonicSearchValue(4.0), IsotonicSearchValue(8.0)]
     var named_search = GridSearchCV[Adapter](model, grid, adapter, scoring=name.copy())
@@ -315,6 +323,13 @@ def run_cases[dtype: DType]() raises:
             comptime tolerance = 2e-6 if dtype == DType.float32 else 2e-12
             compare(scores.tolist(), vector[DType.float64](String(fields[6])),
                     context + " folds", tolerance)
+            var validated = cross_validate[Adapter](
+                model, X, target, adapter, metadata=metadata, return_train_score=True,
+            )
+            compare(validated.scores.test_scores.tolist(), vector[DType.float64](String(fields[6])),
+                    context + " test scores", tolerance)
+            compare(validated.scores.train_scores.value().tolist(),
+                    vector[DType.float64](String(fields[10])), context + " train scores", tolerance)
             var grid = Dict[String, List[IsotonicSearchValue]]()
             grid["y_max"] = [IsotonicSearchValue(4.0), IsotonicSearchValue(8.0)]
             var search = GridSearchCV[Adapter](model, grid, adapter)
@@ -334,13 +349,14 @@ def run_cases[dtype: DType]() raises:
             var candidates = vector[DType.float64](String(fields[7]))
             var best = Int(String(fields[8]))
             var prediction = vector[dtype](String(fields[9]))
+            var train_scores = vector[DType.float64](String(fields[10]))
             check_named_scorer[dtype, True](
-                x, y, fit, score, name, folds, candidates, best, prediction, context,
+                x, y, fit, score, name, folds, candidates, best, prediction, train_scores, context,
             )
             check_named_scorer[dtype, False](
                 array(x, [len(x), 1]), array(y, [len(y)]),
                 array(fit, [len(fit)]), array(score, [len(score)]),
-                name, folds, candidates, best, prediction, context,
+                name, folds, candidates, best, prediction, train_scores, context,
             )
         elif kind == "tags":
             var model = IsotonicRegression[dtype]()

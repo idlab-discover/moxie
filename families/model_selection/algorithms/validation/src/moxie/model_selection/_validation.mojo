@@ -412,6 +412,47 @@ def cross_validate[C: CrossValidator, //, A: DefaultCVAdapter](
     )
 
 
+def cross_validate[A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, metadata: Dict[String, A.ScoringMetadataValue],
+    var scoring: Optional[A.Scorer] = None, var cv: Optional[List[IndexSplit]] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False,
+    return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator]:
+    """Route named metadata for the default score or one typed scorer."""
+    var routed = adapter.route_scoring_metadata(estimator, metadata, scoring)
+    var scorers: Optional[List[A.Scorer]] = None
+    if scoring:
+        var explicit = List[A.Scorer]()
+        explicit.append(scoring.take())
+        scorers = explicit^
+    return cross_validate[A](
+        estimator, X, y, adapter, scorers^, cv=cv^,
+        fit_metadata=routed[0], score_metadata=routed[1],
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
+def cross_validate[C: CrossValidator, //, A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, metadata: Dict[String, A.ScoringMetadataValue],
+    var scoring: Optional[A.Scorer] = None,
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    return_train_score: Bool = False, return_estimator: Bool = False,
+    return_indices: Bool = False,
+    error_score: ErrorPolicy = ErrorPolicy(False, bitcast[DType.float64](UInt64(0x7ff8000000000000))),
+) raises -> CVResult[A.Scorer.Estimator] where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Route named weights with an explicit splitter."""
+    var folds = _splitter_folds(cv, adapter.n_samples(X, y), y, split_target^, groups)
+    return cross_validate[A](
+        estimator, X, y, adapter, cv=folds^, metadata=metadata, scoring=scoring^,
+        return_train_score=return_train_score, return_estimator=return_estimator,
+        return_indices=return_indices, error_score=error_score,
+    )
+
+
 def cross_validate[A: DefaultCVAdapter](
     estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
     adapter: A, *, scoring: String, fit_metadata: A.Scorer.Metadata, score_metadata: A.Scorer.Metadata,

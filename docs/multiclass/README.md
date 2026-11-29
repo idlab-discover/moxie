@@ -93,6 +93,15 @@ wrappers, OvR with probability enabled, and OvO with a precomputed kernel,
 including the training indices retained for each class pair.
 The typed SVC group checks Int8 SVC and string NuSVC components in all
 three wrappers, including OvR probabilities for NuSVC.
+`--group svc-multilabel` checks weighted OvR with `BinaryAdapter(SVC[Int8]())`
+and probability-enabled SVC on dense Int64 and Float64 indicators. Set
+`sample_weight="train_weight"` on the underlying SVC via `set_fit_request`, then
+pass the weight array under that key in OvR's `fit(X, Y, metadata=...)`.
+Predictions and class indices retain the indicator dtype. The checks compare
+class order, predictions, subset accuracy, margins and marginal probabilities
+against pinned scikit-learn, including always-absent and always-present labels.
+The [multilabel gallery notebook](../../notebooks/cross_decomposition/plot_multilabel.ipynb)
+also compares linear SVC boundaries after native PCA and CCA.
 The LinearSVC group compares all three wrappers with Float64, Int8, Int16,
 Int32 and string component labels using the same sklearn fixtures.
 `--group linear-svc-zero-one-labels` compares OvR and OvO with Bool and

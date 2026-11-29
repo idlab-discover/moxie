@@ -1,6 +1,7 @@
 from std.testing import assert_equal, assert_raises, assert_true
 from moxie.compose import ColumnTable
 from moxie.cross_decomposition import CCA, PLSCanonical, PLSParams, PLSRegression, PLSSVD, PairedTableScores
+from moxie.cross_decomposition._base import _TransformOutput
 from moxie.cross_decomposition._contracts import Matrix, PairedScores
 from moxie.cross_decomposition._pls import _CANONICAL, _CCA, _REGRESSION, _PLS
 from numojo import NDArray, Shape, ones, zeros
@@ -38,6 +39,21 @@ def check_paired_table(
     assert_equal(scores.x_scores.schema().dtypes, ["float64", "float64"])
     same_array(scores.x_scores.values(), expected.x_scores)
     same_array(scores.y_scores, expected.y_scores)
+
+
+def check_x_table(scores: OutputTable, expected: Matrix, components: List[String]) raises:
+    assert_equal(scores.schema().names, components)
+    assert_equal(scores.schema().dtypes, ["float64", "float64"])
+    same_array(scores.values(), expected)
+
+
+def check_x_output(
+    scores: _TransformOutput, table_output: Bool, expected: Matrix, components: List[String],
+) raises:
+    if table_output:
+        check_x_table(scores[OutputTable], expected, components)
+    else:
+        same_array(scores[Matrix], expected)
 
 
 @no_inline
@@ -238,14 +254,15 @@ def check_mutable_inference[flavor: Int, dtype: DType]() raises:
 
 def emit_inplace[dtype: DType](
     name: String, configured_copy: Bool, mixed: Bool,
-    paired: PairedScores, x: NDArray[dtype], y: ColumnTable[dtype],
+    labeled: OutputTable, y_scores: Matrix, x: NDArray[dtype], y: ColumnTable[dtype],
 ) raises:
     var layout = "mixed" if mixed else "matrix"
     var operation = "inplace," + String(dtype) + "," + String(configured_copy) + "," + layout
     var visible_y = y._numeric_input()
     print(
         name + "|" + operation
-        + "|" + encode_values(paired.x_scores) + "|" + encode_values(paired.y_scores)
+        + "|" + ",".join(labeled.schema().names)
+        + "|" + encode_values(labeled.values()) + "|" + encode_values(y_scores)
         + "|" + encode_values(x.astype[F64]()) + "|" + encode_values(visible_y.astype[F64]())
     )
 
@@ -284,6 +301,26 @@ def check_pls_inplace[flavor: Int, dtype: DType]() raises:
             same_array(fresh_y._numeric_input(), y._numeric_input())
             assert_equal(model.feature_names_in_.value(), feature_names)
 
+            fresh_x = original_x.copy()
+            fresh_y = original_target.copy()
+            var labeled_array = model.fit_transform_x_table_inplace(fresh_x, fresh_y)
+            check_x_table(labeled_array, paired.x_scores, components)
+            assert_true(not model.feature_names_in_)
+            same_array(fresh_x, x)
+            same_array(fresh_y._numeric_input(), y._numeric_input())
+
+            fresh_features = ColumnTable(original_x, feature_names)
+            fresh_y = original_target.copy()
+            var labeled = model.fit_transform_x_table_inplace(fresh_features, fresh_y)
+            check_x_table(labeled, paired.x_scores, components)
+            assert_equal(model.feature_names_in_.value(), feature_names)
+            same_array(fresh_features.values(), x)
+            same_array(fresh_y._numeric_input(), y._numeric_input())
+            emit_inplace(
+                model.name(), configured_copy, mixed, labeled, paired.y_scores,
+                fresh_features.values(), fresh_y,
+            )
+
             for table_output in [False, True]:
                 _ = model.set_output(transform="table" if table_output else "default")
                 fresh_x = original_x.copy()
@@ -308,6 +345,23 @@ def check_pls_inplace[flavor: Int, dtype: DType]() raises:
                 same_array(fresh_features.values(), x)
                 same_array(fresh_y._numeric_input(), y._numeric_input())
                 assert_equal(fresh_y.schema().dtypes, original_target.schema().dtypes)
+
+                fresh_x = original_x.copy()
+                fresh_y = original_target.copy()
+                var x_result = model.fit_transform_x_output_inplace(fresh_x, fresh_y)
+                check_x_output(x_result, table_output, paired.x_scores, components)
+                assert_true(not model.feature_names_in_)
+                same_array(fresh_x, x)
+                same_array(fresh_y._numeric_input(), y._numeric_input())
+
+                fresh_features = ColumnTable(original_x, feature_names)
+                fresh_y = original_target.copy()
+                var named_x_result = model.fit_transform_x_output_inplace(fresh_features, fresh_y)
+                check_x_output(named_x_result, table_output, paired.x_scores, components)
+                assert_equal(model.feature_names_in_.value(), feature_names)
+                same_array(fresh_features.values(), x)
+                same_array(fresh_y._numeric_input(), y._numeric_input())
+                assert_equal(fresh_y.schema().dtypes, original_target.schema().dtypes)
             same_array(x_table.values(), x)
             same_array(y_table._numeric_input(), y._numeric_input())
 
@@ -327,8 +381,6 @@ def check_pls_inplace[flavor: Int, dtype: DType]() raises:
             x_table = ColumnTable(original_x, feature_names)
             y_table = mixed_target(original_y) if mixed else ColumnTable(original_y, target_names)
             same_array(model.fit_transform_x_inplace(x_table, y_table), paired.x_scores)
-
-            emit_inplace(model.name(), configured_copy, mixed, paired, x_table.values(), y_table)
 
 
 @no_inline
@@ -360,6 +412,26 @@ def check_plssvd_inplace[dtype: DType]() raises:
             same_array(fresh_y._numeric_input(), y._numeric_input())
             assert_equal(model.feature_names_in_.value(), names)
 
+            fresh_x = original_x.copy()
+            fresh_y = original_target.copy()
+            var labeled_array = model.fit_transform_x_table_inplace(fresh_x, fresh_y)
+            check_x_table(labeled_array, paired.x_scores, components)
+            assert_true(not model.feature_names_in_)
+            same_array(fresh_x, x)
+            same_array(fresh_y._numeric_input(), y._numeric_input())
+
+            fresh_features = ColumnTable(original_x, names)
+            fresh_y = original_target.copy()
+            var labeled = model.fit_transform_x_table_inplace(fresh_features, fresh_y)
+            check_x_table(labeled, paired.x_scores, components)
+            assert_equal(model.feature_names_in_.value(), names)
+            same_array(fresh_features.values(), x)
+            same_array(fresh_y._numeric_input(), y._numeric_input())
+            emit_inplace(
+                model.name(), configured_copy, mixed, labeled, paired.y_scores,
+                fresh_features.values(), fresh_y,
+            )
+
             for table_output in [False, True]:
                 _ = model.set_output(transform="table" if table_output else "default")
                 fresh_x = original_x.copy()
@@ -384,9 +456,25 @@ def check_plssvd_inplace[dtype: DType]() raises:
                 same_array(fresh_features.values(), x)
                 same_array(fresh_y._numeric_input(), y._numeric_input())
                 assert_equal(fresh_y.schema().dtypes, original_target.schema().dtypes)
+
+                fresh_x = original_x.copy()
+                fresh_y = original_target.copy()
+                var x_result = model.fit_transform_x_output_inplace(fresh_x, fresh_y)
+                check_x_output(x_result, table_output, paired.x_scores, components)
+                assert_true(not model.feature_names_in_)
+                same_array(fresh_x, x)
+                same_array(fresh_y._numeric_input(), y._numeric_input())
+
+                fresh_features = ColumnTable(original_x, names)
+                fresh_y = original_target.copy()
+                var named_x_result = model.fit_transform_x_output_inplace(fresh_features, fresh_y)
+                check_x_output(named_x_result, table_output, paired.x_scores, components)
+                assert_equal(model.feature_names_in_.value(), names)
+                same_array(fresh_features.values(), x)
+                same_array(fresh_y._numeric_input(), y._numeric_input())
+                assert_equal(fresh_y.schema().dtypes, original_target.schema().dtypes)
             same_array(x_table.values(), x)
             same_array(y_table._numeric_input(), y._numeric_input())
-            emit_inplace(model.name(), configured_copy, mixed, paired, x, y)
 
             x = original_x.copy()
             y = mixed_target(original_y) if mixed else ColumnTable(original_y, ["zeta", "alpha"])

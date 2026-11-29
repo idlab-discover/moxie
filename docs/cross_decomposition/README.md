@@ -215,8 +215,12 @@ With `copy=False`, Float64 arrays and matrix-backed Float64 tables can be
 updated during fit, along with the Float64 target. Float32 inputs are
 converted for fitting, and tables with separately stored columns gather
 an independent X workspace. The named overloads retain the input feature
-names. `fit_transform_x_table_inplace(X, y)` returns a labeled table, and
-`fit_transform_x_output_inplace(X, y)` uses the current `set_output` choice.
+names. `fit_transform_x_table_inplace(X, y)` labels the X scores with the
+component names, and `fit_transform_x_output_inplace(X, y)` uses the current
+`set_output` choice. All three methods accept arrays and numeric
+`ColumnTable` inputs for either block. A matrix-backed Float64 target can
+be updated with `copy=False`. A target with separately stored columns
+uses a gathered workspace and preserves its values and storage dtypes.
 
 A Float64 `ColumnTransformer` can use these estimators directly. It passes
 the selected feature block and the supplied target to the X-only overload.
@@ -478,11 +482,13 @@ it compares the X scores and component names with the first element and feature
 names of the reference's paired fit-transform. For paired PLS and CCA
 inference it compares scores and caller-visible input buffers with the
 reference's `copy=False` transform. The paired training checks compare both
-blocks with the reference, including runtime table output. Native checks
-cover component names and output types, input preservation on borrowing
-calls, and in-place workspaces with both fit copy settings. Float64 comparisons use
-`1e-10` tolerances. Float32 workspaces and scores use `1e-7` to account for
-normalization in the input dtype.
+blocks with the reference, including runtime table output. The in-place
+X-only checks compare labeled X scores, component names, and post-fit input
+values with the reference and exercise both native runtime output modes.
+Native checks cover component names and output types, input preservation on
+borrowing calls, and in-place workspaces with both fit copy settings. Float64
+comparisons use `1e-10` tolerances. Float32 workspaces and scores use `1e-7`
+to account for normalization in the input dtype.
 
 ```sh
 mojo build -O1 --fp-mode=contract=off -I builds/deps tests/cross_decomposition/named_target.mojo -o builds/cross_decomposition_named_target

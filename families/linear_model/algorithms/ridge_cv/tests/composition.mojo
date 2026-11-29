@@ -83,8 +83,11 @@ def check_classifier[dtype: DType]() raises:
     assert_false(fresh.__sklearn_is_fitted__())
     var params = fresh.get_params()
     params.estimator.alphas = ScalarOrVector(2.0)
+    params.estimator.cv = LinearCV(2)
+    params.estimator.scoring = String("accuracy")
     _ = fresh.set_params(params).fit(x, y)
     assert_equal(fresh.estimator.alpha_, 2.0)
+    assert_equal(fresh.estimator.best_score_, 0.75)
     assert_equal(fresh.score(x, y), 1.0)
 
 

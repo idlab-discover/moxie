@@ -200,14 +200,33 @@ def check_classifier[dtype: DType]() raises:
         _ = fresh.fit(x, zeros[DType.int32](Shape(7)))
     with assert_raises(contains="ValueError"):
         _ = fresh.predict(zeros[dtype](Shape(8, 2)))
-    _ = fresh.set_params(cv=LinearCV(3))
+    _ = fresh.set_params(cv=3, store_cv_results=True)
     with assert_raises(contains="explicit folds"):
         _ = fresh.fit(x, y)
     assert_equal(fresh.predict(x).unsafe_get(0), previous.unsafe_get(0))
+    _ = fresh.set_params(store_cv_results=False, scoring=String("accuracy"))
+    _ = fresh.fit(x, y, sample_weight=weights)
+    var folded = RidgeClassifierCV[dtype, DType.int32](cv=3, alphas=ScalarOrVector(3.0))
+    _ = folded.fit(x, y, sample_weight=2.0)
+    assert_equal(folded.alpha_, fresh.alpha_)
+    assert_equal(folded.best_score_, fresh.best_score_)
+    assert_equal(fresh.get_classes().unsafe_get(0), -4)
+    assert_equal(fresh.score(x, y), 1.0)
+    assert_false(Bool(fresh.cv_results_))
+    var folded_clone = clone(folded)
+    assert_false(folded_clone.__sklearn_is_fitted__())
+    _ = folded_clone.fit(x, y)
+    assert_equal(folded_clone.best_score_, folded.best_score_)
+    _ = model.set_params(cv=LinearCV(3), store_cv_results=False).fit(x, y)
+    assert_false(Bool(model.cv_results_))
+    var model_params = model.get_params()
+    model_params.cv = None
+    model_params.store_cv_results = True
+    _ = model.set_params(model_params).fit(x, y)
     var params = model.get_params()
     params.scoring = String("accuracy")
     _ = fresh.set_params(params)
-    with assert_raises(contains="scoring overrides"):
+    with assert_raises(contains="leave-one-out scoring overrides"):
         _ = fresh.fit(x, y)
     _ = fresh.set_params(model.get_params()).fit(x, y)
     assert_true(Bool(fresh.cv_results_))

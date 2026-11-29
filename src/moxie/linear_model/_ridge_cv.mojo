@@ -38,8 +38,8 @@ from ._linear_base import (
     set_intercept,
     transpose_product,
 )
-from ._ridge import Ridge, ScalarOrVector, _column, alpha_values, fit_classifier_targets, solve_ridge
-from ._ridge_labels import ClassWeight, LabelEncoding, accuracy
+from ._ridge import Ridge, RidgeClassifier, ScalarOrVector, _column, alpha_values, fit_classifier_targets, solve_ridge
+from ._ridge_labels import ClassWeight, LabelEncoding, _label, accuracy
 
 
 trait RidgeCVScorer(Copyable, Deinitable):
@@ -569,6 +569,12 @@ struct RidgeCV[dtype: DType = DType.float64, Scorer: RidgeCVScorer = _NoRidgeCVS
         return r2_score(y, self.predict(X), sample_weight)
 
 
+def _configure_classifier_alpha[dtype: DType](
+    mut model: RidgeClassifier[dtype], params: Dict[String, Float64],
+) raises:
+    model.alpha = ScalarOrVector(params["alpha"])
+
+
 @fieldwise_init
 struct RidgeClassifierCVParams(Copyable, Movable):
     var alphas: ScalarOrVector
@@ -582,7 +588,7 @@ struct RidgeClassifierCVParams(Copyable, Movable):
 struct RidgeClassifierCV[
     dtype: DType = DType.float64, label_dtype: DType = DType.int64,
 ](Copyable, LinearClassifier, NumericClassifierClasses, WeightedSupervisedEstimator):
-    """Dense ridge classifier with efficient leave-one-out alpha selection."""
+    """Dense ridge classifier with leave-one-out or explicit fold selection."""
 
     comptime Input = NDArray[Self.dtype]
     comptime Target = NDArray[Self.label_dtype]
@@ -634,6 +640,21 @@ struct RidgeClassifierCV[
         self.n_features_in_ = 0
         self._encoding = None
 
+    def __init__(
+        out self,
+        var alphas: ScalarOrVector = _default_alphas(),
+        *,
+        fit_intercept: Bool = True,
+        var scoring: Optional[String] = None,
+        cv: Int,
+        var class_weight: Optional[ClassWeight] = None,
+        store_cv_results: Bool = False,
+    ) raises:
+        self = Self(
+            alphas^, fit_intercept=fit_intercept, scoring=scoring^, cv=LinearCV(cv),
+            class_weight=class_weight^, store_cv_results=store_cv_results,
+        )
+
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(
             self.alphas.copy(), self.fit_intercept, self.scoring.copy(),
@@ -675,6 +696,21 @@ struct RidgeClassifierCV[
             self.store_cv_results = store_cv_results.value()
         return self
 
+    def set_params[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        alphas: Optional[ScalarOrVector] = None,
+        fit_intercept: Optional[Bool] = None,
+        var scoring: Optional[String] = None,
+        cv: Int,
+        var class_weight: Optional[ClassWeight] = None,
+        store_cv_results: Optional[Bool] = None,
+    ) raises -> ref[self] Self:
+        return self.set_params(
+            alphas=alphas, fit_intercept=fit_intercept, scoring=scoring^, cv=LinearCV(cv),
+            class_weight=class_weight^, store_cv_results=store_cv_results,
+        )
+
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self()
         _ = cloned.set_params(self.get_params())
@@ -710,14 +746,16 @@ struct RidgeClassifierCV[
     def _fit(
         mut self, X: Self.Input, y: Self.Target, weights: Optional[Self.SampleWeight],
     ) raises:
-        if self.cv:
-            raise Error("NotImplementedError: RidgeClassifierCV explicit folds")
-        if self.scoring:
-            raise Error("NotImplementedError: RidgeClassifierCV scoring overrides")
-        # The classifier combines class weights in Float64 before the GCV solve.
+        # Like sklearn, combine class and sample weights on the full target
+        # before either selection mode slices or rescales the weights.
         var prepared = fit_classifier_targets[weight_dtype=DType.float64](
             X, y, weights, self.class_weight, "RidgeClassifierCV",
         )
+        if self.cv:
+            self._fit_folds(X, y, prepared[0], prepared[2])
+            return
+        if self.scoring:
+            raise Error("NotImplementedError: RidgeClassifierCV leave-one-out scoring overrides")
         var regression = RidgeCV[Self.dtype](
             self.alphas.copy(), fit_intercept=self.fit_intercept, store_cv_results=self.store_cv_results,
         )
@@ -732,6 +770,56 @@ struct RidgeClassifierCV[
         swap(self.coef_, regression.coef_)
         swap(self.intercept_, regression.intercept_)
         self._encoding = prepared[0].copy()
+
+    def _fit_folds(
+        mut self, X: Self.Input, y: Self.Target, encoding: LabelEncoding[Self.label_dtype],
+        weights: NDArray[DType.float64],
+    ) raises:
+        if self.store_cv_results:
+            raise Error("ValueError: RidgeClassifierCV explicit folds require store_cv_results=False")
+        if self.scoring and self.scoring.value() != "accuracy":
+            raise Error("NotImplementedError: RidgeClassifierCV explicit-fold scoring supports accuracy")
+        var candidates = alpha_values(self.alphas)
+        if len(candidates) == 0:
+            raise Error("ValueError: RidgeClassifierCV requires at least one alpha")
+        for alpha in candidates:
+            if not isfinite(alpha) or alpha < 0:
+                raise Error("ValueError: RidgeClassifierCV explicit-fold alphas must be finite and nonnegative")
+        check_finite(X, "X", "RidgeClassifierCV")
+        validate_weights(weights, X.shape[0])
+
+        # GridSearchCV's dense adapter accepts Int64 targets. Retain exact
+        # integer values while gathering arbitrary input strides, and treat
+        # a single target column as a vector for stratification.
+        var rows = y.shape[0]
+        var cols = y.shape[1] if encoding.multilabel else 1
+        var labels = zeros[DType.int64](Shape(rows, cols) if encoding.multilabel else Shape(rows))
+        for i in range(rows):
+            for j in range(cols):
+                labels.unsafe_set(i * cols + j, Int64(_label(y, i, j)))
+        ref cv = self.cv.value()
+        var splits = cv._splits(rows) if encoding.multilabel else cv._classification_splits(labels)
+        var fit_weights = Optional(weights.astype[Self.dtype]())
+        var grid = Dict[String, List[Float64]]()
+        grid["alpha"] = candidates^
+        comptime Model = RidgeClassifier[Self.dtype]
+        comptime Adapter = DenseSupervisedAdapter[Model, Model.Target, Self.dtype]
+        var search = GridSearchCV[Adapter](
+            Model(fit_intercept=self.fit_intercept), grid,
+            Adapter(_configure_classifier_alpha[Self.dtype]), cv=Optional(splits^),
+        )
+        _ = search.fit(X, labels, fit_weights, fit_weights)
+        ref best = search.best_estimator_()
+        var classes = encoding.classes_array()
+        var score = search.best_score_()
+        self.alpha_ = best.alpha[Float64]
+        self.best_score_ = score
+        self.n_features_in_ = best.n_features_in_
+        self.cv_results_ = None
+        self.classes_ = classes^
+        self.coef_ = best.coef_.copy()
+        self.intercept_ = best.intercept_.copy()
+        self._encoding = encoding.copy()
 
     def _decision_matrix(self, X: Self.Input) raises -> Self.Decision:
         check_is_fitted(self)

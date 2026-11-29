@@ -9,7 +9,8 @@ from moxie.base import (
     LogProbabilityPredictor,
     ProbabilityPredictor,
 )
-from ._contracts import ScoringEstimatorAdapter
+from moxie.metadata_routing import FitScoreMetadataRequestProvider, SampleWeightRequest
+from ._contracts import ScoringEstimatorAdapter, ScoreWeightEstimatorAdapter
 from ._self_training import (
     DecisionEstimatorAdapter,
     LogProbabilityEstimatorAdapter,
@@ -44,6 +45,7 @@ struct ClassifierAdapter[
 ](
     PredictingEstimatorAdapter,
     ScoringEstimatorAdapter,
+    ScoreWeightEstimatorAdapter where conforms_to(E, FitScoreMetadataRequestProvider),
     LogProbabilityEstimatorAdapter where conforms_to(E, LogProbabilityPredictor),
     DecisionEstimatorAdapter where conforms_to(E, DecisionFunction),
 ):
@@ -165,9 +167,38 @@ struct ClassifierAdapter[
         return Self._response(self.estimator.decision_function(X))
 
     def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64:
-        # The locked compiler needs an empty Optional with a known destructor.
-        var no_weights = Optional[Self._Weight]()
-        ref weights = rebind[Optional[Self.E.SampleWeight]](no_weights)
+        # The locked compiler needs an Optional with a known destructor.
+        return self._score(X, y, Optional[Self._Weight]())
+
+    def score_weight_request(self) -> SampleWeightRequest where conforms_to(
+        Self.E, FitScoreMetadataRequestProvider
+    ):
+        return self.estimator.get_metadata_routing().score.copy()
+
+    def score_with_weights(
+        self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self.Input],
+    ) raises -> Float64 where conforms_to(Self.E, FitScoreMetadataRequestProvider):
+        comptime if Self._Weight == List[Float64]:
+            if not sample_weight:
+                return self.score(X, y)
+            ref weights = rebind[NDArray[Self.dtype]](sample_weight.value())
+            if weights.ndim != 1:
+                raise Error("ValueError: sample_weight must be a vector")
+            var values: List[Float64]
+            comptime if Self.dtype == DType.float64:
+                values = rebind_var[List[Float64]](weights.tolist())
+            else:
+                values = List[Float64](capacity=weights.size)
+                for i in range(weights.size):
+                    values.append(Float64(weights[Item(i)]))
+            return self._score(X, y, Optional(rebind_var[Self._Weight](values^)))
+        else:
+            return self._score(X, y, rebind[Optional[Self._Weight]](sample_weight))
+
+    def _score(
+        self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self._Weight],
+    ) raises -> Float64:
+        ref weights = rebind[Optional[Self.E.SampleWeight]](sample_weight)
         comptime if Self.E.Target == List[Self.Label]:
             return self.estimator.score(X, rebind[Self.E.Target](y), weights)
         else:

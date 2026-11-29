@@ -1,5 +1,6 @@
 """Dense family encoding, ownership, and extension contracts."""
 from numojo import NDArray
+from moxie.metadata_routing import SampleWeightRequest
 
 comptime UNLABELED = -1
 
@@ -123,4 +124,16 @@ trait ProbabilisticEstimatorAdapter(Copyable, Movable):
 trait ScoringEstimatorAdapter(ProbabilisticEstimatorAdapter):
     """Optional delegated score; probability-only estimators need not supply it."""
     def score(self, X: Self.Input, y: List[Self.Label]) raises -> Float64:
+        ...
+
+
+trait ScoreWeightEstimatorAdapter(ScoringEstimatorAdapter):
+    """Delegate score weights and expose the base classifier's score request."""
+
+    def score_weight_request(self) -> SampleWeightRequest:
+        ...
+
+    def score_with_weights(
+        self, X: Self.Input, y: List[Self.Label], sample_weight: Optional[Self.Input],
+    ) raises -> Float64:
         ...

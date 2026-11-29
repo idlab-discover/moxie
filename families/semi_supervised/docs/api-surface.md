@@ -238,9 +238,32 @@ The composition target type is `List[Int]` for integer labels, with `-1` for
 unlabeled rows, and `List[Optional[Label]]` for other label types, with `None`
 for unlabeled rows. Direct integer fitting also accepts tagged targets. For
 tagged scoring targets, provide a label for every row. Direct scoring also
-accepts ordinary lists of true labels. Self-training delegates unweighted
-scoring to its adapter. Supplying sample weights raises because score metadata
-routing is unavailable.
+accepts ordinary lists of true labels. Self-training delegates scoring to its
+fitted adapter. A `ClassifierAdapter` whose base exposes a typed score-weight
+request supports direct `sample_weight` and routed `metadata`. Configure the
+request on the base classifier before wrapping it.
+
+```mojo
+from moxie.discriminant_analysis import LinearDiscriminantAnalysis
+from moxie.pipeline import make_pipeline
+from moxie.preprocessing import StandardScaler
+from moxie.semi_supervised import NumericClassifierAdapter, SelfTrainingClassifier
+
+var base = LinearDiscriminantAnalysis()
+_ = base.set_score_request(sample_weight="validation_weights")
+var model = SelfTrainingClassifier(NumericClassifierAdapter(base^))
+var pipeline = make_pipeline(StandardScaler(), model^)
+_ = pipeline.fit(X, y)
+# weights is a rank-one Float64 NDArray with one entry per scoring row.
+var score = pipeline.score(X_test, y_test, metadata={"validation_weights": weights.view()})
+```
+
+Use the same metadata dictionary with direct `model.score` when the model is
+fitted directly. Routed scoring uses the base's configured name, and
+`sample_weight=` supplies weights directly. The weight array uses the feature
+dtype. For classifiers that take `List[Float64]` weights, the adapter converts
+the vector to that list. Score-only adapters without the weight contract raise
+on supplied weights.
 
 An integer-target model with a scoring adapter, or a pipeline ending in one,
 can use model selection's `DenseSupervisedAdapter` with `List[Int]` targets
@@ -267,12 +290,9 @@ targets, rank-one `NDArray[DType.int64]` targets for integer labels, or
 rank-one `StringTarget` targets for string labels. The adapter uses
 `get_classes()` to preserve probability-column order. It returns predictions
 as a list of labels and widens Float32 probabilities to Float64, materializing
-strided views before conversion. Score delegates to the classifier without
-sample weights. Log probabilities and decision values are available when the
-classifier implements the corresponding trait with dense Float32 or Float64
-outputs.
-The adapter can pass an empty optional weight in the feature array type or
-`List[Float64]`, depending on the base classifier's score signature.
+strided views before conversion. Log probabilities and decision values are
+available when the classifier implements the corresponding trait with dense
+Float32 or Float64 outputs.
 `NumericClassifierAdapter` selects the integer-label specialization.
 
 The base can also be a pipeline whose final estimator exposes probabilities
@@ -351,6 +371,10 @@ for both feature dtypes.
 The graph score-routing fixtures compare exact scores for both dtypes. The
 alias case calls sklearn's metadata router and terminal scorer directly because
 the pinned `Pipeline.score` inserts `sample_weight=None` before routing.
+Self-training score fixtures compare exact weighted and unweighted scores with
+pinned sklearn for string-label GaussianNB in both dtypes and integer-label
+LDA in Float64. They cover aliased routing, strided weight vectors, cloning,
+refitting and named inputs.
 
 Oracle checks use absolute tolerances of 2e-9 for Float64 graph/GaussianNB
 probabilities, 3e-5 for Float32 graphs, and 5e-5 for Float32 GaussianNB. Float32

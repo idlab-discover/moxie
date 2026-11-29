@@ -56,6 +56,10 @@ NuMojo matrix multiplication. RBF uses shared squared norms and matrix products.
 - `predict_proba(X) raises -> NDArray[float64]`, returning owned probabilities.
 
 `ScoringEstimatorAdapter` optionally adds delegated `score(X, y)`.
+`ScoreWeightEstimatorAdapter` extends it with `score_with_weights(X, y, weights)`
+and an owned `score_weight_request()` from the base classifier's configuration.
+Self-training exposes this score request to a parent pipeline and delegates
+resolved weights to the fitted adapter. The fit request stays unset.
 `PredictingEstimatorAdapter`, `LogProbabilityEstimatorAdapter`, and
 `DecisionEstimatorAdapter` optionally add their namesake methods. An adapter
 need not expose unsupported methods. Self-training checks its own fitted state,

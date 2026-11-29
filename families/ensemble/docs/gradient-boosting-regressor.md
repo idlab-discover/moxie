@@ -45,16 +45,56 @@ subsampling history have empty OOB vectors and `oob_score_ = None`.
 An explicit `criterion` alias and a column-shaped target record the
 reference warnings in `fit_warnings`. `verbose` reports the stage and training loss in native
 text. The current constructor supports the built-in initializer and
-`"zero"`. Custom initial estimators, fit monitors, named feature tables,
+`"zero"`. Custom initial estimators, named feature tables,
 and a mutable object-style random state remain open. Sparse inputs follow
 the existing ensemble sparsity deferral. If a pathological weighted fit
 produces a nonfinite stage gradient, fit raises a Mojo error and preserves
 the previous model.
 
+## Fit monitors
+
+Both dense gradient boosting estimators accept a typed closure through
+`fit(X, y, monitor=callback)`. Use `sample_weight=weights` to pass a borrowed
+weight vector in the same call.
+
+```mojo
+from moxie.ensemble import GradientBoostingStage
+from numojo import NDArray
+
+def stop_after_ten(
+    stage: GradientBoostingStage, raw: NDArray[DType.float64], in_bag: List[Bool],
+) -> Bool:
+    return stage.iteration == 9
+
+_ = model.fit(X, y, monitor=stop_after_ten)
+```
+
+The callback runs after the entire stage and its losses are computed, before
+holdout early stopping. Returning `True` keeps the current stage and ends
+the fit. The zero-based iteration continues from the fitted stage count on
+warm starts. The callback belongs to this fit call. If it raises, the
+estimator keeps its previous fitted state, including its boosting RNG.
+
+The public `GradientBoostingMonitor` function type describes the callback
+signature. The callback receives a typed stage record and borrows the
+training buffers for the duration of the call. It can capture additional data
+and copy any buffers it needs to retain. `GradientBoostingStage` exposes
+`iteration`, `train_score`, `oob_score`, and `oob_improvement`. The two OOB
+fields are optional and describe the current stage when subsampling is
+active. `raw` contains the current predictions for regression and raw
+margins for classification. Regression uses a vector. Classification uses
+a matrix with one column for binary classification or one per class for
+multiclass classification. `in_bag` gives the subsampling mask in the same
+training row order. With a holdout, the buffers reflect the selected
+training split and its order.
+
+## Scoped validation
+
 Run `python families/ensemble/tools/check.py gb-regressor` from the root
 with the locked toolchain on `PATH` and its `share/max` as `MODULAR_HOME`.
 The check compiles the public estimator and the directly affected pipeline
 composition, then compares stage counts, leaf IDs, staged predictions,
-training and OOB histories, R² and importances to the pinned reference.
+training and OOB histories, R², importances and monitor traces to the pinned
+reference.
 Floating values use absolute and relative tolerance of `1e-12` for
 reduction-order rounding. Stage counts and leaf IDs must match exactly.

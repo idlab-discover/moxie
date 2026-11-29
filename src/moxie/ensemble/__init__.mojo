@@ -35,5 +35,10 @@ from ._hist_gradient_boosting.classifier import (
     HistGradientBoostingClassifierParams,
 )
 
-from ._gb import GradientBoostingRegressor, GradientBoostingRegressorParams
+from ._gb import (
+    GradientBoostingMonitor,
+    GradientBoostingRegressor,
+    GradientBoostingRegressorParams,
+    GradientBoostingStage,
+)
 from ._gb_classifier import GradientBoostingClassifier, GradientBoostingClassifierParams

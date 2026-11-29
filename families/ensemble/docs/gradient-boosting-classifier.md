@@ -45,8 +45,11 @@ for binary classification or one tree per class for multiclass classification.
   `criterion` argument and single-column targets report through
   `fit_warnings`.
 
-Part 2 still tracks custom initial estimators, fit monitors, named feature
-input, the public mutable RNG API and the gallery notebook.
+Use the [fit monitor API](gradient-boosting-regressor.md#fit-monitors) to
+inspect a completed stage and stop training from a typed callback.
+
+Part 2 still tracks custom initial estimators, named feature input, the public
+mutable RNG API and the gallery notebook.
 
 ## Scoped validation
 
@@ -54,8 +57,9 @@ Use the locked Mojo environment and run
 `python families/ensemble/tools/check.py gb-classifier`. It compiles the
 classifier with native contract and parity drivers, then uses the locally
 built scikit-learn reference at `4358542a1bd39af2e7e1cbace8b9fed067473c5b`.
-The drivers compare labels, class order and stage counts exactly. Margins,
-probabilities and scores use an absolute and relative tolerance of `1e-12`
+The drivers compare labels, class order, stage counts and monitor masks
+exactly. Margins, probabilities and scores use an absolute and relative
+tolerance of `1e-12`
 to account for Float64 transcendental and reduction rounding. Leaf IDs and
 feature importances use exact and `1e-12` comparisons, respectively, except
 for two seed-29 multiclass fixtures where CART chooses opposite sides of a

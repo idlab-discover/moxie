@@ -25,7 +25,15 @@ from moxie.tree._tree import Tree
 from moxie.warnings import FitWarning
 
 from ._base import DecisionEnsemble, StagedPredictor
-from ._gb import GradientBoostingRegressor, _Init, _RegressionTree, _vector
+from ._gb import (
+    GradientBoostingMonitor,
+    GradientBoostingRegressor,
+    GradientBoostingStage,
+    _Init,
+    _RegressionTree,
+    _keep_boosting,
+    _vector,
+)
 from ._hist_gradient_boosting.common import _take_rows
 from ._hist_gradient_boosting.losses import _ClassificationLoss, _log1pexp
 from ._sampling import _at, check_sample_weight, numpy_sum
@@ -362,6 +370,33 @@ struct GradientBoostingClassifier[
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         var sample_weight: Optional[Values],
     ) raises -> ref[self] Self:
+        return self._fit(X, y, sample_weight^, _keep_boosting)
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        *, monitor: F,
+    ) raises -> ref[self] Self:
+        """Fit with a callback that returns True to stop after the current stage."""
+        return self._fit(X, y, None, monitor)
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        *, sample_weight: Self.SampleWeight, monitor: F,
+    ) raises -> ref[self] Self:
+        return self._fit(X, y, Optional[Values](sample_weight.view_with_layout(
+            sample_weight.shape, sample_weight.strides, sample_weight.offset,
+        )), monitor)
+
+    def fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight], *, monitor: F,
+    ) raises -> ref[self] Self:
+        return self._fit(X, y, sample_weight^, monitor)
+
+    def _fit[origin: MutOrigin, F: GradientBoostingMonitor](
+        ref[origin] self, X: Self.Input, y: Self.Target,
+        var sample_weight: Optional[Self.SampleWeight], monitor: F,
+    ) raises -> ref[self] Self:
         ref params = self._params
         params._validate()
         if X.ndim != 2 or X.shape[1] == 0:
@@ -458,7 +493,9 @@ struct GradientBoostingClassifier[
                 List[List[_RegressionTree]](), List[Float64](), List[Float64](), List[Float64](),
             )
         var template = params._tree()
-        self._fit_stages(state, loss, template, features, target, weights, X_val, y_val, w_val)
+        self._fit_stages(
+            state, loss, template, features, target, weights, X_val, y_val, w_val, monitor,
+        )
         var max_features = template._build_settings(target.size, columns)
         var train_score = _vector(state.train)
         var oob_scores = _vector(state.oob)
@@ -490,9 +527,10 @@ struct GradientBoostingClassifier[
         self._state = state^
         return self
 
-    def _fit_stages(
+    def _fit_stages[F: GradientBoostingMonitor](
         self, mut state: _State, loss: _Loss, template: _RegressionTree,
-        features: Features, target: Values, weights: Values, X_val: Features, y_val: Values, w_val: Values,
+        features: Features, target: Values, weights: Values,
+        X_val: Features, y_val: Values, w_val: Values, monitor: F,
     ) raises:
         ref params = self._params
         var n = target.size
@@ -563,6 +601,12 @@ struct GradientBoostingClassifier[
                 params.verbose == 1 and (iteration < 10 or (iteration + 1) % 10 == 0)
             ):
                 print("Iteration", iteration + 1, "training loss", state.train[iteration])
+            if monitor(GradientBoostingStage(
+                iteration, state.train[iteration],
+                Optional(state.oob[iteration]) if do_oob else None,
+                Optional(state.improvement[iteration]) if do_oob else None,
+            ), raw, mask):
+                break
             if patience > 0:
                 _advance_stage(raw_val, state.trees[iteration - begin], X_val, params.learning_rate)
                 var validation_loss = loss.score(y_val, raw_val, w_val, val_mask, True, y_val.size)

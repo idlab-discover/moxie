@@ -14,7 +14,7 @@ from moxie.model_selection import (
     ErrorPolicy, GridSearchCV, KFold, ParameterGrid, RandomizedSearchCV,
     RoutedSearchScoringAdapter,
     StratifiedKFold, encode_prediction_target,
-    cross_val_predict, cross_val_score, select_rows, validation_curve,
+    cross_val_predict, cross_val_score, learning_curve, select_rows, validation_curve,
 )
 from moxie.naive_bayes import GaussianNB, NumericDomain, StringDomain
 
@@ -159,7 +159,7 @@ def check_float_labels[feature_dtype: DType](
         assert_equal(routed_scores[Item(fold_index)], score)
         print(scores[Item(fold_index)])
 
-    check_search[Adapter, curve=True](model, X, y, adapter, all_weights)
+    check_search[Adapter, randomized=True](model, X, y, adapter, all_weights)
     var configuration = model.__sklearn_clone__()
     adapter.configure(configuration, {
         "cv": CalibrationSearchValue(3), "n_jobs": CalibrationSearchValue(1),
@@ -196,6 +196,8 @@ def check_float_labels[feature_dtype: DType](
     _ = model.set_fit_request(sample_weight=None)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=metadata)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = learning_curve[Adapter](model, X, y, adapter, metadata=all_weights)
 
 def check_numeric[
     E: ClassifierClasses & Deinitable, label_dtype: DType, feature_dtype: DType,
@@ -327,7 +329,7 @@ def check_strings[feature_dtype: DType](
         _ = cross_val_predict[Adapter](model, X, y, adapter, metadata=shared)
 
 
-def check_search[A: RoutedSearchScoringAdapter, *, curve: Bool = False](
+def check_search[A: RoutedSearchScoringAdapter, *, randomized: Bool = False](
     model: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target, adapter: A,
     weights: Dict[String, A.ScoringMetadataValue],
 ) raises where A.Value == CalibrationSearchValue and A.ScoringMetadataValue == Array:
@@ -366,7 +368,7 @@ def check_search[A: RoutedSearchScoringAdapter, *, curve: Bool = False](
             print(train_scores[Item(candidate, fold, 0)], test_scores[Item(candidate, fold, 0)])
     print(search.best_index_(), search.score(X, y, metadata=score_weights))
 
-    comptime if curve:
+    comptime if randomized:
         var distributions: Dict[String, List[A.Value]] = {
             "method": [rebind_var[A.Value](CalibrationSearchValue("isotonic"))],
             "cv": [rebind_var[A.Value](CalibrationSearchValue(3))],
@@ -385,11 +387,50 @@ def check_search[A: RoutedSearchScoringAdapter, *, curve: Bool = False](
             print(random_train[Item(0, fold, 0)], random_test[Item(0, fold, 0)])
         print(random_search.best_index_(), random_search.score(X, y, metadata=score_weights))
 
-        var routed = adapter.route_scoring_metadata(model, weights, None)
-        var scores = validation_curve[A](
-            model, X, y, adapter, param_name="method", param_range=methods^,
-            fit_metadata=routed[0], score_metadata=routed[1], error_score=ErrorPolicy(True, 0.0),
-        )
-        for candidate in range(scores[0].shape[0]):
-            for fold in range(scores[0].shape[1]):
-                print(scores[0][Item(candidate, fold)], scores[1][Item(candidate, fold)])
+        var unknown = weights.copy()
+        unknown["unknown_weight"] = weights["scoring_weight"].copy()
+        with assert_raises(contains="unexpected metadata"):
+            _ = validation_curve[A](
+                model, X, y, adapter, param_name="method", param_range=methods,
+                metadata=unknown,
+            )
+        with assert_raises(contains="inconsistent cross-validation sample weights"):
+            _ = learning_curve[A](model, X, y, adapter, metadata=short)
+
+    var policy = ErrorPolicy(True, 0.0)
+    var splits = adapter.default_cv(X, y)
+    var splitter = KFold(3, shuffle=True, random_state=17)
+    var scores = validation_curve[A](
+        model, X, y, adapter, param_name="method", param_range=methods,
+        metadata=weights, error_score=policy,
+    )
+    var split_scores = validation_curve[A](
+        model, X, y, adapter, param_name="method", param_range=methods,
+        cv=splitter, metadata=weights, error_score=policy,
+    )
+    for candidate in range(scores[0].shape[0]):
+        for fold in range(scores[0].shape[1]):
+            print(scores[0][Item(candidate, fold)], scores[1][Item(candidate, fold)])
+        for fold in range(split_scores[0].shape[1]):
+            print(split_scores[0][Item(candidate, fold)], split_scores[1][Item(candidate, fold)])
+
+    var train_sizes = Array(Shape(2))
+    train_sizes[Item(0)] = 0.5
+    train_sizes[Item(1)] = 1.0
+    var learning = learning_curve[A](
+        model, X, y, adapter, cv=splits^, metadata=weights, train_sizes=train_sizes.copy(),
+        error_score=policy,
+    )
+    var shuffled = learning_curve[A](
+        model, X, y, adapter, cv=splitter, metadata=weights,
+        train_sizes=train_sizes^, shuffle=True, random_state=31, return_times=True,
+        error_score=policy,
+    )
+    assert_true(Bool(shuffled.fit_times))
+    assert_true(Bool(shuffled.score_times))
+    for candidate in range(learning.train_sizes.size):
+        print(learning.train_sizes[Item(candidate)], shuffled.train_sizes[Item(candidate)])
+        for fold in range(learning.train_scores.shape[1]):
+            print(learning.train_scores[Item(candidate, fold)], learning.test_scores[Item(candidate, fold)])
+        for fold in range(shuffled.train_scores.shape[1]):
+            print(shuffled.train_scores[Item(candidate, fold)], shuffled.test_scores[Item(candidate, fold)])

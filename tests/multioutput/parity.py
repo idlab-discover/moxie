@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
-def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False):
+def oracle(named=False, persistence=False, string_labels=False, chain_string_labels=False,
+           nested_fit_metadata=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -58,6 +59,40 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
     y = np.column_stack([np.arange(4)*10, 3-np.arange(4)]).astype(float)
     labels = np.column_stack([np.arange(4)%2, (np.arange(4)//2)%2])
     query = np.array([[0.4], [1.7], [2.6]])
+    if nested_fit_metadata:
+        from sklearn.linear_model import Ridge, _ridge
+        from sklearn.preprocessing import StandardScaler, _data
+
+        for relative, source in [
+            ('sklearn/linear_model/_ridge.py', _ridge.__file__),
+            ('sklearn/preprocessing/_data.py', _data.__file__),
+        ]:
+            expected = subprocess.check_output(['git', '-C', str(REFERENCE), 'show', f'{REVISION}:{relative}'])
+            if Path(source).read_bytes() != expected:
+                raise RuntimeError(f'Reference {source} differs from the recorded revision')
+        i = np.arange(8)
+        X = np.column_stack([i, (i * 5) % 7]).astype(float)
+        y = np.column_stack([i * i - 3 * i, (i * 11) % 13]).astype(float)
+        metadata = {'scale': 1 + i % 3, 'center': 1 + i % 5}
+        with config_context(enable_metadata_routing=True):
+            component = make_pipeline(
+                StandardScaler(with_mean=False).set_fit_request(sample_weight='scale'),
+                StandardScaler(with_std=False).set_fit_request(sample_weight='center'),
+                Ridge(alpha=0.5, fit_intercept=False),
+            )
+            model = module.MultiOutputRegressor(component).fit(X, y, **metadata)
+            parent = make_pipeline(
+                StandardScaler().set_fit_request(sample_weight='outer'),
+                module.MultiOutputRegressor(component),
+            ).fit(X, y, outer=8 - i, **metadata)
+        print(json.dumps({
+            'DIRECT': model.predict(X).ravel().tolist(),
+            'SCALE': model.estimators_[0][0].scale_.tolist(),
+            'CENTER': model.estimators_[1][1].mean_.tolist(),
+            'PARENT': parent.predict(X).ravel().tolist(),
+            'OUTER': parent[0].mean_.tolist(),
+        }))
+        return
     if chain_string_labels:
         from sklearn.naive_bayes import GaussianNB
 
@@ -691,12 +726,34 @@ if __name__ == '__main__':
             named='--named' in sys.argv, persistence='--persistence' in sys.argv,
             string_labels='--string-labels' in sys.argv,
             chain_string_labels='--chain-string-labels' in sys.argv,
+            nested_fit_metadata='--nested-fit-metadata' in sys.argv,
         )
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
+        if '--nested-fit-metadata' in sys.argv:
+            reference = json.loads(subprocess.check_output(
+                command + ['--nested-fit-metadata'], env=env, text=True,
+            ))
+            output = subprocess.check_output(
+                [str(ROOT / 'builds/tests/multioutput/test_nested_fit_metadata')], env=env, text=True,
+            )
+            actual = {}
+            for line in output.splitlines():
+                key, value = line.split()
+                actual.setdefault(key, []).append(float(value))
+            assert actual.keys() == reference.keys(), (actual.keys(), reference.keys())
+            for key, expected in reference.items():
+                observed = actual[key]
+                # Float64 scaling reductions and Ridge solves differ in operation order.
+                assert len(observed) == len(expected) and all(
+                    math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+                    for a, b in zip(observed, expected)
+                ), (key, observed, expected)
+            print(f'PASS: {len(reference)} sklearn comparisons for nested multioutput fit weights')
+            sys.exit(0)
         if '--chain-string-labels' in sys.argv:
             reference = json.loads(subprocess.check_output(
                 command + ['--chain-string-labels'], env=env, text=True,

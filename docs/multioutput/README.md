@@ -56,6 +56,12 @@ probabilities exactly on that fixture. Run
 `python tests/multioutput/parity.py --string-labels` after building
 `test_string_labels` to compare independent string-label predictions, class
 order, probabilities, subset accuracy, and incremental predictions exactly.
+Run `python tests/multioutput/parity.py --nested-fit-metadata` after building
+`test_nested_fit_metadata` to compare predictions and fitted scaler statistics
+for `MultiOutputRegressor` with a nested Pipeline and separate weight aliases,
+including when the wrapper is itself a Pipeline step. Float64 results use
+absolute and relative tolerances of `1e-12` for scaling and Ridge rounding.
+
 Run `python tests/multioutput/parity.py --chain-string-labels` after building
 `test_chain_string_labels`. The oracle fits scikit-learn chains on sorted
 per-output Int64 codes and decodes their predictions. It compares the decoded

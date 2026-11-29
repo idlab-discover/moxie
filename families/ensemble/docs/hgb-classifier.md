@@ -41,14 +41,14 @@ and [explicit categorical columns](hgb-categorical.md).
 Early stopping defaults to `"loss"`, the negative training objective
 computed from raw margins. The optional string
 `scoring` accepts `"accuracy"`, `"balanced_accuracy"`, `"neg_log_loss"`,
-`"neg_brier_score"`, and `"d2_log_loss_score"`. Set `scoring=None` for the
-classifier's default accuracy score. For `"precision"`, `"recall"`, `"f1"`, and
-`"jaccard"`, the positive label is the numeric value 1. A binary or single-class
-model must include that label among its fitted classes. Add `_macro`, `_micro`, or
-`_weighted` to any of these four scorer names to score binary or multiclass
-targets, including strings. The `_samples` variants raise because sample
-averaging requires multilabel targets. Each metric uses the supplied training
-and validation weights.
+`"neg_brier_score"`, `"d2_brier_score"`, and `"d2_log_loss_score"`. Set
+`scoring=None` for the classifier's default accuracy score. For `"precision"`,
+`"recall"`, `"f1"`, and `"jaccard"`, the positive label is the numeric value 1.
+A binary or single-class model must include that label among its fitted classes.
+Add `_macro`, `_micro`, or `_weighted` to any of these four scorer names to
+score binary or multiclass targets, including strings. The `_samples` variants
+raise because sample averaging requires multilabel targets. Each metric uses
+the supplied training and validation weights.
 
 `scoring="matthews_corrcoef"` uses predicted labels and sample weights for
 binary and multiclass targets, including strings. A zero covariance
@@ -65,6 +65,14 @@ label, Brier scoring infers the positive label from that value. A one-class
 model uses its first probability column as the positive response. Binary
 Brier scoring with string labels raises because the scorer requires an
 explicit positive label for strings.
+
+`"d2_brier_score"` reports one minus the ratio of the model's Brier loss to
+the loss of a constant predictor using the scored split's weighted class
+proportions. It follows the same class requirements as `"neg_brier_score"`
+and supports multiclass string labels. A one-row split records NaN and emits
+an `UndefinedMetricWarning` diagnostic to stderr. A zero baseline loss
+records negative infinity, or NaN when both losses are zero, and emits a
+`RuntimeWarning` diagnostic to stderr.
 
 `"d2_log_loss_score"` compares log loss against a constant predictor based on
 the scored split's weighted class proportions. It supports binary and
@@ -153,7 +161,11 @@ Negative log loss and Brier scoring reduce per-row scores with the existing
 weighted mean.
 Log-loss clipping and the Numax Float64 logarithm operate on one probability
 per row. Brier scoring compares each probability to the corresponding target
-indicator as it accumulates the row score.
+indicator as it accumulates the row score. D² Brier reuses this calculation
+and reduces the constant predictor's loss from class masses and row weights.
+Numax's weighted `bincount` requires converting both targets and weights to its
+tensor storage. The native accumulation uses the existing strided arrays and
+needs no one-hot target or baseline probability matrix.
 
 Continuation replays retained raw-tree predictions to initialize training and
 validation margins. The tree snapshots retain their fitted thresholds, and the

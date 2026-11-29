@@ -56,9 +56,16 @@ def test_binary_lifecycle_and_pipeline() raises:
     var copied = clone(model)
     assert_equal(copied.get_params().max_iter, 4)
     assert_false(copied.__sklearn_is_fitted__())
+    var pipeline_params = copied.get_params()
+    pipeline_params.early_stopping = True
+    pipeline_params.validation_fraction = None
+    pipeline_params.scoring = String("d2_brier_score")
+    _ = copied.set_params(pipeline_params)
     var pipeline = make_pipeline(StandardScaler(), copied^)
     _ = pipeline.fit(X, y)
     assert_equal(pipeline.score(X, y), 1.0)
+    assert_equal(pipeline.estimator.train_score_.unsafe_get(0), 0.0)
+    assert_true(pipeline.estimator.train_score_.unsafe_get(1) > 0.0)
 
     var params = model.get_params()
     params.max_iter = 1
@@ -269,6 +276,30 @@ def test_d2_log_loss_scorer_with_string_labels() raises:
 
     with assert_raises(contains="requires at least two class labels"):
         _ = model.fit(X, single_class)
+    assert_equal(model.train_score_.unsafe_get(1), fitted_score)
+
+
+def test_d2_brier_scorer_with_string_labels() raises:
+    var X = NDArray[DType.float64](Shape(6, 1))
+    var weights = NDArray[DType.float64](Shape(6))
+    for i in range(6):
+        X.unsafe_set(i, Float64(i))
+        weights.unsafe_set(i, Float64(i + 1))
+    var y = StringTarget(["owl", "owl", "ant", "ant", "fox", "fox"])
+    var model = HistGradientBoostingClassifier[string_labels=True](
+        max_iter=1, min_samples_leaf=1, random_state=2, early_stopping=True,
+        validation_fraction=None, scoring=String("d2_brier_score"),
+    )
+    _ = model.fit(X, y, weights.view())
+    assert_true(abs(model.train_score_.unsafe_get(0)) < 1e-12)
+    var fitted_score = model.train_score_.unsafe_get(1)
+    assert_true(abs(fitted_score - 0.31810931539180887) < 1e-12)
+
+    var two_classes = StringTarget(["owl", "owl", "ant", "ant", "owl", "ant"])
+    with assert_raises(contains="cannot infer a positive string label"):
+        _ = model.fit(X, two_classes)
+    with assert_raises(contains="requires all fitted classes"):
+        _ = model.fit(X, y, X_val=X.view(), y_val=two_classes^)
     assert_equal(model.train_score_.unsafe_get(1), fitted_score)
 
 

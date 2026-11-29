@@ -3,7 +3,8 @@
 """Public dense histogram gradient boosting classification."""
 
 from std.collections import Set
-from std.math import isfinite
+from std.math import isfinite, nan
+from std.sys import stderr
 from std.utils import Variant
 
 from numax.core.libm import log
@@ -30,7 +31,7 @@ from moxie.model_selection import SplitSize, StratifiedShuffleSplit
 from moxie.model_selection._split import _allocate_classes
 
 from .._base import DecisionEnsemble, ProbabilisticEnsemble, StagedPredictor
-from .._sampling import check_sample_weight, class_weight_factors
+from .._sampling import _at, check_sample_weight, class_weight_factors, numpy_sum
 from .binning import _BinMapper
 from .common import (
     HistGradientBoostingCategoricalFeatures,
@@ -64,7 +65,7 @@ comptime _ScoringSampleSize = 10_000
 def _stopping_metric(scoring: String) raises -> Tuple[String, String]:
     if scoring in (
         "loss", "accuracy", "balanced_accuracy", "matthews_corrcoef",
-        "neg_log_loss", "neg_brier_score", "d2_log_loss_score",
+        "neg_log_loss", "neg_brier_score", "d2_log_loss_score", "d2_brier_score",
     ):
         return (scoring.copy(), "")
     if scoring in ("roc_auc", "average_precision", "top_k_accuracy"):
@@ -144,6 +145,36 @@ struct _ClassScoringData(Movable):
         return raw.view_with_layout(raw.shape, raw.strides, raw.offset)
 
 
+def _null_brier_loss(
+    sample: _ClassScoringData, n_classes: Int, brier_target: Optional[Int],
+    mut row_scores: _Values,
+) raises -> Float64:
+    var masses = List[Float64](length=n_classes, fill=0.0)
+    for i in range(sample.targets.size):
+        var target = brier_target.or_else(
+            Int(sample.targets.unsafe_get(i * sample.targets.strides[0]))
+        )
+        masses[target] += _at(sample.weights.value(), i) if sample.weights else 1.0
+    # The reference reduces the contiguous weights pairwise and class columns
+    # in row order. Keep those orders even when one class has all the weight.
+    var total = numpy_sum(sample.weights.value()) if sample.weights else Float64(
+        sample.targets.size
+    )
+    for k in range(n_classes):
+        masses[k] /= total
+    var null_losses = List[Float64](length=n_classes, fill=0.0)
+    for target in range(n_classes):
+        for k in range(n_classes):
+            var residual = Float64(k == target) - masses[k]
+            null_losses[target] += residual * residual
+    for i in range(row_scores.size):
+        var target = brier_target.or_else(
+            Int(sample.targets.unsafe_get(i * sample.targets.strides[0]))
+        )
+        row_scores.unsafe_set(i, null_losses[target])
+    return _weighted_mean(row_scores, sample.weights)
+
+
 def _probability_score(
     scoring: String,
     loss: _ClassificationLoss,
@@ -152,6 +183,7 @@ def _probability_score(
     brier_target: Optional[Int],
 ) raises -> Float64:
     var log_loss = scoring == "neg_log_loss"
+    var d2_brier = scoring == "d2_brier_score"
     # Binomial predictions have two columns even for a one-class fit.
     var n_classes = max(2, loss._n_classes)
     if log_loss or n_classes > 2:
@@ -165,6 +197,7 @@ def _probability_score(
             )
 
     var probabilities = loss.predict_proba(sample.margins(raw))
+    var positive_column = loss._n_classes - 1
 
     comptime epsilon: Float64 = 2.220446049250313e-16
     var row_scores = _Values(Shape(sample.targets.size))
@@ -180,12 +213,24 @@ def _probability_score(
             var row_loss: Float64 = 0.0
             for k in range(n_classes):
                 var probability = probabilities.unsafe_get(i * n_classes + k)
+                if d2_brier and n_classes == 2 and k != positive_column:
+                    # sklearn rebuilds the binary pair from the scorer's positive response.
+                    probability = 1 - probabilities.unsafe_get(i * n_classes + positive_column)
                 if not isfinite(probability):
                     raise Error("ValueError: probability scoring requires finite probabilities")
                 var residual = Float64(k == target) - probability
                 row_loss += residual * residual
             row_scores.unsafe_set(i, -row_loss)
     var score = _weighted_mean(row_scores, sample.weights)
+    if d2_brier:
+        var null_loss = _null_brier_loss(sample, n_classes, brier_target, row_scores)
+        if null_loss == 0:
+            print(
+                "RuntimeWarning: invalid value encountered in divide" if score == 0
+                else "RuntimeWarning: divide by zero encountered in divide",
+                file=stderr,
+            )
+        return 1 + score / null_loss
     return score * 0.5 if not log_loss and n_classes == 2 else score
 
 
@@ -1029,9 +1074,15 @@ struct HistGradientBoostingClassifier[
                 sample.targets, loss.predict_proba(sample.margins(raw)),
                 sample_weight=sample.weights,
             )
-        if scoring in ("neg_log_loss", "neg_brier_score"):
+        if scoring in ("neg_log_loss", "neg_brier_score", "d2_brier_score"):
+            if scoring == "d2_brier_score" and sample.targets.size < 2:
+                print(
+                    "UndefinedMetricWarning: D^2 score is not well-defined with less than two samples.",
+                    file=stderr,
+                )
+                return nan[DType.float64]()
             var brier_target: Optional[Int] = None
-            if scoring == "neg_brier_score" and loss._n_classes <= 2:
+            if scoring != "neg_log_loss" and loss._n_classes <= 2:
                 brier_target = Self._binary_brier_target(
                     sample.targets, classes, loss._n_classes
                 )

@@ -34,11 +34,12 @@ limits. Run build or test before start.
 Side-by-side notebooks against the official gallery live in
 `notebooks/feature_extraction/`: `plot_hashing_vs_dict_vectorizer` (dense
 DictVectorizer on token-frequency dicts, inverse/restrict, pipeline),
-`plot_image_denoising` (patch extraction, sampling, PatchExtractor and
-reconstruction) and `plot_segmentation_toy` (dense `img_to_graph` and
-`grid_to_graph`). The hashing notebook also compares dense CountVectorizer
-counts and term order and checks that the remaining unsupported paths raise. Run them with
-`pixi run -e notebooks notebooks notebooks/feature_extraction`.
+`plot_image_denoising` (patch extraction, MiniBatchDictionaryLearning, OMP,
+LARS, thresholding and reconstruction) and `plot_segmentation_toy` (dense
+`img_to_graph`, spectral clustering and `grid_to_graph`). The hashing notebook
+also compares dense CountVectorizer counts and term order and checks that the
+remaining unsupported paths raise. Run the denoising notebook with
+`pixi run -e notebooks notebooks notebooks/feature_extraction/plot_image_denoising.ipynb`.
 
 The root `DEPENDENCIES.json` assembles the public namespace from live Moxie
 owners. Local consumer manifests exercise narrower contracts independently.

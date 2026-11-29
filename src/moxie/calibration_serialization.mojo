@@ -3,11 +3,13 @@
 
 from numojo import Item, Shape
 from std.math import isfinite
+from std.memory import ArcPointer
 from std.utils import Variant
 from ._calibration_adapter import adapt_classifier
 from ._calibration_algorithms import Array, _IsotonicCalibration, _SigmoidCalibration
 from ._calibration_cv import (
     CalibratedClassifierCV,
+    CalibratedStringClassifierCV,
     _CalibratedClassifier,
 )
 from ._calibration_estimator import (
@@ -16,7 +18,9 @@ from ._calibration_estimator import (
     validate_integral_labels,
 )
 from ._calibration_splits import CalibrationCV, CalibrationSplit
+from ._labels import StringTarget, encode_column
 from ._naive_bayes_dense import ClassDomain
+from .base import ClassifierClasses
 from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from .discriminant_analysis_serialization import (
     LinearDiscriminantAnalysisSchema,
@@ -33,6 +37,7 @@ from .naive_bayes import (
     GaussianNB,
     IntListDomain,
     MultinomialNB,
+    StringDomain,
 )
 from .naive_bayes_serialization import (
     BernoulliNBSchema,
@@ -328,6 +333,26 @@ struct _FrozenSVCCodec(_AdapterCodec):
         return adapter.estimator().estimator().n_features_in_
 
 
+def _check_nb_adapter[D: ClassDomain, E: ClassifierClasses & Deinitable](
+    adapter: ClassifierCalibrationAdapter[E], name: String,
+) raises:
+    comptime if D == StringDomain:
+        if not adapter._read_classes:
+            return
+    else:
+        if adapter._builtin_reader:
+            return
+    raise Error("ModelSchemaError: calibration requires the built-in " + name + " adapter")
+
+
+def _restore_string_adapter[E: ClassifierClasses & Deinitable](
+    var estimator: E,
+) -> ClassifierCalibrationAdapter[E]:
+    return ClassifierCalibrationAdapter(
+        estimator^, String(reflect[E].base_name()), _read_classes=None,
+    )
+
+
 struct _GaussianNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
     comptime Adapter = ClassifierCalibrationAdapter[GaussianNB[Self.D, Self.dtype]]
     comptime TypeId: StaticString = (
@@ -338,15 +363,16 @@ struct _GaussianNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in GaussianNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "GaussianNB")
         return GaussianNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(GaussianNBSchema[Self.D, Self.dtype].decode(archive))
+        var estimator = GaussianNBSchema[Self.D, Self.dtype].decode(archive)
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -365,19 +391,18 @@ struct _FrozenGaussianNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in frozen GaussianNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "frozen GaussianNB")
         return GaussianNBSchema[Self.D, Self.dtype].encode(
             adapter.estimator().estimator()
         )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(
-            FrozenEstimator(GaussianNBSchema[Self.D, Self.dtype].decode(archive))
-        )
+        var estimator = FrozenEstimator(GaussianNBSchema[Self.D, Self.dtype].decode(archive))
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -394,15 +419,16 @@ struct _MultinomialNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in MultinomialNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "MultinomialNB")
         return MultinomialNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(MultinomialNBSchema[Self.D, Self.dtype].decode(archive))
+        var estimator = MultinomialNBSchema[Self.D, Self.dtype].decode(archive)
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -421,19 +447,18 @@ struct _FrozenMultinomialNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in frozen MultinomialNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "frozen MultinomialNB")
         return MultinomialNBSchema[Self.D, Self.dtype].encode(
             adapter.estimator().estimator()
         )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(
-            FrozenEstimator(MultinomialNBSchema[Self.D, Self.dtype].decode(archive))
-        )
+        var estimator = FrozenEstimator(MultinomialNBSchema[Self.D, Self.dtype].decode(archive))
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -450,15 +475,16 @@ struct _ComplementNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in ComplementNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "ComplementNB")
         return ComplementNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(ComplementNBSchema[Self.D, Self.dtype].decode(archive))
+        var estimator = ComplementNBSchema[Self.D, Self.dtype].decode(archive)
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -477,19 +503,18 @@ struct _FrozenComplementNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in frozen ComplementNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "frozen ComplementNB")
         return ComplementNBSchema[Self.D, Self.dtype].encode(
             adapter.estimator().estimator()
         )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(
-            FrozenEstimator(ComplementNBSchema[Self.D, Self.dtype].decode(archive))
-        )
+        var estimator = FrozenEstimator(ComplementNBSchema[Self.D, Self.dtype].decode(archive))
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -506,15 +531,16 @@ struct _BernoulliNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in BernoulliNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "BernoulliNB")
         return BernoulliNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(BernoulliNBSchema[Self.D, Self.dtype].decode(archive))
+        var estimator = BernoulliNBSchema[Self.D, Self.dtype].decode(archive)
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -533,19 +559,18 @@ struct _FrozenBernoulliNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in frozen BernoulliNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "frozen BernoulliNB")
         return BernoulliNBSchema[Self.D, Self.dtype].encode(
             adapter.estimator().estimator()
         )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(
-            FrozenEstimator(BernoulliNBSchema[Self.D, Self.dtype].decode(archive))
-        )
+        var estimator = FrozenEstimator(BernoulliNBSchema[Self.D, Self.dtype].decode(archive))
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -562,15 +587,16 @@ struct _CategoricalNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in CategoricalNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "CategoricalNB")
         return CategoricalNBSchema[Self.D, Self.dtype].encode(adapter.estimator())
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(CategoricalNBSchema[Self.D, Self.dtype].decode(archive))
+        var estimator = CategoricalNBSchema[Self.D, Self.dtype].decode(archive)
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -589,19 +615,18 @@ struct _FrozenCategoricalNBCodec[D: ClassDomain, dtype: DType](_AdapterCodec):
 
     @staticmethod
     def encode(adapter: Self.Adapter) raises -> ModelArchive:
-        if not adapter._builtin_reader:
-            raise Error(
-                "ModelSchemaError: calibration requires the built-in frozen CategoricalNB adapter"
-            )
+        _check_nb_adapter[Self.D, _](adapter, "frozen CategoricalNB")
         return CategoricalNBSchema[Self.D, Self.dtype].encode(
             adapter.estimator().estimator()
         )
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Adapter:
-        return adapt_classifier(
-            FrozenEstimator(CategoricalNBSchema[Self.D, Self.dtype].decode(archive))
-        )
+        var estimator = FrozenEstimator(CategoricalNBSchema[Self.D, Self.dtype].decode(archive))
+        comptime if Self.D == StringDomain:
+            return _restore_string_adapter(estimator^)
+        else:
+            return adapt_classifier(estimator^)
 
     @staticmethod
     def feature_count(adapter: Self.Adapter) -> Int:
@@ -916,6 +941,16 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
 
     @staticmethod
     def decode(archive: ModelArchive) raises -> Self.Model:
+        def restore_fold(mut adapter: Self.Codec.Adapter):
+            pass
+
+        return Self._decode(archive, restore_fold)
+
+    @staticmethod
+    def _decode[RestoreFold: def(mut Self.Codec.Adapter) -> None](
+        archive: ModelArchive,
+        restore_fold: RestoreFold,
+    ) raises -> Self.Model:
         var named = archive.schema_version == Self._NamedStateVersion
         var has_score_request = archive.schema_version == Self._ScoreRequestStateVersion
         var version = Self._NamedStateVersion if named else Self.StateVersion
@@ -948,6 +983,7 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             var pair = _read_pair[Self.Codec](
                 reader, archive, "fold/" + String(i) + "/", array_index
             )
+            restore_fold(pair.estimator)
             _check_pair[Self.Codec](pair, classes, features)
             model.calibrated_classifiers_.append(pair^)
         if has_score_request:
@@ -1085,3 +1121,119 @@ comptime CalibratedLDAClassifierCVSchema = _CalibrationSchema[_LDACodec]
 comptime CalibratedQDAClassifierCVSchema = _CalibrationSchema[_QDACodec]
 comptime CalibratedFrozenLDAClassifierCVSchema = _CalibrationSchema[_FrozenLDACodec]
 comptime CalibratedFrozenQDAClassifierCVSchema = _CalibrationSchema[_FrozenQDACodec]
+
+
+struct _StringCalibrationSchema[
+    E: ClassifierClasses & Deinitable, Codec: _AdapterCodec,
+](ModelSchema):
+    comptime Model = CalibratedStringClassifierCV[Self.E]
+    comptime _EngineSchema = _CalibrationSchema[Self.Codec]
+    comptime TypeId = "moxie.calibration.CalibratedStringClassifierCV"
+    comptime StateVersion = 1
+
+    @staticmethod
+    def encode(model: Self.Model) raises -> ModelArchive:
+        if model.classes_.rank() != 1:
+            raise Error("ModelSchemaError: string calibration classes must be a vector")
+        var classes = model.classes_.values()
+        Self._check_classes(classes, model._model.classes_)
+        if model.n_features_in_ != model._model.n_features_in_:
+            raise Error("ModelSchemaError: string calibration feature count mismatch")
+        for pair in model._model.calibrated_classifiers_:
+            var encoding = pair.estimator._require_string_encoding()
+            if encoding[].classes != classes:
+                raise Error("ModelSchemaError: string calibration fold class order mismatch")
+        var writer = BinaryWriter()
+        writer.uint(UInt64(len(classes)))
+        for label in classes:
+            writer.string(label)
+        var archive = ModelArchive(Self.TypeId, Self.StateVersion)
+        _write_child(
+            writer, archive, "calibration/",
+            Self._EngineSchema.encode(rebind[Self._EngineSchema.Model](model._model)),
+        )
+        archive.manifest = writer^.finish()
+        return archive^
+
+    @staticmethod
+    def decode(archive: ModelArchive) raises -> Self.Model:
+        archive.expect(Self.TypeId, Self.StateVersion)
+        archive.validate()
+        var reader = BinaryReader(Span(archive.manifest))
+        var count = reader.count(reader.remaining() // 8)
+        var labels = List[String](capacity=count)
+        for _ in range(count):
+            labels.append(reader.string(reader.remaining()))
+        var classes = StringTarget(labels)
+        var encoding = ArcPointer(encode_column(classes, classification=False))
+        var array_index = 0
+        var child = _read_child(reader, archive, "calibration/", array_index)
+        reader.finish()
+        if array_index != len(archive.payloads):
+            raise Error("ModelSchemaError: unexpected string calibration arrays")
+        comptime Engine = CalibratedClassifierCV[Self.Model._Adapter]
+        # Fold class validation uses the same label mapping as prediction.
+        def bind_labels(mut adapter: Self.Codec.Adapter) {imm encoding}:
+            rebind[Self.Model._Adapter](adapter)._string_encoding = encoding.copy()
+
+        var engine = rebind_var[Engine](Self._EngineSchema._decode(child, bind_labels))
+        Self._check_classes(labels, engine.classes_)
+        return Self.Model(_engine=engine^, _classes=classes^)
+
+    @staticmethod
+    def _check_classes(labels: List[String], codes: Array) raises:
+        if codes.ndim != 1 or len(labels) != codes.size:
+            raise Error("ModelSchemaError: string calibration class shape mismatch")
+        for i in range(len(labels)):
+            if codes.item(i) != Float64(i) or (i > 0 and labels[i] <= labels[i - 1]):
+                raise Error("ModelSchemaError: invalid string calibration class order")
+
+
+comptime CalibratedStringGaussianNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[GaussianNB[StringDomain, dtype], _GaussianNBCodec[StringDomain, dtype]]
+)
+comptime CalibratedFrozenStringGaussianNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[
+        FrozenEstimator[GaussianNB[StringDomain, dtype]], _FrozenGaussianNBCodec[StringDomain, dtype]
+    ]
+)
+
+
+comptime CalibratedStringMultinomialNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[MultinomialNB[StringDomain, dtype], _MultinomialNBCodec[StringDomain, dtype]]
+)
+comptime CalibratedFrozenStringMultinomialNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[
+        FrozenEstimator[MultinomialNB[StringDomain, dtype]], _FrozenMultinomialNBCodec[StringDomain, dtype]
+    ]
+)
+
+
+comptime CalibratedStringComplementNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[ComplementNB[StringDomain, dtype], _ComplementNBCodec[StringDomain, dtype]]
+)
+comptime CalibratedFrozenStringComplementNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[
+        FrozenEstimator[ComplementNB[StringDomain, dtype]], _FrozenComplementNBCodec[StringDomain, dtype]
+    ]
+)
+
+
+comptime CalibratedStringBernoulliNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[BernoulliNB[StringDomain, dtype], _BernoulliNBCodec[StringDomain, dtype]]
+)
+comptime CalibratedFrozenStringBernoulliNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[
+        FrozenEstimator[BernoulliNB[StringDomain, dtype]], _FrozenBernoulliNBCodec[StringDomain, dtype]
+    ]
+)
+
+
+comptime CalibratedStringCategoricalNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[CategoricalNB[StringDomain, dtype], _CategoricalNBCodec[StringDomain, dtype]]
+)
+comptime CalibratedFrozenStringCategoricalNBSchema[dtype: DType = DType.float64] = (
+    _StringCalibrationSchema[
+        FrozenEstimator[CategoricalNB[StringDomain, dtype]], _FrozenCategoricalNBCodec[StringDomain, dtype]
+    ]
+)

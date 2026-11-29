@@ -99,6 +99,23 @@ Float32-feature base estimator and with its frozen counterpart. It compares
 restored class order, predictions and probabilities for weighted sigmoid and
 isotonic calibration. See [the typed archive schemas](../calibration/family.md#native-model-files).
 
+To check native string-label archives against scikit-learn, compile the scoped
+runner against the assembled current sources and run the oracle with the
+pinned validation environment.
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  tests/naive_bayes/calibration/string_parity_runner.mojo -o builds/nb-string-archives
+builds/naive-bayes-reference-env/bin/python \
+  tests/naive_bayes/calibration/string_parity.py builds/nb-string-archives
+```
+
+The fixture checks fitted and unfitted archives for all five classifiers with
+ordinary and frozen bases. It covers sigmoid, isotonic and temperature
+calibration with weighted binary and multiclass targets. The oracle compares
+the restored class order, predictions, probabilities and weighted accuracy.
+See the [string-label schema names](../calibration/family.md#native-model-files).
+
 The pre-migration family baseline failed at compilation against current Moxie
 traits, so no passing native or parity baseline is claimed. The implementations
 now return a mutable reference from `fit`, `partial_fit` and `set_params` and

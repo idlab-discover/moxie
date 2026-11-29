@@ -760,6 +760,14 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         self.classes_ = StringTarget([])
         self.n_features_in_ = 0
 
+    def __init__(
+        out self, *, var _engine: CalibratedClassifierCV[Self._Adapter],
+        var _classes: StringTarget,
+    ):
+        self.n_features_in_ = _engine.n_features_in_
+        self.classes_ = _classes^
+        self._model = _engine^
+
     def __sklearn_clone__(self) raises -> Self:
         return Self(
             clone(self._model.estimator.estimator()),

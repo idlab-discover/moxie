@@ -498,6 +498,23 @@ the default label domain and Float32 features, each classifier also has a
 concrete `Float32ClassifierCVSchema` alias, such as
 `CalibratedMultinomialNBFloat32ClassifierCVSchema`.
 
+For `CalibratedStringClassifierCV`, use the matching schema with the base
+estimator's feature dtype. These schemas store the ordered UTF-8 labels
+alongside the calibration state so loading returns native string predictions.
+
+| Base estimator | Ordinary schema | Frozen schema |
+| --- | --- | --- |
+| GaussianNB | `CalibratedStringGaussianNBSchema[dtype]` | `CalibratedFrozenStringGaussianNBSchema[dtype]` |
+| MultinomialNB | `CalibratedStringMultinomialNBSchema[dtype]` | `CalibratedFrozenStringMultinomialNBSchema[dtype]` |
+| ComplementNB | `CalibratedStringComplementNBSchema[dtype]` | `CalibratedFrozenStringComplementNBSchema[dtype]` |
+| BernoulliNB | `CalibratedStringBernoulliNBSchema[dtype]` | `CalibratedFrozenStringBernoulliNBSchema[dtype]` |
+| CategoricalNB | `CalibratedStringCategoricalNBSchema[dtype]` | `CalibratedFrozenStringCategoricalNBSchema[dtype]` |
+
+The feature dtype defaults to Float64 and can be Float32. For example, call
+`save_model[CalibratedStringGaussianNBSchema[]](model, "strings.moxie")`
+and `load_model[CalibratedStringGaussianNBSchema[]]("strings.moxie")`
+for a Float64 GaussianNB string calibrator.
+
 ```mojo
 from moxie.calibration import CalibratedClassifierCV
 from moxie.calibration_serialization import CalibratedClassifierCVSchema

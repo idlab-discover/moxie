@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT.parent / 'scikit-learn'
 REVISION = '4358542a1bd39af2e7e1cbace8b9fed067473c5b'
 
-def oracle(named=False):
+def oracle(named=False, persistence=False):
     import numpy as np
     import sklearn.multioutput
     from sklearn import config_context
@@ -58,6 +58,15 @@ def oracle(named=False):
     y = np.column_stack([np.arange(4)*10, 3-np.arange(4)]).astype(float)
     labels = np.column_stack([np.arange(4)%2, (np.arange(4)//2)%2])
     query = np.array([[0.4], [1.7], [2.6]])
+    if persistence:
+        expected = {}
+        for dtype in (np.float64, np.float32):
+            model = module.MultiOutputRegressor(DummyRegressor(), n_jobs=2)
+            model.fit(X.astype(dtype), y.astype(dtype), sample_weight=np.arange(1, 5))
+            model.set_params(estimator__strategy='median', n_jobs=-1)
+            expected[np.dtype(dtype).name] = model.predict(query.astype(dtype)).ravel().tolist()
+        print(json.dumps(expected))
+        return
     expected = {}
     train_features, query_features = X, query
     if named:
@@ -514,12 +523,27 @@ def classifier_components(module, np, *, named=False):
 
 if __name__ == '__main__':
     if '--oracle' in sys.argv:
-        oracle(named='--named' in sys.argv)
+        oracle(named='--named' in sys.argv, persistence='--persistence' in sys.argv)
     else:
         # The oracle runtime is validation-only and can be supplied explicitly.
         python = os.environ.get('MOXIE_REFERENCE_PYTHON', sys.executable)
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
         command = [python, __file__, '--oracle']
+        if '--persistence' in sys.argv:
+            reference = json.loads(subprocess.check_output(
+                command + ['--persistence'], env=env, text=True,
+            ))
+            output = subprocess.check_output(
+                [str(ROOT / 'builds/tests/multioutput/test_serialization')], env=env, text=True,
+            )
+            actual = {}
+            for line in output.splitlines():
+                if line.startswith('PARITY '):
+                    _, dtype, *values = line.split()
+                    actual[dtype] = [float(value) for value in values]
+            assert actual == reference, (actual, reference)
+            print('PASS: persisted Float32 and Float64 regressor predictions match sklearn exactly')
+            sys.exit(0)
         if '--named' in sys.argv:
             command.append('--named')
         reference = json.loads(subprocess.check_output(command, env=env, text=True))

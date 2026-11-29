@@ -326,6 +326,9 @@
         "moxie.multioutput": {
           "file": "src/moxie/multioutput.mojo"
         },
+        "moxie.multioutput_serialization": {
+          "file": "src/moxie/multioutput_serialization.mojo"
+        },
         "moxie._multioutput": {
           "file": "src/moxie/_multioutput.mojo"
         },

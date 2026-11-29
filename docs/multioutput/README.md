@@ -75,6 +75,36 @@ The shared Mojo tag record covers input rank and `_skip_test`. The
 classifier and regressor capability traits identify the estimator kind,
 and the multioutput fit methods require a target matrix.
 
+## Model files
+
+Use the experimental [native model file API](../serialization.md) with a
+`MultiOutputRegressorSchema` from `moxie.multioutput_serialization`. Supply
+the component type and its schema at compile time. Specify the wrapper's
+feature and target dtypes when they differ from the defaults.
+
+```mojo
+from moxie.dummy import DummyRegressor
+from moxie.dummy_serialization import DummyRegressorSchema
+from moxie.multioutput_serialization import MultiOutputRegressorSchema
+from moxie.serialization import load_model, save_model
+
+comptime Schema = MultiOutputRegressorSchema[DummyRegressor[], DummyRegressorSchema[]]
+save_model[Schema](model, "regressor.moxie")
+var restored = load_model[Schema]("regressor.moxie")
+```
+
+The schema preserves the configured estimator and `n_jobs` separately from
+the fitted components and feature names. Loading reconstructs both fitted and
+unfitted models without fitting. The component schema owns validation of its
+internal state. The wrapper validates fitted-state consistency, feature-name
+count and uniqueness, component order in the archive, and component fitted
+status. All component arrays count toward the shared archive limits.
+
+After building `tests/multioutput/test_serialization.mojo`, run
+`python tests/multioutput/parity.py --persistence` to compare the restored
+Float32 and Float64 weighted DummyRegressor predictions exactly with the
+pinned scikit-learn fixture.
+
 ## Capability contracts
 
 | Contract | Shared capabilities |

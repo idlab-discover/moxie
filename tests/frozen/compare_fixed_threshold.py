@@ -17,18 +17,17 @@ ORACLE = ROOT.parent / "scikit-learn"
 REVISION = "4358542a1bd39af2e7e1cbace8b9fed067473c5b"
 
 
-def load_reference():
-    path = "sklearn/model_selection/_classification_threshold.py"
+def load_reference(path, name):
     git = ["git", "-C", str(ORACLE)]
     assert subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip() == REVISION
     assert not subprocess.check_output([*git, "status", "--porcelain", "--", path], text=True)
-    spec = importlib.util.spec_from_file_location("sklearn.model_selection._moxie_threshold", ORACLE / path)
+    spec = importlib.util.spec_from_file_location(name, ORACLE / path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.FixedThresholdClassifier
+    return module
 
 
-def expected(FixedThresholdClassifier):
+def expected(FixedThresholdClassifier, GaussianNB):
     for dtype in ("float32", "float64"):
         X = np.array([-4, -3, -2, -1, 1, 2, 3, 4], dtype=dtype)[:, None]
         y = np.array([-3] * 4 + [7] * 4, dtype=np.int64)
@@ -90,6 +89,29 @@ def expected(FixedThresholdClassifier):
     frozen.fit(X, y)
     yield "string-frozen", "float64", clone(frozen).predict(test)
 
+    for dtype in ("float32", "float64"):
+        X = np.array([-3, -2, -1, 1, 2, 3], dtype=dtype)[:, None]
+        test = np.array([-3, -1, -0.025, 1, 3], dtype=dtype)[:, None]
+        y = np.array(["zebra"] * 3 + ["ant"] * 3)
+        truth = np.array(["zebra", "zebra", "zebra", "ant", "ant"])
+        fit_weights = np.array([1, 1, 1, 2, 2, 2], dtype=np.float64)
+        score_weights = np.array([1, 1, 5, 2, 1], dtype=np.float64)
+        estimator = GaussianNB()
+        model = FixedThresholdClassifier(estimator).fit(X, y)
+        yield "gaussian-auto", dtype, model.predict(test)
+        with config_context(enable_metadata_routing=True):
+            estimator.set_fit_request(sample_weight=True)
+            model.fit(X, y, sample_weight=fit_weights)
+        yield "gaussian-classes", dtype, model.classes_
+        yield "gaussian-weighted-fit", dtype, model.predict(test)
+        yield "gaussian-weighted-score", dtype, model.score(test, truth, sample_weight=score_weights)
+        model.set_params(pos_label="ant", threshold=0.8)
+        yield "gaussian-first-probability", dtype, model.predict(test)
+        model.fit(X, y[::-1])
+        yield "gaussian-repeat-fit", dtype, model.predict(test)
+        frozen = FixedThresholdClassifier(FrozenEstimator(model.estimator_), pos_label="ant", threshold=0.8)
+        yield "gaussian-frozen", dtype, clone(frozen.fit(X, y)).predict(test)
+
 
 def main():
     binary = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "builds/tests/frozen/test_fixed_threshold"
@@ -97,12 +119,20 @@ def main():
     actual = {}
     for line in output.splitlines():
         case, dtype, value = line.split(maxsplit=2)
-        if case.startswith("string-") and case != "string-score":
+        if case.startswith(("string-", "gaussian-")) and not case.endswith("-score"):
             actual[case, dtype] = value.split()
         else:
             actual[case, dtype] = ast.literal_eval(value)
 
-    oracle = {(case, dtype): value for case, dtype, value in expected(load_reference())}
+    threshold = load_reference(
+        "sklearn/model_selection/_classification_threshold.py",
+        "sklearn.model_selection._moxie_threshold",
+    )
+    naive_bayes = load_reference("sklearn/naive_bayes.py", "sklearn._moxie_naive_bayes")
+    oracle = {
+        (case, dtype): value
+        for case, dtype, value in expected(threshold.FixedThresholdClassifier, naive_bayes.GaussianNB)
+    }
     assert actual.keys() == oracle.keys(), (actual.keys(), oracle.keys())
     for key, value in oracle.items():
         assert_array_equal(actual[key], value, err_msg=str(key))

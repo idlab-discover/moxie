@@ -3,21 +3,21 @@
 """Fixed binary thresholds for native dense classifiers."""
 
 from moxie._feature_metadata import InputFeatureCount
-from moxie._labels import type_of_target
+from moxie._labels import StringTarget, type_of_target
 from moxie.base import (
     ClassifierClasses, DecisionFunction, LogProbabilityPredictor, NumericClassifierClasses,
     ProbabilityPredictor, WeightedSupervisedEstimator, clone,
 )
 from moxie.metrics._classification import accuracy_score
 from moxie.utils.validation import check_is_fitted
-from numojo import Item, NDArray, Shape
+from numojo import Item, NDArray, Shape, array
 
 
 comptime _NumericLabelDType[E: ClassifierClasses] = (
     E.ClassLabelDType if conforms_to(E, NumericClassifierClasses) else DType.int64
 )
 comptime _ThresholdLabel[E: ClassifierClasses] = (
-    String if E.Target == List[String] else Scalar[_NumericLabelDType[E]]
+    String if E.Target == List[String] or E.Target == StringTarget else Scalar[_NumericLabelDType[E]]
 )
 
 
@@ -52,8 +52,9 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     comptime _InputDType = DType.float32 if Self.Input == NDArray[DType.float32] else DType.float64
     comptime _Labels = NDArray[Self.ClassLabelDType]
     comptime _Label = _ThresholdLabel[Self.E]
-    comptime _UsesString = Self.Target == List[String]
-    comptime _ListLabel = String if Self._UsesString else Int
+    comptime _UsesStringTarget = Self.Target == StringTarget
+    comptime _UsesString = Self.Target == List[String] or Self._UsesStringTarget
+    comptime _ListLabel = String if Self.Target == List[String] else Int
     comptime _UsesList = Self.Target == List[Self._ListLabel]
     comptime Params = FixedThresholdParams[Self.E]
     comptime Probabilities where conforms_to(
@@ -78,16 +79,18 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
                     Self._UsesList and Self.ClassLabelDType == DType.int64
                 )
             )
-        ), "Expected dense numeric targets, List[Int] or List[String]"
+        ), "Expected dense numeric targets, List[Int], List[String] or StringTarget"
         comptime assert Self.ClassLabelDType in (
             DType.int64, DType.float32, DType.float64,
         ), "Expected Int64, Float32 or Float64 labels"
         comptime assert Self.Input == NDArray[Self._InputDType], (
             "Expected Float32 or Float64 dense features"
         )
-        comptime assert Self.SampleWeight == NDArray[DType.float64] or (
-            Self.SampleWeight == NDArray[DType.float32]
-        ), "Expected Float64 or Float32 array sample weights"
+        comptime assert (
+            Self.SampleWeight == NDArray[DType.float64]
+            or Self.SampleWeight == NDArray[DType.float32]
+            or Self.SampleWeight == List[Float64]
+        ), "Expected Float64 or Float32 array weights or List[Float64] weights"
         comptime assert conforms_to(Self.E, ProbabilityPredictor) or conforms_to(
             Self.E, DecisionFunction
         ), "Expected a probability or decision response"
@@ -160,7 +163,12 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
     def _validate_fit(self, X: Self.Input, y: Self.Target) raises:
         _ = self._uses_probability()
         var rows: Int
-        comptime if Self._UsesList:
+        comptime if Self._UsesStringTarget:
+            ref values = rebind[StringTarget](y)
+            if type_of_target(values) != "binary":
+                raise Error("ValueError: only binary classification is supported")
+            rows = values.rows()
+        elif Self._UsesList:
             ref values = rebind[List[Self._ListLabel]](y)
             rows = len(values)
             if rows > 0:
@@ -228,7 +236,14 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
         return self._fitted_estimator().decision_function(X)
 
     def _binary_labels(self) raises -> Tuple[Self._Label, Self._Label]:
-        comptime if Self._UsesString:
+        comptime if Self._UsesStringTarget:
+            var labels = rebind_var[StringTarget](self.get_classes())
+            if labels.rank() == 1 and labels.rows() == 2:
+                return (
+                    rebind_var[Self._Label](labels.get(0)),
+                    rebind_var[Self._Label](labels.get(1)),
+                )
+        elif Self._UsesString:
             var labels = rebind_var[List[String]](self.get_classes())
             if len(labels) == 2:
                 return (
@@ -283,7 +298,10 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             ref negative = rebind[String](negative_label)
             for row in range(rows):
                 predicted.append(positive.copy() if is_positive(row) else negative.copy())
-            return rebind_var[Self.Prediction](predicted^)
+            comptime if Self._UsesStringTarget:
+                return rebind_var[Self.Prediction](StringTarget(predicted))
+            else:
+                return rebind_var[Self.Prediction](predicted^)
         elif Self._UsesList:
             var predicted = List[Int](capacity=rows)
             var positive = Int(rebind[Int64](positive_label))
@@ -342,21 +360,30 @@ struct FixedThresholdClassifier[E: ClassifierClasses & Deinitable](
             )
         var weights: Optional[NDArray[DType.float64]] = None
         if sample_weight:
-            ref weight = rebind[NDArray[DType.float32]](sample_weight.value())
-            if weight.ndim != 1:
-                raise Error("ValueError: sample_weight must be a vector")
-            # NuMojo astype loads linearly, so widen through the logical stride.
-            var widened = NDArray[DType.float64](weight.shape)
-            for row in range(weight.size):
-                widened[Item(row)] = Float64(weight[Item(row)])
-            weights = widened^
+            comptime if Self.SampleWeight == List[Float64]:
+                ref weight = rebind[List[Float64]](sample_weight.value())
+                weights = array[DType.float64](weight, [len(weight)])
+            else:
+                ref weight = rebind[NDArray[DType.float32]](sample_weight.value())
+                if weight.ndim != 1:
+                    raise Error("ValueError: sample_weight must be a vector")
+                # NuMojo astype loads linearly, so widen through the logical stride.
+                var widened = NDArray[DType.float64](weight.shape)
+                for row in range(weight.size):
+                    widened[Item(row)] = Float64(weight[Item(row)])
+                weights = widened^
         return self._accuracy(y, self.predict(X), weights)
 
     def _accuracy(
         self, y: Self.Target, var predicted: Self.Prediction,
         weights: Optional[NDArray[DType.float64]],
     ) raises -> Float64:
-        comptime if Self._UsesList:
+        comptime if Self._UsesStringTarget:
+            return accuracy_score(
+                rebind[StringTarget](y), rebind_var[StringTarget](predicted^),
+                sample_weight=weights,
+            )
+        elif Self._UsesList:
             return accuracy_score(
                 rebind[List[Self._ListLabel]](y),
                 rebind_var[List[Self._ListLabel]](predicted^), sample_weight=weights,

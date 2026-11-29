@@ -415,6 +415,39 @@ scikit-learn path resolves them again in `cross_val_predict` and rejects the
 already-resolved key. The pooled alias oracle disables that second routing
 step to check the resulting classifier and calibration weights.
 
+### Pipeline fit metadata
+
+Use `set_fit_request(sample_weight=...)` on the calibrator to request
+calibration weights from a parent Pipeline. Use the base classifier's own
+request to configure training weights.
+
+```mojo
+var scaler = StandardScaler()
+_ = scaler.set_fit_request(sample_weight=String("scale_weight"))
+var base = GaussianNB[StringDomain]()
+_ = base.set_fit_request(sample_weight=String("training_weight"))
+var calibration = CalibratedStringClassifierCV(base^, cv=2)
+_ = calibration.set_fit_request(sample_weight=String("calibration_weight"))
+var pipeline = make_pipeline(scaler^, calibration^)
+_ = pipeline.fit(X, y, metadata={
+    "scale_weight": scale_weights.copy(),
+    "training_weight": training_weights.copy(),
+    "calibration_weight": calibration_weights.copy(),
+})
+```
+
+Use `True` to request the standard key, `False` to decline it, or `None`
+to reset the request to unset. Pipeline validates the keys before fitting
+any step. The same key can supply several consumers. Each consumer reads
+its own requested key, so an aliased calibration request and a base request
+for the standard key can receive different vectors. The pinned sklearn
+router reports a conflict when those inputs contain different vectors.
+A calibrator that declines weights can still receive a base-only alias in
+Moxie. The pinned reference inserts `sample_weight=None` into its inner
+routing call and requires an unset calibration request for this case.
+Direct calibrator calls use `sample_weight` for calibration, including the
+direct typed dictionary shown above. `set_fit_request` controls parent calls.
+
 ## Score metadata
 
 Use `set_score_request(sample_weight=...)` when a parent such as
@@ -436,9 +469,9 @@ var accuracy = pipeline.score(X_test, y_test, metadata={
 ```
 
 `get_metadata_routing().score` returns an owned snapshot of the wrapper's
-score request. The typed provider's `fit` entry is unset.
+score request. Its `fit` entry describes the calibrator's own fit request.
 `CalibratedClassifierCV.get_estimator_fit_request()` exposes the base
-classifier's independent fit request. Cloning retains the score request
+classifier's independent fit request. Cloning retains both requests
 and drops fitted calibration state. Direct `score(X, y, sample_weight=...)`
 uses the supplied weights regardless of the request. Pipeline takes a typed
 metadata dictionary per call. It raises if that dictionary contains a key
@@ -453,10 +486,11 @@ weighted score using the standard key.
 
 Choose the schema from `moxie.calibration_serialization` that matches the
 calibrator's base estimator. Each schema accepts fitted and unfitted models.
-Calibration state version 3 preserves explicit score requests and optional
-fitted feature names. Earlier models load with an unset score request.
-With an unset request, the schemas write version 2 for fitted feature names
-and version 1 for models without them.
+Calibration state version 4 preserves an explicit fit request, an optional
+score request, and optional fitted feature names. Earlier models load with
+an unset fit request. With an unset fit request, the schemas write version 3
+for an explicit score request, version 2 for fitted feature names alone,
+and version 1 for the remaining models.
 
 | Base estimator | Schema |
 | --- | --- |
@@ -602,11 +636,11 @@ limits.
 
 ## Limits and validation
 
-Remaining gaps include sparse estimators, a common typed label-domain contract, arbitrary fit
-metadata, routing calibration fit weights through parent estimators,
-estimator tags, persistence for other base estimators and Matplotlib
-object interoperability. Temperature ensemble folds with missing training
-classes are rejected explicitly.
+Remaining gaps include sparse estimators, a common typed label-domain
+contract, arbitrary fit metadata, fit metadata in other parent estimators,
+estimator tags, persistence for other base estimators and Matplotlib object
+interoperability. Temperature ensemble folds with missing training classes
+are rejected explicitly.
 
 From the Moxie root run `pixi run build`, `pixi run test`, and `pixi run parity`.
 For calibration alone run `pixi run python tools/calibration_checks.py test`

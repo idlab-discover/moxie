@@ -67,7 +67,7 @@ def _read_optional_int(mut reader: BinaryReader[_]) raises -> Optional[Int]:
     return None
 
 
-def _write_score_request(mut writer: BinaryWriter, request: SampleWeightRequest):
+def _write_weight_request(mut writer: BinaryWriter, request: SampleWeightRequest):
     var value = request.value()
     if value.isa[Bool]():
         writer.boolean(False)
@@ -77,16 +77,16 @@ def _write_score_request(mut writer: BinaryWriter, request: SampleWeightRequest)
         writer.string(value[String])
 
 
-def _read_score_request(mut reader: BinaryReader[_]) raises -> SampleWeightRequest:
+def _read_weight_request(mut reader: BinaryReader[_]) raises -> SampleWeightRequest:
     var request = SampleWeightRequest()
     if reader.boolean():
         var alias_name = reader.string(reader.remaining())
         try:
             request.set(alias_name)
         except:
-            raise Error("ModelSchemaError: invalid calibration score-weight alias")
+            raise Error("ModelSchemaError: invalid calibration sample-weight alias")
         if not request.value().isa[String]():
-            raise Error("ModelSchemaError: invalid calibration score-weight alias")
+            raise Error("ModelSchemaError: invalid calibration sample-weight alias")
     else:
         request.set(reader.boolean())
     return request^
@@ -919,6 +919,7 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
     comptime StateVersion = 1
     comptime _NamedStateVersion = 2
     comptime _ScoreRequestStateVersion = 3
+    comptime _FitRequestStateVersion = 4
 
     @staticmethod
     def encode(model: Self.Model) raises -> ModelArchive:
@@ -945,9 +946,17 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             ref pair = model.calibrated_classifiers_[i]
             _check_pair[Self.Codec](pair, model.classes_, model.n_features_in_)
             _write_pair[Self.Codec](writer, archive, pair, "fold/" + String(i) + "/")
-        if not model._score_request.value().isa[NoneType]():
+        var has_score_request = not model._score_request.value().isa[NoneType]()
+        if not model._fit_request.value().isa[NoneType]():
+            archive.schema_version = Self._FitRequestStateVersion
+            _write_weight_request(writer, model._fit_request)
+            writer.boolean(has_score_request)
+            if has_score_request:
+                _write_weight_request(writer, model._score_request)
+            writer.boolean(Bool(model.feature_names_in_))
+        elif has_score_request:
             archive.schema_version = Self._ScoreRequestStateVersion
-            _write_score_request(writer, model._score_request)
+            _write_weight_request(writer, model._score_request)
             writer.boolean(Bool(model.feature_names_in_))
         elif model.feature_names_in_:
             archive.schema_version = Self._NamedStateVersion
@@ -974,7 +983,10 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
         var named = archive.schema_version == Self._NamedStateVersion
         var has_score_request = archive.schema_version == Self._ScoreRequestStateVersion
         var version = Self._NamedStateVersion if named else Self.StateVersion
-        if has_score_request:
+        var has_fit_request = archive.schema_version == Self._FitRequestStateVersion
+        if has_fit_request:
+            version = Self._FitRequestStateVersion
+        elif has_score_request:
             version = Self._ScoreRequestStateVersion
         archive.expect(Self.TypeId, version)
         archive.validate()
@@ -1006,8 +1018,12 @@ struct _CalibrationSchema[Codec: _AdapterCodec](ModelSchema):
             restore_fold(pair.estimator)
             _check_pair[Self.Codec](pair, classes, features)
             model.calibrated_classifiers_.append(pair^)
+        if has_fit_request:
+            model._fit_request = _read_weight_request(reader)
+            has_score_request = reader.boolean()
         if has_score_request:
-            model._score_request = _read_score_request(reader)
+            model._score_request = _read_weight_request(reader)
+        if has_fit_request or has_score_request:
             named = reader.boolean()
         if named:
             # Each name needs at least its length word.

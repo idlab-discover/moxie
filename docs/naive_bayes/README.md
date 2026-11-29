@@ -156,3 +156,17 @@ is preserved in [the sklearn notice](../../LICENSES/naive-bayes-scikit-learn.txt
 The preserved count-model benchmark uses pyperf after the focused build:
 `pixi run python tools/naive_bayes_benchmark.py`. Keep results in ignored
 `benchmarks/`; this integration makes no performance claim.
+
+To compare fit routing through Pipeline with separate or shared requests:
+
+```sh
+mojo build -O1 --fp-mode=contract=off -I builds/deps \
+  tests/naive_bayes/calibration/test_pipeline_fit_routing.mojo -o builds/nb-pipeline-fit-routing
+"${SKLEARN_PYTHON:-builds/naive-bayes-reference-env/bin/python}" \
+  tests/naive_bayes/calibration/pipeline_fit_parity.py builds/nb-pipeline-fit-routing
+```
+
+The comparison checks exact class order and predictions, with a `4e-8`
+absolute probability tolerance for sigmoid optimizer rounding. The native
+fixture also checks metadata rejection before fitting and calibration request
+persistence through fitted and unfitted archives.

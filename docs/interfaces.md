@@ -161,6 +161,15 @@ declaration in the child's `Classes` type and forwards it to the child's
 resolve classes and weights from separate typed dictionaries. A caller can
 also pass `classes` explicitly to a direct estimator call.
 
+A supervised meta-estimator that routes weights separately to itself and its
+children can implement `FitWeightRouter`. Its `get_fit_weight_requests()`
+returns owned snapshots for all consumers. A parent checks the combined
+request list and rejects unused keys and unset requests before fitting.
+`fit_with_routed_weights` borrows that validated dictionary. The child reads
+only its own requested keys and validates their values. Pipeline supports
+this contract for its terminal estimator, including through nested
+predictive pipelines.
+
 ## Transform copy requests
 
 `TransformCopyRequestProvider` extends `TransformerMixin` with an owned

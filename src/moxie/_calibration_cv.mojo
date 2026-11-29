@@ -30,6 +30,7 @@ from .compose._table import ColumnTable
 from .metadata_routing import (
     FitScoreMetadataRequest,
     FitScoreMetadataRequestProvider,
+    FitWeightRouter,
     SampleWeightRequest,
     SampleWeightUpdate,
 )
@@ -303,13 +304,14 @@ def _table_features[dtype: DType](X: ColumnTable[dtype]) raises -> Array:
 
 struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstimator](
     CalibratedClassifier, CalibrationDisplayEstimator,
-    FitScoreMetadataRequestProvider, Copyable, Movable,
+    FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
 ):
     comptime Input = Array
     comptime Target = Array
     comptime Prediction = Array
     comptime Probabilities = Array
     comptime SampleWeight = Array
+    comptime FitMetadataWeight = Array
     comptime Params = CalibratedClassifierParams[Self.E]
     var estimator: Self.E
     var method: String
@@ -320,6 +322,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
     var n_features_in_: Int
     var feature_names_in_: Optional[List[String]]
     var calibrated_classifiers_: List[_CalibratedClassifier[Self.E]]
+    var _fit_request: SampleWeightRequest
     var _score_request: SampleWeightRequest
 
     def __init__(
@@ -340,6 +343,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         self.n_features_in_ = 0
         self.feature_names_in_ = None
         self.calibrated_classifiers_ = List[_CalibratedClassifier[Self.E]]()
+        self._fit_request = SampleWeightRequest()
         self._score_request = SampleWeightRequest()
 
     def __init__(
@@ -409,6 +413,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
             n_jobs=self.n_jobs,
             ensemble=self.ensemble.copy(),
         )
+        cloned._fit_request = self._fit_request.copy()
         cloned._score_request = self._score_request.copy()
         return cloned^
 
@@ -443,6 +448,27 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         """Return the current base adapter's independent fit request."""
         return self.estimator.get_fit_request()
 
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        """Request calibration weights from a parent that routes fit metadata."""
+        self._fit_request.set(sample_weight)
+        return self
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        var requests: List[SampleWeightRequest] = [self._fit_request.copy()]
+        var base_request = self.get_estimator_fit_request()
+        if base_request:
+            requests.append(base_request.value().copy())
+        return requests^
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises:
+        var routed = self._resolve_fit_metadata(metadata, y.size, self._fit_request)
+        self._fit(X, y, routed[0], routed[1])
+
     def set_score_request[origin: MutOrigin](
         ref[origin] self,
         *,
@@ -454,7 +480,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
 
     def get_metadata_routing(self) -> FitScoreMetadataRequest:
         """Return the requests exposed to typed parents."""
-        return FitScoreMetadataRequest(SampleWeightRequest(), self._score_request.copy())
+        return FitScoreMetadataRequest(self._fit_request.copy(), self._score_request.copy())
 
     def fit[dtype: DType](
         mut self, X: ColumnTable[dtype], y: Self.Target,
@@ -485,37 +511,43 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
         metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
         """Route base-fit weights independently of the calibration weights."""
-        var routed = self._resolve_fit_metadata(metadata, y.size)
+        var routed = self._resolve_direct_fit_metadata(metadata, y.size)
         self._fit(X, y, routed[0], routed[1])
         return self
 
-    def _resolve_fit_metadata(
+    def _resolve_direct_fit_metadata(
         self, metadata: Dict[String, Self.SampleWeight], sample_count: Int,
     ) raises -> Tuple[Optional[Array], Optional[Array]]:
-        var request_snapshot = self.get_estimator_fit_request()
+        var base_request = self.get_estimator_fit_request()
         var estimator_key = String("sample_weight")
-        if request_snapshot:
-            estimator_key = request_snapshot.value().requested_name().or_else("sample_weight")
+        if base_request:
+            estimator_key = base_request.value().requested_name().or_else("sample_weight")
         for key in metadata:
             if key != "sample_weight" and key != estimator_key:
                 raise Error("TypeError: CalibratedClassifierCV.fit got unexpected metadata: " + key)
+        var request = SampleWeightRequest()
+        request.set(True)
+        return self._resolve_fit_metadata(metadata, sample_count, request)
 
+    def _resolve_fit_metadata(
+        self, metadata: Dict[String, Self.SampleWeight], sample_count: Int,
+        calibration_request: SampleWeightRequest,
+    ) raises -> Tuple[Optional[Array], Optional[Array]]:
+        var base_request = self.get_estimator_fit_request()
         var estimator_weight: Optional[Array] = None
-        if request_snapshot:
-            estimator_weight = request_snapshot.value().route(metadata)
+        if base_request:
+            estimator_weight = base_request.value().route(metadata)
         if estimator_weight:
             ref weight = estimator_weight.value()
             if weight.ndim != 1 or weight.size != sample_count:
                 raise Error("ValueError: inconsistent classifier sample weights")
             if not weight.is_c_contiguous():
                 estimator_weight = weight.contiguous()
-        var calibration_weight: Optional[Array] = None
-        if "sample_weight" in metadata:
-            ref weight = metadata["sample_weight"]
+        var calibration_weight = calibration_request.route(metadata)
+        if calibration_weight:
+            ref weight = calibration_weight.value()
             if weight.ndim == 1 and not weight.is_c_contiguous():
                 calibration_weight = weight.contiguous()
-            else:
-                calibration_weight = weight.copy()
         return (calibration_weight^, estimator_weight^)
 
     def _fit(
@@ -733,7 +765,7 @@ struct CalibratedClassifierCV[E: CalibrationEstimator = _DefaultCalibrationEstim
 
 struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     CalibratedClassifier, ClassifierClasses, WeightedSupervisedEstimator,
-    FitScoreMetadataRequestProvider, Copyable, Movable,
+    FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
 ):
     """Calibrate a dense classifier with rank-one StringTarget labels."""
 
@@ -742,6 +774,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     comptime Prediction = StringTarget
     comptime Probabilities = Array
     comptime SampleWeight = Array
+    comptime FitMetadataWeight = Array
     comptime _Adapter = ClassifierCalibrationAdapter[Self.E]
     comptime Params = CalibratedClassifierParams[Self._Adapter]
     var _model: CalibratedClassifierCV[Self._Adapter]
@@ -781,8 +814,25 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
             method=self._model.method.copy(), cv=self._model.cv.copy(),
             n_jobs=self._model.n_jobs, ensemble=self._model.ensemble.copy(),
         )
+        cloned._model._fit_request = self._model._fit_request.copy()
         cloned._model._score_request = self._model._score_request.copy()
         return cloned^
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        _ = self._model.set_fit_request(sample_weight=sample_weight)
+        return self
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        return self._model.get_fit_weight_requests()
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises:
+        var routed = self._model._resolve_fit_metadata(metadata, y.rows(), self._model._fit_request)
+        self._fit(X, y, routed[0], routed[1])
 
     def set_score_request[origin: MutOrigin](
         ref[origin] self,
@@ -832,7 +882,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         mut self, X: Self.Input, y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
-        var routed = self._model._resolve_fit_metadata(metadata, y.rows())
+        var routed = self._model._resolve_direct_fit_metadata(metadata, y.rows())
         self._fit(X, y, routed[0], routed[1])
         return self
 
@@ -925,7 +975,7 @@ struct CalibratedNumericClassifierCV[
     TargetStorage: Copyable & Deinitable = downcast[E.Target, Copyable & Deinitable],
 ](
     CalibratedClassifier, NumericClassifierClasses, WeightedSupervisedEstimator,
-    FitScoreMetadataRequestProvider, Copyable, Movable,
+    FitScoreMetadataRequestProvider, FitWeightRouter, Copyable, Movable,
 ):
     """Calibrate a classifier with native numeric list or rank-one array labels.
 
@@ -941,6 +991,7 @@ struct CalibratedNumericClassifierCV[
     comptime Prediction = Self.Target
     comptime Probabilities = Array
     comptime SampleWeight = Array
+    comptime FitMetadataWeight = Array
     comptime Params = CalibratedClassifierParams[Self._Adapter]
     var _model: CalibratedClassifierCV[Self._Adapter]
     var classes_: Self.Target
@@ -985,8 +1036,25 @@ struct CalibratedNumericClassifierCV[
             method=self._model.method.copy(), cv=self._model.cv.copy(),
             n_jobs=self._model.n_jobs, ensemble=self._model.ensemble.copy(),
         )
+        cloned._model._fit_request = self._model._fit_request.copy()
         cloned._model._score_request = self._model._score_request.copy()
         return cloned^
+
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        _ = self._model.set_fit_request(sample_weight=sample_weight)
+        return self
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest]:
+        return self._model.get_fit_weight_requests()
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target,
+        metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises:
+        var routed = self._model._resolve_fit_metadata(metadata, Self._sample_count(y), self._model._fit_request)
+        self._fit(X, y, routed[0], routed[1])
 
     def set_score_request[origin: MutOrigin](
         ref[origin] self,
@@ -1036,14 +1104,16 @@ struct CalibratedNumericClassifierCV[
         mut self, X: Self.Input, y: Self.Target, *,
         metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
-        var sample_count: Int
-        comptime if Self._Adapter._domain.supported:
-            sample_count = len(rebind[List[Self._Adapter._domain.Label]](y))
-        else:
-            sample_count = rebind[Self._LabelArray](y).size
-        var routed = self._model._resolve_fit_metadata(metadata, sample_count)
+        var routed = self._model._resolve_direct_fit_metadata(metadata, Self._sample_count(y))
         self._fit(X, y, routed[0], routed[1])
         return self
+
+    @staticmethod
+    def _sample_count(y: Self.Target) -> Int:
+        comptime if Self._Adapter._domain.supported:
+            return len(rebind[List[Self._Adapter._domain.Label]](y))
+        else:
+            return rebind[Self._LabelArray](y).size
 
     def fit(
         mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,

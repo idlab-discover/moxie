@@ -4,7 +4,7 @@ from numojo import NDArray, NDArrayStrides, Shape, zeros
 
 from moxie._random import RandomState
 from moxie.neural_network._mlp_engine import allocate, forward, initialize, pack
-from moxie.neural_network._mlp_lbfgs import LBFGSOptions, fit_lbfgs
+from moxie.neural_network._mlp_lbfgs import LBFGSOptions, _MLPObjective, fit_lbfgs
 from moxie.neural_network._plumbing import LayerLayout
 
 
@@ -104,9 +104,33 @@ def check_errors[dtype: DType]() raises:
         _ = fit_lbfgs(X, y, params, "identity", "identity", "squared_error")
 
 
+def check_float32_hidden_bias_gradient() raises:
+    var params = allocate[DType.float32](LayerLayout([1, 2, 2]))
+    params.coefs[1].unsafe_set(0, 1)
+    params.coefs[1].unsafe_set(3, 1)
+    var X = zeros[DType.float32](Shape(4, 1))
+    var y = zeros[DType.float32](Shape(4, 2))
+    # Pinned backprop reduces [2**24, 1, -2**24, 1] to 1 in Float32.
+    y.unsafe_set(0, -16777216)
+    y.unsafe_set(2, -1)
+    y.unsafe_set(4, 16777216)
+    y.unsafe_set(6, -1)
+    var vector = pack(params)
+    var gradient = zeros[DType.float64](vector.shape)
+    var first_hidden_bias = params.coefs[0].size + params.coefs[1].size
+    var objective = _MLPObjective[DType.float32, origin_of(X), origin_of(y), ImmStaticOrigin](
+        X=Pointer(to=X), y=Pointer(to=y), weights=None, params=params^,
+        hidden_activation="identity", output_activation="identity",
+        loss="squared_error", alpha=0, training_weight_sum=None,
+    )
+    _ = objective.evaluate(vector, gradient)
+    assert_equal(gradient.unsafe_get(first_hidden_bias), 0.25)
+
+
 def main() raises:
     check_errors[DType.float32]()
     check_errors[DType.float64]()
+    check_float32_hidden_bias_gradient()
     var weighting: List[Bool] = [False, True]
     for kind in range(5):
         for weighted in weighting:

@@ -146,6 +146,8 @@ tags, pickling and Python bindings are unsupported.
 [StandardScaler](api/scalers.md#sample-weight-requests)
 exposes typed fit and incremental sample-weight requests and [copy requests
 for both transform directions](api/scalers.md#transform-copy-requests).
+[SplineTransformer](api/polynomial.md#fit-metadata-routing) exposes a typed fit
+sample-weight request for Pipeline and ColumnTransformer.
 [Normalizer, Binarizer and KernelCenterer](api/simple.md#transform-copy-requests)
 expose typed copy requests for forward transforms. Python callables
 become typed Mojo callables where an estimator needs them. The reference's

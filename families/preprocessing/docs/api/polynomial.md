@@ -68,6 +68,25 @@ scalar, and is validated like sklearn's `_check_sample_weight`.
 Learned attributes: `bsplines_` (`List[BSpline]`), `n_features_in_`,
 `feature_names_in_` and `n_features_out_`.
 
+## Fit metadata routing
+
+Call `set_fit_request(sample_weight=True)` to receive weights under the
+`sample_weight` key, or pass a string to request an alias. Pipeline and
+ColumnTransformer forward weights from a typed `metadata` dictionary to the
+spline fit. Routed weights are rank-one `NDArray[dtype]` values in training row
+order. A direct `fit` also accepts a scalar weight. Requests start unset and
+survive refits and unfitted cloning. `get_metadata_routing()` returns an owned
+request snapshot, and `set_fit_request()` retains the current request.
+
+```mojo
+from moxie.pipeline import make_pipeline
+
+var spline = SplineTransformer(n_knots=4, knots="quantile")
+_ = spline.set_fit_request(sample_weight="knot_weight")
+var pipe = make_pipeline(spline^, PolynomialFeatures())
+var expanded = pipe.fit_transform(X, metadata={"knot_weight": weights.copy()})
+```
+
 ## Labeled output
 
 Use `fit_transform_table(X)` or `transform_table(X)` to return an owned

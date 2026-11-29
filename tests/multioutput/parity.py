@@ -86,12 +86,24 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
                 StandardScaler().set_fit_request(sample_weight='outer'),
                 module.MultiOutputRegressor(component),
             ).fit(X, y, outer=8 - i, **metadata)
+            chain = module.RegressorChain(component, cv=2, order=[1, 0]).fit(X, y, **metadata)
+            teacher = module.RegressorChain(component, order=[1, 0]).fit(X, y, **metadata)
+            chain_parent = make_pipeline(
+                StandardScaler().set_fit_request(sample_weight='outer'),
+                module.RegressorChain(component, cv=2, order=[1, 0]),
+            ).fit(X, y, outer=8 - i, **metadata)
         result = {
             'DIRECT': model.predict(X).ravel().tolist(),
             'SCALE': model.estimators_[0][0].scale_.tolist(),
             'CENTER': model.estimators_[1][1].mean_.tolist(),
             'PARENT': parent.predict(X).ravel().tolist(),
             'OUTER': parent[0].mean_.tolist(),
+            'CHAIN_CV': chain.predict(X).ravel().tolist(),
+            'CHAIN_SCALE': chain.estimators_[0][0].scale_.tolist(),
+            'CHAIN_CV_CENTER': chain.estimators_[1][1].mean_.tolist(),
+            'CHAIN_TEACHER': teacher.predict(X).ravel().tolist(),
+            'CHAIN_PARENT': chain_parent.predict(X).ravel().tolist(),
+            'CHAIN_OUTER': chain_parent[0].mean_.tolist(),
         }
         i = np.arange(12)
         X = np.column_stack([i % 4 + i % 2, (i * 7) % 13]).astype(float)

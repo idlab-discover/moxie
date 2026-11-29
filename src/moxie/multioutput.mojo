@@ -1576,12 +1576,14 @@ struct RegressorChain[
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
+    FitWeightRouter where conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E],
 ):
     comptime Input = NDArray[Self.dtype]
     comptime _AugmentedInput = NDArray[Self.feature_dtype]
     comptime Target = NDArray[Self.label]
     comptime Prediction = Self.Target
     comptime SampleWeight = NDArray[DType.float64]
+    comptime FitMetadataWeight = Self.SampleWeight
     comptime Params = ChainParams[Self.E.Params, Self.Splitter]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -1646,6 +1648,18 @@ struct RegressorChain[
     ):
         """Expose the configured component's fit-weight request to a parent."""
         return _fit_weight_request(self.estimator)
+
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(
+        Self.E, FitWeightRouter
+    ) and _RoutesNestedFitWeights[Self.E]:
+        """Expose the configured component's fit requests before or after fit."""
+        return self.estimator.get_fit_weight_requests()
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+        """Forward a parent's validated fit metadata to each full-data link."""
+        self._fit_native_cv(X, y, None, self.cv.copy(), metadata=metadata)
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(self.estimator.get_params(deep), self.order.copy(), self.random_state, self.random_order, self.verbose, self.chain_method, self.cv.copy())
@@ -1720,8 +1734,13 @@ struct RegressorChain[
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
-        var weights = _route_fit_weights(self.estimator, metadata)
-        self._fit_native_cv(X, y, weights^, self.cv.copy())
+        comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+            if len(metadata):
+                _validate_nested_fit_weights(self.get_fit_weight_requests(), metadata)
+            self.fit_with_routed_weights(X, y, metadata)
+        else:
+            var weights = _route_fit_weights(self.estimator, metadata)
+            self._fit_native_cv(X, y, weights^, self.cv.copy())
         return self
 
     def fit[
@@ -1757,17 +1776,21 @@ struct RegressorChain[
 
     def _fit_native_cv[C: Copyable & Deinitable, rng_origin: MutOrigin = MutUntrackedOrigin](
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight], var cv: C,
-        *, stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
+        *, metadata: Dict[String, Self.FitMetadataWeight] = {},
+        stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
     ) raises:
         var use_cv = True
         comptime if C == ChainCV:
             use_cv = not rebind[ChainCV](cv).isa[type_of(None)]()
         var provider = _SplitterResponses[Self.E, Self.feature_dtype, Self.label, C](cv^)
-        self._fit[type_of(provider), rng_origin](X, y, sample_weight, provider, use_cv=use_cv, stream=stream)
+        self._fit[type_of(provider), rng_origin](
+            X, y, sample_weight, provider, use_cv=use_cv, metadata=metadata, stream=stream,
+        )
 
     def _fit[CV: ChainResponses, rng_origin: MutOrigin = MutUntrackedOrigin](
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight], cv: CV,
         *, use_cv: Bool = True,
+        metadata: Dict[String, Self.FitMetadataWeight] = {},
         stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
     ) raises:
         comptime assert CV.Estimator == Self.E, "CV provider estimator type mismatch"
@@ -1793,7 +1816,13 @@ struct RegressorChain[
             var target = target_column(y, order[j])
             var input = augment_features(X, responses, j)
             var started = perf_counter_ns()
-            if sample_weight:
+            if _RoutesNestedFitWeights[Self.E] and len(metadata):
+                comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+                    models[j].fit_with_routed_weights(
+                        rebind[Self.E.Input](input), rebind[Self.E.Target](target),
+                        rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
+                    )
+            elif sample_weight:
                 comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
                     comptime if Self.E.SampleWeight == NDArray[DType.float32]:
                         var narrow = sample_weight.value().astype[DType.float32]()

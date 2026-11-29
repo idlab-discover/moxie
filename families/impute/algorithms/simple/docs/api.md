@@ -24,6 +24,18 @@ observed values, including zero-length vectors. Callback results control
 statistics and feature removal exactly as numeric statistics do. A callback
 error aborts fit without publishing partially learned state.
 
+The Float64 specialization also accepts contiguous and strided Boolean
+NDArrays for `fit`, `fit_named`, `fit_transform`, `transform`, and the labeled
+and runtime-selected output methods. Mean, median, and callable strategies
+promote `False` to zero and `True` to one before applying the missing-value
+mask. Use a Float64 marker of zero or one to select either Boolean value as
+missing. With the default NaN marker both values are observed. Constant and
+most-frequent strategies reject raw Boolean arrays, as in the pinned reference.
+The transformed values use owned Float64 storage, including with `copy=False`.
+Generic pipelines take the estimator's Float64 `Input` type. The pinned parity
+runner checks both marker values, dropped features, input ownership, and the
+names and values returned through each output method.
+
 `MissingIndicator[dtype](features="missing-only", sparse="auto",
 error_on_new=True)` returns an owned Boolean NDArray. `features="all"` includes
 all original features. Numeric signed/unsigned integer indicator inputs use exact
@@ -31,8 +43,9 @@ sentinel comparison. Both sparse="auto" and sparse=False return dense Boolean
 arrays. Selecting sparse=True raises because sparse output is deferred; strings
 other than "auto" also raise at fit. The typed parameter record stores sparse as
 `Variant[Bool, String]`, preserving the selected value through parameter updates
-and cloning. Float16, Boolean data inputs and
-complex numbers are not advertised.
+and cloning. Standalone MissingIndicator accepts floating and integer NDArrays
+in the supported dtypes. Its categorical and numeric table inputs are described
+below.
 
 Learned attributes are `statistics_` (Float64 vector), `indicator_` (optional
 MissingIndicator), `features_` (indicator's List[Int]), `n_features_in_`, and

@@ -392,6 +392,12 @@ dictionaries are checked before training starts. The flags apply to prefix
 transforms, including within a nested `ColumnTransformer`, while weight
 requests can apply to both prefixes and the final estimator. If either
 dictionary is empty, the single-dictionary overload handles the other one.
+The dense training projection accepts the same pair of typed dictionaries in
+`fit_transform(X, y, metadata=weight_requests, copy_metadata=copy_flags)`.
+It routes copy flags through the training transforms, including a final step
+that fits and then transforms. The supervised target is required. For an
+NDArray target, pass an `Optional` containing the array, as with the other
+`fit_transform` overloads.
 
 For example, a pipeline with a fitted frozen PLS prefix whose transform
 request is aliased as `"projection_copy"` can use

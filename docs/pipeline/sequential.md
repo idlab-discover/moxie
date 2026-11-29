@@ -328,11 +328,25 @@ indices exactly. Direct and nested pipelines return a one-dimensional array
 in the classifier's declared label dtype. For multilabel targets, the result
 includes every indicator column, even one with no positive examples.
 
-With GaussianNB, `pipe.classes_()` preserves the chosen label domain,
-including numeric arrays, `StringTarget` and the default `List[Int]`.
-The [heterogeneous parity check](../../tests/pipeline/heterogeneous_compositions_parity.py)
+All five Naive Bayes classifiers preserve the chosen label domain through
+`pipe.classes_()`, including numeric arrays, `StringTarget` and the default
+`List[Int]`.
+The [GaussianNB parity check](../../tests/pipeline/heterogeneous_compositions_parity.py)
 compares numeric classes and their probability columns in a two-step pipeline,
 and checks string class order before and after refitting a nested pipeline.
+The [discrete Naive Bayes check](../../tests/pipeline/naive_bayes_classes_parity.py)
+checks exact string label order and independent clones and refits for BernoulliNB,
+CategoricalNB, ComplementNB and MultinomialNB in nested pipelines. It compares
+probability columns with an absolute tolerance of `1e-12` for floating-point
+rounding. From the repository root, build the fixture against the assembled
+dependencies and run the comparison with Python from the pinned sklearn environment.
+
+```sh
+mkdir -p builds/tests/pipeline
+mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/compose/support \
+  tests/pipeline/test_naive_bayes_classes.mojo -o builds/tests/pipeline/test_naive_bayes_classes
+python tests/pipeline/naive_bayes_classes_parity.py
+```
 
 ## Decision values
 

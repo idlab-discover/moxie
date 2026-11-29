@@ -20,6 +20,10 @@ validation occurs during fitting. Each model has a corresponding typed
 
 All models also expose `classes_`, `class_count_`, and `n_features_in_`.
 Classes are sorted ascending, and probability columns follow that order.
+For direct or generic access, `get_classes()` returns an owned copy in the
+estimator's target representation and raises `NotFittedError` before fitting.
+A pipeline ending in any of these classifiers exposes the same labels through
+`pipe.classes_()`.
 Statistics and probabilities use Float64. Before fitting, learned containers are
 empty and `n_features_in_` is zero; the fitted-state query returns false.
 

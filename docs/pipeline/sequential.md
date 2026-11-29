@@ -1117,9 +1117,19 @@ requests of either kind. An empty dictionary uses the overload for the other
 dictionary.
 
 Prediction on unseen rows requires `Predictor`, independently of
-`FitPredictor`. The pipeline also
-preserves the final estimator's `ClusterIdentity`, including a frozen final
-step. Use `moxie.base.is_clusterer(pipe)` to query it before or after fit.
+`FitPredictor`. Use `predict(X_query, metadata={"scale_copy": False})`
+when a prefix requests the alias `"scale_copy"` for its transform's `copy`
+flag. The typed `Dict[String, Bool]` also accepts a terminal prediction copy
+request if the final step implements `PredictCopyRequestProvider`. Supply all
+keys to the outermost pipeline, including requests inside nested steps.
+An empty dictionary uses ordinary prediction. Unknown keys and unset
+requests raise before any transforms run. Mojo borrows the caller's query
+immutably, so a first transform that needs mutable input receives a private
+dense copy. Later steps can reuse pipeline-owned intermediates.
+
+The pipeline preserves the final estimator's `ClusterIdentity`, including a
+frozen final step. Use `moxie.base.is_clusterer(pipe)` to query it before or
+after fit.
 The pipeline forwards transformation, per-sample scoring, and decision values
 when the final estimator declares those capabilities. `score` follows `UnsupervisedScorer` and
 uses the final estimator's aggregation. KMeans, MiniBatchKMeans and
@@ -1185,6 +1195,12 @@ mojo build -O1 --fp-mode=contract=off -I builds/deps -I tests/pipeline -I tests/
     tests/pipeline/test_pipeline_cluster_score.mojo -o builds/pipeline_cluster_score
 python tests/pipeline/cluster_score_parity.py builds/pipeline_cluster_score
 ```
+
+The [prediction contract](../../tests/pipeline/test_pipeline_optional_predict.mojo)
+checks copy dispatch, strided query preservation, clone behavior and invalid
+metadata. The [prediction comparison](../../tests/pipeline/optional_predict_parity.py)
+checks direct and nested KMeans labels against the pinned reference in both
+dtypes.
 
 `predict_proba` and `predict_log_proba` require the final step's
 `ProbabilityPredictor` and `LogProbabilityPredictor` traits, respectively.

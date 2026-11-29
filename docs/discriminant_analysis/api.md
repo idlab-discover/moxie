@@ -138,6 +138,9 @@ The same methods work on a [supervised Pipeline](../pipeline/sequential.md#super
 with LDA as its final estimator. The final LDA supplies the table schema.
 When StandardScaler is the prefix, both `transform` and `transform_table`
 can route its requested copy option through a typed Boolean metadata dictionary.
+For dense `transform` through nested supervised pipelines, set the request on
+each scaler and pass its key to the outermost call. Distinct aliases allow a
+different value for each scaler.
 
 ## Score sample-weight requests
 

@@ -173,12 +173,39 @@ trait _ScoreCopyRoutingPipeline(SupervisedScorer):
         ...
 
 
+trait _ProjectionCopyRoutingPipeline(TransformerMixin):
+    def _resolve_projection_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        ...
+
+    def _project_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Transformed:
+        ...
+
+
+def _validate_copy_metadata(method: String, supplied: Int, accepted: Int, unset: Bool) raises:
+    if supplied != accepted:
+        raise Error(t"TypeError: Pipeline.{method} got unexpected metadata keys")
+    if unset:
+        raise Error("UnsetMetadataPassedError: copy was not requested")
+
+
 struct Pipeline[
     P: TransformerMixin & Deinitable,
     E: SupervisedEstimator & Predictor & Deinitable,
 ](SupervisedEstimator, PredictivePipeline, SliceablePipeline, UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
   Copyable where conforms_to(P, Copyable) and conforms_to(E, Copyable),
+  TransformerMixin where conforms_to(E, TransformerMixin),
   TransformingPipeline where conforms_to(E, TransformerMixin),
+  _ProjectionCopyRoutingPipeline where conforms_to(E, TransformerMixin) and (
+      conforms_to(E, _ProjectionCopyRoutingPipeline) or (
+          conforms_to(P, TransformCopyRequestProvider) and
+          not conforms_to(E, TransformCopyRequestProvider)
+      )
+  ),
   FitTransformer where conforms_to(E, FitTransformer) or conforms_to(E, TransformerMixin),
   LabeledTransformer where conforms_to(E, LabeledTransformer),
   SupervisedScorer where conforms_to(E, SupervisedScorer),
@@ -475,19 +502,42 @@ struct Pipeline[
 
     def transform(
         self, X: Self.Input, *, metadata: Dict[String, Bool],
-    ) raises -> Self.Transformed where conforms_to(
-        Self.P, TransformCopyRequestProvider
-    ) and conforms_to(Self.E, TransformerMixin) and not conforms_to(
-        Self.E, TransformCopyRequestProvider
-    ):
-        """Route the prefix's transform copy argument before the final projection."""
+    ) raises -> Self.Transformed where conforms_to(Self, _ProjectionCopyRoutingPipeline):
+        """Route transform copy arguments through the supervised projection chain."""
         if len(metadata) == 0:
             return self.transform(X)
+        check_is_fitted(self)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_projection_copy(metadata, accepted, requests)
+        _validate_copy_metadata("transform", len(metadata), len(accepted), unset)
+        return self._project_with_copy(X, requests, 0)
+
+    def _resolve_projection_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool where conforms_to(Self, _ProjectionCopyRoutingPipeline):
+        var unset = self._resolve_prefix_copy(metadata, accepted, requests)
+        comptime if conforms_to(Self.E, _ProjectionCopyRoutingPipeline):
+            var nested_unset = self.estimator._resolve_projection_copy(metadata, accepted, requests)
+            return unset or nested_unset
+        return unset
+
+    def _project_with_copy(
+        self, X: Self.Input, requests: List[Optional[Bool]], step: Int,
+    ) raises -> Self.Transformed where conforms_to(Self, _ProjectionCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed = self._transform_prefix_with_copy(X, metadata, "transform")
-            return rebind_var[Self.Transformed](
-                self.estimator.transform(rebind[Self.E.Input](transformed))
-            )
+            var transformed = self._apply_prefix_copy(X, requests[step])
+            comptime if conforms_to(Self.E, _ProjectionCopyRoutingPipeline):
+                return rebind_var[Self.Transformed](
+                    self.estimator._project_with_copy(
+                        rebind[Self.E.Input](transformed), requests, step + 1,
+                    )
+                )
+            else:
+                return rebind_var[Self.Transformed](
+                    self.estimator.transform(rebind[Self.E.Input](transformed))
+                )
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
 
@@ -644,16 +694,23 @@ struct Pipeline[
         var accepted = Set[String]()
         var requests = List[Optional[Bool]]()
         var unset = self._resolve_score_copy(copy_metadata, accepted, requests)
-        if len(accepted) != len(copy_metadata):
-            raise Error("TypeError: Pipeline.score got unexpected metadata keys")
-        if unset:
-            raise Error("UnsetMetadataPassedError: copy was not requested")
+        _validate_copy_metadata("score", len(copy_metadata), len(accepted), unset)
         return self._score_with_copy(X, y, sample_weight, requests, 0)
 
     def _resolve_score_copy(
         self, metadata: Dict[String, Bool], mut accepted: Set[String],
         mut requests: List[Optional[Bool]],
     ) raises -> Bool where conforms_to(Self, _ScoreCopyRoutingPipeline):
+        var unset = self._resolve_prefix_copy(metadata, accepted, requests)
+        comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
+            var nested_unset = self.estimator._resolve_score_copy(metadata, accepted, requests)
+            return unset or nested_unset
+        return unset
+
+    def _resolve_prefix_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
         var copy = Optional[Bool](None)
         var unset = False
         comptime if conforms_to(Self.P, TransformCopyRequestProvider):
@@ -667,25 +724,22 @@ struct Pipeline[
                 if copy:
                     accepted.add(request.requested_name().value())
         requests.append(copy)
-        comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
-            var nested_unset = self.estimator._resolve_score_copy(metadata, accepted, requests)
-            unset = unset or nested_unset
         return unset
+
+    def _apply_prefix_copy(
+        self, X: Self.Input, copy: Optional[Bool],
+    ) raises -> Self.P.Transformed:
+        comptime if conforms_to(Self.P, TransformCopyRequestProvider):
+            if copy:
+                return self.transformer.transform(X, copy=copy)
+        return self.transformer.transform(X)
 
     def _score_with_copy(
         self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight],
         requests: List[Optional[Bool]], step: Int,
     ) raises -> Float64 where conforms_to(Self, _ScoreCopyRoutingPipeline):
         comptime if conforms_to(Self.P.Transformed, Deinitable):
-            var transformed: Self.P.Transformed
-            comptime if conforms_to(Self.P, TransformCopyRequestProvider):
-                var copy = requests[step]
-                transformed = (
-                    self.transformer.transform(X, copy=copy) if copy
-                    else self.transformer.transform(X)
-                )
-            else:
-                transformed = self.transformer.transform(X)
+            var transformed = self._apply_prefix_copy(X, requests[step])
             comptime if conforms_to(Self.E, _ScoreCopyRoutingPipeline):
                 return self.estimator._score_with_copy(
                     rebind[Self.E.Input](transformed), y,

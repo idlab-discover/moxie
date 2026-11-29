@@ -357,6 +357,36 @@ def routed_projection[dtype: DType](emit: Bool) raises:
                 validation.values().unsafe_get(2 * row), validation.values().unsafe_get(2 * row + 1))
 
 
+def nested_copy_projection[dtype: DType](emit: Bool) raises:
+    var x = blobs[dtype](45, 4)
+    var query = blobs[dtype](7, 4, offset=45)
+    var before = query.copy()
+    var pipe = make_pipeline(
+        StandardScaler[dtype](), StandardScaler[dtype](),
+        LinearDiscriminantAnalysis[dtype](n_components=2),
+    )
+    _ = pipe.fit(x, labels(45))
+    _ = pipe.transformer.set_transform_request(copy=String("outer_copy"))
+    _ = pipe.estimator.transformer.set_transform_request(copy=String("inner_copy"))
+    var projected = pipe.transform(query, metadata={"outer_copy": True, "inner_copy": False})
+    assert_equal(projected.shape[0], 7)
+    assert_equal(projected.shape[1], 2)
+    same(projected, pipe.transform(query))
+    same(query, before)
+    if emit:
+        var train = pipe.transform(x)
+        var names = pipe.get_feature_names_out()
+        for name in names:
+            print("nested_copy_projection_column", String(dtype), "train", name)
+            print("nested_copy_projection_column", String(dtype), "query", name)
+        for row in range(train.shape[0]):
+            print("nested_copy_projection", String(dtype), "train",
+                train.unsafe_get(2 * row), train.unsafe_get(2 * row + 1))
+        for row in range(projected.shape[0]):
+            print("nested_copy_projection", String(dtype), "query",
+                projected.unsafe_get(2 * row), projected.unsafe_get(2 * row + 1))
+
+
 def routed_fit_weights[
     dtype: DType, Model: SupervisedEstimator & ProbabilityPredictor & Deinitable,
 ](var model: Model, kind: String, emit: Bool) raises where not conforms_to(
@@ -675,6 +705,8 @@ def main() raises:
     scaled_lda_projection[DType.float32](emit)
     routed_projection[DType.float64](emit)
     routed_projection[DType.float32](emit)
+    nested_copy_projection[DType.float64](emit)
+    nested_copy_projection[DType.float32](emit)
     lda_then_qda[DType.float64]()
     lda_then_qda[DType.float32]()
     routed_fit_weights[DType.float64](LinearDiscriminantAnalysis[](), "lda", emit)

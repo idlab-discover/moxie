@@ -294,10 +294,39 @@ def check_nested_score_copy() raises:
     assert_equal(inner_only.score(5, 7, copy_metadata={"copy": False}), 223.0)
 
 
+def check_nested_projection_copy() raises:
+    var pipe = Pipeline(Unsupervised(), Pipeline(Unsupervised(), Shift()))
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform(5, metadata={"copy": False})
+    _ = pipe.fit(5, 7)
+    pipe.transformer.copy_request.set(True)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform(5, metadata={"copy": False})
+    with assert_raises(contains="TypeError: Pipeline.transform"):
+        _ = pipe.transform(5, metadata={"copy": False, "unknown": True})
+    pipe.estimator.transformer.copy_request.set(False)
+    assert_equal(pipe.transform(5, metadata={"copy": False}), 422)
+
+    pipe.transformer.copy_request.set(String("outer_copy"))
+    pipe.estimator.transformer.copy_request.set(String("inner_copy"))
+    assert_equal(pipe.transform(5, metadata={"outer_copy": False}), 422)
+    assert_equal(pipe.transform(5, metadata={"inner_copy": False}), 222)
+    assert_equal(pipe.transform(5, metadata={"outer_copy": False, "inner_copy": True}), 522)
+    assert_equal(pipe.transform(5, metadata=Dict[String, Bool]()), pipe.transform(5))
+    pipe.estimator.transformer.copy_request.set(String("outer_copy"))
+    assert_equal(pipe.transform(5, metadata={"outer_copy": False}), 622)
+
+    var inner_only = Pipeline(Shift(), Pipeline(Unsupervised(), Shift()))
+    _ = inner_only.fit(5, 7)
+    inner_only.estimator.transformer.copy_request.set(True)
+    assert_equal(inner_only.transform(5, metadata={"copy": False}), 216)
+
+
 def main() raises:
     check_final_transformers()
     check_training_only_final()
     check_nested_score_copy()
+    check_nested_projection_copy()
     var routed = Pipeline(Unsupervised(), Shift())
     with assert_raises(contains="NotFittedError"):
         _ = routed.score(5, 7, copy_metadata={"copy": False})

@@ -218,11 +218,14 @@
             "mutual_info_regression": "moxie.feature_selection._mutual_info",
             "r_regression": "moxie.feature_selection._univariate_selection",
             "RidgeClassifierImportance": "moxie.feature_selection._ridge_classifier_importance",
+            "LogisticRegressionCVImportance": "moxie.feature_selection._logistic_cv_importance",
             "LogisticRegressionImportance": "moxie.feature_selection._logistic_importance"
           },
           "moxie.linear_model": {
             "LinearRegression": "moxie.linear_model._least_squares",
             "LinearRegressionParams": "moxie.linear_model._least_squares",
+            "LinearCV": "moxie.linear_model._linear_cv",
+            "LogisticRegressionCV": "moxie.linear_model._logistic_cv",
             "LogisticRegression": "moxie.linear_model._logistic",
             "LogisticRegressionParams": "moxie.linear_model._logistic",
             "RidgeClassifier": "moxie.linear_model._ridge",
@@ -364,6 +367,9 @@
         "moxie.feature_selection._ridge_classifier_importance": {
           "file": "src/moxie/feature_selection/_ridge_classifier_importance.mojo"
         },
+        "moxie.feature_selection._logistic_cv_importance": {
+          "file": "src/moxie/feature_selection/_logistic_cv_importance.mojo"
+        },
         "moxie.feature_selection._logistic_importance": {
           "file": "src/moxie/feature_selection/_logistic_importance.mojo"
         },
@@ -372,6 +378,12 @@
         },
         "moxie.linear_model._linear_loss": {
           "file": "src/moxie/linear_model/_linear_loss.mojo"
+        },
+        "moxie.linear_model._linear_cv": {
+          "file": "src/moxie/linear_model/_linear_cv.mojo"
+        },
+        "moxie.linear_model._logistic_cv": {
+          "file": "src/moxie/linear_model/_logistic_cv.mojo"
         },
         "moxie.linear_model._logistic": {
           "file": "src/moxie/linear_model/_logistic.mojo"

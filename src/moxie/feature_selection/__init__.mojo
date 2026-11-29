@@ -27,4 +27,5 @@ from ._linear_svc_importance import LinearSVCImportance
 from ._multitask_importance import MultiTaskElasticNetImportance, MultiTaskLassoImportance
 from ._svc_importance import SVCImportance
 from ._logistic_importance import LogisticRegressionImportance
+from ._logistic_cv_importance import LogisticRegressionCVImportance
 from ._ridge_classifier_importance import RidgeClassifierImportance

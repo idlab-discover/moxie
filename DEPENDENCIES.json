@@ -488,6 +488,9 @@
         "moxie.feature_selection._ridge_classifier_importance": {
           "file": "src/moxie/feature_selection/_ridge_classifier_importance.mojo"
         },
+        "moxie.feature_selection._logistic_cv_importance": {
+          "file": "src/moxie/feature_selection/_logistic_cv_importance.mojo"
+        },
         "moxie.feature_selection._logistic_importance": {
           "file": "src/moxie/feature_selection/_logistic_importance.mojo"
         },
@@ -968,6 +971,7 @@
             "MultiTaskLassoImportance": "moxie.feature_selection._multitask_importance",
             "SVCImportance": "moxie.feature_selection._svc_importance",
             "RidgeClassifierImportance": "moxie.feature_selection._ridge_classifier_importance",
+            "LogisticRegressionCVImportance": "moxie.feature_selection._logistic_cv_importance",
             "LogisticRegressionImportance": "moxie.feature_selection._logistic_importance",
             "DenseFeatureImportance": "moxie.feature_selection._model_importance",
             "DenseSupervisedCV": "moxie.feature_selection._sequential_adapter",

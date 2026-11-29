@@ -375,14 +375,58 @@ def invalid_stick_breaking_concentrations() raises:
     assert_equal(dumps(Schema.encode(load_model[Schema](path))), dumps(original))
 
 
+def posterior_weight_priors() raises:
+    comptime Schema = BayesianGaussianMixtureSchema[]
+    var x = data[DType.float64]()
+    var path = "builds/mixture-bayesian-rejected-save.moxie"
+    var prior_types: List[String] = ["dirichlet_process", "dirichlet_distribution"]
+    for prior_type in prior_types:
+        var process = prior_type == "dirichlet_process"
+        var model = BayesianGaussianMixture(
+            covariance_type="diag", weight_concentration_prior_type=prior_type,
+            weight_concentration_prior=0.5, max_iter=1, random_state=7, warm_start=True,
+        )
+        _ = model.fit(x)
+        assert_equal(model.n_iter_, 1)
+        save_model[Schema](model, path)
+        var original = Schema.encode(model)
+
+        # With one component either posterior still yields weight one.
+        var index = 1 if process else 0
+        var name = String("weight_concentration_b") if process else String("weight_concentration_a")
+        var invalid = 1.0 if process else 0.25
+        var message = (
+            String("terminal concentration differs from its prior")
+            if process else String("concentration is below its prior")
+        )
+        model.weight_concentration_[index].unsafe_set(0, invalid)
+        with assert_raises(contains=message):
+            save_model[Schema](model, path)
+        model = load_model[Schema](path)
+        assert_equal(dumps(Schema.encode(model)), dumps(original))
+
+        replace_array(original, name, [1], [invalid])
+        with assert_raises(contains=message):
+            _ = Schema.decode(loads(dumps(original)))
+
+        var concentration = model.weight_concentration_[index].copy()
+        _ = model.set_params(weight_concentration_prior=100.0, max_iter=0)
+        _ = model.fit(x)
+        var restored = Schema.decode(loads(dumps(Schema.encode(model))))
+        assert_equal(restored.n_iter_, 0)
+        assert_equal(restored.weight_concentration_prior_, 100.0)
+        same_array(restored.weight_concentration_[index], concentration)
+
+
 def zero_iteration_warm_start_concentrations[dtype: DType]() raises:
     comptime Schema = BayesianGaussianMixtureSchema[dtype]
     var x = data[dtype]()
     var model = BayesianGaussianMixture[dtype](
-        n_components=3, covariance_type="diag", weight_concentration_prior=0.5,
+        n_components=3, covariance_type="diag", weight_concentration_prior=0.1,
         max_iter=1, random_state=7, warm_start=True,
     )
     _ = model.fit(x)
+    _ = Schema.decode(loads(dumps(Schema.encode(model))))
     var first = model.weight_concentration_[0].copy()
     var second = model.weight_concentration_[1].copy()
     _ = model.set_params(weight_concentration_prior=1e10, max_iter=0)
@@ -416,6 +460,7 @@ def main() raises:
     invalid_archives()
     matrix_covariance_priors()
     invalid_stick_breaking_concentrations()
+    posterior_weight_priors()
     zero_iteration_warm_start_concentrations[DType.float32]()
     zero_iteration_warm_start_concentrations[DType.float64]()
     print("PASS: BayesianGaussianMixture archive round trips and invalid state")

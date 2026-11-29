@@ -68,8 +68,12 @@ adjacent second concentrations must match the later first concentration minus
 one, within four storage-dtype epsilons scaled by the larger of the earlier
 second concentration and the later first concentration. Using the decrease
 lets archives preserve a posterior carried over by a zero-iteration warm start
-even if the resolved prior has changed. Fitted full and tied
-covariance priors must be positive semidefinite within a rounding tolerance.
+even if the resolved prior has changed. When the fit ran at least one EM
+iteration, the final Dirichlet-process second concentration must equal the
+resolved weight concentration prior rounded to the storage dtype. Each
+Dirichlet-distribution concentration must be at least that rounded prior.
+Fitted full and tied covariance priors must be positive semidefinite within a
+rounding tolerance.
 The check scales the lower triangle by its largest absolute entry and adds
 four storage-dtype epsilons per feature to the diagonal before Cholesky
 factorization. Singular empirical priors can round-trip.

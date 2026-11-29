@@ -246,6 +246,32 @@ def test_matthews_scorer_with_string_labels() raises:
     assert_equal(model.validation_score_.unsafe_get(1), -1.0)
 
 
+def test_d2_log_loss_scorer_with_string_labels() raises:
+    var X = NDArray[DType.float64](Shape(6, 1))
+    var weights = NDArray[DType.float64](Shape(6))
+    for i in range(6):
+        X.unsafe_set(i, Float64(i))
+        weights.unsafe_set(i, Float64(i + 1))
+    var y = StringTarget(["owl", "owl", "owl", "ant", "ant", "ant"])
+    var model = HistGradientBoostingClassifier[string_labels=True](
+        max_iter=1, min_samples_leaf=1, random_state=2, early_stopping=True,
+        validation_fraction=None, scoring=String("d2_log_loss_score"),
+    )
+    _ = model.fit(X, y, weights.view())
+    assert_true(abs(model.train_score_.unsafe_get(0)) < 1e-12)
+    var fitted_score = model.train_score_.unsafe_get(1)
+    assert_true(fitted_score > 0.0)
+
+    var single_class = StringTarget(["owl", "owl", "owl", "owl", "owl", "owl"])
+    with assert_raises(contains="requires at least two class labels"):
+        _ = model.fit(X, y, X_val=X.view(), y_val=single_class.copy())
+    assert_equal(model.train_score_.unsafe_get(1), fitted_score)
+
+    with assert_raises(contains="requires at least two class labels"):
+        _ = model.fit(X, single_class)
+    assert_equal(model.train_score_.unsafe_get(1), fitted_score)
+
+
 def test_invalid_targets_parameters_and_holdout() raises:
     var X = full[DType.float64](Shape(4, 1), 0.0)
     var y = NDArray[DType.float64](Shape(4))

@@ -41,10 +41,10 @@ and [explicit categorical columns](hgb-categorical.md).
 Early stopping defaults to `"loss"`, the negative training objective
 computed from raw margins. The optional string
 `scoring` accepts `"accuracy"`, `"balanced_accuracy"`, `"neg_log_loss"`,
-and `"neg_brier_score"`. Set `scoring=None` for the classifier's default
-accuracy score. For `"precision"`, `"recall"`, `"f1"`, and `"jaccard"`, the
-positive label is the numeric value 1. A binary or single-class model must
-include that label among its fitted classes. Add `_macro`, `_micro`, or
+`"neg_brier_score"`, and `"d2_log_loss_score"`. Set `scoring=None` for the
+classifier's default accuracy score. For `"precision"`, `"recall"`, `"f1"`, and
+`"jaccard"`, the positive label is the numeric value 1. A binary or single-class
+model must include that label among its fitted classes. Add `_macro`, `_micro`, or
 `_weighted` to any of these four scorer names to score binary or multiclass
 targets, including strings. The `_samples` variants raise because sample
 averaging requires multilabel targets. Each metric uses the supplied training
@@ -65,6 +65,12 @@ label, Brier scoring infers the positive label from that value. A one-class
 model uses its first probability column as the positive response. Binary
 Brier scoring with string labels raises because the scorer requires an
 explicit positive label for strings.
+
+`"d2_log_loss_score"` compares log loss against a constant predictor based on
+the scored split's weighted class proportions. It supports binary and
+multiclass targets, including strings. A one-row split records NaN and
+emits an `UndefinedMetricWarning` diagnostic to stderr. Larger splits must
+contain every fitted class and at least two distinct labels.
 
 The ranking scorers `"roc_auc"` and `"average_precision"` read decision
 margins. Binary average precision uses the numeric label 1 and reverses
@@ -142,8 +148,9 @@ leaf partitions. NuMojo's eager gather and arithmetic on a materialized column
 would copy the input or allocate an intermediate per tree. Traversal, class
 selection and margin updates operate directly on the existing storage.
 Probability scoring reuses the classifier's probability conversion on the
-scored rows. Log loss and Brier scoring reduce per-row scores with the
-existing weighted mean.
+scored rows. D² log loss delegates to the shared metric using encoded labels.
+Negative log loss and Brier scoring reduce per-row scores with the existing
+weighted mean.
 Log-loss clipping and the Numax Float64 logarithm operate on one probability
 per row. Brier scoring compares each probability to the corresponding target
 indicator as it accumulates the row score.

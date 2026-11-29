@@ -1,7 +1,7 @@
 import numojo as nm
 from moxie.base import ConfigurableTransformOutput, LabeledTransformer, clone
 from moxie.compose import ColumnTable
-from moxie.impute import IntegerSimpleImputer, SimpleImputer
+from moxie.impute import SimpleImputer
 from std.testing import assert_equal, assert_false, assert_raises
 
 
@@ -125,8 +125,6 @@ def check_runtime[dtype: DType]() raises where dtype == DType.float32 or dtype =
 
 
 def main() raises:
-    comptime assert not conforms_to(IntegerSimpleImputer[DType.int64], LabeledTransformer)
-    comptime assert not conforms_to(IntegerSimpleImputer[DType.int64], ConfigurableTransformOutput)
     check[DType.float32]()
     check[DType.float64]()
     check_runtime[DType.float32]()

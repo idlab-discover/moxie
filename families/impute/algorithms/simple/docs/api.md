@@ -233,8 +233,25 @@ Because strategy is a runtime parameter, `transform` and `fit_transform` return
 `Variant[NDArray[dtype], NDArray[DType.float64]]`. Constant and most_frequent
 produce the integer arm; mean, median and callable produce the Float64 arm.
 This explicit alias avoids changing the return type of existing floating
-`SimpleImputer` callers. The implementation's third type parameter is internal;
+`SimpleImputer` callers. The implementation's result type parameters are internal;
 use the public names and their documented dtype/callback parameters.
+
+`IntegerSimpleImputer` implements `LabeledTransformer` and
+`ConfigurableTransformOutput` for array inputs. Its `LabeledOutput` pairs the
+original typed array variant (`values`) with owned feature names (`names`).
+This representation preserves all eight integer dtypes, including UInt64
+values beyond the exact Float64 range. The names follow the transformed
+column order, with indicators at the end, and must be unique. Rows are
+positional. Use `fit_named(X, names)` for explicit input names, or
+`fit_transform_table(X)` to fit and generate names.
+
+Call `set_output(transform="table")` to select the labeled result from
+`fit_transform_output(X)` and `transform_output(X)`. Their return type is
+`Variant[Transformed, LabeledOutput]`, where `"default"` selects the original
+array variant. A call to `set_output()` keeps the selection. Refits, clones
+and parameter updates preserve it. Typed `fit_transform` and `transform`
+continue to return the array variant. The labeled result uses a named array
+because `ColumnTable` supports Int64 as its only integer column dtype.
 
 ```mojo
 import numojo as nm
@@ -251,6 +268,18 @@ print(output[nm.NDArray[DType.float64]])  # [[1], [4], [2.5]]
 ```
 
 A runnable example is in [examples/integer.mojo](../examples/integer.mojo).
+
+With the locked toolchain, run the [integer output parity probe](../tests/integration/labeled_integer_parity.py)
+from the repository root. It compares shapes, dtypes, column names and exact
+values against the pinned scikit-learn array and pandas outputs.
+
+```sh
+simple=families/impute/algorithms/simple
+mkdir -p builds/impute-labeled
+python shared/assembly/tools/assemble_family.py --consumer "$simple" --lock "$simple/DEPENDENCIES.json" --output "$simple/builds/deps"
+mojo build -O3 --fp-mode=contract=off -I "$simple/builds/deps" "$simple/tests/integration/labeled_integer.mojo" -o builds/impute-labeled/labeled_integer
+python "$simple/tests/integration/labeled_integer_parity.py" builds/impute-labeled/labeled_integer
+```
 
 For constant/most_frequent, sentinel comparison and observed values stay exact
 in the input dtype. Mean/median/callable convert to Float64 before masking, as

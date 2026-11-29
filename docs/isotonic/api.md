@@ -285,8 +285,33 @@ their typed `metadata` dictionaries. For a pipeline ending in isotonic
 regression, pass its fit alias to `fit_transform`, `fit_transform_table`, or
 `fit_transform_output` with the training target and the same `metadata`
 dictionary. These methods return an NDArray, a native labeled table, or the
-selected output variant, respectively. Model selection takes separate
-`fit_metadata` and `score_metadata` arguments.
+selected output variant, respectively.
+
+For model selection, use `adapter.route_metadata(model, metadata)` to resolve
+a single named dictionary into an `IsotonicRoutedMetadata` record with owned
+optional `fit` and `score` weights. The dictionary values use the adapter's
+input dtype and container. Both methods can request the same key, or each
+can request its own alias. The resolver
+rejects unused keys and unset requests before fold evaluation. The existing
+CV and search methods check and slice the resolved vectors by row. Search
+uses the full resolved fit vector for refitting.
+
+```mojo
+_ = model.set_fit_request(sample_weight="training_weights")
+_ = model.set_score_request(sample_weight="scoring_weights")
+var metadata = Dict[String, NDArray[DType.float64]]()
+metadata["training_weights"] = training_weights.copy()
+metadata["scoring_weights"] = scoring_weights.copy()
+var routed = adapter.route_metadata(model, metadata)
+var scores = cross_val_score[Adapter](
+    model, X, y, adapter, fit_metadata=routed.fit, score_metadata=routed.score,
+)
+```
+
+Pass `routed.fit` and `routed.score` to `search.fit` after
+constructing the search with this model. This is an explicit adapter call in
+Mojo. The generic model-selection methods take typed `fit_metadata` and
+`score_metadata` arguments.
 
 ### Estimator tags
 
@@ -330,8 +355,9 @@ training domain.
 ## Scope and validation
 
 Python bindings, automatic heterogeneous dtype coercion, pandas output and
-named metadata forwarding in model selection remain open. For estimator fit
-and score, pass a weight vector in the same dtype and container type as y.
+automatic named metadata forwarding in generic model selection remain open.
+For estimator fit and score, pass a weight vector in the same dtype and
+container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,
 as the reference does. Sparse inputs
 are unavailable in this typed API; see [dense scope](scope.md). Errors use
@@ -350,8 +376,8 @@ both public helpers with Lists and NDArrays, default and labeled transform
 output, scaler pipeline predictions, labeled tables and weighted scoring,
 scoring dense column targets with and without weights directly and through a
 scaler pipeline, interpolator reconstruction, validation edges, warning
-diagnostics, sample-weight requests and input tags, against the pinned Python
-module and Cython tie engine. The scikit-learn
+diagnostics, named CV and grid-search weights, and input tags, against the
+pinned Python modules and Cython tie engine. The scikit-learn
 support wheel and SciPy come from the locked Pixi environment. Float64 uses
 `atol=rtol=2e-12` and Float32 uses `atol=rtol=2e-6` to allow for differences
 in rounding and reduction order.

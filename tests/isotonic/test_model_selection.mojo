@@ -154,6 +154,40 @@ def test_validation() raises:
     assert_true(model.y_max == Optional[Float64](1.0))
 
 
+def test_named_metadata() raises:
+    comptime Adapter = IsotonicCVAdapter[DType.float64, list_inputs=True]
+    var adapter = Adapter()
+    var model = IsotonicRegression(out_of_bounds="clip")
+    var metadata = Dict[String, List[Float64]]()
+    var empty = adapter.route_metadata(model, metadata)
+    assert_false(Bool(empty.fit))
+    assert_false(Bool(empty.score))
+
+    metadata["sample_weight"] = [1, 2]
+    _ = model.set_fit_request(sample_weight=True)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = adapter.route_metadata(model, metadata)
+    _ = model.set_score_request(sample_weight=False)
+    var fit_only = adapter.route_metadata(model, metadata)
+    assert_equal(fit_only.fit.value(), metadata["sample_weight"])
+    assert_false(Bool(fit_only.score))
+
+    _ = model.set_fit_request(sample_weight=False).set_score_request(sample_weight=True)
+    var score_only = adapter.route_metadata(model, metadata)
+    assert_false(Bool(score_only.fit))
+    assert_equal(score_only.score.value(), metadata["sample_weight"])
+
+    metadata["typo"] = [3, 4]
+    with assert_raises(contains="unexpected metadata typo"):
+        _ = adapter.route_metadata(model, metadata)
+    metadata = Dict[String, List[Float64]]()
+    metadata["sample_weight"] = [1, 2]
+    _ = model.set_score_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata sample_weight"):
+        _ = adapter.route_metadata(model, metadata)
+    assert_false(model.__sklearn_is_fitted__())
+
+
 def main() raises:
     var reversed_x: List[Float64] = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
     var backing = array(reversed_x, [10])
@@ -175,4 +209,5 @@ def main() raises:
     var sw: List[Float32] = [5, 1, 9, 3, 6, 13, 8, 2, 4, 19]
     test_search[DType.float32, True](xs, ys, fw^, sw^)
     test_validation()
+    test_named_metadata()
     print("PASS: isotonic model selection against pinned sklearn")

@@ -227,7 +227,7 @@ def test_factor_analysis[dtype: DType](path: String) raises:
     assert_equal(restored.n_components.value(), 0)
     assert_equal(restored.components_.value().shape[0], 1)
     assert_equal(restored.max_iter, 1)
-    assert_true(not restored.copy)
+    assert_true(not restored.copy_input)
     assert_true(restored.n_iter_ > restored.max_iter)
     assert_equal(restored.get_feature_names_out(), model.get_feature_names_out())
     assert_true(not clone(restored).__sklearn_is_fitted__())

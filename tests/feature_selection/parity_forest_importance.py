@@ -32,17 +32,22 @@ GENERIC_CASES = (
     ("RFECV", "RandomForestClassifier", "float32", "string"),
     ("RFECV", "RandomForestRegressor", "float64", "regression"),
 )
-BOOSTING_CASES = tuple(
+BOOSTING_REGRESSOR_CASES = tuple(
     (selector, "GradientBoostingRegressor", dtype, "regression")
     for dtype in ("float32", "float64")
+    for selector in ("SelectFromModel", "RFE", "RFECV")
+)
+BOOSTING_CLASSIFIER_CASES = tuple(
+    (selector, "GradientBoostingClassifier", dtype, domain)
+    for dtype, domain in (("float32", "string"), ("float64", "multiclass"))
     for selector in ("SelectFromModel", "RFE", "RFECV")
 )
 
 HEADER = """\
 import numojo as nm
 from moxie._labels import StringTarget
-from moxie.base import ClassifierMixin, ProbabilityPredictor, RegressorMixin, WeightedSupervisedEstimator, clone
-from moxie.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor
+from moxie.base import ClassifierMixin, DecisionFunction, ProbabilityPredictor, RegressorMixin, WeightedSupervisedEstimator, clone
+from moxie.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier, GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor
 from moxie.feature_selection import DenseFeatureImportance, DenseSupervisedCV, FeatureCount, ForestImportance, RFE, RFECV, SelectFromModel, SequentialCV
 from moxie.tree import DecisionTreeRegressor
 from std.math import isnan, nan
@@ -71,12 +76,16 @@ def dump_labels(values: StringTarget) raises:
 def fixture(dtype, domain):
     rng = np.random.RandomState(52)
     X = rng.normal(size=(24, 4)).astype(dtype)
-    group = np.tile([0, 1], 12)
+    # A contiguous test fold would hold out a whole class in the multiclass
+    # case. This distinguishes classifier stratification from ordinary K-fold.
+    group = np.repeat([0, 1, 2], 8) if domain == "multiclass" else np.tile([0, 1], 12)
     X[:, 2] += 8 * group
     if domain == "string":
         y = np.array(["é", "alpha"])[group]
     elif domain == "int64":
         y = np.array([2**53 + 1, 2**53], dtype=np.int64)[group]
+    elif domain == "multiclass":
+        y = np.array([10, -1, 4], dtype=np.int64)[group]
     else:
         y = 10 * X[:, 2].astype(np.float64) + 2 * X[:, 0]
     weights = np.linspace(1, 2, len(X)).astype(dtype)
@@ -85,12 +94,14 @@ def fixture(dtype, domain):
 
 def source(case, X, y, weights, *, generic=False):
     selector, model, dtype, domain = case
-    boosting = model == "GradientBoostingRegressor"
+    boosting = model.startswith("GradientBoosting")
+    boosting_classifier = model == "GradientBoostingClassifier"
+    feature_param = f"feature_dtype=DType.{dtype}, " if boosting_classifier else ""
     if domain == "string":
-        model_type = f"{model}[string_labels=True]"
+        model_type = f"{model}[{feature_param}string_labels=True]"
         target = f"StringTarget({json.dumps(y.tolist(), ensure_ascii=False)})"
-    elif domain == "int64":
-        model_type = f"{model}[label_dtype=DType.int64]"
+    elif domain in ("int64", "multiclass"):
+        model_type = f"{model}[{feature_param}label_dtype=DType.int64]"
         target = f"nm.array[DType.int64]({y.tolist()}, [{len(y)}])"
     else:
         model_type = f"{model}[DType.{dtype}]" if boosting or dtype == "float64" else model
@@ -126,6 +137,10 @@ def source(case, X, y, weights, *, generic=False):
         add("    _ = adapter.predict(X)")
         if boosting:
             add("comptime assert conforms_to(type_of(adapter), WeightedSupervisedEstimator)")
+        if boosting_classifier:
+            add("comptime assert conforms_to(type_of(adapter), DecisionFunction)")
+            add('with assert_raises(contains="NotFittedError"):')
+            add("    _ = adapter.classes_()")
     else:
         add(f"var adapter = ForestImportance({constructor})")
     add('with assert_raises(contains="NotFittedError"):')
@@ -202,7 +217,13 @@ def source(case, X, y, weights, *, generic=False):
         predictor = "fitted" if selector == "SelectFromModel" else "model"
         add(f"dump({predictor}.predict_proba(X))")
         add(f"dump({predictor}.predict_log_proba(X))")
-        classes = "fitted.model.classes_" if generic else f"{predictor}.classes_()"
+        if boosting_classifier:
+            add(f"dump({predictor}.decision_function(X))")
+            classes = f"{predictor}.classes_()"
+            if domain == "string":
+                classes += ".values()"
+        else:
+            classes = "fitted.model.classes_" if generic else f"{predictor}.classes_()"
         add(f'{"dump_list" if domain == "string" else "dump"}({classes})')
     if selector == "RFECV":
         add("var results = model.cv_results_()")
@@ -223,11 +244,12 @@ def compare(case, X, y, weights, stdout):
     receipt = ROOT / "families/ensemble/docs/private/forest_engine/oracle-build.json"
     assert json.loads(receipt.read_text())["revision"] == REVISION
     selector, forest, dtype, domain = case
+    boosting = forest.startswith("GradientBoosting")
     options = dict(max_features=1.0, max_depth=2, random_state=11)
     if forest == "DecisionTreeRegressor":
         model = tree.DecisionTreeRegressor(**options)
-    elif forest == "GradientBoostingRegressor":
-        model = ensemble.GradientBoostingRegressor(n_estimators=5, **options)
+    elif boosting:
+        model = getattr(ensemble, forest)(n_estimators=5, **options)
     else:
         model = getattr(ensemble, forest)(n_estimators=5, bootstrap=False, **options)
     if selector == "SelectFromModel":
@@ -246,8 +268,8 @@ def compare(case, X, y, weights, stdout):
         actual = [read(next(lines)) for _ in values]
         if read is float:
             # Boosting exposes Float64 importances even for Float32 features.
-            # The tolerance covers reduction-order rounding.
-            rtol, atol = (1e-12, 1e-12) if forest == "GradientBoostingRegressor" else (2e-6, 2e-7)
+            # The tolerance covers reduction and probability rounding.
+            rtol, atol = (1e-12, 1e-12) if boosting else (2e-6, 2e-7)
             np.testing.assert_allclose(actual, values, rtol=rtol, atol=atol)
         else:
             assert actual == values, (actual, values)
@@ -267,7 +289,7 @@ def compare(case, X, y, weights, stdout):
 
     check_list(reference.get_support(), boolean)
     # Mojo prints Float32 values in their shortest round-trippable form.
-    transformed_dtype = np.dtype(dtype).type if forest == "GradientBoostingRegressor" else float
+    transformed_dtype = np.dtype(dtype).type if boosting else float
     check_array(reference.transform(X), transformed_dtype)
     fitted = reference.estimator_
     check_array(fitted.feature_importances_)
@@ -275,13 +297,16 @@ def compare(case, X, y, weights, stdout):
         check([reference.threshold_], float)
     else:
         check_list(reference.ranking_)
-        check_array(reference.predict(X), {"string": str, "int64": int, "regression": float}[domain])
+        label_type = str if domain == "string" else float if domain == "regression" else int
+        check_array(reference.predict(X), label_type)
         check([reference.score(X, y, **({"sample_weight": weights} if selector == "RFE" else {}))], float)
     if domain != "regression":
         data = X if selector == "SelectFromModel" else reference.transform(X)
         check_array(fitted.predict_proba(data))
         with np.errstate(divide="ignore"):
             check_array(fitted.predict_log_proba(data))
+        if boosting:
+            check_array(fitted.decision_function(data))
         if domain == "string":
             check_list(fitted.classes_, str)
         else:
@@ -306,19 +331,26 @@ def main():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--generic-only", action="store_true", help="check only the generic adapter")
     scope.add_argument("--gradient-boosting-only", action="store_true", help="check only gradient boosting")
+    scope.add_argument("--gradient-boosting-classifier-only", action="store_true", help="check only gradient boosting classification")
     args = parser.parse_args()
     assert subprocess.check_output(["git", "-C", REFERENCE, "rev-parse", "HEAD"], text=True).strip() == REVISION
     OUTPUT.mkdir(parents=True, exist_ok=True)
     total = 0
-    generic_cases = BOOSTING_CASES if args.gradient_boosting_only else GENERIC_CASES + BOOSTING_CASES
+    boosting_cases = BOOSTING_REGRESSOR_CASES + BOOSTING_CLASSIFIER_CASES
+    if args.gradient_boosting_classifier_only:
+        generic_cases = BOOSTING_CLASSIFIER_CASES
+    elif args.gradient_boosting_only:
+        generic_cases = boosting_cases
+    else:
+        generic_cases = GENERIC_CASES + boosting_cases
     cases = [(case, True) for case in generic_cases]
-    if not (args.generic_only or args.gradient_boosting_only):
+    if not (args.generic_only or args.gradient_boosting_only or args.gradient_boosting_classifier_only):
         cases = [(case, False) for case in CASES] + cases
     for case, generic in cases:
         selector, forest, dtype, domain = case
         X, y, weights = fixture(dtype, domain)
         prefix = "generic-" if generic else ""
-        suffix = f"-{dtype}" if forest == "GradientBoostingRegressor" else ""
+        suffix = f"-{dtype}" if forest.startswith("GradientBoosting") else ""
         binary = OUTPUT / f"{prefix}{selector}-{forest}{suffix}"
         if not args.compare_only:
             driver = binary.with_suffix(".mojo")

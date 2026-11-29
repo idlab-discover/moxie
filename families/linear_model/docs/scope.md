@@ -53,9 +53,9 @@ preserves the target rank. Integer-valued numeric classifier labels only.
 selection and explicit folds with named or callable regression scorers.
 [RidgeClassifierCV](../algorithms/ridge_cv/docs/api.md#ridgeclassifiercv) supports
 weighted dense leave-one-out and explicit fold selection with compatible
-named or callable scorers. [LassoCV and ElasticNetCV](../algorithms/coordinate_cv/docs/api.md)
-support dense single-target cross-validation and refit. Unfinished dense work
-includes multi-task coordinate CV, SGD/Perceptron, the remaining
+named or callable scorers. [Coordinate CV estimators](../algorithms/coordinate_cv/docs/api.md)
+support dense single-target and multi-task cross-validation and refit.
+Unfinished dense work includes SGD/Perceptron, the remaining
 [LogisticRegressionCV options](../algorithms/logistic_cv/docs/api.md) and other family algorithms. The residual and Gram coordinate engines are consumed by
 ElasticNet/Lasso (see algorithms/elastic_net/docs/scope.md). Smooth and SGD
 engine directories still contain prerequisite probes, not functioning solvers. CV validation belongs to model_selection; shared

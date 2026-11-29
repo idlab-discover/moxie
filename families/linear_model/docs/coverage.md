@@ -20,7 +20,7 @@ from the assembled package.
 | RidgeCV | [Dense leave-one-out and explicit fold selection](../algorithms/ridge_cv/docs/api.md), with eigen and SVD leave-one-out modes, weights, per-target leave-one-out alphas and named or callable regression scorers in both modes. |
 | RidgeClassifierCV | [Dense leave-one-out and explicit fold selection](../algorithms/ridge_cv/docs/api.md#ridgeclassifiercv), with class and sample weighting, negative squared-error leave-one-out selection by default and compatible named or callable scorers in both modes. |
 | ElasticNetCV, LassoCV | [Dense single-target coordinate CV](../algorithms/coordinate_cv/docs/api.md) |
-| MultiTaskElasticNetCV, MultiTaskLassoCV | Missing |
+| MultiTaskElasticNetCV, MultiTaskLassoCV | [Dense multi-task coordinate CV](../algorithms/coordinate_cv/docs/api.md#multitasklassocv-and-multitaskelasticnetcv) |
 | lars_path, lars_path_gram | [Dense least-angle and Lasso paths](../algorithms/lars/docs/api.md) |
 | Lars, LassoLars | [Dense least-angle estimators](../algorithms/lars/docs/api.md#lars-and-lassolars), with multiple targets, optional Gram input, and full-path or endpoint fitting |
 | LassoLarsIC | [Dense AIC and BIC selection](../algorithms/lars/docs/api.md#lassolarsic), with supplied or estimated noise variance |

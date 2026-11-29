@@ -73,6 +73,34 @@ difference on identical prepared inputs. The residual path agrees within
 alpha and usual refit tolerances. Only the validation tooling uses Python
 and scikit-learn.
 
+## MultiTaskLassoCV and MultiTaskElasticNetCV
+
+Import both from `moxie.linear_model`. They share the grid, fold, weight,
+configuration and clone APIs above. Fit takes a matrix `y` with shape
+`(n_samples, n_tasks)`, including one-column matrices. The automatic grid
+uses the largest Euclidean norm of the weighted, optionally centered
+feature-to-target correlations. Each fold averages the weighted test MSE
+across tasks before the equal average across folds. The full-data refit
+uses the dense multi-task block solver. Gram and positive fitting raise
+`ValueError` when requested through the shared `CoordinateCVParams` surface.
+
+`coef_` is `(n_tasks, n_features)`, `intercept_` is `(n_tasks,)`, and
+`predict` returns `(n_samples, n_tasks)`, all in the feature dtype.
+With `fit_intercept=False`, the native intercept array has one zero per
+task. The pinned reference uses a scalar zero. `dual_gap_` is Float64,
+matching the native multi-task refit.
+`MultiTaskLassoCV` exposes the fixed `l1_ratio_` of 1 in the shared learned
+state. `score` averages task R² uniformly. The `.path` methods accept the
+same matrix paths as the [base multi-task estimators](../../multitask/docs/api.md).
+
+Held-out predictions reuse NuMojo rank-two multiplication on a view of
+one task's path coefficients at a time. This bounds each active fold's
+prediction storage to `(n_test, n_alphas)`. Fold MSE uses Float64
+accumulation. The pinned comparison uses the same numeric tolerances as
+the single-target estimators, with the standard tolerance on every
+multi-task fixture. The Cython validation copy initializes a sparse-only
+workspace argument that the dense branch leaves unused.
+
 Run the focused contracts and pinned-reference comparison from the repository
 root with the locked toolchain.
 

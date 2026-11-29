@@ -89,7 +89,7 @@ def check_int32_thresholds(X: Dense, query: Dense, weights: Dense) raises:
 
     var binary_labels: List[Int32] = [0, 0, 0, 0, 1, 1, 1, 1]
     var params = tuned.get_params()
-    for name in ["neg_brier_score", "d2_brier_score"]:
+    for name in ["neg_brier_score", "d2_brier_score", "neg_log_loss", "d2_log_loss_score", "top_k_accuracy"]:
         params.scoring = name.copy()
         _ = tuned.set_params(params).fit(X, binary_labels)
         var prefix = "linear-svc-int32-" + name

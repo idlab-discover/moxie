@@ -60,7 +60,10 @@ def main(executable):
         assert (Path(sklearn.__file__).parent.parent / module).read_bytes() == reference
 
     actual = defaultdict(list)
-    for line in subprocess.check_output([executable], text=True).splitlines():
+    run = subprocess.run([executable], text=True, capture_output=True)
+    assert run.returncode == 0, run.stderr
+    assert "'k' (2) greater than or equal to 'n_classes' (2)" in run.stderr
+    for line in run.stdout.splitlines():
         name, *values = line.split()
         actual[name].append([float(value) for value in values])
 
@@ -163,7 +166,7 @@ def main(executable):
                 ).fit(X, invalid_y)
 
         zero_one = (y == "zebra").astype(np.int64)
-        for name in ("neg_brier_score", "d2_brier_score"):
+        for name in ("neg_brier_score", "d2_brier_score", "neg_log_loss", "d2_log_loss_score"):
             scorer = get_scorer(name).set_score_request(sample_weight="score_weights")
             model = TunedThresholdClassifierCV(
                 GaussianNB(), scoring=scorer, cv=StratifiedKFold(3), thresholds=grid,
@@ -180,6 +183,30 @@ def main(executable):
                 TunedThresholdClassifierCV(
                     GaussianNB(), scoring=scorer, cv=3, thresholds=grid,
                 ).fit(X, y, score_weights=score_weights)
+
+        for name in ("neg_log_loss", "d2_log_loss_score"):
+            scorer = get_scorer(name).set_score_request(sample_weight="score_weights")
+            for tag, labels in (("string", zero_one.astype(str)), ("float32", zero_one.astype(np.float32))):
+                model = TunedThresholdClassifierCV(
+                    GaussianNB(), scoring=scorer, cv=StratifiedKFold(3), thresholds=grid,
+                    store_cv_results=True,
+                ).fit(X, labels, score_weights=score_weights)
+                cases[f"named_{tag}_{name}"] = (
+                    model, model.predict_proba(X)[:, 1], model.predict(X).astype(np.int64)
+                )
+
+        scorer = get_scorer("top_k_accuracy").set_score_request(sample_weight="score_weights")
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            model = TunedThresholdClassifierCV(
+                GaussianNB(), scoring=scorer, cv=StratifiedKFold(3), thresholds=grid,
+                store_cv_results=True,
+            ).fit(X, zero_one, score_weights=score_weights)
+        assert any(issubclass(w.category, UndefinedMetricWarning) and "k' (2)" in str(w.message)
+                   for w in seen)
+        cases["named_top_k_accuracy"] = model, model.predict_proba(X)[:, 1], model.predict(X)
+        with np.testing.assert_raises_regex(ValueError, "dtype='numeric'"):
+            TunedThresholdClassifierCV(GaussianNB(), scoring="top_k_accuracy", cv=3, thresholds=grid).fit(X, y)
 
         for invalid_y in (y, np.where(y == "ant", 2, 7)):
             with np.testing.assert_raises_regex(ValueError, "pos_label"):
@@ -275,11 +302,12 @@ def main(executable):
             np.testing.assert_array_equal(got_grid, thresholds.astype(np.float64))
         else:
             np.testing.assert_allclose(got_grid, thresholds, rtol=0, atol=2e-12, err_msg=name)
-        np.testing.assert_allclose(got_scores, scores, rtol=0, atol=2e-12, err_msg=name)
-        np.testing.assert_allclose(
-            actual.pop(name + "_best"), [[model.best_threshold_, model.best_score_]],
-            rtol=0, atol=2e-12, err_msg=name,
-        )
+        # sklearn rounds log terms to Float32 when the hard predictions are Float32.
+        score_atol = 2e-6 if name.startswith("named_float32_") else 2e-12
+        np.testing.assert_allclose(got_scores, scores, rtol=0, atol=score_atol, err_msg=name)
+        cutoff, score = actual.pop(name + "_best")[0]
+        np.testing.assert_allclose(cutoff, model.best_threshold_, rtol=0, atol=2e-12, err_msg=name)
+        np.testing.assert_allclose(score, model.best_score_, rtol=0, atol=score_atol, err_msg=name)
         if response is not None:
             np.testing.assert_allclose(
                 np.ravel(actual.pop(name + "_refit")), response, rtol=0, atol=2e-12, err_msg=name

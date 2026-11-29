@@ -477,6 +477,17 @@ Boolean, Float32 and Float64 are also supported. Select columns with
 the same selection order at transform. A [ColumnTransformer](../../../../../docs/compose/named-columns.md)
 can select the columns by name and pass them to an imputer and encoder pipeline.
 
+For a standalone named fit, pass a `ColumnTable` whose columns are all
+categorical and use the estimator's numeric domain. The table's floating dtype
+is independent of the category dtype. `fit(table)` and `fit_transform(table)`
+record `feature_names_in_` and later table calls require the same names in the
+same order. `transform(table)` and `fit_transform(table)` return the usual
+list of categorical columns. Use `transform_table(table)` or
+`fit_transform_table(table)` for an owned table with retained names and the
+input table's floating dtype. If every feature is dropped, the table still
+records the input row count. A successful list fit clears the fitted names.
+Generic pipelines exchange lists of categorical columns.
+
 ```mojo
 from moxie.impute import CategoricalNumericImputer
 from moxie.pipeline import make_pipeline
@@ -504,15 +515,18 @@ exactly through fitting and replay. Each output column is owned and retains
 its input dictionary, including unused categories. A fill category is added
 in sorted order when a missing cell needs it. A query dictionary may differ
 from the training dictionary. `get_feature_names_out(input_features)` selects
-the retained names in order; without supplied names it uses `x0`, `x1`, etc.
+the retained names in order. It defaults to the fitted names, then to
+`x0`, `x1`, etc., if the fit was positional. Supplied names must agree
+with fitted names when present.
 Named `set_params` updates supplied values; set `fill_value=None` on the typed
 parameter record to restore the default. Changing parameters resets fitted
 state.
 
 The [integration parity runner](../tests/integration/categorical_numeric_parity.py)
 compares values, statistics, output shape, names and an ordinal encoder
-composition exactly against the pinned scikit-learn implementations. It uses
-object cells in the reference to preserve large Int64 categories alongside
+composition exactly against the pinned scikit-learn implementations. It also
+compares named training and replay tables with the reference pandas output.
+The reference uses object cells to preserve large Int64 categories alongside
 a missing sentinel.
 
 ## Standalone string missing indicators

@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 import numpy as np
+from sklearn import config_context
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "builds/tests/pipeline"
@@ -43,6 +44,23 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
         "refit": fresh.inverse_transform(transformed),
         "original": pipe.inverse_transform(transformed),
     }
+    with config_context(enable_metadata_routing=True):
+        outer = scalers.StandardScaler().set_inverse_transform_request(copy="outer_copy")
+        inner = scalers.StandardScaler().set_inverse_transform_request(copy="inner_copy")
+        nested = pipeline.make_pipeline(
+            outer, pipeline.make_pipeline(scalers.MinMaxScaler(), inner),
+        )
+        nested_output = nested.fit_transform(X)
+        expected["inverse_aliases"] = nested.inverse_transform(
+            nested_output.copy(), outer_copy=False, inner_copy=True,
+        )
+        expected["inverse_inner_only"] = nested.inverse_transform(
+            nested_output.copy(), inner_copy=False,
+        )
+        outer.set_inverse_transform_request(copy=True)
+        inner.set_inverse_transform_request(copy=True)
+        expected["inverse_shared"] = nested.inverse_transform(nested_output.copy(), copy=False)
+        expected["inverse_input_after"] = nested_output
     fresh.fit(np.zeros((3, 4), dtype=dtype))
     counts = {
         "prefix_only_width": prefix_only_width,

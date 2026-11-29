@@ -2,7 +2,7 @@
 
 from std.utils import Variant
 
-from moxie.base import BaseEstimator, Predictor, TransformerMixin
+from moxie.base import BaseEstimator, InverseTransformer, Predictor, TransformerMixin
 
 
 comptime _UNCHANGED = "$UNCHANGED$"
@@ -153,6 +153,20 @@ trait MutableTransformCopyRequestProvider(TransformerMixin):
         self, mut X: Self.Input, *, copy: Optional[Bool]
     ) raises -> Self.Transformed:
         """Transform with the resolved copy argument, which may allow mutation of X."""
+        ...
+
+
+trait InverseTransformCopyRequestProvider(InverseTransformer):
+    """Expose inverse-transform copy metadata for typed parents."""
+
+    def get_inverse_transform_request(self) -> MetadataRequest["copy"]:
+        """Return an independently owned snapshot of the inverse request."""
+        ...
+
+    def inverse_transform(
+        self, X: Self.Transformed, copy: Optional[Bool],
+    ) raises -> Self.Input:
+        """Apply the inverse transform with the resolved copy argument."""
         ...
 
 

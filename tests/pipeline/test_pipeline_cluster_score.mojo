@@ -9,6 +9,7 @@ from moxie.preprocessing import StandardScaler
 from numojo import NDArray, NDArrayStrides, Shape, full, zeros
 from parity_io import ResultLine
 from std.testing import assert_equal, assert_raises, assert_true
+from union_fixtures import TestTransformer
 
 
 def unweighted_score[C: UnsupervisedScorer](
@@ -83,10 +84,12 @@ def check_frozen_score[dtype: DType](
     assert_equal(frozen.score(scaled_query, sample_weight=weights.view()), weighted)
 
     var pipe = make_pipeline(Scaler(), clone(frozen))
+    _ = pipe.transformer.set_transform_request(copy="scale_copy")
     var metadata = {"validation_weight": weights.view()}
     _ = pipe.fit(X)
     assert_equal(pipe.score(query), ordinary)
     assert_equal(pipe.score(query, metadata=metadata), weighted)
+    assert_equal(pipe.score(query, copy_metadata={"scale_copy": False}), ordinary)
     with assert_raises(contains="unexpected metadata"):
         _ = pipe.score(query, metadata={"sample_weight": weights.view()})
     with assert_raises(contains="weights must have shape"):
@@ -97,7 +100,9 @@ def check_frozen_score[dtype: DType](
 
     var line = ResultLine("frozen_kmeans_" + suffix)
     line.scalar("ordinary", ordinary)
-    line.scalar("weighted", pipe.score(query, metadata=metadata))
+    line.scalar("weighted", pipe.score(
+        query, metadata=metadata, copy_metadata={"scale_copy": False},
+    ))
     line.emit()
 
 
@@ -149,7 +154,13 @@ def check_dtype[dtype: DType](suffix: String) raises:
     _ = kmeans.estimator.set_score_request(sample_weight=True)
     var weighted = kmeans.score(query, sample_weight=weights.view())
     assert_equal(kmeans.score(query, metadata=canonical), weighted)
-    emit_routed_score("kmeans_routed_" + suffix, kmeans.score(query, metadata=canonical))
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = kmeans.score(query, copy_metadata={"copy": False})
+    _ = kmeans.transformer.set_transform_request(copy=True)
+    assert_equal(kmeans.score(query, copy_metadata={"copy": False}), kmeans.score(query))
+    emit_routed_score("kmeans_routed_" + suffix, kmeans.score(
+        query, metadata=canonical, copy_metadata={"copy": False},
+    ))
     assert_equal(kmeans.estimator.get_metadata_routing().requested_name().value(), "training_weight")
     with assert_raises(contains="weights must have shape"):
         _ = kmeans.score(query, metadata={"sample_weight": invalid.value().view()})
@@ -169,19 +180,34 @@ def check_dtype[dtype: DType](suffix: String) raises:
     check_score(minibatch, X, query, Optional[Dense](weights.view()), invalid, "minibatch_" + suffix)
     _ = minibatch.estimator.estimator.set_score_request(sample_weight=String("validation_weight"))
     _ = minibatch.estimator.estimator.set_score_request()
+    _ = minibatch.transformer.set_transform_request(copy="outer_copy")
+    _ = minibatch.estimator.transformer.set_transform_request(copy="inner_copy")
+    var copies = {"outer_copy": True, "inner_copy": False}
     assert_equal(minibatch.get_score_request().requested_name().value(), "validation_weight")
     var minibatch_weighted = minibatch.score(query, sample_weight=weights.view())
     assert_equal(minibatch.score(query, metadata=aliased), minibatch_weighted)
-    emit_routed_score("minibatch_routed_" + suffix, minibatch.score(query, metadata=aliased))
+    assert_equal(minibatch.score(query, copy_metadata=copies), minibatch.score(query))
+    assert_equal(minibatch.score(query, copy_metadata={}), minibatch.score(query))
+    assert_equal(minibatch.score(
+        query, sample_weight=weights.view(), copy_metadata=copies,
+    ), minibatch_weighted)
+    emit_routed_score("minibatch_routed_" + suffix, minibatch.score(
+        query, metadata=aliased, copy_metadata=copies,
+    ))
     with assert_raises(contains="unexpected metadata"):
         _ = minibatch.score(query, metadata=canonical)
     with assert_raises(contains="unexpected metadata"):
         _ = minibatch.score(query, metadata={"validation_weight": weights.view(), "unknown": weights.view()})
     var fresh = clone(minibatch)
     with assert_raises(contains="NotFittedError"):
-        _ = fresh.score(query, metadata=aliased)
+        _ = fresh.score(query, metadata=aliased, copy_metadata=copies)
     _ = fresh.fit(X)
-    assert_equal(fresh.score(query, metadata=aliased), minibatch_weighted)
+    assert_equal(fresh.score(query, metadata=aliased, copy_metadata=copies), minibatch_weighted)
+    with assert_raises(contains="Pipeline.score got unexpected metadata keys"):
+        _ = fresh.score(
+            zeros[dtype](Shape(3, 1)), metadata=aliased,
+            copy_metadata={"outer_copy": True, "unknown": False},
+        )
     _ = minibatch.estimator.estimator.set_score_request(sample_weight=None)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = minibatch.score(query, metadata=canonical)
@@ -199,6 +225,35 @@ def check_dtype[dtype: DType](suffix: String) raises:
     assert_equal(backing.tolist(), weight_snapshot)
 
 
+def check_density_copy() raises:
+    comptime dtype = DType.float64
+    var X = full[dtype](Shape(4, 1), 1)
+    var query = full[dtype](Shape(2, 1), 3)
+    var pipe = make_pipeline(
+        StandardScaler(with_std=False),
+        make_pipeline(StandardScaler(with_mean=False), KernelDensity(bandwidth=0.5)),
+    )
+    _ = pipe.estimator.transformer.set_transform_request(copy="inner_copy")
+    _ = pipe.fit(X)
+    var score = pipe.score(query, copy_metadata={"inner_copy": False})
+    assert_equal(score, pipe.score(query))
+    assert_equal(query.tolist(), [3.0, 3.0])
+    emit_routed_score("density_copy", score)
+
+    var probe = TestTransformer[dtype, routed_copy=True]()
+    probe.copy_request.set("probe_copy")
+    var observable = make_pipeline(probe^, KernelDensity(bandwidth=0.5))
+    _ = observable.fit(X)
+    var expected = query.copy()
+    expected.itemset(0, 103.0)
+    assert_equal(
+        observable.score(query, copy_metadata={"probe_copy": False}),
+        observable.score(expected),
+    )
+    assert_equal(query.tolist(), [3.0, 3.0])
+
+
 def main() raises:
     check_dtype[DType.float32]("f32")
     check_dtype[DType.float64]("f64")
+    check_density_copy()

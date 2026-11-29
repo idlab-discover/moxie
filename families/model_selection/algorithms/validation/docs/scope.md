@@ -429,6 +429,14 @@ The short form uses default-constructed metadata. Pass both
 The short form takes an integer seed. The positional provider and fold-list
 forms also accept a borrowed mutable RNG.
 
+With a `RoutedScoringAdapter`, pass a typed `metadata=` dictionary for the
+estimator and scorer requests. The adapter resolves it once before the observed
+and permuted evaluations. This form accepts default folds, a materialized list,
+or a native splitter. Supply `groups=` separately as `SplitLabels` for the
+shuffle and native splitter. Scikit-learn's routed `params["groups"]` goes to
+its splitter, while the pinned implementation uses the separate `groups`
+argument for shuffling.
+
 Pass a native splitter as `cv=KFold(4)`, `cv=GroupKFold(2)`, or
 `cv=StratifiedKFold(2)`. The splitter receives the original targets and then
 each shuffled target. A direct splitter uses an integer sample count and

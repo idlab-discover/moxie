@@ -769,6 +769,20 @@ For separately resolved metadata, pass `fit_metadata=` and `score_metadata=`
 to the search or curve. The [scoped parity check](../../tests/calibration/check_cv_routing.py)
 compares both curves with the pinned reference.
 
+For `permutation_test_score`, pass the same `metadata=all_weights` dictionary
+with the default accuracy scorer or an explicit `scoring=` scorer. The
+calibration and classifier weights stay aligned to feature rows and are
+selected on each training fold. Scoring weights stay aligned to the same
+rows and are selected on each test fold. Each permutation shuffles only the
+target. Default and native splitter folds are generated again for each
+shuffled target, and materialized folds stay fixed. For a native splitter
+that needs converted labels, pass a `split_target=` function so it receives
+the current target. Pass `groups=SplitLabels(...)` separately to constrain
+the shuffle and supply group codes to a native splitter. The
+[permutation check](../../tests/calibration/check_permutation_routing.py)
+compares the observed score, permutation scores and p-value with pinned
+scikit-learn using default, materialized and native splitter folds.
+
 ## Native model files
 
 Choose the schema from `moxie.calibration_serialization` that matches the

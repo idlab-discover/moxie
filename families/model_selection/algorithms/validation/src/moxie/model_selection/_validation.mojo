@@ -1879,6 +1879,37 @@ def permutation_test_score[C: CrossValidator, //, A: DefaultCVAdapter](
     )
 
 
+def permutation_test_score[A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, metadata: Dict[String, A.ScoringMetadataValue],
+    var scoring: Optional[A.Scorer] = None, cv: Optional[List[IndexSplit]] = None,
+    groups: Optional[SplitLabels] = None, n_permutations: Int = 100, random_state: Int = 0,
+) raises -> PermutationTestResult:
+    """Route named metadata for default or materialized folds."""
+    var routed = adapter.route_scoring_metadata(estimator, metadata, scoring)
+    return permutation_test_score[A](
+        estimator, X, y, adapter, cv=cv, scoring=scoring^,
+        fit_metadata=routed[0], score_metadata=routed[1],
+        groups=groups, n_permutations=n_permutations, random_state=random_state,
+    )
+
+
+def permutation_test_score[C: CrossValidator, //, A: RoutedScoringAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, metadata: Dict[String, A.ScoringMetadataValue],
+    var scoring: Optional[A.Scorer] = None,
+    split_target: Optional[_PermutationSplitTarget[A, C]] = None,
+    groups: Optional[SplitLabels] = None, n_permutations: Int = 100, random_state: Int = 0,
+) raises -> PermutationTestResult where C.Input == Int and C.Groups == IndexArray and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    """Route named metadata and split each permuted target."""
+    var routed = adapter.route_scoring_metadata(estimator, metadata, scoring)
+    return permutation_test_score[A](
+        estimator, X, y, adapter, cv=cv, scoring=scoring^, split_target=split_target,
+        fit_metadata=routed[0], score_metadata=routed[1],
+        groups=groups, n_permutations=n_permutations, random_state=random_state,
+    )
+
+
 trait StringPredictionAdapter(CVAdapter):
     def predict(self, estimator: Self.Scorer.Estimator, X: Self.Scorer.Input) raises -> StringTarget:
         ...

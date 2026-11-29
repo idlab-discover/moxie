@@ -45,9 +45,9 @@ original sample order.
   accept direct incremental sample weights with a compatible component.
   Typed parents can discover these weight requests and forward the resolved
   values. All four wrappers also forward multiple aliases to a nested fit
-  router using Float64 NDArray weights. Classifier updates can route per-output
-  class declarations through a separate typed map when the component exposes
-  a classes request.
+  router using the component's declared fit metadata weight type. Classifier
+  updates can route per-output class declarations through a separate typed map
+  when the component exposes a classes request.
   Arbitrary metadata and Python reflection remain unsupported.
 - Numeric `ColumnTable` input preserves fitted feature names at the wrapper.
   Components receive positional matrices in schema order, including when the

@@ -5,7 +5,7 @@ from std.testing import assert_equal, assert_false, assert_raises
 
 from moxie.base import clone
 from moxie.compose import ColumnTable
-from moxie.linear_model import Ridge
+from moxie.linear_model import Ridge, RidgeClassifier
 from moxie.multioutput import (
     ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain, StringTarget,
 )
@@ -279,6 +279,79 @@ def check_classifier() raises:
     assert_false(Bool(chain.feature_names_in_))
 
 
+def check_float32_metadata() raises:
+    comptime Single = NDArray[DType.float32]
+    var X = Single(Shape(8, 2))
+    var y = Single(Shape(8, 2))
+    var labels = NDArray[DType.int64](Shape(8, 2))
+    var scale = Single(Shape(8))
+    var center = Single(Shape(8))
+    var outer = Single(Shape(8))
+    for i in range(8):
+        var second = (i * 5) % 7
+        X[Item(i, 0)] = Float32(i)
+        X[Item(i, 1)] = Float32(second)
+        y[Item(i, 0)] = Float32(i * i - 3 * i)
+        y[Item(i, 1)] = Float32((i * 11) % 13)
+        labels[Item(i, 0)] = -2 if i < 4 else 7
+        labels[Item(i, 1)] = -3 if second < 3 else 5
+        scale[Item(i)] = Float32(1 + i % 3)
+        center[Item(i)] = Float32(1 + i % 5)
+        outer[Item(i)] = Float32(8 - i)
+
+    var scaling = StandardScaler[DType.float32](with_mean=False)
+    var centering = StandardScaler[DType.float32](with_std=False)
+    _ = scaling.set_fit_request(sample_weight="scale")
+    _ = centering.set_fit_request(sample_weight="center")
+    var regressor = make_pipeline(
+        scaling.copy(), centering.copy(), Ridge[DType.float32](0.5, fit_intercept=False),
+    )
+    var metadata = {"scale": scale.copy(), "center": center.copy()}
+    var table = ColumnTable(X, List[String](["a", "b"]))
+    var independent = MultiOutputRegressor[type_of(regressor), DType.float32](regressor.copy())
+    _ = independent.fit(X, y, metadata=metadata)
+    emit("F32_REG", independent.predict(X))
+
+    var chain = RegressorChain[type_of(regressor), DType.float32](
+        regressor^, cv=2, order=List[Int]([1, 0]),
+    )
+    _ = chain.fit(table, y, metadata=metadata)
+    var predictions = chain.predict(table)
+    emit("F32_REG_CHAIN", predictions)
+    emit("F32_REG_CHAIN_CENTER", chain.estimators_[1].estimator.transformer.mean_.value())
+    with assert_raises(contains="unexpected fit metadata"):
+        _ = chain.fit(table, y, metadata={"scale": scale.copy(), "typo": center.copy()})
+    assert_equal(chain.predict(table).tolist(), predictions.tolist())
+    assert_equal(chain.feature_names_in_.value(), ["a", "b"])
+
+    var parent = make_pipeline(StandardScaler[DType.float32](), clone(chain))
+    _ = parent.transformer.set_fit_request(sample_weight="outer")
+    var parent_metadata = metadata.copy()
+    parent_metadata["outer"] = outer^
+    _ = parent.fit(X, y, metadata=parent_metadata)
+    emit("F32_REG_PARENT", parent.predict(X))
+    emit("F32_REG_OUTER", parent.transformer.mean_.value())
+
+    var classifier = make_pipeline(scaling^, centering^, RidgeClassifier[DType.float32](0.5))
+    var multi = MultiOutputClassifier[type_of(classifier), DType.float32](classifier.copy())
+    _ = multi.fit(table, labels, metadata=metadata)
+    assert_equal(multi.classes_[1].tolist(), [-3, 5])
+    emit("F32_CLASS_LABELS", multi.predict(table))
+    emit("F32_CLASS_CENTER", multi.estimators_[1].estimator.transformer.mean_.value())
+
+    var class_chain = ClassifierChain[type_of(classifier), DType.float32](
+        classifier^, cv=2, order=List[Int]([1, 0]),
+    )
+    _ = class_chain.fit(X, labels, metadata=metadata)
+    emit("F32_CLASS_CHAIN_LABELS", class_chain.predict(X))
+    emit("F32_CLASS_CHAIN_CENTER", class_chain.estimators_[1].estimator.transformer.mean_.value())
+    var unweighted = clone(class_chain)
+    _ = unweighted.fit(X, labels)
+    _ = class_chain.fit(X, labels, metadata={})
+    assert_equal(class_chain.predict(X).tolist(), unweighted.predict(X).tolist())
+
+
 def main() raises:
     check_regressor()
     check_classifier()
+    check_float32_metadata()

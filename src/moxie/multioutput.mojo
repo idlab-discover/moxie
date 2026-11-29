@@ -6,6 +6,7 @@ from numojo import NDArray, Shape
 from std.collections import Set
 from std.math import isfinite, floor, nan
 from std.time import perf_counter_ns
+from std.iter import downcast
 from std.utils import Variant
 from moxie.base import (BaseEstimator, SupervisedEstimator, Predictor, ProbabilityPredictor,
     DecisionFunction, LogProbabilityPredictor, IncrementalClassifier, IncrementalRegressor,
@@ -267,13 +268,13 @@ def _fit_weight_request[E: BaseEstimator](estimator: E) -> SampleWeightRequest:
         return SampleWeightRequest()
 
 
-comptime _RoutesNestedFitWeights[E: SupervisedEstimator] = (
-    E.FitMetadataWeight == NDArray[DType.float64] if conforms_to(E, FitWeightRouter) else False
+comptime _FitMetadataWeight[E: SupervisedEstimator] = (
+    E.FitMetadataWeight if conforms_to(E, FitWeightRouter) else NDArray[DType.float64]
 )
 
 
-def _validate_nested_fit_weights(
-    requests: List[SampleWeightRequest], metadata: Dict[String, NDArray[DType.float64]],
+def _validate_nested_fit_weights[W: Copyable & Deinitable](
+    requests: List[SampleWeightRequest], metadata: Dict[String, W],
 ) raises:
     var used = Set[String]()
     var unset = False
@@ -324,7 +325,7 @@ def _route_partial_fit_weights[E: PartialFitMetadataRequestProvider](
 def _fit_component[E: SupervisedEstimator, dtype: DType, label: DType](
     mut model: E, X: NDArray[dtype], target: NDArray[label],
     weights: Optional[NDArray[DType.float64]] = None,
-    *, metadata: Dict[String, NDArray[DType.float64]] = {},
+    *, metadata: Dict[String, downcast[_FitMetadataWeight[E], Copyable & Deinitable]] = {},
 ) raises:
     comptime if E.Target == NDArray[label]:
         _fit_native_component(
@@ -345,9 +346,9 @@ def _fit_component[E: SupervisedEstimator, dtype: DType, label: DType](
 def _fit_native_component[E: SupervisedEstimator](
     mut model: E, X: E.Input, target: E.Target,
     weights: Optional[NDArray[DType.float64]], rows: Int,
-    *, metadata: Dict[String, NDArray[DType.float64]] = {},
+    *, metadata: Dict[String, downcast[_FitMetadataWeight[E], Copyable & Deinitable]] = {},
 ) raises:
-    comptime if conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E]:
+    comptime if conforms_to(E, FitWeightRouter):
         if len(metadata):
             model.fit_with_routed_weights(
                 X, target, rebind[Dict[String, E.FitMetadataWeight]](metadata),
@@ -685,7 +686,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
-    FitWeightRouter where conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E],
+    FitWeightRouter where conforms_to(E, FitWeightRouter),
     IncrementalRegressor where conforms_to(E, IncrementalRegressor),
     WeightedIncrementalRegressor where conforms_to(E, WeightedIncrementalRegressor),
     PartialFitMetadataRequestProvider where conforms_to(
@@ -696,7 +697,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
     comptime Target = NDArray[Self.label]
     comptime Prediction = Self.Target
     comptime SampleWeight = NDArray[DType.float64]
-    comptime FitMetadataWeight = Self.SampleWeight
+    comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime PartialFitWeight = Self.SampleWeight
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
@@ -733,13 +734,13 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
 
     def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(
         Self.E, FitWeightRouter
-    ) and _RoutesNestedFitWeights[Self.E]:
+    ):
         """Expose the configured component's fit requests before or after fit."""
         return self.estimator.get_fit_weight_requests()
 
     def fit_with_routed_weights(
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
-    ) raises where conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+    ) raises where conforms_to(Self.E, FitWeightRouter):
         """Forward a parent's validated fit metadata to each output component."""
         self._fit(X, y, None, metadata)
 
@@ -814,14 +815,16 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
-        *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
+        *, ref[metadata_origin] metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self:
-        comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+        comptime if conforms_to(Self.E, FitWeightRouter):
             if len(metadata):
                 _validate_nested_fit_weights(self.get_fit_weight_requests(), metadata)
             self.fit_with_routed_weights(X, y, metadata)
         else:
-            var weights = _route_fit_weights(self.estimator, metadata)
+            var weights = _route_fit_weights(
+                self.estimator, rebind[Dict[String, Self.SampleWeight]](metadata),
+            )
             self._fit(X, y, weights^)
         return self
 
@@ -830,7 +833,7 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
         metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
-        *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
+        *, ref[metadata_origin] metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, metadata=metadata)
@@ -849,26 +852,10 @@ struct MultiOutputRegressor[E: SupervisedEstimator & Predictor & Deinitable, dty
 
         def fit_one(mut model: Self.E, j: Int) raises {X, y, sample_weight, metadata}:
             var target = target_column(y, j)
-            ref input = X
-            comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
-                if len(metadata):
-                    model.fit_with_routed_weights(
-                        rebind[Self.E.Input](input), rebind[Self.E.Target](target),
-                        rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
-                    )
-                    return
-            if sample_weight:
-                comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
-                    comptime if Self.E.SampleWeight == NDArray[DType.float32]:
-                        var narrow = sample_weight.value().astype[DType.float32]()
-                        _ = model.fit(rebind[Self.E.Input](input), rebind[Self.E.Target](target), sample_weight=rebind[Self.E.SampleWeight](narrow))
-                    else:
-                        comptime assert Self.E.SampleWeight == Self.SampleWeight, "component sample weights must be Float32 or Float64 NDArrays"
-                        _ = model.fit(rebind[Self.E.Input](input), rebind[Self.E.Target](target), sample_weight=rebind[Self.E.SampleWeight](sample_weight.value()))
-                else:
-                    raise Error("ValueError: component does not support sample weights")
-            else:
-                _ = model.fit(rebind[Self.E.Input](input), rebind[Self.E.Target](target))
+            _fit_native_component(
+                model, rebind[Self.E.Input](X), rebind[Self.E.Target](target),
+                sample_weight, X.shape[0], metadata=metadata,
+            )
 
         fit_outputs(models, fit_one, workers)
         self.estimators_ = models^
@@ -1014,7 +1001,7 @@ struct MultiOutputClassifier[
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
-    FitWeightRouter where conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E],
+    FitWeightRouter where conforms_to(E, FitWeightRouter),
     IncrementalClassifier where conforms_to(E, IncrementalClassifier),
     PartialFitClassesRequestProvider where conforms_to(
         E, IncrementalClassifier & PartialFitClassesRequestProvider
@@ -1041,7 +1028,7 @@ struct MultiOutputClassifier[
     comptime Prediction = Self.Target
     comptime Probabilities = List[NDArray[DType.float64]]
     comptime SampleWeight = NDArray[DType.float64]
-    comptime FitMetadataWeight = Self.SampleWeight
+    comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime PartialFitWeight = Self.SampleWeight
     comptime Params = IndependentParams[Self.E.Params]
     var estimator: Self.E
@@ -1098,13 +1085,13 @@ struct MultiOutputClassifier[
 
     def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(
         Self.E, FitWeightRouter
-    ) and _RoutesNestedFitWeights[Self.E]:
+    ):
         """Expose the configured component's fit requests before or after fit."""
         return self.estimator.get_fit_weight_requests()
 
     def fit_with_routed_weights(
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
-    ) raises where conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+    ) raises where conforms_to(Self.E, FitWeightRouter):
         """Forward a parent's validated fit metadata to each output component."""
         self._fit(X, y, None, metadata)
 
@@ -1180,14 +1167,16 @@ struct MultiOutputClassifier[
         metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
-        *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
+        *, ref[metadata_origin] metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self:
-        comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+        comptime if conforms_to(Self.E, FitWeightRouter):
             if len(metadata):
                 _validate_nested_fit_weights(self.get_fit_weight_requests(), metadata)
             self.fit_with_routed_weights(X, y, metadata)
         else:
-            var weights = _route_fit_weights(self.estimator, metadata)
+            var weights = _route_fit_weights(
+                self.estimator, rebind[Dict[String, Self.SampleWeight]](metadata),
+            )
             self._fit(X, y, weights^)
         return self
 
@@ -1196,7 +1185,7 @@ struct MultiOutputClassifier[
         metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
-        *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
+        *, ref[metadata_origin] metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, metadata=metadata)
@@ -1580,14 +1569,14 @@ struct RegressorChain[
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
-    FitWeightRouter where conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E],
+    FitWeightRouter where conforms_to(E, FitWeightRouter),
 ):
     comptime Input = NDArray[Self.dtype]
     comptime _AugmentedInput = NDArray[Self.feature_dtype]
     comptime Target = NDArray[Self.label]
     comptime Prediction = Self.Target
     comptime SampleWeight = NDArray[DType.float64]
-    comptime FitMetadataWeight = Self.SampleWeight
+    comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime Params = ChainParams[Self.E.Params, Self.Splitter]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -1655,13 +1644,13 @@ struct RegressorChain[
 
     def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(
         Self.E, FitWeightRouter
-    ) and _RoutesNestedFitWeights[Self.E]:
+    ):
         """Expose the configured component's fit requests before or after fit."""
         return self.estimator.get_fit_weight_requests()
 
     def fit_with_routed_weights(
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
-    ) raises where conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+    ) raises where conforms_to(Self.E, FitWeightRouter):
         """Forward a parent's validated fit metadata to each full-data link."""
         self._fit_native_cv(X, y, None, self.cv.copy(), metadata=metadata)
 
@@ -1736,14 +1725,16 @@ struct RegressorChain[
         metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
-        *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
+        *, ref[metadata_origin] metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self:
-        comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+        comptime if conforms_to(Self.E, FitWeightRouter):
             if len(metadata):
                 _validate_nested_fit_weights(self.get_fit_weight_requests(), metadata)
             self.fit_with_routed_weights(X, y, metadata)
         else:
-            var weights = _route_fit_weights(self.estimator, metadata)
+            var weights = _route_fit_weights(
+                self.estimator, rebind[Dict[String, Self.SampleWeight]](metadata),
+            )
             self._fit_native_cv(X, y, weights^, self.cv.copy())
         return self
 
@@ -1752,7 +1743,7 @@ struct RegressorChain[
         metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
-        *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
+        *, ref[metadata_origin] metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, metadata=metadata)
@@ -1820,24 +1811,10 @@ struct RegressorChain[
             var target = target_column(y, order[j])
             var input = augment_features(X, responses, j)
             var started = perf_counter_ns()
-            if _RoutesNestedFitWeights[Self.E] and len(metadata):
-                comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
-                    models[j].fit_with_routed_weights(
-                        rebind[Self.E.Input](input), rebind[Self.E.Target](target),
-                        rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
-                    )
-            elif sample_weight:
-                comptime if conforms_to(Self.E, WeightedSupervisedEstimator):
-                    comptime if Self.E.SampleWeight == NDArray[DType.float32]:
-                        var narrow = sample_weight.value().astype[DType.float32]()
-                        _ = models[j].fit(rebind[Self.E.Input](input), rebind[Self.E.Target](target), sample_weight=rebind[Self.E.SampleWeight](narrow))
-                    else:
-                        comptime assert Self.E.SampleWeight == Self.SampleWeight, "component sample weights must be Float32 or Float64 NDArrays"
-                        _ = models[j].fit(rebind[Self.E.Input](input), rebind[Self.E.Target](target), sample_weight=rebind[Self.E.SampleWeight](sample_weight.value()))
-                else:
-                    raise Error("ValueError: component does not support sample weights")
-            else:
-                _ = models[j].fit(rebind[Self.E.Input](input), rebind[Self.E.Target](target))
+            _fit_native_component(
+                models[j], rebind[Self.E.Input](input), rebind[Self.E.Target](target),
+                sample_weight, X.shape[0], metadata=metadata,
+            )
             if self.verbose:
                 print(_chain_message(j + 1, y.shape[1], order[j], perf_counter_ns() - started))
             if j + 1 < y.shape[1]:
@@ -1924,7 +1901,7 @@ struct ClassifierChain[
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
-    FitWeightRouter where conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E],
+    FitWeightRouter where conforms_to(E, FitWeightRouter),
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
 ):
     comptime Input = NDArray[Self.dtype]
@@ -1935,7 +1912,7 @@ struct ClassifierChain[
     comptime Prediction = Self.Target
     comptime Probabilities = NDArray[DType.float64]
     comptime SampleWeight = NDArray[DType.float64]
-    comptime FitMetadataWeight = Self.SampleWeight
+    comptime FitMetadataWeight = downcast[_FitMetadataWeight[Self.E], Copyable & Deinitable]
     comptime Params = ChainParams[Self.E.Params, Self.Splitter, ChainMethod]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -2022,13 +1999,13 @@ struct ClassifierChain[
 
     def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(
         Self.E, FitWeightRouter
-    ) and _RoutesNestedFitWeights[Self.E]:
+    ):
         """Expose the configured component's fit requests before or after fit."""
         return self.estimator.get_fit_weight_requests()
 
     def fit_with_routed_weights(
         mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
-    ) raises where conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+    ) raises where conforms_to(Self.E, FitWeightRouter):
         """Forward a parent's validated fit metadata to each full-data link."""
         self._fit_native_cv(X, y, None, self.cv.copy(), metadata=metadata)
 
@@ -2107,14 +2084,16 @@ struct ClassifierChain[
         metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
-        *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
+        *, ref[metadata_origin] metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self:
-        comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+        comptime if conforms_to(Self.E, FitWeightRouter):
             if len(metadata):
                 _validate_nested_fit_weights(self.get_fit_weight_requests(), metadata)
             self.fit_with_routed_weights(X, y, metadata)
         else:
-            var weights = _route_fit_weights(self.estimator, metadata)
+            var weights = _route_fit_weights(
+                self.estimator, rebind[Dict[String, Self.SampleWeight]](metadata),
+            )
             self._fit_native_cv(X, y, weights^, self.cv.copy())
         return self
 
@@ -2123,7 +2102,7 @@ struct ClassifierChain[
         metadata_origin: ImmOrigin,
     ](
         ref[origin] self, ref[x_origin] X: ColumnTable[Self.dtype], ref[y_origin] y: Self.Target,
-        *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
+        *, ref[metadata_origin] metadata: Dict[String, Self.FitMetadataWeight],
     ) raises -> ref[self] Self:
         var names = X.schema().names.copy()
         _ = self.fit(X._numeric_input(), y, metadata=metadata)

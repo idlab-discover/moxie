@@ -149,10 +149,10 @@ resolved per-output declaration using `classes=`.
 
 `fit(X, Y, sample_weight=weights)` requires a component with weighted-fit support.
 
-All four wrappers also accept `fit(X, Y, metadata=weights_by_name)` with a
-`Dict[String, NDArray[DType.float64]]`. This call uses the component's
-fit request from `FitMetadataRequestProvider` or
-`FitScoreMetadataRequestProvider`. A `True` request accepts
+All four wrappers also accept `fit(X, Y, metadata=weights_by_name)`. For a
+component whose fit request comes directly from `FitMetadataRequestProvider`
+or `FitScoreMetadataRequestProvider`, pass a
+`Dict[String, NDArray[DType.float64]]`. A `True` request accepts
 `"sample_weight"`, and an alias accepts that key. A lone standard key
 with an unset request raises `UnsetMetadataPassedError`. Declined, unrequested,
 and extra keys raise a Mojo error. An empty map uses ordinary unweighted fit.
@@ -171,13 +171,17 @@ contract for incremental weights through
 component supports weighted updates and exposes a request.
 The parent supplies classifier class declarations as a separate typed argument.
 
-When a component implements `FitWeightRouter` with Float64 NDArray weights,
-all four wrappers accept multiple fit aliases in the same `metadata=` dictionary.
+When a component implements `FitWeightRouter`, all four wrappers accept
+multiple fit aliases in a homogeneous `Dict[String, E.FitMetadataWeight]`,
+where `E` is the component type. For a Pipeline with Float32 scaler weights,
+pass a `Dict[String, NDArray[DType.float32]]`. The wrapper forwards the values
+in the component's declared type.
 For example, a classifier Pipeline can request `"scale_weights"` for its scaler
 and `"train_weights"` for its final classifier. Each full-data component
 receives the same sample-aligned metadata. Dense arrays and `ColumnTable`
 inputs support this call. A parent Pipeline can discover the nested requests
-and supply its own fit weights alongside the component's aliases. The direct
+and supply its own fit weights alongside the component's aliases when its
+route accepts the same weight type. The direct
 `sample_weight=` overload follows the component's direct weighted-fit capability.
 
 Both chains forward the dictionary to each fitted full-data link, including

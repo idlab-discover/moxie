@@ -6,7 +6,9 @@ from std.testing import assert_equal, assert_false, assert_raises
 from moxie.base import clone
 from moxie.compose import ColumnTable
 from moxie.linear_model import Ridge
-from moxie.multioutput import MultiOutputClassifier, MultiOutputRegressor, RegressorChain
+from moxie.multioutput import (
+    ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain, StringTarget,
+)
 from moxie.naive_bayes import GaussianNB, NumericDomain
 from moxie.pipeline import make_pipeline
 from moxie.preprocessing import StandardScaler
@@ -187,8 +189,9 @@ def check_classifier() raises:
 
     var parent = make_pipeline(StandardScaler(), clone(model))
     _ = parent.transformer.set_fit_request(sample_weight="outer")
-    metadata["outer"] = outer.copy()
-    _ = parent.fit(X, Y, metadata=metadata)
+    var parent_metadata = metadata.copy()
+    parent_metadata["outer"] = outer.copy()
+    _ = parent.fit(X, Y, metadata=parent_metadata)
     emit("CLASS_PARENT_LABELS", parent.predict(X))
     emit("CLASS_PARENT_PROBA", parent.predict_proba(X)[1])
     emit("CLASS_OUTER", parent.transformer.mean_.value())
@@ -198,6 +201,82 @@ def check_classifier() raises:
     assert_equal(model.predict(X).tolist(), fresh.predict(X).tolist())
     assert_equal(model.predict_proba(X)[1].tolist(), fresh.predict_proba(X)[1].tolist())
     assert_false(Bool(model.feature_names_in_))
+
+    var strings = List[String](capacity=24)
+    for i in range(12):
+        Y[Item(i, 1)] = -3 if i % 3 == 0 else 5
+        strings.append("noir" if i % 2 == 0 else "écru")
+        strings.append("α" if i % 3 == 0 else "β")
+    var chain = ClassifierChain(
+        model.estimator.copy(), cv=3, order=List[Int]([1, 0]), chain_method=String("predict_proba"),
+    )
+    var fresh_chain = clone(chain)
+    assert_false(fresh_chain.__sklearn_is_fitted__())
+    var chain_requests = fresh_chain.get_fit_weight_requests()
+    assert_equal(len(chain_requests), 2)
+    assert_equal(chain_requests[0].requested_name().value(), "scale")
+    assert_equal(chain_requests[1].requested_name().value(), "train")
+    with assert_raises(contains="unexpected fit metadata"):
+        _ = fresh_chain.fit(X, Y, metadata={"scale": scale.copy(), "typo": train.copy()})
+    _ = fresh_chain.estimator.estimator.set_fit_request(sample_weight=None)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = fresh_chain.fit(X, Y, metadata={"scale": scale.copy(), "sample_weight": train.copy()})
+    assert_false(fresh_chain.__sklearn_is_fitted__())
+
+    _ = chain.fit(table, Y, metadata=metadata)
+    assert_false(chain.estimator.__sklearn_is_fitted__())
+    assert_equal(chain.feature_names_in_.value(), ["a", "b"])
+    assert_equal(chain.order_, [1, 0])
+    assert_equal(chain.chain_method_, "predict_proba")
+    assert_equal(chain.classes_[0].tolist(), [-3, 5])
+    assert_equal(chain.classes_[1].tolist(), [-2, 7])
+    var chain_labels = chain.predict(table)
+    var chain_proba = chain.predict_proba(table)
+    emit("CLASS_CHAIN_CV_LABELS", chain_labels)
+    emit("CLASS_CHAIN_CV_PROBA", chain_proba)
+    emit("CLASS_CHAIN_CV_MEAN", chain.estimators_[1].transformer.mean_.value())
+    emit("CLASS_CHAIN_CV_COUNT", chain.estimators_[1].estimator.class_count_)
+
+    with assert_raises(contains="one-dimensional"):
+        _ = chain.fit(X, Y, metadata={"scale": scale.copy(), "train": X.copy()})
+    assert_equal(chain.predict(table).tolist(), chain_labels.tolist())
+    assert_equal(chain.predict_proba(table).tolist(), chain_proba.tolist())
+    assert_equal(chain.feature_names_in_.value(), ["a", "b"])
+    assert_equal(chain.order_, [1, 0])
+    assert_equal(chain.chain_method_, "predict_proba")
+    assert_equal(chain.classes_[0].tolist(), [-3, 5])
+    assert_equal(chain.classes_[1].tolist(), [-2, 7])
+
+    var teacher_forced = ClassifierChain(chain.estimator.copy(), order=List[Int]([1, 0]))
+    _ = teacher_forced.fit(X, Y, metadata=metadata)
+    emit("CLASS_CHAIN_TEACHER_LABELS", teacher_forced.predict(X))
+    emit("CLASS_CHAIN_TEACHER_PROBA", teacher_forced.predict_proba(X))
+
+    var chain_parent = make_pipeline(StandardScaler(), clone(chain))
+    _ = chain_parent.transformer.set_fit_request(sample_weight="outer")
+    _ = chain_parent.fit(X, Y, metadata=parent_metadata)
+    emit("CLASS_CHAIN_PARENT_LABELS", chain_parent.predict(X))
+    emit("CLASS_CHAIN_PARENT_PROBA", chain_parent.predict_proba(X))
+    emit("CLASS_CHAIN_OUTER", chain_parent.transformer.mean_.value())
+
+    comptime Component = type_of(chain.estimator)
+    var string_chain = ClassifierChain[Component, string_labels=True](
+        chain.estimator.copy(), cv=3, order=List[Int]([1, 0]), chain_method=String("predict_proba"),
+    )
+    _ = string_chain.fit(X, StringTarget(strings, 12, 2), metadata=metadata)
+    assert_equal(string_chain.classes_[0], ["α", "β"])
+    assert_equal(string_chain.classes_[1], ["noir", "écru"])
+    assert_equal(string_chain.predict_proba(X).tolist(), chain_proba.tolist())
+    var string_labels = string_chain.predict(X)
+    for i in range(12):
+        assert_equal(string_labels.get(i, 0), "noir" if chain_labels.item(i, 0) == -2 else "écru")
+        assert_equal(string_labels.get(i, 1), "α" if chain_labels.item(i, 1) == -3 else "β")
+
+    _ = chain.fit(X, Y, metadata={})
+    _ = fresh_chain.fit(X, Y)
+    assert_equal(chain.predict(X).tolist(), fresh_chain.predict(X).tolist())
+    assert_equal(chain.predict_proba(X).tolist(), fresh_chain.predict_proba(X).tolist())
+    assert_false(Bool(chain.feature_names_in_))
 
 
 def main() raises:

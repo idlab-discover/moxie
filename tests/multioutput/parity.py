@@ -131,6 +131,27 @@ def oracle(named=False, persistence=False, string_labels=False, chain_string_lab
             'CLASS_PARENT_PROBA': parent.predict_proba(X)[1].ravel().tolist(),
             'CLASS_OUTER': parent[0].mean_.tolist(),
         })
+        y[:, 1] = np.where(i % 3 == 0, -3, 5)
+        with config_context(enable_metadata_routing=True):
+            chain = module.ClassifierChain(
+                component, cv=3, order=[1, 0], chain_method='predict_proba',
+            ).fit(X, y, **metadata)
+            teacher = module.ClassifierChain(component, order=[1, 0]).fit(X, y, **metadata)
+            chain_parent = make_pipeline(
+                StandardScaler().set_fit_request(sample_weight='outer'),
+                module.ClassifierChain(component, cv=3, order=[1, 0], chain_method='predict_proba'),
+            ).fit(X, y, outer=12 - i, **metadata)
+        result.update({
+            'CLASS_CHAIN_CV_LABELS': chain.predict(X).ravel().tolist(),
+            'CLASS_CHAIN_CV_PROBA': chain.predict_proba(X).ravel().tolist(),
+            'CLASS_CHAIN_CV_MEAN': chain.estimators_[1][0].mean_.tolist(),
+            'CLASS_CHAIN_CV_COUNT': chain.estimators_[1][1].class_count_.tolist(),
+            'CLASS_CHAIN_TEACHER_LABELS': teacher.predict(X).ravel().tolist(),
+            'CLASS_CHAIN_TEACHER_PROBA': teacher.predict_proba(X).ravel().tolist(),
+            'CLASS_CHAIN_PARENT_LABELS': chain_parent.predict(X).ravel().tolist(),
+            'CLASS_CHAIN_PARENT_PROBA': chain_parent.predict_proba(X).ravel().tolist(),
+            'CLASS_CHAIN_OUTER': chain_parent[0].mean_.tolist(),
+        })
         print(json.dumps(result))
         return
     if chain_string_labels:

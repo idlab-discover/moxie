@@ -324,23 +324,35 @@ def _route_partial_fit_weights[E: PartialFitMetadataRequestProvider](
 def _fit_component[E: SupervisedEstimator, dtype: DType, label: DType](
     mut model: E, X: NDArray[dtype], target: NDArray[label],
     weights: Optional[NDArray[DType.float64]] = None,
+    *, metadata: Dict[String, NDArray[DType.float64]] = {},
 ) raises:
     comptime if E.Target == NDArray[label]:
-        _fit_native_component(model, rebind[E.Input](X), rebind[E.Target](target), weights, X.shape[0])
+        _fit_native_component(
+            model, rebind[E.Input](X), rebind[E.Target](target), weights,
+            X.shape[0], metadata=metadata,
+        )
     else:
         comptime NativeLabel = (
             Label if E.Target == List[Label] else Int if E.Target == List[Int] else Scalar[label]
         )
         var native_target = _list_target[NativeLabel, label](target)
         _fit_native_component(
-            model, rebind[E.Input](X), rebind[E.Target](native_target), weights, X.shape[0],
+            model, rebind[E.Input](X), rebind[E.Target](native_target), weights,
+            X.shape[0], metadata=metadata,
         )
 
 
 def _fit_native_component[E: SupervisedEstimator](
     mut model: E, X: E.Input, target: E.Target,
     weights: Optional[NDArray[DType.float64]], rows: Int,
+    *, metadata: Dict[String, NDArray[DType.float64]] = {},
 ) raises:
+    comptime if conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E]:
+        if len(metadata):
+            model.fit_with_routed_weights(
+                X, target, rebind[Dict[String, E.FitMetadataWeight]](metadata),
+            )
+            return
     if weights:
         ref sample_weight = weights.value()
         comptime if conforms_to(E, WeightedSupervisedEstimator):
@@ -1260,17 +1272,9 @@ struct MultiOutputClassifier[
             # Each fit owns the class slot for its target column.
             class_ptr[unsafe_offset=j] = Self._class_values(column)
             var target = Self._component_target(column^)
-            ref input = rebind[Self.E.Input](X)
-            ref native_target = rebind[Self.E.Target](target)
-            comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
-                if len(metadata):
-                    model.fit_with_routed_weights(
-                        input, native_target,
-                        rebind[Dict[String, Self.E.FitMetadataWeight]](metadata),
-                    )
-                    return
             _fit_native_component(
-                model, input, native_target, sample_weight, X.shape[0],
+                model, rebind[Self.E.Input](X), rebind[Self.E.Target](target),
+                sample_weight, X.shape[0], metadata=metadata,
             )
 
         fit_outputs(models, fit_one, workers)
@@ -1920,6 +1924,7 @@ struct ClassifierChain[
     FitMetadataRequestProvider where conforms_to(E, WeightedSupervisedEstimator) and (
         conforms_to(E, FitMetadataRequestProvider) or conforms_to(E, FitScoreMetadataRequestProvider)
     ),
+    FitWeightRouter where conforms_to(E, FitWeightRouter) and _RoutesNestedFitWeights[E],
     MultiOutputProbability where conforms_to(E, ProbabilityPredictor),
 ):
     comptime Input = NDArray[Self.dtype]
@@ -1930,6 +1935,7 @@ struct ClassifierChain[
     comptime Prediction = Self.Target
     comptime Probabilities = NDArray[DType.float64]
     comptime SampleWeight = NDArray[DType.float64]
+    comptime FitMetadataWeight = Self.SampleWeight
     comptime Params = ChainParams[Self.E.Params, Self.Splitter, ChainMethod]
     var estimator: Self.E
     var n_jobs: Optional[Int]
@@ -2014,6 +2020,18 @@ struct ClassifierChain[
         """Expose the configured component's fit-weight request to a parent."""
         return _fit_weight_request(self.estimator)
 
+    def get_fit_weight_requests(self) -> List[SampleWeightRequest] where conforms_to(
+        Self.E, FitWeightRouter
+    ) and _RoutesNestedFitWeights[Self.E]:
+        """Expose the configured component's fit requests before or after fit."""
+        return self.estimator.get_fit_weight_requests()
+
+    def fit_with_routed_weights(
+        mut self, X: Self.Input, y: Self.Target, metadata: Dict[String, Self.FitMetadataWeight],
+    ) raises where conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+        """Forward a parent's validated fit metadata to each full-data link."""
+        self._fit_native_cv(X, y, None, self.cv.copy(), metadata=metadata)
+
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(
             self.estimator.get_params(deep), self.order.copy(), self.random_state,
@@ -2091,8 +2109,13 @@ struct ClassifierChain[
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
         *, ref[metadata_origin] metadata: Dict[String, Self.SampleWeight],
     ) raises -> ref[self] Self:
-        var weights = _route_fit_weights(self.estimator, metadata)
-        self._fit_native_cv(X, y, weights^, self.cv.copy())
+        comptime if conforms_to(Self.E, FitWeightRouter) and _RoutesNestedFitWeights[Self.E]:
+            if len(metadata):
+                _validate_nested_fit_weights(self.get_fit_weight_requests(), metadata)
+            self.fit_with_routed_weights(X, y, metadata)
+        else:
+            var weights = _route_fit_weights(self.estimator, metadata)
+            self._fit_native_cv(X, y, weights^, self.cv.copy())
         return self
 
     def fit[
@@ -2128,17 +2151,21 @@ struct ClassifierChain[
 
     def _fit_native_cv[C: Copyable & Deinitable, rng_origin: MutOrigin = MutUntrackedOrigin](
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight], var cv: C,
-        *, stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
+        *, metadata: Dict[String, Self.FitMetadataWeight] = {},
+        stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
     ) raises:
         var use_cv = True
         comptime if C == ChainCV:
             use_cv = not rebind[ChainCV](cv).isa[type_of(None)]()
         var provider = _SplitterResponses[Self.E, Self.feature_dtype, Self.label, C](cv^)
-        self._fit[type_of(provider), rng_origin](X, y, sample_weight, provider, use_cv=use_cv, stream=stream)
+        self._fit[type_of(provider), rng_origin](
+            X, y, sample_weight, provider, use_cv=use_cv, metadata=metadata, stream=stream,
+        )
 
     def _fit[CV: ChainResponses, rng_origin: MutOrigin = MutUntrackedOrigin](
         mut self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight], cv: CV,
         *, use_cv: Bool = True,
+        metadata: Dict[String, Self.FitMetadataWeight] = {},
         stream: Optional[Pointer[RandomState, rng_origin]] = Optional[Pointer[RandomState, rng_origin]](),
     ) raises:
         comptime assert CV.Estimator == Self.E, "CV provider estimator type mismatch"
@@ -2176,7 +2203,7 @@ struct ClassifierChain[
                 classes.append(rebind_var[Self.ClassVector](_classes(target)))
             var input = augment_features(X, responses, j)
             var started = perf_counter_ns()
-            _fit_component(models[j], input, target, sample_weight)
+            _fit_component(models[j], input, target, sample_weight, metadata=metadata)
             if self.verbose:
                 print(_chain_message(j + 1, outputs, order[j], perf_counter_ns() - started))
             if j + 1 < outputs:

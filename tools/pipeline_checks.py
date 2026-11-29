@@ -83,6 +83,7 @@ def test(run, executable):
         ('pipeline_slice_lifetime', "use of uninitialized value 'pipe'"),
         ('pipeline_named_steps_lifetime', "use of uninitialized value 'pipe'"),
         ('pipeline_type_mismatch', 'pipeline intermediate types must match'),
+        ('cluster_pipeline_type_mismatch', 'pipeline intermediate types must match'),
         ('union_predict', "'predict'"), ('union_dtype', 'union input must be NDArray[dtype]'),
         ('union_missing_transform', 'TransformerMixin'),
     ]:
@@ -103,7 +104,7 @@ def parity(run):
                  'supervised_training_transform_parity.py', 'steps_parity.py', 'passthrough_parity.py',
                  'transforming_parity.py', 'embedding_parity.py', 'mixture_probability_parity.py',
                  'weighted_fit_parity.py',
-                 'select_k_best_cv_parity.py'):
+                 'select_k_best_cv_parity.py', 'kmeans_gaussian_nb_parity.py'):
         run(sys.executable, TESTS / name)
     run(sys.executable, ROOT / 'tests/compose/pipeline/parity.py')
 

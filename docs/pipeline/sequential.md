@@ -432,6 +432,17 @@ All five Naive Bayes classifiers preserve the chosen label domain through
 The [GaussianNB parity check](../../tests/pipeline/heterogeneous_compositions_parity.py)
 compares numeric classes and their probability columns in a two-step pipeline,
 and checks string class order before and after refitting a nested pipeline.
+
+KMeans can also feed its cluster-distance features directly to GaussianNB.
+Use the same dtype for both steps, such as `KMeans[DType.float32](10)` and
+`GaussianNB[dtype=DType.float32]()`. If the dtypes differ, pipeline construction
+fails at compile time with `pipeline intermediate types must match`.
+The [KMeans and GaussianNB parity check](../../tests/pipeline/kmeans_gaussian_nb_parity.py)
+compares class order, held-out predictions, and probability columns for both
+dtypes, including a cloned pipeline refitted with new labels and smoothing.
+Probability comparisons allow absolute errors of `4e-6` for Float32 and
+`1e-12` for Float64 to account for rounding in distances and likelihoods.
+
 The [discrete Naive Bayes check](../../tests/pipeline/naive_bayes_classes_parity.py)
 checks exact string label order and independent clones and refits for BernoulliNB,
 CategoricalNB, ComplementNB and MultinomialNB in nested pipelines. It compares

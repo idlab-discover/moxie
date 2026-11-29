@@ -283,6 +283,8 @@ to the same estimator, following the [shared native contract](../interfaces.md).
   `StandardScaler[DType.float32]()` and `GaussianNB[dtype=DType.float32]()`.
   The scaler output must match the estimator's compile-time `Input` type.
   Direct Gaussian calls also accept Lists and other supported NDArray dtypes.
+  The [classifier comparison notebook](../../notebooks/pipeline/plot_classifier_comparison.ipynb)
+  checks the Float64 pipeline on three gallery datasets and their decision grids.
 - All four discrete classifiers use `NDArray[dtype]` as their trait input,
   with Float64 by default. For example,
   `make_pipeline(MinMaxScaler(), MultinomialNB())` consumes Float64 arrays.

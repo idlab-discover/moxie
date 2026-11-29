@@ -132,20 +132,17 @@ decision matrices raise. The same notebook checks weighted binary fold scores,
 candidate rankings, and predictions after refitting against scikit-learn.
 
 For multiclass macro one-vs-rest ROC AUC, use
-`scaled_svc_roc_auc_ovr_adapter()` with the same `ScaledSVCROCAUCSearch`
-type and configure `SVC(probability=True, random_state=42)`.
-The response callback uses the pipeline's `predict_proba` with one column
-per fitted class in sorted order. It requires at least three classes. The
-metric callback passes held-out sample weights to each one-vs-rest AUC and
-averages the class AUCs equally. Each validation fold must contain every
-fitted class. The notebook compares this typed scorer with scikit-learn's
+`scaled_svc_search_adapter("roc_auc_ovr")` with `NamedScaledSVCSearch` and
+configure `SVC(probability=True, random_state=42)`. The registered scorer
+uses the pipeline's `predict_proba` with one column per fitted class in
+sorted order. It passes held-out sample weights to each one-vs-rest AUC
+and averages the class AUCs equally. Each scored fold must contain every
+fitted class. The notebook compares this scorer with scikit-learn's
 `roc_auc_ovr` for cross-validation and grid search and checks the refitted
-class order and probabilities. Ranks must agree for candidates whose mean
-scores differ by more than `2e-15`. Within that tolerance, rounding can
-change whether the search assigns a tied rank.
+class order and probabilities.
 
 For named probability scoring, enable SVC probabilities and pass
-`["balanced_accuracy", "neg_log_loss", "d2_log_loss_score"]` to
+`["balanced_accuracy", "neg_log_loss", "d2_log_loss_score", "roc_auc_ovr_weighted"]` to
 `check_scoring(pipeline, scoring=...)` from `moxie.metrics`. Use
 `GridSearchCV[NamedScaledSVCSearch]` with the returned `scorers()` and
 `metric_names()`. Set `refit="neg_log_loss"` to select the candidate with
@@ -155,9 +152,11 @@ probability scorers infer labels from the scored targets, so include every
 fitted class in each scored fold. A pipeline fitted with probability disabled
 raises when a probability scorer calls `predict_proba`.
 
-The RBF notebook compares all three named scores on every weighted test fold
+The RBF notebook compares all four named scores on every weighted test fold
 and checks score summaries, ranks, refit selection, and the weighted score
-after refitting against pinned scikit-learn.
+after refitting against pinned scikit-learn. The weighted OvR scorer averages
+the class AUCs by each class's total held-out weight. Both OvR rank checks
+allow ties between means within `2e-15` to account for Float64 rounding.
 
 For a precomputed kernel, use `PrecomputedSVCSearch()` from the same example
 module with `SVC(kernel="precomputed")`. Pass the square training Gram matrix

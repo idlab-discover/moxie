@@ -123,25 +123,3 @@ def scaled_svc_roc_auc_adapter() -> ScaledSVCROCAUCSearch:
         _roc_auc, response_method=_binary_margins,
     )
     return ScaledSVCROCAUCSearch(_configure_pipeline, classifier=True, scoring=scorer^)
-
-
-def _multiclass_probabilities(pipeline: ScaledSVC, X: Dense) raises -> Dense:
-    var probabilities = pipeline.predict_proba(X)
-    if probabilities.shape[1] < 3:
-        raise Error("ValueError: the OvR ROC AUC scorer requires multiclass SVC")
-    return probabilities^
-
-
-def _roc_auc_ovr(y: Labels, probabilities: Dense, weights: Optional[Dense]) raises -> Float64:
-    return roc_auc_score(
-        nm.array(y, shape=[len(y)]), probabilities,
-        sample_weight=weights, multi_class="ovr",
-    )
-
-
-def scaled_svc_roc_auc_ovr_adapter() -> ScaledSVCROCAUCSearch:
-    """Evaluate macro OvR ROC AUC from multiclass SVC probabilities."""
-    var scorer = make_scorer[ScaledSVC, Labels, Dense, Optional[Dense]](
-        _roc_auc_ovr, response_method=_multiclass_probabilities,
-    )
-    return ScaledSVCROCAUCSearch(_configure_pipeline, classifier=True, scoring=scorer^)

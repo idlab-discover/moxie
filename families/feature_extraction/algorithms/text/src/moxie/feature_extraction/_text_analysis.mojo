@@ -730,7 +730,7 @@ def _parse_token_group(
             var minimum, maximum, lazy = bounds
             branch_consumes |= minimum > 0 and group_consumes
             if maximum > 1:
-                if minimum != maximum and (maximum == Int.MAX or not group_consumes):
+                if minimum != maximum and not group_consumes:
                     raise Error("NotImplementedError: unsupported word token_pattern group repetition")
                 steps.append(_TokenStep(
                     _TokenStep.GROUP_REPEAT, _BracketClass(False),
@@ -880,8 +880,8 @@ def _match_token_steps(
         if step.kind == _TokenStep.GROUP_REPEAT:
             var group_start = step.branch_offsets[0]
             if step.minimum != step.maximum:
-                # Variable ranges here consume at least one code point per
-                # iteration. Counts above the document length cannot match.
+                # Each iteration consumes at least one code point, so even
+                # an unbounded range needs at most one pass per code point.
                 if step.minimum > end:
                     for i in range(end + 1):
                         suffix[i] = _TokenChoices()

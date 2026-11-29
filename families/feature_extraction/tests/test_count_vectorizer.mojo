@@ -161,7 +161,7 @@ def test_accent_preprocessing() raises:
 
 def test_validation_and_decode() raises:
     var docs: List[String] = ["one two", "one three"]
-    var model = CountVectorizer(token_pattern="(?:a|b)+")
+    var model = CountVectorizer(token_pattern="(?:a|)+")
     with assert_raises(contains="unsupported word token_pattern"):
         _ = model.fit(docs)
     _ = model.set_params(CountVectorizerParams(min_df=2, max_df=Float64(0.5)))
@@ -243,7 +243,7 @@ def test_token_sequence_validation_and_snapshots() raises:
     assert_equal(model.get_feature_names_out(), ["document", "one", "sample"])
     assert_equal(tokenize("1st café 2nd café 3rd x"), ["café", "café"])
 
-    for pattern in ["(?:a|", "(?:a|b)+", "(a", "a)"]:
+    for pattern in ["(?:a|", "(a", "a)"]:
         with assert_raises(contains="token_pattern"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
 
@@ -281,7 +281,7 @@ def test_grouped_token_alternation() raises:
     var retry = CountVectorizer(token_pattern="(?:(\\b)|(?:a+?|é+))b??").build_tokenizer()
     assert_equal(retry("ab"), ["", "", ""])
 
-    for pattern in ["(?:a|(?:b|c)", "(?:a|b))", "(?:[a-z]|b)+"]:
+    for pattern in ["(?:a|(?:b|c)", "(?:a|b))"]:
         with assert_raises(contains="token_pattern"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
     with assert_raises(contains="More than 1 capturing group in token pattern"):
@@ -335,9 +335,20 @@ def test_bounded_group_repetition() raises:
     for pattern in ["(ab){4,2}", "(?:é){2,4294967295}", "(?:a){2,4}??"]:
         with assert_raises():
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
-    for pattern in ["(?:a?){2,4}", "(?:a|){0,3}", "(?:a){2,}"]:
+    for pattern in ["(?:a?){2,4}", "(?:a|){0,3}", "(?:a|)*", "(?:^){2,}"]:
         with assert_raises(contains="unsupported word token_pattern group repetition"):
             _ = CountVectorizer(token_pattern=pattern).build_tokenizer()
+
+
+def test_unbounded_group_repetition() raises:
+    var greedy = CountVectorizer(token_pattern="(a|é)+").build_tokenizer()
+    assert_equal(greedy("aé éa"), ["é", "a"])
+    var lazy = CountVectorizer(token_pattern="(?:a|é)*?").build_tokenizer()
+    assert_equal(lazy("aé"), ["", "a", "", "é", ""])
+    var suffix = CountVectorizer(token_pattern="(ab|a){2,}b").build_tokenizer()
+    assert_equal(suffix("aabb aab ababb"), ["ab", "a", "ab"])
+    var impossible = CountVectorizer(token_pattern="(?:a){4294967294,}|é").build_tokenizer()
+    assert_equal(impossible("aé"), ["é"])
 
 
 def test_verbose_token_patterns() raises:
@@ -612,6 +623,7 @@ def main() raises:
     test_optional_token_groups()
     test_fixed_token_group_repetition()
     test_bounded_group_repetition()
+    test_unbounded_group_repetition()
     test_verbose_token_patterns()
     test_scoped_token_pattern_flags()
     test_position_assertions()

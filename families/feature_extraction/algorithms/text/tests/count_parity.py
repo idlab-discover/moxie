@@ -569,6 +569,25 @@ def bounded_group_count_cases(reference, start):
     ]
 
 
+UNBOUNDED_GROUP_DOCS = BOUNDED_GROUP_DOCS + ["aé", "abababbbc", "éaéaéa", "a\na\n"]
+
+
+def unbounded_group_count_cases(reference, start):
+    patterns = (
+        r"(a|é)+", r"(a|é)+?", r"(?:a|é)*", r"(?:a|é)*?",
+        r"(ab|a){2,}b", r"(ab|a){2,}?b", r"(?:aa|a){,}",
+        r"(?:(a)|é)+", r"((?:a|é)*?)", r"(?:(?:a|é)+b?)+",
+        r"(?m)(?:^a\n)+", r"(?:(?a:\w)|(?u:é)){2,}",
+        r"(?:a){4294967294,}|é", r"(?:(?:a?|é)b)*",
+    )
+    return [
+        mojo_case(start + i, reference, UNBOUNDED_GROUP_DOCS, UNBOUNDED_GROUP_DOCS[::-1],
+                  inspect=UNBOUNDED_GROUP_DOCS, token_pattern=pattern, lowercase=False,
+                  ngram_range=(1, 2))
+        for i, pattern in enumerate(patterns)
+    ]
+
+
 VERBOSE_DOCS = [
     "", "aaa b a", "a # bbb a#b", "猫ab# : cd:", "# # # ", "abbb abc",
     "éé 42 é", "éé\nx # \n𐐀", "a\tb\na\rb", "a\u00a0b", "a  b", "x\ny",
@@ -773,6 +792,7 @@ def main():
     cases.extend(optional_group_count_cases(reference, len(cases)))
     cases.extend(fixed_group_count_cases(reference, len(cases)))
     cases.extend(bounded_group_count_cases(reference, len(cases)))
+    cases.extend(unbounded_group_count_cases(reference, len(cases)))
     cases.extend(verbose_count_cases(reference, len(cases)))
     cases.extend(scoped_flag_count_cases(reference, len(cases)))
     char_train = ["A\tB\t\t猫 😺", "É Éİ 👩‍🔬", "中国 中国", "  X ", ""]

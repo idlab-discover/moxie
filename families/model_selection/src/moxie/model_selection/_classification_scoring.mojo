@@ -8,6 +8,7 @@ from moxie.metrics._classification import accuracy_score
 from moxie.metrics._confusion import balanced_accuracy_score, matthews_corrcoef
 from moxie.metrics._log_loss import d2_log_loss_score, log_loss
 from moxie.metrics._precision_recall import f1_score, jaccard_score, precision_score, recall_score
+from moxie.metrics._ranking import roc_auc_score
 from moxie.model_selection._evaluation import TypedScorer
 from numojo import Item, NDArray, Shape, array
 
@@ -78,9 +79,9 @@ def _single_label_response[dtype: DType](probabilities: NDArray[dtype]) raises -
     return probabilities.view_with_layout(probabilities.shape, probabilities.strides, probabilities.offset)
 
 
-def _score_probability_loss[label_dtype: DType, prob_dtype: DType](
+def _score_probability_metric[label_dtype: DType, prob_dtype: DType](
     y: NDArray[label_dtype], probabilities: NDArray[prob_dtype],
-    weights: Optional[NDArray[DType.float64]], deviance: Bool,
+    weights: Optional[NDArray[DType.float64]], metric: String,
 ) raises -> Float64:
     # A multilabel indicator already uses one probability column per output.
     var scores = (
@@ -88,19 +89,27 @@ def _score_probability_loss[label_dtype: DType, prob_dtype: DType](
         if y.ndim == 2 and y.shape[1] > 1
         else _single_label_response(probabilities)
     )
-    if deviance:
+    if metric.startswith("roc_auc_"):
+        var multi_class = "ovr" if metric.startswith("roc_auc_ovr") else "ovo"
+        var average = "weighted" if metric.endswith("_weighted") else "macro"
+        return roc_auc_score(y, scores, sample_weight=weights, multi_class=multi_class, average=average)
+    if metric == "d2_log_loss_score":
         return d2_log_loss_score(y, scores, sample_weight=weights)
     return -log_loss(y, scores, sample_weight=weights)
 
 
-def _score_probability_loss[
+def _score_probability_metric[
     Label: Hashable & Comparable & Copyable & Deinitable, prob_dtype: DType,
 ](
     y: List[Label], probabilities: NDArray[prob_dtype],
-    weights: Optional[NDArray[DType.float64]], deviance: Bool,
+    weights: Optional[NDArray[DType.float64]], metric: String,
 ) raises -> Float64:
     var scores = _single_label_response(probabilities)
-    if deviance:
+    if metric.startswith("roc_auc_"):
+        var multi_class = "ovr" if metric.startswith("roc_auc_ovr") else "ovo"
+        var average = "weighted" if metric.endswith("_weighted") else "macro"
+        return roc_auc_score(y, scores, sample_weight=weights, multi_class=multi_class, average=average)
+    if metric == "d2_log_loss_score":
         return d2_log_loss_score(y, scores, sample_weight=weights)
     return -log_loss(y, scores, sample_weight=weights)
 
@@ -204,27 +213,26 @@ struct _ClassificationScorer[
     ) raises -> Float64:
         if probabilities.ndim != 2 or probabilities.shape[1] < 2:
             raise Error("ValueError: predict_proba must return a matrix with at least two columns")
-        var deviance = self._metric == "d2_log_loss_score"
         comptime if Self.Target == List[String]:
-            return _score_probability_loss(rebind[List[String]](y), probabilities, weights, deviance)
+            return _score_probability_metric(rebind[List[String]](y), probabilities, weights, self._metric)
         elif Self.Target == List[Int]:
-            return _score_probability_loss(rebind[List[Int]](y), probabilities, weights, deviance)
+            return _score_probability_metric(rebind[List[Int]](y), probabilities, weights, self._metric)
         elif Self.Target == StringTarget:
             ref target = rebind[StringTarget](y)
             if target.columns() != 1:
                 raise Error("ValueError: string targets must have one label per sample")
-            return _score_probability_loss(target.values(), probabilities, weights, deviance)
+            return _score_probability_metric(target.values(), probabilities, weights, self._metric)
         else:
             comptime for i in range(3):
                 comptime label_dtype = DType.int64 if i == 0 else DType.float32 if i == 1 else DType.float64
                 comptime if Self.Target == NDArray[label_dtype]:
-                    return _score_probability_loss(
-                        rebind[NDArray[label_dtype]](y), probabilities, weights, deviance,
+                    return _score_probability_metric(
+                        rebind[NDArray[label_dtype]](y), probabilities, weights, self._metric,
                     )
                 elif Self.Target == List[Scalar[label_dtype]]:
                     ref target = rebind[List[Scalar[label_dtype]]](y)
-                    return _score_probability_loss(
-                        array[label_dtype](target, [len(target)]), probabilities, weights, deviance,
+                    return _score_probability_metric(
+                        array[label_dtype](target, [len(target)]), probabilities, weights, self._metric,
                     )
             raise Error("ValueError: unsupported classification target representation")
 
@@ -298,11 +306,14 @@ def _average_suffixes() -> List[String]:
 
 
 def _unaveraged_metrics() -> List[String]:
-    return ["accuracy", "balanced_accuracy", "d2_log_loss_score", "matthews_corrcoef", "neg_log_loss"]
+    return [
+        "accuracy", "balanced_accuracy", "d2_log_loss_score", "matthews_corrcoef", "neg_log_loss",
+        "roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted",
+    ]
 
 
 def _is_probability_metric(metric: String) -> Bool:
-    return metric == "neg_log_loss" or metric == "d2_log_loss_score"
+    return metric in ("neg_log_loss", "d2_log_loss_score") or metric.startswith("roc_auc_")
 
 
 def _lookup(name: String) raises -> Tuple[String, String]:

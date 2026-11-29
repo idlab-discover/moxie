@@ -64,7 +64,7 @@ def check_predictions() raises:
     var multilabel = Multilabel(array[DType.int64]([1, 0, 1, 1, 0, 1, 0, 1], [4, 2]))
     for name in get_scorer_names():
         print("name_" + name)
-        if name == "neg_log_loss" or name == "d2_log_loss_score":
+        if name in ("neg_log_loss", "d2_log_loss_score") or name.startswith("roc_auc_"):
             with assert_raises(contains="requires predict_proba"):
                 _ = get_scorer[Binary](name)
             continue
@@ -138,13 +138,53 @@ def check_probabilities() raises:
         )
 
 
+def check_roc_auc() raises:
+    var names: List[String] = [
+        "roc_auc_ovo", "roc_auc_ovo_weighted", "roc_auc_ovr", "roc_auc_ovr_weighted",
+    ]
+    comptime Binary = FixedProbabilities[List[String], DType.float32]
+    var binary = Binary(array[DType.float32](
+        [0.875, 0.125, 0.25, 0.75, 0.1875, 0.8125, 0.625, 0.375], [4, 2],
+    ))
+    var binary_truth: List[String] = ["ant", "ant", "zebra", "zebra"]
+    var binary_weights = array[DType.float32]([4, 3, 2, 1], [4])
+
+    comptime Multiclass = FixedProbabilities[Labels, DType.float64]
+    var multiclass = Multiclass(array[DType.float64](
+        [0.5, 0.375, 0.125, 0.25, 0.25, 0.5, 0.75, 0.125, 0.125,
+         0.25, 0.5, 0.25, 0.25, 0.125, 0.625], [5, 3],
+    ))
+    var truths = array[DType.int64]([-4, 7, 13, 7, 7], [5])
+    var absent_class = array[DType.int64]([-4, 7, 7, 7, 7], [5])
+    var weights = array[DType.float64]([1, 2, 3, 4, 5], [5])
+    var scores = check_scoring(multiclass, scoring=names).score(multiclass, 0, truths, None)
+
+    var multilabel = Multiclass(array[DType.float64](
+        [0.8, 0.2, 0.7, 0.3, 0.4, 0.6, 0.2, 0.8], [4, 2],
+    ))
+    var indicators = array[DType.int64]([1, 0, 0, 1, 1, 1, 0, 1], [4, 2])
+    for name in names:
+        var binary_scorer = get_scorer[Binary, DType.float32](name)
+        print("roc_binary_" + name, binary_scorer.score(binary, 0, binary_truth, binary_weights.view()))
+        print("roc_multiclass_" + name, scores[name])
+        var scorer = get_scorer[Multiclass](name)
+        print("roc_multilabel_" + name, scorer.score(multilabel, 0, indicators, None))
+        with assert_raises(contains="one column per class"):
+            _ = scorer.score(multiclass, 0, absent_class, None)
+        if name.startswith("roc_auc_ovo"):
+            with assert_raises(contains="sample_weight is unsupported"):
+                _ = scorer.score(multiclass, 0, truths, weights.view())
+        else:
+            print("roc_weighted_" + name, scorer.score(multiclass, 0, truths, weights.view()))
+
+
 def check_cv() raises:
     var X = array[DType.float64]([0, 1, 7, 8, 2, 3, 6, 9, 0.5, 2.5, 7.5, 9.5], [12, 1])
     var y = array[DType.int64]([0, 0, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1], [12])
     var weights = array[DType.float64]([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [12])
     var names: List[String] = [
         "accuracy", "balanced_accuracy", "f1_weighted", "jaccard_weighted",
-        "matthews_corrcoef", "neg_log_loss", "d2_log_loss_score",
+        "matthews_corrcoef", "neg_log_loss", "d2_log_loss_score", "roc_auc_ovo", "roc_auc_ovr_weighted",
     ]
     var scorers = List[Scorer]()
     for name in names:
@@ -169,7 +209,27 @@ def check_cv() raises:
               scores[Item(0, 1, metric)], scores[Item(0, 2, metric)])
 
 
+def check_multiclass_cv() raises:
+    var X = array[DType.float64]([0, 2, 4, 3, 1, 2, 3, 5, 0, 1, 3, 4], [12, 1])
+    var y = array[DType.int64]([-4, 7, 13, 7, -4, 7, 13, 13, -4, 7, 13, 7], [12])
+    var weights = array[DType.float64]([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [12])
+    var estimator = Estimator()
+    var scorers = check_scoring(estimator, scoring=List[String](["roc_auc_ovr", "roc_auc_ovr_weighted"]))
+    var adapter = Adapter(scoring=get_scorer[Estimator]("roc_auc_ovr"))
+    var result = cross_validate[Adapter](
+        estimator, X, y, adapter, scorers=scorers.scorers(),
+        metric_names=scorers.metric_names(), cv=KFold(3), fit_metadata=None,
+        score_metadata=weights^, error_score=ErrorPolicy(True, 0.0),
+    )
+    ref scores = result.scores.test_scores
+    for metric in range(len(result.scores.metric_names)):
+        print("cv_multiclass_" + result.scores.metric_names[metric], scores[Item(0, 0, metric)],
+              scores[Item(0, 1, metric)], scores[Item(0, 2, metric)])
+
+
 def main() raises:
     check_predictions()
     check_probabilities()
+    check_roc_auc()
     check_cv()
+    check_multiclass_cv()

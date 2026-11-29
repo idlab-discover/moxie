@@ -204,6 +204,26 @@ The ideal NDCG pass sorts relevance using the same buffer. NuMojo
 strided inputs and avoids a matrix-sized indexed gather. Rank discounts
 use Numax `core.libm.log` in Float64 once per metric call.
 
+## Named ROC AUC scorers
+
+Use `get_scorer[Estimator]("roc_auc_ovr")` or select the name through
+`check_scoring`. The registry has four probability-based names:
+`roc_auc_ovr`, `roc_auc_ovo`, `roc_auc_ovr_weighted`, and
+`roc_auc_ovo_weighted`. The weighted variants average by class support for
+one-vs-rest and by pair prevalence for one-vs-one.
+For multiclass targets, only the one-vs-rest variants accept sample weights.
+Each multiclass evaluation fold must contain every fitted class. To score
+folds with missing classes, use `make_scorer` with a metric callback that
+supplies explicit `labels` to `roc_auc_score`.
+
+These scorers require the Mojo `ProbabilityPredictor` trait and Float32 or
+Float64 NuMojo probability matrices. For binary targets, they all use the
+positive-class column. For dense multilabel targets, they accept a matrix of
+positive-class probabilities with one column per output. Scikit-learn also
+accepts a list of per-output class-probability matrices. Optional fold weights
+go through `score_metadata`. See the
+[registry parity commands](classification.md#validation).
+
 ## Validation
 
 With the locked Mojo 1.0.0 / MAX 26.5.0 toolchain and live assembly inputs:

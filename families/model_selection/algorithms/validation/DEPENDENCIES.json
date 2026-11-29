@@ -42,6 +42,9 @@
         "moxie.metrics._log_loss": {
           "file": "src/moxie/metrics/_log_loss.mojo"
         },
+        "moxie.metrics._ranking": {
+          "file": "src/moxie/metrics/_ranking.mojo"
+        },
         "moxie.metrics._classification": {
           "file": "src/moxie/metrics/_classification.mojo"
         },

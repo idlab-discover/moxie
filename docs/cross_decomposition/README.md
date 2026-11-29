@@ -136,6 +136,19 @@ var validation = model.transform_table(X_validation)
 var component_names = validation.schema().names
 ```
 
+PLSRegression, PLSCanonical and CCA accept the labeled X scores directly
+in `inverse_transform`. Pass just the X table to reconstruct X as a
+Float64 NDArray. Pass both score blocks to reconstruct them as dense
+Float64 arrays in a `PairedScores` record.
+
+```mojo
+var rebuilt = model.inverse_transform(training.x_scores, training.y_scores)
+```
+
+Reconstruction reads score columns by position and checks their count
+against the fitted component count. Each reconstructed block keeps its own
+row count.
+
 Select the output type by calling the corresponding method. This keeps
 return types statically known and allows typed pipelines to use the dense
 `transform` method. Native tables carry column labels and implicit row

@@ -1,11 +1,15 @@
 """Verify OvR target binarization and routed MultinomialNB weights against sklearn."""
 
 import inspect
+from contextlib import redirect_stderr, redirect_stdout
+import io
 from pathlib import Path
+import re
 import subprocess
 import sys
 import warnings
 
+from joblib import parallel_config
 import numpy as np
 from sklearn import config_context, multiclass, naive_bayes
 from sklearn.preprocessing import _label
@@ -105,6 +109,81 @@ def main():
         check_binarizer(lines, model.label_binarizer_, y)
     assert next(lines, None) is None
     print(f"PASS: 17 OvR/MultinomialNB target checkpoints match pinned sklearn. Max probability error {error:.3g}.")
+    check_verbose(Path(sys.argv[1]).resolve())
+
+
+def check_verbose(binary):
+    cases = (
+        ("multiclass", 0, 2, 3),
+        ("multiclass", 1, 1, 3),
+        ("multiclass", 49, 2, 3),
+        ("multilabel", 50, 2, 3),
+        ("single", 1, 1, 1),
+        ("binary", 1, 1, 1),
+        ("incremental", 50, 2, 0),
+        ("failed", 1, 2, 0),
+    )
+    rows = np.arange(6)
+    labels = rows % 3
+    X = np.zeros((6, 3))
+    X[rows, labels] = 5 + rows
+    error = 0.0
+    for kind, verbose, jobs, columns in cases:
+        native = subprocess.run(
+            [binary, kind, str(verbose), str(jobs)], check=True, capture_output=True, text=True,
+        )
+        y = -7 + 5 * labels
+        if kind == "multilabel":
+            y = np.eye(3, dtype=np.int64)[labels]
+            y[:, 2] = 1
+        elif kind == "single":
+            y = np.full(6, 3, dtype=np.int64)
+        elif kind == "binary":
+            y = -7 + 10 * (rows % 2)
+
+        fit_params = {}
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with config_context(enable_metadata_routing=True), parallel_config(backend="threading"):
+            child = naive_bayes.MultinomialNB(alpha=0.5)
+            if kind == "multilabel":
+                child.set_fit_request(sample_weight=True)
+                fit_params["sample_weight"] = [1, 2, 4, 3, 5, 8]
+            model = multiclass.OneVsRestClassifier(child, n_jobs=jobs, verbose=verbose)
+            with redirect_stdout(stdout), redirect_stderr(stderr), warnings.catch_warnings():
+                warnings.filterwarnings("ignore", message="Label .* is present in all training examples")
+                if kind == "incremental":
+                    model.partial_fit(X, y, classes=[-7, -2, 3])
+                elif kind == "failed":
+                    model.set_params(verbose=0).fit(X, y)
+                    failing = multiclass.OneVsRestClassifier(child, n_jobs=jobs, verbose=verbose)
+                    invalid = X.copy()
+                    invalid[0, 0] = -1
+                    np.testing.assert_raises_regex(ValueError, "Negative values", failing.fit, invalid, y)
+                else:
+                    model.fit(X, y, **fit_params)
+
+        native_progress = [
+            line for line in native.stdout.splitlines() if line.startswith("[OneVsRestClassifier]")
+        ]
+        lines = iter(line for line in native.stdout.splitlines() if not line.startswith("[OneVsRestClassifier]"))
+        error = max(error, check_checkpoint(lines, model, X, y))
+        assert next(lines, None) is None, kind
+
+        expected = [(str(columns), str(columns))] if columns and verbose else []
+        completed = r"Done\s+(\d+) out of\s+(\d+).*finished"
+        if verbose >= 50:
+            assert not native.stderr and not stderr.getvalue(), kind
+            native_log, oracle_log = "\n".join(native_progress), stdout.getvalue()
+        else:
+            assert not native_progress and not stdout.getvalue(), kind
+            native_log, oracle_log = native.stderr, stderr.getvalue()
+        assert re.findall(completed, native_log) == re.findall(completed, oracle_log) == expected, kind
+        if verbose == 0 or kind == "incremental":
+            assert not native_log and not oracle_log, kind
+        if verbose and jobs == 2 and kind in ("multiclass", "multilabel", "failed"):
+            assert "[OneVsRestClassifier] Using 2 worker threads" in native_log, kind
+
+    print(f"PASS: 8 OvR verbose lifecycle cases match pinned sklearn. Max probability error {error:.3g}.")
 
 
 def check_checkpoint(lines, model, X, y):

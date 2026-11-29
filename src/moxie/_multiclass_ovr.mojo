@@ -9,6 +9,8 @@ from moxie.preprocessing._label import (
     StringLabels as BinarizerStringLabels,
 )
 from std.math import isnan, inf, nan
+from std.sys import stderr
+from std.time import perf_counter_ns
 from moxie.base import (
     BaseEstimator,
     ClassifierMixin,
@@ -95,6 +97,30 @@ struct BinaryComponent[E: SupervisedEstimator & Predictor & Copyable & Deinitabl
                 String("ValueError: X has ", X.shape[1], " features, but _ConstantPredictor is expecting ",
                        self._n_features.value(), " features as input.")
             )
+
+
+def _fit_batch_components[T: Copyable & Deinitable, F: def(Int) raises -> T](
+    fit_column: F, n_columns: Int, workers: Int, verbose: Int,
+) raises -> List[T]:
+    if verbose == 0:
+        return fit_components[T, F](fit_column, n_columns, workers)
+    var started = perf_counter_ns()
+    if workers > 1:
+        _print_fit_status(String("Using ", workers, " worker threads"), verbose)
+    var components = fit_components[T, F](fit_column, n_columns, workers)
+    var elapsed = Float64(perf_counter_ns() - started) / 1e9
+    _print_fit_status(String(
+        "Done ", n_columns, " out of ", n_columns,
+        " | elapsed: ", elapsed, " s finished",
+    ), verbose)
+    return components^
+
+
+def _print_fit_status(message: String, verbose: Int):
+    if verbose >= 50:
+        print("[OneVsRestClassifier]", message)
+    else:
+        print("[OneVsRestClassifier]", message, file=stderr)
 
 
 @fieldwise_init
@@ -345,25 +371,27 @@ struct OneVsRestClassifier[
         if X.ndim == 2:
             n_features = X.shape[1]
 
-        var components = List[BinaryComponent[Self.E]]()
-        if n_classes == 1:
-            # label_binarize yields one all-zero column -> _ConstantPredictor(0).
-            components.append(BinaryComponent[Self.E](constant=0, n_features=n_features))
-        else:
-            # LabelBinarizer: K columns, or a single positive column for K == 2.
-            ref template = self.estimator
+        ref template = self.estimator
 
-            def fit_column(column: Int) raises {imm template, imm codes, imm X, fit_component, n_classes, n_samples} -> BinaryComponent[Self.E]:
-                var positive = 1 if n_classes == 2 else column
-                var binary = nm.zeros[DType.int64](Shape(n_samples))
-                for i in range(n_samples):
-                    if Int(codes[Item(i)]) == positive:
-                        binary[Item(i)] = 1
-                var component = clone(template)
-                fit_component(component, rebind[Self.E.Input](X), binary)
-                return BinaryComponent[Self.E](component^)
+        def fit_column(column: Int) raises {
+            imm template, imm codes, imm X, fit_component,
+            n_classes, n_samples, n_features,
+        } -> BinaryComponent[Self.E]:
+            if n_classes == 1:
+                # label_binarize yields one all-zero column.
+                return BinaryComponent[Self.E](constant=0, n_features=n_features)
+            var positive = 1 if n_classes == 2 else column
+            var binary = nm.zeros[DType.int64](Shape(n_samples))
+            for i in range(n_samples):
+                if Int(codes[Item(i)]) == positive:
+                    binary[Item(i)] = 1
+            var component = clone(template)
+            fit_component(component, rebind[Self.E.Input](X), binary)
+            return BinaryComponent[Self.E](component^)
 
-            components = fit_components[BinaryComponent[Self.E]](fit_column, n_columns, workers)
+        var components = _fit_batch_components[BinaryComponent[Self.E]](
+            fit_column, n_columns, workers, self.verbose,
+        )
 
         # Commit learned state only after every component fitted successfully.
         var classes = Self.kind.classes(encoding)
@@ -544,7 +572,9 @@ struct OneVsRestClassifier[
             fit_component(component, rebind[Self.E.Input](X), binary)
             return BinaryComponent[Self.E](component^)
 
-        var components = fit_components[BinaryComponent[Self.E]](fit_column, n_labels, workers)
+        var components = _fit_batch_components[BinaryComponent[Self.E]](
+            fit_column, n_labels, workers, self.verbose,
+        )
         var binarizer = LabelBinarizer[BinarizerNumericLabels[Self.label]]()
         _ = binarizer.fit(y)
         self.classes_ = rebind_var[Self.ClassValues](binarizer.classes_.copy())

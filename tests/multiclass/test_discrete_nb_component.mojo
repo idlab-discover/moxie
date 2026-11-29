@@ -6,6 +6,7 @@ from moxie.base import DecisionFunction, IncrementalClassifier, ProbabilityPredi
 from moxie.multiclass import OneVsRestClassifier, StringLabels, StringTarget
 from moxie.naive_bayes import MultinomialNB, NumericDomain
 from moxie.preprocessing._label import LabelBinarizer, LabelKind
+from std.sys import argv
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 
 
@@ -95,11 +96,59 @@ def check_string_binarizer() raises:
 
 
 def main() raises:
+    var args = argv()
+    if len(args) > 1:
+        check_verbose(String(args[1]), Int(String(args[2])), Int(String(args[3])))
+        return
     check_native_target[DType.float32]()
     check_native_target[DType.float64]()
     check_metadata[DType.float32]()
     check_metadata[DType.float64]()
     check_string_binarizer()
+
+
+def check_verbose(kind: String, verbose: Int, jobs: Int) raises:
+    comptime Component = MultinomialNB[NumericDomain[DType.int64]]
+    var X = nm.zeros[DType.float64](Shape(6, 3))
+    var labels = nm.zeros[DType.int64](Shape(6))
+    var indicators = nm.zeros[DType.int64](Shape(6, 3))
+    for row in range(6):
+        var label = row % 3
+        X[Item(row, label)] = Float64(5 + row)
+        labels[Item(row)] = Int64(-7 + 5 * label)
+        indicators[Item(row, label)] = 1
+        indicators[Item(row, 2)] = 1
+        if kind == "single":
+            labels[Item(row)] = 3
+        elif kind == "binary":
+            labels[Item(row)] = Int64(-7 + 10 * (row % 2))
+
+    var model = OneVsRestClassifier(Component(alpha=0.5), n_jobs=jobs, verbose=verbose)
+    model = clone(model)
+    assert_equal(model.get_params().verbose, verbose)
+    if kind == "multilabel":
+        _ = model.estimator.set_fit_request(sample_weight=True)
+        var metadata = Dict[String, List[Float64]]()
+        metadata["sample_weight"] = [1.0, 2.0, 4.0, 3.0, 5.0, 8.0]
+        _ = model.fit(X, indicators, metadata=metadata)
+        print_result(model, X, indicators)
+        return
+    if kind == "incremental":
+        var classes = nm.zeros[DType.int64](Shape(3))
+        for i in range(3):
+            classes[Item(i)] = labels.item(i)
+        _ = model.partial_fit(X, labels, classes^)
+    elif kind == "failed":
+        _ = model.set_params(verbose=0).fit(X, labels)
+        var invalid = X.copy()
+        invalid[Item(0, 0)] = -1
+        _ = model.set_params(verbose=verbose)
+        with assert_raises(contains="negative"):
+            _ = model.fit(invalid, labels)
+        assert_equal(model.score(X, labels), 1.0)
+    else:
+        _ = model.fit(X, labels)
+    print_result(model, X, labels)
 
 
 def check_metadata[dtype: DType]() raises:

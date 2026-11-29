@@ -10,14 +10,14 @@ rows-long Int64 code vector. See docs/api/encoders.md.
 """
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isnan, isfinite, nan
-from numojo import NDArray, NDArrayStrides, Shape, Item
+from numojo import NDArray, Shape, Item
 from moxie._categorical import CategoricalColumn, CategoryDomain
 from moxie.base import LabeledTransformer
 from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import InvertiblePreprocessor
 from moxie.preprocessing._common import (
     matrix, vector, check_fitted, check_n_features, check_set_output, check_names_length,
-    feature_names_in,
+    feature_names_in, LabeledTable, labeled_table,
 )
 from moxie.preprocessing._validation import require_dense_output
 from moxie.preprocessing._vocabulary import (
@@ -26,29 +26,6 @@ from moxie.preprocessing._vocabulary import (
 )
 
 comptime _INFREQUENT = -2  # transformed-category marker for "infrequent_sklearn"
-
-
-comptime _encoder_table_dtype[dtype: DType] = DType.float64 if dtype == DType.int64 else dtype
-comptime _EncoderTable[dtype: DType] = ColumnTable[_encoder_table_dtype[dtype]]
-
-
-def _labeled_output[dtype: DType](
-    var encoded: NDArray[dtype], names: List[String],
-) raises -> _EncoderTable[dtype]:
-    comptime table_dtype = _encoder_table_dtype[dtype]
-    comptime if dtype == DType.int64:
-        var rows = encoded.shape[0]
-        var result = _EncoderTable[dtype](matrix[table_dtype](rows, 0), [])
-        for j in range(len(names)):
-            var column = encoded.view_with_layout(
-                Shape(rows), NDArrayStrides(encoded.strides[0]),
-                encoded.offset + j * Int(encoded.strides[1]),
-            )
-            result.add_numeric(names[j], column)
-        return result^
-    else:
-        # Mojo 1.0 requires an explicit equality between the two dtype expressions.
-        return _EncoderTable[dtype](rebind[NDArray[table_dtype]](encoded^), names)
 
 
 def _table_columns[Domain: CategoryDomain, dtype: DType](
@@ -310,7 +287,7 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
     comptime Input = List[CategoricalColumn[Self.K.Domain]]
     comptime Target = NDArray[DType.float64]
     comptime Transformed = NDArray[Self.dtype]
-    comptime LabeledOutput = _EncoderTable[Self.dtype]
+    comptime LabeledOutput = LabeledTable[Self.dtype]
     var categories: Optional[List[List[Optional[Self.K.Domain.Value]]]]
     var drop: Optional[String]
     var drop_values: Optional[List[Optional[Self.K.Domain.Value]]]
@@ -565,7 +542,7 @@ struct OneHotEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64]
         return self.transform_table(columns)
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
-        return _labeled_output(self.transform(X), self.get_feature_names_out())
+        return labeled_table(self.transform(X), self.get_feature_names_out())
 
     def transform_table[input_dtype: DType](
         self, X: ColumnTable[input_dtype],
@@ -713,7 +690,7 @@ struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64
     comptime Input = List[CategoricalColumn[Self.K.Domain]]
     comptime Target = NDArray[DType.float64]
     comptime Transformed = NDArray[Self.dtype]
-    comptime LabeledOutput = _EncoderTable[Self.dtype]
+    comptime LabeledOutput = LabeledTable[Self.dtype]
     var categories: Optional[List[List[Optional[Self.K.Domain.Value]]]]
     var handle_unknown: String
     var unknown_value: Optional[Float64]
@@ -901,7 +878,7 @@ struct OrdinalEncoder[K: CategoryKind = StringKind, dtype: DType = DType.float64
         return self.transform_table(columns)
 
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
-        return _labeled_output(self.transform(X), self.get_feature_names_out())
+        return labeled_table(self.transform(X), self.get_feature_names_out())
 
     def transform_table[input_dtype: DType](
         self, X: ColumnTable[input_dtype],

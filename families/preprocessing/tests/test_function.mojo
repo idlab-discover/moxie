@@ -2,7 +2,8 @@
 from std.math import log1p, expm1, sqrt, round
 from numojo import NDArray, Shape, NDArrayStrides, zeros, full
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import clone
+from moxie.base import LabeledTransformer, clone
+from moxie.compose import ColumnTable
 from moxie.preprocessing import Preprocessor, InvertiblePreprocessor, FunctionTransformer
 from moxie.preprocessing._function_transformer import (
     ArrayFunction, Identity, Elementwise, ArrayFn, KwArrayFn, NamesFn, NoKwArgs,
@@ -382,6 +383,61 @@ def test_set_output() raises:
         model.set_output(transform=String("pandas"))
 
 
+def fit_labeled[E: LabeledTransformer](
+    mut model: E, X: E.Input,
+) raises -> E.LabeledOutput where conforms_to(E.Target, Deinitable):
+    return model.fit_transform_table(X)
+
+
+def test_labeled_output() raises:
+    var X = matrix(4, 3)
+    var named = ColumnTable(X, names("a", "b", "c"))
+    var model = FunctionTransformer(ArrayFn[add_ones](), feature_names_out=AppendNames(1))
+    var training = model.fit_transform_table(named)
+    assert_equal(training.schema().names, names("a", "b", "c", "rnd0"))
+    assert_equal(training.values().item(3, 3), 1.0)
+    assert_equal(model.transform_table(named).values().item(3, 1), X.item(3, 1))
+    with assert_raises(contains="not equal to feature_names_in_"):
+        _ = model.transform_table(ColumnTable(X, names("b", "a", "c")))
+    assert_equal(fit_labeled(model, X).schema().names, names("x0", "x1", "x2", "rnd0"))
+    var cloned = clone(model)
+    assert_false(Bool(cloned.n_features_in_))
+    assert_equal(cloned.transform_table(named).schema().names, training.schema().names)
+
+    var cast = FunctionTransformer(Elementwise[to_f32](), feature_names_out="one-to-one")
+    var converted = cast.fit_transform_table(named)
+    assert_equal(converted.schema().dtypes, names("float32", "float32", "float32"))
+    assert_equal(converted.values().item(3, 2), Float32(X.item(3, 2)))
+    assert_equal(cast.transform_table(named).schema().names, named.schema().names)
+
+    var ints = full[DType.int64](Shape(2, 2), 9007199254740993)
+    var integer = FunctionTransformer(Elementwise[double_int](), feature_names_out="one-to-one")
+    var doubled = integer.fit_transform_table(ints)
+    assert_equal(doubled.schema().dtypes, names("int64", "int64"))
+    assert_equal(doubled._numeric_categories[DType.int64]([1])[0].get(1).value(), 18014398509481986)
+    var bits = full[DType.bool](Shape(2, 2), False)
+    var boolean = FunctionTransformer(Elementwise[negate_bool](), feature_names_out="one-to-one")
+    var negated = boolean.fit_transform_table(bits)
+    assert_equal(negated.schema().dtypes, names("bool", "bool"))
+    assert_true(negated._numeric_categories[DType.bool]([0])[0].get(0).value())
+    assert_equal(boolean.transform_table(zeros[DType.bool](Shape(0, 2))).rows(), 0)
+
+    var no_names = FunctionTransformer()
+    with assert_raises(contains="has no attribute 'get_feature_names_out'"):
+        _ = no_names.fit_transform_table(X)
+    var wrong_width = FunctionTransformer(ArrayFn[add_ones](), feature_names_out="one-to-one")
+    with assert_raises(contains="column names must match the matrix width"):
+        _ = wrong_width.fit_transform_table(X)
+    var one = FunctionTransformer(feature_names_out="one-to-one")
+    var vector = zeros[DType.float64](Shape(3))
+    _ = one.fit(X)
+    with assert_raises(contains="requires a rank-2 matrix"):
+        _ = one.transform_table(vector)
+    var identity = one.transform_table(named)
+    named.values().unsafe_set(0, 123.0)
+    assert_equal(identity.values().item(0, 0), X.item(0, 0))
+
+
 def main() raises:
     test_defaults_and_identity()
     test_validate()
@@ -390,4 +446,5 @@ def main() raises:
     test_dtype_change()
     test_feature_names()
     test_set_output()
+    test_labeled_output()
     print("PASS function transformer lifecycle contracts")

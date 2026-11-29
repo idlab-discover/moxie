@@ -14,8 +14,12 @@ conform to `FeatureNamesCallable`. See docs/api/function.md.
 from moxie._feature_metadata import FeatureNamesOut as NativeFeatureNamesOut
 from std.math import isfinite, isnan
 from numojo import NDArray, Shape, zeros
+from moxie.base import LabeledTransformer
+from moxie.compose._table import ColumnTable
 from moxie.preprocessing._base import InvertiblePreprocessor
-from moxie.preprocessing._common import check_set_output, check_n_features, dtype_name
+from moxie.preprocessing._common import (
+    LabeledTable, check_set_output, check_n_features, dtype_name, labeled_table,
+)
 
 
 comptime _NAME = "FunctionTransformer"
@@ -385,7 +389,7 @@ struct FunctionTransformer[
     F: ArrayFunction = Identity[DType.float64],
     G: ArrayFunction = Identity[F.OutDType],
     N: FeatureNamesCallable = NoNamesCallable,
-](InvertiblePreprocessor, Copyable, NativeFeatureNamesOut):
+](InvertiblePreprocessor, Copyable, NativeFeatureNamesOut, LabeledTransformer):
     """Construct a transformer from a typed callable; stateless (transform works unfitted).
 
     `func=None` / `inverse_func=None` select the identity. F's dtypes fix
@@ -397,6 +401,7 @@ struct FunctionTransformer[
     comptime Input = NDArray[Self.F.InDType]
     comptime Target = NDArray[Self.F.InDType]
     comptime Transformed = NDArray[Self.F.OutDType]
+    comptime LabeledOutput = LabeledTable[Self.F.OutDType]
     var func: Optional[Self.F]
     var inverse_func: Optional[Self.G]
     var validate: Bool
@@ -574,6 +579,37 @@ struct FunctionTransformer[
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)
         return self.transform(X)
+
+    def fit[origin: MutOrigin](
+        ref[origin] self,
+        X: ColumnTable[Self.F.InDType],
+        y: Optional[Self.Target] = None,
+    ) raises -> ref[self] Self:
+        """Fit a homogeneous floating-point table and record its names."""
+        _ = self.fit_named(X.values(), X.schema().names, y)
+        return self
+
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X)
+
+    def fit_transform_table(
+        mut self, X: ColumnTable[Self.F.InDType], y: Optional[Self.Target] = None,
+    ) raises -> Self.LabeledOutput:
+        _ = self.fit(X, y)
+        return self.transform_table(X.values())
+
+    def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
+        """Return owned output with the configured feature names."""
+        var names = self.get_feature_names_out()
+        return labeled_table(self.transform(X), names)
+
+    def transform_table(self, X: ColumnTable[Self.F.InDType]) raises -> Self.LabeledOutput:
+        var input_names = X.schema().names.copy()
+        var names = self.get_feature_names_out(input_names^)
+        return labeled_table(self.transform(X.values()), names)
 
     def inverse_transform(self, X: Self.Transformed) raises -> Self.Input:
         if self.validate:

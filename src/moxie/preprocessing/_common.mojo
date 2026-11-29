@@ -5,8 +5,9 @@
 Borrowed rank-2 NuMojo arrays use element strides and offsets; `at` and `put`
 honor them. Outputs are compact row-major arrays owned by the caller.
 """
-from numojo import NDArray, Shape, zeros
+from numojo import NDArray, NDArrayStrides, Shape, zeros
 from std.math import isnan, isfinite
+from moxie.compose._table import ColumnTable
 from moxie.preprocessing._validation import validate_dense
 
 
@@ -41,6 +42,37 @@ def vector[d: DType](size: Int) raises -> NDArray[d]:
     if size < 0:
         raise Error("ValueError: negative vector length")
     return zeros[d](Shape(size))
+
+
+comptime _table_dtype[dtype: DType] = (
+    DType.float32 if dtype == DType.float32 else DType.float64
+)
+comptime LabeledTable[dtype: DType] = ColumnTable[_table_dtype[dtype]]
+
+
+def labeled_table[dtype: DType](
+    values: NDArray[dtype], names: List[String],
+) raises -> LabeledTable[dtype]:
+    """Own the matrix output and preserve the storage dtype of every column."""
+    comptime table_dtype = _table_dtype[dtype]
+    comptime if dtype == DType.float32 or dtype == DType.float64:
+        return LabeledTable[dtype](rebind[NDArray[table_dtype]](values), names)
+    elif dtype == DType.int64 or dtype == DType.bool:
+        if values.ndim != 2:
+            raise Error("ValueError: ColumnTable requires a rank-2 matrix")
+        if len(names) != values.shape[1]:
+            raise Error("ValueError: column names must match the matrix width")
+        var rows = values.shape[0]
+        var result = LabeledTable[dtype](matrix[table_dtype](rows, 0), [])
+        for j in range(len(names)):
+            var column = values.view_with_layout(
+                Shape(rows), NDArrayStrides(values.strides[0]),
+                values.offset + j * Int(values.strides[1]),
+            ) if rows > 0 else vector[dtype](0)
+            result.add_numeric(names[j], column)
+        return result^
+    else:
+        raise Error("TypeError: labeled output does not support " + String(dtype))
 
 
 def check_matrix[d: DType](

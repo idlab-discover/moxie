@@ -3,6 +3,7 @@
 from std.utils import Variant
 
 from moxie.isotonic import Increasing, IsotonicRegression
+from moxie.metrics import NamedScorer
 from moxie.model_selection import (
     IndexArray,
     IndexSplit,
@@ -11,7 +12,8 @@ from moxie.model_selection import (
     SearchScorer,
     select_rows,
 )
-from numojo import NDArray
+from moxie.model_selection._evaluation import _NamedScorer
+from numojo import NDArray, array
 
 
 comptime IsotonicSearchValue = Variant[Float64, Bool, String, NoneType]
@@ -26,9 +28,9 @@ struct IsotonicRoutedMetadata[Weight: Copyable & Deinitable](Movable):
 
 
 struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
-    SearchScorer
+    SearchScorer, _NamedScorer
 ):
-    """Use the estimator's R² score, with optional per-sample weights."""
+    """Use estimator R² by default, or an explicitly named scorer."""
 
     comptime Estimator = IsotonicRegression[Self.dtype]
     comptime Vector = List[Scalar[Self.dtype]]
@@ -36,9 +38,15 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
     comptime Input = Self.Vector if Self.list_inputs else Self.Dense
     comptime Target = Self.Input
     comptime Metadata = Optional[Self.Target]
+    comptime _RegisteredScorer = NamedScorer[Self.Estimator, Self.dtype]
+
+    var _named: Optional[Self._RegisteredScorer]
 
     def __init__(out self):
-        pass
+        self._named = None
+
+    def __init__(out self, name: String) raises:
+        self._named = None if name == "r2" else Self._RegisteredScorer(name)
 
     def score(
         self,
@@ -47,6 +55,25 @@ struct IsotonicScorer[dtype: DType = DType.float64, list_inputs: Bool = False](
         y: Self.Target,
         metadata: Self.Metadata,
     ) raises -> Float64:
+        if self._named:
+            ref scorer = self._named.value()
+            comptime if Self.list_inputs:
+                ref features = rebind[Self.Vector](X)
+                ref target = rebind[Self.Vector](y)
+                var weights: Optional[Self.Dense] = None
+                ref list_weights = rebind[Optional[Self.Vector]](metadata)
+                if list_weights:
+                    ref values = list_weights.value()
+                    weights = array(values, [len(values)])
+                return scorer.score(
+                    estimator, array(features, [len(features)]),
+                    array(target, [len(target)]), weights,
+                )
+            else:
+                return scorer.score(
+                    estimator, rebind[Self.Dense](X), rebind[Self.Dense](y),
+                    rebind[Optional[Self.Dense]](metadata),
+                )
         # The compiler does not narrow conditional associated types inside comptime if.
         comptime if Self.list_inputs:
             return estimator.score(

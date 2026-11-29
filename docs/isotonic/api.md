@@ -238,6 +238,16 @@ unchanged to each fold.
 The default split is an unshuffled five-fold `KFold`. To supply other splits, pass
 a `List[IndexSplit]` through model selection's `cv` argument.
 
+Pass a regression scorer name such as `scoring="neg_mean_absolute_error"`
+to `cross_val_score` or the `GridSearchCV` constructor. `cross_validate`
+also accepts a list of names in result-column order. Omitted scoring and
+explicit `"r2"` both use the estimator's same-dtype R². Other names use the
+shared [regression scorers](../metrics/regression.md#model-selection) and
+their accumulation and weight rules. With the List adapter, these scorers
+convert fold-local inputs and optional weights to same-dtype NDArrays using
+`numojo.array`. Pass score weights through `score_metadata`. In scikit-learn
+an explicit scorer has its own sample-weight request.
+
 ```mojo
 from moxie.isotonic import IsotonicCVAdapter, IsotonicRegression, IsotonicSearchValue
 from moxie.model_selection import GridSearchCV, cross_val_score

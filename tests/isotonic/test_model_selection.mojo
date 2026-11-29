@@ -1,7 +1,7 @@
 """Isotonic CV/search parity fixtures from the pinned sklearn isotonic module."""
 
 from moxie.isotonic import IsotonicCVAdapter, IsotonicRegression, IsotonicSearchValue
-from moxie.model_selection import GridSearchCV, cross_val_score
+from moxie.model_selection import GridSearchCV, cross_val_score, cross_validate
 from numojo import NDArray, NDArrayStrides, Shape, array, zeros
 from std.math import abs
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
@@ -110,6 +110,7 @@ def test_metadata_length[list_inputs: Bool](
 
 
 def test_validation() raises:
+    comptime Adapter = IsotonicCVAdapter[]
     var adapter = IsotonicCVAdapter()
     var X = zeros[DType.float64](Shape(5, 1))
     var y = zeros[DType.float64](Shape(5))
@@ -128,6 +129,19 @@ def test_validation() raises:
         )
     with assert_raises(contains="sample index out of bounds"):
         _ = adapter.metadata_rows(zeros[DType.float64](Shape(1)), folds[0].train)
+
+    var names: List[String] = ["r2", "neg_mean_absolute_error"]
+    var results = cross_validate[Adapter](
+        IsotonicRegression(), zeros[DType.float64](Shape(10, 1)),
+        zeros[DType.float64](Shape(10)), adapter, scoring=names.copy(),
+    )
+    assert_equal(results.scores.metric_names, names)
+    assert_equal(
+        results.scores.test_scores.tolist(),
+        [1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
+    )
+    with assert_raises(contains="unknown scorer"):
+        _ = cross_val_score[Adapter](IsotonicRegression(), X, y, adapter, scoring="unknown")
 
     var model = IsotonicRegression(y_min=0.0, y_max=1.0)
     var params = Dict[String, IsotonicSearchValue]()

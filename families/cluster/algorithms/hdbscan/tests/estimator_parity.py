@@ -84,7 +84,7 @@ def _check_centers(lines, expected, field):
     if field == "medoids_":
         np.testing.assert_array_equal(actual, expected)
     else:
-        # Weighted centroid reductions need not have NumPy's exact order.
+        # Small differences in membership strengths carry through to centroids.
         np.testing.assert_allclose(actual, expected, rtol=2e-12, atol=2e-15)
 
 
@@ -469,6 +469,20 @@ def main():
             "metric": "manhattan", "algorithm": "brute",
             "min_samples": 1, "min_cluster_size": 2, "allow_single_cluster": True,
             "cluster_selection_epsilon": 90., "store_centers": "both", "copy": True,
+        }))
+
+    # Hamming puts these distinct rows at distance one, giving each row unit
+    # strength. Cancellation exposes the different axis-0 reduction orders
+    # for contiguous one-feature data and strided multi-feature columns.
+    for size, width in itertools.product((7, 8, 9, 127, 128, 129, 130), (1, 2)):
+        data = np.arange(size, dtype=np.float64)[:, None]
+        data[0, 0], data[4, 0] = 2. ** 60, -(2. ** 60)
+        if width == 2:
+            data = np.column_stack((data, np.arange(size)))
+        cases.append((f"centroid_reduction_{size}x{width}", data, {
+            "metric": "hamming", "algorithm": "brute",
+            "min_samples": 1, "min_cluster_size": 2, "allow_single_cluster": True,
+            "cluster_selection_epsilon": 2., "store_centers": "centroid", "copy": True,
         }))
 
     offset_rng = np.random.default_rng(84)

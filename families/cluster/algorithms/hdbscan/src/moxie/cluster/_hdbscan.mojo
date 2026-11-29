@@ -171,21 +171,32 @@ def _weighted_centers[dtype: DType](
             raise Error("IndexError: HDBSCAN center calculation has excluded feature rows")
     for cluster in range(n_clusters):
         ref rows = groups[cluster]
+        var scratch = nm.empty[DType.float64](nm.Shape(len(rows)))
         if centroids:
             ref centers = centroids.value()
-            var total = Float64(0)
-            for row in rows:
-                var weight = flat.probabilities.unsafe_get(row)
-                total += weight
-                for j in range(d):
-                    var index = cluster * d + j
-                    var value = Float64(X.item(row, j))
-                    centers.unsafe_set(index, centers.unsafe_get(index) + weight * value)
+            for i in range(len(rows)):
+                scratch.unsafe_set(i, flat.probabilities.unsafe_get(rows[i]))
+            var total = 0.0 + numpy_pairwise_sum(scratch, 0, len(rows))
             if total == 0:
                 raise Error("ZeroDivisionError: HDBSCAN centroid weights sum to zero")
-            for j in range(d):
-                var index = cluster * d + j
-                centers.unsafe_set(index, centers.unsafe_get(index) / total)
+            # NumPy averages the row-selected, C-contiguous data along axis 0.
+            # The weighted products are contiguous along that axis only for d=1.
+            if d == 1:
+                for i in range(len(rows)):
+                    var value = Float64(X.item(rows[i], 0))
+                    scratch.unsafe_set(i, value * scratch.unsafe_get(i))
+                var weighted_sum = 0.0 + numpy_pairwise_sum(scratch, 0, len(rows))
+                centers.unsafe_set(cluster, weighted_sum / total)
+            else:
+                for i in range(len(rows)):
+                    var weight = scratch.unsafe_get(i)
+                    for j in range(d):
+                        var index = cluster * d + j
+                        var value = Float64(X.item(rows[i], j))
+                        centers.unsafe_set(index, centers.unsafe_get(index) + weight * value)
+                for j in range(d):
+                    var index = cluster * d + j
+                    centers.unsafe_set(index, centers.unsafe_get(index) / total)
         if medoids:
             _validate_pairwise_metric(metric_name)
             var data = _row_subset(X, rows)
@@ -202,7 +213,6 @@ def _weighted_centers[dtype: DType](
                     NormalizedCosine.normalize_rows(data)
             var best = Float64("inf")
             var best_row = 0
-            var weighted_distances = nm.empty[DType.float64](nm.Shape(len(rows)))
             for i in range(len(rows)):
                 for j in range(len(rows)):
                     var distance: Float64
@@ -210,8 +220,8 @@ def _weighted_centers[dtype: DType](
                         distance = callable_feature_distance(data, metric_function.value(), i, j)
                     else:
                         distance = prepared.value().distance(data, i, j)
-                    weighted_distances.unsafe_set(j, distance * flat.probabilities.unsafe_get(rows[j]))
-                var total = 0.0 + numpy_pairwise_sum(weighted_distances, 0, len(rows))
+                    scratch.unsafe_set(j, distance * flat.probabilities.unsafe_get(rows[j]))
+                var total = 0.0 + numpy_pairwise_sum(scratch, 0, len(rows))
                 if isnan(total) or total < best:
                     best = total
                     best_row = i

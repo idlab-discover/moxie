@@ -185,11 +185,23 @@ Both estimators support keyword `sample_weight`, an explicit mutable
 call. An explicit RNG advances as training draws from it, including if a
 later minibatch raises. Failed updates preserve learned state and fit warnings.
 
-For routed regressor updates, configure
-`regressor.set_partial_fit_request(sample_weight=True)` or pass a string alias.
-Parent estimators can inspect the request through
-`get_partial_fit_request()`, which returns a copy. Cloning preserves the
-request and starts with unfitted training state.
+For routed updates, both estimators accept
+`set_partial_fit_request(sample_weight=True)` or a string alias. The classifier
+also accepts a `classes` request through the same setter. For example, set
+`classes="batch_classes"` and `sample_weight="batch_weights"` on a classifier
+before passing it to `MultiOutputClassifier`. In the parent's first
+`partial_fit`, pass `classes_metadata={"batch_classes": domains}` and
+`metadata={"batch_weights": weights}`. Here `domains` is a list with one
+class vector per output, and every child receives the same weight vector.
+The native parent uses typed dictionaries and accepts Float64 weight vectors,
+which it converts to the component's weight dtype when needed. The Python
+parent also accepts per-output domains through its direct `classes` argument.
+Requests default to `None`, which rejects supplied standard keys in routed
+calls. Use `False` to decline a key. Omitting a setter keyword keeps its
+previous request. Parent estimators can inspect independent snapshots
+through `get_partial_fit_request()` and the classifier's
+`get_partial_fit_classes_request()`. Cloning preserves the requests and
+starts with unfitted training state.
 
 Mojo exposes the method through the incremental traits for every constructor
 configuration. Calling it with L-BFGS, L-BFGS fitted state or

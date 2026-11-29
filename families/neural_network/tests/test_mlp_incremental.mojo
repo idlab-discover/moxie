@@ -132,7 +132,33 @@ def regressor() raises:
         _ = lbfgs.partial_fit(X, y)
 
 
+def classifier_requests() raises:
+    var model = MLPClassifier(random_state=42)
+    assert_false(Bool(model.get_partial_fit_request().requested_name()))
+    assert_false(Bool(model.get_partial_fit_classes_request().requested_name()))
+    _ = model.set_partial_fit_request(classes=True, sample_weight="batch_weights")
+    with assert_raises(contains="metadata alias"):
+        _ = model.set_partial_fit_request(classes="new_classes", sample_weight="invalid alias")
+    var classes = model.get_partial_fit_classes_request()
+    assert_equal(classes.requested_name().value(), "classes")
+    var weight = model.get_partial_fit_request()
+    assert_equal(weight.requested_name().value(), "batch_weights")
+    var X = arange[DType.float64](8).reshape(Shape(4, 2))
+    var labels = zeros[DType.int64](Shape(4))
+    _ = model.partial_fit(X, labels, classes=labels.copy())
+    var fresh = clone(model)
+    assert_false(fresh.__sklearn_is_fitted__())
+    _ = model.set_partial_fit_request(classes=False, sample_weight=None)
+    assert_false(Bool(model.get_partial_fit_classes_request().requested_name()))
+    assert_false(Bool(model.get_partial_fit_request().requested_name()))
+    var cloned_classes = fresh.get_partial_fit_classes_request()
+    var cloned_weight = fresh.get_partial_fit_request()
+    assert_equal(cloned_classes.requested_name().value(), "classes")
+    assert_equal(cloned_weight.requested_name().value(), "batch_weights")
+
+
 def main() raises:
     classifier()
     regressor()
-    print("PASS dense MLP incremental traits, class domains, warnings, and atomic update")
+    classifier_requests()
+    print("PASS dense MLP incremental traits, class domains, warnings, atomic update, and routing requests")

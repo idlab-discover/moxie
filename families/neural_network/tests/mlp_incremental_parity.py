@@ -2,12 +2,13 @@
 
 import argparse
 from pathlib import Path
+import runpy
 import subprocess
 import warnings
 
 import numpy as np
 
-from mlp_parity import FAMILY, compare, indicators, load_reference
+from mlp_parity import FAMILY, ORACLE, compare, indicators, load_reference
 
 
 def snapshots(reference):
@@ -64,13 +65,49 @@ def snapshots(reference):
                         yield model, X, y, weights, weighted, classifier, caught, rng_draw
 
 
+def routed_snapshots(reference):
+    from sklearn import config_context
+    from sklearn.base import clone
+    from sklearn.utils.metadata_routing import process_routing
+
+    assert not subprocess.check_output(
+        ["git", "-C", ORACLE, "status", "--porcelain", "--", "sklearn/multioutput.py"],
+        text=True,
+    ).strip()
+    multioutput = runpy.run_path(str(ORACLE / "sklearn/multioutput.py"))["MultiOutputClassifier"]
+    with config_context(enable_metadata_routing=True):
+        for dtype in (np.float32, np.float64):
+            child = reference.MLPClassifier(
+                hidden_layer_sizes=(3,), solver="sgd", batch_size=3, random_state=42,
+            ).set_partial_fit_request(classes="batch_classes", sample_weight="batch_weights")
+            model = multioutput(clone(child))
+            domains = [3 * np.arange(count - 1, -1, -1) - 4 for count in (2, 3)]
+            for step in range(2):
+                rows = np.arange(6)
+                X = np.column_stack([(rows + step - 3) / 4, ((rows**2 + step) % 7 - 3) / 4]).astype(dtype)
+                weights = ((rows % 3 + 1) / 2).astype(dtype)
+                y = 3 * ((rows[:, None] + step) % (np.array([1, 2]) + step)) - 4
+                kwargs = {}
+                if step == 0:
+                    routed = process_routing(model, "partial_fit", batch_classes=domains)
+                    # Pass the resolved domains to the parent's per-output argument.
+                    kwargs["classes"] = routed.estimator.partial_fit["classes"]
+                model.partial_fit(X, y, batch_weights=weights, **kwargs)
+                for column, fitted in enumerate(model.estimators_):
+                    yield fitted, X, y[:, column], weights, True, True, [], None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=FAMILY / "builds/mlp_incremental_dump")
     args = parser.parse_args()
     actual = iter(subprocess.check_output([args.binary], text=True).splitlines())
-    count, worst = compare(actual, snapshots(load_reference()))
+    reference = load_reference()
+    count, worst = compare(actual, snapshots(reference), expect_end=False)
     print(f"PASS {count} public MLP incremental sequence snapshots against pinned sklearn")
+    print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
+    count, worst = compare(actual, routed_snapshots(reference))
+    print(f"PASS {count} routed MultiOutputClassifier MLP snapshots against pinned sklearn")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
 
 

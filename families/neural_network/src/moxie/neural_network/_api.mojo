@@ -7,11 +7,14 @@ from moxie._feature_metadata import InputFeatureCount
 from moxie._labels import NumericEncoding, encode_column
 from moxie._random import RandomState
 from moxie.base import (
-    ClassifierClasses, WeightedIncrementalRegressor, WeightedSupervisedEstimator,
+    ClassifierClasses, WeightedIncrementalClassifier, WeightedIncrementalRegressor,
+    WeightedSupervisedEstimator,
 )
 from moxie.metadata_routing import (
+    ClassesRequest, ClassesUpdate,
     FitScoreMetadataRequest, FitScoreMetadataRequestProvider,
-    PartialFitMetadataRequestProvider, SampleWeightRequest, SampleWeightUpdate,
+    PartialFitClassesRequestProvider, PartialFitMetadataRequestProvider,
+    SampleWeightRequest, SampleWeightUpdate,
 )
 from moxie.warnings import FitWarning
 from ._base import MLPClassifierAPI, MLPRegressorAPI
@@ -73,7 +76,9 @@ def _same_classes(left: NDArray[DType.int64], right: NDArray[DType.int64]) -> Bo
 
 struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.int64](
     MLPClassifierAPI, ClassifierClasses, WeightedSupervisedEstimator,
-    FitScoreMetadataRequestProvider, InputFeatureCount, Copyable, Movable,
+    WeightedIncrementalClassifier, FitScoreMetadataRequestProvider,
+    PartialFitClassesRequestProvider, PartialFitMetadataRequestProvider,
+    InputFeatureCount, Copyable, Movable,
 ):
     """Multilayer perceptron for dense single-label and multilabel classification."""
 
@@ -83,10 +88,13 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
     comptime Classes = Self.Target
     comptime Prediction = Self.Target
     comptime SampleWeight = Self.Input
+    comptime PartialFitWeight = Self.SampleWeight
     comptime Probabilities = Self.Input
 
     var _params: Self.Params
     var _metadata: FitScoreMetadataRequest
+    var _partial_fit_request: SampleWeightRequest
+    var _partial_fit_classes_request: ClassesRequest
     var _state: Optional[_MLPState[Self.dtype]]
     var fit_warnings: List[FitWarning]
     var _classes: Optional[Self.Target]
@@ -150,6 +158,8 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
         comptime assert Self.label_dtype.is_integral(), "MLPClassifier requires integer labels"
         self._params = params.copy()
         self._metadata = FitScoreMetadataRequest(SampleWeightRequest(), SampleWeightRequest())
+        self._partial_fit_request = SampleWeightRequest()
+        self._partial_fit_classes_request = ClassesRequest()
         self._state = None
         self.fit_warnings = []
         self._classes = None
@@ -235,9 +245,29 @@ struct MLPClassifier[dtype: DType = DType.float64, label_dtype: DType = DType.in
     def get_metadata_routing(self) -> FitScoreMetadataRequest:
         return self._metadata.copy()
 
+    def set_partial_fit_request[origin: MutOrigin](
+        ref[origin] self,
+        *,
+        classes: ClassesUpdate = ClassesUpdate(),
+        sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        var class_request = self._partial_fit_classes_request.copy()
+        class_request.set(classes)
+        self._partial_fit_request.set(sample_weight)
+        self._partial_fit_classes_request = class_request^
+        return self
+
+    def get_partial_fit_request(self) -> SampleWeightRequest:
+        return self._partial_fit_request.copy()
+
+    def get_partial_fit_classes_request(self) -> ClassesRequest:
+        return self._partial_fit_classes_request.copy()
+
     def __sklearn_clone__(self) raises -> Self:
         var cloned = Self(self._params)
         cloned._metadata = self._metadata.copy()
+        cloned._partial_fit_request = self._partial_fit_request.copy()
+        cloned._partial_fit_classes_request = self._partial_fit_classes_request.copy()
         return cloned^
 
     def __sklearn_is_fitted__(self) -> Bool:

@@ -2,6 +2,8 @@
 
 from numojo import NDArray, Shape, zeros
 from moxie._random import RandomState
+from moxie.base import clone
+from moxie.multioutput import MultiOutputClassifier
 from moxie.neural_network import MLPClassifier, MLPRegressor
 from mlp_dump import emit, emit_model, indicators
 
@@ -120,6 +122,51 @@ def cases[dtype: DType]() raises:
                 regressor[dtype](solver, explicit, poisson)
 
 
+def routed_classifier[dtype: DType]() raises:
+    var child = MLPClassifier[dtype]([3], solver="sgd", batch_size=3, random_state=42)
+    _ = child.set_partial_fit_request(classes="batch_classes", sample_weight="batch_weights")
+    var model = MultiOutputClassifier[MLPClassifier[dtype], dtype](clone(child))
+    var classes = List[NDArray[DType.int64]]()
+    for count in [2, 3]:
+        var domain = zeros[DType.int64](Shape(count))
+        for index in range(count):
+            domain.unsafe_set(index, Int64(3 * (count - index - 1) - 4))
+        classes.append(domain^)
+    var class_metadata = {"batch_classes": classes^}
+    for step in range(2):
+        var batch = data[dtype](step)
+        ref X = batch[0]
+        ref weights = batch[1]
+        var y = zeros[DType.int64](Shape(X.shape[0], 2))
+        for row in range(X.shape[0]):
+            for column in range(2):
+                var present = column + 1 + step
+                y.unsafe_set(2 * row + column, Int64(3 * ((row + step) % present) - 4))
+        var metadata = {"batch_weights": weights.astype[DType.float64]()}
+        if step == 0:
+            _ = model.partial_fit(X, y, classes_metadata=class_metadata, metadata=metadata)
+        else:
+            _ = model.partial_fit(X, y, metadata=metadata)
+        for column in range(2):
+            ref fitted = model.estimators_[column]
+            var target = zeros[DType.int64](Shape(X.shape[0]))
+            for row in range(X.shape[0]):
+                target.unsafe_set(row, y.unsafe_get(2 * row + column))
+            print(fitted.parameter_dtype() == DType.float64)
+            emit_model(
+                (fitted.n_iter_(), fitted.t_(), fitted.n_outputs_(), fitted.n_layers_(), fitted.get_n_features_in()),
+                fitted.out_activation_(), fitted.loss_(), fitted.best_loss_(),
+                fitted.score(X, target, Optional(weights.copy())), fitted.loss_curve_(),
+                fitted.coefs_(), fitted.intercepts_(), fitted.fit_warnings,
+            )
+            emit(model.classes_[column])
+            emit(fitted.predict(X))
+            emit(fitted.predict_proba(X))
+            emit(fitted.predict_log_proba(X))
+
+
 def main() raises:
     cases[DType.float32]()
     cases[DType.float64]()
+    routed_classifier[DType.float32]()
+    routed_classifier[DType.float64]()

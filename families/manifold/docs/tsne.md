@@ -167,8 +167,14 @@ skip worker selection. Parallel exact fits evaluate each unordered pair
 once, so native metric callbacks must be safe to call concurrently. The
 distance stage rounds to the input dtype before squaring, as sklearn does with
 its parallel pairwise matrix, except that SciPy's boolean metrics use
-Float64. The perplexity search and optimizer run serially. Barnes–Hut's
-dense neighbor search still runs serially.
+Float64.
+
+Barnes–Hut uses `n_jobs` for computed dense neighbor search, including
+Euclidean. Its workers own disjoint query rows, preserving distances and tie
+ordering across worker counts. Callable metrics must support concurrent calls.
+As in sklearn, Barnes–Hut rejects zero for precomputed input, and valid worker
+counts leave its precomputed distance selection serial. The native perplexity
+search and both optimizers run serially.
 
 Both methods use a Gaussian perplexity search, symmetrized pair probabilities
 and a Student t KL objective. Distances enter the perplexity search as Float32

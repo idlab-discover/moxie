@@ -303,14 +303,15 @@ def metric_fit_checks(reference, metric, reference_metric, feature_count):
         for method, angle in (("exact", 0.0), ("barnes_hut", 0.5)):
             data = X.astype(dtype)
             init = initial.astype(np.float32)
+            n_jobs = 2 if method == "barnes_hut" and metric == "callable" else None
             model = reference.TSNE(
                 method=method, angle=angle, metric=reference_metric, init=init.copy(),
                 perplexity=4, max_iter=275, early_exaggeration=1, learning_rate=0.5,
-                min_grad_norm=0, random_state=0,
+                min_grad_norm=0, random_state=0, n_jobs=n_jobs,
             )
             expected = model.fit_transform(data)
             iteration, kl, rate, features, got = native_fit(
-                data, init, method=method, angle=angle, metric=metric, max_iter=275, lr=0.5,
+                data, init, method=method, angle=angle, metric=metric, max_iter=275, lr=0.5, n_jobs=n_jobs,
             )
             assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
             # Native and sklearn accumulate gradients in different orders.
@@ -627,12 +628,13 @@ def barnes_hut_fit_checks(reference):
         for angle in (0.0, 0.5):
             options = dict(n_components=components, method="barnes_hut", init=init.copy(),
                            random_state=0, max_iter=275, perplexity=5, metric=metric, angle=angle,
-                           early_exaggeration=1.0, learning_rate=0.5, min_grad_norm=0)
+                           early_exaggeration=1.0, learning_rate=0.5, min_grad_norm=0,
+                           n_jobs=2)
             fitted = reference.TSNE(**options)
             expected = fitted.fit_transform(X.copy())
             iteration, kl, rate, features, got = native_fit(
                 X, init, method="barnes_hut", components=components, angle=angle,
-                metric=metric, max_iter=275, perplexity=5, lr=0.5,
+                metric=metric, max_iter=275, perplexity=5, lr=0.5, n_jobs=2,
             )
             assert (iteration, rate, features) == (fitted.n_iter_, fitted.learning_rate_, fitted.n_features_in_)
             np.testing.assert_allclose(kl, fitted.kl_divergence_, atol=5e-6, rtol=0)
@@ -688,7 +690,7 @@ def main():
     draws, seeds = initialization_checks(reference)
     print(f"PASS: {draws} identical Float32 RNG initialization draws, 4 PCA initializations and {seeds} seeded distribution comparisons")
     print(f"PASS: {barnes_hut_checks(reference)} Barnes–Hut P, KL and gradient comparisons")
-    print(f"PASS: {barnes_hut_fit_checks(reference)} Barnes–Hut explicit-initialization fits")
+    print(f"PASS: {barnes_hut_fit_checks(reference)} Barnes–Hut explicit-initialization fits with n_jobs=2")
     print(f"sklearn oracle revision {REVISION}")
 
 

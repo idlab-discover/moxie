@@ -39,9 +39,14 @@ The callable clips one minus the dot product to `[0, 2]`. An explicit
 zero-row query has distance one to every fitted row, including an identical
 row. This path shares the query engine's top-k and radius implementations.
 
-Top-k stores O(q*k) output and O(k) numeric scratch; candidates stream in blocks
-of `chunk_size`. The current insertion selector costs O(q*n*k). Radius first
-collects indices, then recomputes selected distances into an exactly sized array,
+Top-k stores O(q*k) output and O(k) scratch per worker. Candidates stream in
+blocks of `chunk_size`. The current insertion selector costs O(q*n*k).
+`kneighbors_self(k, workers=...)` lets internal consumers opt into parallel row
+queries. The positive worker count is capped at the fitted row count and defaults
+to one. Each worker writes separate rows, preserving the serial ordering.
+Custom metrics used with multiple workers must support concurrent calls.
+
+Radius first collects indices, then recomputes selected distances into an exactly sized array,
 so numeric working storage is output-sized. Sorted radius uses in-place insertion
 sorting. These choices bound working storage but have not been benchmarked.
 The snapshot may copy a strided view's entire backing allocation, per NuMojo.

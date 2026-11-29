@@ -192,11 +192,11 @@ def invalid_distance(
     return -1
 
 
-def pairwise_worker_contract() raises:
+def pairwise_worker_contract(method: String) raises:
     var X = points[DType.float64]()
     var view = X.view_with_layout(Shape(6, 3), NDArrayStrides(-3, 1), 15)
     var model = TSNE(
-        method="exact", metric="callable", init="random", perplexity=2,
+        method=method, metric="callable", init="random", perplexity=2,
         random_state=17, max_iter=260, learning_rate=2.0,
         metric_params=TSNEMetricParams[DType.float64](distance=first_feature_distance),
     )
@@ -594,7 +594,15 @@ def main() raises:
     weighted_correlation_contract[DType.float64]()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
-    pairwise_worker_contract()
+    for method in ["exact", "barnes_hut"]:
+        pairwise_worker_contract(method)
+    var X = points[DType.float64]()
+    var model = TSNE(n_jobs=0, init="random", perplexity=2)
+    with assert_raises(contains="n_jobs cannot be zero"):
+        _ = model.fit(X)
+    _ = model.set_params(metric="precomputed")
+    with assert_raises(contains="n_jobs cannot be zero"):
+        _ = model.fit(zeros[DType.float64](Shape(6, 6)))
     explicit_configuration()
     fit_validation()
     barnes_hut_bounds()

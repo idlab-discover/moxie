@@ -871,6 +871,11 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._core.results)
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+    ) raises -> ref[self] Self where Self.Target == NoneType and conforms_to(Self.Metadata, Defaultable):
+        return self.fit(X, rebind_var[Self.Target](None))
+
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self where conforms_to(Self.Metadata, Defaultable):
@@ -912,6 +917,12 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
             candidates.append(candidate.value().copy())
         self._core.fit(candidates, X, y, fit_metadata, score_metadata, cv^)
         return self
+
+    def fit[C: CrossValidator, origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        *, cv: C, var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    ) raises -> ref[self] Self where Self.Target == NoneType and conforms_to(Self.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+        return self.fit(X, rebind_var[Self.Target](None), cv=cv, split_target=split_target^, groups=groups)
 
     def fit[C: CrossValidator, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -1189,6 +1200,11 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
     def __sklearn_is_fitted__(self) -> Bool:
         return Bool(self._core.results)
 
+    def fit[origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+    ) raises -> ref[self] Self where Self.Target == NoneType and conforms_to(Self.Metadata, Defaultable):
+        return self.fit(X, rebind_var[Self.Target](None))
+
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
     ) raises -> ref[self] Self where conforms_to(Self.Metadata, Defaultable):
@@ -1230,6 +1246,12 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
             candidates.append(rebind[Dict[String, Self.A.Value]](candidate.value()).copy())
         self._core.fit(candidates, X, y, fit_metadata, score_metadata, cv^)
         return self
+
+    def fit[C: CrossValidator, origin: MutOrigin, x_origin: ImmOrigin](
+        ref[origin] self, ref[x_origin] X: Self.Input,
+        *, cv: C, var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    ) raises -> ref[self] Self where Self.Target == NoneType and conforms_to(Self.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+        return self.fit(X, rebind_var[Self.Target](None), cv=cv, split_target=split_target^, groups=groups)
 
     def fit[C: CrossValidator, origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,

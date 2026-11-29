@@ -60,7 +60,8 @@ binary labels between `NDArray` and native lists of numbers or strings.
 `QuadraticDiscriminantAnalysis` work through the same adapter with their
 default `Int` labels and Float32 or Float64 features.
 `moxie.naive_bayes.GaussianNB` works through the adapter in both feature dtypes,
-including incremental OvR and OvO with the default List labels.
+including incremental OvR and OvO with either the default List labels or
+`StringDomain` labels.
 `MultinomialNB`, `ComplementNB`, `BernoulliNB` and `CategoricalNB` work directly
 with a [native Int64 array target domain](family.md#discrete-naive-bayes-components).
 Single-output `moxie.dummy.DummyClassifier` works through the adapter with
@@ -78,6 +79,7 @@ OutputCode requires a decision or probability method, as in sklearn.
 `tests/multiclass/production_parity.py` compares these production
 compositions against pinned sklearn. Pass `--group logistic`, `--group tree`,
 `--group svc`, `--group linear-svc`, `--group lda`, `--group qda`, `--group gaussian-nb`,
+`--group gaussian-nb-string`,
 `--group multinomial-nb`, `--group complement-nb`, `--group bernoulli-nb`, `--group categorical-nb`,
 `--group dummy`, `--group knn` or `--group kernel-ridge` to
 check one component after assembly. The SVC group checks RBF margins in all three
@@ -87,10 +89,11 @@ The KernelRidge group covers linear and precomputed kernels in OvR and OvO,
 including OvO's retained pairwise training indices.
 The QDA group checks the default SVD solver and the eigen solver with fixed
 shrinkage, including the signed decision margins used by OutputCode.
-The GaussianNB group checks the reference's string OvO incremental error, then
-compares Moxie's string predictions and decisions against sklearn with labels
+The GaussianNB groups exercise native list and `StringTarget` component labels,
+respectively. Both check the reference's string OvO incremental error, then
+compare Moxie's string predictions and decisions against sklearn with labels
 encoded as sorted integers. See [OvO string labels](one_vs_one.md#string-labels).
-It also checks aliased sample weights in two incremental batches for OvR and
+They also check aliased sample weights in two incremental batches for OvR and
 OvO in both feature dtypes. Inner binary classes and weighted counts match
 exactly. The response tolerance allows for Float32 running-moment rounding and
 the different reduction order of the Float64 implementation.

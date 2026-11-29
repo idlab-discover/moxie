@@ -1,8 +1,9 @@
-"""Dense binary target bridge for classifiers using List labels."""
+"""Dense binary target bridge for classifier components."""
 
 import numojo as nm
 from std.iter import downcast
 from moxie._classifier_targets import NumericListTarget
+from moxie._labels import StringTarget
 from moxie.base import (
     ClassifierClasses,
     ClassifierMixin,
@@ -43,7 +44,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
 ):
-    """Adapt rank-one Int64 binary codes to the classifier's native List labels.
+    """Adapt rank-one Int64 binary codes to the classifier's native labels.
 
     Use codes 0/1 for class indicators or -1/+1 for signed margins. Input
     features, sample weights, decisions and probabilities use the component's
@@ -68,12 +69,15 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
     comptime _domain = NumericListTarget[Self.E.Target]
     comptime _uses_int32_labels = Self.E.Target == List[Int32]
     comptime _uses_dummy_labels = Self.E.Target == List[DummyLabel]
-    comptime _uses_string_labels = Self.E.Target == List[String]
+    comptime _uses_string_target = Self.E.Target == StringTarget
+    comptime _uses_string_labels = Self._uses_string_target or Self.E.Target == List[String]
     comptime _label = (
         DummyLabel if Self._uses_dummy_labels else
         String if Self._uses_string_labels else
         Int32 if Self._uses_int32_labels else Self._domain.Label
     )
+
+    comptime _NativeTarget = StringTarget if Self._uses_string_target else List[Self._label]
 
     var estimator: Self.E
 
@@ -82,7 +86,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
             Self._domain.supported or Self._uses_int32_labels
             or Self._uses_dummy_labels or Self._uses_string_labels
         ), (
-            "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], List[Float64], List[String] or List[moxie.dummy.Label] targets"
+            "BinaryAdapter requires List[Int], List[Int32], List[Int64], List[Float32], List[Float64], List[String], List[moxie.dummy.Label], or StringTarget targets"
         )
         comptime assert Self.E.Prediction == Self.E.Target, (
             "BinaryAdapter requires prediction and target types to match"
@@ -108,7 +112,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         return pairwise_input(self.estimator)
 
     @staticmethod
-    def _native_target(y: Self.Target) raises -> List[Self._label]:
+    def _native_target(y: Self.Target) raises -> Self._NativeTarget:
         if y.ndim != 1:
             raise Error("ValueError: binary codes must be a rank-one array")
         var labels = List[Self._label](capacity=y.size)
@@ -130,7 +134,10 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                 labels.append(rebind_var[Self._label](Self._domain.from_array_label(code)))
         if signed and zero:
             raise Error("ValueError: expected binary codes 0/1 or -1/+1")
-        return labels^
+        comptime if Self._uses_string_target:
+            return rebind_var[Self._NativeTarget](StringTarget(rebind[List[String]](labels)))
+        else:
+            return rebind_var[Self._NativeTarget](labels^)
 
     def fit[origin: MutOrigin, x_origin: ImmOrigin, y_origin: ImmOrigin](
         ref[origin] self, ref[x_origin] X: Self.Input, ref[y_origin] y: Self.Target,
@@ -176,7 +183,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         return self.estimator.get_partial_fit_request()
 
     @staticmethod
-    def _native_classes(classes: Optional[Self.Classes]) raises -> Optional[List[Self._label]] where conforms_to(
+    def _native_classes(classes: Optional[Self.Classes]) raises -> Optional[Self._NativeTarget] where conforms_to(
         Self.E, IncrementalClassifier
     ):
         comptime assert Self.E.Classes == Self.E.Target, (
@@ -192,7 +199,7 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         ref[y_origin] y: Self.Target,
         classes: Optional[Self.Classes] = None,
     ) raises -> ref[self] Self where conforms_to(Self.E, IncrementalClassifier):
-        """Convert batch labels and the optional class declaration to native lists."""
+        """Convert batch labels and the optional class declaration to native targets."""
         var labels = Self._native_target(y)
         var native_classes = Self._native_classes(classes)
         _ = self.estimator.partial_fit(
@@ -220,16 +227,29 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
         return self
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
-        var labels = rebind_var[List[Self._label]](self.estimator.predict(X))
+        var labels = rebind_var[Self._NativeTarget](self.estimator.predict(X))
         return Self._binary_codes(labels)
 
     def get_classes(self) raises -> Self.Target where conforms_to(Self.E, ClassifierClasses):
         """Return owned binary codes in the component's fitted class order."""
-        var labels = rebind_var[List[Self._label]](self.estimator.get_classes())
+        var labels = rebind_var[Self._NativeTarget](self.estimator.get_classes())
         return Self._binary_codes(labels)
 
     @staticmethod
-    def _binary_codes(labels: List[Self._label]) raises -> Self.Target:
+    def _binary_codes(labels: Self._NativeTarget) raises -> Self.Target:
+        comptime if Self._uses_string_target:
+            ref target = rebind[StringTarget](labels)
+            if target.rank() != 1:
+                raise Error("ValueError: component string labels must be rank one")
+            var codes = Self.Target(nm.Shape(target.rows()))
+            for i in range(target.rows()):
+                codes[nm.Item(i)] = Self._string_code(target.get(i))
+            return codes^
+        else:
+            return Self._list_binary_codes(rebind[List[Self._label]](labels))
+
+    @staticmethod
+    def _list_binary_codes(labels: List[Self._label]) raises -> Self.Target:
         var result = Self.Target(nm.Shape(len(labels)))
         for i in range(len(labels)):
             var code: Float64
@@ -239,15 +259,8 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                     raise Error("ValueError: component returned a non-integer label")
                 code = Float64(label.integer)
             elif Self._uses_string_labels:
-                ref label = rebind[String](labels[i])
-                if label == "-1":
-                    code = -1
-                elif label == "0":
-                    code = 0
-                elif label == "1":
-                    code = 1
-                else:
-                    raise Error("ValueError: component returned a value outside the binary codes")
+                result[nm.Item(i)] = Self._string_code(rebind[String](labels[i]))
+                continue
             elif Self._uses_int32_labels:
                 code = Float64(rebind[Int32](labels[i]))
             else:
@@ -256,6 +269,16 @@ struct BinaryAdapter[E: ClassifierMixin & Copyable & Deinitable](
                 raise Error("ValueError: component returned a value outside the binary codes")
             result[nm.Item(i)] = code.cast[DType.int64]()
         return result^
+
+    @staticmethod
+    def _string_code(label: String) raises -> Int64:
+        if label == "-1":
+            return -1
+        if label == "0":
+            return 0
+        if label == "1":
+            return 1
+        raise Error("ValueError: component returned a value outside the binary codes")
 
     def score(
         self, X: Self.Input, y: Self.Target, sample_weight: Optional[Self.SampleWeight] = None,

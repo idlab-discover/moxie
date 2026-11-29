@@ -350,14 +350,14 @@ def l2_norm_cache_checks(reference):
     return count
 
 
-def squared_nan_euclidean_checks(reference):
+def nan_euclidean_option_checks(reference):
     rng = np.random.RandomState(174)
     X = rng.randint(-12, 13, size=(17, 4)) / 8
     init = rng.normal(scale=0.1, size=(len(X), 2)).astype(np.float32)
     for dtype in (np.float32, np.float64):
-        for marker in (None, -8.125):
+        for squared, marker in ((True, None), (True, -8.125), (False, None), (False, -8.1)):
             data = X.astype(dtype)
-            params = {"squared": True}
+            params = {"squared": squared}
             marker_args = []
             if marker is not None:
                 # Missing coordinates vary by row so pairs have two to four common features.
@@ -372,7 +372,7 @@ def squared_nan_euclidean_checks(reference):
                 expected = (distances ** 2).astype(np.float32)
                 got = np.fromstring(native(
                     "squared_distances", data.dtype, matrix("X", data), "nan_euclidean",
-                    jobs, "squared", *marker_args,
+                    jobs, "squared" if squared else "unsquared", *marker_args,
                 ), dtype=np.float32, sep="\n").reshape(expected.shape)
                 np.testing.assert_array_equal(got, expected)
                 model = reference.TSNE(
@@ -383,7 +383,7 @@ def squared_nan_euclidean_checks(reference):
                 coordinates = model.fit_transform(data)
                 iteration, kl, rate, features, got = native_fit(
                     data, init, metric="nan_euclidean", max_iter=275, n_jobs=jobs,
-                    squared=True, missing_values=marker,
+                    squared=squared, missing_values=marker,
                 )
                 assert (iteration, rate, features) == (model.n_iter_, model.learning_rate_, model.n_features_in_)
                 np.testing.assert_allclose(kl, model.kl_divergence_, atol=1e-6, rtol=0)
@@ -793,11 +793,11 @@ def main():
         pairwise_worker_checks(reference)
         squared_l2_checks(reference)
         norm_checks = l2_norm_cache_checks(reference)
-        squared_nan_euclidean_checks(reference)
+        nan_euclidean_option_checks(reference)
     print("PASS: 10 exact n_jobs distance comparisons and 10 fits")
     print("PASS: 8 exact l2 squared-option distance matrices and 8 fits")
     print(f"PASS: {norm_checks} exact l2 cached-norm distance matrices and {norm_checks} fits")
-    print("PASS: 8 exact nan_euclidean squared-option distance matrices and 8 fits")
+    print("PASS: 16 exact nan_euclidean distance matrices and 16 fits, with and without squared distances")
     print(f"PASS: {fit_checks(reference)} explicit-initialization fits, including stopping edges")
     callable_count = metric_fit_checks(reference, "callable", weighted_distance, 5)
     print(f"PASS: {callable_count} exact and Barnes–Hut callable metric fits")

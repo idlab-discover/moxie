@@ -733,9 +733,10 @@ struct _ExactRatioDistance[input_dtype: DType](DenseMetric):
 
 
 @fieldwise_init
-struct _ExactSquaredNanEuclidean[input_dtype: DType](DenseMetric):
+struct _ExactNanEuclidean[input_dtype: DType](DenseMetric):
     comptime dtype = Self.input_dtype
     var missing_value: Float64
+    var squared: Bool
 
     def validate_features(self, n_features: Int) raises:
         if n_features <= 0:
@@ -756,10 +757,11 @@ struct _ExactSquaredNanEuclidean[input_dtype: DType](DenseMetric):
         if common == 0:
             return nan[DType.float64]()
         # The pairwise function rescales the squared distances in the input dtype.
-        return Float64(
+        var distance = (
             total.cast[Self.dtype]() / Scalar[Self.dtype](common)
             * Scalar[Self.dtype](x.shape[1])
         )
+        return Float64(distance if self.squared else sqrt(distance))
 
 
 def _row_dot[dtype: DType](
@@ -975,10 +977,13 @@ def _squared_distances[dtype: DType](
             return _dense_squared_distances(squared_euclidean, X, name, jobs)
     var kernel = _metric(metric_name, options, squared_euclidean=True)
     kernel.validate_features(X.shape[1])
-    if name == "nan_euclidean" and options and options.value().squared.or_else(False):
+    if name == "nan_euclidean":
         # TSNE has already checked finite inputs, so a NaN sentinel matches no feature.
-        var squared_kernel = _ExactSquaredNanEuclidean[dtype](Float64(kernel.missing_values.cast[dtype]()))
-        return _dense_squared_distances(squared_kernel, X, name, jobs)
+        var squared = options.value().squared.or_else(False) if options else False
+        var nan_euclidean = _ExactNanEuclidean[dtype](
+            Float64(kernel.missing_values.cast[dtype]()), squared,
+        )
+        return _dense_squared_distances(nan_euclidean, X, name, jobs)
     kernel = kernel.self_query_metric(X)
     return _dense_squared_distances(kernel, X, name, jobs)
 

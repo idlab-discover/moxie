@@ -1,4 +1,4 @@
-from std.math import abs, isfinite, nan
+from std.math import abs, isfinite, nan, sqrt
 from std.testing import assert_equal, assert_false, assert_raises, assert_true
 from numojo import NDArray, NDArrayStrides, Shape, zeros
 from moxie._random import seed_global_random_state
@@ -672,6 +672,23 @@ def squared_nan_euclidean_contract[dtype: DType]() raises:
         _ = model.set_params(method="barnes_hut").fit(X)
 
 
+def unsquared_nan_euclidean_contract[dtype: DType]() raises:
+    var backing = zeros[dtype](Shape(2, 6))
+    var X = backing.view_with_layout(Shape(2, 3), NDArrayStrides(6, -2), 5)
+    X.unsafe_set(0, Scalar[dtype](-8.1))
+    X.unsafe_set(-2, 1)
+    X.unsafe_set(4, 3)
+    var options = Optional(TSNEMetricParams[dtype](missing_values=-8.1))
+    # The common features have squared differences 4 and 0, scaled by 3/2.
+    var root = sqrt(Scalar[dtype](6))
+    var expected = Float32(root * root)
+    for jobs in [1, 2]:
+        var distances = _squared_distances(X, "nan_euclidean", options, n_jobs=jobs)
+        assert_equal(distances.unsafe_get(1), expected)
+        assert_equal(distances.unsafe_get(2), expected)
+    assert_equal(at(X, 0, 0), Float64(Scalar[dtype](-8.1)))
+
+
 def weighted_boolean_contract[dtype: DType]() raises:
     var X = zeros[dtype](Shape(6, 5))
     for row in range(6):
@@ -755,6 +772,8 @@ def main() raises:
     squared_l2_contract[DType.float64]()
     squared_nan_euclidean_contract[DType.float32]()
     squared_nan_euclidean_contract[DType.float64]()
+    unsquared_nan_euclidean_contract[DType.float32]()
+    unsquared_nan_euclidean_contract[DType.float64]()
     weighted_boolean_contract[DType.float32]()
     weighted_boolean_contract[DType.float64]()
     for method in ["exact", "barnes_hut"]:

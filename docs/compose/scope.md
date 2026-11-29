@@ -25,10 +25,11 @@ as KBinsDiscretizer with `encode="onehot-dense"` or OneHotEncoder with
 `sparse_threshold=0.3` is valid for wholly dense components; zero explicitly
 requests dense output.
 
-ColumnTransformer routes typed copy metadata on `transform`. Other compose
-metadata routes, regex selectors, Python dataframe bindings and HTML display
-remain open. Unsupported regex selection raises clearly. The typed component
-contracts reject unavailable capabilities.
+ColumnTransformer routes typed copy metadata on `transform`,
+`transform_table`, and `transform_output`. Other compose metadata routes,
+regex selectors, Python dataframe bindings and HTML display remain open.
+Unsupported regex selection raises clearly. The typed component contracts
+reject unavailable capabilities.
 
 ## Build and validation
 

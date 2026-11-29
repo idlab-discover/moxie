@@ -205,6 +205,10 @@ def check_mixed_integer_columns():
             "routed_false": {"scale_copy": False},
             "routed_parallel": {"scale_copy": True},
             "routed_adapter": {"scale_copy": False},
+            "routed_table": {"scale_copy": False},
+            "routed_selected": {"scale_copy": True},
+            "routed_adapter_table": {"scale_copy": False},
+            "routed_adapter_default": {"scale_copy": True},
         },
     )
 

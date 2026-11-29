@@ -11,9 +11,9 @@ categorical columns that share one domain, or scalar raw text columns as
 `List[String]`. Targets and results are `NDArray[dtype]`. Up to
 8 entries per constructor call (more through explicit `ColumnCons` lists).
 
-The plain `transform` overload routes typed copy metadata to components and
-nested transformer pipelines. Training methods and the labeled and
-runtime-selected transform methods still need routing.
+`transform`, `transform_table`, and `transform_output` route typed copy
+metadata to components and nested transformer pipelines. Training metadata
+routing remains open.
 
 Not provided: sparse inputs, sparse component outputs and `sparse_threshold`
 density decisions (`_hstack` sparse branch), regex patterns and HTML display. Pandas/polars

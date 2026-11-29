@@ -100,8 +100,9 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   sparse inputs/outputs remain deferred. Components receive
   numeric arrays or selected typed categorical columns. Array selection
   callables require a numeric-only table and may return positional or named keys.
-- Pass `metadata=Dict[String, Bool]` to `transform` to route copy requests
-  to component estimators and nested transformer pipelines. For example,
+- Pass `metadata=Dict[String, Bool]` to `transform`, `transform_table`, or
+  `transform_output` to route copy requests to component estimators and
+  nested transformer pipelines. For example,
   configure a StandardScaler with `set_transform_request(copy="scale_copy")`
   before fit and call `ct.transform(X, metadata={"scale_copy": False})`.
   The explicit dictionary opts into routing for that call. Use `"copy"` for a
@@ -109,9 +110,10 @@ TypeError), `get_feature_names_out(input_features)`, `fit`, `fit_transform`,
   transformer runs. Requests come from the fitted snapshot, including retained
   estimators for empty explicit selections, so configuration updates take
   effect at the next fit. An estimator remainder participates when a remainder
-  entry was retained at fit. The input remains read-only and the result is a
-  dense array. This overload accepts native arrays and tables and is available
-  on `TableColumnTransformer`.
+  entry was retained at fit. The input is read-only. Use `transform_table`
+  for an owned labeled result and `transform_output` to follow the current
+  `set_output` setting. All three methods accept native arrays and tables on
+  `ColumnTransformer` and tables on `TableColumnTransformer`.
 - Output feature names need components conforming to the compose
   `FeatureNamesOut` trait or `moxie._feature_metadata.FeatureNamesOut`
   (sklearn checks `hasattr`); others raise sklearn's AttributeError text.

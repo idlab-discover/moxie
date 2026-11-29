@@ -1795,6 +1795,20 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         var output = self.transform(X)
         return self._label_output(output, self.get_feature_names_out(), X.rows())
 
+    def transform_table(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput:
+        """Route copy metadata and label the resulting positional transform."""
+        var output = self.transform(X, metadata=metadata)
+        return self._label_output(output, self.get_feature_names_out(), X.shape[0])
+
+    def transform_table(
+        self, X: Self.LabeledOutput, *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput:
+        """Route copy metadata and label the resulting name-aligned transform."""
+        var output = self.transform(X, metadata=metadata)
+        return self._label_output(output, self.get_feature_names_out(), X.rows())
+
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
         if self._table_output:
             return Self.TransformOutput(self.transform_table(X))
@@ -1804,6 +1818,20 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         if self._table_output:
             return Self.TransformOutput(self.transform_table(X))
         return Self.TransformOutput(self.transform(X))
+
+    def transform_output(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X, metadata=metadata))
+        return Self.TransformOutput(self.transform(X, metadata=metadata))
+
+    def transform_output(
+        self, X: Self.LabeledOutput, *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.transform_table(X, metadata=metadata))
+        return Self.TransformOutput(self.transform(X, metadata=metadata))
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
@@ -2061,6 +2089,11 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     def transform_table(self, X: Self.Input) raises -> Self.LabeledOutput:
         return self.columns.transform_table(X)
 
+    def transform_table(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.LabeledOutput:
+        return self.columns.transform_table(X, metadata=metadata)
+
     def fit_transform_table(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.LabeledOutput:
@@ -2074,6 +2107,11 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
 
     def transform_output(self, X: Self.Input) raises -> Self.TransformOutput:
         return self.columns.transform_output(X)
+
+    def transform_output(
+        self, X: Self.Input, *, metadata: Dict[String, Bool],
+    ) raises -> Self.TransformOutput:
+        return self.columns.transform_output(X, metadata=metadata)
 
     def fit_transform_output(
         mut self, X: Self.Input, y: Optional[Self.Target] = None,

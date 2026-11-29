@@ -90,13 +90,22 @@ def check_positional_output() raises:
     assert_equal(model.transform(X, metadata={"copy": True}).unsafe_get(1), Float32(10.0))
     assert_equal(model.transform(X, metadata={"copy": False}).unsafe_get(1), Float32(-10.0))
     assert_equal(model.transform(X, metadata={}).unsafe_get(1), Float32(2.5))
+    var explicit_table = model.transform_table(X, metadata={"copy": True})
+    assert_equal(explicit_table.schema().names, ["remainder__x0"])
+    assert_equal(explicit_table.schema().dtypes, ["float32"])
+    assert_equal(explicit_table.rows(), X.shape[0])
+    assert_equal(explicit_table.values().unsafe_get(1), Float32(10.0))
+    assert_equal(model.transform_output(X, metadata={"copy": False})[Dense].unsafe_get(1), Float32(-10.0))
+    var routed_table = model.set_output(transform="table").transform_output(X, metadata={"copy": False})
+    assert_equal(routed_table[Table].values().unsafe_get(1), Float32(-10.0))
+    assert_equal(model.transform_output(X, metadata={})[Table].values().unsafe_get(1), Float32(2.5))
     assert_equal(X.unsafe_get(1), Float32(2.5))
     var disabled = MetadataRequest["copy"]()
     _ = model.set_params(remainder_params=disabled.copy())
     assert_equal(model.transform(X, metadata={"copy": False}).unsafe_get(1), Float32(-10.0))
     _ = model.fit(X)
     with assert_raises(contains="UnsetMetadataPassedError"):
-        _ = model.transform(X, metadata={"copy": False})
+        _ = model.transform_output(X, metadata={"copy": False})
     disabled.set(False)
     _ = model.set_params(remainder_params=disabled^).fit(X)
     with assert_raises(contains="TypeError"):
@@ -166,6 +175,8 @@ def main() raises:
         _ = model.transform_output(test)
     with assert_raises(contains="NotFittedError"):
         _ = model.transform(test, metadata={"scale_copy": False})
+    with assert_raises(contains="NotFittedError"):
+        _ = model.transform_table(test, metadata={"scale_copy": False})
     var result = ResultLine("mixed_integer_columns")
     comptime Dense = NDArray[DType.float64]
     comptime Table = ColumnTable[DType.float64]
@@ -184,12 +195,20 @@ def main() raises:
     result.add("transform", selected[Table].values())
     result.add("typed_array", model.transform(test))
     result.add("routed_false", model.transform(test, metadata={"scale_copy": False}))
+    var routed_table = model.transform_table(test, metadata={"scale_copy": False})
+    assert_equal(routed_table.schema().names, training.schema().names)
+    assert_equal(routed_table.schema().dtypes, training.schema().dtypes)
+    assert_equal(routed_table.rows(), test.rows())
+    result.add("routed_table", routed_table.values())
     with assert_raises(contains="TypeError"):
         _ = model.transform(test, metadata={"scale_copy": False, "extra": True})
     with assert_raises(contains="TypeError"):
-        _ = model.transform(test, metadata={"copy": False})
+        _ = model.transform_output(test, metadata={"copy": False})
     _ = model.set_params(n_jobs=2)
     result.add("routed_parallel", model.transform(test, metadata={"scale_copy": True}))
+    var routed_selected = model.transform_output(test, metadata={"scale_copy": True})
+    assert_equal(routed_selected[Table].schema().names, training.schema().names)
+    result.add("routed_selected", routed_selected[Table].values())
     _ = model.set_params(n_jobs=1)
     for mode in ["pandas", "polars", "unknown"]:
         with assert_raises(contains=mode):
@@ -232,10 +251,12 @@ def main() raises:
     result.add("after_fit", fresh.transform_output(test)[Table].values())
     var adapted = model.copy().as_table_transformer()
     result.add("routed_adapter", adapted.transform(test, metadata={"scale_copy": False}))
+    result.add("routed_adapter_table", adapted.transform_table(test, metadata={"scale_copy": False}).values())
     result.add("adapted", selected_output(adapted, test)[Table].values())
     assert_true(adapted.fit_transform_output(train).isa[Table]())
     var reset = adapted.set_output(transform="default").transform_output(test)
     result.add("reset", reset[Dense])
+    result.add("routed_adapter_default", adapted.transform_output(test, metadata={"scale_copy": True})[Dense])
     assert_true(model.transform_output(test).isa[Table]())
     result.emit()
     for name in model.get_feature_names_out():

@@ -460,15 +460,34 @@ def main():
         }),
     ])
 
+    offset_rng = np.random.default_rng(84)
+    profiles = offset_rng.permutation(np.vstack([
+        profile + offset_rng.integers(-5, 6, size=(8, 3))
+        for profile in ([0., 8., 40.], [50., 0., 12.], [7., 47., 0.])
+    ]))
+    constant_correlation = np.vstack([profiles, [0., 0., 0.]])
+    cases.append(("unweighted_correlation_constant_row", constant_correlation, {
+        "metric": "correlation", "algorithm": "brute", "n_jobs": 1,
+        "min_cluster_size": 2, "min_samples": 1, "copy": True,
+    }))
     checked = []
-    for (name, data, options), dtype, layout in itertools.product(cases, float32_and_float64, layouts):
-        try:
-            check_case(oracle, data.astype(dtype), layout, options, cuts)
-        except Exception as error:
-            error.add_note(str((name, dtype.__name__, layout, options)))
-            raise
-        report_options = {**options, "metric": "callable"} if callable(options.get("metric")) else options
-        checked.append((name, dtype.__name__, layout, report_options))
+    for dtype in float32_and_float64:
+        offset = 2. ** (19 if dtype == np.float32 else 49)
+        correlation_cases = [
+            ("unweighted_correlation_large_offset", offset + profiles * .25, {
+                "metric": "correlation", "algorithm": algorithm, "n_jobs": jobs,
+                "min_cluster_size": 3, "min_samples": 3, "store_centers": "both", "copy": True,
+            })
+            for algorithm, jobs in itertools.product(("auto", "brute"), (1, 2))
+        ]
+        for (name, data, options), layout in itertools.product(cases + correlation_cases, layouts):
+            try:
+                check_case(oracle, data.astype(dtype), layout, options, cuts)
+            except Exception as error:
+                error.add_note(str((name, dtype.__name__, layout, options)))
+                raise
+            report_options = {**options, "metric": "callable"} if callable(options.get("metric")) else options
+            checked.append((name, dtype.__name__, layout, report_options))
     x = groups[:5]
     rejected = (
         (x[:1], "contiguous", {}, "more than one sample"),
@@ -667,6 +686,7 @@ def main():
     ] + [
         ("nan_euclidean", disjoint, {"missing_values": marker}, (len(disjoint), len(disjoint) - 1)),
         ("nan_euclidean", all_missing, {"missing_values": marker}, (1, 1)),
+        ("correlation", constant_correlation, {}, (2, 1)),
     ]
     undefined_core_cases = list(itertools.product(undefined_core_inputs, (1, 2), float32_and_float64))
     for (metric, data, params, sample_counts), jobs, dtype in undefined_core_cases:

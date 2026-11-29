@@ -38,7 +38,9 @@ features. A mask is rank 2 `(n,p)`, true precisely where input is missing.
 Boolean storage here uses only creation and offset-aware scalar access, not
 untested Boolean arithmetic/reductions. It is tested in both consumer trees.
 
-Borrow input; outputs own independent C-contiguous arrays. Indexing uses element
+Ordinary transform borrows input and returns independent C-contiguous arrays.
+`SimpleImputer.transform_inplace` explicitly borrows writable floating storage
+mutably for shape-preserving imputation. Indexing uses element
 strides, including negative strides and nonzero offsets. `.view()` aliases;
 `.copy()` owns an independent snapshot, and a strided copy may copy its entire
 backing allocation. Fit retains owned snapshots, not caller aliases. Slicing,

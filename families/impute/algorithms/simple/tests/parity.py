@@ -83,7 +83,9 @@ def callback_case(name: String, X: nm.NDArray[DType.float64], keep: Bool) raises
     emit(name + "s", model.statistics_)
 
 @no_inline
-def ownership_case[dtype: DType](name: String, mut X: nm.NDArray[dtype]) raises:
+def ownership_case[dtype: DType](
+    name: String, mut X: nm.NDArray[dtype],
+) raises where dtype == DType.float32 or dtype == DType.float64:
     var model = SimpleImputer[dtype](
         strategy="constant", fill_value=SIMD[dtype, 1](7), copy=False,
         missing_values=MissingValue[dtype](-1),
@@ -101,6 +103,8 @@ def ownership_case[dtype: DType](name: String, mut X: nm.NDArray[dtype]) raises:
     assert_equal(X.unsafe_get(1), 2)
     assert_equal(replay.unsafe_get(0), 7)
     assert_equal(fitted.unsafe_get(1), 2)
+    model.transform_inplace(X)
+    emit(name + "m", X)
 
 @no_inline
 def inverse_edge_case[dtype: DType](
@@ -220,6 +224,7 @@ for dtype in ('float32', 'float64'):
     record(name + 's', reference.statistics_, dtype)
     record(name + 'f', fitted, dtype)
     record(name + 'r', replay, dtype)
+    record(name + 'm', replay_input, dtype)
     lines.extend(['@no_inline', f'def case{cases}() raises:'])
     array('X', X, dtype)
     lines.append(f'    ownership_case("{name}", X)')

@@ -339,21 +339,45 @@ struct SimpleImputer[
         comptime assert output_dtype == DType.float32 or output_dtype == DType.float64
         return self._transform(X)
 
-    def _transform[output_dtype: DType](self, X: nm.NDArray[output_dtype]) raises -> nm.NDArray[output_dtype]:
+    def transform_inplace(self, mut X: Self.Input) raises where Self._floating:
+        """Replace missing values in a writable array without changing its shape."""
         self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        if self._params.add_indicator or len(self._layout.retained_features) != X.shape[1]:
+            raise Error("ValueError: in-place imputation requires all features retained and add_indicator=False")
+        if not X.flags.WRITEABLE:
+            raise Error("ValueError: in-place operation requires a writable array; no fallback copy is made")
+        var mask = self._transform_mask(X)
+        self._fill_missing(X, mask)
+
+    def _transform_mask[output_dtype: DType](
+        self, X: nm.NDArray[output_dtype],
+    ) raises -> nm.NDArray[DType.bool]:
         var marker = MissingValue[output_dtype]()
         if not self._params.missing_values.is_nan:
             marker = MissingValue[output_dtype](self._params.missing_values.value.cast[output_dtype]())
-        var mask = _indicator_mask(X, marker)
+        return _indicator_mask(X, marker)
+
+    def _transform[output_dtype: DType](self, X: nm.NDArray[output_dtype]) raises -> nm.NDArray[output_dtype]:
+        self._layout.state.check_features(X.shape[1] if X.ndim == 2 else 0)
+        var mask = self._transform_mask(X)
         var result = select_features(X, self._layout.retained_features)
-        for i in range(X.shape[0]):
+        self._fill_missing(result, mask)
+        if self._params.add_indicator:
+            return append_indicator(result, mask, self._layout)
+        return result^
+
+    def _fill_missing[output_dtype: DType](
+        self, mut result: nm.NDArray[output_dtype], mask: nm.NDArray[DType.bool],
+    ) raises:
+        for i in range(result.shape[0]):
             for k in range(len(self._layout.retained_features)):
                 var j = self._layout.retained_features[k]
-                if mask.unsafe_get(i * X.shape[1] + j):
+                if mask.unsafe_get(i * mask.shape[1] + j):
+                    var offset = i * Int(result.strides[0]) + k * Int(result.strides[1])
                     comptime if not Self._floating and output_dtype == Self.dtype:
                         if self._params.strategy == "constant":
                             # Do not round a 64-bit constant through Float64 statistics.
-                            result.unsafe_set(i * result.shape[1] + k, (self._params.fill_value.value() if self._params.fill_value else SIMD[Self.dtype, 1](0)).cast[output_dtype]())
+                            result.unsafe_set(offset, (self._params.fill_value.value() if self._params.fill_value else SIMD[Self.dtype, 1](0)).cast[output_dtype]())
                             continue
                         # Float64 mode statistics can round beyond the integer range.
                         # Reject undefined native float-to-int casts explicitly.
@@ -364,10 +388,7 @@ struct SimpleImputer[
                         comptime if output_dtype == DType.uint64:
                             if value >= Float64(18446744073709551616):
                                 raise Error("ValueError: mode statistic is outside UInt64 range after Float64 rounding")
-                    result.unsafe_set(i * result.shape[1] + k, self.statistics_.unsafe_get(j).cast[output_dtype]())
-        if self._params.add_indicator:
-            return append_indicator(result, mask, self._layout)
-        return result^
+                    result.unsafe_set(offset, self.statistics_.unsafe_get(j).cast[output_dtype]())
 
     def fit_transform(mut self, X: Self.Input, y: Optional[Self.Target] = None) raises -> Self.Transformed:
         _ = self.fit(X, y)

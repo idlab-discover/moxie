@@ -49,6 +49,10 @@ is 1e-3 and prediction and probability absolute tolerance is 5e-4. These bounds
 account for the way rounding from the first Float32 solve affects subsequent
 line searches. Metadata and loss comparisons retain the ordinary tolerances,
 and class labels and warnings match exactly.
+The weighted Float32 warm-start probe uses a reversed weight view with
+cancellation to distinguish the Float32 and Float64 sums. It checks the
+iteration count exactly and compares loss and parameters with absolute
+tolerance 2e-6 for accumulated rounding in the initial solve.
 See [scope](scope.md) for exclusions.
 
 The isolated public consumer receives only copied assembled dependencies and

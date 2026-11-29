@@ -176,8 +176,33 @@ def compare_poisson_overflow(reference, actual):
             model.set_params(early_stopping=True, validation_fraction=1 / 3).fit(X, y)
         assert str(np.isnan(model.validation_scores_[0])) == next(actual) == "True"
         assert str(np.isneginf(model.best_validation_score_)) == next(actual) == "True"
-    assert next(actual, None) is None
     print("PASS Poisson overflow in public scores and held-out validation against pinned sklearn")
+
+
+def compare_weighted_lbfgs_warm_start(reference, actual):
+    X = np.zeros((4, 1), dtype=np.float32)
+    y = np.array([0, 1, 0, 2], dtype=np.float32)
+    weights = np.array([4, -(2**24), 1, 2**24], dtype=np.float32)[::-1]
+    # The average uses the Float64 sum (5), but the L2 penalty and gradients
+    # use the original Float32 sum (4).
+    assert weights.sum() == 4 and weights.sum(dtype=np.float64) == 5
+    model = reference.MLPRegressor(
+        hidden_layer_sizes=(), solver="lbfgs", alpha=0.25,
+        max_iter=1, random_state=42, warm_start=True, tol=0,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", reference.ConvergenceWarning)
+        model.fit(X, y)
+        # The convergence threshold lies between the two gradient norms.
+        model.set_params(tol=1.4).fit(X, y, sample_weight=weights)
+    loss, iterations = next(actual).split()
+    assert int(iterations) == model.n_iter_
+    np.testing.assert_allclose(
+        [float(loss), float(next(actual)), float(next(actual))],
+        [model.loss_, model.coefs_[0][0, 0], model.intercepts_[0][0]],
+        atol=2e-6, rtol=0,
+    )
+    print("PASS mixed-precision weighted L-BFGS warm start against pinned sklearn")
 
 
 def main():
@@ -205,6 +230,8 @@ def main():
     print(f"PASS {count} public MLP validation-stopping fits against pinned sklearn")
     print("Maximum absolute differences", {str(dtype): float(error) for dtype, error in worst.items()})
     compare_poisson_overflow(reference, actual)
+    compare_weighted_lbfgs_warm_start(reference, actual)
+    assert next(actual, None) is None
 
 
 if __name__ == "__main__":

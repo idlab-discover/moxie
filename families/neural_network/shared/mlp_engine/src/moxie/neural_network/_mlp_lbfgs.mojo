@@ -42,6 +42,7 @@ struct _MLPObjective[
     var output_activation: String
     var loss: String
     var alpha: Float64
+    var training_weight_sum: Optional[Float64]
 
     def evaluate(
         mut self, x: NDArray[Self.dtype], mut gradient: NDArray[Self.dtype],
@@ -52,6 +53,7 @@ struct _MLPObjective[
         var result = _loss_gradient(
             self.X[], self.y[], self.params, self.hidden_activation,
             self.output_activation, self.loss, self.alpha, self.weights,
+            training_weight_sum=self.training_weight_sum,
         )
         _pack_into(result[1], gradient)
         return result[0]
@@ -73,9 +75,13 @@ def fit_lbfgs[dtype: DType, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_ori
     output_activation: String, loss: String, alpha: Float64,
     ref[weight_origin] sample_weight: NDArray[dtype],
     options: LBFGSOptions = LBFGSOptions(),
+    *, training_weight_sum: Optional[Float64] = None,
 ) raises -> LBFGSResult:
     var weights: Optional[ImmPointer[NDArray[dtype], weight_origin]] = Pointer(to=sample_weight)
-    return _fit_lbfgs(X, y, initial, hidden_activation, output_activation, loss, alpha, options, weights)
+    return _fit_lbfgs(
+        X, y, initial, hidden_activation, output_activation, loss, alpha, options,
+        weights, training_weight_sum=training_weight_sum,
+    )
 
 
 def _fit_lbfgs[dtype: DType, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_origin: ImmOrigin](
@@ -83,6 +89,7 @@ def _fit_lbfgs[dtype: DType, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_or
     initial: LayerTensors[dtype], hidden_activation: String,
     output_activation: String, loss: String, alpha: Float64,
     options: LBFGSOptions, weights: Optional[ImmPointer[NDArray[dtype], weight_origin]],
+    *, training_weight_sum: Optional[Float64] = None,
 ) raises -> LBFGSResult:
     if options.max_iter <= 0 or options.max_fun <= 0:
         raise Error("ValueError: max_iter and max_fun must be positive")
@@ -99,7 +106,7 @@ def _fit_lbfgs[dtype: DType, x_origin: ImmOrigin, y_origin: ImmOrigin, weight_or
     var objective = _MLPObjective[dtype, x_origin, y_origin, weight_origin](
         X=Pointer(to=X), y=Pointer(to=y), weights=weights, params=initial.copy(),
         hidden_activation=hidden_activation, output_activation=output_activation,
-        loss=loss, alpha=alpha,
+        loss=loss, alpha=alpha, training_weight_sum=training_weight_sum,
     )
     var status = solver.minimize(objective, start, lower, upper)
     if status == Status.callback_error:

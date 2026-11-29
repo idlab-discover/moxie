@@ -1,6 +1,6 @@
 """Public estimator fixtures for mlp_parity.py."""
 
-from numojo import NDArray, Shape, ones, zeros
+from numojo import NDArray, NDArrayStrides, Shape, ones, zeros
 from std.math import inf, isnan
 from std.testing import assert_raises
 from moxie.neural_network import MLPClassifier, MLPRegressor
@@ -171,6 +171,28 @@ def dump_poisson_overflow[dtype: DType]() raises:
     print(model.best_validation_score_().value() == -inf[DType.float64]())
 
 
+def dump_weighted_lbfgs_warm_start() raises:
+    var X = zeros[DType.float32](Shape(4, 1))
+    var y = zeros[DType.float32](Shape(4))
+    y.unsafe_set(1, 1)
+    y.unsafe_set(3, 2)
+    var storage = zeros[DType.float32](Shape(4))
+    storage.unsafe_set(0, 4)
+    storage.unsafe_set(1, -16777216)
+    storage.unsafe_set(2, 1)
+    storage.unsafe_set(3, 16777216)
+    var weights = storage.view_with_layout(Shape(4), NDArrayStrides(-1), 3)
+    var model = MLPRegressor[DType.float32](
+        hidden_layer_sizes=[], solver="lbfgs", alpha=0.25,
+        max_iter=1, random_state=42, warm_start=True, tol=0,
+    )
+    _ = model.fit(X, y)
+    _ = model.set_params(tol=1.4).fit(X, y, sample_weight=weights)
+    print(model.loss_(), model.n_iter_())
+    print(model.coefs_[DType.float64]()[0].unsafe_get(0))
+    print(model.intercepts_[DType.float64]()[0].unsafe_get(0))
+
+
 def main() raises:
     for warm_start in [False, True]:
         run_cases[DType.float32](warm_start)
@@ -179,3 +201,4 @@ def main() raises:
     run_cases[DType.float64](False, early_stopping=True)
     dump_poisson_overflow[DType.float32]()
     dump_poisson_overflow[DType.float64]()
+    dump_weighted_lbfgs_warm_start()

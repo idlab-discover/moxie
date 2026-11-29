@@ -107,7 +107,7 @@ struct _MLPState[dtype: DType](Copyable, Movable):
         validate_matrix(y)
         if X.shape[0] != y.shape[0]:
             raise Error("ValueError: X and y must have the same number of rows")
-        _ = _weight_sum[batch_objective=True](weights, X.shape[0])
+        var training_weight_sum = _weight_sum[batch_objective=True](weights, X.shape[0])
 
         var units = List[Int](capacity=len(params.hidden_layer_sizes) + 2)
         units.append(X.shape[1])
@@ -142,7 +142,7 @@ struct _MLPState[dtype: DType](Copyable, Movable):
                 if fitted._lbfgs:
                     result = _resume_lbfgs(
                         X, y, fitted._lbfgs.value().params, params,
-                        output_activation, loss, options, weights,
+                        output_activation, loss, options, weights, training_weight_sum,
                     )
                 else:
                     result = _fit_lbfgs(
@@ -396,6 +396,7 @@ def _resume_lbfgs[dtype: DType, weight_origin: ImmOrigin](
     X: NDArray[dtype], y: NDArray[dtype], initial: LayerTensors[DType.float64],
     params: MLPParams, output_activation: String, loss: String, options: LBFGSOptions,
     weights: Optional[ImmPointer[NDArray[dtype], weight_origin]],
+    training_weight_sum: Float64,
 ) raises -> LBFGSResult:
     comptime if dtype == DType.float64:
         return _fit_lbfgs(
@@ -404,12 +405,14 @@ def _resume_lbfgs[dtype: DType, weight_origin: ImmOrigin](
         )
     else:
         # The packed initial dtype governs the SciPy objective precision.
+        # The gradients and penalty still divide by the original weight sum.
         var inputs = _as_float64(X)
         var targets = _as_float64(y)
         if weights:
             return fit_lbfgs(
-                inputs, targets, initial, params.activation, output_activation, loss,
-                params.alpha, _as_float64(weights.value()[]), options,
+                inputs, targets, initial, params.activation, output_activation,
+                loss, params.alpha, _as_float64(weights.value()[]), options,
+                training_weight_sum=training_weight_sum,
             )
         return fit_lbfgs(
             inputs, targets, initial, params.activation, output_activation, loss,

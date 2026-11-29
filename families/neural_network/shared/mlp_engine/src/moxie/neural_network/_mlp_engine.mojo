@@ -368,6 +368,7 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
     X: NDArray[dtype], y: NDArray[dtype], params: LayerTensors[dtype],
     hidden_activation: String, output_activation: String, loss: String,
     alpha: Float64, sample_weight: Optional[ImmPointer[NDArray[dtype], weight_origin]],
+    *, training_weight_sum: Optional[Float64] = None,
 ) raises -> Tuple[Float64, LayerTensors[dtype]]:
     _validate_forward(X, params, hidden_activation)
     validate_matrix(y)
@@ -383,7 +384,8 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
         raise Error("ValueError: categorical targets require at least two columns")
     if not isfinite(alpha) or alpha < 0:
         raise Error("ValueError: alpha must be finite and nonnegative")
-    var normalizer = _weight_sum[batch_objective=True](sample_weight, X.shape[0])
+    var loss_weight_sum = _weight_sum[batch_objective=True](sample_weight, X.shape[0])
+    var normalizer = training_weight_sum.or_else(loss_weight_sum)
 
     var activations = List[NDArray[dtype]]()
     activations.append(_layer(
@@ -399,7 +401,7 @@ def _loss_gradient[dtype: DType, weight_origin: ImmOrigin](
 
     var delta = zeros[dtype](y.shape)
     var objective = _loss_and_delta(
-        activations[last], y, sample_weight, normalizer, loss, delta,
+        activations[last], y, sample_weight, loss_weight_sum, loss, delta,
     )
     var units = List[Int]()
     units.append(X.shape[1])

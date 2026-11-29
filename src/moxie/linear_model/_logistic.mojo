@@ -23,6 +23,10 @@ from moxie.linear_model._ridge_labels import (
     ClassWeight, LabelEncoding, _label, accuracy, fit_labels,
 )
 from moxie.linear_model._sag import _SAGMemory
+from moxie.metadata_routing import (
+    FitScoreMetadataRequest, FitScoreMetadataRequestProvider, SampleWeightRequest,
+    SampleWeightUpdate,
+)
 from moxie.svm._contracts import LinearModel, LinearOptions
 from moxie.svm._liblinear import LibLinear
 from moxie.utils.validation import check_is_fitted
@@ -120,7 +124,7 @@ struct LogisticRegressionParams(Copyable, Movable):
 
 
 struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DType.int64](
-    Copyable, InputFeatureCount, NumericClassifierClasses,
+    Copyable, FitScoreMetadataRequestProvider, InputFeatureCount, NumericClassifierClasses,
     ProbabilisticLinearClassifier, WeightedSupervisedEstimator,
 ):
     """Dense logistic regression with sorted Boolean or integer-valued numeric labels."""
@@ -154,6 +158,7 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
     var n_iter_: NDArray[DType.int32]
     var n_features_in_: Int
     var _encoding: Optional[LabelEncoding[Self.label_dtype]]
+    var _metadata: FitScoreMetadataRequest
 
     def __init__(
         out self, var penalty: Optional[String] = String("deprecated"), *,
@@ -188,6 +193,7 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
         self.n_iter_ = zeros[DType.int32](Shape(0))
         self.n_features_in_ = 0
         self._encoding = None
+        self._metadata = FitScoreMetadataRequest(SampleWeightRequest(), SampleWeightRequest())
 
     def get_params(self, deep: Bool = True) raises -> Self.Params:
         return Self.Params(
@@ -265,9 +271,25 @@ struct LogisticRegression[dtype: DType = DType.float64, label_dtype: DType = DTy
             self.n_jobs = n_jobs
         return self
 
+    def set_fit_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        self._metadata.fit.set(sample_weight)
+        return self
+
+    def set_score_request[origin: MutOrigin](
+        ref[origin] self, *, sample_weight: SampleWeightUpdate = SampleWeightUpdate(),
+    ) raises -> ref[self] Self:
+        self._metadata.score.set(sample_weight)
+        return self
+
+    def get_metadata_routing(self) -> FitScoreMetadataRequest:
+        return self._metadata.copy()
+
     def __sklearn_clone__(self) raises -> Self:
         var model = Self()
         _ = model.set_params(self.get_params())
+        model._metadata = self._metadata.copy()
         return model^
 
     def __sklearn_is_fitted__(self) -> Bool:

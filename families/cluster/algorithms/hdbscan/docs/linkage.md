@@ -39,8 +39,8 @@ NaN and infinite feature rows raise at this kernel boundary. The [estimator](api
 
 - `brute` computes pairwise distances on demand. Both the core distances and
   pair distances use the same alpha scaling. By default the diagonal contributes
-  zero to each row's neighborhood. Cosine, nan-Euclidean with the default
-  missing marker, weighted correlation, weighted Boolean metrics, and
+  zero to each row's neighborhood when its self-distance is defined.
+  Cosine, nan-Euclidean, weighted correlation, weighted Boolean metrics, and
   unweighted Dice and Sokal–Sneath use the computed self-distance when the
   effective job count exceeds one. Unweighted Dice
   and Sokal–Sneath reuse the neighbors metric. The core-distance pass skips
@@ -79,8 +79,18 @@ distance at infinite order. See the SciPy 1.18.1
 Brute Euclidean (`"euclidean"` and `"l2"`) and nan-Euclidean with the default
 missing marker use the reference's squared norm and dot product formula.
 HDBSCAN has already excluded nonfinite rows, so every coordinate participates
-in the default nan-Euclidean distance. Brute linkage and medoid selection
-store one Float64 squared norm per row and evaluate dots on demand with
+in the default nan-Euclidean distance. With a numeric marker, the same
+formula uses masked row norms and a dot product over shared coordinates.
+The pair calculation subtracts each row's squared features where the other
+row has the marker, then clips and rescales in the reference's order. It
+accumulates the two corrections and counts shared features while scanning
+the rows. A pair with no shared features has an undefined distance, including
+the diagonal of an entirely missing row. As with unweighted Dice and
+Sokal–Sneath, core selection skips undefined distances and Prim uses the
+larger core distance for an undefined pair.
+
+Brute linkage and medoid selection store one Float64 squared norm per row
+and evaluate dots on demand with
 explicit fused multiply-adds. The norms follow the two-lane reduction used
 by the locked NumPy baseline. The shared `row_squared_norms` uses a scalar
 accumulator, and NuMojo matrix multiplication rounds multiplication and

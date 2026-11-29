@@ -127,6 +127,14 @@ negative BIC on the selected estimator. Use `score_metric("likelihood", ...)`
 to evaluate that same estimator's mean log likelihood. The notebook uses a
 grid where the two metrics select different candidates to check named refitting.
 
+To constrain the final choice while evaluating the full grid, pass a
+`SearchRefitPolicy` to `GridSearchCV`. The notebook uses the negative-BIC
+ranks to choose the best spherical candidate, then compares the refitted
+model with scikit-learn's callable `refit`. A custom policy reports the
+selected index and parameters. Request either held-out metric explicitly
+with `score_metric`. Both implementations omit `best_score_` for a custom
+refit policy.
+
 Set `refit=False` to evaluate candidates without fitting a final mixture on
 all rows. A single-metric search still reports `best_index_()`,
 `best_score_()` and `best_params_()`. The notebook uses those parameters to fit

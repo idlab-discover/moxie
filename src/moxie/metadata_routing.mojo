@@ -12,6 +12,7 @@ from moxie.base import (
     Predictor,
     SupervisedEstimator,
     TransformerMixin,
+    UnsupervisedEstimator,
 )
 
 
@@ -167,6 +168,17 @@ trait FitTransformWeightRouter(FitTransformer):
         metadata: Dict[String, W],
     ) raises -> Self.Transformed:
         """Transform training rows after fitting with parent-validated metadata."""
+        ...
+
+
+trait UnsupervisedFitWeightRouter(FitTransformWeightRouter, UnsupervisedEstimator):
+    """Expose the training transform's requests through ordinary fit as well."""
+
+    def fit_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        metadata: Dict[String, W],
+    ) raises:
+        """Fit from parent-validated metadata without replaying a transform."""
         ...
 
 

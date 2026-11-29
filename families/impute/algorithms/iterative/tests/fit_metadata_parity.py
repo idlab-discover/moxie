@@ -128,6 +128,42 @@ def check_parent(iterative, lines):
             assert model.predict(X)[0] == 30
 
 
+def check_terminal_fit(iterative, lines):
+    pipeline_path = "sklearn/pipeline.py"
+    scalers_path = "sklearn/preprocessing/_data.py"
+    verify_reference((pipeline_path, scalers_path))
+    Pipeline = load_pinned(pipeline_path).Pipeline
+    StandardScaler = load_pinned(scalers_path).StandardScaler
+    pinned_code(Pipeline.fit, pipeline_path)
+    pinned_code(StandardScaler.fit, scalers_path)
+
+    X = np.array([[1., 1.], [10., -99.], [3., 1.], [5., 1.]])
+    weights = np.array([5., 1., 1., 8.])
+    with config_context(enable_metadata_routing=True), warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        for nested in (False, True):
+            regressor = RecordingRegressor().set_fit_request(sample_weight="training_weights")
+            imputer = iterative(
+                estimator=regressor, max_iter=1, skip_complete=True,
+                random_state=0, missing_values=-99,
+            )
+            scaler = StandardScaler(with_mean=False, with_std=False)
+            scaler.set_fit_request(sample_weight="scaling_weights")
+            model = Pipeline([("scale", scaler), ("impute", imputer)])
+            if nested:
+                outer_scaler = StandardScaler(with_mean=False, with_std=False)
+                model = Pipeline([("outer_scale", outer_scaler), ("inner", model)])
+            metadata = {"scaling_weights": weights, "training_weights": weights}
+            expect_error(TypeError, model.fit, X, extra=weights, **metadata)
+            assert not hasattr(model[0], "n_features_in_")
+
+            replay = model.fit(X, **metadata).transform(X)
+            native = np.array([float(next(lines)) for _ in replay.flat]).reshape(replay.shape)
+            assert native.dtype == replay.dtype == X.dtype
+            np.testing.assert_array_equal(native, replay)
+            assert model.fit(X, scaling_weights=weights).transform(X)[1, 1] == -1
+
+
 def main(binary):
     iterative, _ = oracle()
     routing_source = subprocess.check_output(
@@ -188,10 +224,12 @@ def main(binary):
                 np.testing.assert_array_equal(values, labeled.to_numpy().ravel())
     check_nested(iterative, lines)
     check_parent(iterative, lines)
+    check_terminal_fit(iterative, lines)
     assert next(lines, None) is None
     print("PASS: exact routed fit and replay for Float32/Float64 arrays and tables, plus labeled integer fit")
     print("PASS: exact nested Pipeline routing with two aliases, fitted scaler means, and replay")
     print("PASS: exact outer Pipeline replay and predictions with leaf and nested regressors")
+    print("PASS: exact replay after weighted terminal IterativeImputer fit in direct and nested Pipelines")
 
 
 if __name__ == "__main__":

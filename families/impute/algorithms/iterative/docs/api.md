@@ -258,6 +258,10 @@ regressor as its prefix. Pass the dictionary to `Pipeline.fit(X, y, metadata=...
 The Pipeline validates the keys for the imputer's regressor and the remaining
 steps together. The imputer routes its own keys and ignores other steps'
 keys. This uses the shared `FitTransformWeightRouter` contract.
+A transformer-only Pipeline can also route `fit(X, metadata=...)` to an
+IterativeImputer as its final step, including inside a nested Pipeline.
+Through `UnsupervisedFitWeightRouter`, the imputer applies the regressor's
+weights in the same training call used by its direct `fit` method.
 
 As in the pinned reference, the full value is forwarded unchanged for every
 feature and round, even when individual regressors train on fewer rows.
@@ -271,7 +275,9 @@ Python environment to compare the fitted sequence and replay against the
 pinned reference. The driver covers dense table training and replay, and
 labeled integer training with aliased sample weights. It also checks exact
 training results, replay, and weighted scaler means for a nested
-`StandardScaler` and regressor with separate aliases.
+`StandardScaler` and regressor with separate aliases. The terminal-imputer
+cases check direct and nested transformer pipelines, extra-key rejection
+before fitting, and refits that supply only the prefix weight.
 
 ## Numerical implementation and validation
 

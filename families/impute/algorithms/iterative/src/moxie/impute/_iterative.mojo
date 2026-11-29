@@ -20,9 +20,9 @@ from moxie.compose._table import ColumnTable
 from moxie.metadata_routing import (
     FitMetadataRequestProvider,
     FitScoreMetadataRequestProvider,
-    FitTransformWeightRouter,
     FitWeightRouter,
     SampleWeightRequest,
+    UnsupervisedFitWeightRouter,
 )
 from moxie._feature_metadata import FeatureNamesOut
 from moxie._random import RandomState, check_random_state
@@ -277,7 +277,7 @@ struct IterativeImputer[
 ](
     Imputer, FeatureNamesOut, LabeledTransformer, ConfigurableTransformOutput,
     Copyable, Movable,
-    FitTransformWeightRouter where conforms_to(_RegressorFitWeight[R], Copyable & Deinitable)
+    UnsupervisedFitWeightRouter where conforms_to(_RegressorFitWeight[R], Copyable & Deinitable)
         and (conforms_to(R, FitWeightRouter) or (
             conforms_to(R, WeightedSupervisedEstimator) and (
                 conforms_to(R, FitMetadataRequestProvider)
@@ -740,6 +740,11 @@ struct IterativeImputer[
     @staticmethod
     def _fit_unweighted(mut estimator: Self.R, X: Self.R.Input, y: Self.R.Target) raises:
         _ = estimator.fit(X, y)
+
+    def fit_with_routed_weights[W: Copyable & Deinitable](
+        mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],
+    ) raises:
+        _ = self.fit_transform_with_routed_weights(X, y, metadata)
 
     def fit_transform_with_routed_weights[W: Copyable & Deinitable](
         mut self, X: Self.Input, y: Optional[Self.Target], metadata: Dict[String, W],

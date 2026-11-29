@@ -416,6 +416,28 @@ and version 1 for models without them.
 | `adapt_classifier(FrozenEstimator(LinearDiscriminantAnalysis(...)))` | `CalibratedFrozenLDAClassifierCVSchema` |
 | `adapt_classifier(FrozenEstimator(QuadraticDiscriminantAnalysis(...)))` | `CalibratedFrozenQDAClassifierCVSchema` |
 
+For typed Naive Bayes adapters, use the corresponding schema below with the
+base estimator's label domain and feature dtype.
+
+| Base estimator | Ordinary adapter schema | Frozen adapter schema |
+| --- | --- | --- |
+| GaussianNB | `CalibratedGaussianNBSchema[D, dtype]` | `CalibratedFrozenGaussianNBSchema[D, dtype]` |
+| MultinomialNB | `CalibratedMultinomialNBSchema[D, dtype]` | `CalibratedFrozenMultinomialNBSchema[D, dtype]` |
+| ComplementNB | `CalibratedComplementNBSchema[D, dtype]` | `CalibratedFrozenComplementNBSchema[D, dtype]` |
+| BernoulliNB | `CalibratedBernoulliNBSchema[D, dtype]` | `CalibratedFrozenBernoulliNBSchema[D, dtype]` |
+| CategoricalNB | `CalibratedCategoricalNBSchema[D, dtype]` | `CalibratedFrozenCategoricalNBSchema[D, dtype]` |
+
+`D` defaults to `IntListDomain` and also accepts `NumericDomain` with Int64,
+Float32, or Float64 labels. `dtype` defaults to Float64 and also accepts Float32.
+For example, use `CalibratedMultinomialNBSchema[NumericDomain[DType.int64], DType.float32]`
+for the matching Int64-label, Float32-feature MultinomialNB adapter. The
+stored base estimator and each fold carry the domain and feature dtype and
+validate both at load time. The concrete Naive Bayes aliases in the first
+table are compatible with their corresponding typed specializations. With
+the default label domain and Float32 features, each classifier also has a
+concrete `Float32ClassifierCVSchema` alias, such as
+`CalibratedMultinomialNBFloat32ClassifierCVSchema`.
+
 ```mojo
 from moxie.calibration import CalibratedClassifierCV
 from moxie.calibration_serialization import CalibratedClassifierCVSchema
@@ -432,9 +454,9 @@ The experimental schema stores current constructor settings, learned class
 order and feature count, and every fitted estimator and calibrator for the
 sigmoid, isotonic and temperature methods. Loading reconstructs independent
 fitted state without refitting. Parameters changed after fit apply to the next
-fit. Use the matching built-in adapter and its default label type. The frozen
-Float32 GaussianNB schema preserves Float32 learned statistics and uses the
-calibrator's Float64 response boundary. Custom class readers have no
+fit. Use the matching built-in adapter. Float32 GaussianNB schemas preserve
+Float32 learned statistics and use the calibrator's Float64 response boundary.
+Custom class readers have no
 representation in the file. The LDA and QDA schemas require
 `covariance_estimator=None`. For CategoricalNB, use `min_categories` for a
 scalar minimum and `min_categories_values=List[Int]([4, 3, 5])` for

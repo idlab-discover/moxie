@@ -142,7 +142,9 @@ Execution is serial. Adapters can supply fit and score metadata explicitly.
 `cross_val_score` and single-scorer `cross_validate` also accept
 `metadata=Dict[String, A.ScoringMetadataValue]` when the adapter implements
 `RoutedScoringAdapter`. The adapter resolves fit and score requests once
-against the original estimator and optional typed `scoring=` argument. The
+against the original estimator and optional `scoring=` argument. Adapters
+with a named scorer type also accept a single scorer name in `scoring=` and
+route using the scorer constructed from that name. The
 existing scoring path validates the resolved values and slices them for each
 fold, using the train subset of score metadata for requested training scores.
 `cross_validate` returns the metric under the name `"score"` and supports

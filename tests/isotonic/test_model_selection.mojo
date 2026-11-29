@@ -353,8 +353,24 @@ def test_named_scoring_entry_point() raises:
 
     _ = model.set_score_request(sample_weight=True)
     var scorer = Adapter.Scorer("neg_mean_absolute_error")
+    var named_scores = cross_val_score[Adapter](
+        model, X, y, adapter, scoring="neg_mean_absolute_error", metadata=metadata,
+        cv=adapter.default_cv(X, y),
+    )
+    var named_validation = cross_validate[Adapter](
+        model, X, y, adapter, scoring="neg_mean_absolute_error", metadata=metadata, cv=KFold(),
+        return_estimator=True, return_indices=True,
+    )
+    assert_equal(named_validation.scores.test_scores.tolist(), named_scores.tolist())
+    assert_equal(named_validation.scores.metric_names, ["score"])
+    assert_equal(len(named_validation.estimators.value()), len(expected_folds))
+    assert_equal(len(named_validation.indices.value()), len(expected_folds))
     _ = scorer.set_score_request(sample_weight="scoring")
     _ = model.set_fit_request(sample_weight=False)
+    with assert_raises(contains="unexpected metadata sample_weight"):
+        _ = cross_val_score[Adapter](model, X, y, adapter, scoring="r2", metadata=metadata)
+    with assert_raises(contains="unexpected metadata sample_weight"):
+        _ = cross_validate[Adapter](model, X, y, adapter, scoring="r2", metadata=metadata)
     with assert_raises(contains="unexpected metadata sample_weight"):
         _ = cross_val_score[Adapter](
             model, X, y, adapter, scoring=scorer.copy(), metadata=metadata,

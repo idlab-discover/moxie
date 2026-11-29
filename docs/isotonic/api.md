@@ -324,11 +324,13 @@ var result = cross_validate[Adapter](
 )
 ```
 
-For direct routing, omit `scoring` to use the estimator's score or supply one
-typed `IsotonicScorer` with `scoring=`. The `cross_validate` result uses the
+Omit `scoring` to use the estimator's score, or set `scoring=` to one scorer
+name or typed `IsotonicScorer`. The `cross_validate` result uses the
 metric name `"score"` and can also return training scores, fitted estimators
 and fold indices. Training scores use the training rows of the score weights.
 
+A scorer selected by string uses the registered metric with unweighted
+scoring. Supply only keys requested by fit in `metadata` for that call.
 An explicit `IsotonicScorer` can request its own weights. The resolver uses
 the estimator's fit request and the scorer's score request. Without a scorer
 request, the explicit scorer consumes no metadata. Set `sample_weight=None`
@@ -411,8 +413,7 @@ training domain.
 ## Scope and validation
 
 Python bindings, automatic heterogeneous dtype coercion, pandas output and
-automatic named metadata forwarding with string scorers, multiple scorers and
-search remain open.
+automatic named metadata forwarding for multiple scorers and search remain open.
 For estimator fit and score, pass a weight vector in the same dtype and
 container type as y.
 `get_feature_names_out(input_features)` accepts and ignores the optional names,

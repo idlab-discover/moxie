@@ -78,10 +78,12 @@ var copy = model.get_transform_request().route(metadata)
 var scores = model.transform(X, copy=copy)
 ```
 
-The explicit keyword overloads need mutable dense inputs because the flag can
-be resolved at runtime. `False` normalizes X and any supplied Y in place for
-`transform` and centers X in place for `predict`. `True` and `None` leave
-the inputs untouched. Omit the keyword to borrow inputs immutably.
+The explicit keyword overloads need mutable inputs because the flag can be
+resolved at runtime. For NDArrays, `False` normalizes X and any supplied y in
+place for `transform` and centers X in place for `predict`. Named tables
+follow the [same overloads with table storage rules](../README.md#named-dense-inputs).
+`True` and `None` leave the inputs untouched. Omit the keyword to borrow inputs
+immutably.
 Automatic discovery and forwarding of copy requests belong to composition
 owners. PLSSVD's transform takes no `copy` argument in scikit-learn.
 

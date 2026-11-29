@@ -1431,6 +1431,14 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         _ = self.get_n_features_in()
         check_named_input(X, self.feature_names_in_)
 
+    def _named_workspace(self, mut X: ColumnTable[Self.dtype]) raises -> Self.Input:
+        """Share writable matrix storage, or gather individually stored columns."""
+        self._check_named_input(X)
+        try:
+            return X.values().view()
+        except:
+            return X._numeric_input()
+
     def as_table_transformer(var self) -> TableProjection[Self]:
         """Move this estimator into a pipeline step with labeled X output."""
         return TableProjection(self^)
@@ -1448,6 +1456,11 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     def transform_table(self, X: ColumnTable[Self.dtype]) raises -> ColumnTable[DType.float64]:
         return ColumnTable(self.transform(X), self.get_feature_names_out())
 
+    def transform_table(
+        self, mut X: ColumnTable[Self.dtype], *, copy: Optional[Bool]
+    ) raises -> Self.LabeledOutput:
+        return ColumnTable(self.transform(X, copy=copy), self.get_feature_names_out())
+
     def transform_table(self, X: Self.Input, y: Self.Target) raises -> PairedTableScores:
         """Return labeled X scores and dense Y scores."""
         return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
@@ -1464,6 +1477,11 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
         self, X: ColumnTable[Self.dtype], y: Self.Target
     ) raises -> PairedTableScores:
         return _as_table_scores(self.transform(X, y), self.get_feature_names_out())
+
+    def transform_table(
+        self, mut X: ColumnTable[Self.dtype], mut y: Self.Target, *, copy: Optional[Bool]
+    ) raises -> PairedTableScores:
+        return _as_table_scores(self.transform(X, y, copy=copy), self.get_feature_names_out())
 
     def fit_transform_table(mut self, X: Self.Input, y: Self.Target) raises -> PairedTableScores:
         """Fit both blocks and return labeled X scores and dense Y scores."""
@@ -1498,6 +1516,22 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     ) raises -> Self.PairedTransform:
         self._check_named_input(X)
         return self.transform(X._numeric_input(), y)
+
+    def transform(
+        self, mut X: ColumnTable[Self.dtype], *, copy: Optional[Bool]
+    ) raises -> Self.Transformed:
+        if copy.or_else(True):
+            return self.transform(X)
+        var values = self._named_workspace(X)
+        return self.transform_inplace(values)
+
+    def transform(
+        self, mut X: ColumnTable[Self.dtype], mut y: Self.Target, *, copy: Optional[Bool]
+    ) raises -> Self.PairedTransform:
+        if copy.or_else(True):
+            return self.transform(X, y)
+        var values = self._named_workspace(X)
+        return self.transform_inplace(values, y)
 
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         """x_scores = ((X - x_mean) / x_std) @ x_rotations_, shape (n, k)."""
@@ -1621,6 +1655,14 @@ struct _PLS[flavor: Int, dtype: DType = DType.float64](
     def predict(self, X: ColumnTable[Self.dtype]) raises -> Self.Prediction:
         self._check_named_input(X)
         return self.predict(X._numeric_input())
+
+    def predict(
+        self, mut X: ColumnTable[Self.dtype], *, copy: Optional[Bool]
+    ) raises -> Self.Prediction:
+        if copy.or_else(True):
+            return self.predict(X)
+        var values = self._named_workspace(X)
+        return self.predict_inplace(values)
 
     def predict(self, X: Self.Input) raises -> Self.Prediction:
         """(X - x_mean) @ coef_.T + intercept_; rank-1 after a 1-D-target fit."""

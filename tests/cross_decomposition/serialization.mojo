@@ -59,7 +59,7 @@ def split_columns[dtype: DType](
     return table^
 
 
-def same_array(actual: Matrix, expected: Matrix) raises:
+def same_array[dtype: DType](actual: NDArray[dtype], expected: NDArray[dtype]) raises:
     assert_equal(actual.ndim, expected.ndim)
     for axis in range(expected.ndim):
         assert_equal(actual.shape[axis], expected.shape[axis])
@@ -365,6 +365,77 @@ def check_labeled_inverse[flavor: Int, dtype: DType](
 
 
 @no_inline
+def check_named_copy[flavor: Int, dtype: DType](
+    model: _PLS[flavor, dtype], x: NDArray[dtype], y: NDArray[dtype], names: List[String],
+) raises:
+    var dense_x = x.copy()
+    var dense_y = y.copy()
+    var expected = model.transform(dense_x, dense_y, copy=False)
+    var components = model.get_feature_names_out()
+    var table = ColumnTable(x, names)
+    var target = y.copy()
+    same_scores(model.transform(table, target, copy=False), expected)
+    same_array(table.values(), dense_x)
+    same_array(target, dense_y)
+    assert_equal(table.schema().names, names)
+
+    table = ColumnTable(x, names)
+    target = y.copy()
+    same_table_scores(model.transform_table(table, target, copy=False), expected, components)
+    same_array(table.values(), dense_x)
+    same_array(target, dense_y)
+
+    table = ColumnTable(x, names)
+    same_array(model.transform(table, copy=False), expected.x_scores)
+    same_array(table.values(), dense_x)
+    table = ColumnTable(x, names)
+    var labeled = model.transform_table(table, copy=False)
+    assert_equal(labeled.schema().names, components)
+    same_array(labeled.values(), expected.x_scores)
+    same_array(table.values(), dense_x)
+
+    var mixed = split_columns(x, names)
+    target = y.copy()
+    same_table_scores(model.transform_table(mixed, target, copy=False), expected, components)
+    same_array(target, dense_y)
+    same_array(model.transform(mixed), expected.x_scores)
+    assert_equal(mixed.schema().dtypes, ["int64", table.schema().dtypes[0].copy(), "float64"])
+
+    var prediction_input = x.copy()
+    var prediction = model.predict(prediction_input, copy=False)
+    table = ColumnTable(x, names)
+    same_array(model.predict(table, copy=False), prediction)
+    same_array(table.values(), prediction_input)
+    same_array(model.predict(mixed, copy=False), prediction)
+    same_array(model.transform(mixed), expected.x_scores)
+
+    table = ColumnTable(x, names)
+    target = y.copy()
+    var copy_flags: List[Optional[Bool]] = [True, None]
+    for copy in copy_flags:
+        same_scores(model.transform(table, target, copy=copy), expected)
+        same_array(model.transform(table, copy=copy), expected.x_scores)
+        same_table_scores(model.transform_table(table, target, copy=copy), expected, components)
+        same_array(model.transform_table(table, copy=copy).values(), expected.x_scores)
+        same_array(model.predict(table, copy=copy), prediction)
+        same_array(table.values(), x)
+        same_array(target, y)
+
+    var reordered = ColumnTable(x, [names[1].copy(), names[0].copy(), names[2].copy()])
+    with assert_raises(contains="The feature names should match"):
+        _ = model.transform(reordered, target, copy=False)
+    same_array(reordered.values(), x)
+    same_array(target, y)
+    print(
+        "named_copy|" + model.name() + "|" + encode_values(expected.x_scores)
+        + "|" + encode_values(expected.y_scores) + "|" + encode_values(prediction)
+        + "|" + encode_values(dense_x.astype[DType.float64]())
+        + "|" + encode_values(dense_y.astype[DType.float64]())
+        + "|" + encode_values(prediction_input.astype[DType.float64]())
+    )
+
+
+@no_inline
 def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single: Bool) raises:
     comptime Schema = _PLSSchema[flavor, dtype]
     var x = inputs[dtype]()
@@ -449,6 +520,7 @@ def named_pls[flavor: Int, dtype: DType](var model: _PLS[flavor, dtype], single:
     var labeled = restored.transform_table(mixed, y)
     emit_named_case(model.name(), restored.feature_names_in_.value(), labeled)
     check_labeled_inverse(restored, labeled)
+    check_named_copy(restored, x, y, names)
 
     var short_y = targets[dtype](single, rows=3)
     var independent = restored.transform(x, short_y)

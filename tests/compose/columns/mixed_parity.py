@@ -87,7 +87,12 @@ def check_composition(case, model, train, test, extra_outputs=(), *,
     if routed_training:
         io.pinned_code(model.fit, COMPOSE)
         with config_context(enable_metadata_routing=True):
-            weighted_fit = np.asarray(model.fit_transform(train, **routed_training))
+            weighted_fit = model.fit_transform(train, **routed_training)
+            if labeled:
+                assert isinstance(weighted_fit, pd.DataFrame)
+                assert weighted_fit.columns.tolist() == model.get_feature_names_out().tolist()
+                assert all(dtype == np.dtype("float64") for dtype in weighted_fit.dtypes)
+            weighted_fit = np.asarray(weighted_fit)
             weighted_transform = np.asarray(model.transform(test))
             model.fit(train, **routed_training)
             weighted_after_fit = np.asarray(model.transform(test))
@@ -96,6 +101,12 @@ def check_composition(case, model, train, test, extra_outputs=(), *,
             "weighted_fit": weighted_fit,
             "weighted_parallel_fit": weighted_fit,
             "weighted_adapter_fit": weighted_fit,
+            "weighted_fit_table": weighted_fit,
+            "weighted_output_table": weighted_fit,
+            "weighted_output_dense": weighted_fit,
+            "weighted_adapter_fit_table": weighted_fit,
+            "weighted_adapter_output_dense": weighted_fit,
+            "weighted_adapter_output_table": weighted_fit,
             "weighted_transform": weighted_transform,
             "weighted_parallel_transform": weighted_transform,
             "weighted_after_failed_refit": weighted_transform,

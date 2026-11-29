@@ -1729,6 +1729,28 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         self._validate_params()
         return self._fit_transform[labeled=True](_ColumnSource(Pointer(to=X)), len(schema.names), y, schema^)
 
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises -> Self.LabeledOutput:
+        """Fit with requested sample weights and label the positional training output."""
+        self._validate_params()
+        self._check_input(X)
+        return self._fit_transform[labeled=True](
+            _ColumnSource(Pointer(to=X)), X.shape[1], y, metadata=metadata,
+        )
+
+    def fit_transform_table(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises -> Self.LabeledOutput:
+        """Fit with requested sample weights and label the training output using the input schema."""
+        var schema = X.schema()
+        self._validate_params()
+        return self._fit_transform[labeled=True](
+            _ColumnSource(Pointer(to=X)), len(schema.names), y, schema^, metadata=metadata,
+        )
+
     def fit[
         origin: MutOrigin,
         x_origin: ImmOrigin,
@@ -2014,6 +2036,22 @@ struct ColumnTransformer[L: ColumnList, R: ColumnComponent = NoTransformer[L.dty
         if self._table_output:
             return Self.TransformOutput(self.fit_transform_table(X, y))
         return Self.TransformOutput(self.fit_transform(X, y))
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.fit_transform_table(X, y, metadata=metadata))
+        return Self.TransformOutput(self.fit_transform(X, y, metadata=metadata))
+
+    def fit_transform_output(
+        mut self, X: Self.LabeledOutput, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, NDArray[Self.dtype]],
+    ) raises -> Self.TransformOutput:
+        if self._table_output:
+            return Self.TransformOutput(self.fit_transform_table(X, y, metadata=metadata))
+        return Self.TransformOutput(self.fit_transform(X, y, metadata=metadata))
 
     def _label_output(self, output: Self.Transformed, names: List[String], rows: Int) raises -> Self.LabeledOutput:
         if output.shape[0] != rows:
@@ -2372,6 +2410,12 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
     ) raises -> Self.LabeledOutput:
         return self.columns.fit_transform_table(X, y)
 
+    def fit_transform_table(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.Target],
+    ) raises -> Self.LabeledOutput:
+        return self.columns.fit_transform_table(X, y, metadata=metadata)
+
     def set_output[origin: MutOrigin](
         ref[origin] self, *, transform: Optional[String] = None,
     ) raises -> ref[self] Self:
@@ -2390,6 +2434,12 @@ struct TableColumnTransformer[L: ColumnList, R: ColumnComponent](
         mut self, X: Self.Input, y: Optional[Self.Target] = None,
     ) raises -> Self.TransformOutput:
         return self.columns.fit_transform_output(X, y)
+
+    def fit_transform_output(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Self.Target],
+    ) raises -> Self.TransformOutput:
+        return self.columns.fit_transform_output(X, y, metadata=metadata)
 
     def get_n_features_in(self) raises -> Int:
         return self.columns.get_n_features_in()

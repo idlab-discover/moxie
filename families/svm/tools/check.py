@@ -155,6 +155,7 @@ if __name__=='__main__':
         run(sys.executable, ROOT / 'tests/public_kernel_parity.py')
         run(sys.executable, ROOT / 'tests/metadata_composition_parity.py')
         run(sys.executable, ROOT / 'tests/classifier_array_targets_parity.py')
+        run(sys.executable, ROOT / 'tests/callable_array_targets_parity.py')
     if action == 'start':
         run(ROOT / 'builds/plumbing')
         run(ROOT / 'algorithms/linear/builds/linear')

@@ -60,10 +60,23 @@ probability methods. Supervised scores accept `score(X, y, provider)` and
 optional sample weights. OneClassSVM also accepts `score_samples(X, provider)`
 and `fit_predict(X, provider)`. These provider overloads accept Float32 and
 Float64 inputs; provider evaluation receives Float64 matrices.
+`fit_with_kernel` and `score` also accept rank-one numeric target arrays.
+SVC and NuSVC accept these arrays with the default Float64 label type and
+keep their native `List[Float64]` predictions. SVR and NuSVR convert numeric
+targets to Float64. Both conversions read strided targets in logical order.
 The estimator retains an independent training snapshot; each result must be a
 finite matrix of the exact cross-kernel shape. The provider remains caller-owned,
 so the caller must use equivalent provider configuration for fit and inference.
 Arbitrary Python callables and Python object lifetime are binding work.
+
+Build `test_callable_array_targets.mojo` using the
+[SVM composition build commands](../../../docs/api-surface.md#linearsvc-composition),
+then run `python families/svm/tests/callable_array_targets_parity.py` with
+pinned scikit-learn on the Python import path. The comparison uses a Float64
+linear callable on both sides with Float32 and Float64 features, strided
+targets, and weighted fits and scores. Classification predictions are
+compared exactly, and regression allows for solver stopping and reduction
+order differences.
 
 Classifiers accept an integer `random_state`; -1 represents the native None
 configuration backed by an estimator-owned entropy stream. All five estimators

@@ -32,7 +32,10 @@ def main(binary):
     y = np.array([-2] * 4 + [7] * 5, dtype=np.int64)
     classifier = make_pipeline(
         StandardScaler(), StandardScaler(with_mean=False), LogisticRegression(tol=1e-10)
-    ).fit(X, y)
+    )
+    for view in (classifier[:0], classifier[:-1], classifier[-1:]):
+        assert not hasattr(view, "classes_")
+    classifier.fit(X, y)
     first = classifier[0].transform(query)
     prepared = classifier[1].transform(first)
     nested = Pipeline([("first", classifier[0]), ("tail", classifier[1:])])
@@ -44,6 +47,22 @@ def main(binary):
         "flat_tail_log": classifier[1:].predict_log_proba(first),
         "leaf_decision": classifier[-1:].decision_function(prepared),
     }
+    class_tail = classifier[1:]
+    last = classifier[-1:]
+    immediate = nested[:]
+    expected_classes = {
+        "flat_full": classifier[:].classes_.copy(),
+        "immediate_full": immediate.classes_.copy(),
+        "immediate_tail": nested[-1:].classes_.copy(),
+        "flat_tail": class_tail.classes_.copy(),
+        "flat_leaf": last.classes_.copy(),
+    }
+    classifier.fit(X, np.array([13] * 4 + [3] * 5, dtype=np.int64))
+    expected_classes.update(
+        refitted_immediate=immediate.classes_,
+        refitted_tail=class_tail.classes_,
+        refitted_leaf=last.classes_,
+    )
 
     outlier = make_pipeline(
         StandardScaler(), StandardScaler(with_mean=False),
@@ -63,7 +82,11 @@ def main(binary):
     expected_outlier["refitted_tail"] = tail.score_samples(outlier[0].transform(query))
 
     actual = io.parse_results(io.run(ROOT, binary, capture=True).stdout)
-    assert actual.keys() == {"classifier", "outlier"}
+    assert actual.keys() == {"classifier", "outlier", "classes"}
+    assert actual["classes"].keys() == expected_classes.keys()
+    for key, value in expected_classes.items():
+        np.testing.assert_array_equal(actual["classes"][key], value, err_msg=key)
+    print("PASS: immediate and flat slices preserve class order before and after refit")
     for name, expected, atol in (
         ("classifier", expected_classifier, 1e-7),
         ("outlier", expected_outlier, 1e-12),

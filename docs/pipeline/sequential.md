@@ -130,6 +130,12 @@ Nonempty slices forward `transform`, `predict`, `predict_proba`,
 `get_feature_names_out` when the selected estimator supports them.
 The log-probability, decision and per-sample score methods take only `X`
 and return the selected estimator's result with its original type and shape.
+Use `view.classes_()` or `view.get_classes()` when the last selected step
+provides ordered classifier labels. Both methods return an owned copy in that
+classifier's target type and order, including after a source refit. They take no
+input rows. Mojo exposes the labels as methods because availability and return
+type depend on the selected step, while sklearn uses the `classes_` property.
+An unfitted LogisticRegression terminal raises `NotFittedError` in Mojo.
 Use `view.inverse_transform(X)` when the selected estimator implements
 `InverseTransformer`. Pass data in the last selected step's output space.
 The slice applies the inverse transforms in reverse order and returns data

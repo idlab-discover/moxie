@@ -81,6 +81,7 @@ def test(run, executable):
         ('pipeline_slice_stride', 'pipeline slicing only supports a step of 1'),
         ('pipeline_slice_empty_transform', "'transform'"),
         ('pipeline_slice_responses', "'decision_function'"),
+        ('pipeline_slice_classes', "'classes_'"),
         ('pipeline_slice_inverse', "'inverse_transform'"),
         ('pipeline_slice_score', "'score'"),
         ('pipeline_slice_lifetime', "use of uninitialized value 'pipe'"),

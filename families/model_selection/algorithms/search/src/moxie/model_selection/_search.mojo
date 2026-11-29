@@ -4,7 +4,7 @@ from moxie._feature_metadata import InputFeatureCount
 from moxie.base import (
     BaseEstimator, ClassifierClasses, ClassifierMixin, DecisionFunction, InputEstimator,
     InverseTransformer, LogProbabilityPredictor, NumericClassifierClasses,
-    Predictor, ProbabilityPredictor, RegressorMixin, SampleScorer,
+    Predictor, ProbabilityAvailability, ProbabilityPredictor, RegressorMixin, SampleScorer,
     SupervisedEstimator, SupervisedScorer, TransformerMixin, UnsupervisedScorer,
     WeightedSupervisedEstimator, clone,
 )
@@ -591,6 +591,16 @@ struct _Search[A: SearchAdapter, R: SearchRefitPolicy, CV: Movable & Deinitable]
         if not self.results:
             raise Error("NotFittedError: search has not completed a successful fit")
 
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.A.Scorer.Estimator, ProbabilityPredictor):
+        if not self.options.refit.enabled():
+            return False
+        comptime if conforms_to(Self.A.Scorer.Estimator, ProbabilityAvailability):
+            if self.best_estimator:
+                return self.best_estimator.value().has_predict_proba()
+            return self.estimator.has_predict_proba()
+        else:
+            return True
+
     def check_refit(self) raises:
         require_refit(self.options.refit.enabled(), Bool(self.best_estimator))
 
@@ -825,6 +835,7 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
     RegressorMixin where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, RegressorMixin),
     Predictor where conforms_to(A.Scorer.Estimator, Predictor),
     ProbabilityPredictor where conforms_to(A.Scorer.Estimator, ProbabilityPredictor),
+    ProbabilityAvailability where conforms_to(A.Scorer.Estimator, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(A.Scorer.Estimator, LogProbabilityPredictor),
     DecisionFunction where conforms_to(A.Scorer.Estimator, DecisionFunction),
     TransformerMixin where conforms_to(A.Scorer.Estimator, TransformerMixin),
@@ -1205,6 +1216,9 @@ struct GridSearchCV[A: SearchAdapter, R: SearchRefitPolicy = SearchRefit[A.Value
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().predict(rebind[Self.E.Input](X))
 
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityPredictor):
+        return self._core.has_predict_proba()
+
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         self._core.check_refit()
         comptime assert Self.Input == Self.E.Input
@@ -1252,6 +1266,7 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
     RegressorMixin where conforms_to(A.Scorer.Metadata, Defaultable) and conforms_to(A.Scorer.Estimator, RegressorMixin),
     Predictor where conforms_to(A.Scorer.Estimator, Predictor),
     ProbabilityPredictor where conforms_to(A.Scorer.Estimator, ProbabilityPredictor),
+    ProbabilityAvailability where conforms_to(A.Scorer.Estimator, ProbabilityPredictor),
     LogProbabilityPredictor where conforms_to(A.Scorer.Estimator, LogProbabilityPredictor),
     DecisionFunction where conforms_to(A.Scorer.Estimator, DecisionFunction),
     TransformerMixin where conforms_to(A.Scorer.Estimator, TransformerMixin),
@@ -1647,6 +1662,9 @@ struct RandomizedSearchCV[A: SearchAdapter, D: ParameterDistribution & Copyable 
         self._core.check_refit()
         comptime assert Self.Input == Self.E.Input
         return self._core.best_estimator.value().predict(rebind[Self.E.Input](X))
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityPredictor):
+        return self._core.has_predict_proba()
 
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         self._core.check_refit()

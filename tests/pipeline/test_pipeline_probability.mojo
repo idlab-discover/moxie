@@ -1,14 +1,16 @@
 """Probability dispatch probes and real dense DummyClassifier integration."""
 from std.testing import assert_equal, assert_true, assert_false, assert_raises
-from moxie.base import SupervisedEstimator, UnsupervisedEstimator, ProbabilityPredictor, LogProbabilityPredictor, TransformerMixin, FitTransformer, ClassifierMixin, clone
+from moxie.base import SupervisedEstimator, UnsupervisedEstimator, ProbabilityAvailability, ProbabilityPredictor, LogProbabilityPredictor, TransformerMixin, FitTransformer, ClassifierMixin, clone
 from moxie.pipeline import Pipeline, UnsupervisedPipeline
 from moxie.dummy import DummyClassifier, Label
 from numojo import NDArray, Shape, zeros
 from test_sequential import Shift, Recorder, Fused, Unsupervised
 
 
-struct ProbabilityProbe[logs: Bool = True](SupervisedEstimator, UnsupervisedEstimator, ProbabilityPredictor,
-                                         LogProbabilityPredictor where logs):
+struct ProbabilityProbe[logs: Bool = True, available: Bool = True](
+    SupervisedEstimator, UnsupervisedEstimator, ProbabilityAvailability,
+    LogProbabilityPredictor where logs,
+):
     comptime Input = Int
     comptime Target = Int
     comptime Prediction = Int
@@ -54,7 +56,11 @@ struct ProbabilityProbe[logs: Bool = True](SupervisedEstimator, UnsupervisedEsti
         return self
     def predict(self, X: Int) raises -> Int:
         raise Error("probability methods must not call predict")
+    def has_predict_proba(self) raises -> Bool:
+        return Self.available
     def predict_proba(self, X: Int) raises -> Int:
+        if not self.has_predict_proba():
+            raise Error("AttributeError: predict_proba is disabled")
         if X < 0:
             raise Error("ValueError: probability probe input")
         return 100 * X + self.child.seen
@@ -205,10 +211,17 @@ def main() raises:
     var only = Pipeline(Shift(), ProbabilityProbe[False]())
     _ = only.fit(5, 7)
     assert_equal(only.predict_proba(1), 307)
-    comptime assert not conforms_to(UnsupervisedPipeline[Unsupervised, Unsupervised], ProbabilityPredictor)
-    comptime assert not conforms_to(UnsupervisedPipeline[Unsupervised, ProbabilityProbe[False]], LogProbabilityPredictor)
-    comptime assert not conforms_to(UnsupervisedPipeline[Unsupervised, ProbabilityProbe[True]], ClassifierMixin)
+    comptime assert not conforms_to(UnsupervisedPipeline[Unsupervised[], Unsupervised[]], ProbabilityPredictor)
+    comptime assert not conforms_to(UnsupervisedPipeline[Unsupervised[], ProbabilityProbe[False]], LogProbabilityPredictor)
+    comptime assert not conforms_to(UnsupervisedPipeline[Unsupervised[], ProbabilityProbe[True]], ClassifierMixin)
+    var disabled = UnsupervisedPipeline(Unsupervised(), ProbabilityProbe[False, False]())
+    assert_false(disabled.has_predict_proba())
+    _ = disabled.fit(5, 7)
+    assert_false(disabled.has_predict_proba())
+    with assert_raises(contains="predict_proba is disabled"):
+        _ = disabled.predict_proba(1)
     var optional_target = UnsupervisedPipeline(Unsupervised(), ProbabilityProbe())
+    assert_true(optional_target.has_predict_proba())
     with assert_raises(contains="NotFittedError"):
         _ = optional_target.predict_log_proba(1)
     _ = optional_target.fit(5, 7)

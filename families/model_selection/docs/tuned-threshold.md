@@ -87,8 +87,9 @@ The fitted curve is available after a successful fit with
 
 `response_method="auto"` selects an available probability method first and
 otherwise uses the decision function. For SVC and NuSVC this follows their
-`probability` setting, including through `FrozenEstimator`. An explicit
-response method is used as requested. `predict` applies the learned cutoff.
+`probability` setting, including through `FrozenEstimator` or a pipeline with
+a fixed final classifier configuration. An explicit response method is used as
+requested. `predict` applies the learned cutoff.
 The available probability, log-probability and decision methods forward to
 `estimator_()`.
 `classes_()` returns owned ordered labels, and `get_n_features_in()` forwards
@@ -117,3 +118,18 @@ The fixture checks learned cutoffs, curve scores, refitted responses and
 predictions. It uses absolute tolerance `2e-12` for Float64 calculations to
 allow rounding in fitting and interpolation. Explicit Float32 cutoffs are
 compared exactly after widening. Predictions are checked exactly.
+
+The composition check compares the tuned cutoff, score and predictions over
+a nested SVC pipeline with probability disabled. It also compares fixed
+thresholds over pipelines and both searches with probability enabled and
+disabled. Cutoffs and scores allow absolute errors of `1e-12` and `1e-15`
+respectively for floating-point arithmetic. Labels must match exactly.
+
+With live sources assembled, run the following in the locked environment
+with the pinned scikit-learn source on the Python import path.
+
+```sh
+mojo build -O3 --fp-mode=contract=off -I builds/deps \
+  tests/pipeline/test_threshold_probability.mojo -o builds/threshold_probability
+python tests/pipeline/threshold_probability_parity.py builds/threshold_probability
+```

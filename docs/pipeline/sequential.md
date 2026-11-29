@@ -449,6 +449,9 @@ type across the chain.
 `LogProbabilityPredictor`; probability support alone does not enable it.
 Pipeline conditionally conforms to those same foundation traits, so both
 methods work through nested pipelines and generic capability dispatch.
+When the final estimator implements `ProbabilityAvailability`, the pipeline's
+`has_predict_proba()` forwards the query to that estimator. Call it before or
+after fitting to check runtime settings such as SVC's `probability`.
 
 ```mojo
 var probabilities = pipe.predict_proba(X_test)

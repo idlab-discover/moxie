@@ -9,7 +9,7 @@ from moxie.base import (
     BaseEstimator, SupervisedEstimator, UnsupervisedEstimator, Predictor,
     TransformerMixin, FitTransformer, LabeledTransformer, ConfigurableTransformOutput,
     InverseTransformer, SupervisedScorer, ClassifierMixin, RegressorMixin, clone,
-    ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
+    ProbabilityAvailability, ProbabilityPredictor, LogProbabilityPredictor, DecisionFunction, SampleScorer,
     ClassifierClasses, NumericClassifierClasses, WeightedFitTransformer,
     WeightedSupervisedEstimator, WeightedUnsupervisedEstimator,
     ClusterIdentity, ClusterMixin, DensityMixin, FitPredictor, OutlierMixin,
@@ -640,6 +640,7 @@ struct Pipeline[
       ))
   ),
   ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
+  ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
   LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
   DecisionFunction where conforms_to(E, DecisionFunction),
   _InferenceCopyRoutingPipeline where conforms_to(P, TransformCopyRequestProvider)
@@ -1950,6 +1951,9 @@ struct Pipeline[
         _validate_copy_metadata(method, len(metadata), len(accepted), unset)
         return requests^
 
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        return self.estimator.has_predict_proba()
+
     def predict_proba(self, X: Self.Input) raises -> Self.Probabilities where conforms_to(Self.E, ProbabilityPredictor):
         check_is_fitted(self)
         comptime if conforms_to(Self.P.Transformed, Deinitable):
@@ -2491,6 +2495,7 @@ struct TransformerPipeline[
     Predictor where conforms_to(E, Predictor),
     PredictivePipeline where conforms_to(E, Predictor),
     ProbabilityPredictor where conforms_to(E, ProbabilityPredictor),
+    ProbabilityAvailability where conforms_to(E, ProbabilityAvailability),
     LogProbabilityPredictor where conforms_to(E, LogProbabilityPredictor),
     TransformerMixin where conforms_to(E, TransformerMixin),
     TransformingPipeline where conforms_to(E, TransformerMixin),
@@ -3419,6 +3424,9 @@ struct TransformerPipeline[
             return self.estimator.predict(rebind[Self.E.Input](transformed))
         else:
             comptime assert False, "pipeline needs destructible intermediate values"
+
+    def has_predict_proba(self) raises -> Bool where conforms_to(Self.E, ProbabilityAvailability):
+        return self.estimator.has_predict_proba()
 
     def predict_proba(
         self, X: Self.Input,

@@ -120,9 +120,12 @@ normalizes it using the same pairwise sum as NumPy. It computes each weighted
 mean in the original coordinates before subtracting it, matching SciPy's
 centering formula. Uncentered correlation uses a zero mean. Preparation
 caches one mean and one squared norm per sample, and each pair accumulates
-the weighted cross product in feature order. BLAS dot reduction order can
-vary with the NumPy build and feature count, which can change the mean at
-the rounding boundary.
+the weighted cross product in feature order. Sliced linkage evaluates each
+ordered pair by multiplying the second row by the weights before the dot
+product. Single-job linkage and medoid selection use the upper-triangle
+orientation for both directions. BLAS dot reduction order can vary with
+the NumPy build and feature count, which can change the mean at the
+rounding boundary.
 Numax's `linalg.blas.dot` requires static vector extents and MAX tensors,
 and its `linalg.array.blas.dot` requires fixed-size arrays. NuMojo's vector
 `dot` returns elementwise products. The scalar loops accept runtime feature

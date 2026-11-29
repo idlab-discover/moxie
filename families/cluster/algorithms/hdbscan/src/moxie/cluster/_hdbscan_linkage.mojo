@@ -297,21 +297,16 @@ struct _WeightedCorrelation(Movable):
             self.squared_norms.unsafe_set(row, squared_norm)
 
     def distance(self, X: nm.NDArray[DType.float64], i: Int, j: Int) raises -> Float64:
-        # Keep one operand order for symmetric pairs, including medoid queries.
-        var left_row = min(i, j)
-        var right_row = max(i, j)
-        var left_mean = self.means.unsafe_get(left_row)
-        var right_mean = self.means.unsafe_get(right_row)
+        var left_mean = self.means.unsafe_get(i)
+        var right_mean = self.means.unsafe_get(j)
         var cross: Float64 = 0
         for feature in range(X.shape[1]):
             var weight = self.weights.unsafe_get(feature)
             if weight > 0:
-                var left = at(X, left_row, feature) - left_mean
-                var right = at(X, right_row, feature) - right_mean
+                var left = at(X, i, feature) - left_mean
+                var right = at(X, j, feature) - right_mean
                 cross += left * (right * weight)
-        var scale = sqrt(
-            self.squared_norms.unsafe_get(left_row) * self.squared_norms.unsafe_get(right_row)
-        )
+        var scale = sqrt(self.squared_norms.unsafe_get(i) * self.squared_norms.unsafe_get(j))
         var distance = 1 - cross / scale
         return min(Float64(2), max(Float64(0), distance)) if isfinite(distance) else Float64("nan")
 
@@ -563,12 +558,16 @@ struct BruteFeatureMetric(Movable):
 
     def distance(
         self, X: nm.NDArray[DType.float64], i: Int, j: Int, *,
-        zero_diagonal: Bool = True,
+        zero_diagonal: Bool = True, mirror_weighted_correlation: Bool = True,
     ) raises -> Float64:
         """Evaluate a pair from data already normalized for the cosine metric."""
         if zero_diagonal and i == j and not self._masked_euclidean:
             return 0
         if self._weighted_correlation:
+            # SciPy pdist mirrors the upper triangle, while cdist weights
+            # the second operand for each ordered pair independently.
+            if mirror_weighted_correlation and j < i:
+                return self._weighted_correlation.value().distance(X, j, i)
             return self._weighted_correlation.value().distance(X, i, j)
         if self._centered_correlation:
             return self._centered_correlation.value().distance(X, i, j)
@@ -678,12 +677,16 @@ def _feature_hierarchy(
         var compute_diagonal = metric.name == "cosine" or nan_euclidean or empty_row_pairs or correlation or (
             Bool(metric.w) and _scipy_boolean_metric(metric.name)
         )
-        var zero_diagonal = not compute_diagonal or not _uses_sliced_pairwise(n_jobs)
+        var sliced = _uses_sliced_pairwise(n_jobs)
+        var zero_diagonal = not compute_diagonal or not sliced
 
         def brute_distance(
             i: Int, j: Int,
-        ) raises {imm X, imm prepared, imm alpha, imm zero_diagonal, imm allow_undefined_pair} -> Float64:
-            var value = prepared.distance(X, i, j, zero_diagonal=zero_diagonal)
+        ) raises {imm X, imm prepared, imm alpha, imm zero_diagonal, imm allow_undefined_pair, imm sliced} -> Float64:
+            var value = prepared.distance(
+                X, i, j, zero_diagonal=zero_diagonal,
+                mirror_weighted_correlation=not sliced,
+            )
             if value < 0 or (isnan(value) and not allow_undefined_pair):
                 raise Error("ValueError: HDBSCAN metric produced an undefined or negative distance")
             return value / alpha

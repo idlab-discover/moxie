@@ -50,6 +50,7 @@ from moxie.model_selection._split import PredefinedSplit
 from moxie.model_selection._validation import PredictionAdapter
 from moxie.model_selection._validation import RoutedPredictionAdapter
 from moxie.model_selection._validation import RoutedScoringAdapter
+from moxie.model_selection._validation import RoutedStringPredictionAdapter
 from moxie.model_selection._base import PredictiveSearch
 from moxie.model_selection._search import RandomizedSearchCV
 from moxie.model_selection._results import RefitSelector

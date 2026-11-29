@@ -640,22 +640,23 @@ order and supports `method="predict"`.
 
 For rank-one string labels, construct `CalibratedStringCVAdapter(model)`
 from a `CalibratedStringClassifierCV`. Its predictions are a `StringTarget`
-in input row order. Pass the routed dictionary as `fit_metadata` to predict
-with weights.
+in input row order. Pass the fit weights as `metadata`, using the same keys
+as for the Float64 adapter.
 
 ```mojo
 from moxie.calibration import CalibratedStringCVAdapter
 
 var string_adapter = CalibratedStringCVAdapter(string_model)
-var string_fit = string_adapter.route_fit_metadata(string_model, fit_weights)
 var string_labels = cross_val_predict[type_of(string_adapter)](
-    string_model, X, string_y, string_adapter, fit_metadata=string_fit,
+    string_model, X, string_y, string_adapter, metadata=fit_weights,
 )
 ```
 
 The string adapter uses five stratified folds by default. When supplying a
 custom stratified splitter, pass `split_target=encode_prediction_target(string_y)`
 from `moxie.model_selection` so the splitter can consume its typed class codes.
+The prediction call accepts only fit metadata keys. Callers with an already
+resolved dictionary can pass it using `fit_metadata`.
 
 Construct `CalibratedNumericCVAdapter(numeric_model)` from a
 `CalibratedNumericClassifierCV` to use its native numeric targets with

@@ -159,7 +159,7 @@ trait PredictionAdapter(CVAdapter):
         ...
 
 
-trait RoutedPredictionAdapter(PredictionAdapter):
+trait _PredictionFitRouter(CVAdapter):
     """Resolve named estimator fit metadata before prediction folds are fitted."""
 
     comptime FitMetadataValue: Copyable & Deinitable
@@ -170,6 +170,12 @@ trait RoutedPredictionAdapter(PredictionAdapter):
         metadata: Dict[String, Self.FitMetadataValue],
     ) raises -> Self.Scorer.Metadata:
         ...
+
+
+trait RoutedPredictionAdapter(PredictionAdapter, _PredictionFitRouter):
+    """Route fit metadata for numeric array predictions."""
+
+    pass
 
 
 trait _NativePredictionAdapter(DefaultCVAdapter):
@@ -1686,6 +1692,12 @@ trait StringPredictionAdapter(CVAdapter):
         ...
 
 
+trait RoutedStringPredictionAdapter(StringPredictionAdapter, _PredictionFitRouter):
+    """Route fit metadata for native string predictions."""
+
+    pass
+
+
 @fieldwise_init
 struct ClassResponse[dtype: DType](Movable):
     """One array/class-code vector per output; is_list preserves sklearn's container."""
@@ -1848,6 +1860,30 @@ def cross_val_predict[C: CrossValidator, //, A: StringPredictionAdapter](
 ) raises -> StringTarget where conforms_to(A.Scorer.Metadata, Defaultable) and C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
     return cross_val_predict[A](
         estimator, X, y, adapter, cv=cv, fit_metadata=A.Scorer.Metadata(),
+        split_target=split_target^, groups=groups, method=method,
+    )
+
+
+def cross_val_predict[A: RoutedStringPredictionAdapter & DefaultCVAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, metadata: Dict[String, A.FitMetadataValue],
+    cv: Optional[List[IndexSplit]] = None, method: String = "predict",
+) raises -> StringTarget:
+    var fit_metadata = adapter.route_fit_metadata(estimator, metadata)
+    return cross_val_predict[A](
+        estimator, X, y, adapter, fit_metadata=fit_metadata, cv=cv, method=method,
+    )
+
+
+def cross_val_predict[C: CrossValidator, //, A: RoutedStringPredictionAdapter](
+    estimator: A.Scorer.Estimator, X: A.Scorer.Input, y: A.Scorer.Target,
+    adapter: A, *, cv: C, metadata: Dict[String, A.FitMetadataValue],
+    var split_target: Optional[C.Target] = None, groups: Optional[C.Groups] = None,
+    method: String = "predict",
+) raises -> StringTarget where C.Input == Int and conforms_to(C.Input, Deinitable) and conforms_to(C.Target, Deinitable) and conforms_to(C.Splits, SplitCursor & Deinitable):
+    var fit_metadata = adapter.route_fit_metadata(estimator, metadata)
+    return cross_val_predict[A](
+        estimator, X, y, adapter, cv=cv, fit_metadata=fit_metadata,
         split_target=split_target^, groups=groups, method=method,
     )
 

@@ -21,10 +21,10 @@ from .model_selection import (
     IndexSplit,
     RoutedPredictionAdapter,
     RoutedScoringAdapter,
+    RoutedStringPredictionAdapter,
     SearchAdapter,
     SplitLabels,
     StratifiedKFold,
-    StringPredictionAdapter,
     TypedScorer,
     encode_prediction_target,
     select_rows,
@@ -372,7 +372,7 @@ struct CalibratedNumericCVAdapter[
 struct CalibratedStringCVAdapter[
     E: ClassifierClasses & Deinitable, feature_dtype: DType = DType.float64,
 ](
-    RoutedScoringAdapter, StringPredictionAdapter, SearchAdapter,
+    RoutedScoringAdapter, RoutedStringPredictionAdapter, SearchAdapter,
 ):
     """Use native string labels throughout model selection."""
 
@@ -381,6 +381,7 @@ struct CalibratedStringCVAdapter[
         CalibratedStringClassifierCV[Self.E], StringTarget, Self.feature_dtype,
     ]
     comptime Value = CalibrationSearchValue
+    comptime FitMetadataValue = Array
     comptime ScoringMetadataValue = Array
 
     def __init__(out self):

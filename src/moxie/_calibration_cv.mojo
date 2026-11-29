@@ -1056,10 +1056,44 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
     ) raises -> ref[self] Self:
         return self.fit(_widen_features(X), y, metadata=metadata)
 
+    def fit[P: CalibrationFitParams](
+        mut self, X: Self.Input, y: Self.Target, *,
+        fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self where P.Base == Self._Adapter:
+        """Forward a typed argument record through the native-label adapter."""
+        var weights = _FitWeights[Self._Adapter].direct(sample_weight)
+        self._fit_using(X, y, weights.calibration, fit_params, weights.calibration)
+        return self
+
+    def fit[P: CalibrationFitParams](
+        mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
+        fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self where P.Base == Self._Adapter:
+        return self.fit(
+            _widen_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+        )
+
+    def fit[dtype: DType, P: CalibrationFitParams](
+        mut self, X: ColumnTable[dtype], y: Self.Target, *,
+        fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self where P.Base == Self._Adapter:
+        var names = X.schema().names.copy()
+        _ = self.fit(
+            _table_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+        )
+        self._model.feature_names_in_ = names^
+        return self
+
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
         fit_weights: _FitWeights[Self._Adapter],
     ) raises:
+        self._fit_using(X, y, fit_weights.calibration, fit_weights, None)
+
+    def _fit_using[P: CalibrationFitParams](
+        mut self, X: Self.Input, y: Self.Target, calibration_weight: Optional[Array],
+        fit_params: P, base_weight: Optional[Array],
+    ) raises where P.Base == Self._Adapter:
         if y.rank() != 1:
             raise Error("ValueError: expected one-dimensional string labels")
         var encoding = encode_column(y)
@@ -1068,7 +1102,7 @@ struct CalibratedStringClassifierCV[E: ClassifierClasses & Deinitable](
         var candidate = self._model.__sklearn_clone__()
         # Fold clones only need the domain, not the row indices from full y.
         candidate.estimator._string_encoding = ArcPointer(encode_column(classes))
-        candidate._fit(X, codes, fit_weights)
+        candidate._fit_using(X, codes, calibration_weight, fit_params, base_weight)
         candidate.estimator._string_encoding = None
         self.n_features_in_ = candidate.n_features_in_
         self.classes_ = classes^
@@ -1327,26 +1361,60 @@ struct CalibratedNumericClassifierCV[
     ) raises -> ref[self] Self:
         return self.fit(_widen_features(X), y, metadata=metadata)
 
+    def fit[P: CalibrationFitParams](
+        mut self, X: Self.Input, y: Self.Target, *,
+        fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self where P.Base == Self._Adapter:
+        """Forward a typed argument record through the native-label adapter."""
+        var weights = _FitWeights[Self._Adapter].direct(sample_weight)
+        self._fit_using(X, y, weights.calibration, fit_params, weights.calibration)
+        return self
+
+    def fit[P: CalibrationFitParams](
+        mut self, X: nm.NDArray[DType.float32], y: Self.Target, *,
+        fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self where P.Base == Self._Adapter:
+        return self.fit(
+            _widen_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+        )
+
+    def fit[dtype: DType, P: CalibrationFitParams](
+        mut self, X: ColumnTable[dtype], y: Self.Target, *,
+        fit_params: P, sample_weight: Optional[Self.SampleWeight] = None,
+    ) raises -> ref[self] Self where P.Base == Self._Adapter:
+        var names = X.schema().names.copy()
+        _ = self.fit(
+            _table_features(X), y, fit_params=fit_params, sample_weight=sample_weight,
+        )
+        self._model.feature_names_in_ = names^
+        return self
+
     def _fit(
         mut self, X: Self.Input, y: Self.Target,
         fit_weights: _FitWeights[Self._Adapter],
     ) raises:
+        self._fit_using(X, y, fit_weights.calibration, fit_weights, None)
+
+    def _fit_using[P: CalibrationFitParams](
+        mut self, X: Self.Input, y: Self.Target, calibration_weight: Optional[Array],
+        fit_params: P, base_weight: Optional[Array],
+    ) raises where P.Base == Self._Adapter:
         comptime if Self._Adapter._domain.supported:
             var labels = Self._Adapter._list_as_array(
                 rebind[List[Self._Adapter._domain.Label]](y)
             )
             self._fit_labels(
-                X, rebind[Self._LabelArray](labels), fit_weights,
+                X, rebind[Self._LabelArray](labels), calibration_weight, fit_params, base_weight,
             )
         else:
             self._fit_labels(
-                X, rebind[Self._LabelArray](y), fit_weights,
+                X, rebind[Self._LabelArray](y), calibration_weight, fit_params, base_weight,
             )
 
-    def _fit_labels(
-        mut self, X: Self.Input, y: Self._LabelArray,
-        fit_weights: _FitWeights[Self._Adapter],
-    ) raises:
+    def _fit_labels[P: CalibrationFitParams](
+        mut self, X: Self.Input, y: Self._LabelArray, calibration_weight: Optional[Array],
+        fit_params: P, base_weight: Optional[Array],
+    ) raises where P.Base == Self._Adapter:
         if y.ndim != 1 or y.size == 0:
             raise Error("ValueError: expected nonempty one-dimensional numeric labels")
         var encoding = encode_column(y)
@@ -1359,7 +1427,7 @@ struct CalibratedNumericClassifierCV[
             var fitted_classes = candidate.estimator.class_labels()
             if fitted_classes.size != encoding.classes.size:
                 raise Error("ValueError: calibration labels must match the frozen classifier's classes")
-        candidate._fit(X, codes, fit_weights)
+        candidate._fit_using(X, codes, calibration_weight, fit_params, base_weight)
         candidate.estimator._numeric_encoding = None
         var classes = Self._restore_labels(encoding.classes.copy())
         self.n_features_in_ = candidate.n_features_in_

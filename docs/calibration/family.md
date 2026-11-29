@@ -510,8 +510,12 @@ step to check the resulting classifier and calibration weights.
 Call `CalibratedClassifierCV.fit(X, y, fit_params=arguments)` to pass
 estimator-specific arguments of different Mojo types in a record conforming to
 `CalibrationFitParams`. The record's associated `Base` is the calibration
-adapter type. This overload accepts Float32 and Float64 feature arrays and named
-tables, with the same Float64 targets as other `CalibratedClassifierCV` fits.
+adapter type. The overload also works with `CalibratedStringClassifierCV` and
+`CalibratedNumericClassifierCV`. Each accepts its usual target container and
+Float32 or Float64 feature arrays or named tables. The native-label wrappers
+pass dense Float64 class codes to the record's `fit` method. Calling
+`estimator.fit(X, y, sample_weight)` on the supplied adapter decodes those
+codes to the base classifier's original labels.
 
 Implement `select_rows(train, sample_count)` to gather per-sample arguments
 in the order of the training indices and preserve scalar settings. The record
@@ -526,8 +530,10 @@ input state.
 The optional `sample_weight` also weights the calibrator. The record receives
 the corresponding training weights for each fold and the original logical
 weights for the final pooled refit. Other fields apply to the base fit only.
-Records are supplied per call. See the [typed fit example and test](../../tests/calibration/test_fit_params.mojo)
-for a row-aligned list and a scalar applied to an adapted LinearSVC.
+Records are supplied per call. The [typed fit examples](../../tests/calibration/test_fit_params.mojo)
+use a row-aligned list and a scalar with adapted LinearSVC and GaussianNB.
+The [pinned sklearn comparison](../../tests/calibration/check_fit_params.py)
+checks the returned classes, predictions and probabilities.
 
 ### Pipeline fit metadata
 
@@ -775,8 +781,8 @@ limits.
 ## Limits and validation
 
 Remaining gaps include sparse estimators, a common typed label-domain
-contract, typed base fit arguments for the native-label wrappers, fit metadata
-routing in other parent estimators, and persistence for other base estimators.
+contract, fit metadata routing in other parent estimators, and persistence for
+other base estimators.
 Temperature ensemble folds with missing training classes
 are rejected explicitly.
 

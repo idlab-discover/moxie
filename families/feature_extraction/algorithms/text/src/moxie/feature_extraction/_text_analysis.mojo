@@ -5,8 +5,9 @@
 from std.collections import Set
 from std.io import FileHandle
 
-from moxie.feature_extraction._iso8859 import iso8859_extensions
+from moxie.feature_extraction._big5 import big5_byte_pairs
 from moxie.feature_extraction._gbk import GB18030_BMP_RANGES, chinese_byte_tables
+from moxie.feature_extraction._iso8859 import iso8859_extensions
 from moxie.feature_extraction._shift_jis import japanese_byte_tables
 from moxie.feature_extraction._stop_words import ENGLISH_STOP_WORDS
 from moxie.feature_extraction._unicode_data import (
@@ -1629,10 +1630,14 @@ def decode_bytes(bytes: Span[UInt8, _], encoding: String, errors: String) raises
                 bytes, encoding, errors, tables[0], first_lead=tables[1], first_trail=tables[2],
                 gb18030=tables[3],
             )
+        var big5 = big5_byte_pairs(codec)
+        if big5:
+            return _decode_multibyte[False](bytes, encoding, errors, big5.value(), first_lead=0xA1)
         raise Error(
             "NotImplementedError: text decoding supports UTF-8, UTF-8-SIG,"
             " UTF-16, UTF-32, ASCII, ISO-8859 parts 1–11 and 13–16,"
-            " Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK, GB2312 and GB18030"
+            " Windows-1250 through Windows-1258, Shift_JIS, CP932, GBK, GB2312,"
+            " GB18030, Big5 and CP950"
         )
     return _decode_utf8(bytes, encoding, errors, ascii_only)
 

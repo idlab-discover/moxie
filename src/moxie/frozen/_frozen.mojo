@@ -14,6 +14,8 @@ from moxie.base import (
     NumericClassifierClasses,
     RegressorMixin,
     TransformerMixin,
+    LabeledTransformer,
+    ConfigurableTransformOutput,
     InverseTransformer,
     ProbabilityAvailability,
     ProbabilityPredictor,
@@ -44,12 +46,16 @@ from moxie.metadata_routing import (
     InverseTransformCopyRequestProvider,
     MetadataRequest,
     MutableTransformCopyRequestProvider,
+    MutableTransformOutputCopyRequestProvider,
+    MutableTransformTableCopyRequestProvider,
     PartialFitClassesRequestProvider,
     PartialFitMetadataRequestProvider,
     PredictCopyRequestProvider,
     SampleWeightRequest,
     ScoreMetadataRequestProvider,
     TransformCopyRequestProvider,
+    TransformOutputCopyRequestProvider,
+    TransformTableCopyRequestProvider,
 )
 from moxie.utils.validation import check_is_fitted
 from ._base import FrozenEstimatorAPI
@@ -232,6 +238,12 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
     comptime Transformed where conforms_to(
         Self.E, TransformerMixin
     ) = Self.E.Transformed
+    comptime LabeledOutput where conforms_to(
+        Self.E, LabeledTransformer
+    ) = Self.E.LabeledOutput
+    comptime TransformOutput where conforms_to(
+        Self.E, ConfigurableTransformOutput
+    ) = Self.E.TransformOutput
     comptime Probabilities where conforms_to(
         Self.E, ProbabilityPredictor
     ) = Self.E.Probabilities
@@ -601,6 +613,54 @@ struct FrozenEstimator[E: BaseEstimator & Deinitable](
         self, X: Self.Transformed
     ) raises -> Self.Input where conforms_to(Self.E, InverseTransformer):
         return self._estimator[].inverse_transform(X)
+
+    def transform_table(
+        self, X: Self.Input,
+    ) raises -> Self.LabeledOutput where conforms_to(Self.E, LabeledTransformer):
+        """Return the child's labeled inference result."""
+        return self._estimator[].transform_table(X)
+
+    def transform_table(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.LabeledOutput where conforms_to(
+        Self.E, TransformTableCopyRequestProvider
+    ):
+        """Forward the resolved copy argument with a borrowed input."""
+        return self._estimator[].transform_table(X, copy=copy)
+
+    def transform_table(
+        self, mut X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.LabeledOutput where (
+        conforms_to(Self.E, MutableTransformTableCopyRequestProvider)
+        and not conforms_to(Self.E, TransformTableCopyRequestProvider)
+    ):
+        """Forward the resolved copy argument with a mutable input borrow."""
+        return self._estimator[].transform_table(X, copy=copy)
+
+    def transform_output(
+        self, X: Self.Input,
+    ) raises -> Self.TransformOutput where conforms_to(
+        Self.E, ConfigurableTransformOutput
+    ):
+        """Return the inference result in the child's configured container."""
+        return self._estimator[].transform_output(X)
+
+    def transform_output(
+        self, X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput where conforms_to(
+        Self.E, TransformOutputCopyRequestProvider
+    ):
+        """Forward the resolved copy argument with a borrowed input."""
+        return self._estimator[].transform_output(X, copy=copy)
+
+    def transform_output(
+        self, mut X: Self.Input, *, copy: Optional[Bool],
+    ) raises -> Self.TransformOutput where (
+        conforms_to(Self.E, MutableTransformOutputCopyRequestProvider)
+        and not conforms_to(Self.E, TransformOutputCopyRequestProvider)
+    ):
+        """Forward the resolved copy argument with a mutable input borrow."""
+        return self._estimator[].transform_output(X, copy=copy)
 
     def get_inverse_transform_request(self) -> MetadataRequest["copy"] where conforms_to(
         Self.E, InverseTransformCopyRequestProvider

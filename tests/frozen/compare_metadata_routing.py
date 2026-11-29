@@ -405,6 +405,30 @@ def main():
         predictions = pipeline.predict(query, scaler_copy=True, predict_copy=False)
         predict_copy_observations["nested_pipeline_predict_copy_predictions"] = predictions
 
+        features = np.array([[1.0], [3.0], [5.0], [7.0]])
+        query = np.array([[2.0], [6.0]])
+        projected_output_observations = {}
+        for dtype in (np.float32, np.float64):
+            fitted_scaler = FitOnlyScaler(with_std=False).fit(features.astype(dtype))
+            scaler = clone(Frozen(fitted_scaler))
+            dense = scaler.transform(query.astype(dtype))
+            scaler.set_output(transform="pandas")
+            frame = scaler.transform(query.astype(dtype), copy=False)
+            assert frame.to_numpy().dtype == dense.dtype == dtype
+            np.testing.assert_array_equal(dense, frame.to_numpy())
+            key = f"frozen_scaler_{dtype.__name__}"
+            expected[f"{key}_names"] = " ".join(frame.columns)
+            projected_output_observations[f"{key}_scores"] = dense.ravel()
+
+        fitted_pls = PLSRegression(n_components=1, scale=False).fit(
+            features, [5.0, 11.0, 17.0, 23.0],
+        )
+        frozen_pls = clone(Frozen(fitted_pls.set_output(transform="pandas")))
+        frame = frozen_pls.transform(query, copy=False)
+        expected["frozen_projection_names"] = " ".join(frame.columns)
+        projected_output_observations["frozen_projection_output_input"] = query.ravel()
+        projected_output_observations["frozen_projection_output_scores"] = frame.to_numpy().ravel()
+
         model = GaussianNB().set_partial_fit_request(
             classes="batch_classes", sample_weight="batch_weights"
         )
@@ -437,13 +461,15 @@ def main():
     observations = [line.split(maxsplit=1) for line in output.splitlines()]
     actual = dict(observations)
     assert len(actual) == len(observations)
-    copy_observations = predict_copy_observations | projection_copy_observations
+    copy_observations = (
+        predict_copy_observations | projection_copy_observations | projected_output_observations
+    )
     for key, reference in copy_observations.items():
         # PLS and LDA can differ from sklearn in final rounding. Centering
         # and the untouched input use exactly representable fixture values.
         tol = 1e-12 if key.endswith(
             ("_predictions", "_score", "_scores", "_probability", "_decision")
-        ) else 0
+        ) and not key.startswith("frozen_scaler_") else 0
         np.testing.assert_allclose(
             np.fromstring(actual.pop(key), sep=" "), reference,
             rtol=tol, atol=tol, err_msg=key,

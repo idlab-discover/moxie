@@ -152,6 +152,81 @@ def transform_with_copy[M: MutableTransformCopyRequestProvider](
     return model.transform(X, copy=copy)
 
 
+def check_transform_results[dtype: DType]() raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var X = array[dtype]([1.0, 3.0, 5.0, 7.0], [4, 1])
+    var query = array[dtype]([2.0, 6.0], [2, 1])
+    var scaler = StandardScaler[dtype](with_std=False)
+    _ = scaler.set_transform_request(copy="scaler_copy")
+    var unfitted = FrozenEstimator(clone(scaler))
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.transform_table(query)
+    with assert_raises(contains="NotFittedError"):
+        _ = unfitted.transform_output(query, copy=False)
+
+    _ = scaler.fit(X)
+    var labeled = scaler.copy()
+    _ = labeled.set_output(transform="table")
+    var frozen = FrozenEstimator(scaler^)
+    var configured = clone(FrozenEstimator(labeled^))
+    _ = configured.fit(query)
+    var copy = configured.get_transform_request().route({"scaler_copy": False})
+    var dense = frozen.transform_output(query)
+    var table = configured.transform_table(query, copy=copy)
+    var selected = configured.transform_output(query, copy=copy)
+    var ordinary = configured.transform_output(query)
+    assert_true(dense.isa[Dense]())
+    assert_true(selected.isa[Table]())
+    assert_true(ordinary.isa[Table]())
+    assert_equal(configured.transform_table(query).values().tolist(), table.values().tolist())
+    assert_equal(ordinary[Table].values().tolist(), table.values().tolist())
+    assert_equal(dense[Dense].tolist(), table.values().tolist())
+    assert_equal(selected[Table].values().tolist(), table.values().tolist())
+    ref names = table.schema().names
+    assert_equal(selected[Table].schema().names, names)
+    assert_equal(ordinary[Table].schema().names, names)
+    assert_equal(query.tolist(), [2.0, 6.0])
+    var values = table.values().tolist()
+    print("frozen_scaler_" + String(dtype) + "_names", names[0])
+    print("frozen_scaler_" + String(dtype) + "_scores", values[0], values[1])
+
+
+def check_mutable_transform_results() raises:
+    comptime Table = ColumnTable[DType.float64]
+    var X = array[DType.float64]([1.0, 3.0, 5.0, 7.0], [4, 1])
+    var y = array[DType.float64]([5.0, 11.0, 17.0, 23.0], [4])
+    var query = array[DType.float64]([2.0, 6.0], [2, 1])
+    var model = PLSRegression(1, scale=False)
+    _ = model.set_transform_request(copy="projection_copy")
+    _ = model.set_output(transform="table")
+    _ = model.fit(X, y)
+    var frozen = clone(FrozenEstimator(model^))
+    var copy = frozen.get_transform_request().route({"projection_copy": False})
+
+    var ordinary = frozen.transform_table(query)
+    var copied = frozen.transform_output(query, copy=True)
+    assert_true(copied.isa[Table]())
+    assert_equal(copied[Table].values().tolist(), ordinary.values().tolist())
+    assert_equal(query.tolist(), [2.0, 6.0])
+    var table_query = query.copy()
+    var table = frozen.transform_table(table_query, copy=copy)
+    var selected = frozen.transform_output(query, copy=copy)
+    assert_true(selected.isa[Table]())
+    ref names = table.schema().names
+    var values = table.values().tolist()
+    assert_equal(selected[Table].schema().names, names)
+    assert_equal(ordinary.schema().names, names)
+    assert_equal(ordinary.values().tolist(), values)
+    assert_equal(selected[Table].values().tolist(), values)
+    var centered = query.tolist()
+    assert_equal(centered, [-2.0, 2.0])
+    assert_equal(table_query.tolist(), centered)
+    print("frozen_projection_names", names[0])
+    print("frozen_projection_output_input", centered[0], centered[1])
+    print("frozen_projection_output_scores", values[0], values[1])
+
+
 def check_mutable_transform_request() raises:
     comptime assert not conforms_to(
         FrozenEstimator[StandardScaler[]], MutableTransformCopyRequestProvider
@@ -740,6 +815,9 @@ def main() raises:
     check_routed_fit_weight()
     check_transform_request()
     check_mutable_transform_request()
+    check_transform_results[DType.float32]()
+    check_transform_results[DType.float64]()
+    check_mutable_transform_results()
     check_first_mutable_transform_view[DType.float32]("first_mutable_view_float32_scores")
     check_first_mutable_transform_view[DType.float64]("first_mutable_view_float64_scores")
     check_feature_union_copy()

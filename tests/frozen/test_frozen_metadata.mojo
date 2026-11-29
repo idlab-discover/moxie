@@ -359,10 +359,15 @@ def check_feature_union_copy() raises:
     var metadata = {"projection_copy": False, "scale_copy": True}
     var result = union.transform(query, metadata=metadata).tolist()
     assert_equal(result, union.transform(query).tolist())
-    var pipe = make_pipeline(Passthrough[NDArray[dtype]](), union^)
+    var training_union = FeatureUnion(union_step[dtype]("nested", union^))
+    var query_targets = array[dtype]([0, 0], [2])
+    var trained = training_union.fit_transform(query, query_targets^, metadata=metadata).tolist()
+    assert_equal(trained, result)
+    var pipe = make_pipeline(Passthrough[NDArray[dtype]](), training_union^)
     assert_equal(pipe.transform(query, metadata=metadata).tolist(), result)
     assert_equal(backing.tolist(), [99, 2, 99, 6])
     print("feature_union_float64_scores", result[0], result[1], result[2], result[3], result[4], result[5])
+    print("feature_union_training_float64_scores", trained[0], trained[1], trained[2], trained[3], trained[4], trained[5])
 
 
 def check_inverse_transform_request() raises:

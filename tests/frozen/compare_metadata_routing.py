@@ -238,6 +238,20 @@ def main():
         np.testing.assert_array_equal(reference[:, -1], view.ravel())
         projection_copy_observations["feature_union_float64_scores"] = reference.ravel()
 
+        training_union = reference_pipeline.FeatureUnion([("nested", union)])
+        training = training_union.fit_transform(
+            view, [0.0, 0.0], projection_copy=True, scale_copy=True,
+        )
+        shared_view = view.copy()
+        shared_training = training_union.fit_transform(
+            shared_view, [0.0, 0.0], projection_copy=False, scale_copy=True,
+        )
+        np.testing.assert_array_equal(shared_view.ravel(), [2.0, -2.0])
+        np.testing.assert_array_equal(shared_training[:, -1], shared_view.ravel())
+        np.testing.assert_array_equal(training, reference)
+        # Each native branch receives the original input values during training.
+        projection_copy_observations["feature_union_training_float64_scores"] = training.ravel()
+
         classifier = reference_pipeline.make_pipeline(
             FitOnlyScaler(with_std=False),
             reference_pipeline.make_pipeline(clone(nested_projection), LDA()),

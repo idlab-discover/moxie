@@ -261,10 +261,57 @@ def check_transform_copy[dtype: DType]() raises:
     print("FeatureUnion transform copy routing passed for", dtype)
 
 
+def check_training_copy[dtype: DType]() raises:
+    var X = array[dtype]([99, 2, 99, 6], [2, 2])
+    var view = X.view_with_layout(Shape(2, 1), NDArrayStrides(-2, 1), 3)
+    var y = array[dtype]([1, 3], [2])
+    var frozen_child = TestTransformer[dtype, routed_copy=True]()
+    frozen_child.copy_request.set("branch_copy")
+    _ = frozen_child.fit(view)
+    var direct = TestTransformer[dtype, routed_copy=True]()
+    var fused = TestTransformer[dtype, fused=True, routed_copy=True]()
+    fused.copy_request.set("inference_only")
+    var nested = FeatureUnion(union_step[dtype]("frozen", FrozenEstimator(frozen_child^)))
+    var union = FeatureUnion(UnionPair(
+        union_step[dtype]("nested", nested^),
+        UnionPair(union_step[dtype]("direct", direct^), UnionPair(
+            union_step[dtype]("fused", fused^), UnionSentinel[dtype]("raw"),
+        )),
+    ))
+    ref probe = union.transformer_list.second.first.estimator
+    ref fused_probe = union.transformer_list.second.second.first.estimator
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = union.fit_transform(view, y.copy(), metadata={"copy": False})
+    with assert_raises(contains="TypeError: FeatureUnion.fit_transform"):
+        _ = union.fit_transform(view, metadata={"branch_copy": True, "inference_only": True})
+    assert_equal(probe.fit_calls, 0)
+    assert_equal(fused_probe.fused_calls, 0)
+
+    probe.copy_request.set("branch_copy")
+    assert_equal(
+        union.fit_transform(view, y.copy(), metadata={"branch_copy": True}).tolist(),
+        [16, 16, 16, 6, 12, 12, 12, 2],
+    )
+    assert_equal(
+        union.fit_transform(view, y.copy(), metadata={"branch_copy": False}).tolist(),
+        [106, 106, 16, 6, 2, 2, 12, 2],
+    )
+    assert_equal(
+        union.fit_transform(view, metadata={}).tolist(), [6, 6, 16, 6, 2, 2, 12, 2],
+    )
+    assert_equal(probe.fit_calls, 3)
+    assert_equal(fused_probe.fused_calls, 3)
+    assert_equal(fused_probe.fit_calls, 0)
+    assert_equal(X.tolist(), [99, 2, 99, 6])
+    print("FeatureUnion training copy routing passed for", dtype)
+
+
 def main() raises:
     check[DType.float32]()
     check[DType.float64]()
     check_list_target()
     check_transform_copy[DType.float32]()
     check_transform_copy[DType.float64]()
+    check_training_copy[DType.float32]()
+    check_training_copy[DType.float64]()
     print("FeatureUnion list-target contracts passed")

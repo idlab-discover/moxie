@@ -18,6 +18,19 @@ from moxie._pipeline import (
 comptime UnionWeights = Optional[Dict[String, Float64]]
 
 
+trait _UnionTrainingCopyRouter(FitTransformer):
+    # Resolve and consume requests in the same branch order.
+    def _resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool: ...
+
+    def _fit_transform_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed: ...
+
+
 trait UnionInputFeatures:
     """Optional native adapter exposing the constituent feature count."""
     def n_features_in_(self) raises -> Int: ...
@@ -47,6 +60,17 @@ trait UnionBranches(CompositionStep):
         mut outputs: List[NDArray[Self.dtype]], requests: List[Optional[Bool]], mut index: Int,
     ) raises:
         self.transform_branches(X, weights, outputs)
+    def _resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return False
+    def _fit_transform_branches_with_copy[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T],
+        weights: UnionWeights, verbose: Bool, mut outputs: List[NDArray[Self.dtype]],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises:
+        self.fit_branches(X, y, True, weights, verbose, outputs)
     def feature_names(self, input_features: Optional[List[String]], prefix: Bool) raises -> List[String]: ...
 
 
@@ -111,6 +135,23 @@ def _fit_transform_branch[dtype: DType, E: TransformerMixin, T: Copyable & Deini
         return rebind_var[NDArray[dtype]](estimator.transform(rebind[E.Input](X)))
 
 
+def _fit_transform_nested_union[
+    E: _UnionTrainingCopyRouter, T: Copyable & Deinitable,
+](
+    mut estimator: E, X: E.Input, y: Optional[T],
+    requests: List[Optional[Bool]], mut index: Int,
+) raises -> E.Transformed:
+    comptime if E.Target == T:
+        return estimator._fit_transform_with_copy(
+            X, rebind[Optional[E.Target]](y), requests, index,
+        )
+    else:
+        var none = Optional[downcast[E.Target, Movable & Deinitable]](None)
+        return estimator._fit_transform_with_copy(
+            X, rebind[Optional[E.Target]](none), requests, index,
+        )
+
+
 @fieldwise_init
 struct UnionStepParams[P: Copyable & Deinitable](Copyable, Movable):
     var name: String
@@ -172,6 +213,8 @@ struct UnionStep[dtype_: DType, E: TransformerMixin & Deinitable](
             _collect(self.name, output^, weights, outputs)
         else:
             _fit_branch(self.estimator, X, y)
+        self._report_fit(verbose, start)
+    def _report_fit(self, verbose: Bool, start: Int):
         if verbose:
             print("[FeatureUnion] Processing", self.name, "total seconds:", Float64(perf_counter_ns() - start) / 1e9)
     def transform_branches(self, X: NDArray[Self.dtype], weights: UnionWeights,
@@ -191,6 +234,35 @@ struct UnionStep[dtype_: DType, E: TransformerMixin & Deinitable](
             _project_step_with_copy(self.estimator, rebind[Self.E.Input](X), requests, index),
         )
         _collect(self.name, output^, weights, outputs)
+    def _resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        comptime if conforms_to(Self.E, _UnionTrainingCopyRouter):
+            return self.estimator._resolve_training_copy(metadata, accepted, requests)
+        elif not conforms_to(Self.E, FitTransformer):
+            return self._resolve_branch_copy(metadata, accepted, requests)
+        else:
+            return False
+    def _fit_transform_branches_with_copy[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T],
+        weights: UnionWeights, verbose: Bool, mut outputs: List[NDArray[Self.dtype]],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises:
+        comptime if conforms_to(Self.E, _UnionTrainingCopyRouter):
+            var start = perf_counter_ns()
+            var output = _fit_transform_nested_union(
+                self.estimator, rebind[Self.E.Input](X), y, requests, index,
+            )
+            _collect(self.name, rebind_var[NDArray[Self.dtype]](output^), weights, outputs)
+            self._report_fit(verbose, start)
+        elif not conforms_to(Self.E, FitTransformer):
+            var start = perf_counter_ns()
+            _fit_branch(self.estimator, X, y)
+            self._transform_branches_with_copy(X, weights, outputs, requests, index)
+            self._report_fit(verbose, start)
+        else:
+            self.fit_branches(X, y, True, weights, verbose, outputs)
     def feature_names(self, input_features: Optional[List[String]], prefix: Bool) raises -> List[String]:
         comptime if conforms_to(Self.E, UnionFeatureNames):
             return _named_features(self.name, self.estimator.get_feature_names_out(input_features), prefix)
@@ -365,6 +437,25 @@ struct UnionPair[A: UnionBranches, B: UnionBranches](
             rebind[NDArray[Self.B.dtype]](X), weights,
             rebind[List[NDArray[Self.B.dtype]]](outputs), requests, index,
         )
+    def _resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        var first_unset = self.first._resolve_training_copy(metadata, accepted, requests)
+        var second_unset = self.second._resolve_training_copy(metadata, accepted, requests)
+        return first_unset or second_unset
+    def _fit_transform_branches_with_copy[T: Copyable & Deinitable](
+        mut self, X: NDArray[Self.dtype], y: Optional[T],
+        weights: UnionWeights, verbose: Bool, mut outputs: List[NDArray[Self.dtype]],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises:
+        self.first._fit_transform_branches_with_copy(
+            X, y, weights, verbose, outputs, requests, index,
+        )
+        self.second._fit_transform_branches_with_copy(
+            rebind[NDArray[Self.B.dtype]](X), y, weights, verbose,
+            rebind[List[NDArray[Self.B.dtype]]](outputs), requests, index,
+        )
     def feature_names(self, input_features: Optional[List[String]], prefix: Bool) raises -> List[String]:
         var result = self.first.feature_names(input_features, prefix)
         _append_names(result, self.second.feature_names(input_features, prefix))
@@ -400,7 +491,7 @@ struct FeatureUnion[
 ](
     TransformerMixin, FitTransformer, UnsupervisedEstimator,
     UnionFeatureNames, UnionInputFeatures, InputFeatureCount,
-    _ProjectionCopyRoutingPipeline,
+    _ProjectionCopyRoutingPipeline, _UnionTrainingCopyRouter,
     Copyable where conforms_to(B, Copyable),
 ):
     comptime Input = NDArray[Self.B.dtype]
@@ -478,6 +569,36 @@ struct FeatureUnion[
         self._validate(X)
         var outputs = List[Self.Input]()
         self.transformer_list.fit_branches(X, y, True, self.transformer_weights, self.verbose, outputs)
+        return self._hstack(outputs, X.shape[0])
+    def fit_transform(
+        mut self, X: Self.Input, y: Optional[Self.Target] = None,
+        *, metadata: Dict[String, Bool],
+    ) raises -> Self.Transformed:
+        """Route copy requests to the transform phase of training branches."""
+        if len(metadata) == 0:
+            return self.fit_transform(X, y)
+        var accepted = Set[String]()
+        var requests = List[Optional[Bool]]()
+        var unset = self._resolve_training_copy(metadata, accepted, requests)
+        _validate_copy_metadata(
+            "fit_transform", len(metadata), len(accepted), unset, owner="FeatureUnion",
+        )
+        var index = 0
+        return self._fit_transform_with_copy(X, y, requests, index)
+    def _resolve_training_copy(
+        self, metadata: Dict[String, Bool], mut accepted: Set[String],
+        mut requests: List[Optional[Bool]],
+    ) raises -> Bool:
+        return self.transformer_list._resolve_training_copy(metadata, accepted, requests)
+    def _fit_transform_with_copy(
+        mut self, X: Self.Input, y: Optional[Self.Target],
+        requests: List[Optional[Bool]], mut index: Int,
+    ) raises -> Self.Transformed:
+        self._validate(X)
+        var outputs = List[Self.Input]()
+        self.transformer_list._fit_transform_branches_with_copy(
+            X, y, self.transformer_weights, self.verbose, outputs, requests, index,
+        )
         return self._hstack(outputs, X.shape[0])
     def transform(self, X: Self.Input) raises -> Self.Transformed:
         self._validate(X)

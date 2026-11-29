@@ -1,4 +1,4 @@
-"""Compare PLS dense CV/search with the pinned scikit-learn sources.
+"""Compare PLS dense CV/search and labeled projections with pinned scikit-learn.
 
 The locked scikit-learn wheel supplies scoring and validation infrastructure.
 """
@@ -11,8 +11,12 @@ from pathlib import Path
 
 import numpy as np
 import sklearn
+from sklearn.compose import make_column_transformer
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 sys.dont_write_bytecode = True
+from named_input_parity import load_reference_with_output
 from pls.parity import REFERENCE, REVISION, load_reference, verify_reference
 
 
@@ -46,6 +50,32 @@ def fixture(dtype, outputs):
     return x, y if outputs else y.ravel()
 
 
+def check_labeled_projections(records):
+    pls = load_reference_with_output()
+    for name, outputs in (("PLSRegression", 0), ("PLSCanonical", 2), ("CCA", 2), ("PLSSVD", 2)):
+        x, y = fixture(np.float64, outputs)
+        options = {"algorithm": "svd"} if name == "PLSCanonical" else {}
+        estimator = getattr(pls, name)(n_components=2, **options)
+        pipe = make_pipeline(StandardScaler(), estimator.set_output(transform="pandas"))
+        train, _ = pipe.fit_transform(x, y)
+        inference = pipe.transform(x)
+        assert train.columns.tolist() == [f"{name.lower()}{i}" for i in range(2)]
+        assert inference.columns.equals(train.columns)
+        np.testing.assert_array_equal(train, inference)
+        np.testing.assert_allclose(
+            records[name], train.to_numpy().ravel(), atol=1e-10, rtol=1e-10, err_msg=name
+        )
+
+    x, y = fixture(np.float64, 0)
+    # sklearn's intermediate fit_transform returns both blocks, so use the X
+    # table explicitly for the downstream selection in the oracle.
+    scores, _ = pls.PLSRegression(2).set_output(transform="pandas").fit_transform(x, y)
+    columns = make_column_transformer((StandardScaler(), ["plsregression1"]))
+    expected = columns.fit_transform(scores).ravel()
+    np.testing.assert_allclose(records["Forwarded"], expected, atol=1e-10, rtol=1e-10)
+    print(f"PASS pinned labeled projection parity with {REVISION} (four estimators and named column selection)")
+
+
 def main(runner):
     assert sklearn.__version__ == "1.9.1"
     verify_reference()
@@ -54,11 +84,16 @@ def main(runner):
     search.check_cv = load_selection_module("split").check_cv
 
     records = defaultdict(list)
+    labeled = defaultdict(list)
     for line in subprocess.check_output([runner.resolve()], text=True).splitlines():
         if line.startswith("PASS:"):
             continue
-        name, outputs, *values = line.split()
-        records[name, int(outputs)].append([float(value) for value in values])
+        name, key, *values = line.split()
+        if name == "projection":
+            [value] = values
+            labeled[key].append(float(value))
+            continue
+        records[name, int(key)].append([float(value) for value in values])
 
     candidates = [3, 1, 2]
     for dtype, outputs in ((np.float64, 0), (np.float32, 2)):
@@ -88,6 +123,7 @@ def main(runner):
         np.testing.assert_allclose(actual[:, 1], prediction.ravel(), rtol=1e-10, atol=1e-10)
 
     print(f"PASS pinned PLS search parity with {REVISION} (two fixtures, 30 fold scores)")
+    check_labeled_projections(labeled)
 
 
 if __name__ == "__main__":

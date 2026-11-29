@@ -142,6 +142,19 @@ training indices and separate fit and score weights. Weighted scores allow
 parameters, and refit labels compare exactly. Refit margins allow
 `rtol=2e-6` and `atol=2e-7` for solver stopping and reduction order.
 
+## LinearSVC validation curves
+
+The [regularization scaling notebook](../../../notebooks/svm/plot_svm_scale_c.ipynb)
+uses `DenseSupervisedAdapter[LinearSVC[Int], List[Int]]` and a callback that
+assigns each candidate to the estimator's `C` parameter. Pass `ShuffleSplit`
+directly as `cv` to `validation_curve`. It splits by sample count, so the
+estimator's integer label list needs no `split_target` conversion. The call
+returns train and test accuracy arrays with axes for candidates and folds.
+
+The notebook runs the pinned gallery's L1 and L2 sweeps at three training
+fractions. It seeds LinearSVC explicitly and checks fold indices and all
+train and test accuracies against pinned scikit-learn.
+
 ## Routed fit weights in multioutput models
 
 `MultiOutputClassifier` and `MultiOutputRegressor` use the generic SVM fit

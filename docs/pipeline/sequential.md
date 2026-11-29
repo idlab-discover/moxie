@@ -868,8 +868,9 @@ follow the contracts of the ordinary `transform` and `fit_transform` methods.
 For PolynomialFeatures, `"table"` selects a native `ColumnTable` and
 `"default"` selects the dense array.
 
-Use `fit_transform(X, metadata=...)`, `fit_transform_table(X, metadata=...)`,
-or `fit_transform_output(X, metadata=...)` to send sample weights to requesting
+Use `fit(X, metadata=...)`, `fit_transform(X, metadata=...)`,
+`fit_transform_table(X, metadata=...)`, or
+`fit_transform_output(X, metadata=...)` to send sample weights to requesting
 training steps, including steps inside nested pipelines.
 Set each request with `set_fit_request(sample_weight=...)`. The pipeline
 validates all supplied keys before fitting any step.
@@ -877,6 +878,7 @@ validates all supplied keys before fitting any step.
 ```mojo
 _ = poly.transformer.set_fit_request(sample_weight="scale_weight")
 var weighted = poly.fit_transform_table(X, metadata={"scale_weight": weights})
+_ = poly.fit(X, metadata={"scale_weight": weights})
 ```
 
 Mojo callers pass a typed dictionary through the `metadata` keyword. Its one
@@ -884,8 +886,10 @@ weight type must match the routing-capable steps. The ordinary
 `fit_transform` path uses a step's weighted `fit_transform` when available,
 or calls weighted unsupervised `fit` followed by `transform`. Prefix weights
 also work with a training-only final step such as `ClassicalMDS`.
-A requesting terminal with weighted unsupervised `fit` then produces its
-labeled or selected output using the corresponding projection method.
+For `fit`, the terminal estimator receives its requested weight through
+`WeightedUnsupervisedEstimator.fit` when it supports that trait.
+The labeled and selected training methods can also use weighted terminal
+`fit`, followed by the corresponding projection method.
 An empty dictionary uses the ordinary training path.
 
 The labeled and selected projection methods also accept
@@ -973,7 +977,9 @@ var log_likelihood = density.score(X_query)
 ```
 
 Training prefers the prefix's `fit_transform` and otherwise calls its
-`fit` and `transform`. `fit_predict` delegates through `FitPredictor` and
+`fit` and `transform`. The `fit(X, metadata=...)` sample-weight overload
+also applies here, including when only the prefixes request weights.
+`fit_predict` delegates through `FitPredictor` and
 returns the final estimator's labels directly. Prediction on unseen rows
 requires `Predictor`, independently of `FitPredictor`. The pipeline also
 preserves the final estimator's `ClusterIdentity`, including a frozen final

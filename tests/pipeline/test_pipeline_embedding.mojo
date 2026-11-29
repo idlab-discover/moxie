@@ -60,6 +60,11 @@ def check_embedding[dtype: DType]() raises:
         "outer_weight": weights.copy(), "inner_weight": weights.copy(),
     })
     result.add("weighted_nested", weighted)
+    var fitted_nested = clone(nested)
+    _ = fitted_nested.fit(X, metadata={
+        "outer_weight": weights.copy(), "inner_weight": weights.copy(),
+    })
+    result.add("weighted_nested_fit", fitted_nested.estimator.estimator.embedding_.value())
     result.emit()
 
 

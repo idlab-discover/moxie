@@ -423,6 +423,8 @@ def add_weighted_projection_cases[dtype: DType](
         _ = pipe.fit_transform_table(X, metadata=standard)
     with assert_raises(contains="UnsetMetadataPassedError"):
         _ = pipe.fit_transform(X, metadata=standard)
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.fit(X, metadata=standard)
     assert_false(pipe.transformer.transformer.__sklearn_is_fitted__())
     assert_false(pipe.__sklearn_is_fitted__())
     _ = pipe.transformer.transformer.set_fit_request(sample_weight="first_weight")
@@ -433,9 +435,17 @@ def add_weighted_projection_cases[dtype: DType](
         _ = pipe.fit_transform(X, metadata={
             "first_weight": first_weights.copy(), "extra": first_weights.copy(),
         })
+    with assert_raises(contains="Pipeline.fit got unexpected metadata keys"):
+        _ = pipe.fit(X, metadata={
+            "first_weight": first_weights.copy(), "extra": first_weights.copy(),
+        })
     assert_false(pipe.transformer.transformer.__sklearn_is_fitted__())
+    assert_false(pipe.estimator.estimator.__sklearn_is_fitted__())
 
     var weights = {"first_weight": first_weights.copy(), "last_weight": last_weights.copy()}
+    var fitted = clone(pipe)
+    assert_false(fitted.__sklearn_is_fitted__())
+    line.add("weighted_fit", fitted.fit(X, Optional(X.copy()), metadata=weights).transform(X))
     var training: Dense = pipe.fit_transform(X, metadata=weights)
     line.add("weighted_fit_transform", training)
     var table = pipe.fit_transform_table(X, metadata=weights)
@@ -454,9 +464,11 @@ def add_weighted_projection_cases[dtype: DType](
     assert_equal(selected[Table].schema().names, table.schema().names)
     line.add("weighted_training_selected", selected[Table].values())
     var last_only = {"last_weight": last_weights.copy()}
+    line.add("weighted_fit_refit", fitted.fit(X, metadata=last_only).transform(X))
     line.add("weighted_fit_transform_refit", fresh.fit_transform(X, metadata=last_only))
     line.add("weighted_training_refit", fresh.fit_transform_table(X, metadata=last_only).values())
     var empty = Dict[String, Dense]()
+    line.add("weighted_fit_empty", fitted.fit(X, metadata=empty).transform(X))
     line.add("weighted_fit_transform_empty", fresh.fit_transform(X, metadata=empty))
     line.add("weighted_training_empty", fresh.fit_transform_table(X, metadata=empty).values())
 

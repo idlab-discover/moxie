@@ -20,6 +20,7 @@ scalers = io.load_pinned(PREPROCESSING)
 polynomial = io.load_pinned(POLYNOMIAL)
 io.pinned_code(pipeline.Pipeline.inverse_transform, PIPELINE)
 io.pinned_code(pipeline.Pipeline.transform, PIPELINE)
+io.pinned_code(pipeline.Pipeline.fit, PIPELINE)
 io.pinned_code(pipeline.Pipeline.fit_transform, PIPELINE)
 io.pinned_code(pipeline.Pipeline.n_features_in_.fget, PIPELINE)
 io.pinned_code(scalers.StandardScaler.inverse_transform, PREPROCESSING)
@@ -71,6 +72,10 @@ def weighted_projection_cases(X):
             pipeline.make_pipeline("passthrough", last),
         )
         weights = {"first_weight": first_weights, "last_weight": last_weights}
+        fitted = pipeline.clone(pipe)
+        fit = fitted.fit(X, X.copy(), **weights).transform(X)
+        fit_refit = fitted.fit(X, last_weight=last_weights).transform(X)
+        fit_empty = fitted.fit(X).transform(X)
         training = pipe.fit_transform(X, **weights)
         selected = pipeline.clone(pipe).fit_transform(X, X.copy(), **weights)
         refitted = pipe.fit_transform(X, last_weight=last_weights)
@@ -80,6 +85,9 @@ def weighted_projection_cases(X):
         prefix_only = features.fit_transform(X, sample_weight=first_weights)
     assert training.dtype == selected.dtype == refitted.dtype == unweighted.dtype == X.dtype
     return {
+        "weighted_fit": fit,
+        "weighted_fit_refit": fit_refit,
+        "weighted_fit_empty": fit_empty,
         "weighted_fit_transform": training,
         "weighted_fit_transform_refit": refitted,
         "weighted_fit_transform_empty": unweighted,

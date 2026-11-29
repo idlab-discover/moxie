@@ -9,7 +9,7 @@ import numpy as np
 import sklearn
 from sklearn import config_context
 from sklearn.base import BaseEstimator, ClassifierMixin
-from sklearn.metrics import make_scorer, accuracy_score
+from sklearn.metrics import accuracy_score, get_scorer, make_scorer
 from sklearn.model_selection import (
     GroupShuffleSplit,
     StratifiedKFold,
@@ -100,6 +100,16 @@ def main(executable):
         cases["default"] = defaults, None, None
         np.testing.assert_allclose(actual.pop("default_accuracy"), [[defaults.score(X, y)]])
 
+        for name in ("accuracy", "balanced_accuracy", "matthews_corrcoef"):
+            named = get_scorer(name).set_score_request(sample_weight="score_weights")
+            model = TunedThresholdClassifierCV(
+                GaussianNB(), scoring=named, cv=StratifiedKFold(3), thresholds=grid,
+                store_cv_results=True,
+            ).fit(X, y, score_weights=score_weights)
+            cases["named_" + name] = (
+                model, model.predict_proba(X)[:, 1], model.predict(X) == "zebra"
+            )
+
         scorer = make_scorer(accuracy_score).set_score_request(sample_weight="score_weights")
         for name, cv, refit, split_metadata in (
             ("splitter_stratified", StratifiedKFold(3, shuffle=True, random_state=17), True, {}),
@@ -151,7 +161,7 @@ def main(executable):
         thresholds = model.cv_results_["thresholds"]
         scores = model.cv_results_["scores"]
         got_grid, got_scores = np.asarray(actual.pop(name)).T
-        if name in {"explicit", "prefit_explicit"}:
+        if name in {"explicit", "prefit_explicit"} or name.startswith("named_"):
             np.testing.assert_array_equal(got_grid, thresholds.astype(np.float64))
         else:
             np.testing.assert_allclose(got_grid, thresholds, rtol=0, atol=2e-12, err_msg=name)

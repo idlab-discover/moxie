@@ -58,9 +58,12 @@ any validation weights as `score_weights`. Cloning the tuner follows the
 wrapped classifier's clone contract, so an ordinary classifier must be
 fitted again before it can serve as a prefit input.
 
-The default objective is balanced accuracy. A custom scoring function is a
-noncapturing Mojo function returning `Float64`. It receives the true labels,
-thresholded predictions and optional Float64 score weights. The label
+The default objective is balanced accuracy. Pass `scoring="accuracy"`,
+`"balanced_accuracy"`, or `"matthews_corrcoef"` to select a named objective.
+Other names raise during fit. A custom scorer is a noncapturing Mojo function
+returning `Float64`. It receives the true labels, thresholded predictions and
+optional Float64 score weights. Both named and custom objectives use
+`score_weights` directly when provided. The label
 representation comes from the estimator. A typed `pos_label` selects the
 positive class and defaults to the second fitted class. Use
 `fit(X, y, sample_weight=weights)` for base-estimator weights or
@@ -84,11 +87,13 @@ probability, log-probability and decision methods forward to `estimator_()`.
 the feature count when the classifier exposes it.
 
 `get_params()` and fluent `set_params(params)` exchange typed configuration.
+The `scoring` field is a variant containing a scorer name or an optional
+callback. Assign a name directly, as in `params.scoring = "accuracy"`.
 Clone copies configuration into an unfitted tuner. A successful fit replaces
 the learned cutoff, classifier and stored curve. A failed fit preserves them.
 
 The implementation runs serially. Runtime automatic response availability,
-named scorers and general metadata routing remain open.
+additional scorer names and general metadata routing remain open.
 
 From the repository root, after dependency assembly, compile and run the
 focused parity fixture with the locked Mojo toolchain and the pinned sklearn

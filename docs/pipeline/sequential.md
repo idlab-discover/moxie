@@ -722,10 +722,20 @@ ending in PLSRegression, then call either projection method with
 `metadata={"pls_copy": False}`. The final step may normalize the mutable
 intermediate in place.
 
+When a mutable-only first step receives a routed copy flag on a floating
+NDArray, both methods use an independent workspace. To allow the first step
+to mutate the caller's array, pass a mutable input to
+`transform_table_inplace(X, metadata=...)` or
+`transform_output_inplace(X, metadata=...)`. For example, a first step of
+`FrozenEstimator(fitted_pls)` normalizes X in place when its request resolves
+to `False`. With `True` or no flag for that step, it preserves X. This opt-in
+matches the caller-visible mutation of scikit-learn's routed `copy=False`.
+Both in-place methods validate all metadata before running any transform.
+
 The [PLS composition parity check](../../tests/cross_decomposition/composition_parity.py)
 covers both copy flags in nested supervised pipelines with Float32 and Float64
-inputs, a mutable PLS prefix in a nested tail, and labeled output from a
-transformer-only pipeline.
+inputs, caller-visible mutation with a frozen PLS first step, and labeled
+output from a transformer-only pipeline.
 
 ```mojo
 var nested = make_pipeline(

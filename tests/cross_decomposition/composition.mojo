@@ -254,11 +254,17 @@ def nested_mutable_projection_prefix() raises:
     var scaled = scaler.fit_transform(x)
     var prefix = PLS(2)
     _ = prefix.fit(scaled, y)
+    var normalized = scaled.copy()
+    _ = prefix.transform_inplace(normalized)
     _ = prefix.set_transform_request(copy="prefix_copy")
     _ = scaler.set_transform_request(copy="scaler_copy")
     var pipe = make_pipeline(scaler^, FrozenEstimator(prefix^), PLS(1))
     with assert_raises(contains="NotFittedError"):
         _ = pipe.transform_table(x, metadata={"prefix_copy": False})
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_table_inplace(x, metadata={"prefix_copy": False})
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_output_inplace(x, metadata={"prefix_copy": False})
     _ = pipe.fit(x, y)
     var original = x.copy()
     var expected = pipe.transform(x)
@@ -278,10 +284,44 @@ def nested_mutable_projection_prefix() raises:
             print("projection", "MutablePrefixOutput_" + String(copy), selected[Table].values().unsafe_get(i))
 
     same(x, original)
+    ref tail = pipe.estimator
+    var first_expected = tail.transform(scaled)
+    for copy in [False, True]:
+        var metadata = {"prefix_copy": copy, "final_copy": not copy}
+        var input_table = scaled.copy()
+        var input_output = scaled.copy()
+        same(tail.transform_table(scaled, metadata=metadata).values(), first_expected)
+        var borrowed = tail.transform_output(scaled, metadata=metadata)
+        same(borrowed[Table].values(), first_expected)
+        var labeled = tail.transform_table_inplace(input_table, metadata=metadata)
+        var selected = tail.transform_output_inplace(input_output, metadata=metadata)
+        assert_equal(labeled.schema().names, ["plsregression0"])
+        assert_equal(selected[Table].schema().names, labeled.schema().names)
+        same(labeled.values(), first_expected)
+        same(selected[Table].values(), first_expected)
+        if copy:
+            same(input_table, scaled)
+        else:
+            same(input_table, normalized)
+        same(input_output, input_table)
+
+        for i in range(first_expected.size):
+            print("projection", "FirstPrefixTable_" + String(copy), labeled.values().unsafe_get(i))
+            print("projection", "FirstPrefixOutput_" + String(copy), selected[Table].values().unsafe_get(i))
+        for i in range(input_table.size):
+            print("projection", "FirstPrefixInput_" + String(copy), input_table.unsafe_get(i))
+
+    var unchanged = scaled.copy()
+    var empty = Dict[String, Bool]()
+    same(tail.transform_table_inplace(unchanged, metadata=empty).values(), first_expected)
+    var empty_selected = tail.transform_output_inplace(unchanged, metadata=empty)
+    same(empty_selected[Table].values(), first_expected)
     with assert_raises(contains="unexpected metadata keys"):
-        _ = pipe.estimator.transform_table(scaled, metadata={"prefix_copy": False})
+        _ = tail.transform_table_inplace(unchanged, metadata={"prefix_copy": False, "unknown": True})
     with assert_raises(contains="unexpected metadata keys"):
-        _ = pipe.estimator.transform_output(scaled, metadata={"prefix_copy": False})
+        _ = tail.transform_output_inplace(unchanged, metadata={"prefix_copy": False, "unknown": True})
+    same(unchanged, scaled)
+
     var bad = zeros[DType.float64](Shape(53, 3))
     with assert_raises(contains="unexpected metadata keys"):
         _ = pipe.transform_table(bad, metadata={"prefix_copy": False, "unknown": True})

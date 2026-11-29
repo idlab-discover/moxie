@@ -375,6 +375,14 @@ def main():
                 ).fit(X, y)
                 add('serialized_svc', X, y, None, q, model.predict_proba(q),
                     method, ensemble, model.predict(q), model.classes_)
+            prefit = svc(tol=1e-8).fit(X[:45], y[:45])
+            for ensemble in ('auto', True):
+                model = ref.CalibratedClassifierCV(
+                    FrozenEstimator(prefit), method=method, cv=3, ensemble=ensemble,
+                ).fit(X[45:], y[45:], sample_weight=w[45:])
+                add('production_frozen_svc', X[45:], y[45:], w[45:], q,
+                    model.predict_proba(q), method, ensemble, model.predict(q),
+                    model.classes_, X[:45], y[:45])
         for name, estimator, weighted in production:
             for method in ('sigmoid', 'isotonic', 'temperature'):
                 y = codes if method == 'temperature' else 5 * codes - 7

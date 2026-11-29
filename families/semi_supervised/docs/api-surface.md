@@ -474,10 +474,18 @@ method, pass both a class reader and a probability reader to
 `ClassifierAdapter(estimator, read_classes, read_probabilities)`. Both
 readers are non-capturing functions and survive configuration cloning. The
 second reader accepts the fitted base and a feature matrix and returns an
-owned Float64 probability matrix in the class reader's column order.
+owned probability matrix in the class reader's column order. The reader
+defaults to Float64. For a Float32 response, set the adapter's compile-time
+`probability_dtype` to `DType.float32`, for example
+`NumericClassifierAdapter[MyClassifier, DType.float32](base^, read_classes, read_probabilities)`.
+The adapter widens the response to Float64 in logical row and column order,
+including for strided arrays. Feature dtype still follows the base's input type.
 Use `fit`, `get_classes`, and `predict_proba` directly on the self-training
 wrapper. The shared pipeline prediction interface requires the base to
-provide `predict`.
+provide `predict`. To nest probability-only self-training wrappers, pass
+readers that call the inner wrapper's `get_classes()` and `predict_proba(X)`.
+The outer adapter uses the default Float64 response type for that probability
+reader.
 
 The adapter infers `String` from a `List[String]` or `StringTarget` target. Use
 `List[Optional[String]]` to fit the self-training wrapper. `None` denotes an
@@ -553,6 +561,11 @@ iteration state against pinned sklearn and checks refits in the direct case.
 The nested case also checks that the inner model returns an owned copy of its
 classes. Probabilities agree within 2e-9 absolute, allowing for rounding in the
 scaler and the graph affinity calculation.
+The probability-only cases check direct and nested fits, including a Float32
+reader returning a strided matrix. They compare classes, pseudo-labels, and
+iteration state exactly. The Float32 case allows 1e-7 absolute error for graph
+affinity and probability rounding and checks cloned fits with different class
+labels.
 
 `python families/semi_supervised/tools/parity.py --integral-labels` checks
 multiclass logistic self-training pipelines with Int, Int32, Int64, and UInt64

@@ -8,7 +8,8 @@ from moxie.impute import SimpleImputer
 from moxie.metadata_routing import (
     InverseTransformCopyRequestProvider, MetadataRequest,
     MutableTransformCopyRequestProvider, MutableTransformOutputCopyRequestProvider,
-    MutableTransformTableCopyRequestProvider, TransformCopyRequestProvider,
+    MutableTransformTableCopyRequestProvider,
+    TransformOutputCopyRequestProvider, TransformTableCopyRequestProvider,
 )
 from moxie.pipeline import Passthrough, TransformerPipeline, make_pipeline
 from moxie.preprocessing import MinMaxScaler, PolynomialFeatures, StandardScaler
@@ -24,7 +25,9 @@ def inverse[T: InverseTransformer](pipe: T, X: T.Transformed) raises -> T.Input:
 @fieldwise_init
 struct CopyProbe[mutable_copy: Bool = False](
     UnsupervisedEstimator, InverseTransformCopyRequestProvider,
-    TransformCopyRequestProvider where not mutable_copy,
+    ConfigurableTransformOutput, LabeledTransformer,
+    TransformOutputCopyRequestProvider where not mutable_copy,
+    TransformTableCopyRequestProvider where not mutable_copy,
     MutableTransformCopyRequestProvider where mutable_copy,
     MutableTransformTableCopyRequestProvider where mutable_copy,
     MutableTransformOutputCopyRequestProvider where mutable_copy,
@@ -78,6 +81,9 @@ struct CopyProbe[mutable_copy: Bool = False](
     def transform_table(self, X: Int) raises -> Int:
         return self.transform(X) + 1000
 
+    def transform_table(self, X: Int, *, copy: Optional[Bool]) raises -> Int where not Self.mutable_copy:
+        return self.transform(X, copy=copy) + 1000
+
     def transform_table(self, mut X: Int, *, copy: Optional[Bool]) raises -> Int where Self.mutable_copy:
         return self.transform(X, copy=copy) + 1000
 
@@ -91,6 +97,9 @@ struct CopyProbe[mutable_copy: Bool = False](
 
     def transform_output(self, X: Int) raises -> Int:
         return self.transform(X) + 2000
+
+    def transform_output(self, X: Int, *, copy: Optional[Bool]) raises -> Int where not Self.mutable_copy:
+        return self.transform(X, copy=copy) + 2000
 
     def transform_output(self, mut X: Int, *, copy: Optional[Bool]) raises -> Int where Self.mutable_copy:
         return self.transform(X, copy=copy) + 2000
@@ -200,6 +209,61 @@ def check_labeled_copy_arguments() raises:
     with assert_raises(contains="unexpected metadata keys"):
         _ = nested.transform_output_inplace(x, metadata=invalid)
     assert_equal(x, 4)
+
+
+def check_borrowed_terminal_copy_arguments() raises:
+    var request = MetadataRequest["copy"]()
+    request.set("terminal_copy")
+    var tail = make_pipeline(Passthrough[Int](), CopyProbe(request^))
+    var pipe = make_pipeline(Passthrough[Int](), tail^)
+    var x = 4
+    assert_equal(pipe.transform_table(x, metadata={"terminal_copy": False}), 1043)
+    assert_equal(pipe.transform_output(x, metadata={"terminal_copy": True}), 2042)
+    assert_equal(pipe.transform_table_inplace(x, metadata={"terminal_copy": True}), 1042)
+    assert_equal(pipe.transform_output_inplace(x, metadata={"terminal_copy": False}), 2043)
+    assert_equal(x, 4)
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform_table(x, metadata={"terminal_copy": False, "extra": True})
+    with assert_raises(contains="unexpected metadata keys"):
+        _ = pipe.transform_output(x, metadata={"extra": False})
+
+
+def add_terminal_projection_copy_cases[dtype: DType](
+    X: NDArray[dtype], mut line: ResultLine,
+) raises:
+    comptime Dense = NDArray[dtype]
+    comptime Table = ColumnTable[dtype]
+    var query = X.copy()
+    var pipe = make_pipeline(
+        MinMaxScaler[dtype](),
+        make_pipeline(StandardScaler[dtype](), StandardScaler[dtype]()),
+    )
+    with assert_raises(contains="NotFittedError"):
+        _ = pipe.transform_table(query, metadata={"copy": False})
+    _ = pipe.fit(X)
+    ref prefix = pipe.estimator.transformer
+    ref terminal = pipe.estimator.estimator
+    _ = prefix.set_transform_request(copy="prefix_copy")
+    with assert_raises(contains="UnsetMetadataPassedError"):
+        _ = pipe.transform_output(query, metadata={"copy": False})
+    _ = terminal.set_transform_request(copy="terminal_copy")
+    var table = pipe.transform_table(query, metadata={"terminal_copy": False})
+    assert_equal(table.schema().names, ["x0", "x1"])
+    line.add("terminal_copy_table", table.values())
+    var selected = pipe.transform_output(
+        query, metadata={"terminal_copy": True, "prefix_copy": False},
+    )
+    assert_true(selected.isa[Dense]())
+    line.add("terminal_copy_selected_dense", selected[Dense])
+
+    _ = pipe.set_output(transform="table")
+    _ = prefix.set_transform_request(copy=True)
+    _ = terminal.set_transform_request(copy=True)
+    var selected_table = pipe.transform_output_inplace(query, metadata={"copy": False})
+    assert_true(selected_table.isa[Table]())
+    assert_equal(selected_table[Table].schema().names, table.schema().names)
+    line.add("terminal_copy_selected_table", selected_table[Table].values())
+    line.add("terminal_copy_input_after", query)
 
 
 def add_forward_copy_cases[dtype: DType](
@@ -431,6 +495,7 @@ def check_scalers[dtype: DType]() raises:
     add_forward_copy_cases(X, line)
     add_inverse_copy_cases(X, line)
     add_selected_projection_cases(X, line)
+    add_terminal_projection_copy_cases(X, line)
     add_weighted_projection_cases(X, line)
     line.emit()
 
@@ -451,5 +516,6 @@ def main() raises:
     check_inverse_copy_arguments()
     check_forward_copy_arguments()
     check_labeled_copy_arguments()
+    check_borrowed_terminal_copy_arguments()
     check_scalers[DType.float32]()
     check_scalers[DType.float64]()

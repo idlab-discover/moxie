@@ -713,10 +713,10 @@ set a transform request on the PLS model before freezing it and pass its
 alias to either projection method. Pass all copy keys to the outermost call.
 Distinct aliases allow different flags, and a shared key reaches every step
 that requests it. The pipeline validates all keys before applying any
-transform. To route a terminal copy request, `transform_output` uses
-`MutableTransformOutputCopyRequestProvider` and `transform_table` uses
-`MutableTransformTableCopyRequestProvider`. PLSRegression, PLSCanonical and
-CCA implement both. Set
+transform. A terminal can implement the copy provider for its selected or
+labeled projection. StandardScaler implements the borrowed-input providers
+and returns owned results for both flags. PLSRegression, PLSCanonical and CCA
+implement the mutable providers. Set
 `pipe.estimator.set_transform_request(copy=String("pls_copy"))` on a pipeline
 ending in PLSRegression, then call either projection method with
 `metadata={"pls_copy": False}`. The final step may normalize the mutable
@@ -859,9 +859,9 @@ An empty dictionary uses the ordinary training path.
 The labeled and selected projection methods also accept
 `metadata: Dict[String, Bool]` when the pipeline has a compatible copy
 request. Set the request on a prefix step or on a final step that implements
-the corresponding mutable projection copy provider. One dictionary reaches
-the requesting steps across nested pipelines. All supplied keys are validated
-before any transform runs.
+the corresponding borrowed-input or mutable projection copy provider.
+One dictionary reaches the requesting steps across nested pipelines.
+The pipeline validates all supplied keys before any transform runs.
 
 ```mojo
 _ = poly.transformer.set_transform_request(copy="scale_copy")

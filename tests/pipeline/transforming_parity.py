@@ -87,6 +87,29 @@ def weighted_projection_cases(X):
     }
 
 
+def terminal_projection_copy_cases(X):
+    with config_context(enable_metadata_routing=True):
+        prefix = scalers.StandardScaler().set_transform_request(copy="prefix_copy")
+        terminal = scalers.StandardScaler().set_transform_request(copy="terminal_copy")
+        pipe = pipeline.make_pipeline(
+            scalers.MinMaxScaler(), pipeline.make_pipeline(prefix, terminal),
+        ).fit(X)
+        query = X.copy()
+        labeled = pipe.transform(query, terminal_copy=False)
+        dense = pipe.transform(query, terminal_copy=True, prefix_copy=False)
+        prefix.set_transform_request(copy=True)
+        terminal.set_transform_request(copy=True)
+        selected_table = pipe.transform(query, copy=False)
+    assert labeled.dtype == dense.dtype == selected_table.dtype == X.dtype
+    assert list(pipe.get_feature_names_out()) == ["x0", "x1"]
+    return {
+        "terminal_copy_table": labeled,
+        "terminal_copy_selected_dense": dense,
+        "terminal_copy_selected_table": selected_table,
+        "terminal_copy_input_after": query,
+    }
+
+
 output = io.run(ROOT, BUILD / "test_transforming_pipeline", capture=True).stdout
 actual = io.parse_results(output)
 assert set(actual) == {"float32", "float64"}
@@ -112,6 +135,7 @@ for dtype, tolerance in [(np.float32, 2e-6), (np.float64, 1e-12)]:
     }
     expected.update(selected_projection_cases(X))
     expected.update(weighted_projection_cases(X))
+    expected.update(terminal_projection_copy_cases(X))
     with config_context(enable_metadata_routing=True):
         first = scalers.StandardScaler().set_transform_request(copy="first_copy")
         last = scalers.StandardScaler().set_transform_request(copy="last_copy")

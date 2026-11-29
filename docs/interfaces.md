@@ -180,6 +180,11 @@ result as `Optional[Bool]`. Both Boolean values are present metadata. The
 child's transform contract determines how it handles copying and ownership.
 StandardScaler implements this capability.
 
+`TransformOutputCopyRequestProvider` and `TransformTableCopyRequestProvider`
+extend that borrowed-input contract with keyword-only `copy` overloads for
+`transform_output` and `transform_table`, respectively. StandardScaler
+implements both and returns an owned result for either flag.
+
 `MutableTransformCopyRequestProvider` exposes the same request snapshot with a
 keyword-only `transform(X, copy=...)` overload that borrows X mutably. An
 explicit `False` may let the child modify X. The ordinary `transform(X)`
